@@ -365,9 +365,8 @@ export async function resendPortalInvitation(
     )
   }
 
-  // A held invitation has never been sent, so there is nothing to send again:
-  // it goes out by itself when the daily limit allows.
-  if (inv.status === 'held') throw heldInviteError()
+  // A held invitation has never been sent, so there is nothing to resend.
+  if (inv.status === 'held') throw heldInviteError(inv.expiresAt)
 
   if (new Date(inv.expiresAt) < new Date()) {
     throw new ValidationError(
@@ -503,7 +502,7 @@ export async function portalInvitationLink(inviteId: InviteId, { actor, headers 
   })
   if (!inv) throw new NotFoundError('PORTAL_INVITE_NOT_FOUND', 'PORTAL_INVITE_NOT_FOUND')
   // A held invitation has no link until it is sent.
-  if (inv.status === 'held') throw heldInviteError()
+  if (inv.status === 'held') throw heldInviteError(inv.expiresAt)
   if (inv.status !== 'pending')
     throw new ConflictError('INVITE_NOT_PENDING', `Invite is ${inv.status}, cannot mint a link`)
   if (inv.expiresAt && inv.expiresAt < new Date())

@@ -238,7 +238,7 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
       child.stdin.end()
       const [status] = await ended
       assert.equal(status, 3)
-      assert.ok(!output.includes('Saved cancelled'))
+      assert.doesNotMatch(output, /Saved default profile /)
       return
     }
     const page = await ctx.newPage()
@@ -312,7 +312,7 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
       .getByRole('heading', { name: approvalText('done.approvedTitle', 'Approved'), exact: true })
       .waitFor()
     step('collect approval')
-    await until(/Saved demo/)
+    await until(/Saved default profile demo for /)
     child.stdin.end()
     const [status] = await ended
     assert.equal(status, 0)

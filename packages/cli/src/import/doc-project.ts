@@ -4,6 +4,7 @@ import { isMap, isSeq, parseDocument } from 'yaml'
 import { object, type RecordData } from '../result'
 import type { Scan } from './report'
 import { textFile } from './tables'
+import { mkdocsOptions, type MkdocsOptions } from './mkdocs-anchors'
 
 export const gitbookSite = /(^|\/)gitbook-docs\.ya?ml$/i
 const gitbookSpace = /(^|\/)\.gitbook\.ya?ml$/i
@@ -15,7 +16,7 @@ export interface DocProject {
   contentRoot: string
   summary?: string
   landing?: string
-  mkdocs?: { file: string; nav: unknown }
+  mkdocs?: { file: string; nav: unknown; options: MkdocsOptions }
   excluded?: (file: string) => boolean
 }
 
@@ -96,7 +97,7 @@ function mkdocsProject(scan: Scan, file: string): DocProject {
   return {
     projectRoot,
     contentRoot,
-    mkdocs: { file, nav: settings.nav },
+    mkdocs: { file, nav: settings.nav, options: mkdocsOptions(settings.markdown_extensions) },
     excluded(file) {
       const name = path.relative(contentRoot, file)
       return excluded.ignores(name) || drafts.ignores(name)
