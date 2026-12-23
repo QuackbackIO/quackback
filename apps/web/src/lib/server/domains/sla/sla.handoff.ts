@@ -49,7 +49,7 @@ export async function handoffResponses(
       }))
   }
 
-  const messages = await responseMessagesSince(conversationId, since, tx)
+  const messages = await responseMessagesSince(conversationId, since, tx, stamp.appliedAt)
   const first = messages.find((m) => m.kind === 'reply' && m.at > since)
   if (!first) return patch
   patch.firstResponseAt = first.at.toISOString()

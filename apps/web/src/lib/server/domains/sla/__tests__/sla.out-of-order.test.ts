@@ -17,7 +17,13 @@
  * the message's time.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
-import { createId, type ConversationId, type PrincipalId, type UserId } from '@quackback/ids'
+import {
+  createId,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type UserId,
+} from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   assistantInvolvements,
@@ -50,6 +56,7 @@ import {
   type SlaApplied,
 } from '../sla.service'
 import { sweepOverdueSlaBreaches } from '../sla.sweep'
+import { slaWarningSkipReason } from '../sla-warning-clock'
 import { recordSlaFromEvent } from '../sla.event-hooks'
 import { recordStatusChange } from './status-history'
 
@@ -508,6 +515,95 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
       fromAssistantHandoff: true,
     })
   }
+
+  async function remove(event: EventData, hhmm: string) {
+    if (event.type !== 'message.created') throw new Error('Expected a message')
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: at(hhmm) })
+      .where(eq(conversationMessages.id, event.data.message.id as ConversationMessageId))
+  }
+
+  async function warning(thread: Thread, clock: 'first_response' | 'next_response', dueAt: string) {
+    const id = thread.conversationId
+    const now = vi.spyOn(Date, 'now').mockReturnValue(at('11:15').getTime())
+    try {
+      return await testDb.transaction((tx) =>
+        slaWarningSkipReason(tx, {
+          id: createId('event'),
+          type: 'sla.approaching_breach',
+          timestamp: iso('11:10'),
+          actor: { type: 'service' },
+          data: {
+            conversationId: id,
+            conversation: { id, status: 'open', channel: 'messenger', priority: 'none' },
+            clock,
+            dueAt,
+          },
+        })
+      )
+    } finally {
+      now.mockRestore()
+    }
+  }
+
+  it('still suppresses a warning when a reply was removed after policy application', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await apply(thread)
+    // An in-flight reply arrives before the warning, but its reaction
+    // hasn't settled the stamp yet.
+    const answer = await write(thread, 'agent', '10:55')
+    await remove(answer, '11:05')
+    expect(await warning(thread, 'first_response', iso('13:00'))).toBe('sla_settled')
+  })
+
+  it('keeps the first visible answer when a later reaction reads the thread again', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const removed = await write(thread, 'agent', '10:30')
+    await remove(removed, '10:35')
+    await apply(thread)
+    await recordSlaFromEvent(removed)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBeNull()
+    expect(await warning(thread, 'first_response', iso('13:00'))).toBeNull()
+    await recordSlaFromEvent(await write(thread, 'agent', '11:15'))
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBe(iso('11:15'))
+  })
+
+  it('keeps the outstanding question when a newer one and its answer were withdrawn', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    const question = await write(thread, 'visitor', '10:35')
+    const removed = await write(thread, 'visitor', '10:40')
+    const withdrawn = await write(thread, 'agent', '10:42')
+    await remove(removed, '10:45')
+    await remove(withdrawn, '10:50')
+    await apply(thread)
+    for (const job of [withdrawn, removed, question]) await recordSlaFromEvent(job)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.nextResponseCycleAt).toBe(iso('10:35'))
+    expect(stamp.nextResponseDueAt).toBe(iso('11:35'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(await warning(thread, 'next_response', iso('11:35'))).toBeNull()
+  })
+
+  it('distinguishes replies written at the same time and honours a later removal', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const removed = await write(thread, 'agent', '10:30')
+    await remove(removed, '10:40')
+    await apply(thread)
+    // The other answer was in flight during application. Its reaction
+    // reaches the worker after a teammate removes it.
+    const visible = await write(thread, 'agent', '10:30')
+    await remove(visible, '11:05')
+    await recordSlaFromEvent(removed)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBeNull()
+    await recordSlaFromEvent(visible)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBe(iso('10:30'))
+  })
 
   it('ignores replies before the latest handoff and keeps the actual application time', async () => {
     const thread = await seedThread()
