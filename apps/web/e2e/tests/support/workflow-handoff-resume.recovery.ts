@@ -23,7 +23,7 @@ import {
   conversationState,
   goOnline,
 } from '../../support/routing'
-import { fnOk } from '../../support/sla-csat'
+import { fnOk, createSlaPolicy, uuidOf, slaStampOf } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -501,6 +501,97 @@ for (const state of ['open', 'closed'] as const) {
       } finally {
         await api.dispose()
         await sql`DELETE FROM conversation_tags WHERE id=${tag.id}`
+      }
+    }
+  )
+}
+
+// Stop after the conversation is closed, before its handoff reaches
+// the workflow dispatcher. The separate Close must not win this race.
+type TransferCase = {
+  request: APIRequestContext
+  page: Page
+  admin: APIRequestContext
+  marker: string
+  when: 'closed' | 'timer' | 'reopen' | 'open'
+}
+async function delayedHandoff(
+  { request, page, admin, marker, when }: TransferCase,
+  action: GraphNode,
+  check: (chat: string, id: string, closedAt: unknown) => Promise<void>
+) {
+  const sql = supportDb()
+  const steps: GraphNode[] = []
+  if (when === 'timer') steps.push({ id: 'later', type: 'wait', seconds: 3600 })
+  if (when === 'reopen') steps.push({ id: 'reopen', type: 'action', action: { type: 'reopen' } })
+  steps.push(action)
+  const wf = triage(steps)
+  await withWorkflows([wf], async ([id]) => {
+    const chat = await holdHandoff(request, page, admin, id, marker)
+    let close: string | undefined
+    if (when !== 'open') {
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      close = await pendingHook(chat, 'conversation.status_changed')
+    }
+    const before = await conversationRow(chat)
+    if (close) expect(before.resolved_at).toBeTruthy()
+    await app.crash()
+    if (close) await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
+    try {
+      await deliverHandoff(request, chat)
+      if (when === 'timer') {
+        const timer = await waitForRun(chat, id, 'waiting')
+        expect(timer.cursor.waitKind).toBe('timer')
+        await app.crash()
+        expect(await fireWaitJobsNow(timer.id)).toBe(1)
+        await app.start(request)
+      }
+      await check(chat, id, before.resolved_at)
+    } finally {
+      if (close) await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
+    }
+  })
+}
+
+for (const when of ['closed', 'timer', 'reopen', 'open'] as const) {
+  test(
+    'a resumed handoff respects the conversation deadline (' + when + ')',
+    async ({ request, page, playwright, newTeammate, marker }) => {
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      try {
+        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+        const policy = await createSlaPolicy(admin, {
+          name: 'Refund follow-up ' + marker,
+          firstResponseTargetSecs: 7200,
+          nextResponseTargetSecs: 3600,
+          timeToCloseTargetSecs: 14400,
+        })
+        const clock: GraphNode = {
+          id: 'clock',
+          type: 'action',
+          action: { type: 'apply_sla', policyId: policy.id },
+        }
+        await delayedHandoff(
+          { request, page, admin, marker, when },
+          clock,
+          async (chat, id, closedAt) => {
+            const run = await waitForRun(chat, id, 'done')
+            const row = await conversationRow(chat)
+            expect(row.priority).toBe('high')
+            const stamp = await slaStampOf(uuidOf(chat))
+            const history = await runEventKinds(run.id)
+            if (when === 'closed' || when === 'timer') {
+              expect.soft(stamp).toBeNull()
+              expect.soft(row.resolved_at).toEqual(closedAt)
+              expect.soft(history.filter((k) => k === 'sla_skipped:closed')).toHaveLength(1)
+            } else {
+              expect(stamp?.policyId).toBe(policy.id)
+              expect(history).not.toContain('sla_skipped:closed')
+            }
+          }
+        )
+      } finally {
+        await admin.dispose()
       }
     }
   )
