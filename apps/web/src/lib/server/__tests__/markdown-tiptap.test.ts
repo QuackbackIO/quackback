@@ -1,4 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
+import type { JSONContent } from '@tiptap/core'
 import {
   markdownToTiptapJson,
   tiptapJsonToMarkdown,
@@ -85,10 +86,47 @@ describe('markdownToTiptapJson', () => {
 
   test('converts images', () => {
     const result = markdownToTiptapJson('![Alt text](https://example.com/image.png)')
-    const image = result.content!.find((n) => n.type === 'image')
+    expect(result.content!.map((n) => n.type)).toEqual(['paragraph'])
+    const image = result.content![0].content!.find((n) => n.type === 'image')
     expect(image).toBeDefined()
     expect(image!.attrs?.src).toBe('https://example.com/image.png')
     expect(image!.attrs?.alt).toBe('Alt text')
+  })
+
+  describe('an image paragraph in a list item reads back in place', () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const src = 'https://example.com/image.png'
+    const image = { type: 'paragraph', content: [{ type: 'image', attrs: { src } }] }
+    const outline = (node: JSONContent): unknown =>
+      node.type === 'text'
+        ? node.text
+        : node.type === 'image'
+          ? node.attrs?.src
+          : [node.type, ...(node.content ?? []).map(outline)]
+    const before: [string, JSONContent[]][] = [
+      ['text', []],
+      [
+        'a nested list',
+        [{ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('Inner')] }] }],
+      ],
+      ['a quote', [{ type: 'blockquote', content: [paragraph('Quoted')] }]],
+      ['a code block', [{ type: 'codeBlock', content: [{ type: 'text', text: 'code' }] }]],
+    ]
+    test.each([
+      ...before.map(([name, nodes]) => ['bulletList', name, nodes] as const),
+      ['orderedList', 'text', []] as const,
+      ['taskList', 'text', []] as const,
+    ])('%s, after %s', (list, _name, nodes) => {
+      const item =
+        list === 'taskList' ? { type: 'taskItem', attrs: { checked: false } } : { type: 'listItem' }
+      const doc: JSONContent = {
+        type: 'doc',
+        content: [
+          { type: list, content: [{ ...item, content: [paragraph('Save'), ...nodes, image] }] },
+        ],
+      }
+      expect(outline(markdownToTiptapJson(tiptapJsonToMarkdown(doc)))).toEqual(outline(doc))
+    })
   })
 
   test('converts blockquotes', () => {
