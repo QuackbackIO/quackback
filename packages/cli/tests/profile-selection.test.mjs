@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
 import { id } from './operation-inputs.mjs'
 
@@ -31,10 +33,119 @@ async function workspace(t, name, hosting) {
     assert.equal(headers.authorization, 'Bearer qb_SYNTHETIC_LOGIN')
     send({ data })
   })
-  return { ...server, login: ['auth', 'login', '--profile', name, '--url', server.origin] }
+  return { ...server, data, login: ['auth', 'login', '--profile', name, '--url', server.origin] }
 }
 
 if (process.platform === 'linux') {
+  test('a failed key or profile save keeps the old login and a cleanup error reports the new one', async (t) => {
+    const { cli, cwd } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    const env = store
+    const read = () => readFile(join(cwd, 'config/quackback/profiles.json'), 'utf8')
+    await cli([...work.login, '--with-token'], { input, env })
+    const saved = await read()
+    const args = [...work.login, '--with-token', '--replace']
+    const err = await cli(args, { input, env: { ...env, TEST_PROFILE_FAILURE: 'store' }, code: 3 })
+    assert.equal(err.error.code, 'keychain_unavailable')
+    assert.equal(await read(), saved)
+    for (const failure of ['TEST_PROFILE_WRITE_FAILURE', 'TEST_PROFILE_RENAME_FAILURE']) {
+      const failed = await cli(args, { input, env: { ...env, [failure]: 'yes' }, code: 1 })
+      assert.equal(failed.error.code, 'profile_save_failed')
+      assert.match(failed.error.message, /free space and write access/)
+      assert.equal(await read(), saved)
+    }
+    const result = await cli(args, { input, env: { ...env, TEST_PROFILE_FAILURE: 'clear' } })
+    assert.equal(result.meta.replaced, true)
+    assert.match(result.meta.warning, /new key is saved.*old local key/)
+    const next = await read()
+    assert.notEqual(JSON.parse(next).profiles[0].handle, JSON.parse(saved).profiles[0].handle)
+    assert.doesNotMatch(next, /qb_SYNTHETIC/)
+  })
+
+  test('replacing a saved key keeps both the default and the shell selection', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'cloud')
+    const stage = await workspace(t, 'stage', 'self-hosted')
+    const options = { input, env: store }
+    for (const w of [work, stage]) await cli([...w.login, '--with-token'], options)
+    const args = [...work.login, '--replace', '--with-token']
+    const replaced = await cli(args, { input, env: { ...store, QUACKBACK_PROFILE: 'work' } })
+    assert.equal(replaced.data.profile, 'work')
+    assert.equal(replaced.data.status, 'verified')
+    assert.equal(replaced.meta.replaced, true)
+    assert.equal(replaced.meta.savedDefault, 'stage')
+    assert.equal(replaced.meta.effectiveProfile, 'work')
+    const human = await cli([...args, '--human'], options)
+    assert.match(human.stdout, /Replaced the key for profile work.*Cloud/)
+    assert.match(human.stdout, /auth status --profile work/)
+    assert.doesNotMatch(human.stdout, /Saved default profile|qb_SYNTHETIC/)
+    assert.equal((await cli(['auth', 'status'], { env: store })).data.origin, stage.origin)
+    const same = await cli([...stage.login, '--replace', '--with-token'], options)
+    assert.equal(same.meta.savedDefault, 'stage')
+    assert.equal(same.meta.effectiveProfile, 'stage')
+    const list = await cli(['auth', 'list'])
+    assert.deepEqual(
+      list.data.map((p) => p.name),
+      ['work', 'stage']
+    )
+  })
+
+  test('replacement needs an explicit saved name, exact origin and verified workspace', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    const other = await workspace(t, 'other', 'cloud')
+    await cli([...work.login, '--with-token'], { input, env: store })
+    const options = { input, env: { ...store, QUACKBACK_PROFILE: 'work' } }
+    const args = ['auth', 'login', '--replace', '--with-token']
+    for (const extra of [['--url', work.origin], ['--profile', 'work'], ['--cloud']]) {
+      const result = await cli([...args, ...extra], { ...options, code: 2 })
+      assert.match(result.error.message, /--profile.*--url/)
+    }
+    const missing = await cli([...other.login, '--replace', '--with-token'], {
+      ...options,
+      code: 3,
+    })
+    assert.equal(missing.error.code, 'credentials_required')
+    const wrong = await cli([...args, '--profile', 'work', '--url', other.origin], {
+      ...options,
+      code: 1,
+    })
+    assert.equal(wrong.error.code, 'wrong_workspace')
+    assert.equal(other.calls.length, 0)
+    assert.equal(work.calls.length, 1)
+    const id = work.data.workspaceId
+    work.data.workspaceId = other.data.workspaceId
+    const moved = await cli([...work.login, '--replace', '--with-token'], { ...options, code: 1 })
+    assert.equal(moved.error.code, 'wrong_workspace')
+    work.data.workspaceId = id
+    work.data.deployment.hosting = 'cloud'
+    const changed = await cli([...work.login, '--replace', '--with-token'], { ...options, code: 1 })
+    assert.equal(changed.error.code, 'hosting_mismatch')
+    work.data.deployment.hosting = 'self-hosted'
+    const status = await cli(['auth', 'status'], { env: store })
+    assert.equal(status.data.identity.workspaceId, id)
+    assert.equal(status.data.origin, work.origin)
+  })
+
+  test('replacement reports the saved labels when a legacy response omits them', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    const options = { input, env: store }
+    await cli([...work.login, '--with-token'], options)
+    delete work.data.deployment
+    delete work.data.workspaceName
+    const result = await cli([...work.login, '--replace', '--with-token'], options)
+    const [profile] = (await cli(['auth', 'list'])).data
+    assert.equal(result.data.hosting, 'self-hosted')
+    assert.equal(result.data.hosting, profile.hosting)
+    assert.equal(result.data.workspaceName, 'work')
+    assert.equal(result.data.workspaceName, profile.workspaceName)
+    assert.equal(result.meta.hostingSource, 'saved')
+    const shown = await cli([...work.login, '--replace', '--with-token', '--human'], options)
+    assert.match(shown.stdout, /Self-hosted/)
+    assert.match(shown.stdout, /Showing the saved value/)
+  })
+
   test('a saved default, shell override and one-command choice match actual requests', async (t) => {
     const { cli } = await sandbox(t)
     const prod = await workspace(t, 'production', 'cloud')

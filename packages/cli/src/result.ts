@@ -111,6 +111,7 @@ export interface Options {
   adminEmail?: string
   url?: string
   withToken?: boolean
+  replace?: boolean
   cloud?: boolean
   newWorkspace?: boolean
   browser?: boolean

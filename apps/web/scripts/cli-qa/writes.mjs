@@ -125,7 +125,7 @@ export async function profiles({
     await withKeyring(env, async (session) => {
       const saved = { key: null, env: session }
       const login = (url, name) => ['auth', 'login', '--url', url, '--profile', name]
-      const secrets = [keys.admin, other.keys.admin]
+      const secrets = [keys.admin, keys.feedback, other.keys.admin]
       await check(
         'An immediate paste and Ctrl+C hide the key and cancel before saving',
         async () => {
@@ -158,11 +158,49 @@ export async function profiles({
           !secrets.some((token) => raw.includes(token)),
           'Unexpected token in profile metadata'
         )
-        assert.equal(
-          (await cli(['auth', 'list'], saved)).data.filter((p) => p.active)[0].name,
-          'secondary'
-        )
+        const list = await cli(['auth', 'list'], saved)
+        assert.equal(list.data.filter((p) => p.active)[0].name, 'secondary')
+        assert.equal(list.meta.savedDefault, 'secondary')
       })
+      await check(
+        'Replacing a key updates the saved access without switching workspaces',
+        async () => {
+          const args = [...login(origin, 'primary'), '--replace', '--with-token']
+          const cancelled = await tty([...login(origin, 'primary'), '--replace'], session, {
+            prompt: 'API key (hidden)',
+            answer: keys.feedback + '\x03',
+            code: 3,
+            secrets,
+          })
+          assert.match(cancelled, /Login cancelled/)
+          const current = ['auth', 'status', '--profile', 'primary']
+          const before = (await cli(current, saved)).data.identity
+          assert.equal(before.workspaceId, workspaceId)
+          assert.notDeepEqual(before.scopes, ['read:feedback'])
+          const result = await cli(args, { ...saved, input: keys.feedback + '\n' })
+          assert.equal(result.meta.replaced, true)
+          assert.equal(result.meta.warning, undefined)
+          assert.equal(result.meta.savedDefault, 'secondary')
+          assert.equal(result.meta.effectiveProfile, 'secondary')
+          const status = ['auth', 'status']
+          assert.equal((await cli(status, saved)).data.identity.workspaceId, other.workspaceId)
+          assert.deepEqual((await cli(current, saved)).data.identity.scopes, ['read:feedback'])
+          const refused = await cli(
+            [...login(other.origin, 'primary'), '--replace', '--with-token'],
+            {
+              ...saved,
+              input: other.keys.admin + '\n',
+              code: 1,
+            }
+          )
+          assert.equal(refused.error.code, 'wrong_workspace')
+          assert.deepEqual((await cli(current, saved)).data.identity.scopes, ['read:feedback'])
+          const restored = await cli(args, { ...saved, input: keys.admin + '\n' })
+          assert.equal(restored.meta.warning, undefined)
+          assert.equal(restored.meta.savedDefault, 'secondary')
+          assert.deepEqual((await cli(current, saved)).data.identity.scopes, before.scopes)
+        }
+      )
       await check('Profile and environment precedence across two verified servers', async () => {
         const status = ['auth', 'status']
         assert.equal((await cli(status, saved)).data.identity.workspaceId, other.workspaceId)
