@@ -315,12 +315,29 @@ for (const scenario of ['closed', 'open', 'reopened'] as const) {
 // commit. The worker must be waiting behind the person, not alongside
 // them at an unrelated conversation lock.
 async function atNextWrite(
+  admin: APIRequestContext,
   chat: string,
   run: string,
   change: () => Promise<unknown>,
   expected: 'assign_agent' | 'snooze' | null = 'assign_agent'
 ) {
   const sql = supportDb()
+  // The worker touches the event table once on startup. Let it finish
+  // dispatching a private note before holding that table for the Close.
+  const note = await fnOk<{ message: { id: string } }>(admin, 'addConversationNoteFn', {
+    conversationId: chat,
+    content: 'Refund completed.',
+  })
+  await pollFor(
+    'the note to finish event dispatch',
+    async () =>
+      (
+        await sql`SELECT 1 FROM events WHERE type='message.note_created'
+      AND entity_id=${chat} AND payload#>>'{message,id}'=${note.message.id}
+      AND published_at IS NOT NULL`
+      )[0],
+    { timeoutMs: 30000 }
+  )
   const blockedBy = (pid: number, what: 'close' | 'action') =>
     pollFor(
       what === 'close'
@@ -384,7 +401,7 @@ test('a resumed handoff checks for a close at the assignment lock', async ({
       // Delay dispatch of the Close so an interruption cannot mask a stale write.
       await app.crash()
       await app.start(request, { pauseDispatch: true })
-      await atNextWrite(chat, timer.id, () =>
+      await atNextWrite(admin, chat, timer.id, () =>
         fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
       )
       const run = await waitForRun(chat, id, 'done')
@@ -552,6 +569,7 @@ async function delayedHandoff(
   }
   await withWorkflows([wf], async ([id]) => {
     let chat: string
+    let transfer: string | undefined
     if (entry === 'trigger') {
       await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
       await fnOk(admin, 'updateConversationRoutingFn', {
@@ -561,7 +579,7 @@ async function delayedHandoff(
       await app.crash()
       await app.start(request, { pauseHooks: true })
       chat = await widgetStartConversation(page, 'Can you help me with my refund? ' + marker)
-      await pendingHook(chat, 'assistant.handed_off')
+      transfer = await pendingHook(chat, 'assistant.handed_off')
     } else {
       chat = await holdHandoff(request, page, admin, id, marker)
     }
@@ -575,6 +593,24 @@ async function delayedHandoff(
     await app.crash()
     if (close) await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
     try {
+      // Isolate the Close from a delayed opening message. The hooks may
+      // enqueue in either order after a restart, even on a single worker.
+      if (transfer) {
+        const held =
+          await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${transfer} AND status='pending' RETURNING id`
+        expect(held).toHaveLength(1)
+        await app.start(request)
+        await pollFor(
+          'the opening message to finish',
+          async () =>
+            (
+              await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+            AND payload#>>'{event,data,message,conversationId}'=${chat} AND payload#>>'{event,data,isFirstMessage}'='true'`
+            )[0],
+          { timeoutMs: 40000 }
+        )
+        await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${transfer}`
+      }
       await deliverHandoff(request, chat)
       if (when === 'timer' || when === 'race') {
         const timer = await waitForRun(chat, id, 'waiting')
@@ -585,6 +621,7 @@ async function delayedHandoff(
           // Both the inbox and this action have to be waiting on the same row.
           await app.start(request, { pauseDispatch: true })
           await atNextWrite(
+            admin,
             chat,
             timer.id,
             () => {
