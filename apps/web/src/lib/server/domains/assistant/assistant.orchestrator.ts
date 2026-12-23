@@ -11,7 +11,7 @@
  * assistant<->conversation cycle is adjudicated and recorded in GRAPH.md.
  */
 import type { AssistantHandoffReason } from '@/lib/server/db'
-import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationMessageCitation,
   ConversationStreamEvent,
@@ -357,11 +357,13 @@ export async function runAssistantTurnForConversation(
     // The model's own handoff wins when it chose one (one handoff only), and a
     // conversation Quackback AI already handed off (a workflow-step re-engagement) is
     // left with the team it already has.
-    const proposalHandoff =
-      result.escalation?.mode !== 'handoff' &&
-      result.proposedActions.length > 0 &&
-      latest?.status !== 'handed_off'
-    const handsOff = result.escalation?.mode === 'handoff' || proposalHandoff
+    const handoff =
+      result.escalation?.mode === 'handoff'
+        ? result.escalation
+        : result.proposedActions.length > 0 && latest?.status !== 'handed_off'
+          ? proposalHandoffNote(result.proposedActions)
+          : null
+    const waiting = handoff !== null || result.proposedActions.length > 0
 
     // Open an involvement only for a reply that will actually commit.
     // A standalone inability reply still leaves the resolution clock alone.
@@ -386,9 +388,10 @@ export async function runAssistantTurnForConversation(
       title: c.title,
       url: c.url,
     }))
+    let committed = false
     await appendAssistantReply(conversationId, result.text, author, {
       // A filed proposal waits on the team even when no new handoff is needed.
-      waiting: handsOff || result.proposedActions.length > 0,
+      waiting,
       citations: persistedCitations,
       // The model ended the conversation with a tool call before writing these
       // words; posting them must not reopen what it just closed.
@@ -396,61 +399,42 @@ export async function runAssistantTurnForConversation(
         (call) => call.name === 'end_conversation' && call.outcome === 'executed'
       ),
       answer: true,
+      onCommitted: () => {
+        committed = true
+      },
       onInserted: async (tx, messageId) => {
         // The message and preview are still private. The preview UPDATE
         // serializes us with other senders, so a new statement sees the
         // winner even if we waited on its uncommitted conversation row.
         const current = await getLatestInvolvement(conversationId, tx)
         const now = await readTurnState(conversationId, assistantPrincipalId, tx, messageId)
-        const outcome =
-          handsOff || result.proposedActions.length > 0
-            ? 'team'
-            : result.status === 'answered'
-              ? 'answer'
-              : 'unable'
+        const outcome = waiting ? 'team' : result.status === 'answered' ? 'answer' : 'unable'
         if (!(await acceptTurn(tx, conversationId, initial, now, outcome))) {
           throw new SupersededAnswer()
         }
         involvement = current?.status === 'active' ? current : null
-        if (
-          !involvement &&
-          (result.status === 'answered' || result.escalation || proposalHandoff)
-        ) {
+        if (!involvement && (result.status === 'answered' || result.escalation || handoff)) {
           involvement = await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
         }
+        // A promise to transfer a conversation must never be visible
+        // while the assistant can still take the next question. Losing
+        // the claim rolls back this message and the conversation preview.
+        if (handoff) {
+          if (!involvement) throw new Error('assistant handoff requires an involvement')
+          if (!(await recordHandoff(involvement.id, handoff.reason, tx))) {
+            throw new SupersededAnswer()
+          }
+        }
       },
+    }).catch((err) => {
+      if (!handoff || !committed) throw err
+      // The promise and claim are durable. A failed realtime update must
+      // not strand routing. The failure floor ignores completed handoffs.
+      log.warn({ err, conversationId }, 'could not publish the committed handoff reply')
     })
 
-    if (result.escalation?.mode === 'handoff') {
-      if (!involvement) {
-        throw new Error('assistant handoff requires an involvement')
-      }
-      // handoff_to_human was called during the agentic cycle. The model's own
-      // final text is already persisted above; apply the requested operation
-      // and its internal audit note without replacing that text server-side.
-      await escalateToHuman(
-        conversationId,
-        involvement.id,
-        result.escalation.reason,
-        author,
-        result.escalation
-      )
-      return
-    }
-
-    if (proposalHandoff) {
-      if (!involvement) {
-        throw new Error('assistant proposal handoff requires an involvement')
-      }
-      // The confirm card stays in the thread; routing puts it in front of the
-      // teammate who decides it.
-      await escalateToHuman(
-        conversationId,
-        involvement.id,
-        'awaiting_confirmation',
-        author,
-        proposalHandoffNote(result.proposedActions)
-      )
+    if (handoff) {
+      await announceHandoff(conversationId, handoff.reason, author, handoff)
       return
     }
 
@@ -548,7 +532,9 @@ async function runAssistantFailureFloor(
     latest?.status === 'active'
       ? latest
       : await openInvolvement({ conversationId, triggeredBy: 'first_touch' })
-  await escalateToHuman(conversationId, involvement.id, 'system_error', {
+  // The failure floor has no model reply to commit with the decision.
+  if (!(await recordHandoff(involvement.id, 'system_error'))) return
+  await announceHandoff(conversationId, 'system_error', {
     principalId: assistantPrincipalId,
   })
 }
@@ -557,7 +543,7 @@ async function runAssistantFailureFloor(
 function proposalHandoffNote(proposed: readonly { summary: string }[]) {
   const summaries = proposed.map((p) => p.summary.trim().replace(/[.!?]+$/u, ''))
   return {
-    reason: 'awaiting_confirmation',
+    reason: 'awaiting_confirmation' as const,
     customerNeed:
       summaries.length === 1
         ? `a teammate to confirm this action: ${summaries[0]}`
@@ -567,16 +553,9 @@ function proposalHandoffNote(proposed: readonly { summary: string }[]) {
   }
 }
 
-/**
- * Terminal escalation shared by the model-led handoff, the proposal handoff
- * and the failure floor.
- * recordHandoff is the compare-and-set gate: when it loses (a concurrent turn
- * already ended the involvement), every conversation-side effect is skipped,
- * so the customer can never see a second "Connecting you to the team".
- */
-async function escalateToHuman(
+// Only the turn that committed the handoff announces it.
+async function announceHandoff(
   conversationId: ConversationId,
-  involvementId: AssistantInvolvementId,
   reason: AssistantHandoffReason,
   author: ConversationAuthorInput,
   note?: {
@@ -586,8 +565,6 @@ async function escalateToHuman(
     recommendedNextStep: string
   }
 ): Promise<void> {
-  const handed = await recordHandoff(involvementId, reason)
-  if (!handed) return
   await Promise.all([
     ...(note ? [appendAssistantHandoffNote(conversationId, note, author)] : []),
     executeAssistantHandoff(conversationId, reason, author),

@@ -2973,6 +2973,8 @@ interface AppendAssistantReplyOpts {
   waiting: boolean
   /** A queued workflow advances past the reply in this same transaction. */
   onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  /** Runs once the insert commits, before the fallible realtime updates. */
+  onCommitted?: () => void
   onlyIf?: (tx: Transaction) => Promise<boolean>
   citations?: ConversationMessageCitation[]
   contentJson?: TiptapContent | null
@@ -3096,6 +3098,7 @@ export async function appendAssistantReply(
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  opts.onCommitted?.()
   if (opts.answer) {
     void import('@/lib/server/domains/onboarding/try-it').then((m) =>
       m.markTriedForTestConversation(
