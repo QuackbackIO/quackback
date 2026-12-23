@@ -15,7 +15,7 @@ import {
   tickets,
   conversationAttributeDefinitions,
 } from '@/lib/server/db'
-import type { ConversationAttributeOption } from '@/lib/server/db'
+import type { ConversationAttributeOption, Database, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
@@ -153,54 +153,66 @@ export async function setConversationAttribute(
       : ticketFilter(viewer)
     : undefined
   const targetRow = and(eq(table.id, id), scope)
-  const [row] = await db
-    .select({ customAttributes: table.customAttributes })
-    .from(table)
-    .where(targetRow)
-  const missingTarget = () =>
-    'conversationId' in target
-      ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
-      : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-  if (!row) throw missingTarget()
+  // Classification can finish while a teammate is editing. Read the winning
+  // value under the chat lock and hold it until this one field is saved.
+  const protectChoice = src === 'ai' && 'conversationId' in target
+  const save = async (connection: Database | Transaction) => {
+    const selection = connection
+      .select({ customAttributes: table.customAttributes })
+      .from(table)
+      .where(targetRow)
+    const [row] = await (protectChoice ? selection.for('no key update') : selection)
+    const missingTarget = () =>
+      'conversationId' in target
+        ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+        : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    if (!row) throw missingTarget()
 
-  // jsonb is JSON-safe by construction, hence the serializable value type.
-  const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
-  if (src === 'ai' && attributeHasValue(current[key])) {
-    // Occupied by teammate/workflow/customer or a legacy value of unknown
-    // provenance: AI only overwrites its own writes.
-    if (readAttributeValue(current[key])?.src !== 'ai') return current
-  }
-  if (src === 'customer' && attributeHasValue(current[key])) {
-    // Occupied by teammate/workflow/customer or a legacy value of unknown
-    // provenance: a customer write may only fill an empty slot or one only
-    // AI has touched. Unlike the AI rule above, this is a VISIBLE refusal —
-    // see the doc comment.
-    if (readAttributeValue(current[key])?.src !== 'ai') {
-      throw new ValidationError(
-        CUSTOMER_ATTRIBUTE_LOCKED_CODE,
-        `Attribute '${key}' is already set and can no longer be changed by the customer`
-      )
+    // jsonb is JSON-safe by construction, hence the serializable value type.
+    const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    if (src === 'ai' && attributeHasValue(current[key])) {
+      // Occupied by teammate/workflow/customer or a legacy value of unknown
+      // provenance: AI only overwrites its own writes.
+      if (readAttributeValue(current[key])?.src !== 'ai')
+        return { attributes: current, written: false }
     }
+    if (src === 'customer' && attributeHasValue(current[key])) {
+      // Occupied by teammate/workflow/customer or a legacy value of unknown
+      // provenance: a customer write may only fill an empty slot or one only
+      // AI has touched. Unlike the AI rule above, this is a VISIBLE refusal —
+      // see the doc comment.
+      if (readAttributeValue(current[key])?.src !== 'ai') {
+        throw new ValidationError(
+          CUSTOMER_ATTRIBUTE_LOCKED_CODE,
+          `Attribute '${key}' is already set and can no longer be changed by the customer`
+        )
+      }
+    }
+
+    const patch =
+      normalized === null
+        ? sql`${table.customAttributes} - ${key}::text`
+        : sql`${table.customAttributes} || ${JSON.stringify({
+            [key]: {
+              v: normalized,
+              src,
+              at: new Date().toISOString(),
+            } satisfies ConversationAttributeEnvelope,
+          })}::jsonb`
+
+    const [updated] = await connection
+      .update(table)
+      .set({ customAttributes: patch, updatedAt: new Date() })
+      .where(targetRow)
+      .returning({ customAttributes: table.customAttributes })
+
+    if (!updated) throw missingTarget()
+
+    return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
+  const { attributes, written } = protectChoice ? await db.transaction(save) : await save(db)
+  if (!written) return attributes
 
-  const patch =
-    normalized === null
-      ? sql`${table.customAttributes} - ${key}::text`
-      : sql`${table.customAttributes} || ${JSON.stringify({
-          [key]: {
-            v: normalized,
-            src,
-            at: new Date().toISOString(),
-          } satisfies ConversationAttributeEnvelope,
-        })}::jsonb`
-
-  const [updated] = await db
-    .update(table)
-    .set({ customAttributes: patch, updatedAt: new Date() })
-    .where(targetRow)
-    .returning({ customAttributes: table.customAttributes })
-
-  if (!updated) throw missingTarget()
   // Fire conversation.attribute_changed so a workflow can trigger directly off
   // an AI classification (or a teammate/customer edit) instead of only being
   // able to branch on it at handoff. CRITICAL LOOP RULE: never emit for
@@ -254,5 +266,5 @@ export async function setConversationAttribute(
     }
   }
 
-  return updated.customAttributes as Record<string, JsonValue>
+  return attributes
 }
