@@ -1,7 +1,7 @@
 /** A widget send emits two independent opening events. Let the worker
  * choose the workflow before starting a second, unprompted AI turn. */
 import { fromUuid } from '@quackback/ids'
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 import {
   createIncident,
   createService,
@@ -1300,3 +1300,216 @@ for (const [source, sendUpdate] of [
     )
   }
 }
+
+// Observe the actual frames. A late preview may disappear as soon as the
+// request ends, before a DOM assertion sees it.
+async function observeTurn(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  const seen = { typing: 0, activity: 0, preview: 0 }
+  await cdp.send('Network.enable')
+  cdp.on('Network.eventSourceMessageReceived', ({ eventName, data }) => {
+    if (eventName === 'typing') seen.typing++
+    if (eventName === 'assistant_activity') seen.activity++
+    if (eventName === 'assistant_delta' && JSON.parse(data).text) seen.preview++
+  })
+  return seen
+}
+
+for (const entry of ['automatic', 'workflow'] as const) {
+  for (const from of ['chat', 'ticket'] as const) {
+    for (const pending of ['answer', 'handoff'] as const) {
+      for (const delay of [false, true]) {
+        test(`a public reply stops the preview (${entry}, ${from}, pending ${pending}${delay ? ', delayed save' : ''})`, async ({
+          page,
+          marker,
+          request,
+          newTeammate,
+          playwright,
+        }) => {
+          const person = await newTeammate({ roleKey: 'admin' })
+          const api = await person.api(playwright)
+          const question = 'Please check my refund. ' + marker
+          const source = entry === 'workflow' ? instructions(marker) : question
+          const answer = 'The refund is on its way to your card.'
+          const live = await observeTurn(page)
+          try {
+            // A second model round after a tool call can refresh the activity
+            // status as well as streaming the proposed answer.
+            const reply = { text: 'I am checking your refund.', citations: [] }
+            if (pending === 'handoff') {
+              await fakeAi.script({ marker: source, json: reply })
+              await fakeAi.script({
+                marker: source,
+                times: 2,
+                holdAnswer: true,
+                toolCalls: [
+                  {
+                    name: 'handoff_to_human',
+                    arguments: {
+                      reason: 'explicit_request',
+                      customerNeed: 'Missing refund',
+                      attempted: [],
+                      recommendedNextStep: 'Check the refund',
+                    },
+                  },
+                ],
+              })
+            } else {
+              await fakeAi.script({ marker: source, json: reply, holdAnswer: true })
+            }
+            await app.start(request)
+            const rule = entry === 'workflow' ? opening(marker, false) : automaticOnly(marker)
+            if (entry === 'workflow') {
+              rule.graph.nodes = rule.graph.nodes.map((node) =>
+                node.id === 'billing' || node.id === 'other'
+                  ? {
+                      id: node.id,
+                      type: 'action',
+                      action: { type: 'set_priority', priority: 'high' },
+                    }
+                  : node
+              )
+            }
+            await withWorkflows([rule], async ([wid]) => {
+              const chat = await widgetStartConversation(page, question)
+              await fakeAi.waitForHeldAnswer(source)
+              await dispatched(chat, 2)
+              if (entry === 'workflow')
+                expect((await waitForRun(chat, wid, 'waiting')).cursor.waitKind).toBe('assistant')
+              await expect.poll(() => live.activity, { timeout: 15000 }).toBeGreaterThan(0)
+              if (from === 'chat') {
+                await fnOk(api, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+              } else {
+                const ticket = await linkCustomerTicket(api, chat, marker)
+                await fnOk(api, 'sendTicketMessageFn', { ticketId: ticket.id, content: answer })
+              }
+              await expect(page.getByText(answer, { exact: true }).first()).toBeVisible({
+                timeout: 15000,
+              })
+              const before = { ...live }
+              const other = await page.context().newPage()
+              const replay = await observeTurn(other)
+              try {
+                await other.goto('/widget?c=' + encodeURIComponent(chat))
+                await expect(other.getByText(answer, { exact: true }).first()).toBeVisible({
+                  timeout: 15000,
+                })
+                // A typing event proves both subscriptions have flushed any
+                // buffered frames. It does not post another message.
+                async function flush() {
+                  const a = live.typing
+                  const b = replay.typing
+                  await expect
+                    .poll(
+                      async () => {
+                        await fnOk(api, 'sendConversationTypingFn', { conversationId: chat })
+                        return live.typing > a && replay.typing > b
+                      },
+                      { timeout: 15000 }
+                    )
+                    .toBe(true)
+                }
+                await flush()
+                expect.soft(replay.activity, 'reconnect').toBe(0)
+
+                if (delay) {
+                  await supportDb().begin(async (tx) => {
+                    await tx`SET LOCAL lock_timeout='12s'`
+                    await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+                    const row = await conversationRow(chat)
+                    const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM conversations
+                       WHERE id=${row.id as string} FOR NO KEY UPDATE`
+                    await fakeAi.releaseAnswer(source)
+                    await pollFor(
+                      'the answer to reach the chat row before it can commit',
+                      async () => {
+                        const [blocked] = await supportDb()`SELECT pid FROM pg_stat_activity
+                         WHERE datname=current_database() AND usename=current_user
+                         AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+                         AND (query ILIKE '%update%conversations%set%last_message_at%' OR query ILIKE '%from%conversations%for%update%')`
+                        return blocked
+                      },
+                      { timeoutMs: 17000 }
+                    )
+                    await flush()
+                    expect(await answers(chat)).toEqual([answer])
+                    expect.soft(live.preview, 'before the blocked save').toBe(before.preview)
+                    expect.soft(live.activity, 'before the blocked save').toBe(before.activity)
+                  })
+                } else {
+                  await fakeAi.releaseAnswer(source)
+                }
+                await finishTurns(chat)
+                await flush()
+                expect.soft(live.preview, 'original tab').toBe(before.preview)
+                expect.soft(live.activity, 'original tab').toBe(before.activity)
+                expect.soft(replay.preview, 'new tab').toBe(0)
+                expect.soft(replay.activity, 'new tab').toBe(0)
+                expect(await answers(chat)).toEqual([answer])
+                await expectNoHandoff(chat)
+              } finally {
+                await other.close()
+              }
+            })
+          } finally {
+            await fakeAi.clear(source)
+            await api.dispose()
+          }
+        })
+      }
+    }
+  }
+}
+
+// A failed provider cannot write a final answer to clear the live trace.
+// The handoff notice itself ends the visitor's wait.
+test('a handoff notice ends the previous preview without another AI reply', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const first = instructions(marker)
+  const next = 'Can someone check the refund on this invoice? ' + marker
+  try {
+    await fakeAi.script({
+      marker: first,
+      json: { text: 'I am still checking.', citations: [] },
+      holdAnswer: true,
+    })
+    await fakeAi.script({ marker: next, status: 400 })
+    await app.start(request)
+    const rule = opening(marker, false)
+    rule.graph.nodes = rule.graph.nodes.map((node) =>
+      node.id === 'billing' || node.id === 'other'
+        ? { id: node.id, type: 'action', action: { type: 'set_priority', priority: 'high' } }
+        : node
+    )
+    const live = await observeTurn(page)
+    await withWorkflows([rule], async ([id]) => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await fakeAi.waitForHeldAnswer(first)
+      await dispatched(chat, 2)
+      expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+      const activity = page.getByText(
+        /^(Thinking|Searching the knowledge base|Reviewing the conversation)(…|\.\.\.)$/
+      )
+      await expect(activity.first()).toBeVisible({ timeout: 15000 })
+      await widgetSend(page, next)
+      await dispatched(chat, 3)
+      await expect(page.getByText(transferNotice, { exact: true }).first()).toBeVisible({
+        timeout: 15000,
+      })
+      expect(await involvementStates(chat)).toEqual(['handed_off'])
+      const preview = live.preview
+      await expect.soft(activity).toHaveCount(0, { timeout: 2500 })
+      await fakeAi.releaseAnswer(first)
+      await finishTurns(chat)
+      expect(await answers(chat)).toEqual([])
+      expect(await handoffNotices(chat)).toHaveLength(1)
+      expect(live.preview).toBe(preview)
+    })
+  } finally {
+    await fakeAi.clear(first)
+    await fakeAi.clear(next)
+  }
+})

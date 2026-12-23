@@ -191,6 +191,42 @@ async function renderThread(rpc: ReturnType<typeof makeRpc>) {
 }
 
 describe('VisitorConversationThread catches up when the stream first opens', () => {
+  it('ends the visible AI preview when a handoff has no final reply', async () => {
+    const rpc = makeRpc(async () => ({ messages: [message], hasMore: false }))
+    const stream = await renderThread(rpc)
+    act(() => stream.onopen?.())
+    const preview = 'I am checking your refund'
+    act(() => {
+      stream.emit('assistant_activity', {
+        kind: 'assistant_activity',
+        conversationId: CONVERSATION_ID,
+        status: 'thinking',
+      })
+      stream.emit('assistant_delta', {
+        kind: 'assistant_delta',
+        conversationId: CONVERSATION_ID,
+        text: preview,
+      })
+    })
+    expect(await screen.findByText(preview)).toBeInTheDocument()
+    act(() =>
+      stream.emit('message', {
+        kind: 'message',
+        conversationId: CONVERSATION_ID,
+        message: {
+          ...message,
+          id: 'notice',
+          senderType: 'system',
+          content: '',
+          systemEvent: { kind: 'assistant_handoff' },
+        },
+      })
+    )
+    expect(await screen.findByText('Connecting you to the team')).toBeInTheDocument()
+    expect(screen.queryByText(preview)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
+  })
+
   const stageMessage = (id: string, stageLabel: string) => ({
     ...message,
     id,
