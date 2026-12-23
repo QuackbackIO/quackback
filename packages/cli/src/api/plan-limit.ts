@@ -87,6 +87,20 @@ function entitlementProblem(body: Record<string, unknown>, requestId?: string) {
   )
 }
 
+function limitHint(limit: string | undefined, max: number | undefined) {
+  // Billing usage does not list the rolling limits for invitation emails.
+  if (limit === 'teamInvitesPerDay' || limit === 'portalInvitesPerDay') {
+    if (max === 0 || max === undefined) {
+      return 'Ask a workspace administrator to check the daily invitation limit.'
+    }
+    return 'Each invitation email counts for 24 hours. Canceling an invitation does not lower the count. Try again when the count is below the limit.'
+  }
+  if (!limit || limit === 'maxStatusMonitorLocations' || limit === 'apiRequestsPerMinute') {
+    return 'Ask a workspace administrator to check this limit before trying again.'
+  }
+  return 'Check quackback billing usage or ask a billing administrator to review the plan.'
+}
+
 export function planLimitProblem(body: unknown, requestId?: string) {
   if (!object(body)) return
   if (body.error === 'entitlement_required') return entitlementProblem(body, requestId)
@@ -112,7 +126,7 @@ export function planLimitProblem(body: unknown, requestId?: string) {
       max,
       current,
       retryable: false,
-      hint: 'Check quackback billing status or ask a billing administrator to review the plan.',
+      hint: limitHint(limit, max),
     },
     402
   )

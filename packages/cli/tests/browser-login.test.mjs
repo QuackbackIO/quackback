@@ -57,19 +57,21 @@ async function device(
   })
   const list = async () => (await cli(['auth', 'list', '--json'])).data
   async function login({ args = ['--url', origin], answers = ['yes'], code = 0 } = {}) {
+    const before = code !== 0 && args.includes('--replace') ? await list() : []
     const result = await cli(['auth', 'login', '--browser', '--manual', '--human', ...args], {
       code,
       env: {
         NODE_OPTIONS: '--import=' + terminal,
         LOGIN_TEST_ORIGIN: origin,
         LOGIN_TEST_ANSWERS: JSON.stringify(answers),
+        ...(args.includes('--replace') && code === 0 ? { LOGIN_TEST_REPLACE: 'yes' } : {}),
       },
     })
     assert.ok(!JSON.stringify(result).includes(deviceCode))
     assert.ok(!JSON.stringify(result).includes(key))
     if (code !== 0) {
       assert.doesNotMatch(result.stderr, /Test keyring saved/)
-      assert.deepEqual(await list(), [])
+      assert.deepEqual(await list(), before)
     }
     return result
   }
@@ -84,6 +86,31 @@ if (process.platform !== 'linux') {
   })
 } else {
   for (const hosting of ['self-hosted', 'cloud']) {
+    test('browser replacement keeps the saved ' + hosting + ' workspace', async (t) => {
+      const exchange = { body: { ...approval } }
+      const identity = {}
+      const { login, origin, list, cwd } = await device(t, { hosting, identity, exchange })
+      const args = ['--url', origin, '--profile', 'team']
+      await login({ args })
+      const replace = { args: [...args, '--replace'] }
+      const { stdout, stderr } = await login(replace)
+      assert.match(stderr, /Replace the key for profile team/)
+      assert.match(stderr, /Test keyring saved one item\nTest keyring cleared one item/)
+      assert.match(stdout, /Replaced the key for profile team/)
+      assert.equal((await list())[0].workspaceId, workspaceId)
+      const file = join(cwd, 'config/quackback/profiles.json')
+      const saved = await readFile(file, 'utf8')
+      const cancel = await login({ ...replace, code: 3, answers: ['no'] })
+      assert.match(cancel.stderr, /cancelled/i)
+      assert.equal(await readFile(file, 'utf8'), saved)
+      identity.workspaceId = 'workspace_' + '0'.repeat(26)
+      exchange.body.workspaceId = identity.workspaceId
+      const moved = await login({ ...replace, code: 1 })
+      assert.match(moved.stderr, /wrong_workspace/)
+      assert.match(moved.stderr, /Revoke it/)
+      assert.equal(await readFile(file, 'utf8'), saved)
+    })
+
     test(
       'browser login saves verified ' + hosting + ' access after pending approval',
       async (t) => {

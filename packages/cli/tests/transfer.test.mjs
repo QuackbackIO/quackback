@@ -92,7 +92,7 @@ async function setup(t) {
             ? {
                 id: boardId,
                 name: 'Feature requests',
-                visibility: 'private',
+                visibility: body.visibility,
                 revision: 'b'.repeat(64),
               }
             : {
@@ -103,6 +103,21 @@ async function setup(t) {
                 locale: 'en',
                 revision: 'b'.repeat(64),
               },
+      }
+      if (body.updateDrafts) {
+        const replace = state.mode === 'draftUpdate'
+        state.summary.updates = replace
+          ? [
+              {
+                record: 1,
+                articleId: 'article_' + suffix,
+                previous: 'a'.repeat(64),
+                proposed: 'b'.repeat(64),
+              },
+            ]
+          : []
+        state.summary.totals.update = state.summary.updates.length
+        state.summary.totals.create -= state.summary.totals.update
       }
       return send({ data: state.summary })
     }
@@ -432,6 +447,10 @@ test('documents follow Mintlify order and include only selected bodies and link 
     env,
   })
   assert.equal(r.data.destination.visibility, 'draft')
+  const refused = await cli(apply, { env, code: 3 })
+  assert.match(refused.error.warnings[0], /unpublished drafts/)
+  assert.match(refused.error.warnings[1], /no import undo/)
+  assert.equal(state.writes, 0)
   const { records } = state.selected
   assert.deepEqual(
     records.map((row) => row.title),
@@ -441,6 +460,58 @@ test('documents follow Mintlify order and include only selected bodies and link 
   assert.equal(records[1].links[0].target, records[0].id)
   assert.doesNotMatch(JSON.stringify(state.selected), /never-sent|Secret project name|docs:example/)
 })
+
+test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
+  const { cli, env, state, file } = await setup(t)
+  await file('docs/page.md', '# Welcome')
+  await file(
+    'map.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'docs:example',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  for (const mode of ['create', 'draftUpdate']) {
+    state.mode = mode
+    const output = mode + '.json'
+    await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], { env })
+    const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
+    assert.equal(error.code, 'confirmation_required')
+    assert.match(error.warnings[0], /unpublished drafts/)
+    assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
+    assert.match(error.warnings[1], /no import undo/)
+    assert.equal(state.writes, 0)
+  }
+})
+
+for (const visibility of ['private', 'public']) {
+  test(
+    'applying a ' + visibility + ' post import explains who can see it before approval',
+    async (t) => {
+      const { cli, file, env, state, calls } = await setup(t)
+      await file('map.json', JSON.stringify({ ...mapping, visibility }))
+      const saved = await cli(plan, { env })
+      const before = calls.length
+      const { error } = await cli(apply, { env, code: 3 })
+      assert.equal(error.code, 'confirmation_required')
+      assert.match(
+        error.warnings[0],
+        visibility === 'public' ? /^PUBLIC.*visible to everyone immediately/ : /team only/i
+      )
+      assert.match(error.warnings[1], /no import undo/)
+      assert.equal(saved.data.destination.visibility, visibility)
+      assert.doesNotMatch(
+        JSON.stringify(error),
+        /example.org|secret-cell|Feature requests|Requested feature/
+      )
+      assert.ok(calls.slice(before).every((c) => c.method === 'GET'))
+      assert.equal(state.writes, 0)
+    }
+  )
+}
 
 test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {
   const { cli, env, state, calls } = await setup(t)
