@@ -550,6 +550,16 @@ export async function prepareInputs(
     if (ep.command === 'email set-sender' && body.mode === 'inbox' && body.surface !== 'support')
       usage('Only support replies can come from the inbox.')
   }
+  if (
+    ep.key === 'PATCH /help-center/articles/{articleId}' &&
+    typeof body.publishedAt === 'string' &&
+    Date.parse(body.publishedAt) > Date.now()
+  )
+    usage(
+      'Articles cannot be scheduled. Save your edits without ' +
+        (named ? '--published-at' : 'publishedAt') +
+        '. To publish now, run quackback articles publish <article-id>.'
+    )
   if (ep.command === 'integration-sync recover') {
     if (
       body.action === 'link_existing'
