@@ -18,6 +18,17 @@ import {
 import { fnOk } from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
 import { createTeam } from '../../support/teammates'
+import {
+  CLIENT_IP_HEADER,
+  clientIpFor,
+  deliveriesOf,
+  expectSigned,
+  subscribe,
+  unsubscribe,
+} from '../../support/webhooks'
+import { createSupportApiKey } from '../../utils/db-helpers'
+import { sink } from '../../support/webhook-sink-client'
+
 const delivery = 'assistant-handoff'
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(async () => {
@@ -466,6 +477,213 @@ for (const outcome of [
           await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
         } finally {
           await Promise.all([admin.dispose(), visitor.dispose()])
+        }
+      }
+    }
+  )
+}
+
+const assignmentFaults = [
+  'uninterrupted',
+  'notice failure',
+  'event failure',
+  'restart before notice',
+  'restart before event',
+] as const
+for (const at of assignmentFaults) {
+  test(
+    'a handoff assignment records its event and notice (' + at + ')',
+    async ({ baseURL, playwright, request, marker, newTeammate }) => {
+      const sql = supportDb()
+      await app.start(request)
+      const teammate = await newTeammate({ roleKey: 'admin' })
+      const admin = await teammate.api(playwright)
+      const api = await playwright.request.newContext({
+        baseURL,
+        extraHTTPHeaders: {
+          authorization: 'Bearer ' + createSupportApiKey(teammate.email),
+          [CLIENT_IP_HEADER]: clientIpFor(marker),
+          connection: 'close',
+        },
+      })
+      const hook = await subscribe(api, marker, ['conversation.assigned'])
+      const notice = at.includes('notice')
+      const restart = at.startsWith('restart')
+      const responder = await newTeammate({ roleKey: 'support_lead' })
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      const attrs = await fnOk<{ id: string; key: string; aiDetect: boolean }[]>(
+        admin,
+        'listConversationAttributesFn',
+        {},
+        { method: 'GET' }
+      )
+      const def = attrs.find((d) => d.key === 'issue_type')!
+      const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
+      let online: Awaited<ReturnType<typeof goOnline>> | undefined
+      try {
+        await clear()
+        await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+        await fnOk(admin, 'updateConversationRoutingFn', {
+          enabled: true,
+          strategy: 'auto_assign_active',
+        })
+        await scriptAssistantOutcome(marker, 'explicit_request', { holdAnswer: true })
+        await fakeAi.script({
+          marker: classify,
+          times: 1,
+          holdClassification: true,
+          json: { results: [] },
+        })
+        const { conversationId: chat } = await customerSays(
+          visitor,
+          'Could someone help with a duplicate payment? ' + marker
+        )
+        const events = async (kind: string) =>
+          (await sql`SELECT event_id FROM events WHERE type=${kind} AND entity_id=${chat}`).length
+        await fakeAi.waitForHeldAnswer(marker)
+        expect((await conversationState(chat)).assignedAgent).toBeNull()
+        await fakeAi.releaseAnswer(marker)
+        await fakeAi.waitForHeldAnswer(classify)
+        expect(
+          (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
+        ).toHaveLength(1)
+        // Make a real, pending handoff claim again after server restart. Only
+        // this teammate is online when that claim is routed.
+        await app.crash()
+        await fakeAi.releaseAnswer(classify)
+        const held =
+          await sql`UPDATE job_queue SET status='pending', locked_until=null,locked_by=null,lease_token=null,
+      run_at=now()+interval '1 hour' WHERE queue=${delivery} AND payload->>'conversationId'=${chat} AND status='running' RETURNING job_id`
+        expect(held).toHaveLength(1)
+        await app.start(request)
+        online = await goOnline(responder)
+        const id = held[0].job_id
+        const release = () =>
+          sql`UPDATE job_queue SET run_at=now() WHERE job_id=${id} AND status='pending'`
+        const snapshot = async () => ({
+          assigned: (await conversationState(chat)).assignedAgent === responder.principalId,
+          notices: (await assignmentNotices(chat)).length,
+          events: await events('conversation.assigned'),
+        })
+        expect((await conversationState(chat)).assignedAgent).toBeNull()
+        expect(await snapshot()).toEqual({ assigned: false, notices: 0, events: 0 })
+
+        const absent = { assigned: false, notices: 0, events: 0 }
+        const finished = { assigned: true, notices: 1, events: 1 }
+        // On older workers the assignment event was detached. Hold the
+        // classifier so the only possible event writer is that assignment.
+        await fakeAi.clear(classify)
+        await fakeAi.script({
+          marker: classify,
+          times: 1,
+          holdClassification: !notice && at !== 'uninterrupted',
+          json: { results: [] },
+        })
+        if (at !== 'uninterrupted') {
+          await sql.begin(async (tx) => {
+            await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+            await tx`SET LOCAL lock_timeout='8s'`
+            if (notice) await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+            else await tx`LOCK TABLE events IN SHARE MODE`
+            const [lock] = await tx`SELECT pg_backend_pid() AS pid`
+            await release()
+            const pattern = notice ? '%insert%conversation_messages%' : '%insert%events%'
+            const gate =
+              () => sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND
+           ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${pattern}`
+            const writer = await pollFor(
+              'assignment write behind the lock',
+              async () => (await gate())[0],
+              { timeoutMs: 20000 }
+            )
+            expect(await gate()).toHaveLength(1)
+            const [job] = await sql`select status, attempts from job_queue where job_id=${id}`
+            expect(job).toMatchObject({ status: 'running', attempts: 2 })
+            expect.soft(await snapshot()).toEqual(absent)
+            if (restart) {
+              await app.crash()
+              online?.close()
+            }
+            // Cancel just this test server's blocked statement. A dead
+            // connection can disappear on its own after a restart.
+            const cancelled = await sql`SELECT pg_cancel_backend(pid) as ok FROM pg_stat_activity
+             WHERE datname=current_database() AND usename=current_user AND pid=${writer.pid}
+             AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${pattern}`
+            if (!restart || cancelled.length) expect(cancelled).toMatchObject([{ ok: true }])
+            await pollFor('blocked query ended', async () => ((await gate()).length ? null : true))
+          })
+          await fakeAi.clear(classify)
+          await fakeAi.script({ marker: classify, times: 1, json: { results: [] } })
+          if (restart) {
+            const [again] =
+              await sql`UPDATE job_queue SET status='pending',locked_by=null,lease_token=null,
+           locked_until=null,run_at=now()+interval '1 hour'
+           WHERE job_id=${id} AND status='running' RETURNING attempts`
+            expect(again.attempts).toEqual(2)
+            await app.start(request)
+            online = await goOnline(responder)
+          } else {
+            await pollFor(
+              'the live handoff to retry or succeed',
+              async () => {
+                const [j] = await sql`select status, attempts from job_queue where job_id=${id}`
+                return j.status !== 'running' || j.attempts > 2 ? j : null
+              },
+              { timeoutMs: 25000 }
+            )
+          }
+        }
+        await release()
+        const receipt = await pollFor(
+          'handoff acknowledged',
+          async () =>
+            (
+              await sql`SELECT attempts FROM job_queue WHERE job_id=${id}
+          AND status='succeeded' AND payload->>'dispatched'='true'`
+            )[0],
+          { timeoutMs: 32000 }
+        )
+        expect.soft(receipt.attempts).toBe(at === 'uninterrupted' ? 2 : 3)
+        expect(await events('assistant.handed_off')).toBe(1)
+        expect(
+          (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
+        ).toHaveLength(1)
+        const result = await snapshot()
+        if (result.events) {
+          const [sent] = await deliveriesOf(marker, 'conversation.assigned', chat)
+          expectSigned(sent, hook.secret)
+          expect(JSON.parse(sent.body).data).toMatchObject({
+            previousAgentPrincipalId: null,
+            assignedAgentPrincipalId: responder.principalId,
+          })
+          await pollFor(
+            'assigned event acknowledged',
+            async () =>
+              (
+                await sql`SELECT id FROM job_queue WHERE queue='events' AND status='succeeded' AND payload#>>'{config,webhookId}'=${hook.id} AND payload#>>'{event,type}'='conversation.assigned'`
+              )[0]
+          )
+        }
+        // Shut down any remaining publisher before counting the final rows.
+        online.close()
+        await app.crash()
+        expect(await snapshot()).toEqual(finished)
+        expect(
+          (await sink.deliveries(marker)).filter(
+            (d) =>
+              d.headers['x-quackback-event'] === 'conversation.assigned' && d.body.includes(chat)
+          )
+        ).toHaveLength(1)
+      } finally {
+        online?.close()
+        await clear()
+        try {
+          await app.start(request)
+          await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
+        } finally {
+          await unsubscribe(api, hook)
+          await Promise.all([api.dispose(), admin.dispose(), visitor.dispose()])
         }
       }
     }
