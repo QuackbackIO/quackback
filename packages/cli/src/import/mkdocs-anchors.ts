@@ -9,6 +9,14 @@ export interface MkdocsOptions {
   attributes: boolean
   footnotes: boolean
   snippets: boolean
+  emoji: boolean
+  smartDashes: boolean
+  inlineHilite: boolean
+  critic: boolean
+  reviewExtensions?: string
+  keys: boolean
+  symbols?: Record<string, unknown>
+  math?: Record<string, unknown>
   fences: FenceMode
 }
 
@@ -16,15 +24,44 @@ const extra = ['extra', 'markdown.extensions.extra', 'pymdownx.extra']
 const attributeExtensions = new Set(['attr_list', 'markdown.extensions.attr_list', ...extra])
 const footnoteExtensions = new Set(['footnotes', 'markdown.extensions.footnotes', ...extra])
 
+// These extensions preserve ordinary heading text in our MkDocs builds.
+// Other extensions need a manual check when a link depends on heading order.
+const standardHeadings = new Set([
+  'toc',
+  'attr_list',
+  'fenced_code',
+  'tables',
+  'admonition',
+  'codehilite',
+  'def_list',
+  'footnotes',
+  'extra',
+  'abbr',
+  'meta',
+  'md_in_html',
+  'sane_lists',
+  'pymdownx.details',
+  'pymdownx.tabbed',
+  'pymdownx.extra',
+  'pymdownx.highlight',
+  'pymdownx.superfences',
+])
+
 export function mkdocsOptions(extensions: unknown): MkdocsOptions {
   const result: MkdocsOptions = {
     customToc: false,
     attributes: false,
     footnotes: false,
     snippets: false,
+    emoji: false,
+    smartDashes: false,
+    inlineHilite: false,
+    critic: false,
+    keys: false,
     fences: 'standard',
   }
   let highlight = true
+  const review = new Set<string>()
   for (const entry of Array.isArray(extensions) ? extensions : [extensions]) {
     const names = object(entry) ? Object.keys(entry) : [entry]
     if (names.includes('pymdownx.superfences') || names.includes('pymdownx.extra'))
@@ -34,6 +71,31 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (names.some((name) => typeof name === 'string' && footnoteExtensions.has(name)))
       result.footnotes = true
     if (names.includes('pymdownx.snippets')) result.snippets = true
+    if (names.includes('pymdownx.emoji')) result.emoji = true
+    if (names.includes('pymdownx.keys')) result.keys = true
+    if (names.includes('pymdownx.inlinehilite')) result.inlineHilite = true
+    if (names.includes('pymdownx.critic')) result.critic = true
+    for (const name of names) {
+      if (
+        typeof name !== 'string' ||
+        standardHeadings.has(name.replace(/^markdown\.extensions\./, ''))
+      )
+        continue
+      if (review.size < 3) review.add(/^[\w.-]{1,60}$/.test(name) ? name : 'a custom extension')
+      else if (!review.has(name)) review.add('other extensions')
+    }
+    if (names.includes('smarty') || names.includes('markdown.extensions.smarty')) {
+      const value = object(entry) && (entry.smarty ?? entry['markdown.extensions.smarty'])
+      result.smartDashes = !object(value) || value.smart_dashes !== false
+    }
+    if (names.includes('pymdownx.smartsymbols')) {
+      const value = object(entry) && entry['pymdownx.smartsymbols']
+      result.symbols = object(value) ? value : {}
+    }
+    if (names.includes('pymdownx.arithmatex')) {
+      const value = object(entry) && entry['pymdownx.arithmatex']
+      result.math = object(value) ? value : {}
+    }
     if (!object(entry)) continue
     const config = entry['pymdownx.highlight']
     if (object(config) && config.use_pygments === false) highlight = false
@@ -41,6 +103,7 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (object(toc) && ('slugify' in toc || ('separator' in toc && toc.separator !== '-')))
       result.customToc = true
   }
+  if (review.size) result.reviewExtensions = [...review].join(', ')
   if (result.fences === 'super' && !highlight) result.fences = 'plain'
   return result
 }
@@ -121,6 +184,14 @@ export function headingLayout(
   if (node.type === 'heading') {
     checked.add(start.line - 1)
     checked.add(end.line - 1)
+    // The draft converter keeps the closing marks after a tab. Its
+    // section alias can then resolve to a different heading.
+    if (start.line === end.line && /\t#+[ \t\r]*$/.test(first))
+      return {
+        line: start.line,
+        message:
+          'Replace the tab before the closing # marks with a space. Then check the heading links again.',
+      }
     const separate = !lines[start.line - 2]?.trim()
     const atx = start.line === end.line && /^#{1,6}[ \t]+/.test(first)
     const underline =
@@ -243,6 +314,132 @@ export function headingFootnote(node: Nodes, source: string, notes: Set<string>)
   return 'children' in node && node.children.some((child) => headingFootnote(child, source, notes))
 }
 
+function headingSlug(name: string) {
+  return name
+    .normalize('NFKD')
+    .replace(/[^\x00-\x7f]/g, '')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, '-')
+}
+
+// Keep the source delimiters, even if Markdown splits a formula across
+// emphasis nodes. Ignore link destinations. A placeholder separates text
+// on either side of a code span without treating its content as markup.
+function headingSource(node: Nodes, source: string): string {
+  if (node.type === 'text' && node.position)
+    return source.slice(node.position.start.offset, node.position.end.offset)
+  return 'children' in node
+    ? node.children.map((child) => headingSource(child, source)).join('')
+    : 'x'
+}
+
+function hasFormula(text: string, settings: Record<string, unknown>) {
+  const syntax = settings.inline_syntax
+  const dollars = !Array.isArray(syntax) || syntax.includes('dollar')
+  const brackets = !Array.isArray(syntax) || syntax.includes('round')
+  const smart = settings.smart_dollar !== false
+  let open = -1
+  let round = false
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') {
+      const next = text[++i]
+      if (brackets && next === '(') round = true
+      if (round && next === ')') return true
+    } else if (dollars && text[i] === '$') {
+      if (open !== -1 && i > open + 1 && (!smart || !/\s/.test(text[i - 1]!))) return true
+      open = smart && /\s/.test(text[i + 1] ?? '') ? -1 : i
+    }
+  }
+  return false
+}
+
+function symbolsChange(text: string, settings: Record<string, unknown>) {
+  const replaced = text.replace(/\([cr]\)|\+\/-|<-->|(?<!-)-->|<--(?!-)/g, (symbol) => {
+    const key =
+      symbol === '(c)'
+        ? 'copyright'
+        : symbol === '(r)'
+          ? 'registered'
+          : symbol === '+/-'
+            ? 'plusminus'
+            : 'arrows'
+    return settings[key] === false ? symbol : ''
+  })
+  return text !== replaced && headingSlug(text) !== headingSlug(replaced)
+}
+
+// CriticMarkup runs before Markdown. Even a paragraph can become a
+// heading, or an edit can remove several headings. Check the whole page.
+export function trackedEditLine(source: string) {
+  let first = source.length
+  for (const mark of ['--', '++', '~~', '>>', '==']) {
+    const start = source.indexOf('{' + mark)
+    if (start === -1 || start >= first) continue
+    const end = (mark === '>>' ? '<<' : mark) + '}'
+    if (source.includes(end, start + 3)) first = start
+  }
+  return first === source.length ? undefined : source.slice(0, first).split(/\r\n|\r|\n/).length
+}
+
+// InlineHilite removes a language marker immediately after the opening
+// backticks. Check the source before CommonMark trims padded code spans.
+function hasLanguageMarker(node: Nodes, source: string): boolean {
+  if (node.type === 'inlineCode' && node.position)
+    return /^`+(?:#!|:{3,})[\p{L}\p{N}_#.+-]*\s/u.test(
+      source.slice(node.position.start.offset, node.position.end.offset)
+    )
+  return 'children' in node && node.children.some((child) => hasLanguageMarker(child, source))
+}
+
+// A replacement can reserve a different ID and move a later link to the
+// wrong heading. Links to the whole page still work.
+export function headingReplacement(
+  node: Extract<Nodes, { type: 'heading' }>,
+  source: string,
+  options: MkdocsOptions | undefined,
+  attributeLength = 0
+): string | undefined {
+  const text = headingSource(node, source)
+  const raw = attributeLength ? text.trimEnd().slice(0, -attributeLength) : text
+  // The editor keeps some named references as text. The CLI can decode
+  // one and use a different alias, even without a Markdown extension.
+  // Both parsers decode numeric references such as &#8212; and &#x2014;.
+  if (/&(?!(?:amp|lt|gt|quot);)[a-zA-Z][a-zA-Z0-9]+;/.test(raw))
+    return 'an HTML character reference'
+  if (!options) return
+  if (options.inlineHilite && hasLanguageMarker(node, source))
+    return 'a language marker in inline code'
+  if (options.smartDashes && raw.includes('--')) {
+    const replaced = raw.replace(/(?<!-)---?(?!-)/g, '')
+    if (headingSlug(raw) !== headingSlug(replaced)) return 'a dash'
+  }
+  // One or more keys, each followed by a plus, then the final plus.
+  if (
+    options.keys &&
+    /\+\+(?:(?:[\p{L}\p{N}_-]+|"(?:\\.|[^"\\])+"|'(?:\\.|[^'\\])+')\+)+\+/u.test(raw)
+  )
+    return 'a keyboard shortcut'
+  if (options.emoji && /:(?!\d{1,2}:)[+\w-]+:/.test(raw.replace(/\\\\|\\:/g, ' ')))
+    return 'an emoji code'
+  if (options.symbols && symbolsChange(raw, options.symbols)) return 'a symbol shortcut'
+  const math = options.math
+  if (math && hasFormula(raw, math)) {
+    // By default, preview text and script text both contribute to the ID.
+    // Generic output and scripts without a preview use the text once.
+    const single = math.generic === true ? !math.tex_inline_wrap : math.preview === false
+    if (!single) return 'a formula'
+    // A formula can include Markdown markers. Underscores survive in
+    // the source ID but disappear when parsed as emphasis in a draft.
+    if (node.position && node.children.some((n) => n.type !== 'text')) {
+      const original = source.slice(node.position.start.offset, node.position.end.offset)
+      if (headingSlug(original) !== headingSlug(raw)) return 'a formula'
+    }
+  }
+  return undefined
+}
+
 // attr_list removes attributes attached to inline elements before MkDocs
 // creates a heading ID. Check the raw opening brace so escaped text and
 // paths such as /users/{id} stay literal.
@@ -258,7 +455,12 @@ function inlineAttributes(node: Nodes, source: string): boolean {
 // Read a literal trailing attribute list from the last text node. Leave
 // code spans alone. A complex list could reserve another heading's ID.
 // Return null when we cannot determine the IDs on this page reliably.
-export function headingAttributes(name: string, tail: string, heading: Nodes, source: string) {
+export function headingAttributes(
+  name: string,
+  tail: string,
+  heading: Extract<Nodes, { type: 'heading' }>,
+  source: string
+) {
   if (name.includes('}') && inlineAttributes(heading, source)) return null
   const end = tail.trimEnd()
   if (!end.endsWith('}')) return
@@ -276,7 +478,16 @@ export function headingAttributes(name: string, tail: string, heading: Nodes, so
       id = token.slice(1)
     }
   }
-  return { title: name.trimEnd().slice(0, -block.length).trim(), id }
+  // With spaces after closing hashes, Python-Markdown keeps the hashes.
+  // The braces are then part of the title. CommonMark drops the hashes.
+  const from = heading.children.at(-1)?.position?.end.offset
+  if (
+    from !== undefined &&
+    heading.position &&
+    /#[ \t]+$/.test(source.slice(from, heading.position.end.offset))
+  )
+    return { title: name, id: undefined }
+  return { title: name.trimEnd().slice(0, -block.length).trim(), id, attributeLength: block.length }
 }
 
 // Python-Markdown's default toc extension folds accents and joins runs of
@@ -296,13 +507,7 @@ export function mkdocsTargets(headings: Heading[]) {
   }
   for (const { name, alias, explicit, orderDependent } of headings) {
     if (explicit) continue
-    const slug = name
-      .normalize('NFKD')
-      .replace(/[^\x00-\x7f]/g, '')
-      .replace(/[^\w\s-]/g, '')
-      .trim()
-      .toLowerCase()
-      .replace(/[-\s]+/g, '-')
+    const slug = headingSlug(name)
     if (slug.length > 2048) continue
     // A repeated "a_3" needs the first unused ID at or above "a_4".
     // Remember the end of each occupied run. A single counter per base
