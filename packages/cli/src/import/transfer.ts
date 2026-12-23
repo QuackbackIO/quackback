@@ -322,7 +322,9 @@ async function plan(source: string, opts: Options): Promise<Result> {
       : v.destination.id !== body.categoryId || v.destination.authorId !== body.authorId)
   )
     throw protocolError()
-  const artifact = { version: 1, kind, destination, review: v }
+  // Keep the local batch label outside the server review. Only the review
+  // identifies the staged changes when the caller applies this plan.
+  const artifact = { version: 1, kind, destination, review: v, ...(batch ? { batch } : {}) }
   await writeJson(opts.out, artifact)
   return {
     data: v,
@@ -341,7 +343,9 @@ async function plan(source: string, opts: Options): Promise<Result> {
         ? 'Linked articles stay together. New drafts can appear in a different order.\n'
         : '') +
       summary(client.origin, v) +
-      '\nPrivate reference saved. Nothing has been applied.',
+      (batch
+        ? '\nThe private plan file includes the batch ID and plan ID. This command did not apply changes.'
+        : '\nPrivate reference saved. Nothing has been applied.'),
   }
 }
 
@@ -516,11 +520,13 @@ async function verify(id: string, opts: Options): Promise<Result> {
     matched: data.matched,
     complete: data.complete,
   }
+  const urlsVerified =
+    !urls ||
+    (urls.every((row) => row.match === 'matched' && row.targetPath) &&
+      urls.filter((row) => !row.redirect).length === v.totals.rows)
   const complete =
     data.complete &&
-    (!urls ||
-      (urls.every((row) => row.match === 'matched' && row.targetPath) &&
-        urls.filter((row) => !row.redirect).length === v.totals.rows)) &&
+    urlsVerified &&
     historicalVotes === (v.historicalVotes ?? 0) &&
     data.matched === matched &&
     matched === v.totals.rows &&
@@ -535,12 +541,22 @@ async function verify(id: string, opts: Options): Promise<Result> {
     expected: v.totals.rows,
     scope: 'selected records',
   }
+  const fields = urlsVerified ? 'data.records' : 'data.urls and data.records'
   const error = complete
     ? undefined
     : {
         code: 'incomplete_transfer',
-        message:
-          'Some selected records are missing, duplicated or changed. Review the reconciliation report.',
+        message: urlsVerified
+          ? 'The CLI could not verify all records in this run.'
+          : 'The CLI could not verify all website URLs in this run.',
+        hint:
+          (opts.report
+            ? `Check ${fields} in the saved report.`
+            : `Check ${fields} in the JSON output (--json). To save a report, use --report with a new file name.`) +
+          (v.kind === 'article' && data.records.some((row) => row.match === 'changed')
+            ? ' A later sync can change a draft. Someone may also have edited or published it.'
+            : '') +
+          ' Check the workspace before you retry.',
       }
   if (opts.report)
     await writeJson(opts.report, { schemaVersion: 1, data: report, meta, error: error ?? null })
@@ -556,7 +572,13 @@ async function verify(id: string, opts: Options): Promise<Result> {
         : '') +
       (urls
         ? '\n' +
-          urls.map((row) => row.sourceUrl + ' → ' + (row.targetPath ?? row.match)).join('\n') +
+          urls
+            .map((row) => {
+              const target =
+                row.match === 'matched' ? (row.targetPath ?? 'No draft URL') : row.match
+              return row.sourceUrl + ' → ' + target
+            })
+            .join('\n') +
           '\nDraft URLs only. No redirects were installed.'
         : '') +
       (opts.report ? '\nPrivate report saved.' : ''),

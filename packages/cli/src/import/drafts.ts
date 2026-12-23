@@ -42,7 +42,9 @@ export function updateSummary(review: ImportReview) {
     'Draft updates  ' +
       review.updates.length +
       ' · existing URLs retained · no publishing or deletions',
-    ...review.updates.slice(0, 12).map((u) => '  Record ' + u.record + ' → ' + u.articleId),
+    ...review.updates
+      .slice(0, 12)
+      .map((u) => '  Record ' + u.record + ' in this plan → ' + u.articleId),
     ...(review.updates.length > 12
       ? ['  See the saved review for all ' + review.updates.length + ' records.']
       : []),
@@ -110,7 +112,7 @@ export async function diffDraft(
   }
   if (!opts.record && pending.length > 1)
     usage(
-      'Use --record with one reviewed source record number. Choices include ' +
+      'Use --record with a record number in this plan. Choices include ' +
         pending
           .slice(0, 8)
           .map((u) => u.record)
