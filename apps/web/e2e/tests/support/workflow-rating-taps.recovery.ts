@@ -488,7 +488,7 @@ for (const timing of [
     }
   )
 }
-test('a fresh close takes the slot of a waiting manual survey', async ({
+test('a fresh close takes the slot of a waiting manual menu', async ({
   marker,
   newTeammate,
   playwright,
@@ -496,6 +496,35 @@ test('a fresh close takes the slot of a waiting manual survey', async ({
   const customer = await seedPerson(marker, 'customer')
   const visitor = await apiAs(playwright, customer)
   const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  // A survey requires a closed chat. Use buttons to park on an open chat.
+  const menu: WorkflowSpec = {
+    name: 'Manual menu ' + marker,
+    class: 'customer_facing',
+    triggerType: 'assistant.handed_off',
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'ask',
+          type: 'reply_buttons',
+          body: doc('How can we help?'),
+          options: [
+            { key: 'orders', label: 'Orders' },
+            { key: 'sales', label: 'Sales' },
+          ],
+          allowTyping: false,
+        },
+        { id: 'orders', type: 'message', body: doc('Order support') },
+        { id: 'sales', type: 'message', body: doc('Sales support') },
+      ],
+      edges: [
+        { from: 'start', to: 'ask' },
+        { from: 'ask', to: 'orders', branch: 'orders' },
+        { from: 'ask', to: 'sales', branch: 'sales' },
+      ],
+    },
+  }
   const other: WorkflowSpec = {
     name: 'Check back tomorrow',
     class: 'customer_facing',
@@ -514,11 +543,11 @@ test('a fresh close takes the slot of a waiting manual survey', async ({
     },
   }
   try {
-    await withWorkflows([survey, other], async ([id, onClose]) => {
+    await withWorkflows([menu, other], async ([id, onClose]) => {
       const { id: chat } = await startPortalConversation(visitor, customer, marker)
       await dispatchJob(chat, 'message.created', 'succeeded')
       await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
-      await waitForRun(chat, id, 'waiting')
+      expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('input')
       expect((await conversationRow(chat)).status).toBe('open')
       await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
       await dispatchJob(chat, 'conversation.status_changed', 'succeeded')
