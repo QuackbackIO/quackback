@@ -1,59 +1,62 @@
-/**
- * Ephemeral snapshot of Quackback AI's live activity trace, held in the Postgres KV
- * cache.
- *
- * The widget's working trace ("Thinking...", "Searching the knowledge
- * base...") is published as a fire-and-forget event on the conversation
- * channel, which only reaches subscribers already connected at publish time.
- * A brand-new conversation's stream connects AFTER the turn starts, so the
- * first "thinking" event is lost and the visible trace starts mid-turn (or
- * not at all, for a short answer). Treating the trace as state fixes this: the
- * latest activity is mirrored into the cache on every publish, and a subscriber
- * that connects mid-turn reads it once, right after subscribing, to replay
- * the current state as its first frame.
- *
- * Best-effort throughout, via the shared cache helpers: a cache failure must
- * never fail the turn or the stream.
- */
-import { cacheGet, cacheSet, cacheDel } from '@/lib/server/cache'
 import type { ConversationId } from '@quackback/ids'
+import { cacheGet } from '@/lib/server/cache'
+import { db, sql } from '@/lib/server/db'
+import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
+import type { ConversationStreamEvent } from '@/lib/shared/conversation/types'
 
-/** Comfortably longer than the gap between activity publishes in a live turn;
- *  refreshed on every write, so this only bounds how long a crashed turn's
- *  last-known state lingers. */
+/** Bound the lifetime of activity left behind by a stopped process. */
 export const ASSISTANT_ACTIVITY_SNAPSHOT_TTL_SECONDS = 30
 
+type Activity = Extract<ConversationStreamEvent, { kind: 'assistant_activity' }>
+type Owner = { requestId: string; startedAt: string }
+type Snapshot = Owner & { event: Activity }
+
 function activitySnapshotKey(conversationId: ConversationId): string {
-  return `assistant:activity:${conversationId}`
+  // Older readers forward the entire value. They must not read the wrapper.
+  return `assistant:activity:v2:${conversationId}`
 }
 
-/** Write (or refresh) the latest activity event for a conversation's
- *  in-flight turn. `event` is the exact payload published on the conversation
- *  channel, so a replayed snapshot is indistinguishable from a live frame to
- *  the client. */
+/** A reconnect can miss the first live frame. Remember only the latest
+ * activity status. Order requests by their database start, not when a
+ * possibly delayed write reaches the cache. On conflict, Postgres checks
+ * the current row even if this statement waited for another writer. */
 export async function writeActivitySnapshot(
   conversationId: ConversationId,
-  event: unknown
+  event: Activity,
+  owner: Owner
 ): Promise<void> {
-  await cacheSet(
-    activitySnapshotKey(conversationId),
-    event,
-    ASSISTANT_ACTIVITY_SNAPSHOT_TTL_SECONDS
-  )
+  const snapshot: Snapshot = { ...owner, event }
+  await db.execute(sql`
+    INSERT INTO kv_store (workspace_key,key,value,expires_at)
+    VALUES (${currentWorkspaceNamespace()}, ${activitySnapshotKey(conversationId)},
+      ${JSON.stringify(snapshot)}::jsonb,
+      statement_timestamp() + make_interval(secs => ${ASSISTANT_ACTIVITY_SNAPSHOT_TTL_SECONDS}))
+    ON CONFLICT (workspace_key,key) DO UPDATE
+    SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
+    WHERE kv_store.expires_at <= statement_timestamp()
+       OR kv_store.value->>'requestId' = EXCLUDED.value->>'requestId'
+       OR (kv_store.value->>'startedAt')::bigint < (EXCLUDED.value->>'startedAt')::bigint
+  `)
 }
 
-/**
- * Clear the snapshot once the turn is no longer in flight: the reply landed,
- * the engine suppressed the turn, or it handed off. Called on every exit path
- * so a subscriber that connects after the turn finished never replays a
- * stale "Thinking..." over a conversation that already has its answer.
- */
-export async function clearActivitySnapshot(conversationId: ConversationId): Promise<void> {
-  await cacheDel(activitySnapshotKey(conversationId))
+/** An older request can finish after the next one starts. Even identical
+ * "Thinking" frames belong to different requests. */
+export async function clearActivitySnapshot(
+  conversationId: ConversationId,
+  requestId: string
+): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM kv_store
+    WHERE workspace_key = ${currentWorkspaceNamespace()}
+      AND key = ${activitySnapshotKey(conversationId)}
+      AND value->>'requestId' = ${requestId}
+  `)
 }
 
-/** Read the latest activity snapshot for a conversation, if a turn is in
- *  flight. Null on a miss (no turn running) or a cache error. */
-export async function readActivitySnapshot(conversationId: ConversationId): Promise<unknown> {
-  return cacheGet<unknown>(activitySnapshotKey(conversationId))
+/** Never put ownership details on the conversation stream. */
+export async function readActivitySnapshot(
+  conversationId: ConversationId
+): Promise<Activity | null> {
+  const snapshot = await cacheGet<Snapshot>(activitySnapshotKey(conversationId))
+  return snapshot?.event ?? null
 }

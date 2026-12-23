@@ -43,6 +43,8 @@ export async function readTurnState(
     )`
   const [row] = await (tx ?? db)
     .select({
+      // Keep microseconds for requests that share a displayed timestamp.
+      startedAt: sql<string>`(extract(epoch from statement_timestamp())*1000000)::bigint::text`,
       team: sql<string[]>`coalesce(array_agg(${m.id}::text) filter (where ${teammate}), '{}')`,
       ai: sql<number>`count(*) filter (where ${m.senderType} = 'agent' and ${assistant})::int`,
       customer: sql<number>`count(*) filter (where ${m.senderType} = 'visitor'
