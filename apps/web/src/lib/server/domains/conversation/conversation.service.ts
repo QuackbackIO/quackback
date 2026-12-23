@@ -1835,7 +1835,7 @@ async function storeSystemMessage(
       senderType: 'system',
       content,
       isInternal: internal,
-      // A rating transaction may have waited for an earlier writer. Use
+      // The transaction may have waited for an earlier writer. Use
       // the notice insert time, not the start of that transaction.
       ...(executor === db ? {} : { createdAt: sql`statement_timestamp()` }),
       // The structured event lets clients localize the notice; `content` stays
@@ -1862,6 +1862,15 @@ function publishSystemMessage(
   }
 }
 
+async function assignmentName(executor: Transaction | typeof db, agentPrincipalId: PrincipalId) {
+  const [agent] = await executor
+    .select({ displayName: principal.displayName })
+    .from(principal)
+    .where(eq(principal.id, agentPrincipalId))
+    .limit(1)
+  return agent?.displayName ?? 'an agent'
+}
+
 /**
  * "Conversation assigned to <agent>" status event (best-effort, author-less,
  * internal): who on the team holds the conversation is inbox state, not
@@ -1875,12 +1884,7 @@ async function emitAssignmentSystemMessage(
 ): Promise<void> {
   let name = 'an agent'
   try {
-    const [agent] = await db
-      .select({ displayName: principal.displayName })
-      .from(principal)
-      .where(eq(principal.id, agentPrincipalId))
-      .limit(1)
-    name = agent?.displayName ?? name
+    name = await assignmentName(db, agentPrincipalId)
   } catch {
     // Fall back to the generic name; the notice still posts.
   }
@@ -2079,20 +2083,52 @@ async function assignRoutedConversation(
       .returning()
   // A team choice, close or fresh AI turn may have landed while routing
   // selected the assignee. Never revive the old handoff to apply the pick.
-  const [assigned] = handoff
-    ? await db.transaction(async (tx) => {
-        const [now] = await tx
-          .select()
-          .from(conversations)
-          .where(eq(conversations.id, conversation.id))
-          .for('no key update')
-        if (now?.status !== 'open' || now.assignedTeamId !== conversation.assignedTeamId) return []
-        const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
-        const latest = await getLatestInvolvement(now.id, tx)
-        if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return []
-        return claim(tx)
-      })
-    : await claim(db)
+  if (handoff) {
+    const result = await db.transaction(async (tx) => {
+      const [now] = await tx
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, conversation.id))
+        .for('no key update')
+      if (now?.status !== 'open' || now.assignedTeamId !== conversation.assignedTeamId) return null
+      const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
+      const latest = await getLatestInvolvement(now.id, tx)
+      if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return null
+      const [assigned] = await claim(tx)
+      if (!assigned) return null
+
+      // The retry stops at an existing owner. Keep the inbox notice and
+      // assignment event durable before the new owner becomes visible.
+      const name = await assignmentName(tx, assignedPrincipalId)
+      const notice = await storeSystemMessage(
+        tx,
+        assigned.id,
+        `Conversation assigned to ${name}`,
+        { kind: 'assigned', agentName: name },
+        { internal: true }
+      )
+      await writeEventsToOutbox(tx, (collect) =>
+        emitConversationAssigned(
+          systemActor(),
+          assigned,
+          null,
+          assigned.assignedTeamId ?? null,
+          collect
+        )
+      )
+      return { assigned, notice }
+    })
+    if (!result) return null
+    publishSystemMessage(result.assigned.id, result.notice)
+    await publishConversationUpdate(
+      result.assigned.id,
+      await conversationToDTO(result.assigned, 'agent'),
+      prev
+    )
+    return assignedPrincipalId
+  }
+
+  const [assigned] = await claim(db)
   if (!assigned) return null
   await emitAssignmentSystemMessage(assigned.id, assignedPrincipalId)
   await publishConversationUpdate(assigned.id, await conversationToDTO(assigned, 'agent'), prev)

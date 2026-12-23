@@ -506,21 +506,25 @@ for (const at of assignmentFaults) {
           connection: 'close',
         },
       })
-      const hook = await subscribe(api, marker, ['conversation.assigned'])
+      let hook: Awaited<ReturnType<typeof subscribe>> | undefined
       const notice = at.includes('notice')
       const restart = at.startsWith('restart')
       const responder = await newTeammate({ roleKey: 'support_lead' })
       const visitor = await (await createCustomer(marker)).api(playwright)
-      const attrs = await fnOk<{ id: string; key: string; aiDetect: boolean }[]>(
-        admin,
-        'listConversationAttributesFn',
-        {},
-        { method: 'GET' }
-      )
-      const def = attrs.find((d) => d.key === 'issue_type')!
+      let original: { id: string; aiDetect: boolean } | undefined
       const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
       let online: Awaited<ReturnType<typeof goOnline>> | undefined
       try {
+        hook = await subscribe(api, marker, ['conversation.assigned'])
+        const { id: hookId } = hook
+        const attrs = await fnOk<{ id: string; key: string; aiDetect: boolean }[]>(
+          admin,
+          'listConversationAttributesFn',
+          {},
+          { method: 'GET' }
+        )
+        const def = attrs.find((d) => d.key === 'issue_type')!
+        original = { id: def.id, aiDetect: def.aiDetect }
         await clear()
         await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
         await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
@@ -548,8 +552,8 @@ for (const at of assignmentFaults) {
         expect(
           (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
         ).toHaveLength(1)
-        // Make a real, pending handoff claim again after server restart. Only
-        // this teammate is online when that claim is routed.
+        // Reclaim the same job after each crash without waiting for its lease
+        // to expire. Only this teammate is online when the claim is routed.
         await app.crash()
         await fakeAi.releaseAnswer(classify)
         const held =
@@ -650,6 +654,7 @@ for (const at of assignmentFaults) {
           (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
         ).toHaveLength(1)
         const result = await snapshot()
+        expect.soft(result).toEqual(finished)
         if (result.events) {
           const [sent] = await deliveriesOf(marker, 'conversation.assigned', chat)
           expectSigned(sent, hook.secret)
@@ -661,7 +666,7 @@ for (const at of assignmentFaults) {
             'assigned event acknowledged',
             async () =>
               (
-                await sql`SELECT id FROM job_queue WHERE queue='events' AND status='succeeded' AND payload#>>'{config,webhookId}'=${hook.id} AND payload#>>'{event,type}'='conversation.assigned'`
+                await sql`SELECT id FROM job_queue WHERE queue='events' AND status='succeeded' AND payload#>>'{config,webhookId}'=${hookId} AND payload#>>'{event,type}'='conversation.assigned'`
               )[0]
           )
         }
@@ -677,13 +682,16 @@ for (const at of assignmentFaults) {
         ).toHaveLength(1)
       } finally {
         online?.close()
-        await clear()
         try {
+          await clear()
           await app.start(request)
-          await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
+          if (original) await fnOk(admin, 'updateConversationAttributeFn', original)
         } finally {
-          await unsubscribe(api, hook)
-          await Promise.all([api.dispose(), admin.dispose(), visitor.dispose()])
+          try {
+            await unsubscribe(api, hook)
+          } finally {
+            await Promise.all([api.dispose(), admin.dispose(), visitor.dispose()])
+          }
         }
       }
     }
