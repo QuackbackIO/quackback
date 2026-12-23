@@ -8,8 +8,15 @@
  */
 import { execFileSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { expect, type APIRequestContext, type FrameLocator, type Page } from '@playwright/test'
+import {
+  expect,
+  type APIRequestContext,
+  type FrameLocator,
+  type Page,
+  type Response,
+} from '@playwright/test'
 import { supportEnv } from './env'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { sendInboundEmail, supportInboxAddress } from './inbound-email'
@@ -194,16 +201,17 @@ export async function runEventKinds(runId: string): Promise<string[]> {
 // Conversations
 // ---------------------------------------------------------------------------
 
+async function storedConversation(text: string) {
+  const [row] = await supportDb()`SELECT conversation_id FROM conversation_messages
+    WHERE content LIKE ${`%${text}%`} ORDER BY created_at LIMIT 1`
+  return row ?? null
+}
+
 /** The conversation (TypeID) holding a message whose plain text contains `text`. */
 export async function conversationWithMessage(text: string, timeoutMs = 15_000): Promise<string> {
-  const sql = supportDb()
   const row = await pollFor(
     `a conversation with a message containing "${text}"`,
-    async () => {
-      const [r] = await sql`SELECT conversation_id FROM conversation_messages
-                            WHERE content LIKE ${`%${text}%`} ORDER BY created_at LIMIT 1`
-      return r ?? null
-    },
+    () => storedConversation(text),
     { timeoutMs }
   )
   return fromUuid('conversation', row.conversation_id as string)
@@ -252,15 +260,48 @@ export async function widgetSend(page: Page | FrameLocator, text: string): Promi
   await composer.click()
   await composer.fill(text)
   const send = page.getByRole('button', { name: 'Send', exact: true })
-  // A click that lands before the composer is wired up does nothing and
-  // leaves the text in place: click again only while the text is still there.
-  await expect(async () => {
-    if ((await composer.innerText()).includes(text)) {
-      await send.click({ timeout: 2_000 })
+  const host = composer.page()
+  let retryAfter = 0
+  const onResponse = (response: Response) => {
+    if (response.status() !== 429 || response.request().method() !== 'POST') return
+    if (new URL(response.url()).pathname !== '/api/auth/sign-in/anonymous') return
+    const seconds = Number(response.headers()['retry-after'])
+    if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) {
+      retryAfter = performance.now() + seconds * 1000
     }
-    // Accepted: the message is stored (text is unique per call).
-    await conversationWithMessage(text, 4_000)
-  }).toPass({ timeout: 30_000 })
+  }
+
+  // An early click can leave the text in the unwired composer. Retry only
+  // while it remains there and no message has been saved.
+  let clicked = false
+  async function sendWindow() {
+    await expect(async () => {
+      if (clicked && (await storedConversation(text))) return
+      if (retryAfter) return
+      if ((await composer.innerText()).includes(text)) {
+        clicked = true
+        await send.click({ timeout: 2_000 })
+      }
+      await conversationWithMessage(text, 4_000)
+    }).toPass({ timeout: 30_000 })
+  }
+
+  host.on('response', onResponse)
+  try {
+    await sendWindow()
+    // Only the server's explicit backoff earns one further attempt window.
+    // Sleeping inside toPass can leave a click pending after its timeout.
+    if (retryAfter && !(await storedConversation(text))) {
+      await delay(Math.max(0, Math.ceil(retryAfter - performance.now())))
+      retryAfter = 0
+      await sendWindow()
+      if (retryAfter && !(await storedConversation(text))) {
+        throw new Error('Anonymous sign-in still throttled after Retry-After')
+      }
+    }
+  } finally {
+    host.off('response', onResponse)
+  }
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 15_000 })
 }
 
