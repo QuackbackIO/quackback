@@ -124,6 +124,9 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:message')).toBe(
       'Message · Skipped · Conversation closed'
     )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:reply_buttons')).toBe(
+      'Reply buttons · Skipped · Conversation closed'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'sla_skipped:closed')).toBe(
       'SLA skipped · Conversation closed'
     )

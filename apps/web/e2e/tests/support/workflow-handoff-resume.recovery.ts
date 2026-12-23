@@ -558,6 +558,18 @@ async function delayedHandoff(
   if (when === 'reopen') steps.push({ id: 'reopen', type: 'action', action: { type: 'reopen' } })
   steps.push(action)
   const wf = triage(steps)
+  if (action.type === 'reply_buttons') {
+    wf.graph.nodes.push({
+      id: 'other',
+      type: 'action',
+      action: { type: 'set_priority', priority: 'low' },
+    })
+    wf.graph.edges = wf.graph.edges.filter((e) => e.from !== action.id)
+    wf.graph.edges.push(
+      { from: action.id, branch: 'billing', to: 'urgent' },
+      { from: action.id, branch: 'other', to: 'other' }
+    )
+  }
   if (entry === 'trigger') {
     wf.triggerType = 'assistant.handed_off'
     wf.triggerSettings = {}
@@ -801,3 +813,91 @@ test('a delayed handoff message can still thank a customer for a rating', async 
     await admin.dispose()
   }
 })
+
+for (const entry of ['resumed', 'trigger'] as const) {
+  for (const when of ['closed', 'timer', 'race', 'reopen', 'open'] as const) {
+    test(
+      'a delayed handoff menu (' + entry + ', ' + when + ')',
+      async ({ request, page, playwright, newTeammate, marker }) => {
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        try {
+          const text = 'Which team should help with this refund?'
+          const step: GraphNode = {
+            id: 'pick',
+            type: 'reply_buttons',
+            body: doc(text),
+            allowTyping: false,
+            options: [
+              { key: 'billing', label: 'Billing' },
+              { key: 'other', label: 'Other' },
+            ],
+          }
+          await delayedHandoff(
+            { request, page, admin, marker, entry, when },
+            step,
+            async (chat, id, closedAt) => {
+              const stillClosed = when === 'closed' || when === 'timer' || when === 'race'
+              const run = await pollFor(
+                'menu result',
+                async () => {
+                  const [result] = await runsFor(chat, id)
+                  return result &&
+                    (result.state === 'done' ||
+                      (result.state === 'waiting' && result.cursor.waitKind === 'input'))
+                    ? result
+                    : null
+                },
+                { timeoutMs: 45000 }
+              )
+              // The two choices lead to different priorities. Neither can run
+              // without the customer's answer.
+              expect.soft(run.state).toBe(stillClosed ? 'done' : 'waiting')
+              expect((await conversationRow(chat)).priority).toBe('none')
+              const state = await conversationState(chat)
+              const events = await runEventKinds(run.id)
+              expect.soft(state.status).toBe(stillClosed ? 'closed' : 'open')
+              if (when === 'race')
+                expect.soft((await conversationRow(chat)).resolved_at).toBeTruthy()
+              else if (stillClosed)
+                expect.soft((await conversationRow(chat)).resolved_at).toEqual(closedAt)
+              // The plain-text fallback also contains the button labels.
+              const menus = (await messagesOf(chat)).filter(
+                (m) =>
+                  !m.is_internal &&
+                  (m.metadata?.block as { kind?: string } | undefined)?.kind === 'buttons'
+              )
+              expect.soft(menus).toHaveLength(stillClosed ? 0 : 1)
+              if (stillClosed) {
+                expect.soft(events).not.toContain('block_sent')
+                expect.soft(events.filter((k) => k === 'completed')).toHaveLength(1)
+              } else {
+                expect(menus[0]?.content).toContain(text)
+                expect(menus[0]?.metadata?.block).toMatchObject({
+                  waiting: true,
+                  runId: fromUuid('workflow_run', run.id),
+                })
+                expect(events).toContain('block_sent')
+                await page.goto('/widget?c=' + encodeURIComponent(chat))
+                const choice = entry === 'trigger' ? 'Billing' : 'Other'
+                const button = page.getByRole('button', { name: choice, exact: true })
+                await expect(button).toBeVisible({ timeout: 20000 })
+                await button.click()
+                const done = await waitForRun(chat, id, 'done')
+                expect(done.id).toEqual(run.id)
+                expect((await conversationRow(chat)).priority).toBe(
+                  choice === 'Billing' ? 'high' : 'low'
+                )
+              }
+              expect
+                .soft(events.filter((k) => k === 'handoff_skipped:closed:reply_buttons'))
+                .toHaveLength(stillClosed ? 1 : 0)
+              expect(events.some((k) => k.startsWith('action_failed:'))).toBe(false)
+            }
+          )
+        } finally {
+          await admin.dispose()
+        }
+      }
+    )
+  }
+}
