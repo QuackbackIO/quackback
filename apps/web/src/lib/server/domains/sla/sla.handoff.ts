@@ -49,7 +49,25 @@ export async function handoffResponses(
       }))
   }
 
+  const samePolicy =
+    previous?.policyId === stamp.policyId &&
+    previous.nextResponseTargetSecs === stamp.nextResponseTargetSecs &&
+    previous.pauseOnSnooze === stamp.pauseOnSnooze &&
+    isDeepStrictEqual(previous.scheduleSnapshot, stamp.scheduleSnapshot)
   const messages = await responseMessagesSince(conversationId, since, tx, stamp.appliedAt)
+  if (samePolicy && previous.responsesSince === patch.responsesSince) {
+    // Reapplying the policy moves the visibility cutoff. A reply withdrawn
+    // since it settled a deadline still answers the earlier question.
+    const visibleCount = messages.length
+    for (const settledAt of [previous.firstResponseAt, previous.nextResponseAt]) {
+      if (!settledAt) continue
+      const reply = new Date(settledAt)
+      if (!messages.some((m) => m.kind === 'reply' && m.at.getTime() === reply.getTime())) {
+        messages.push({ at: reply, kind: 'reply' })
+      }
+    }
+    if (messages.length !== visibleCount) messages.sort((a, b) => a.at.getTime() - b.at.getTime())
+  }
   const first = messages.find((m) => m.kind === 'reply' && m.at > since)
   if (!first) return patch
   patch.firstResponseAt = first.at.toISOString()
@@ -78,13 +96,7 @@ export async function handoffResponses(
     patch,
     opener
   ).toISOString()
-  if (
-    previous?.policyId === stamp.policyId &&
-    previous.nextResponseCycleAt === patch.nextResponseCycleAt &&
-    previous.nextResponseTargetSecs === stamp.nextResponseTargetSecs &&
-    previous.pauseOnSnooze === stamp.pauseOnSnooze &&
-    isDeepStrictEqual(previous.scheduleSnapshot, stamp.scheduleSnapshot)
-  ) {
+  if (samePolicy && previous.nextResponseCycleAt === patch.nextResponseCycleAt) {
     // Compare the policy inputs. The same question can have two stored
     // deadlines while a snooze is still shifting one of them.
     patch.nextResponseBreachedAt = previous.nextResponseBreachedAt
