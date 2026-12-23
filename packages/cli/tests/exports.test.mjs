@@ -28,6 +28,26 @@ const route = '/api/v1/exports/' + id + '/download'
 const args = ['exports', 'download', id, '--out', 'data.zip']
 const start = ['exports', 'start', '--yes']
 
+test('a pending export exits 11 and keeps the ID for the next download', async (t) => {
+  const { cli, cwd } = await sandbox(t)
+  const { env, calls } = await mock(t, ({ method, url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: identity })
+    if (method === 'POST') return send({ data: { id, status: 'pending' } }, 201)
+    assert.equal(url.pathname, '/api/v1/exports/' + id)
+    return send({ data: { id, status: 'running' } })
+  })
+  const create = ['exports', 'workspace', '--out', 'data.zip', '--yes']
+  for (const command of [create, args]) {
+    const result = await cli([...command, '--wait', '0'], { env, code: 11 })
+    assert.equal(result.error.code, 'export_pending')
+    assert.ok(result.error.hint.includes('quackback exports download ' + id))
+    assert.equal(result.data.id, id)
+    assert.equal(result.meta.complete, false)
+    assert.ok(!(await readdir(cwd)).includes('data.zip'))
+  }
+  assert.equal(calls.filter((call) => call.method === 'POST').length, 1)
+})
+
 test('streams archives larger than a JSON page and verifies the exact workspace bytes', async (t) => {
   const { cli, cwd } = await sandbox(t)
   const body = zip({ 'users.csv': randomBytes(17 * 1024 * 1024) })

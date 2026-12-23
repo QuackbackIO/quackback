@@ -2368,7 +2368,7 @@
           ]
         },
         "notify": {
-          "description": "Email eligible subscribers on publication. Omit only on drafts.",
+          "description": "On first publication, eligible subscribers may receive email and in-app notifications. Set false to skip both and the changelog.published event, including its webhooks. Choose true or false when publishing or scheduling.",
           "type": "boolean"
         },
         "featuredImageUrl": {
@@ -2506,7 +2506,7 @@
           ]
         },
         "notify": {
-          "description": "Email eligible subscribers on publication. Omit only on drafts.",
+          "description": "On first publication, eligible subscribers may receive email and in-app notifications. Set false to skip both and the changelog.published event, including its webhooks. Choose true or false when publishing or scheduling.",
           "type": "boolean"
         },
         "featuredImageUrl": {
@@ -2580,7 +2580,7 @@
   },
   "POST /changelog/releases": {
     "summary": "Publish a changelog release once per workspace and release key",
-    "description": "Requires changelog.manage and write:changelog. A new repository@tag publishes immediately, with normal subscriber notifications unless notify is false. Identical retries return the original receipt even after later edits or deletion. A different title, body or delivery choice conflicts. Supply Markdown text without images.",
+    "description": "Requires changelog.manage and write:changelog. A new repository@tag publishes immediately. By default, eligible subscribers may receive email and in-app notifications. Set notify to false to skip both and the changelog.published event, including its webhooks. Identical retries return the original receipt even after later edits or deletion. A different title, body or notification choice conflicts. Supply Markdown text without images.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -2589,6 +2589,7 @@
           "type": "string"
         },
         "notify": {
+          "description": "Defaults to true. Set false to skip subscriber email, in-app notifications and the changelog.published event, including its webhooks.",
           "type": "boolean"
         },
         "key": {
@@ -12223,7 +12224,7 @@
   },
   "POST /invitations": {
     "summary": "Invite a teammate by email and reserve a seat",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12279,7 +12280,7 @@
   },
   "POST /invitations/{invitationId}/resend": {
     "summary": "Send another invitation email and extend a pending invitation",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
     "parameters": [
       {
         "name": "invitationId",
@@ -30361,6 +30362,7 @@
           "enum": [
             "accepted",
             "pending",
+            "held",
             "canceled"
           ]
         }
@@ -30390,7 +30392,7 @@
   },
   "POST /portal/invitations": {
     "summary": "Email a portal invitation to up to 50 customers",
-    "description": "Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only.",
+    "description": "Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only. A result with held true is over the daily invitation limit: it is recorded, not emailed, and sent automatically when the limit allows.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -30443,7 +30445,7 @@
   },
   "POST /portal/invitations/{invitationId}/resend": {
     "summary": "Renew a pending invitation and email the customer",
-    "description": "",
+    "description": "Refused with 402 once the daily invitation limit is reached, and with 409 for a held invitation, which is sent automatically.",
     "parameters": [
       {
         "name": "invitationId",
