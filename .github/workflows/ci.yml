@@ -1011,10 +1011,13 @@ jobs:
         run: |
           case "$GITHUB_JOB" in
             workflow-recovery)
-              exec bun run test:e2e:workflows --shard=1/2 --global-timeout=1800000
+              exec bun run test:e2e:workflows --shard=1/3 --global-timeout=1800000
               ;;
             workflow-recovery-2)
-              exec bun run test:e2e:workflows --shard=2/2 --global-timeout=1800000
+              exec bun run test:e2e:workflows --shard=2/3 --global-timeout=1800000
+              ;;
+            workflow-recovery-3)
+              exec bun run test:e2e:workflows --shard=3/3 --global-timeout=1800000
               ;;
             support-isolated-specs)
               export E2E_SUPPORT_ISOLATED=1
@@ -1046,20 +1049,27 @@ jobs:
   # Split by file so each shard still owns its app, clock and queue worker.
   workflow-recovery: *support-isolated-suite
   workflow-recovery-2: *support-isolated-suite
+  workflow-recovery-3: *support-isolated-suite
 
-  # Keep the existing required check. Neither suite can pass on behalf of
-  # the other. A PR outside support deliberately skips both.
+  # Keep one required check for isolated specs and every recovery shard.
+  # Pull requests outside support skip the whole group.
   support-isolated:
-    needs: [support-changes, support-isolated-specs, workflow-recovery, workflow-recovery-2]
+    needs:
+      - support-changes
+      - support-isolated-specs
+      - workflow-recovery
+      - workflow-recovery-2
+      - workflow-recovery-3
     if: ${{ always() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Isolated specs and both recovery shards passed
+      - name: Isolated specs and all recovery shards passed
         run: |
           test "${{ needs.support-isolated-specs.result }}" = "success"
           test "${{ needs.workflow-recovery.result }}" = "success"
           test "${{ needs.workflow-recovery-2.result }}" = "success"
+          test "${{ needs.workflow-recovery-3.result }}" = "success"
 
   # ---------------------------------------------------------------------------
   # Product e2e suite (apps/web/playwright.product.config.ts): feedback,
@@ -1475,6 +1485,7 @@ jobs:
       - support-isolated-specs
       - workflow-recovery
       - workflow-recovery-2
+      - workflow-recovery-3
       - product-smoke
       - product-core
       - product-core-report
