@@ -1240,6 +1240,7 @@ for (const when of ['before', 'after', 'overlap'] as const) {
 
         expect((await conversationRow(chat)).csat_rating).toBe(5)
         expect(after?.rating).toBe(credited ? 5 : null)
+        expect(after?.status).toBe(credited ? 'resolved_confirmed' : 'active')
         await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
       })
     }
@@ -1252,19 +1253,23 @@ for (const path of [
   'link',
   'button',
   'corrected',
+  'deleted before rating',
   'deleted after rating',
   'note only',
   'answered after rating',
 ] as const) {
   afterAnswer('a positive score checks who answered (' + path + ')', async ({ marker, survey }) => {
     const { admin, chat, involvement } = survey
-    const aiLast = path === 'note only' || path === 'answered after rating'
+    const initiallyAI = path === 'note only' || path === 'answered after rating'
     if (path === 'note only')
       await fnOk(admin, 'addConversationNoteFn', {
         conversationId: chat,
         content: 'Follow up with finance.',
       })
-    const reply = aiLast ? null : await teammateAnswer(survey)
+    const reply = initiallyAI ? null : await teammateAnswer(survey)
+    if (path === 'deleted before rating')
+      await fnOk(admin, 'deleteConversationMessageFn', { messageId: reply })
+    const aiLast = initiallyAI || path === 'deleted before rating'
     expect((await involvement())?.status).toBe('active')
     await withWorkflows([onConfirmation(marker)], async ([id]) => {
       if (path === 'button') {

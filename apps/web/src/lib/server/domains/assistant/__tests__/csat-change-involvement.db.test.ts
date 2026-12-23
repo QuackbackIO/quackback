@@ -293,6 +293,30 @@ describe('attribution at the time of a saved survey', () => {
     })
     await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
     expect((await involvement(inv.id)).rating).toBe(expected)
+    await setRating(conversationId, 5)
+    await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
+    expect((await involvement(inv.id)).status).toBe(
+      responder === 'teammate' ? 'active' : 'resolved_confirmed'
+    )
+  })
+
+  it('still retracts an earlier confirmation of a teammate’s answer', async () => {
+    const { conversationId, inv } = await answered()
+    await testDb.insert(events).values({
+      eventId: createId('event'),
+      entityType: 'conversation',
+      entityId: conversationId,
+      type: 'conversation.csat_submitted',
+      actorType: 'user',
+      payload: { submittedAt: submittedAt.toISOString() },
+      context: { surveyMessageCount: 1, surveyLastResponder: 'teammate' },
+    })
+    await testDb
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_confirmed', endedAt: submittedAt })
+      .where(eq(assistantInvolvements.id, inv.id))
+    await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
+    expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_assumed', rating: null })
   })
 
   it('looks past a workflow prompt when the submission event has been pruned', async () => {
@@ -325,6 +349,9 @@ describe('attribution at the time of a saved survey', () => {
     ])
     await attributeCsatIfLastHandler(conversationId, 2)
     expect((await involvement(inv.id)).rating).toBeNull()
+    await setRating(conversationId, 5)
+    await confirmResolutionFromCsat(conversationId, 5, submittedAt)
+    expect((await involvement(inv.id)).status).toBe('active')
   })
 
   it('recovers the score for the rated answer without assigning it to a later involvement', async () => {

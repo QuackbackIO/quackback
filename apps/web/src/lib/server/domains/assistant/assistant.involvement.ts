@@ -319,6 +319,9 @@ async function applySurvey(
         .where(eq(assistantInvolvements.id, involvement.id))
       return
     }
+    // A customer can be happy with a teammate's help. This check only
+    // gates new confirmations. A correction may still retract an old one.
+    if (survey.responder === 'teammate') return
     if (involvement.status !== 'active' || !involvement.lastAssistantAnswerAt) return
     if (!confirmedResolutionEligible({ gaveRealAnswer: true, explicitAffirmation: positive }))
       return
