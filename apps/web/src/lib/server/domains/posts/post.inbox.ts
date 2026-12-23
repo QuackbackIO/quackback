@@ -307,6 +307,23 @@ export async function listInboxPosts(
     relevance: search ? postSearchOrder(search, searchMode) : [],
   }
 
+  // Ranking needs every match. Pick the page before loading boards, tags
+  // and authors, then restore its order in the same statement. Date and vote
+  // sorts can stop early on an index, so leave those queries unchanged.
+  const orderBy = orderByMap[sort]
+  const pageFilter =
+    search && (sort === 'priority' || sort === 'relevance')
+      ? inArray(
+          posts.id,
+          db
+            .select({ id: posts.id })
+            .from(posts)
+            .where(whereClause)
+            .orderBy(...orderBy)
+            .limit(limit + 1)
+        )
+      : whereClause
+
   // Fetch limit+1 to determine hasMore without a COUNT query
   const rawPosts = await db.query.posts.findMany({
     columns: {
@@ -332,8 +349,8 @@ export async function listInboxPosts(
       summaryUpdatedAt: true,
       attachments: true,
     },
-    where: whereClause,
-    orderBy: orderByMap[sort],
+    where: pageFilter,
+    orderBy,
     limit: limit + 1,
     with: {
       board: {
