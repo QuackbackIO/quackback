@@ -1,4 +1,7 @@
 import type { ConversationId } from '@quackback/ids'
+import { getAssistantPrincipal } from './assistant.principal'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import { mayPreview, type TurnAudience } from './assistant.turn-state'
 import { cacheGet } from '@/lib/server/cache'
 import { db, sql } from '@/lib/server/db'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
@@ -8,7 +11,7 @@ import type { ConversationStreamEvent } from '@/lib/shared/conversation/types'
 export const ASSISTANT_ACTIVITY_SNAPSHOT_TTL_SECONDS = 30
 
 type Activity = Extract<ConversationStreamEvent, { kind: 'assistant_activity' }>
-type Owner = { requestId: string; startedAt: string }
+type Owner = TurnAudience & { requestId: string; startedAt: string }
 type Snapshot = Owner & { event: Activity }
 
 function activitySnapshotKey(conversationId: ConversationId): string {
@@ -57,6 +60,19 @@ export async function clearActivitySnapshot(
 export async function readActivitySnapshot(
   conversationId: ConversationId
 ): Promise<Activity | null> {
-  const snapshot = await cacheGet<Snapshot>(activitySnapshotKey(conversationId))
-  return snapshot?.event ?? null
+  const key = activitySnapshotKey(conversationId)
+  const snapshot = await cacheGet<Snapshot>(key)
+  // Entries from a rolling upgrade might lack the takeover checkpoint.
+  if (!snapshot || !Array.isArray(snapshot.team) || !Number.isInteger(snapshot.handoffs))
+    return null
+  const allowed = mayPreview(conversationId, (await getAssistantPrincipal())?.id ?? null, snapshot)
+  // Recheck ownership and expiry together with the transcript. The turn
+  // may have ended (or been replaced) during the identity lookup.
+  const result = await db.execute(sql`
+    select value->'event' as event from kv_store
+    where workspace_key=${currentWorkspaceNamespace()} and key=${key}
+      and value->>'requestId'=${snapshot.requestId}
+      and expires_at>statement_timestamp() and ${allowed}
+  `)
+  return getExecuteRows<{ event: Activity }>(result)[0]?.event ?? null
 }

@@ -580,7 +580,9 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Keyed by registryKey(currentWorkspaceNamespace(), channel), captured at subscribe time while the ' +
       'request scope that named the workspace is still open — an SSE stream outlives that scope by ' +
       "minutes. Keyed by the logical channel alone it would hand one workspace's inbox stream " +
-      "another workspace's messages on a bus with no authorization layer of its own.",
+      "another workspace's messages on a bus with no authorization layer of its own. " +
+      'The receipt counters live with those handlers. The last unsubscribe drops both, so a reply ' +
+      'cannot suppress previews on another channel or a later subscription.',
   },
   {
     file: 'apps/web/src/lib/server/test-data.ts',

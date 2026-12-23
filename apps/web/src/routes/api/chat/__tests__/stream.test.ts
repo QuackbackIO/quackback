@@ -66,6 +66,7 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
 vi.mock('@/lib/server/policy/tickets', () => ({
   ticketFilter: (...a: unknown[]) => mockTicketFilter(...a),
 }))
+const mockBackfill = vi.fn()
 const mockReadActivitySnapshot = vi.fn()
 vi.mock('@/lib/server/domains/assistant/assistant-activity-snapshot', () => ({
   readActivitySnapshot: (...a: unknown[]) => mockReadActivitySnapshot(...a),
@@ -88,6 +89,7 @@ vi.mock('@/lib/server/domains/conversation/conversation.query', () => ({
   toMessageDTO: vi.fn(),
   fallbackAuthor: vi.fn(),
   findBackfillCursor: vi.fn(),
+  listMissedMessagesForBackfill: (...args: unknown[]) => mockBackfill(...args),
 }))
 vi.mock('@/lib/server/policy/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/policy/permissions')>()),
@@ -508,6 +510,92 @@ describe('GET /api/chat/stream - connection cap (Phase 6 R1)', () => {
 })
 
 describe('GET /api/chat/stream - assistant activity snapshot replay', () => {
+  it.each(['delayed', 'in buffer', 'second in buffer'])(
+    'keeps an older preview off a backfilled reply (%s)',
+    async (mode) => {
+      const duplicate = mode !== 'delayed'
+      tokenPrincipal('user', 'anonymous')
+      mockConversationFindFirst.mockResolvedValue({
+        id: 'conversation_1',
+        visitorPrincipalId: 'principal_tok',
+      })
+      let send!: (channel: string, message: string) => void
+      mockSubscribe.mockImplementation(async (_channels, deliver) => {
+        send = deliver
+        return async () => {}
+      })
+      const message = {
+        id: 'message_answer',
+        conversationId: 'conversation_1',
+        senderType: 'agent',
+        content: 'Refund approved.',
+      }
+      mockBackfill.mockImplementationOnce(async () => {
+        const offer = (frame: unknown) => send('conversation:conversation_1', JSON.stringify(frame))
+        offer({ kind: 'assistant_activity', status: 'thinking' })
+        offer({ kind: 'assistant_delta', text: 'Stale proposal' })
+        if (duplicate) {
+          offer({ kind: 'message', message })
+          offer({ kind: 'assistant_delta', text: 'New question' })
+        }
+        offer({ kind: 'typing', side: 'agent' })
+        return mode === 'second in buffer'
+          ? [{ ...message, id: 'message_first', content: 'I can check' }, message]
+          : [message]
+      })
+      const res = await GET({
+        request: req('?conversationId=conversation_1&token=t', {
+          'last-event-id': 'message_previous',
+        }),
+      })
+      const body = await drainUntil(res, 'event: typing')
+      expect(body.match(/Refund approved\./g)).toHaveLength(1)
+      if (duplicate) expect(body).toContain('New question')
+      expect(body).not.toContain('Stale proposal')
+      expect(body).not.toContain('event: assistant_activity')
+    }
+  )
+
+  it('buffers live replies until a fresh subscriber has checked the activity', async () => {
+    tokenPrincipal('user', 'anonymous')
+    mockConversationFindFirst.mockResolvedValue({
+      id: 'conversation_1',
+      visitorPrincipalId: 'principal_tok',
+    })
+    let send!: (channel: string, message: string) => void
+    mockSubscribe.mockImplementation(async (_channels, deliver) => {
+      send = deliver
+      return async () => {}
+    })
+    mockReadActivitySnapshot.mockImplementationOnce(async () => {
+      send(
+        'conversation:conversation_1',
+        JSON.stringify({
+          kind: 'message',
+          message: {
+            id: 'message_answer',
+            conversationId: 'conversation_1',
+            senderType: 'agent',
+            content: 'Refund approved.',
+          },
+        })
+      )
+      send('conversation:conversation_1', JSON.stringify({ kind: 'typing', side: 'agent' }))
+      return { kind: 'assistant_activity', conversationId: 'conversation_1', status: 'thinking' }
+    })
+    const res = await GET({ request: req('?conversationId=conversation_1&token=t') })
+    await vi.waitFor(() => expect(mockReadActivitySnapshot).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    send(
+      'conversation:conversation_1',
+      JSON.stringify({ kind: 'typing', side: 'agent', check: 'last-frame' })
+    )
+    const body = await drainUntil(res, 'last-frame')
+    expect(body).toContain('Refund approved.')
+    // A cleared frame must not arrive after the public reply.
+    expect(body.slice(body.indexOf('Refund approved.'))).not.toContain('event: assistant_activity')
+  })
+
   it('replays a pending Quinn activity snapshot as an SSE frame for a fresh conversation subscriber', async () => {
     tokenPrincipal('user', 'anonymous')
     mockConversationFindFirst.mockResolvedValue({

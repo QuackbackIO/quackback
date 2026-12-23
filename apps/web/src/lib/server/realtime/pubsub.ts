@@ -42,8 +42,9 @@
  * subscriber. That configuration is not supposed to exist, which is exactly why
  * nothing else would have caught it.
  */
-import { sql } from 'drizzle-orm'
-import { db } from '@/lib/server/db'
+import { sql, type SQL } from 'drizzle-orm'
+import type { ConversationStreamEvent } from '@/lib/shared/conversation/types'
+import { db, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '../workspaces/workspace-keyed'
 import { isPooledTenancy } from '../workspaces/mode'
@@ -89,8 +90,14 @@ interface Envelope {
 
 type Handler = (message: string, meta?: unknown) => void
 
+interface Subscription {
+  handlers: Set<Handler>
+  received: number
+  lastReply: number
+}
+
 /**
- * `(workspaceNamespace, logical channel)` -> in-process handlers.
+ * `(workspaceNamespace, logical channel)` -> handlers and their receipt order.
  *
  * A plain Map rather than a `WorkspaceKeyedCache`: that class is a bounded LRU, and
  * evicting a live SSE stream's handler because 5,000 other entries arrived would
@@ -98,7 +105,7 @@ type Handler = (message: string, meta?: unknown) => void
  * number of live SSE streams on this replica, which is bounded by the
  * connection limiter in `realtime/stream-connection-limit.ts`.
  */
-const listeners = new Map<string, Set<Handler>>()
+const listeners = new Map<string, Subscription>()
 
 interface WorkspaceConnection {
   listener: RealtimeListener
@@ -148,8 +155,30 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
     return
   }
 
-  const handlers = listeners.get(registryKey(namespace, envelope.c))
-  if (!handlers || handlers.size === 0) return
+  const subscription = listeners.get(registryKey(namespace, envelope.c))
+  if (!subscription || subscription.handlers.size === 0) return
+
+  // A large preview may still be loading when an inline reply arrives.
+  // Only compare receipt order within this live workspace and channel.
+  const order = ++subscription.received
+  const deliver = (payload: unknown) => {
+    if (envelope.c.startsWith('conversation:')) {
+      const event = payload as ConversationStreamEvent | null
+      if (
+        order < subscription.lastReply &&
+        (event?.kind === 'assistant_delta' || event?.kind === 'assistant_activity')
+      )
+        return
+      if (
+        event?.kind === 'message' &&
+        (event.message?.senderType === 'agent' ||
+          event.message?.systemEvent?.kind === 'assistant_handoff')
+      ) {
+        subscription.lastReply = Math.max(subscription.lastReply, order)
+      }
+    }
+    emit(subscription.handlers, JSON.stringify(payload ?? null), envelope.s)
+  }
 
   if (typeof envelope.o === 'string') {
     // Oversized: the body is in a row, read back on the listener's own
@@ -159,13 +188,13 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
       .fetchOverflow(namespace, envelope.o)
       .then((body) => {
         if (body === null) return
-        emit(handlers, JSON.stringify(body), envelope.s)
+        deliver(body)
       })
       .catch((err) => log.warn({ err }, 'overflow fetch failed'))
     return
   }
 
-  emit(handlers, JSON.stringify(envelope.p ?? null), envelope.s)
+  deliver(envelope.p)
 }
 
 function emit(handlers: Set<Handler>, message: string, meta?: unknown): void {
@@ -295,12 +324,12 @@ export async function subscribe(
     const key = registryKey(namespace, channel)
     // The handler is told the logical name it asked for.
     const fn: Handler = (message, meta) => onMessage(channel, message, meta)
-    let set = listeners.get(key)
-    if (!set) {
-      set = new Set()
-      listeners.set(key, set)
+    let subscription = listeners.get(key)
+    if (!subscription) {
+      subscription = { handlers: new Set(), received: 0, lastReply: 0 }
+      listeners.set(key, subscription)
     }
-    set.add(fn)
+    subscription.handlers.add(fn)
     registered.push({ key, fn })
   }
 
@@ -310,10 +339,10 @@ export async function subscribe(
   let released = false
   return async () => {
     for (const { key, fn } of registered) {
-      const set = listeners.get(key)
-      if (!set) continue
-      set.delete(fn)
-      if (set.size === 0) listeners.delete(key)
+      const subscription = listeners.get(key)
+      if (!subscription) continue
+      subscription.handlers.delete(fn)
+      if (subscription.handlers.size === 0) listeners.delete(key)
     }
     if (released) return
     released = true
@@ -340,8 +369,10 @@ export function publish(channel: string, payload: unknown): void {
 export async function publishAsync(
   channel: string,
   payload: unknown,
-  meta?: unknown
-): Promise<void> {
+  meta?: unknown,
+  onlyIf?: SQL,
+  executor: Pick<Transaction, 'execute'> = db
+): Promise<boolean> {
   const namespace = currentWorkspaceNamespace()
   const withMeta = meta === undefined ? {} : { s: meta }
   const inline = JSON.stringify({
@@ -350,23 +381,30 @@ export async function publishAsync(
     p: payload,
     ...withMeta,
   } satisfies Envelope)
-  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) {
-    await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${inline})`)
-    return
+  // For a preview the caller holds a shared conversation lock. Check
+  // its audience here, on the connection that will send the frame.
+  const where = onlyIf ? sql`WHERE ${onlyIf}` : sql``
+  const notify = async (frame: string) => {
+    const result = await executor.execute(
+      sql`SELECT pg_notify(${'quackback_realtime'}, ${frame}) ${where}`
+    )
+    return !onlyIf || getExecuteRows(result).length > 0
   }
+  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) return notify(inline)
 
-  const result = await db.execute(sql`
+  const result = await executor.execute(sql`
     INSERT INTO realtime_overflow (workspace_key, channel, payload, expires_at)
-    VALUES (
+    SELECT
       ${namespace},
       ${channel},
       ${JSON.stringify(payload ?? null)}::jsonb,
       now() + make_interval(secs => ${OVERFLOW_TTL_SECONDS})
-    )
+    ${where}
     RETURNING id
   `)
   const rows = getExecuteRows<{ id: string | number | bigint }>(result)
   const id = rows[0]?.id
+  if (id === undefined && onlyIf) return false
   if (id === undefined) throw new Error('realtime overflow insert returned no id')
   const envelope = JSON.stringify({
     t: namespace,
@@ -374,7 +412,7 @@ export async function publishAsync(
     o: String(id),
     ...withMeta,
   } satisfies Envelope)
-  await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${envelope})`)
+  return notify(envelope)
 }
 
 /**

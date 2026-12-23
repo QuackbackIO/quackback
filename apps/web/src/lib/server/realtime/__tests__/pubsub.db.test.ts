@@ -28,6 +28,7 @@ import {
   closeHarness,
   testSql,
 } from '@/lib/server/kv/__tests__/harness'
+import { sql } from 'drizzle-orm'
 import { subscribe, publishAsync, closeSubscriber, openListenerCount } from '../pubsub'
 
 const [T, OTHER] = workspacePair()
@@ -106,6 +107,33 @@ describe('publish → subscribe', () => {
       await off()
     }
   })
+
+  it.each([60, 12000])(
+    'guards a %i byte publication before notifying or spilling',
+    async (size) => {
+      const seen: string[] = []
+      const channel = 'preview-' + size
+      const off = await withRealWorkspace(T, () =>
+        subscribe([channel], (_, message) => seen.push(message))
+      )
+      try {
+        const message = 'a'.repeat(size)
+        await withRealWorkspace(T, async () => {
+          expect(
+            await publishAsync(channel, { message: 'stale' + message }, undefined, sql`false`)
+          ).toBe(false)
+          expect(await publishAsync(channel, { message }, undefined, sql`true`)).toBe(true)
+        })
+        await until(() => seen.length > 0)
+        expect(seen.map((s) => JSON.parse(s))).toEqual([{ message }])
+        const rows = await testSql()`SELECT count(*)::int AS n FROM realtime_overflow
+        WHERE workspace_key=${T} AND channel=${channel}`
+        expect(rows[0].n).toBe(size === 60 ? 0 : 1)
+      } finally {
+        await off()
+      }
+    }
+  )
 
   it('a raw oversized NOTIFY is refused by Postgres — which is why the overflow path exists', async () => {
     // The control for the case above: without the spill, this is what publishing

@@ -55,6 +55,16 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
         <div data-testid="thread-viewport">
           {rows.some((row) => row.type === 'load-older') && <span>Load older</span>}
           {survey && renderRow(survey)}
+          {rows
+            .filter(
+              (r) =>
+                r.type === 'assistant-stream' ||
+                r.type === 'assistant-activity' ||
+                (r.type === 'system' && r.message.systemEvent?.kind === 'assistant_handoff')
+            )
+            .map((row) => (
+              <div key={row.key}>{renderRow(row)}</div>
+            ))}
         </div>
       )
     },
@@ -191,6 +201,100 @@ async function renderThread(rpc: ReturnType<typeof makeRpc>) {
 }
 
 describe('VisitorConversationThread catches up when the stream first opens', () => {
+  it('ends the visible AI preview when a handoff has no final reply', async () => {
+    const rpc = makeRpc(async () => ({ messages: [message], hasMore: false }))
+    const stream = await renderThread(rpc)
+    act(() => stream.onopen?.())
+    const preview = 'I am checking your refund'
+    act(() => {
+      stream.emit('assistant_activity', {
+        kind: 'assistant_activity',
+        conversationId: CONVERSATION_ID,
+        status: 'thinking',
+      })
+      stream.emit('assistant_delta', {
+        kind: 'assistant_delta',
+        conversationId: CONVERSATION_ID,
+        text: preview,
+      })
+    })
+    expect(await screen.findByText(preview)).toBeInTheDocument()
+    act(() =>
+      stream.emit('message', {
+        kind: 'message',
+        conversationId: CONVERSATION_ID,
+        message: {
+          ...message,
+          id: 'notice',
+          senderType: 'system',
+          content: '',
+          systemEvent: { kind: 'assistant_handoff' },
+        },
+      })
+    )
+    expect(await screen.findByText('Connecting you to the team')).toBeInTheDocument()
+    expect(screen.queryByText(preview)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
+  })
+
+  it.each(['reply', 'handoff', 'unchanged', 'new turn', 'new turn during retry'])(
+    'checks the active preview on a reconnect with %s',
+    async (mode) => {
+      let resolve!: (page: Page) => void
+      const rpc = makeRpc(
+        () =>
+          new Promise<Page>((r) => {
+            resolve = r
+          })
+      )
+      const stream = await renderThread(rpc)
+      const preview = 'I am checking your refund'
+      const newer = 'Here are your receipts'
+      const show = (text: string) =>
+        stream.emit('assistant_delta', {
+          kind: 'assistant_delta',
+          conversationId: CONVERSATION_ID,
+          text,
+        })
+      act(() => show(preview))
+      expect(await screen.findByText(preview)).toBeInTheDocument()
+      act(() => stream.onopen?.())
+      await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1))
+      const last =
+        mode === 'handoff'
+          ? {
+              ...message,
+              id: 'handoff',
+              senderType: 'system',
+              systemEvent: { kind: 'assistant_handoff' },
+              content: '',
+            }
+          : { ...message, id: 'public', senderType: 'agent', content: 'We issued the refund.' }
+      const fresh = mode.startsWith('new turn')
+      if (mode === 'new turn during retry') {
+        act(() =>
+          stream.emit('conversation', {
+            kind: 'conversation',
+            conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
+          })
+        )
+      }
+      if (fresh) act(() => show(newer))
+      if (mode === 'new turn during retry') {
+        await act(async () => resolve({ messages: [message], hasMore: false }))
+        await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(2))
+      }
+      await act(async () =>
+        resolve({ messages: mode === 'unchanged' ? [message] : [message, last], hasMore: false })
+      )
+      if (fresh || mode === 'unchanged') {
+        expect(await screen.findByText(fresh ? newer : preview)).toBeInTheDocument()
+      } else {
+        await waitFor(() => expect(screen.queryByText(preview)).not.toBeInTheDocument())
+      }
+    }
+  )
+
   const stageMessage = (id: string, stageLabel: string) => ({
     ...message,
     id,
