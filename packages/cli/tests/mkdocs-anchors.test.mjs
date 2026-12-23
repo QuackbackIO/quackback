@@ -1369,3 +1369,285 @@ test('unresolved MkDocs headings block planning before a connection', async (t) 
   await cli(plan, { env, code: 1 })
   assert.equal(calls.length, 0)
 })
+
+test('MkDocs distinguishes attached closing hashes from literal attribute text', async (t) => {
+  const { file, cli, env, calls } = await project(t, 'markdown_extensions:\n  - attr_list\n')
+  await file(
+    'manual/docs/index.md',
+    '# Start\n\n[First](guide.md#setup)\n\n[Second](guide.md#setup_1)\n\n[Wide](guide.md#setup-wide)'
+  )
+  for (const [title, attached] of [
+    ['## Setup {.wide}##', true],
+    ['## Setup {.wide}### ', false],
+    ['## Setup {.wide}## ##', false],
+    ['Setup {.wide}##\n-----', false],
+  ]) {
+    await file(
+      'manual/docs/guide.md',
+      ['# Guide', title, '## Setup', '## Setup', '## Setup wide']
+        .join('\n\n')
+        .replaceAll('\n', '\r\n')
+    )
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    const start = calls.at(-1).body.records.find((r) => r.title === 'Start')
+    assert.deepEqual(
+      start.links.map((l) => l.url),
+      (attached ? ['setup-wide', 'setup', 'setup-wide-1'] : ['setup', 'setup-1', 'setup-wide']).map(
+        (id) => 'guide.md#' + id
+      ),
+      title
+    )
+  }
+})
+test('MkDocs warns when the pages folder omits the project settings for section links', async (t) => {
+  const { file, cli } = await project(t, 'markdown_extensions:\n  - pymdownx.emoji\n')
+  const read = ['import', 'inspect', 'manual/docs', '--from', 'mkdocs', '--map', 'map.json']
+  await file('manual/docs/guide.md', '# Guide\n\n## :rocket: Setup\n\n## Setup')
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#setup) [Again](guide.md#setup)')
+  const part = await cli(read)
+  assert.equal(part.data.issueCounts.mkdocs_project_missing, 1)
+  const warning = part.data.issues.find((i) => i.code === 'mkdocs_project_missing')
+  assert.equal(warning.severity, 'warning')
+  assert.match(warning.message, /mkdocs\.yml.*section/i)
+  assert.equal((await cli(inspect, { code: 1 })).data.issueCounts.mkdocs_project_missing, undefined)
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md)')
+  assert.equal((await cli(read)).data.issueCounts.mkdocs_project_missing, undefined)
+})
+test('MkDocs links to other sections survive emoji collisions and still catch real clashes', async (t) => {
+  const { file, cli, env, calls } = await project(t, 'markdown_extensions:\n  - pymdownx.emoji\n')
+  await file(
+    'manual/docs/guide.md',
+    '# Guide\n\n## :rocket: Setup\n\n## Setup\n\n## :star: Setup\n\n## Download'
+  )
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#download)')
+  const unrelated = await cli(inspect)
+  assert.equal(unrelated.meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  assert.equal(
+    calls.at(-1).body.records.find((r) => r.title === 'Start').links[0].url,
+    'guide.md#download'
+  )
+  const before = calls.length
+  for (const [heading, other, link] of [
+    [':rocket: Setup', 'Setup', 'setup'],
+    [':rocket: Setup', 'Setup', 'setup_1'],
+    ['Setup :rocket:', 'Setup', 'setup_1'],
+    ['a:rocket:b', 'AB', 'ab'],
+    ['std::rocket::build', 'stdbuild', 'stdbuild'],
+    ['12:1234:00', '1200', '1200'],
+    [':rocket: Setup', 'Rocket Setup', 'rocket-setup'],
+    [':rocket: :star: Setup', 'Setup', 'setup_1'],
+  ]) {
+    await file('manual/docs/guide.md', '# Guide\n\n## ' + heading + '\n\n## ' + other)
+    await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#' + link + ')')
+    const problem = await cli(inspect, { code: 1 })
+    const issue = problem.data.issues.find((i) => i.code === 'mkdocs_heading')
+    assert.equal(issue.line, 3)
+    assert.match(issue.message, /emoji/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, before)
+  }
+})
+test('MkDocs keeps literal colons in identifiers and addresses with the emoji extension', async (t) => {
+  const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - pymdownx.emoji\n')
+  const titles = [
+    'std::vector::push_back',
+    'Foo::Bar::baz',
+    'arn:aws:s3:::bucket',
+    'localhost:8080:80',
+    ':root:hover',
+  ]
+  const ids = ['stdvectorpush_back', 'foobarbaz', 'arnawss3bucket', 'localhost808080', 'roothover']
+  await file('manual/docs/guide.md', '# Guide\n\n' + titles.map((s) => '## ' + s).join('\n\n'))
+  const links = ids.map((s) => 'guide.md#' + s)
+  await file(
+    'manual/docs/index.md',
+    '# Start\n\n' + links.map((url) => '[Read](' + url + ')').join('\n\n')
+  )
+  const seen = await cli(inspect)
+  assert.equal(seen.data.issueCounts.mkdocs_heading, undefined)
+  assert.equal(seen.data.issueCounts.missing_anchor, undefined)
+  await cli(plan, { env, code: 1 })
+  assert.deepEqual(
+    calls
+      .at(-1)
+      .body.records.find((r) => r.title === 'Start')
+      .links.map((l) => l.url),
+    links
+  )
+})
+test('MkDocs checks a unique section ID derived from a possible emoji', async (t) => {
+  const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - pymdownx.emoji\n')
+  await file('manual/docs/guide.md', '# Guide\n\n## :rocket: Quick start')
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#quick-start)')
+  const report = await cli(inspect)
+  assert.equal(report.data.issueCounts.mkdocs_emoji, 1)
+  assert.equal(report.data.issueCounts.missing_anchor, undefined)
+  await cli(plan, { env, code: 1 })
+  assert.equal(
+    calls.at(-1).body.records.find((r) => r.title === 'Start').links[0].url,
+    'guide.md#rocket-quick-start'
+  )
+})
+test('MkDocs separates literal examples in code from tracked changes to headings', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  await file('manual/docs/index.md', '# Guide\n\n[Read](edit.md#setup)')
+  for (const mode of ['accept', 'reject', 'view']) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - pymdownx.critic: {mode: ' + mode + '}\n'
+    )
+    const snippet = [
+      '# Example',
+      '```text\n{--flag--}\n```',
+      'Use `{== x ==}` and `{~~x~~}`.',
+    ].join('\n\n')
+    await file('manual/docs/edit.md', snippet + '\n\n## Setup')
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    for (const edit of ['{--\n\n## Setup\n\n--}', '## `{== x ==}` Setup']) {
+      await file('manual/docs/edit.md', snippet + '\n\n' + edit + '\n\n## Setup')
+      const stopped = await cli(inspect, { code: 1 })
+      const issue = stopped.data.issues.find((i) => i.code === 'mkdocs_heading')
+      assert.equal(issue.line, 9)
+      assert.match(issue.message, /tracked changes/)
+      await cli(plan, { env, code: 1 })
+      assert.equal(calls.length, 0)
+    }
+  }
+})
+
+test('MkDocs checks tracked edits that expose a closing code fence', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.critic: {mode: accept}\n'
+  )
+  await file('manual/docs/index.md', '# Home\n\n[Setup](example.md#setup)')
+  for (const mark of ['```', '~~~']) {
+    const source = [
+      '# Example',
+      mark + '\n{--hide--}' + mark,
+      '## Setup',
+      mark,
+      '## Setup',
+      '## Setup',
+    ].join('\n\n')
+    await file('manual/docs/example.md', source)
+    const stopped = await cli(inspect, { code: 1 })
+    assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 4)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs checks emoji with another replacement before choosing a section', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#setup)')
+  for (const [ext, title] of [
+    ['smarty', 'Setup -- :rocket:'],
+    ['smarty', ':rocket: -- Setup'],
+    ['pymdownx.smartsymbols', ':rocket: --> Setup'],
+    ['pymdownx.smartsymbols', ':rocket: +/- Setup'],
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - pymdownx.emoji\n  - ' + ext + '\n'
+    )
+    await file('manual/docs/guide.md', '# Guide\n\n## ' + title + '\n\n## Setup')
+    const stopped = await cli(inspect, { code: 1 })
+    assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 3)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs checks substitutions that span code samples and a heading', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.critic: {mode: accept}\n'
+  )
+  await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#setup)')
+  const example = [
+    '# Guide',
+    'Use `{~~x~~}`.',
+    '## Setup',
+    'Use version `~> 2`.',
+    'Use `{~~y~~}`.',
+    '## Setup',
+  ].join('\n\n')
+  await file('manual/docs/guide.md', example)
+  const stopped = await cli(inspect, { code: 1 })
+  assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 3)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  await file('manual/docs/guide.md', example.replace('~> 2', '2'))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs checks tracked edits inside a quoted fence with standard fences', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.critic: {mode: accept}\n'
+  )
+  await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#setup)')
+  const sample = ['```text', '', 'Setup', '{--x--}---', '```']
+  const quoted = sample.map((s) => ('> ' + s).trimEnd()).join('\n')
+  await file('manual/docs/guide.md', '# Guide\n\n' + quoted + '\n\n## Setup')
+  const stopped = await cli(inspect, { code: 1 })
+  assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 6)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  await file('manual/docs/guide.md', '# Guide\n\n' + sample.join('\n') + '\n\n## Setup')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs checks heading order when the emoji link needs a numbered draft ID', async (t) => {
+  const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - pymdownx.emoji\n')
+  await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#setup)')
+  await file('manual/docs/guide.md', '# Guide\n\n- ## Rocket Setup\n\n## :rocket: Setup')
+  const stopped = await cli(inspect, { code: 1 })
+  assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 3)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
+test('MkDocs checks accented emoji codes in Twemoji projects', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.emoji:\n      emoji_index: !!python/name:pymdownx.emoji.twemoji\n'
+  )
+  await file('manual/docs/guide.md', '# Guide\n\n## :piñata: Setup\n\n## Setup\n\n## Download')
+  await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#setup)')
+  const stopped = await cli(inspect, { code: 1 })
+  assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 3)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  await file('manual/docs/index.md', '# Start\n\n[Download](guide.md#download)')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs reserves explicit section IDs before assigning emoji IDs', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.emoji\n  - attr_list\n'
+  )
+  for (const [reserved, conflicting] of [
+    ['setup', 'setup_1'],
+    ['setup_1', 'setup'],
+  ]) {
+    await file(
+      'manual/docs/guide.md',
+      '# Guide\n\n## :rocket: Setup\n\n## Other {#' + reserved + '}\n\n## Setup'
+    )
+    await file('manual/docs/index.md', '# Start\n\n[Other](guide.md#' + reserved + ')')
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    assert.equal(
+      calls.at(-1).body.records.find((r) => r.title === 'Start').links[0].url,
+      'guide.md#' + reserved
+    )
+    await file('manual/docs/index.md', '# Start\n\n[Setup](guide.md#' + conflicting + ')')
+    const stopped = await cli(inspect, { code: 1 })
+    assert.equal(stopped.data.issues.find((i) => i.code === 'mkdocs_heading').line, 3)
+  }
+})
