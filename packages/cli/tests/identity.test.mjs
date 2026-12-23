@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { readFile, stat, access } from 'node:fs/promises'
+import { readFile, stat, access, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -558,6 +558,8 @@ const undo = ['settings', 'undo', audit]
 
 const supportNotice = /Support will also open in the portal.*AI agent/
 const audienceNotice = /available to its configured audience/
+const glossary = [{ term: 'SampleTerm', translations: {} }]
+const glossaryChange = { path: ['glossary'], before: [], after: glossary }
 for (const [name, area, diff, notices, patch] of [
   [
     'portal support and public modules',
@@ -616,7 +618,7 @@ for (const [name, area, diff, notices, patch] of [
       { path: ['translatePosts'], before: false, after: true },
     ],
     [
-      /turns on automatic translation.*existing posts and conversations/,
+      /turns on automatic translation.*settings get languages.*existing posts and conversations/,
       /replace main articles with their translations/,
     ],
   ],
@@ -675,7 +677,7 @@ for (const [name, area, diff, notices, patch] of [
       { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
       { path: ['translateChangelog'], before: false, after: true },
     ],
-    [/turns on automatic translation.*existing posts and conversations/],
+    [/turns on automatic translation.*settings get languages.*existing posts and conversations/],
   ],
   [
     'adding a language while turning off translation for conversations',
@@ -698,6 +700,89 @@ for (const [name, area, diff, notices, patch] of [
     [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
     [/If automatic translation is on, .*settings get languages"\.$/],
     { extraLanguages: ['de', 'fr'], translatePosts: false, translateConversations: false },
+  ],
+  [
+    'adding a glossary term without changing the translation switches',
+    'languages',
+    [glossaryChange],
+    [/settings get languages.*If post translation is on.*glossary.*existing posts.*AI model again/],
+  ],
+  [
+    'a protected glossary term without a translations map',
+    'languages',
+    [glossaryChange],
+    [/settings get languages.*glossary.*existing posts.*AI model again/],
+    { glossary: [{ term: 'SampleTerm' }] },
+  ],
+  [
+    'updating the glossary when adding a language without changing any switches',
+    'languages',
+    [glossaryChange, { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/settings get languages.*existing posts and conversations.*glossary.*AI model again/],
+  ],
+  [
+    'clearing the glossary',
+    'languages',
+    [{ path: ['glossary'], before: glossary, after: [] }],
+    [/settings get languages.*glossary.*existing posts.*AI model again/],
+  ],
+  [
+    'updating the glossary while turning post translation off',
+    'languages',
+    [glossaryChange, { path: ['translatePosts'], before: true, after: false }],
+    [],
+  ],
+  [
+    'updating the glossary while keeping post translation off',
+    'languages',
+    [glossaryChange],
+    [],
+    { glossary, translatePosts: false },
+  ],
+  [
+    'updating the glossary while enabling conversation translation',
+    'languages',
+    [glossaryChange, { path: ['translateConversations'], before: false, after: true }],
+    [
+      /turns on automatic translation.*existing conversations when people open them\. If post translation is on, changing the glossary can send existing posts to the AI model again/,
+    ],
+  ],
+  [
+    'updating the glossary while enabling article translation',
+    'languages',
+    [glossaryChange, { path: ['translateArticles'], before: false, after: true }],
+    [
+      /turns on automatic translation.*settings get languages.*glossary.*existing posts.*AI model again/,
+    ],
+  ],
+  [
+    'updating the glossary as the server enables only article translation',
+    'languages',
+    [
+      glossaryChange,
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+    ],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+    { glossary, extraLanguages: ['de'] },
+  ],
+  [
+    'updating the glossary and enabling post translation',
+    'languages',
+    [glossaryChange, { path: ['translatePosts'], before: false, after: true }],
+    [/turns on automatic translation.*existing posts when people open them\.$/],
+  ],
+  [
+    'updating the glossary and enabling post translation with a new language',
+    'languages',
+    [
+      glossaryChange,
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translatePosts'], before: false, after: true },
+    ],
+    [
+      /turns on automatic translation.*settings get languages.*existing posts and conversations when people open them\.$/,
+    ],
   ],
   [
     'removing a language',
@@ -773,12 +858,17 @@ for (const [name, area, diff, notices, patch] of [
     assert.equal(refused.error.code, 'confirmation_required')
     assert.doesNotMatch(
       JSON.stringify(refused.error),
-      /"en"|"de"|"team-a"|"public"|"before"|"after"|"changes"/
+      /"en"|"de"|"team-a"|"public"|"before"|"after"|"changes"|SampleTerm/
     )
     const warnings = preview.meta.warnings ?? []
     assert.equal(warnings.length, notices.length)
     assert.deepEqual(refused.error.warnings ?? [], warnings)
     notices.forEach((notice, i) => assert.match(warnings[i], notice))
+    if (diff.includes(glossaryChange)) {
+      assert.deepEqual(preview.data.patch.glossary, glossary)
+      if (!diff.some((c) => ['extraLanguages', 'translateConversations'].includes(c.path[0])))
+        assert.doesNotMatch(warnings.join(' '), /conversations/)
+    }
     const { stdout } = await cli([...args.slice(0, -1), 'text.json', '--human'], { env, input })
     const { stderr } = await cli([...apply, '--human', '--no-input'], { env, code: 3 })
     for (const warning of warnings) {
@@ -795,6 +885,24 @@ for (const [name, area, diff, notices, patch] of [
     assert.deepEqual(confirmed.meta.warnings ?? [], warnings)
   })
 }
+
+test('a glossary preview cannot replace a protected term with a translation', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: identity })
+    const after = [{ term: 'SampleTerm', translations: { de: 'Beispiel' } }]
+    const changes = [{ ...glossaryChange, after }]
+    send({ data: { status: 'dry_run', area: 'languages', revision, changes } }, 200, {
+      ETag: '"' + revision + '"',
+    })
+  })
+  const args = ['settings', 'plan', 'languages', '--data', '-', '--out', 'plan.json']
+  const input = JSON.stringify({ glossary: [{ term: 'SampleTerm' }] })
+  const result = await cli(args, { env, input, code: 1 })
+  assert.equal(result.error.code, 'unsupported_preview')
+  assert.deepEqual(calls.at(-1).body.glossary, glossary)
+  assert.equal(calls.at(-1).url.search, '?dry_run=true')
+})
 
 test('compressed previews accept the matching weak ETag and keep strong write preconditions', async (t) => {
   const { cli, env, calls, state } = await settings(t)
@@ -858,6 +966,42 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.equal(calls.at(-1).url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
 })
 
+test('a confirmed glossary undo repeats the translation warning when there was no prompt', async (t) => {
+  const { cli, cwd } = await sandbox(t)
+  const { env, origin, calls } = await mock(t, ({ method, url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: identity })
+    assert.equal(method, 'POST')
+    assert.equal(url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
+    send({ data: { id: audit, area: 'languages', undone: true } })
+  })
+  const receipts = join(cwd, 'config/quackback/receipts')
+  await mkdir(receipts, { recursive: true, mode: 0o700 })
+  await writeFile(
+    join(receipts, audit + '.json'),
+    JSON.stringify({
+      kind: 'quackback.settings.receipt',
+      version: 1,
+      destination: { origin, workspaceId: identity.workspaceId },
+      id: audit,
+      area: 'languages',
+      revision,
+      fields: ['glossary'],
+      undoable: true,
+    }),
+    { mode: 0o600 }
+  )
+  const refused = await cli(undo, { env, code: 3 })
+  const warning = refused.error.warnings.find((line) => line.includes('AI model'))
+  assert.match(warning, /If post translation is on.*existing posts.*AI model again/)
+  assert.ok(!calls.some((call) => call.method === 'POST'))
+  const restored = await cli([...undo, '--yes', '--json'], { env })
+  assert.equal(restored.data.undone, true)
+  assert.deepEqual(restored.meta.warnings, [warning])
+  const { stdout } = await cli([...undo, '--yes', '--human'], { env })
+  assert.equal(stdout.split(warning).length, 2)
+  assert.equal(calls.filter((call) => call.method === 'POST').length, 2)
+})
+
 test('undo shows only known fields from local receipts and still accepts older receipts', async (t) => {
   const { cli, calls, env, file } = await settings(t)
   await cli(plan, { env, code: 10 })
@@ -871,6 +1015,14 @@ test('undo shows only known fields from local receipts and still accepts older r
     return result.error.warnings.join(' ')
   }
   assert.match(await preview({ field }), /messenger\.welcomeMessage/)
+  assert.match(
+    await preview({ area: 'languages', fields: ['glossary'] }),
+    /languages\.glossary.*If post translation is on.*existing posts.*AI model again/
+  )
+  assert.doesNotMatch(
+    await preview({ area: 'languages', fields: ['translateArticles'] }),
+    /glossary|AI model/
+  )
   assert.match(
     await preview({ area: 'branding', fields: ['themeMode', 'dark.primary'] }),
     /branding\.themeMode, branding\.dark\.primary/
