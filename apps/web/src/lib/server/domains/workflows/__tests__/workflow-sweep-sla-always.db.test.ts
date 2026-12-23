@@ -209,14 +209,12 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
     const id = await seedDueAtEleven()
     const at = new Date('2026-01-05T10:50:00Z')
     const outbox = await import('@/lib/server/events/outbox-dispatch')
-    const write = vi
-      .spyOn(outbox, 'writeEventToOutbox')
-      .mockRejectedValueOnce(
-        Object.assign(new Error('unrelated conflict'), {
-          code: '23505',
-          constraint_name: 'other_unique_key',
-        })
-      )
+    const write = vi.spyOn(outbox, 'writeEventToOutbox').mockRejectedValueOnce(
+      Object.assign(new Error('unrelated conflict'), {
+        code: '23505',
+        constraint_name: 'other_unique_key',
+      })
+    )
     try {
       await sweepSlaTimerTriggers(at)
       expect(write).toHaveBeenCalledTimes(1)
