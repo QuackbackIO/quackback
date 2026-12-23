@@ -155,6 +155,42 @@ describe('a subscriber refuses an envelope from another workspace', () => {
   })
 })
 
+describe('a preview overtaken by a reply', () => {
+  it.each(['assistant_activity', 'assistant_delta'])(
+    'drops only the earlier %s for the same live channel',
+    async (kind) => {
+      const t = 'workspace-alpha'
+      const first = 'conversation:first'
+      const second = 'conversation:second'
+      const seen: [string, string][] = []
+      const off = await withWorkspace(t, () =>
+        subscribe([first, second], (channel, body) => {
+          seen.push([channel, JSON.parse(body).kind])
+        })
+      )
+      try {
+        // Overflow is read asynchronously. The inline reply gets delivered first.
+        hoisted.overflow.set('pending', { kind })
+        for (const c of [first, second]) {
+          hoisted.deliver!(JSON.stringify({ t, c, o: 'pending' }))
+        }
+        hoisted.deliver!(
+          JSON.stringify({ t, c: first, p: { kind: 'message', message: { senderType: 'agent' } } })
+        )
+        hoisted.deliver!(JSON.stringify({ t, c: first, p: { kind } }))
+        await Promise.resolve()
+        expect(seen).toEqual([
+          [first, 'message'],
+          [first, kind],
+          [second, kind],
+        ])
+      } finally {
+        await off()
+      }
+    }
+  )
+})
+
 describe('a subscribe with no channels', () => {
   it('does not open a LISTEN — presence-only streams have nothing to hear', async () => {
     await closeSubscriber()

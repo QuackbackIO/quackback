@@ -90,8 +90,14 @@ interface Envelope {
 
 type Handler = (message: string, meta?: unknown) => void
 
+interface Subscription {
+  handlers: Set<Handler>
+  received: number
+  lastReply: number
+}
+
 /**
- * `(workspaceNamespace, logical channel)` -> in-process handlers.
+ * `(workspaceNamespace, logical channel)` -> handlers and their receipt order.
  *
  * A plain Map rather than a `WorkspaceKeyedCache`: that class is a bounded LRU, and
  * evicting a live SSE stream's handler because 5,000 other entries arrived would
@@ -99,7 +105,7 @@ type Handler = (message: string, meta?: unknown) => void
  * number of live SSE streams on this replica, which is bounded by the
  * connection limiter in `realtime/stream-connection-limit.ts`.
  */
-const listeners = new Map<string, Set<Handler>>()
+const listeners = new Map<string, Subscription>()
 
 interface WorkspaceConnection {
   listener: RealtimeListener
@@ -125,12 +131,6 @@ function registryKey(namespace: string, channel: string): string {
   return `${namespace}\u0000${channel}`
 }
 
-// Overflow bodies can finish loading after a later inline reply. Keep
-// the receipt order per subscription so only an obsolete preview is
-// discarded. Never make a persisted message wait for an earlier fetch.
-const lastReply = new WeakMap<Set<Handler>, number>()
-let received = 0
-
 function dispatch(namespace: string, listener: RealtimeListener, raw: string): void {
   // Delivery-check probes share the channel and are not envelopes.
   if (raw.startsWith('__verify__')) return
@@ -155,16 +155,17 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
     return
   }
 
-  const handlers = listeners.get(registryKey(namespace, envelope.c))
-  if (!handlers || handlers.size === 0) return
+  const subscription = listeners.get(registryKey(namespace, envelope.c))
+  if (!subscription || subscription.handlers.size === 0) return
 
-  const order = ++received
+  // A large preview may still be loading when an inline reply arrives.
+  // Only compare receipt order within this live workspace and channel.
+  const order = ++subscription.received
   const deliver = (payload: unknown) => {
     if (envelope.c.startsWith('conversation:')) {
       const event = payload as ConversationStreamEvent | null
-      const latest = lastReply.get(handlers) ?? 0
       if (
-        order < latest &&
+        order < subscription.lastReply &&
         (event?.kind === 'assistant_delta' || event?.kind === 'assistant_activity')
       )
         return
@@ -173,10 +174,10 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
         (event.message?.senderType === 'agent' ||
           event.message?.systemEvent?.kind === 'assistant_handoff')
       ) {
-        lastReply.set(handlers, Math.max(latest, order))
+        subscription.lastReply = Math.max(subscription.lastReply, order)
       }
     }
-    emit(handlers, JSON.stringify(payload ?? null), envelope.s)
+    emit(subscription.handlers, JSON.stringify(payload ?? null), envelope.s)
   }
 
   if (typeof envelope.o === 'string') {
@@ -323,12 +324,12 @@ export async function subscribe(
     const key = registryKey(namespace, channel)
     // The handler is told the logical name it asked for.
     const fn: Handler = (message, meta) => onMessage(channel, message, meta)
-    let set = listeners.get(key)
-    if (!set) {
-      set = new Set()
-      listeners.set(key, set)
+    let subscription = listeners.get(key)
+    if (!subscription) {
+      subscription = { handlers: new Set(), received: 0, lastReply: 0 }
+      listeners.set(key, subscription)
     }
-    set.add(fn)
+    subscription.handlers.add(fn)
     registered.push({ key, fn })
   }
 
@@ -338,10 +339,10 @@ export async function subscribe(
   let released = false
   return async () => {
     for (const { key, fn } of registered) {
-      const set = listeners.get(key)
-      if (!set) continue
-      set.delete(fn)
-      if (set.size === 0) listeners.delete(key)
+      const subscription = listeners.get(key)
+      if (!subscription) continue
+      subscription.handlers.delete(fn)
+      if (subscription.handlers.size === 0) listeners.delete(key)
     }
     if (released) return
     released = true
