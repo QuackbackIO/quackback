@@ -210,7 +210,7 @@ async function manualStartCursor(tx: Transaction, conversationId: ConversationId
        order by ${events.id} desc limit 1),
       (select ${events.id} from ${events}
        where ${events.entityType} = 'conversation' and ${events.entityId} = ${conversationId}
-         and ${events.type} = 'conversation.status_changed'
+         and ${events.type} in ('conversation.status_changed', 'assistant.handed_off')
        order by ${events.id} desc limit 1)
     )::text as through
   `)

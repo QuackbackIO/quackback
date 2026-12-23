@@ -427,8 +427,8 @@ async function tryResumeAssistantWait(
   closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
   const run =
-    event.type === 'conversation.status_changed'
-      ? await findWaitingCustomerFacingRun(conversationId, event.id)
+    event.type === 'conversation.status_changed' || event.type === 'assistant.handed_off'
+      ? await findWaitingCustomerFacingRun(conversationId, { type: event.type, id: event.id })
       : await findWaitingCustomerFacingRun(conversationId)
   if (!run || run.id === closingRunId) return null
 
