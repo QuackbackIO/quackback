@@ -360,7 +360,30 @@ const dispatchJob = async (chat: string, type: string, status: 'pending' | 'succ
       )[0],
     { timeoutMs: 45000 }
   )
-for (const timing of ['before', 'delayed', 'delayed with a second survey', 'later'] as const) {
+// Recreate historical cursor shapes without changing the original event or
+// its job. Only the saved boundary tells a retry whether this run saw it.
+const cutoffs = ['missing', 'below', 'equal', 'above'] as const
+type Cutoff = (typeof cutoffs)[number]
+async function priorCursor(run: string, job: string, cutoff: Cutoff) {
+  const sql = supportDb()
+  const [row] = await sql`SELECT e.id::text as position FROM events e
+    JOIN job_queue j ON j.payload#>>'{event,id}'=e.event_id WHERE j.job_id=${job}
+    AND e.type='conversation.status_changed' AND e.payload->>'newStatus'='closed'`
+  const position = BigInt(row.position) + (cutoff === 'below' ? -1n : cutoff === 'above' ? 1n : 0n)
+  const updated = await sql`UPDATE workflow_runs SET cursor=CASE WHEN ${cutoff}='missing'
+    THEN cursor-'manualThroughEvent'
+    ELSE jsonb_set(cursor,'{manualThroughEvent}',to_jsonb(${position.toString()}::text)) END
+    WHERE id=${run} AND state='waiting' RETURNING id`
+  expect(updated).toHaveLength(1)
+}
+
+for (const timing of [
+  'before',
+  'delayed',
+  'delayed with a second survey',
+  'later',
+  ...cutoffs,
+] as const) {
   test(
     'a manual survey started after a close (' + timing + ')',
     async ({ marker, request, newTeammate, playwright }) => {
@@ -404,7 +427,7 @@ for (const timing of ['before', 'delayed', 'delayed with a second survey', 'late
             fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
           await change('closed')
           const close = await dispatchJob(chat, 'conversation.status_changed', 'pending')
-          const held = timing.startsWith('delayed')
+          const held = timing !== 'before' && timing !== 'later'
           if (held)
             await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes' WHERE job_id=${close.job_id}`
           await app.crash()
@@ -418,6 +441,9 @@ for (const timing of ['before', 'delayed', 'delayed with a second survey', 'late
           const parked = await waitForRun(chat, id, 'waiting')
           expect(parked.cursor.waitKind).toBe('input')
           const block = String(parked.cursor.blockMessageId)
+          if (held && timing !== 'delayed' && timing !== 'delayed with a second survey') {
+            await priorCursor(parked.id, close.job_id, timing)
+          }
           if (held) {
             const woke =
               await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close.job_id} AND status='pending' RETURNING job_id`
@@ -432,6 +458,10 @@ for (const timing of ['before', 'delayed', 'delayed with a second survey', 'late
           // Only one survey can own the customer-facing slot.
           if (alternative) expect(await runsFor(chat, alternative)).toEqual([])
           expect(await runsFor(chat, rule)).toHaveLength(1)
+          if (timing === 'missing' || timing === 'below') {
+            await waitForRun(chat, id, 'interrupted')
+            return
+          }
           if (timing === 'later') {
             await change('open')
             await change('closed')
@@ -458,9 +488,53 @@ for (const timing of ['before', 'delayed', 'delayed with a second survey', 'late
     }
   )
 }
-for (const earlier of [true, false]) {
+test('a fresh close takes the slot of a waiting manual survey', async ({
+  marker,
+  newTeammate,
+  playwright,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const other: WorkflowSpec = {
+    name: 'Check back tomorrow',
+    class: 'customer_facing',
+    triggerType: 'conversation.status_changed',
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'later', type: 'wait', seconds: 3600 },
+        { id: 'check', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+      ],
+      edges: [
+        { from: 'start', to: 'later' },
+        { from: 'later', to: 'check' },
+      ],
+    },
+  }
+  try {
+    await withWorkflows([survey, other], async ([id, onClose]) => {
+      const { id: chat } = await startPortalConversation(visitor, customer, marker)
+      await dispatchJob(chat, 'message.created', 'succeeded')
+      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+      await waitForRun(chat, id, 'waiting')
+      expect((await conversationRow(chat)).status).toBe('open')
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await dispatchJob(chat, 'conversation.status_changed', 'succeeded')
+      await waitForRun(chat, id, 'interrupted')
+      expect((await waitForRun(chat, onClose, 'waiting')).cursor.waitKind).toBe('timer')
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})
+
+for (const mode of ['an earlier close', 'a fresh close', ...cutoffs] as const) {
+  const earlier = mode !== 'a fresh close'
   test(
-    'a manual AI wait receives ' + (earlier ? 'an earlier close' : 'a fresh close'),
+    'a manual AI wait receives ' + mode,
     async ({ request, page, marker, newTeammate, playwright }) => {
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
       const answer = 'Your payment receipt is in your billing settings.'
@@ -522,14 +596,18 @@ for (const earlier of [true, false]) {
             .poll(async () => (await closeJob())?.status, { timeout: 20000 })
             .toBe('pending')
           const saved = await closeJob()
+          if (mode !== 'an earlier close' && mode !== 'a fresh close') {
+            await priorCursor(waiting.id, saved.job_id, mode)
+          }
+          const protectedWait = earlier && mode !== 'below' && mode !== 'missing'
           await app.crash()
           await app.start(request)
           await expect
             .poll(async () => await closeJob(), { timeout: 25000 })
             .toMatchObject({ job_id: saved.job_id, status: 'succeeded' })
-          expect.soft((await conversationRow(chat)).priority).toBe(earlier ? 'none' : 'low')
+          expect.soft((await conversationRow(chat)).priority).toBe(protectedWait ? 'none' : 'low')
           expect(await runsFor(chat, id)).toMatchObject([
-            { id: waiting.id, state: earlier ? 'waiting' : 'done' },
+            { id: waiting.id, state: protectedWait ? 'waiting' : 'done' },
           ])
         })
       } finally {

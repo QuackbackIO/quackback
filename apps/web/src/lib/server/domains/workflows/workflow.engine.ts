@@ -18,8 +18,6 @@ import {
   and,
   eq,
   ne,
-  or,
-  desc,
   events,
   inArray,
   sql,
@@ -40,6 +38,7 @@ import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { watchTeam } from '../conversation/routing/team-watch'
 import { routesIncomingEmail } from './email-routing'
@@ -202,21 +201,22 @@ async function manualStartCursor(tx: Transaction, conversationId: ConversationId
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .for('no key update')
-  const [last] = await tx
-    .select({ id: events.id })
-    .from(events)
-    .where(
-      and(
-        eq(events.entityId, conversationId),
-        or(
-          eq(events.entityType, 'conversation_message'),
-          and(eq(events.entityType, 'conversation'), eq(events.type, 'conversation.status_changed'))
-        )
-      )
-    )
-    .orderBy(desc(events.id))
-    .limit(1)
-  return last ? { manualThroughEvent: last.id.toString() } : {}
+  // Two index probes keep the lock short on long conversations. An OR
+  // across the two entity types can fetch and sort the entire transcript.
+  const result = await tx.execute(sql`
+    select greatest(
+      (select ${events.id} from ${events}
+       where ${events.entityType} = 'conversation_message' and ${events.entityId} = ${conversationId}
+       order by ${events.id} desc limit 1),
+      (select ${events.id} from ${events}
+       where ${events.entityType} = 'conversation' and ${events.entityId} = ${conversationId}
+         and ${events.type} = 'conversation.status_changed'
+       order by ${events.id} desc limit 1)
+    )::text as through
+  `)
+  const [last] = getExecuteRows<{ through: string | null }>(result)
+  if (!last) throw new Error('Could not read the manual workflow boundary')
+  return last.through ? { manualThroughEvent: last.through } : {}
 }
 
 export interface RunWorkflowOptions {
