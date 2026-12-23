@@ -120,15 +120,23 @@ async function setup(t) {
               },
             ]
           : []
+        if (state.secondDraft) {
+          state.summary.updates.unshift({
+            ...state.summary.updates[0],
+            record: 2,
+            articleId: 'article_' + '0'.repeat(26),
+          })
+        }
         state.summary.totals.update = state.summary.updates.length
         if (replace) {
           state.summary.totals.create = 0
-          state.summary.totals.unchanged = body.records.length - 1
+          state.summary.totals.unchanged = body.records.length - state.summary.updates.length
         }
       }
       return send({ data: state.summary })
     }
     if (route === 'imports/plans/' + planId + '/diff') {
+      if (state.reviewIssue) return send({ error: state.reviewIssue }, 409)
       const record = Number(url.searchParams.get('record'))
       const { title, content } = state.selected.records[record - 1]
       return send({
@@ -155,6 +163,7 @@ async function setup(t) {
       if (state.mode === 'bad')
         return send({ data: { ...done, summary: { ...state.summary, snapshot: 'c'.repeat(64) } } })
       if (state.mode === 'changed') return send({ error: { code: 'STALE_IMPORT' } }, 412)
+      if (state.reviewIssue) return send({ error: state.reviewIssue }, 409)
       return send({ data: done })
     }
     if (route === 'imports/runs/' + planId) {
@@ -666,6 +675,10 @@ test('interleaved navigation keeps every article number in JSON and limits the h
   assert.equal(failure.record, 502)
   assert.equal(failure.file, '0000502.md')
   assert.match(failure.message, /record 502.*batch 2, record 251/)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED' }
+  const mapping = await cli(['docs', ...second.slice(1)], { env, code: 1 })
+  assert.equal(mapping.error.record, undefined)
+  assert.match(mapping.error.hint, /targetCategoryId.*authorId.*mapping/)
   state.issue = null
   state.mode = 'draftUpdate'
   const preview = await cli(
@@ -1004,6 +1017,31 @@ test('a lost or inconsistent acknowledgement returns the preassigned run ID with
   assert.equal(state.writes, 2)
 })
 
+test('a vote mismatch explains why verification failed even when every post matched', async (t) => {
+  const { cli, env, state, cwd } = await setup(t)
+  await cli(plan, { env })
+  state.mode = 'votes'
+  const result = await cli([...verify, '--report', 'totals.json'], { env, code: 11 })
+  assert.equal(result.error.code, 'incomplete_transfer')
+  assert.equal(result.meta.complete, false)
+  assert.equal(result.meta.matched, result.meta.expected)
+  assert.match(result.error.message, /historical vote totals.*3.*4/i)
+  assert.match(result.error.hint, /workspace admin/)
+  assert.doesNotMatch(result.error.hint, /Check the workspace before you retry/)
+  assert.match(result.error.hint, /data\.summary\.historicalVotes.*data\.records.*saved report/)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'totals.json'))), result)
+  const human = await cli([...verify, '--human'], { env, code: 11 })
+  assert.match(human.stderr, /historical vote totals.*3.*4/i)
+  assert.doesNotMatch(human.stdout, /Verified 1 of 1/)
+  assert.match(human.stderr, /data\.summary\.historicalVotes.*data\.records.*--json/)
+  state.mode = 'missing'
+  const missing = await cli(verify, { env, code: 11 })
+  assert.doesNotMatch(missing.error.message, /vote/)
+  state.mode = 'ok'
+  assert.equal((await cli(verify, { env })).meta.complete, true)
+  assert.equal(state.writes, 0)
+})
+
 test('verification independently reconciles selected counts, identities and matches', async (t) => {
   const { cli, env, cwd, state } = await setup(t)
   await cli(plan, { env })
@@ -1039,6 +1077,64 @@ test('a plan, run status and verification report must identify the selected work
   assert.equal(state.writes, 0)
 })
 
+test('docs diff lists record numbers in this plan when more than one draft needs review', async (t) => {
+  const { cli, env, state, calls } = await manual(t, 4)
+  state.mode = 'draftUpdate'
+  state.secondDraft = true
+  await cli(['docs', 'plan', ...planArticles.slice(2)], { env })
+  const args = ['docs', 'diff', 'plan.json']
+  const result = await cli(args, { env, code: 2 })
+  assert.equal(result.error.code, 'invalid_usage')
+  assert.match(result.error.message, /--record.*in this plan.*2, 4\./)
+  const human = await cli([...args, '--human'], { env, code: 2 })
+  assert.match(human.stderr, /--record.*in this plan.*2, 4\./)
+  assert.ok(!calls.some((call) => call.url.pathname.endsWith('/diff')))
+  assert.equal(state.writes, 0)
+})
+
+test('a rejected draft sync points to the mapping without assuming an edit', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED', message: 'private response' }
+  for (const args of [
+    ['docs', 'plan', ...planArticles.slice(2)],
+    [...planArticles, '--update-drafts'],
+  ]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'import_target_changed')
+    assert.match(error.hint, /targetCategoryId.*authorId.*mapping/)
+    assert.match(error.hint, /main workspace language.*settings get languages/)
+    assert.doesNotMatch(error.hint, /item changed or is missing|import verify|private response/)
+  }
+  const post = await cli(plan, { env, code: 1 })
+  assert.doesNotMatch(post.error.hint, /draft|targetCategoryId|authorId/)
+  assert.equal(state.writes, 0)
+})
+
+test('applying a draft update distinguishes a changed language from an edited article', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.mode = 'draftUpdate'
+  await cli(['docs', 'plan', ...planArticles.slice(2)], { env })
+  const diff = ['docs', 'diff', 'plan.json', '--record', '1']
+  state.reviewIssue = { code: 'IMPORT_TARGET_CHANGED' }
+  for (const args of [diff, ['docs', 'apply', 'plan.json', '--yes'], [...apply, '--yes']]) {
+    const result = await cli(args, { env, code: 1 })
+    assert.equal(result.error.code, 'import_target_changed')
+    assert.match(result.error.hint, /main workspace language.*draft.*settings get languages/i)
+    assert.doesNotMatch(
+      result.error.hint,
+      /changed or is missing|targetCategoryId|authorId|import verify/
+    )
+  }
+  state.reviewIssue.details = { record: 1 }
+  for (const args of [diff, [...apply, '--yes']]) {
+    const edited = await cli(args, { env, code: 1 })
+    assert.equal(edited.error.record, 1)
+    assert.match(edited.error.hint, /changed or is missing.*import verify/)
+    assert.doesNotMatch(edited.error.hint, /workspace language/)
+  }
+  assert.equal(state.writes, 3)
+})
+
 test('verification explains a changed draft without implying that the original run failed', async (t) => {
   const { cli, env, state } = await manual(t, 1)
   await cli(planArticles, { env })
@@ -1061,7 +1157,12 @@ test('verification explains a changed draft without implying that the original r
     code: 1,
   })
   assert.equal(conflict.error.code, 'import_target_changed')
-  assert.match(conflict.error.hint, /quackback import verify.*earlier run ID/)
+  assert.equal(conflict.error.record, 1)
+  assert.match(
+    conflict.error.hint,
+    /changed or is missing.*quackback import verify.*earlier run ID/
+  )
+  assert.doesNotMatch(conflict.error.hint, /targetCategoryId|authorId/)
   assert.equal(state.writes, 0)
 })
 
@@ -1186,6 +1287,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       })
     }
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
+    if (mode === 'mapping') return send({ error: { code: 'IMPORT_TARGET_CHANGED' } }, 409)
     const discovery = {
       root,
       adapter: 'website',
@@ -1305,6 +1407,11 @@ test('a website inventory is kept separate from the redacted reference and a par
   const sync = await cli(['docs', ...args.slice(1, -1), 'sync.json'], { env })
   assert.match(sync.meta.warnings.join(' '), /URL.*different collection/i)
   assert.doesNotMatch(sync.meta.warnings.join(' '), /docs\.example|guides|site:example/)
+  mode = 'mapping'
+  const conflict = await cli(['docs', ...args.slice(1, -1), 'rejected.json'], { env, code: 1 })
+  assert.equal(conflict.error.code, 'import_target_changed')
+  assert.match(conflict.error.hint, /targetCategoryId.*authorId.*mapping.*main workspace language/)
+  assert.doesNotMatch(conflict.error.hint, /changed or is missing|import verify/)
 })
 
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {

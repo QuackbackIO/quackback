@@ -166,6 +166,25 @@ function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
   ].join('\n')
 }
 
+// The server gives a record number for an edited or missing draft. It checks
+// the category, author and language together for all replacements in a plan.
+function failDraftSync(error: unknown, step: 'plan' | 'review' = 'review'): never {
+  if (
+    error instanceof Problem &&
+    error.code === 'import_target_changed' &&
+    error.details.record === undefined
+  ) {
+    const mapping =
+      step === 'plan'
+        ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
+        : ''
+    error.details.hint =
+      mapping +
+      'The main workspace language must match each draft you replace. Run quackback settings get languages and check defaultLanguage. If the languages differ, stop. A new plan cannot change the draft language.'
+  }
+  throw error
+}
+
 async function plan(source: string, opts: Options): Promise<Result> {
   if (!opts.map || !opts.out)
     usage('Use --map with a reviewed mapping and --out with a new plan filename.')
@@ -175,12 +194,16 @@ async function plan(source: string, opts: Options): Promise<Result> {
   if (prior) throw new Problem('file_exists', 'Select a new plan path before uploading.')
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
+  function failPlan(error: unknown): never {
+    if (opts.updateDrafts) failDraftSync(error, 'plan')
+    throw error
+  }
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
     if (opts.batch !== undefined)
       usage(
         'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
       )
-    const website = await websitePlan(source, map, opts)
+    const website = await websitePlan(source, map, opts).catch(failPlan)
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
     const v = review(website.review, destination.workspaceId)
@@ -305,7 +328,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
         )
       }
     }
-    throw error
+    return failPlan(error)
   })
   const v = review(response.data, destination.workspaceId)
   if (
@@ -416,7 +439,10 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
   } catch (e) {
     let problem = failure(e)
     if (problem.code === 'invalid_response') problem = uncertain()
-    if (problem.exit !== 12) throw problem
+    if (problem.exit !== 12) {
+      if (current.updates?.length) failDraftSync(problem)
+      throw problem
+    }
     return {
       data: { runId: current.planId },
       meta: { ...destination, complete: false },
@@ -524,16 +550,15 @@ async function verify(id: string, opts: Options): Promise<Result> {
     !urls ||
     (urls.every((row) => row.match === 'matched' && row.targetPath) &&
       urls.filter((row) => !row.redirect).length === v.totals.rows)
-  const complete =
-    data.complete &&
-    urlsVerified &&
-    historicalVotes === (v.historicalVotes ?? 0) &&
+  const recordsVerified =
     data.matched === matched &&
     matched === v.totals.rows &&
     created === v.totals.create &&
     keys.size === matched &&
     ids.size === matched &&
     data.records.length === matched
+  const voteMismatch = recordsVerified && historicalVotes !== (v.historicalVotes ?? 0)
+  const complete = data.complete && urlsVerified && recordsVerified && !voteMismatch
   const meta = {
     ...destination,
     complete,
@@ -541,14 +566,20 @@ async function verify(id: string, opts: Options): Promise<Result> {
     expected: v.totals.rows,
     scope: 'selected records',
   }
-  const fields = urlsVerified ? 'data.records' : 'data.urls and data.records'
+  const fields = voteMismatch
+    ? 'data.summary.historicalVotes and data.records[].historicalVotes'
+    : urlsVerified
+      ? 'data.records'
+      : 'data.urls and data.records'
   const error = complete
     ? undefined
     : {
         code: 'incomplete_transfer',
-        message: urlsVerified
-          ? 'The CLI could not verify all records in this run.'
-          : 'The CLI could not verify all website URLs in this run.',
+        message: voteMismatch
+          ? `The historical vote totals differ. The run summary lists ${v.historicalVotes}. The records add up to ${historicalVotes}.`
+          : urlsVerified
+            ? 'The CLI could not verify all records in this run.'
+            : 'The CLI could not verify all website URLs in this run.',
         hint:
           (opts.report
             ? `Check ${fields} in the saved report.`
@@ -556,7 +587,9 @@ async function verify(id: string, opts: Options): Promise<Result> {
           (v.kind === 'article' && data.records.some((row) => row.match === 'changed')
             ? ' A later sync can change a draft. Someone may also have edited or published it.'
             : '') +
-          ' Check the workspace before you retry.',
+          (voteMismatch
+            ? ' Keep this output private. Ask a workspace admin to check the totals before you retry.'
+            : ' Check the workspace before you retry.'),
       }
   if (opts.report)
     await writeJson(opts.report, { schemaVersion: 1, data: report, meta, error: error ?? null })
@@ -566,7 +599,7 @@ async function verify(id: string, opts: Options): Promise<Result> {
     error,
     exit: complete ? 0 : 11,
     human:
-      `Verified ${matched} of ${v.totals.rows} selected records for ${id}.` +
+      `${complete ? 'Verified' : 'Matched'} ${matched} of ${v.totals.rows} selected records for ${id}.` +
       (Object.values(v.excluded).some((n) => n > 0)
         ? '\nThe review excluded some source data. Check the report before cutover.'
         : '') +
@@ -625,7 +658,7 @@ export function transferCommands(): Spec[] {
       example: 'quackback docs diff sync.json --record 1',
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
-        return diffDraft(client, current, opts)
+        return diffDraft(client, current, opts).catch(failDraftSync)
       },
     },
     {

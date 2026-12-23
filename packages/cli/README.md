@@ -446,6 +446,12 @@ If you lost the inspection report or did not save one, run `quackback import ins
 3. If the run completed, use `quackback import verify "$RUN_ID" --report checked-1.json` with a new report name. Check that `meta.complete` is true. If it is still running, add `--wait 60` to the status command. If it failed, review the run before planning again.
 4. If the source and mapping still match the report, continue with the next unprocessed batch. Check the full IDs. Batch numbers can change after an edit.
 
+If you lost both the plan file and the apply output, run `quackback import history --json` in the same workspace with the original API key. By default, history lists runs for that key. A new key for the same account can show an empty list. History requires `settings.manage` and `read:settings`. The `write:settings` scope includes `read:settings`.
+
+A staged plan does not appear in history until you apply it. Look for a run with `reviewed` set to `true`. Add `--all` to include older runs. Check `createdAt`, `status` and `totals`. For reviewed imports, `totals.skipped` counts unchanged records. `totals.updated` counts the drafts that the import replaced.
+
+Use the run's `id` as `RUN_ID` to check its status and verify its records. Both commands need the original key and import permissions. History does not show batch IDs. If several runs look alike, compare the records with the destination before you retry.
+
 If status finds no run, the plan may still need approval or may have expired. Check your workspace, key and destination before you retry. If the plan is still valid, use the same file. If it expired, inspect again and review a new plan.
 
 For feedback, check the completed runs before you continue with changed files. If you edit a post in the export after importing it, the next plan can stop with `import_source_changed`. Compare the source post with the post in the workspace. Keep the same source name and post ID. Importing feedback does not update existing posts.
