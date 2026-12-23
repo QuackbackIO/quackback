@@ -29,8 +29,56 @@ async function signIn(request: APIRequestContext, previousToken: string, ssoToke
   return sessionToken
 }
 
+async function signInDuringDispatch(job: string, identify: () => Promise<string>) {
+  const sql = supportDb()
+  let signingIn: Promise<string> | undefined
+  try {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+      const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+      // The identity change repoints the conversation, messages, runs and
+      // history before it reaches requester subscriptions. Stop it here
+      // while the old guest still exists and the new identity is uncommitted.
+      await tx`LOCK TABLE ticket_subscriptions IN SHARE MODE`
+      signingIn = identify()
+      const merging = await pollFor(
+        'sign-in to reach subscriptions',
+        async () => {
+          const [row] = await sql`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%delete from "ticket_subscriptions"%'`
+          return row
+        },
+        { timeoutMs: 24000 }
+      )
+      expect(
+        await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending' RETURNING id`
+      ).toHaveLength(1)
+      await pollFor(
+        'the worker to reach the same conversation',
+        async () => {
+          const [row] = await sql`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND ${merging.pid}=ANY(pg_blocking_pids(pid))
+          AND wait_event_type='Lock'
+          AND (query ILIKE '%update "conversations" set%priority%'
+            OR query ILIKE '%select%visitor_principal_id%'
+            OR query ILIKE '%select%conversation_messages%'
+            OR query ILIKE '%insert into "workflow_runs"%')`
+          return row
+        },
+        { timeoutMs: 24000 }
+      )
+    })
+  } catch (error) {
+    await signingIn?.catch(() => undefined)
+    throw error
+  }
+  if (!signingIn) throw new Error('The visitor did not start signing in')
+  return signingIn
+}
+
 for (const triggerType of ['message.created', 'conversation.created'] as const) {
-  for (const ordering of ['before dispatch', 'after dispatch'] as const) {
+  for (const ordering of ['before dispatch', 'during dispatch', 'after dispatch'] as const) {
     test(
       'a visitor signs in around a queued start (' + triggerType + ', ' + ordering + ')',
       async ({ request, marker, customerEmail }) => {
@@ -76,9 +124,14 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
             { timeoutMs: 25000 }
           )
           const identify = () => signIn(request, visitor.token, identity)
-          const signedIn = ordering === 'before dispatch' ? await identify() : null
+          let signedIn = ordering === 'before dispatch' ? await identify() : null
+          if (ordering === 'during dispatch')
+            expect(
+              await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${job} AND status='pending' RETURNING id`
+            ).toHaveLength(1)
           await app.crash()
           await app.start(request)
+          if (ordering === 'during dispatch') signedIn = await signInDuringDispatch(job, identify)
           const delivery = await pollFor(
             'the held dispatch to finish',
             async () => {
