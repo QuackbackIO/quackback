@@ -558,6 +558,14 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
 
 class RatingSuperseded extends Error {}
 
+class HandoffClosed extends Error {}
+
+// A survey and its immediate follow-up use the close they are rating.
+function handoffStep(action: WalkResult['actions'][number]) {
+  if (action.type === 'send_block' && action.block.kind === 'message') return 'message'
+  return null
+}
+
 /** A correction keeps the first submission time. Check the score, the
  * close and the deadline, both before work and under the chat write lock. */
 function ratingMatches(
@@ -606,6 +614,19 @@ async function runPlanAndSettle(
           if ((await publicReplyCount(tx, conversationId)) !== silenceReplies)
             throw new SilenceEnded()
         }
+  // Record the skip and advance the checkpoint in one transaction. Don't
+  // adopt the new cursor if a different worker has taken the claim.
+  const finishSkipped = async (index: number, kind: string) => {
+    const skipped = { ...run }
+    const outcome = { assistantDeclined, parkedBlockSkipped, effectsStarted: effects.started }
+    const committed = await db.transaction(async (tx) => {
+      if (!(await finishAction(skipped, index, outcome, tx))) return false
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, kind, tx)
+      return true
+    })
+    if (committed) run.cursor = skipped.cursor
+    return committed
+  }
   const first = saved?.next ?? 0
   if (first < plan.actions.length) {
     // A retry can start after the score was committed. Use the whole
@@ -657,6 +678,20 @@ async function runPlanAndSettle(
           if (!ratingMatches(chat, rating, prior.expiresAt)) throw new RatingSuperseded()
         }
       }
+      const afterRating = ratingIndex >= 0 && index > ratingIndex
+      const handoff =
+        !afterRating && (prior.fromAssistantHandoff || prior.resumedHandoff)
+          ? handoffStep(action)
+          : null
+      if (handoff) {
+        // Take the status at the write, even if the plan was already running
+        // when a teammate closed the chat. An explicit reopen still works.
+        const check = beforeWrite
+        beforeWrite = (chat) => {
+          check?.(chat)
+          if (chat.status === 'closed') throw new HandoffClosed()
+        }
+      }
       const field = assignmentField(action)
       const owners = field ? readCursor(run).owners : undefined
       if (owners && effects.assignment) await effects.assignment.write
@@ -703,6 +738,7 @@ async function runPlanAndSettle(
       // A block and its checkpoint can commit before a later failure.
       let committedSend: WorkflowRun | null = null
       let insertedBlockId: string | null = null
+      const previousEffects = effects.started
       try {
         // For a direct start, handle a settings failure as an action failure
         // before showing a question or leaving the run holding the chat.
@@ -732,7 +768,7 @@ async function runPlanAndSettle(
             : actor
         const agentWinner = effects.order?.winners.agent
         const result = await applyAction(action, {
-          ...(ratingIndex >= 0 && index > ratingIndex ? { afterRating: true } : {}),
+          ...(afterRating ? { afterRating: true } : {}),
           ...(owners
             ? {
                 assignment: {
@@ -837,6 +873,13 @@ async function runPlanAndSettle(
         skippedSla = result.slaSkipped === 'closed'
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
+        if (handoff && err instanceof HandoffClosed) {
+          effects.started = previousEffects
+          if (!(await finishSkipped(index, `handoff_skipped:closed:${handoff}`))) {
+            return currentRun(run.id)
+          }
+          continue
+        }
         // A reply supersedes this sequence even when action errors can continue.
         if (err instanceof RatingSuperseded) return interruptWithReason(run, 'rating_superseded')
         if (err instanceof SilenceEnded) return interruptWithReason(run, 'silence_ended')
@@ -872,16 +915,8 @@ async function runPlanAndSettle(
       }
       const outcome = { assistantDeclined, parkedBlockSkipped, effectsStarted: effects.started }
       if (parkedBlockSkipped || skippedSla) {
-        // Record the skip and advance the same checkpoint on a retry.
-        const skipped = { ...run }
-        const savedSkip = await db.transaction(async (tx) => {
-          if (!(await finishAction(skipped, index, outcome, tx))) return false
-          const kind = skippedSla ? 'sla_skipped:closed' : 'block_skipped'
-          await logRunEvent(run.id, workflow.id, subjectPrincipalId, kind, tx)
-          return true
-        })
-        if (!savedSkip) return currentRun(run.id)
-        run.cursor = skipped.cursor
+        const kind = skippedSla ? 'sla_skipped:closed' : 'block_skipped'
+        if (!(await finishSkipped(index, kind))) return currentRun(run.id)
       } else if (!(await finishAction(run, index, outcome))) {
         return currentRun(run.id)
       }

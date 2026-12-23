@@ -27,7 +27,7 @@ import {
   workflowRunTimelineQuery,
 } from '@/lib/client/queries/workflow-reporting'
 import type { WorkflowRunRow, WorkflowRunEventRow } from '@/lib/server/functions/workflow-reporting'
-import { ACTION_MESSAGES } from './workflow-graph'
+import { ACTION_MESSAGES, BLOCK_STEP_MESSAGES } from './workflow-graph'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
 const RUN_STATE_META: Record<
@@ -109,6 +109,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   },
 }
 
+const HANDOFF_SKIPS: Partial<Record<string, MessageDescriptor>> = {
+  'handoff_skipped:closed:message': BLOCK_STEP_MESSAGES.message,
+}
+
 /**
  * Humanize a stored run-event kind (workflow-run-events.ts's logRunEvent,
  * written by both the engine and workflow-sweep.ts): the static labels
@@ -128,6 +132,16 @@ export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?:
         defaultMessage: 'Assignment skipped · {workflow} took priority',
       },
       { workflow: winnerName }
+    )
+  }
+  const skipped = HANDOFF_SKIPS[kind]
+  if (skipped) {
+    return intl.formatMessage(
+      {
+        id: 'admin.automation.runs.event.handoffClosed',
+        defaultMessage: '{action} · Skipped · Conversation closed',
+      },
+      { action: intl.formatMessage(skipped) }
     )
   }
   if (kind === 'sla_skipped:closed') {

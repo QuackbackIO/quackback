@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "การกระทำล้มเหลว: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ไม่ทราบผลลัพธ์",
   "admin.automation.runs.event.assignmentPriority": "ข้ามการมอบหมาย · {workflow} มีลำดับความสำคัญสูงกว่า",
+  "admin.automation.runs.event.handoffClosed": "{action} · ข้ามแล้ว · ปิดการสนทนาแล้ว",
   "admin.automation.runs.event.slaClosed": "ข้ามการใช้ SLA · ปิดการสนทนาแล้ว",
   "admin.automation.runs.event.assignmentClosed": "ข้ามการมอบหมาย · ปิดการสนทนาแล้ว",
   "admin.automation.runs.event.monitorRecovered": "{action} · ข้ามแล้ว · มอนิเตอร์กลับมาใช้งานได้",

@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Acțiune eșuată: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultat necunoscut",
   "admin.automation.runs.event.assignmentPriority": "Atribuire omisă · {workflow} a avut prioritate",
+  "admin.automation.runs.event.handoffClosed": "{action} · Omis · Conversația a fost închisă",
   "admin.automation.runs.event.slaClosed": "Aplicarea SLA a fost omisă · Conversația a fost închisă",
   "admin.automation.runs.event.assignmentClosed": "Atribuire omisă · Conversația a fost închisă",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omis · Monitorul și-a revenit",

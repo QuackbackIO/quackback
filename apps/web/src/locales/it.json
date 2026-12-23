@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Azione non riuscita: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Esito sconosciuto",
   "admin.automation.runs.event.assignmentPriority": "Assegnazione saltata · {workflow} ha avuto la precedenza",
+  "admin.automation.runs.event.handoffClosed": "{action} · Saltato · Conversazione chiusa",
   "admin.automation.runs.event.slaClosed": "Applicazione dello SLA saltata · Conversazione chiusa",
   "admin.automation.runs.event.assignmentClosed": "Assegnazione saltata · Conversazione chiusa",
   "admin.automation.runs.event.monitorRecovered": "{action} · Saltato · Monitor ripristinato",

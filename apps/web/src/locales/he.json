@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "הפעולה נכשלה: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · התוצאה אינה ידועה",
   "admin.automation.runs.event.assignmentPriority": "ההקצאה דולגה · ניתנה עדיפות ל־{workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · דולג · השיחה נסגרה",
   "admin.automation.runs.event.slaClosed": "דילוג על החלת SLA · השיחה נסגרה",
   "admin.automation.runs.event.assignmentClosed": "ההקצאה דולגה · השיחה נסגרה",
   "admin.automation.runs.event.monitorRecovered": "{action} · דולג · מוניטור חזר לפעול",

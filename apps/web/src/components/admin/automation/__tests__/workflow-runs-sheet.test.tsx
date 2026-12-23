@@ -121,6 +121,9 @@ describe('humanizeRunEventKind', () => {
       'Assignment skipped · Route invoices took priority'
     )
     expect(humanizeRunEventKind(ENGLISH, skip)).toBe('Kept the current assignment')
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:message')).toBe(
+      'Message · Skipped · Conversation closed'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'sla_skipped:closed')).toBe(
       'SLA skipped · Conversation closed'
     )

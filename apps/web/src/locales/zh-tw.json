@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "動作失敗：{action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果未知",
   "admin.automation.runs.event.assignmentPriority": "已略過指派 · 優先執行了 {workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · 已略過 · 對話已關閉",
   "admin.automation.runs.event.slaClosed": "已略過 SLA · 對話已關閉",
   "admin.automation.runs.event.assignmentClosed": "已略過指派 · 對話已關閉",
   "admin.automation.runs.event.monitorRecovered": "{action} · 已略過 · 監控器已恢復",
