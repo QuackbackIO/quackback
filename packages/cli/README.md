@@ -477,6 +477,8 @@ The server can replace a managed draft that is still unpublished and unchanged s
 
 Publishing a Help Center article takes effect immediately. To keep an article in draft, omit `--published-at` when editing the draft. Use `articles publish "$ARTICLE_ID"` when you are ready. Future article dates are rejected before login. For a changelog entry, a future `--published-at` schedules the release. If that time has passed when the server receives it, the release can go live immediately. Choose `--notify true` or `--notify false` when publishing or scheduling a changelog entry.
 
+This choice applies on first publication. With `--notify false`, subscribers receive no email or in-app notification for the release. The server also skips the `changelog.published` event, so webhooks listening for it will not run. Publishing the same entry again does not send a second announcement.
+
 ```sh
 quackback settings list
 quackback settings get messenger
@@ -495,7 +497,9 @@ quackback changelog publish --key acme/product@v2.0.0 \
   --title "Product 2.0" --file notes.md
 ```
 
-**This publishes immediately after confirmation and may notify subscribers.** Use static Markdown without images, up to 200,000 characters within a 1 MiB request. Each workspace reserves the release key. The exact same title and file bytes recover the original receipt. A changed payload conflicts. Keep the key and original inputs when resolving an uncertain response.
+**This publishes immediately after confirmation.** Eligible subscribers may receive email and in-app notifications. To turn both off, use `--notify false`. This also skips the `changelog.published` event, so webhooks listening for it will not run.
+
+Use static Markdown without images, up to 200,000 characters within a 1 MiB request. Each workspace reserves the release key. Keep the key, title, file bytes and notification choice together. Repeat the same inputs in the same workspace to recover a receipt after a lost response. Changing the title, file or notification choice can cause a conflict.
 
 ## Edit a workflow or change one inbox address
 
