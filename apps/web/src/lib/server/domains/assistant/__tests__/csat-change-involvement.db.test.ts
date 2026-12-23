@@ -319,6 +319,34 @@ describe('attribution at the time of a saved survey', () => {
     expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_assumed', rating: null })
   })
 
+  it.each([
+    ['statusIncidentLinkId', 2],
+    ['repliedAllFromTicketId', 2],
+    ['crossPostedFromTicketId', null],
+  ] as const)('checks the original reply after pruning (%s)', async (key, expected) => {
+    const { conversationId, inv } = await answered()
+    const [teammate] = await testDb
+      .insert(principal)
+      .values({ role: 'user', type: 'anonymous', createdAt: before })
+      .returning()
+    await testDb.insert(conversationMessages).values({
+      conversationId,
+      principalId: teammate.id,
+      senderType: 'agent',
+      isInternal: false,
+      content: 'Invoice exports are available again.',
+      metadata: { [key]: createId('ticket') },
+      createdAt: new Date(submittedAt.getTime() - 1000),
+    })
+    await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
+    expect((await involvement(inv.id)).rating).toBe(expected)
+    await setRating(conversationId, 5)
+    await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
+    expect((await involvement(inv.id)).status).toBe(
+      expected === null ? 'active' : 'resolved_confirmed'
+    )
+  })
+
   it('looks past a workflow prompt when the submission event has been pruned', async () => {
     const { conversationId, inv } = await answered()
     const assistant = await ensureAssistantPrincipal(testDb)

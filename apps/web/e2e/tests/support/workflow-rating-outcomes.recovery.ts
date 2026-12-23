@@ -2,6 +2,13 @@
  * customer submits or corrects a rating. Stop only the disposable local server. */
 import { fromUuid } from '@quackback/ids'
 import {
+  createIncident,
+  createService,
+  postUpdate,
+  deleteMadeIncidents,
+  must,
+} from '../../product/status'
+import {
   doc,
   conversationRow,
   messagesOf,
@@ -1299,4 +1306,96 @@ for (const path of [
       expect((await conversationRow(chat)).priority).toBe(aiLast ? 'high' : 'none')
     })
   })
+}
+
+for (const via of ['incident', 'tracker', 'no copy', 'direct reply'] as const) {
+  afterAnswer(
+    'a rating after a broadcast or direct reply (' + via + ')',
+    async ({ survey, marker }) => {
+      const { admin, chat, involvement } = survey
+      if (via === 'direct reply') await teammateAnswer(survey)
+      if (via === 'incident' || via === 'tracker') {
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+        const content = 'The invoice export is available again. ' + marker
+        let componentId: string | undefined
+        try {
+          if (via === 'incident') {
+            const service = await createService(admin, marker + ' Checkout')
+            componentId = service.id
+            const incident = await createIncident(admin, {
+              title: marker + ' Checkout is unavailable',
+              services: [[service.id, 'major_outage']],
+              notifySubscribers: false,
+            })
+            await fnOk(admin, 'linkConversationToIncidentFn', {
+              conversationId: chat,
+              targetId: incident.id,
+            })
+            await fnOk(admin, 'setLinkedReplyFn', { targetId: incident.id, body: content })
+            await postUpdate(admin, incident.id, 'resolved', marker + ' fixed', {
+              notifySubscribers: false,
+            })
+          } else {
+            const tracker = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+              type: 'tracker',
+              title: marker + ' Export queue',
+            })
+            const ticket = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+              type: 'customer',
+              title: marker + ' Invoice export',
+              requesterPrincipalId: fromUuid(
+                'principal',
+                String((await conversationRow(chat)).visitor_principal_id)
+              ),
+              conversationId: chat,
+            })
+            await fnOk(admin, 'linkTicketToConversationFn', {
+              ticketId: ticket.id,
+              conversationId: chat,
+            })
+            await fnOk(admin, 'linkTicketToTrackerFn', {
+              trackerTicketId: tracker.id,
+              ticketId: ticket.id,
+            })
+            await fnOk(admin, 'sendTicketMessageFn', {
+              ticketId: tracker.id,
+              content,
+              replyAll: true,
+            })
+          }
+          const stamp = via === 'incident' ? 'statusIncidentLinkId' : 'repliedAllFromTicketId'
+          const update = await pollFor(
+            'the public copy in this chat',
+            async () =>
+              (await messagesOf(chat)).find((m) => m.metadata?.[stamp] && m.content === content),
+            { timeoutMs: 20000 }
+          )
+          expect(update).toMatchObject({ sender_type: 'agent', is_internal: false })
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        } finally {
+          if (componentId) {
+            await deleteMadeIncidents(admin)
+            await must(admin, 'deleteStatusComponentFn', { id: componentId })
+          }
+        }
+      }
+      expect((await involvement())?.status).toBe('active')
+      const credited = via !== 'direct reply'
+      await withWorkflows([onConfirmation(marker)], async ([id]) => {
+        await changeScore(survey, 5)
+        await ratingsSettled(chat)
+        expect((await conversationRow(chat)).csat_rating).toBe(5)
+        const events =
+          await supportDb()`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+        if (events.length) await waitForRun(chat, id, 'done', 20000)
+        const result = await involvement()
+        expect.soft(result?.rating).toBe(credited ? 5 : null)
+        expect.soft(result?.status).toBe(credited ? 'resolved_confirmed' : 'active')
+        expect.soft(events).toHaveLength(credited ? 1 : 0)
+        expect.soft(await runsFor(chat, id)).toHaveLength(credited ? 1 : 0)
+        expect.soft((await conversationRow(chat)).priority).toBe(credited ? 'high' : 'none')
+        await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
+      })
+    }
+  )
 }

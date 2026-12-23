@@ -70,6 +70,10 @@ async function lastResponder(
         eq(conversationMessages.isInternal, false),
         // Workflow prompts use the assistant principal but don't answer the customer.
         sql`${conversationMessages.metadata}->'block' IS NULL`,
+        // Broadcast copies look like public agent messages. A direct
+        // reply from a teammate, including via a linked ticket, still counts.
+        sql`${conversationMessages.metadata}->>'statusIncidentLinkId' IS NULL`,
+        sql`${conversationMessages.metadata}->>'repliedAllFromTicketId' IS NULL`,
         at ? lte(conversationMessages.createdAt, at) : undefined,
         at
           ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
