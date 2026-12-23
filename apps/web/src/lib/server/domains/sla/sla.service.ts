@@ -116,6 +116,9 @@ export type SlaApplied = {
   // Handoff only. A reply or follow-up can start before the policy is
   // applied and commit later. Resolution and pause identity stay on appliedAt.
   responsesSince?: string
+  // Public automated replies already visible when the handoff policy
+  // started. They cannot open a later response clock on delayed delivery.
+  handoffExcludedMessageIds?: ConversationMessageId[]
   // The office-hours schedule the policy's clocks run on, snapshotted at apply
   // time (the resolved { timezone, intervals, holidays } — already the ENGINE
   // shape, so no re-resolution is ever needed). rearmNextResponse computes its
@@ -801,6 +804,12 @@ async function syncNextResponse(
     if (predatesApplication(own.at, { appliedAt: since }, { conversation_id: conversationId }))
       return
     if (
+      own.kind === 'opener' &&
+      messageId &&
+      applied.handoffExcludedMessageIds?.includes(messageId)
+    )
+      return
+    if (
       applied.responsesSince &&
       own.at.getTime() <= Date.parse(applied.appliedAt) &&
       (await removedBeforeHandoff(conversationId, messageId, applied.appliedAt))
@@ -854,7 +863,8 @@ async function knownResponseMessages(
     conversationId,
     cycleReadFrom(applied),
     db,
-    applied.responsesSince ? applied.appliedAt : undefined
+    applied.responsesSince ? applied.appliedAt : undefined,
+    applied.handoffExcludedMessageIds
   )
   const recorded: ResponseMessage[] = [own]
   if (applied.nextResponseCycleAt) {

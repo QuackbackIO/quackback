@@ -547,6 +547,271 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     }
   }
 
+  async function automaticMessage(thread: Thread, hhmm: string) {
+    const agent = createId('principal') as PrincipalId
+    await testDb.insert(principal).values({
+      id: agent,
+      role: 'member',
+      type: 'service',
+      createdAt: new Date(),
+    })
+    const event = await write({ ...thread, agent }, 'agent', hhmm)
+    if (event.type !== 'message.created') throw new Error('Expected a message')
+    return { ...event, actor: { type: 'service' as const, principalId: agent } }
+  }
+
+  it('keeps a customer question and its warning through an earlier automated update', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const answer = await write(thread, 'agent', '10:30')
+    const question = await write(thread, 'visitor', '10:40')
+    const update = await automaticMessage(thread, '10:45')
+    await apply(thread)
+    expect((await stampOf(thread.conversationId)).handoffExcludedMessageIds).toEqual([
+      update.data.message.id,
+    ])
+    for (const job of [update, answer, question]) await recordSlaFromEvent(job)
+    expect(await stampOf(thread.conversationId)).toMatchObject({
+      firstResponseAt: iso('10:30'),
+      nextResponseCycleAt: iso('10:40'),
+      nextResponseDueAt: iso('11:40'),
+    })
+    expect(await warning(thread, 'next_response', iso('11:40'))).toBeNull()
+  })
+
+  it.each(['later commit', 'legacy stamp'] as const)(
+    'suppresses a warning for a customer question superseded by an unlisted update (%s)',
+    async (order) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      await write(thread, 'agent', '10:30')
+      await write(thread, 'visitor', '10:40')
+      await apply(thread)
+      if (order === 'legacy stamp') {
+        await testDb
+          .update(conversations)
+          .set({ slaApplied: sql`${conversations.slaApplied} - 'handoffExcludedMessageIds'` })
+          .where(eq(conversations.id, id))
+      }
+      expect(await warning(thread, 'next_response', iso('11:40'))).toBeNull()
+      // A pre-existing transaction can commit a public update after the
+      // policy starts. Its reaction is still queued at the warning check.
+      await automaticMessage(thread, '10:45')
+      expect(await warning(thread, 'next_response', iso('11:40'))).toBe('sla_changed')
+    }
+  )
+
+  it('checks the original message if a late update has no usable message time', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    const update = await automaticMessage(thread, '10:45')
+    await apply(thread)
+    update.timestamp = iso('11:20')
+    update.data.message.createdAt = ''
+    await recordSlaFromEvent(update)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.nextResponseCycleAt ?? null).toBeNull()
+    expect(stamp.nextResponseDueAt ?? null).toBeNull()
+  })
+
+  it('keeps a visitor question written at the same time as the automated update', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    const update = await automaticMessage(thread, '10:45')
+    await write(thread, 'visitor', '10:45')
+    await apply(thread)
+    await recordSlaFromEvent(update)
+    expect((await stampOf(thread.conversationId)).nextResponseDueAt).toBe(iso('11:45'))
+  })
+
+  it('keeps the existing rule for service messages after policy application', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    await apply(thread)
+    await recordSlaFromEvent(await automaticMessage(thread, '11:10'))
+    expect((await stampOf(thread.conversationId)).nextResponseDueAt).toBe(iso('12:10'))
+  })
+
+  it('keeps a clock already started by an update through repeated applications and a snooze', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    await write(thread, 'visitor', '10:40')
+    await apply(thread)
+    const policy = (await stampOf(id)).policyId
+    const reapply = (when: string) =>
+      applySlaToConversation(id, policy, at(when), { fromAssistantHandoff: true })
+    await recordSlaFromEvent(await automaticMessage(thread, '11:10'))
+    expect((await stampOf(id)).nextResponseDueAt).toBe(iso('12:10'))
+
+    await reapply('11:20')
+    expect((await stampOf(id)).nextResponseDueAt).toBe(iso('12:10'))
+    await recordStatusChange('conversation', id, 'open', 'snoozed', at('11:25'))
+    await testDb.update(conversations).set({ status: 'snoozed' }).where(eq(conversations.id, id))
+    await pauseSlaOnSnooze(id, at('11:25'))
+    await reapply('11:30')
+    await recordStatusChange('conversation', id, 'snoozed', 'open', at('11:35'))
+    await testDb.update(conversations).set({ status: 'open' }).where(eq(conversations.id, id))
+    await resumeSlaFromSnooze(id, at('11:35'))
+    await reapply('11:45')
+    expect(await stampOf(id)).toMatchObject({
+      nextResponseWarningOrigin: iso('11:00'),
+      nextResponseCycleAt: iso('11:10'),
+      nextResponseDueAt: iso('12:20'),
+    })
+  })
+
+  it.each(['removed', 'answered', 'replaced', 'new question', 'pending job'] as const)(
+    'rechecks a later update when applying the policy again (%s)',
+    async (scenario) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      await write(thread, 'agent', '10:30')
+      await apply(thread)
+      const policy = (await stampOf(id)).policyId
+      const update = await automaticMessage(thread, '11:10')
+      if (scenario !== 'pending job') await recordSlaFromEvent(update)
+      if (scenario !== 'pending job')
+        expect((await stampOf(id)).nextResponseDueAt).toBe(iso('12:10'))
+      if (scenario === 'removed') await remove(update, '11:15')
+      if (scenario === 'answered') await write(thread, 'agent', '11:10')
+      if (scenario === 'new question') await write(thread, 'visitor', '11:15')
+      const nextPolicy =
+        scenario === 'replaced'
+          ? (
+              await createSlaPolicy({
+                name: 'Replacement ' + suffix(),
+                firstResponseTargetSecs: 7200,
+                nextResponseTargetSecs: 3600,
+              })
+            ).id
+          : policy
+      await applySlaToConversation(id, nextPolicy, at('11:20'), { fromAssistantHandoff: true })
+      await recordSlaFromEvent(update)
+      const stamp = await stampOf(id)
+      expect(stamp.nextResponseWarningOrigin).toBeFalsy()
+      expect(stamp.nextResponseDueAt ?? null).toBe(
+        scenario === 'new question'
+          ? iso('12:15')
+          : scenario === 'pending job'
+            ? iso('12:10')
+            : null
+      )
+    }
+  )
+
+  it('does not restart a settled update after its answer was removed', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    await apply(thread)
+    await recordSlaFromEvent(await automaticMessage(thread, '11:10'))
+    const reply = await write(thread, 'agent', '11:12')
+    await recordSlaFromEvent(reply)
+    expect((await stampOf(id)).nextResponseAt).toBe(iso('11:12'))
+    await remove(reply, '11:15')
+    await applySlaToConversation(id, (await stampOf(id)).policyId, at('11:20'), {
+      fromAssistantHandoff: true,
+    })
+    expect((await stampOf(id)).nextResponseDueAt ?? null).toBeNull()
+  })
+
+  it.each(['earlier handoff', 'ordinary policy'])(
+    'starts a new snapshot after switching from a previous %s',
+    async (source) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      if (source === 'earlier handoff') {
+        await handoff(thread)
+        await write(thread, 'agent', '10:30')
+        await apply(thread)
+      }
+      await handoff(thread, '11:05')
+      await recordSlaFromEvent(await write(thread, 'agent', '11:06'))
+      const update = await automaticMessage(thread, '11:10')
+      await recordSlaFromEvent(update)
+      const active = await stampOf(id)
+      expect(active.nextResponseCycleAt).toBe(iso('11:10'))
+      await applySlaToConversation(id, active.policyId, at('11:20'), { fromAssistantHandoff: true })
+      await recordSlaFromEvent(update)
+      const current = await stampOf(id)
+      expect(current.firstResponseAt).toBe(iso('11:06'))
+      expect(current.nextResponseDueAt ?? null).toBeNull()
+    }
+  )
+
+  it('matches the stored millisecond even when PostgreSQL kept more precision', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    await apply(thread)
+    const update = await automaticMessage(thread, '11:10')
+    await testDb
+      .update(conversationMessages)
+      .set({ createdAt: sql`${conversationMessages.createdAt} + interval '379 microseconds'` })
+      .where(eq(conversationMessages.id, update.data.message.id as ConversationMessageId))
+    await recordSlaFromEvent(update)
+    const active = await stampOf(id)
+    expect(active.nextResponseCycleAt).toBe(iso('11:10'))
+    await applySlaToConversation(id, active.policyId, at('11:20'), { fromAssistantHandoff: true })
+    expect((await stampOf(id)).nextResponseDueAt).toBe(iso('12:10'))
+  })
+
+  it('keeps automated openers under an ordinary policy', async () => {
+    const thread = await seedAnsweredThread()
+    await recordSlaFromEvent(await automaticMessage(thread, '11:10'))
+    expect((await stampOf(thread.conversationId)).nextResponseDueAt).toBe(iso('13:10'))
+  })
+
+  it('uses visibility at the first application when two updates have the same timestamp', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    const early = await automaticMessage(thread, '10:50')
+    await apply(thread)
+    const policy = (await stampOf(id)).policyId
+    // A transaction can commit after application with an earlier createdAt.
+    const late = await automaticMessage(thread, '10:50')
+    await recordSlaFromEvent(early)
+    expect((await stampOf(id)).nextResponseDueAt ?? null).toBeNull()
+    await recordSlaFromEvent(late)
+    expect((await stampOf(id)).nextResponseDueAt).toBe(iso('11:50'))
+    await applySlaToConversation(id, policy, at('11:20'), { fromAssistantHandoff: true })
+    expect(await stampOf(id)).toMatchObject({
+      handoffExcludedMessageIds: [early.data.message.id],
+      nextResponseCycleAt: iso('10:50'),
+      nextResponseDueAt: iso('11:50'),
+    })
+  })
+
+  it('keeps the active clock on a continuing handoff saved without message IDs', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    await apply(thread)
+    const policy = (await stampOf(id)).policyId
+    await recordSlaFromEvent(await automaticMessage(thread, '11:10'))
+    await testDb
+      .update(conversations)
+      .set({ slaApplied: sql`${conversations.slaApplied} - 'handoffExcludedMessageIds'` })
+      .where(eq(conversations.id, id))
+    await applySlaToConversation(id, policy, at('11:20'), { fromAssistantHandoff: true })
+    expect(await stampOf(id)).toMatchObject({
+      handoffExcludedMessageIds: [],
+      nextResponseCycleAt: iso('11:10'),
+      nextResponseDueAt: iso('12:10'),
+    })
+  })
   it('still suppresses a warning when a reply was removed after policy application', async () => {
     const thread = await seedThread()
     await handoff(thread)

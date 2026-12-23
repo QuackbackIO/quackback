@@ -52,7 +52,8 @@ async function changeSinceApplication(
       new Date(event.data.dueAt),
       1,
       tx,
-      handoffAt
+      handoffAt,
+      'handoffExcludedMessageIds' in stamp ? stamp.handoffExcludedMessageIds : undefined
     )
     if (opener && opener > since) return 'sla_changed'
   }
