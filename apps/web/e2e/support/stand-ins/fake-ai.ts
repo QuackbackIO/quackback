@@ -49,6 +49,8 @@ export interface FakeAiRule {
   delayMs?: number
   /** Hold the assistant's streaming request until releaseAnswer(marker). */
   holdAnswer?: boolean
+  /** Pause the post-handoff classifier without holding the customer answer. */
+  holdClassification?: boolean
   /** Use the rule at most this many times, then fall through. */
   times?: number
 }
@@ -239,7 +241,10 @@ export function createFakeAi() {
       matched: rule?.marker ?? null,
     }
 
-    if (rule?.holdAnswer && stream && Array.isArray(body.tools) && body.tools.length) {
+    if (
+      (rule?.holdAnswer && stream && Array.isArray(body.tools) && body.tools.length) ||
+      (rule?.holdClassification && text.includes('Attributes to classify:'))
+    ) {
       rule.held ??= new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Held answer was never released')), 30000)
         rule.releaseAnswer = () => {

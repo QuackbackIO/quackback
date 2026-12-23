@@ -121,7 +121,7 @@ const ALLOWLIST: Record<string, string> = {
     'reloads the row after the checked write, for the published DTO',
   'lib/server/domains/conversation/conversation.service.ts::autoFileConversationAsSpam::loadConversationOr404':
     'the spam classifier, a system effect with no teammate behind it',
-  'lib/server/domains/conversation/conversation.service.ts::executeAssistantHandoff::loadConversationOr404':
+  'lib/server/domains/conversation/conversation.service.ts::stageAssistantHandoff::loadConversationOr404':
     'the assistant handing over, a system effect with no teammate behind it',
   // By-id conversation reads in functions that hold an actor, each covered.
   ...BY_ID_CONVERSATION_READS,
