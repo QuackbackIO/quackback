@@ -205,6 +205,55 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
     expect(await slaEventsFor(conversationId, 'sla.approaching_breach')).toHaveLength(1)
   })
 
+  it('retries a conversation warning after a different unique constraint fails', async () => {
+    const id = await seedDueAtEleven()
+    const at = new Date('2026-01-05T10:50:00Z')
+    const outbox = await import('@/lib/server/events/outbox-dispatch')
+    const write = vi
+      .spyOn(outbox, 'writeEventToOutbox')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('unrelated conflict'), {
+          code: '23505',
+          constraint_name: 'other_unique_key',
+        })
+      )
+    try {
+      await sweepSlaTimerTriggers(at)
+      expect(write).toHaveBeenCalledTimes(1)
+    } finally {
+      write.mockRestore()
+    }
+    const [row] = await testDb
+      .select({
+        marker: sql<string | null>`${conversations.slaApplied}->>'firstResponseWarningFiredAt'`,
+      })
+      .from(conversations)
+      .where(eq(conversations.id, id))
+    expect(row.marker).toBeNull()
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(0)
+    await sweepSlaTimerTriggers(at)
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+  })
+
+  it('recovers a missing marker when the warning event was already committed', async () => {
+    const id = await seedDueAtEleven()
+    const at = new Date('2026-01-05T10:50:00Z')
+    await sweepSlaTimerTriggers(at)
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+    // Simulate a pre-upgrade stop between the event and the marker.
+    await testDb
+      .update(conversations)
+      .set({ slaApplied: sql`${conversations.slaApplied} - 'firstResponseWarningFiredAt'` })
+      .where(eq(conversations.id, id))
+    await sweepSlaTimerTriggers(at)
+    const [row] = await testDb
+      .select({ marker: sql<string>`${conversations.slaApplied}->>'firstResponseWarningFiredAt'` })
+      .from(conversations)
+      .where(eq(conversations.id, id))
+    expect(row.marker).toBe(at.toISOString())
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+  })
+
   it('fires the breach once when no workflow listens', async () => {
     const conversationId = await seedDueAtEleven()
 

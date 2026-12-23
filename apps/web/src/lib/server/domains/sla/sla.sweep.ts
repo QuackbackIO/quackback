@@ -15,11 +15,8 @@
  *    sla_events row, atomically in one transaction — see its own doc.
  *  - sweepApproachingSlaBreaches / sweepSlaBreachTriggers ride
  *    workflow-sweep.ts's 5-minute sweepSlaTimerTriggers (the workflow-TRIGGER
- *    axis): they scan candidates WITHOUT claiming, and the fire-once marker
- *    is claimed by the caller only AFTER the candidate's dispatch was
- *    successfully enqueued (claim-after-enqueue — see
- *    claimSlaTimerTriggerMarker's doc for why the order is enqueue-then-claim
- *    and not the reverse).
+ *    axis). They return unclaimed clocks. The workflow sweep saves the
+ *    conversation warning with its marker in the same transaction.
  */
 import { db, and, inArray, isNotNull, sql, conversations } from '@/lib/server/db'
 import { SLA_CLOCKS } from './sla-clock-fields'
@@ -286,13 +283,10 @@ export function isRecentBreach(dueAt: string, at: Date, notBefore?: Date): boole
   return at.getTime() > dueMs && dueMs >= breachTriggerFloor(at, notBefore).getTime()
 }
 
-/** One (conversation, clock) pair a timer-trigger scan found eligible and
- *  which workflow-sweep.ts turns into a dispatchSlaApproachingBreach /
- *  dispatchSlaBreached call. The candidate is scanned WITHOUT its fire-once
- *  marker claimed (claim-after-enqueue — see claimSlaTimerTriggerMarker), so
- *  it carries everything the post-enqueue claim's CAS re-verifies:
- *  `appliedAt` pins the stamp identity and `dueAt` pins the deadline it
- *  computed from. */
+/**
+ * The scan leaves the clock unclaimed. The claim checks the policy
+ * application and the deadline again before recording a marker.
+ */
 export interface SlaTimerTriggerCandidate {
   conversationId: ConversationId
   conversation: EventConversationRef
@@ -303,26 +297,16 @@ export interface SlaTimerTriggerCandidate {
 }
 
 /**
- * Claim the fire-once marker for a scanned timer-trigger candidate — called
- * by workflow-sweep.ts ONLY after the candidate's dispatch enqueue succeeded
- * (claim-after-enqueue). The ordering is the whole point: under the old
- * claim-then-dispatch order a dispatch failure (queue down, transient error)
- * lost the trigger forever, because the claimed marker suppressed every later
- * retry. Scanning unclaimed + enqueueing first means an enqueue failure
- * leaves the marker unset, so the next tick re-scans and retries; and a
- * successful enqueue followed by a missed claim only ever means a sibling
- * tick claimed first (its enqueue hit the same deterministic BullMQ jobId and
- * was deduped — one job, one marker, no double dispatch).
- *
- * The claim's CAS re-checks the clock's `settledField` (see
- * claimSlaClockMarker): a settle landing between scan and claim keeps the
- * marker unstamped — the stamp then truthfully records that this trigger
- * never fired for the settled cycle, and a later re-arm/apply starts clean.
+ * A competing claim, settlement, pause or reapplication can win after the
+ * scan. For warnings, claim in the same transaction as the outbox event.
+ * A failed event write then leaves the warning eligible for the next scan.
+ * Breach callers still claim after dispatch.
  */
 export async function claimSlaTimerTriggerMarker(
   candidate: Pick<SlaTimerTriggerCandidate, 'conversationId' | 'clock' | 'dueAt' | 'appliedAt'>,
   marker: 'warning' | 'breach',
-  at: Date
+  at: Date,
+  executor: StampExecutor = db
 ): Promise<boolean> {
   const clock = SLA_CLOCKS.find((c) => c.clock === candidate.clock)
   if (!clock) return false
@@ -332,19 +316,16 @@ export async function claimSlaTimerTriggerMarker(
     clock,
     marker === 'warning' ? clock.warningMarkerField : clock.breachMarkerField,
     candidate.dueAt,
-    at
+    at,
+    executor
   )
 }
 
 /**
  * Scan for conversations whose unsettled clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
- * unclaimed candidate (claim-after-enqueue — see claimSlaTimerTriggerMarker;
- * the `*WarningFiredAt` marker itself is claimed by the caller post-enqueue).
- * Pause-aware the same way sweepOverdueSlaBreaches is: a currently-paused
- * clock never approaches (excluded in SQL and re-checked in JS). Already-due
- * clocks are excluded too — those are sla.breached's job below, not a warning.
- * Returns the candidates for the caller (workflow-sweep.ts) to dispatch.
+ * unclaimed candidate. Skip paused clocks and leave overdue clocks to
+ * the breach scan. The caller rechecks the clock at the time of the write.
  */
 export async function sweepApproachingSlaBreaches(
   leadMinutes: number,

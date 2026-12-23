@@ -37,6 +37,7 @@ import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
+import { isUniqueViolation } from '@/lib/server/utils/pg-error'
 
 // Re-export EventActor for API routes that need to construct actor objects
 export type { EventActor } from './types.js'
@@ -888,35 +889,39 @@ export async function dispatchConversationTeammateUnresponsive(
   )
 }
 
-/**
- * Fire sla.approaching_breach once a conversation's clock enters the lead
- * window. Unlike the unresponsive pair above, `id` need not be reused across
- * ticks for correctness — sla.service.ts's CAS-guarded stamp on
- * `sla_applied` is the actual fire-once dedupe (see its module doc) — but a
- * caller still derives a stable id (conversationId + clock + the SLA
- * application's own `appliedAt`) so a duplicate BullMQ job is never queued
- * for the same claim within the queue's retention window either.
- *
- * Rethrows on failure: workflow-sweep.ts only claims its own fire-once
- * marker (claimSlaTimerTriggerMarker) AFTER this dispatch resolves
- * (claim-after-enqueue). Left best-effort, an enqueue failure here would
- * resolve normally and the marker would be claimed anyway, losing the
- * trigger for good instead of leaving it for a later tick to retry.
- */
-export async function dispatchSlaApproachingBreach(id: string, payload: SlaTimerPayload) {
-  await dispatchEvent(
+// An older worker may have committed this timer event but stopped before
+// marking its clock. Keep the marker only for that exact conflict. Roll
+// back the insert to a savepoint so the outer transaction can still commit.
+async function dispatchSlaTimer(event: EventData, tx?: Transaction) {
+  if (!tx) return dispatchEvent(event, { rethrow: true })
+  try {
+    await tx.transaction((inner) => dispatchConversationEvent(event, inner))
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err
+    const cause = (err instanceof Error ? (err.cause ?? err) : err) as {
+      constraint?: string
+      constraint_name?: string
+    }
+    if ((cause.constraint ?? cause.constraint_name) !== 'events_dedupe_idx') throw err
+  }
+}
+
+export async function dispatchSlaApproachingBreach(
+  id: string,
+  payload: SlaTimerPayload,
+  tx?: Transaction
+) {
+  await dispatchSlaTimer(
     {
       ...timerEventEnvelope(id),
       type: 'sla.approaching_breach',
       data: payload,
     },
-    { rethrow: true }
+    tx
   )
 }
 
-/** Fire sla.breached once a conversation's clock passes its due date with no
- *  settling event. Mirrors dispatchSlaApproachingBreach, including the
- *  rethrow (see that doc) — its caller claims a fire-once marker post-dispatch too. */
+// Propagate write errors so the sweep can leave the breach marker unset.
 export async function dispatchSlaBreached(id: string, payload: SlaTimerPayload) {
   await dispatchEvent(
     {
