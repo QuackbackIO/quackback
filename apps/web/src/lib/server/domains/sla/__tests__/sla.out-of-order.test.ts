@@ -17,7 +17,13 @@
  * the message's time.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
-import { createId, type ConversationId, type PrincipalId, type UserId } from '@quackback/ids'
+import {
+  createId,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type UserId,
+} from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   assistantInvolvements,
@@ -50,6 +56,7 @@ import {
   type SlaApplied,
 } from '../sla.service'
 import { sweepOverdueSlaBreaches } from '../sla.sweep'
+import { slaWarningSkipReason } from '../sla-warning-clock'
 import { recordSlaFromEvent } from '../sla.event-hooks'
 import { recordStatusChange } from './status-history'
 
@@ -509,6 +516,154 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     })
   }
 
+  async function remove(event: EventData, hhmm: string) {
+    if (event.type !== 'message.created') throw new Error('Expected a message')
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: at(hhmm) })
+      .where(eq(conversationMessages.id, event.data.message.id as ConversationMessageId))
+  }
+
+  async function warning(thread: Thread, clock: 'first_response' | 'next_response', dueAt: string) {
+    const id = thread.conversationId
+    const now = vi.spyOn(Date, 'now').mockReturnValue(at('11:15').getTime())
+    try {
+      return await testDb.transaction((tx) =>
+        slaWarningSkipReason(tx, {
+          id: createId('event'),
+          type: 'sla.approaching_breach',
+          timestamp: iso('11:10'),
+          actor: { type: 'service' },
+          data: {
+            conversationId: id,
+            conversation: { id, status: 'open', channel: 'messenger', priority: 'none' },
+            clock,
+            dueAt,
+          },
+        })
+      )
+    } finally {
+      now.mockRestore()
+    }
+  }
+
+  it('still suppresses a warning when a reply was removed after policy application', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await apply(thread)
+    // An in-flight reply arrives before the warning, but its reaction
+    // hasn't settled the stamp yet.
+    const answer = await write(thread, 'agent', '10:55')
+    await remove(answer, '11:05')
+    expect(await warning(thread, 'first_response', iso('13:00'))).toBe('sla_settled')
+  })
+
+  it('keeps the first visible answer when a later reaction reads the thread again', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const removed = await write(thread, 'agent', '10:30')
+    await remove(removed, '10:35')
+    await apply(thread)
+    await recordSlaFromEvent(removed)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBeNull()
+    expect(await warning(thread, 'first_response', iso('13:00'))).toBeNull()
+    await recordSlaFromEvent(await write(thread, 'agent', '11:15'))
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBe(iso('11:15'))
+  })
+
+  it.each([
+    { question: '10:40', prior: false },
+    { question: '10:45', prior: false },
+    { question: '10:45', prior: true },
+  ])(
+    'keeps the answer visible at handoff when a withdrawal finishes later ($question, earlier question $prior)',
+    async ({ question, prior }) => {
+      const thread = await seedThread()
+      await handoff(thread)
+      await write(thread, 'agent', '10:25')
+      if (prior) {
+        await write(thread, 'visitor', '10:30')
+        await write(thread, 'agent', '10:35')
+      }
+      const delayed = await write(thread, 'visitor', question)
+      const reply = await write(thread, 'agent', '10:45')
+      await apply(thread)
+      // A removal started at 10:55 but its UPDATE committed after the
+      // policy observed the reply. Replaying the opener must not arm it.
+      await remove(reply, '10:55')
+      await recordSlaFromEvent(delayed)
+      const stamp = await stampOf(thread.conversationId)
+      expect(stamp.nextResponseDueAt ?? null).toBeNull()
+      expect(stamp.nextResponseAt).toBe(iso('10:45'))
+      expect(await nextResponseEvents(thread.conversationId)).toEqual([])
+    }
+  )
+
+  it('can receive a new question before the earlier answer is withdrawn', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    const delayed = await write(thread, 'visitor', '10:40')
+    const reply = await write(thread, 'agent', '10:45')
+    await apply(thread)
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:10'))
+    await remove(reply, '10:55')
+    await recordSlaFromEvent(delayed)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.nextResponseCycleAt).toBe(iso('11:10'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(stamp.nextResponseDueAt).toBe(iso('12:10'))
+    expect(await nextResponseEvents(thread.conversationId)).toEqual([
+      expect.objectContaining({ kind: 'next_response_breached', dueAt: iso('12:10') }),
+    ])
+  })
+
+  it('does not record a follow-up answer when a teammate adds a second reply without a question', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    await write(thread, 'agent', '10:45')
+    await apply(thread)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.firstResponseAt).toBe(iso('10:25'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(await nextResponseEvents(thread.conversationId)).toEqual([])
+  })
+
+  it('keeps the outstanding question when a newer one and its answer were withdrawn', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:30')
+    const question = await write(thread, 'visitor', '10:35')
+    const removed = await write(thread, 'visitor', '10:40')
+    const withdrawn = await write(thread, 'agent', '10:42')
+    await remove(removed, '10:45')
+    await remove(withdrawn, '10:50')
+    await apply(thread)
+    for (const job of [withdrawn, removed, question]) await recordSlaFromEvent(job)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.nextResponseCycleAt).toBe(iso('10:35'))
+    expect(stamp.nextResponseDueAt).toBe(iso('11:35'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(await warning(thread, 'next_response', iso('11:35'))).toBeNull()
+  })
+
+  it('distinguishes replies written at the same time and honours a later removal', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const removed = await write(thread, 'agent', '10:30')
+    await remove(removed, '10:40')
+    await apply(thread)
+    // The other answer was in flight during application. Its reaction
+    // reaches the worker after a teammate removes it.
+    const visible = await write(thread, 'agent', '10:30')
+    await remove(visible, '11:05')
+    await recordSlaFromEvent(removed)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBeNull()
+    await recordSlaFromEvent(visible)
+    expect((await stampOf(thread.conversationId)).firstResponseAt).toBe(iso('10:30'))
+  })
+
   it('ignores replies before the latest handoff and keeps the actual application time', async () => {
     const thread = await seedThread()
     await handoff(thread)
@@ -619,6 +774,70 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
       expect(await nextResponseEvents(id)).toEqual([])
     }
   )
+
+  it.each(['same', 'different policy', 'different handoff', 'removed earlier'] as const)(
+    'reconciles a withdrawn first answer and a pending question (%s)',
+    async (mode) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      const reply = await write(thread, 'agent', '10:25')
+      const question = await write(thread, 'visitor', '10:40')
+      if (mode === 'removed earlier') await remove(reply, '10:50')
+      await apply(thread)
+      const first = await stampOf(id)
+      if (mode !== 'removed earlier') await remove(reply, '11:01')
+      if (mode === 'different handoff') await handoff(thread, '11:02')
+      const policy =
+        mode === 'different policy'
+          ? (
+              await createSlaPolicy({
+                name: 'New ' + suffix(),
+                firstResponseTargetSecs: 7200,
+                nextResponseTargetSecs: 3600,
+              })
+            ).id
+          : first.policyId
+      for (const time of ['11:03', '11:04']) {
+        await applySlaToConversation(id, policy, at(time), { fromAssistantHandoff: true })
+      }
+      await recordSlaFromEvent(question)
+      const stamp = await stampOf(id)
+      if (mode === 'same') {
+        expect(stamp.firstResponseAt).toBe(iso('10:25'))
+        expect(stamp.nextResponseCycleAt).toBe(iso('10:40'))
+        expect(stamp.nextResponseDueAt).toBe(iso('11:40'))
+        expect(stamp.nextResponseWarningOrigin).toBe(first.appliedAt)
+      } else {
+        expect(stamp.firstResponseAt).toBeNull()
+        expect(stamp.nextResponseDueAt ?? null).toBeNull()
+      }
+    }
+  )
+
+  it('keeps a withdrawn follow-up settled through a delayed reaction, then arms the next question', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    const oldQuestion = await write(thread, 'visitor', '10:40')
+    const reply = await write(thread, 'agent', '10:45')
+    await apply(thread)
+    const { policyId } = await stampOf(id)
+    await remove(reply, '11:01')
+    await applySlaToConversation(id, policyId, at('11:02'), { fromAssistantHandoff: true })
+    await recordSlaFromEvent(oldQuestion)
+    const current = await stampOf(id)
+    expect(current.nextResponseAt).toBe(iso('10:45'))
+    expect(current.nextResponseDueAt ?? null).toBeNull()
+    expect(await nextResponseEvents(id)).toEqual([])
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:06'))
+    expect(await stampOf(id)).toMatchObject({
+      nextResponseCycleAt: iso('11:06'),
+      nextResponseAt: null,
+      nextResponseDueAt: iso('12:06'),
+    })
+  })
 
   it('keeps a pending warning through repeated handoffs only for the original clock', async () => {
     const thread = await seedThread()

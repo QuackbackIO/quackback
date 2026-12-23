@@ -62,7 +62,15 @@ function messageCreated(
   return {
     type: 'message.created',
     timestamp: at,
-    data: { message: { conversationId: id, senderType, createdAt: writtenAt, authorPrincipalId } },
+    data: {
+      message: {
+        id: 'conversation_msg_1',
+        conversationId: id,
+        senderType,
+        createdAt: writtenAt,
+        authorPrincipalId,
+      },
+    },
   } as unknown as EventData
 }
 
@@ -92,8 +100,16 @@ describe('recordSlaFromEvent', () => {
     await recordSlaFromEvent(messageCreated('conversation_1', 'agent'))
 
     expect(reconcileSnoozePauses).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
-    expect(recordFirstResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
-    expect(recordNextResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
+    expect(recordFirstResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
+    expect(recordNextResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
     expect(rearmNextResponse).not.toHaveBeenCalled()
     expect(order(reconcileSnoozePauses)).toBeLessThan(order(recordFirstResponse))
     expect(order(recordFirstResponse)).toBeLessThan(order(recordNextResponse))
@@ -105,14 +121,18 @@ describe('recordSlaFromEvent', () => {
       timestamp: at,
       data: { message: { conversationId: 'conversation_1', senderType: 'agent' } },
     } as unknown as EventData)
-    expect(recordFirstResponse).toHaveBeenCalledWith('conversation_1', new Date(at))
+    expect(recordFirstResponse).toHaveBeenCalledWith('conversation_1', new Date(at), undefined)
   })
 
   it('reconciles, then re-arms on a visitor message, settling nothing', async () => {
     await recordSlaFromEvent(messageCreated('conversation_1', 'visitor'))
 
     expect(reconcileSnoozePauses).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
-    expect(rearmNextResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
+    expect(rearmNextResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
     expect(order(reconcileSnoozePauses)).toBeLessThan(order(rearmNextResponse))
     expect(recordFirstResponse).not.toHaveBeenCalled()
     expect(recordNextResponse).not.toHaveBeenCalled()
@@ -123,7 +143,11 @@ describe('recordSlaFromEvent', () => {
     expect(isAutomatedAuthor).toHaveBeenCalledWith('principal_bot', undefined)
     expect(recordFirstResponse).not.toHaveBeenCalled()
     expect(recordNextResponse).not.toHaveBeenCalled()
-    expect(rearmNextResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
+    expect(rearmNextResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
   })
 
   it("judges the message's author, not the event actor: a service actor whose author counts settles", async () => {
@@ -134,8 +158,16 @@ describe('recordSlaFromEvent', () => {
       actor: { type: 'service' },
     } as EventData)
     expect(isAutomatedAuthor).toHaveBeenCalledWith('principal_personal_key', { type: 'service' })
-    expect(recordFirstResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
-    expect(recordNextResponse).toHaveBeenCalledWith('conversation_1', new Date(writtenAt))
+    expect(recordFirstResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
+    expect(recordNextResponse).toHaveBeenCalledWith(
+      'conversation_1',
+      new Date(writtenAt),
+      'conversation_msg_1'
+    )
     expect(rearmNextResponse).not.toHaveBeenCalled()
   })
 

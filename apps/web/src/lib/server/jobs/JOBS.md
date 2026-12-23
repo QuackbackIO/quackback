@@ -753,10 +753,11 @@ relying on it:
   writes only on the status it read.
 - The CSAT confirm acts only on the involvement the rating was given about,
   the one open when it was submitted.
-- An SLA recorder ignores an event, and the clocks ignore any message, from
-  before the stamp's current application (`appliedAt`), so a reaction that
-  runs after the SLA was applied again cannot settle, arm, pause or close the
-  new clocks.
+- SLA clocks normally ignore events before the current policy application
+  (`appliedAt`). After an AI handoff, response clocks also count messages
+  since the handoff (`responsesSince`) that were still visible when the
+  policy started. A late reaction observes the same cutoff. Removing an
+  answer later does not undo a settled deadline.
 
 That narrows what a late, retried or replayed reaction can do; it does not
 remove it. The known remaining effects:

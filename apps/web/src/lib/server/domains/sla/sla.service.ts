@@ -24,7 +24,7 @@ import {
   type Database,
   type Transaction,
 } from '@/lib/server/db'
-import type { ConversationId, SlaPolicyId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, SlaPolicyId } from '@quackback/ids'
 import { handoffResponses } from './sla.handoff'
 import { getSlaPolicy } from './sla-policy.service'
 import {
@@ -40,6 +40,7 @@ import { shiftWarningTimers } from './sla-warning-timers'
 import {
   earliestHumanReplyAfter,
   latestOpenersBetween,
+  removedBeforeHandoff,
   responseCycles,
   responseMessagesSince,
   type ResponseCycle,
@@ -147,9 +148,9 @@ export type SlaApplied = {
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
-  // evaluator), or null while that clock is still open. `nextResponseAt` is
-  // cleared by rearmNextResponse each time a new customer message re-arms the
-  // clock, so it always refers to the CURRENT cycle.
+  // evaluator), or null while that clock is still open. Without a deadline,
+  // nextResponseAt can also record a follow-up answered before the handoff
+  // policy started. Arming a new cycle clears the previous reply.
   firstResponseAt?: string | null
   nextResponseAt?: string | null
   resolvedAt?: string | null
@@ -549,15 +550,26 @@ async function commitClockEvent(
  */
 export async function recordFirstResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
   let applied = await loadSlaApplied(conversationId)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!applied || !applied.firstResponseDueAt || applied.firstResponseAt) return
     const since = applied.responsesSince ?? applied.appliedAt
     if (predatesApplication(at, { appliedAt: since }, { conversation_id: conversationId })) return
+    const handoffAt = applied.responsesSince ? applied.appliedAt : undefined
+    if (
+      handoffAt &&
+      at.getTime() <= Date.parse(handoffAt) &&
+      (await removedBeforeHandoff(conversationId, messageId, handoffAt))
+    )
+      return
     // A later reply's reaction can arrive before the first one.
-    const settleAt = await earliestOf(at, earliestHumanReplyAfter(conversationId, new Date(since)))
+    const settleAt = await earliestOf(
+      at,
+      earliestHumanReplyAfter(conversationId, new Date(since), db, handoffAt)
+    )
     const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }
     const dueAt = dueAsOf(
       applied.firstResponseDueAt,
@@ -756,17 +768,19 @@ export function shiftIso(iso: string, ms: number): string {
  */
 export async function rearmNextResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
-  await syncNextResponse(conversationId, { at, kind: 'opener' })
+  await syncNextResponse(conversationId, { at, kind: 'opener' }, messageId)
 }
 
 /** See rearmNextResponse: the same reconcile, on a teammate reply written at `at`. */
 export async function recordNextResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
-  await syncNextResponse(conversationId, { at, kind: 'reply' })
+  await syncNextResponse(conversationId, { at, kind: 'reply' }, messageId)
 }
 
 // A reply already in flight can settle a pending question, but its
@@ -777,13 +791,20 @@ function beforeHandoffPolicy(applied: SlaApplied, reply: Date): boolean {
 
 async function syncNextResponse(
   conversationId: ConversationId,
-  own: ResponseMessage
+  own: ResponseMessage,
+  messageId?: ConversationMessageId
 ): Promise<void> {
   let applied = await loadSlaApplied(conversationId)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!applied || !applied.nextResponseTargetSecs || !applied.firstResponseDueAt) return
     const since = applied.responsesSince ?? applied.appliedAt
     if (predatesApplication(own.at, { appliedAt: since }, { conversation_id: conversationId }))
+      return
+    if (
+      applied.responsesSince &&
+      own.at.getTime() <= Date.parse(applied.appliedAt) &&
+      (await removedBeforeHandoff(conversationId, messageId, applied.appliedAt))
+    )
       return
     if (applied.nextResponseDueAt && !applied.nextResponseCycleAt) {
       const adopted = await adoptArmedCycle(conversationId, applied, own.at)
@@ -829,13 +850,27 @@ async function knownResponseMessages(
   applied: SlaApplied,
   own: ResponseMessage
 ): Promise<ResponseMessage[]> {
-  const rows = await responseMessagesSince(conversationId, cycleReadFrom(applied))
+  const rows = await responseMessagesSince(
+    conversationId,
+    cycleReadFrom(applied),
+    db,
+    applied.responsesSince ? applied.appliedAt : undefined
+  )
   const recorded: ResponseMessage[] = [own]
   if (applied.nextResponseCycleAt) {
     recorded.push({ at: new Date(applied.nextResponseCycleAt), kind: 'opener' })
   }
   if (applied.nextResponseAt) {
-    recorded.push({ at: new Date(applied.nextResponseAt), kind: 'reply' })
+    const at = new Date(applied.nextResponseAt)
+    if (applied.responsesSince && !applied.nextResponseCycleAt && !applied.nextResponseDueAt) {
+      // A surviving opener at the same instant must not hide the answer
+      // the handoff observed. Other clocks keep their existing tie rules.
+      if (!rows.some((row) => row.kind === 'reply' && row.at.getTime() === at.getTime())) {
+        rows.push({ at, kind: 'reply' })
+      }
+    } else {
+      recorded.push({ at, kind: 'reply' })
+    }
   }
   const written = new Set(rows.map((row) => row.at.getTime()))
   return [...rows, ...recorded.filter((message) => !written.has(message.at.getTime()))]
