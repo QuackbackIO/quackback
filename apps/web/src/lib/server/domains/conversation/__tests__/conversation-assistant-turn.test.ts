@@ -290,6 +290,13 @@ const PRIVACY_SAFE_TRACE: DeliveredFields['trace'] = {
   toolCalls: [],
 }
 
+const PROPOSAL = {
+  id: 'assistant_action_1',
+  toolName: 'refund_order',
+  summary: 'Refund order 1042',
+  label: 'Refund order',
+}
+
 const HANDOFF_PACKET: Omit<NonNullable<AnsweredTurn['escalation']>, 'mode'> = {
   reason: 'low_confidence',
   customerNeed: 'Restore access to the feature that keeps failing.',
@@ -585,7 +592,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
 
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'low_confidence'
+      'low_confidence',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).toHaveBeenCalledWith(
       CONV,
@@ -611,6 +619,33 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
       'ai'
     )
   })
+
+  for (const reason of ['low_confidence', 'awaiting_confirmation'] as const) {
+    it('still hands off after a failed realtime update for ' + reason, async () => {
+      const { publishConversationUpdate } =
+        await import('@/lib/server/realtime/conversation-channels')
+      vi.mocked(publishConversationUpdate).mockRejectedValueOnce(new Error('publish failed'))
+      assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
+      assistantMock.recordHandoff.mockImplementationOnce(async () => {
+        assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('handed_off'))
+        return { id: 'assistant_involvement_1', status: 'handed_off' }
+      })
+      assistantMock.runAssistantTurn.mockResolvedValue(
+        reason === 'low_confidence'
+          ? answered({ escalation: { ...HANDOFF_PACKET, mode: 'handoff' } })
+          : answered({ proposedActions: [PROPOSAL] })
+      )
+      await runAssistantTurnForConversation(CONV)
+      expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
+      expect(mockAppendAssistantHandoffNote).toHaveBeenCalledTimes(1)
+      expect(mockSetConversationAttribute).toHaveBeenCalledWith(
+        { conversationId: CONV },
+        'assistant_escalation_reason',
+        reason,
+        'ai'
+      )
+    })
+  }
 
   it('threads the active involvement id and the latest customer message id into the engine', async () => {
     assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
@@ -658,13 +693,6 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
 })
 
 describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
-  const PROPOSAL = {
-    id: 'assistant_action_1',
-    toolName: 'refund_order',
-    summary: 'Refund order 1042',
-    label: 'Refund order',
-  }
-
   it('routes a filed proposal once even if an ordinary AI answer saved first', async () => {
     getAnsweredThrough.mockResolvedValueOnce(2)
     readTurnState
@@ -685,7 +713,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'awaiting_confirmation'
+      'awaiting_confirmation',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
   })
@@ -710,7 +739,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'awaiting_confirmation'
+      'awaiting_confirmation',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockSetConversationAttribute).toHaveBeenCalledWith(
       { conversationId: CONV },
@@ -745,7 +775,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     )
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'awaiting_confirmation'
+      'awaiting_confirmation',
+      expect.objectContaining({ update: expect.any(Function) })
     )
   })
 
@@ -764,7 +795,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'low_confidence'
+      'low_confidence',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).toHaveBeenCalledTimes(1)
     expect(insertedMessages.filter((m) => m.content === 'Connecting you to the team')).toHaveLength(

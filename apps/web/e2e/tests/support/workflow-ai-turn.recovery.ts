@@ -357,6 +357,87 @@ async function recoverTurns(chat: string, request: APIRequestContext) {
   return step
 }
 
+for (const crash of [false, true]) {
+  test(
+    'a promise to hand off waits for the decision (' +
+      (crash ? 'write lost on restart' : 'commit') +
+      ')',
+    async ({ page, request, marker }) => {
+      const asked = 'Please let me talk to someone. ' + marker
+      const promise = 'A teammate will pick this up ' + asked
+      try {
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const chat = await widgetStartConversation(page, question(marker))
+          await expect(page.getByText(ordinary, { exact: true }).first()).toBeVisible({
+            timeout: 30000,
+          })
+          await finishTurns(chat)
+          expect(await involvementStates(chat)).toEqual(['active'])
+          await scriptAssistantOutcome(asked, 'explicit_request')
+          const db = supportDb()
+          await db.begin(async (tx) => {
+            await tx`SET LOCAL idle_in_transaction_session_timeout='75s'`
+            const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM assistant_involvements
+              WHERE conversation_id=${uuidOf(chat)} AND status='active' FOR UPDATE`
+            await widgetSend(page, asked)
+            const blocked = await pollFor(
+              'the handoff decision to reach the locked involvement',
+              async () =>
+                (
+                  await db`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+                AND query ILIKE '%update%assistant_involvements%'`
+                )[0],
+              { timeoutMs: 24000 }
+            )
+            // Another connection must not see the promise before commit.
+            expect.soft(await answers(chat)).toEqual([ordinary])
+            expect(await involvementStates(chat)).toEqual(['active'])
+            if (crash) {
+              await app.crash()
+              // A disconnected client can leave a blocked write on the
+              // server. Cancel only this statement in the isolated test DB.
+              const rows = await db`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
+                WHERE datname=current_database() AND usename=current_user AND pid=${blocked.pid}
+                AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+                AND query ILIKE '%update%assistant_involvements%'`
+              if (rows.length) expect(rows[0].cancelled).toBe(true)
+              await pollFor(
+                'no handoff write left waiting',
+                async () =>
+                  !(
+                    await db`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                  AND pid=${blocked.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+                  ).length,
+                { timeoutMs: 12000 }
+              )
+            }
+          })
+          if (crash) {
+            const result = await recoverTurns(chat, request)
+            expect(result.status).toBe('failed')
+            expect(result.last_error).toContain('may already have started')
+            expect(await involvementStates(chat)).toEqual(['active'])
+            expect(await handoffNotices(chat)).toHaveLength(0)
+            expect(await answers(chat)).toEqual([ordinary])
+          } else {
+            await finishTurns(chat)
+            await expect(page.getByText(promise, { exact: true }).first()).toBeVisible({
+              timeout: 15000,
+            })
+            expect(await involvementStates(chat)).toEqual(['handed_off'])
+            expect(await handoffNotices(chat)).toHaveLength(1)
+            expect(await answers(chat)).toEqual([ordinary, promise])
+          }
+        })
+      } finally {
+        await fakeAi.clear(asked)
+      }
+    }
+  )
+}
+
 test('a crash reading the pinned step can retry before calling the provider', async ({
   page,
   marker,
