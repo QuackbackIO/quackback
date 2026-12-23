@@ -819,12 +819,13 @@ async function withdraw(admin: APIRequestContext, uuid: string, body: string) {
 
 // A crash is only a way to reorder delivery. Let dispatch finish its
 // leases first so that unrelated jobs aren't waiting for crash recovery.
-async function drainBeforeStop(holdReactions: boolean) {
+async function drainBeforeStop(holdReactions: boolean, finishDispatch = false) {
   await pollFor(
     'event workers to finish',
     async () => {
       const [busy] = await supportDb()`SELECT queue FROM job_queue
-      WHERE (queue IN ('event-dispatch','events') OR (queue='event-reactions' AND NOT ${holdReactions}))
+      WHERE (queue IN ('event-dispatch','events') OR (queue='event-reactions' AND NOT ${holdReactions})
+        OR (queue='workflow-dispatch' AND ${finishDispatch}))
       AND status IN ('pending','running') AND run_at<=now()`
       return busy ? null : true
     },
@@ -890,7 +891,9 @@ for (const reactions of ['before', 'after'] as const) {
             }
           }
           if (reactions === 'after') {
-            await drainBeforeStop(true)
+            // Only reactions are paused now. A message dispatch can still
+            // hold a lease after the workflow has finished.
+            await drainBeforeStop(true, true)
             await app.start(request)
           }
           for (const { conversationId } of chats) await settleMessages(conversationId)
