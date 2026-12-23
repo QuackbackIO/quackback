@@ -600,6 +600,9 @@ export async function dispatchWorkflowsForEvent(
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
     ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
+    ...(event.type === 'message.created' && event.data.message.senderType === 'agent'
+      ? { teammateEventId: event.id }
+      : {}),
     ...(isClose ? { closeEventId: event.id } : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }
@@ -647,17 +650,9 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeRatingWait(trigger.conversationId, event.data, progress)
       : null
 
-  // Advisory hint for dispatchWorkflowTrigger's own active-customer-facing-run
-  // probe (see DispatchWorkflowTriggerOpts): this same call already learned
-  // the answer above, either by resuming a run (still active) or by settling
-  // every waiting run via interruptWaitingRuns (nothing left) — passing it
-  // along skips a second, redundant SELECT for the same fact in this one
-  // dispatch cycle. Left undefined (unknown) when neither branch below ran,
-  // OR when a resume was attempted but isRunStillActive says the run is no
-  // longer occupying the slot (resumed-and-finished, or the claim no-op'd) —
-  // in either case the hint is not advisory, it SKIPS the probe entirely, so
-  // a wrong "still active" value would wrongly block a same-event
-  // customer-facing workflow that should now be free to start.
+  // Only a successful resume can prove the slot is occupied. Even a
+  // teammate reply can leave a newer manual workflow running, so let
+  // dispatch check the slot after an interruption.
   let activeCustomerFacingRunHint: boolean | undefined
   if (!inputResume && !assistantResume && isInterruptingEvent(event)) {
     await interruptWaitingRuns(trigger.conversationId, {
@@ -665,8 +660,6 @@ export async function dispatchWorkflowsForEvent(
       excludeWaitKind: isVisitorMessage ? 'assistant' : undefined,
       progress,
     })
-    // A preserved run may still own the exclusive slot. Let dispatch check.
-    if (!isVisitorMessage && !isClose) activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
     await interruptWaitingRuns(trigger.conversationId, {
       ...preserve,
