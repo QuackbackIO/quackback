@@ -560,11 +560,13 @@ class RatingSuperseded extends Error {}
 
 class HandoffClosed extends Error {}
 
-// A survey and its immediate follow-up use the close they are rating.
-function handoffStep(action: WalkResult['actions'][number]) {
-  if (action.type === 'snooze') return 'snooze'
-  if (action.type === 'send_block' && action.block.kind === 'message') return 'message'
-  if (action.type === 'send_block' && action.block.kind === 'buttons') return 'reply_buttons'
+// A survey can thank the customer without reopening their conversation.
+// A new menu needs an open chat, including directly after the rating.
+function handoffStep(action: WalkResult['actions'][number], afterRating: boolean) {
+  if (action.type === 'snooze') return afterRating ? null : 'snooze'
+  if (action.type !== 'send_block') return null
+  if (action.block.kind === 'buttons') return 'reply_buttons'
+  if (action.block.kind === 'message' && !afterRating) return 'message'
   return null
 }
 
@@ -681,9 +683,7 @@ async function runPlanAndSettle(
       }
       const afterRating = ratingIndex >= 0 && index > ratingIndex
       const handoff =
-        !afterRating && (prior.fromAssistantHandoff || prior.resumedHandoff)
-          ? handoffStep(action)
-          : null
+        prior.fromAssistantHandoff || prior.resumedHandoff ? handoffStep(action, afterRating) : null
       if (handoff) {
         // Take the status at the write, even if the plan was already running
         // when a teammate closed the chat. An explicit reopen still works.
