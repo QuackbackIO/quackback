@@ -510,9 +510,10 @@ describe('GET /api/chat/stream - connection cap (Phase 6 R1)', () => {
 })
 
 describe('GET /api/chat/stream - assistant activity snapshot replay', () => {
-  it.each([true, false])(
-    'keeps a preview off a backfilled reply (duplicate in buffer %s)',
-    async (duplicate) => {
+  it.each(['delayed', 'in buffer', 'second in buffer'])(
+    'keeps an older preview off a backfilled reply (%s)',
+    async (mode) => {
+      const duplicate = mode !== 'delayed'
       tokenPrincipal('user', 'anonymous')
       mockConversationFindFirst.mockResolvedValue({
         id: 'conversation_1',
@@ -538,7 +539,9 @@ describe('GET /api/chat/stream - assistant activity snapshot replay', () => {
           offer({ kind: 'assistant_delta', text: 'New question' })
         }
         offer({ kind: 'typing', side: 'agent' })
-        return [message]
+        return mode === 'second in buffer'
+          ? [{ ...message, id: 'message_first', content: 'I can check' }, message]
+          : [message]
       })
       const res = await GET({
         request: req('?conversationId=conversation_1&token=t', {

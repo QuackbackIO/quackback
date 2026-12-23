@@ -237,7 +237,7 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
     expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
   })
 
-  it.each(['reply', 'handoff', 'unchanged', 'new turn'])(
+  it.each(['reply', 'handoff', 'unchanged', 'new turn', 'new turn during retry'])(
     'checks the active preview on a reconnect with %s',
     async (mode) => {
       let resolve!: (page: Page) => void
@@ -270,12 +270,25 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
               content: '',
             }
           : { ...message, id: 'public', senderType: 'agent', content: 'We issued the refund.' }
-      if (mode === 'new turn') act(() => show(newer))
+      const fresh = mode.startsWith('new turn')
+      if (mode === 'new turn during retry') {
+        act(() =>
+          stream.emit('conversation', {
+            kind: 'conversation',
+            conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
+          })
+        )
+      }
+      if (fresh) act(() => show(newer))
+      if (mode === 'new turn during retry') {
+        await act(async () => resolve({ messages: [message], hasMore: false }))
+        await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(2))
+      }
       await act(async () =>
         resolve({ messages: mode === 'unchanged' ? [message] : [message, last], hasMore: false })
       )
-      if (mode === 'new turn' || mode === 'unchanged') {
-        expect(await screen.findByText(mode === 'new turn' ? newer : preview)).toBeInTheDocument()
+      if (fresh || mode === 'unchanged') {
+        expect(await screen.findByText(fresh ? newer : preview)).toBeInTheDocument()
       } else {
         await waitFor(() => expect(screen.queryByText(preview)).not.toBeInTheDocument())
       }
