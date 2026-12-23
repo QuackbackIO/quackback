@@ -775,6 +775,70 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     }
   )
 
+  it.each(['same', 'different policy', 'different handoff', 'removed earlier'] as const)(
+    'reconciles a withdrawn first answer and a pending question (%s)',
+    async (mode) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      const reply = await write(thread, 'agent', '10:25')
+      const question = await write(thread, 'visitor', '10:40')
+      if (mode === 'removed earlier') await remove(reply, '10:50')
+      await apply(thread)
+      const first = await stampOf(id)
+      if (mode !== 'removed earlier') await remove(reply, '11:01')
+      if (mode === 'different handoff') await handoff(thread, '11:02')
+      const policy =
+        mode === 'different policy'
+          ? (
+              await createSlaPolicy({
+                name: 'New ' + suffix(),
+                firstResponseTargetSecs: 7200,
+                nextResponseTargetSecs: 3600,
+              })
+            ).id
+          : first.policyId
+      for (const time of ['11:03', '11:04']) {
+        await applySlaToConversation(id, policy, at(time), { fromAssistantHandoff: true })
+      }
+      await recordSlaFromEvent(question)
+      const stamp = await stampOf(id)
+      if (mode === 'same') {
+        expect(stamp.firstResponseAt).toBe(iso('10:25'))
+        expect(stamp.nextResponseCycleAt).toBe(iso('10:40'))
+        expect(stamp.nextResponseDueAt).toBe(iso('11:40'))
+        expect(stamp.nextResponseWarningOrigin).toBe(first.appliedAt)
+      } else {
+        expect(stamp.firstResponseAt).toBeNull()
+        expect(stamp.nextResponseDueAt ?? null).toBeNull()
+      }
+    }
+  )
+
+  it('keeps a withdrawn follow-up settled through a delayed reaction, then arms the next question', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    const oldQuestion = await write(thread, 'visitor', '10:40')
+    const reply = await write(thread, 'agent', '10:45')
+    await apply(thread)
+    const { policyId } = await stampOf(id)
+    await remove(reply, '11:01')
+    await applySlaToConversation(id, policyId, at('11:02'), { fromAssistantHandoff: true })
+    await recordSlaFromEvent(oldQuestion)
+    const current = await stampOf(id)
+    expect(current.nextResponseAt).toBe(iso('10:45'))
+    expect(current.nextResponseDueAt ?? null).toBeNull()
+    expect(await nextResponseEvents(id)).toEqual([])
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:06'))
+    expect(await stampOf(id)).toMatchObject({
+      nextResponseCycleAt: iso('11:06'),
+      nextResponseAt: null,
+      nextResponseDueAt: iso('12:06'),
+    })
+  })
+
   it('keeps a pending warning through repeated handoffs only for the original clock', async () => {
     const thread = await seedThread()
     const id = thread.conversationId
