@@ -1,4 +1,4 @@
-import type { Nodes } from 'mdast'
+import type { ListItem, Nodes } from 'mdast'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import type { TiptapContent } from '@/lib/server/db'
@@ -8,6 +8,39 @@ import { ValidationError } from '@/lib/shared/errors'
 import { collectHeadings, createHeadingIds, plainText } from '@/lib/shared/heading-ids'
 
 const sourceParser = unified().use(remarkParse).freeze()
+
+// A tab or extra spaces can make the editor drop a fenced block. Align
+// only a simple paragraph + fence item at the editor's content column.
+// Other blocks can change how the editor reads the list indentation.
+function alignListFence(item: ListItem, lines: string[]) {
+  const [first, child] = item.children
+  if (first?.type !== 'paragraph' || !first.position) return
+  if (child?.type !== 'code' || !child.position) return
+  const { line, column } = first.position.start
+  if (item.position?.start.line !== line) return
+  const marker = lines[line - 1]!.slice(0, column - 1)
+  if (!/^ *(?:[-+*]|\d{1,9}[.)]) +$/.test(marker)) return
+  // The editor consumes one space after an ordered marker. Using the
+  // full padding here can turn its fence into indented literal text.
+  const width = /\d[.)] /.test(marker) ? marker.trimEnd().length + 1 : marker.length
+  const indent = ' '.repeat(width)
+  const { start, end } = child.position
+  const opening = lines[start.line - 1]!
+  const prefix = opening.slice(0, start.column - 1)
+  if (prefix === indent || !/^[ \t]+$/.test(prefix)) return
+  const fence = /^(?:`{3,}|~{3,})/.exec(opening.slice(prefix.length))?.[0]
+  if (!fence || end.line === start.line) return
+  const close = lines[end.line - 1]!.slice(prefix.length)
+  if (!close.startsWith(fence) || !/^(?:`+|~+)[ \t]*$/.test(close)) return
+  const block = lines.slice(start.line - 1, end.line)
+  // Spaces on an otherwise blank line need no prefix. Reconciliation
+  // below restores the original CommonMark value, including whitespace.
+  if (block.some((s) => !s.startsWith(prefix) && /[^ \t]/.test(s))) return
+  for (let i = start.line - 1; i < end.line; i++) {
+    const text = lines[i]!
+    lines[i] = text.startsWith(prefix) ? indent + text.slice(prefix.length) : ''
+  }
+}
 
 function changedCode(): never {
   throw new ValidationError(
@@ -35,7 +68,20 @@ export function parseArticleMarkdown(markdown: string): TiptapContent {
   // The editor ignores top-level fences indented by 1–3 spaces. Remove only
   // the container indent within the bounds of those CommonMark blocks.
   let lines: string[] | undefined
+  let listColumn: number | undefined
   for (const node of parsed.children) {
+    if (node.type === 'list') {
+      // The parsers can disagree on the depth of a repeated list at a
+      // different indent. Only adjust same-column, top-level items.
+      listColumn ??= node.position?.start.column
+      for (const item of node.children) {
+        if (item.position?.start.column !== listColumn || item.children.length !== 2) continue
+        lines ??= source.split('\n')
+        alignListFence(item, lines)
+      }
+      continue
+    }
+    listColumn = undefined
     if (node.type !== 'code' || !node.position) continue
     const { start, end } = node.position
     const indent = start.column - 1
@@ -48,33 +94,42 @@ export function parseArticleMarkdown(markdown: string): TiptapContent {
       lines[i] = line.slice(j)
     }
   }
-  const expected: string[] = []
-  const pending: Nodes[] = [parsed]
+  const expected: SourceBlock[] = []
+  const pending: { node: Nodes; listDepth: number }[] = [{ node: parsed, listDepth: 0 }]
   while (pending.length) {
-    const node = pending.pop()!
-    if (node.type === 'code') expected.push(node.value)
-    if ('children' in node)
-      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]!)
+    const { node, listDepth } = pending.pop()!
+    if (node.type === 'code') expected.push({ value: node.value, listDepth })
+    if ('children' in node) {
+      const depth = node.type === 'listItem' ? listDepth + 1 : listDepth
+      for (let i = node.children.length - 1; i >= 0; i--)
+        pending.push({ node: node.children[i]!, listDepth: depth })
+    }
   }
   const doc = markdownToTiptapJson(lines?.join('\n') ?? source)
   reconcileCodeBlocks(doc, expected)
   return doc
 }
 
-export function reconcileCodeBlocks(doc: TiptapContent, expected: string[]) {
+type SourceBlock = { value: string; listDepth: number }
+
+export function reconcileCodeBlocks(doc: TiptapContent, expected: SourceBlock[]) {
   let index = 0
-  const stack = [doc]
+  const stack = [{ node: doc, listDepth: 0 }]
   while (stack.length) {
-    const node = stack.pop()!
+    const { node, listDepth } = stack.pop()!
     if (node.type === 'codeBlock') {
-      const original = expected[index++]
+      const block = expected[index++]
+      if (!block || block.listDepth !== listDepth) changedCode()
+      const original = block.value
       const actual = plainText(node)
-      if (original === undefined || original.replace(/[ \t]/g, '') !== actual.replace(/[ \t]/g, ''))
-        changedCode()
+      if (original.replace(/[ \t]/g, '') !== actual.replace(/[ \t]/g, '')) changedCode()
       if (original !== actual) node.content = original ? [{ type: 'text', text: original }] : []
     }
-    if (node.content)
-      for (let i = node.content.length - 1; i >= 0; i--) stack.push(node.content[i]!)
+    if (node.content) {
+      const depth = node.type === 'listItem' || node.type === 'taskItem' ? listDepth + 1 : listDepth
+      for (let i = node.content.length - 1; i >= 0; i--)
+        stack.push({ node: node.content[i]!, listDepth: depth })
+    }
   }
   if (index !== expected.length) changedCode()
 }

@@ -66,6 +66,7 @@ async function setup(t) {
       return send({ data: identity })
     }
     if (route === 'imports/plans' && method === 'POST') {
+      if (state.issue) return send({ error: state.issue }, 409)
       if (state.mode === 'lostPreview') return res.destroy()
       if (state.mode === 'redirectPreview') return send({}, 307, { Location: '/elsewhere' })
       if (state.mode === 'invalidPreview') return send({ unexpected: true })
@@ -91,7 +92,7 @@ async function setup(t) {
             ? {
                 id: boardId,
                 name: 'Feature requests',
-                visibility: 'private',
+                visibility: body.visibility,
                 revision: 'b'.repeat(64),
               }
             : {
@@ -102,6 +103,21 @@ async function setup(t) {
                 locale: 'en',
                 revision: 'b'.repeat(64),
               },
+      }
+      if (body.updateDrafts) {
+        const replace = state.mode === 'draftUpdate'
+        state.summary.updates = replace
+          ? [
+              {
+                record: 1,
+                articleId: 'article_' + suffix,
+                previous: 'a'.repeat(64),
+                proposed: 'b'.repeat(64),
+              },
+            ]
+          : []
+        state.summary.totals.update = state.summary.updates.length
+        state.summary.totals.create -= state.summary.totals.update
       }
       return send({ data: state.summary })
     }
@@ -203,6 +219,176 @@ test('preview validates the selection before sending anything and requires expli
   assert.equal(calls.length, 2)
 })
 
+const inspectFeedback = ['import', 'inspect', 'export', '--map', 'map.json']
+const sourceId = (i) => String(i).padStart(7, '0')
+const makeExport = (size) =>
+  'id,title,author_email,votes,extra\n' +
+  Array.from(
+    { length: size },
+    (_, i) => sourceId(i) + ',Idea ' + i + ',synthetic@example.test,' + (i % 7) + ',ignored\n'
+  ).join('')
+
+test('feedback batches cover 1,201 stable IDs exactly once and stage only the selected posts', async (t) => {
+  const { cli, file, cwd, env, calls, state } = await setup(t)
+  await file('export/posts.csv', makeExport(1201))
+  const report = await cli([...inspectFeedback, '--report', 'offline.json'])
+  const { planning } = report.meta
+  assert.equal(planning.status, 'needs_review')
+  assert.equal(planning.code, 'unsupported_selection')
+  assert.match(planning.message, /500 posts.*4 MiB.*3 plans.*--batch/)
+  const { batches } = planning
+  assert.deepEqual(
+    batches.map((b) => [b.firstRecord, b.lastRecord, b.records]),
+    [
+      [1, 500, 500],
+      [501, 1000, 500],
+      [1001, 1201, 201],
+    ]
+  )
+  const saved = await readFile(join(cwd, 'offline.json'), 'utf8')
+  assert.deepEqual(JSON.parse(saved).meta.planning.batches, batches)
+  assert.doesNotMatch(saved, /synthetic@example|Idea 101/)
+  const human = await cli([...inspectFeedback, '--human'], { env })
+  assert.match(human.stdout.replace(/\s+/g, ' '), /500 posts.*4 MiB.*3 plans/)
+  assert.ok(human.stdout.includes('Batch 3 of 3 · posts 1001–1201 · --batch ' + batches[2].id))
+  const missing = await cli(plan, { env, code: 1 })
+  assert.equal(missing.error.code, 'unsupported_selection')
+  assert.match(missing.error.message, /500 posts.*4 MiB.*3 plans.*import inspect.*--batch/)
+  assert.equal(calls.length, 0)
+  const records = []
+  for (const batch of batches) {
+    const out = 'part-' + batch.number + '.json'
+    const result = await cli([...plan.slice(0, -1), out, '--batch', batch.id], { env })
+    assert.deepEqual(result.meta.batch, batch)
+    assert.equal(result.data.totals.rows, batch.records)
+    assert.equal(result.meta.applied, false)
+    const sent = state.selected
+    assert.equal(sent.records.length, batch.records)
+    assert.equal(sent.excluded.authorEmails, batch.records)
+    assert.equal(sent.sourceDigest, report.data.source.sha256)
+    assert.equal(sent.account, createHash('sha256').update(mapping.source).digest('hex'))
+    assert.equal(sent.batch, undefined)
+    assert.ok(!JSON.stringify(sent).includes(batch.id))
+    assert.doesNotMatch(await readFile(join(cwd, out), 'utf8'), /Idea \d|synthetic@example/)
+    records.push(...sent.records)
+  }
+  assert.equal(records.length, 1201)
+  assert.equal(new Set(records.map((r) => r.id)).size, 1201)
+  for (const [i, r] of records.entries()) {
+    assert.equal(r.id, createHash('sha256').update(sourceId(i)).digest('hex'))
+    assert.equal(r.title, 'Idea ' + i)
+    assert.equal(r.voteCount, i % 7)
+  }
+  assert.equal(state.writes, 0)
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 3)
+})
+
+test('changed feedback, changed mapping and cross-batch duplicates stop before contact', async (t) => {
+  const { cli, file, env, calls } = await setup(t)
+  const original = makeExport(501)
+  await file('export/posts.csv', original)
+  const { batches } = (await cli(inspectFeedback)).meta.planning
+  const args = [...plan, '--batch', batches[0].id]
+  await file('export/posts.csv', original.replace('Idea 500', 'Different'))
+  const stale = await cli(args, { env, code: 2 })
+  assert.match(stale.error.message, /does not match.*import inspect/)
+  await file('export/posts.csv', original)
+  await file('map.json', JSON.stringify({ ...mapping, visibility: 'public' }))
+  await cli(args, { env, code: 2 })
+  await file('map.json', JSON.stringify(mapping))
+  await cli([...plan, '--batch', '2'], { env, code: 2 })
+  await file(
+    'export/posts.csv',
+    original.replace(sourceId(500) + ',Idea 500', sourceId(0) + ',Idea 500')
+  )
+  const duplicate = await cli(args, { env, code: 1 })
+  assert.equal(duplicate.data.issueCounts.duplicate_source_id, 1)
+  assert.equal(duplicate.meta.planning.batches, undefined)
+  await file('export/posts.csv', makeExport(500))
+  const single = (await cli(inspectFeedback)).meta.planning
+  assert.equal(single.status, 'ready')
+  assert.equal(single.batches, undefined)
+  await cli(args, { env, code: 2 })
+  await cli(
+    [
+      'import',
+      'plan',
+      'https://docs.example.test',
+      '--map',
+      'map.json',
+      '--out',
+      'website.json',
+      '--batch',
+      batches[0].id,
+    ],
+    { env, code: 2 }
+  )
+  assert.equal(calls.length, 0)
+})
+
+test('feedback batches use wire bytes, keep explicit exclusions and count omitted votes per plan', async (t) => {
+  const { cli, file, env, state, calls } = await setup(t)
+  // JSON doubles each backslash. The original file fits within 4 MiB.
+  const body = '\\'.repeat(9000)
+  const csv =
+    'id,title,content,author_email,votes,extra\n' +
+    Array.from(
+      { length: 260 },
+      (_, i) => sourceId(i) + ',Large,' + body + ',synthetic@example.test,3,ignored\n'
+    ).join('')
+  assert.ok(Buffer.byteLength(csv) < 4 * 1024 * 1024)
+  await file('export/posts.csv', csv)
+  await file('export/comments.csv', 'id,post_id,body\n1,0000001,Excluded\n')
+  await file('map.json', JSON.stringify({ ...mapping, votes: 'none' }))
+  const args = [...inspectFeedback, '--posts-only']
+  const { batches, message } = (await cli(args)).meta.planning
+  assert.equal(batches.length, 2)
+  assert.match(message, /500 posts.*4 MiB.*2 plans.*--posts-only.*--batch/)
+  const missing = await cli([...plan, '--batch', batches[0].id], { env, code: 1 })
+  assert.match(missing.error.message, /--posts-only/)
+  assert.equal(calls.length, 0)
+  let rows = 0
+  for (const batch of batches) {
+    await cli(
+      [...plan.slice(0, -1), 'part' + batch.number + '.json', '--posts-only', '--batch', batch.id],
+      { env }
+    )
+    const sent = state.selected
+    assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= 4 * 1024 * 1024)
+    assert.equal(sent.excluded.voteTotals, 3 * batch.records)
+    assert.equal(sent.excluded.relatedRecords, 1)
+    assert.ok(sent.records.every((row) => row.voteCount === 0 && row.content === body))
+    rows += sent.records.length
+  }
+  assert.equal(rows, 260)
+})
+
+test('batch plan errors point to the post in the full export and leave no plan file', async (t) => {
+  const { cli, file, env, state, cwd } = await setup(t)
+  await file('export/posts.csv', makeExport(501))
+  const { batches } = (await cli(inspectFeedback)).meta.planning
+  const args = [...plan, '--batch', batches[1].id]
+  state.issue = { code: 'IMPORT_SOURCE_CHANGED', message: 'private', details: { record: 1 } }
+  const first = await cli(args, { env, code: 1 })
+  assert.equal(first.error.record, 501)
+  assert.match(first.error.message, /record 501.*batch 2, record 1/)
+  assert.equal(first.error.code, 'import_source_changed')
+  assert.match(first.error.hint, /source ID/)
+  assert.doesNotMatch(JSON.stringify(first), /private|Idea 500/)
+  state.issue.code = 'INVALID_IMPORT_ROW'
+  assert.equal((await cli(args, { env, code: 1 })).error.record, 501)
+  state.issue.details.record = 2
+  const invalid = await cli(args, { env, code: 1 })
+  assert.equal(invalid.error.record, undefined)
+  assert.match(invalid.error.message, /invalid record number/)
+  await file('export/posts.csv', post)
+  state.issue.details.record = 1
+  const single = await cli(plan, { env, code: 1 })
+  assert.equal(single.error.record, 1)
+  assert.equal(single.error.message, 'Check import record 1.')
+  await assert.rejects(stat(join(cwd, 'plan.json')), { code: 'ENOENT' })
+})
+
 test('a malformed preview cannot inject arbitrary content into the saved reference', async (t) => {
   const { cli, env, state } = await setup(t)
   state.mode = 'extra'
@@ -261,6 +447,10 @@ test('documents follow Mintlify order and include only selected bodies and link 
     env,
   })
   assert.equal(r.data.destination.visibility, 'draft')
+  const refused = await cli(apply, { env, code: 3 })
+  assert.match(refused.error.warnings[0], /unpublished drafts/)
+  assert.match(refused.error.warnings[1], /no import undo/)
+  assert.equal(state.writes, 0)
   const { records } = state.selected
   assert.deepEqual(
     records.map((row) => row.title),
@@ -270,6 +460,58 @@ test('documents follow Mintlify order and include only selected bodies and link 
   assert.equal(records[1].links[0].target, records[0].id)
   assert.doesNotMatch(JSON.stringify(state.selected), /never-sent|Secret project name|docs:example/)
 })
+
+test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
+  const { cli, env, state, file } = await setup(t)
+  await file('docs/page.md', '# Welcome')
+  await file(
+    'map.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'docs:example',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  for (const mode of ['create', 'draftUpdate']) {
+    state.mode = mode
+    const output = mode + '.json'
+    await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], { env })
+    const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
+    assert.equal(error.code, 'confirmation_required')
+    assert.match(error.warnings[0], /unpublished drafts/)
+    assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
+    assert.match(error.warnings[1], /no import undo/)
+    assert.equal(state.writes, 0)
+  }
+})
+
+for (const visibility of ['private', 'public']) {
+  test(
+    'applying a ' + visibility + ' post import explains who can see it before approval',
+    async (t) => {
+      const { cli, file, env, state, calls } = await setup(t)
+      await file('map.json', JSON.stringify({ ...mapping, visibility }))
+      const saved = await cli(plan, { env })
+      const before = calls.length
+      const { error } = await cli(apply, { env, code: 3 })
+      assert.equal(error.code, 'confirmation_required')
+      assert.match(
+        error.warnings[0],
+        visibility === 'public' ? /^PUBLIC.*visible to everyone immediately/ : /team only/i
+      )
+      assert.match(error.warnings[1], /no import undo/)
+      assert.equal(saved.data.destination.visibility, visibility)
+      assert.doesNotMatch(
+        JSON.stringify(error),
+        /example.org|secret-cell|Feature requests|Requested feature/
+      )
+      assert.ok(calls.slice(before).every((c) => c.method === 'GET'))
+      assert.equal(state.writes, 0)
+    }
+  )
+}
 
 test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {
   const { cli, env, state, calls } = await setup(t)
@@ -557,6 +799,39 @@ test('a wait budget includes the identity round trip', async (t) => {
   const waiting = await cli([...status, '--wait', '1'], { env, code: 1 })
   assert.equal(waiting.error.code, 'timeout')
   assert.equal(calls.length, 1)
+})
+
+test('private map references stay local and only post totals reach the review', async (t) => {
+  const { file, cli, env, state, cwd, calls } = await setup(t)
+  await file(
+    'export/posts.csv',
+    'id,title,author_name,votes,API key,status,board\n1,Example,Author,7,extra-cell,label@example.org,Team\n2,Second,Author,0,extra-cell,Pending,API key management'
+  )
+  await file('export/votes.csv', 'post_id,voter_id\n1,user-one\n1,user-two')
+  await cli(['import', 'inspect', 'export', '--write-map', 'draft.json', '--include-labels'], {
+    env,
+  })
+  const draft = JSON.parse(await readFile(join(cwd, 'draft.json')))
+  for (const key of Object.keys(draft.boards)) draft.boards[key] = boardId
+  for (const key of Object.keys(draft.statuses))
+    draft.statuses[key] = key === 'Pending' ? 'pending' : 'open'
+  await file('map.json', JSON.stringify({ ...draft, source: 'csv:team', targetBoardId: boardId }))
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  const result = await cli([...plan, '--posts-only'], { env })
+  assert.equal(result.data.historicalVotes, 7)
+  assert.equal(result.data.excluded.relatedRecords, 2)
+  assert.deepEqual(
+    state.selected.records.map(({ voteCount, status }) => [voteCount, status]),
+    [
+      [7, 'open'],
+      [0, 'pending'],
+    ]
+  )
+  assert.doesNotMatch(
+    JSON.stringify(state.selected),
+    /extra-cell|API key|label@example|user-one|user-two|@status|@column|@board|Team/
+  )
 })
 
 test('a visibility conflict or duplicate mapping key refuses a plan before authentication', async (t) => {
