@@ -387,7 +387,7 @@ function serverError(
     code = 'invalid_cursor'
     message = 'This cursor no longer points to an available record.'
     hint =
-      'Restart without --cursor or --before and replace any earlier pages. Keep the same workspace, filters and sort.'
+      'Restart without --cursor or --before. For API commands, remove cursor or before from --query. Replace earlier pages. Keep the same workspace, filters and sort.'
   } else if (path === '/openapi/json' && (status === 401 || status === 403)) {
     code = 'public_api_unavailable'
     message = 'The server denied access to the public API description. This check sends no API key.'
@@ -512,10 +512,10 @@ function serverError(
   if (policy && 'command' in policy) {
     if (status === 409 && policy.command === 'portal-invitations cancel')
       hint =
-        'Check quackback portal-invitations list --json. If the status is expired, there is no need to cancel. You can cancel only held or pending invitations.'
+        'Run quackback portal-invitations list --json --all --limit 100. If the status is expired, there is no need to cancel. You can cancel only held or pending invitations.'
     if (status === 404 && policy.command === 'portal-invitations resend')
       hint =
-        'Check the workspace, invitation ID and status with quackback portal-invitations list --json. You can resend only a pending invitation that has not expired.'
+        'Check the workspace, invitation ID and status with quackback portal-invitations list --json --all --limit 100. You can resend only a pending invitation that has not expired.'
   }
   if (serverCode && status >= 400 && status < 500 && Object.hasOwn(managementErrors, serverCode)) {
     ;[message, hint] = managementErrors[serverCode]!

@@ -155,6 +155,10 @@ test('bounded traversal reports missing or repeated cursors and keeps partial re
     assert.equal(result.meta.complete, false)
     assert.equal(result.data.length, ['403', 'dup'].includes(mode) ? 1 : 2)
     assert.equal(result.error.code, mode === '403' ? 'forbidden' : 'incomplete_results')
+    if (mode !== '403') {
+      assert.equal(result.meta.pagination.hasMore, null)
+      assert.equal(result.meta.pagination.cursor, null)
+    }
   }
   const empty = await cli([...list, '--all', '--search', 'empty'], { env, code: 11 })
   assert.match(empty.error.message, /promised another page/)
@@ -375,6 +379,20 @@ test('credential selection is explicit and ignores project files', async (t) => 
   assert.equal(calls.length, 0)
 })
 
+test('a limit missing from billing usage does not send the caller there', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const limit of ['maxStatusMonitorLocations', 'apiRequestsPerMinute', 'unrecognized']) {
+    const { env, calls } = await mock(t, (_, send) =>
+      send({ error: 'tier_limit_exceeded', limit, current: 2, max: 2 }, 402)
+    )
+    const { error } = await cli(list, { env, code: 1 })
+    assert.equal(calls.length, 1)
+    assert.equal(error.code, 'tier_limit_exceeded')
+    assert.match(error.hint, /administrator/)
+    assert.doesNotMatch(error.hint, /billing usage|unrecognized/)
+  }
+})
+
 test('plan limits name the resource and usage without retrying the request', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, (_, send) =>
@@ -400,7 +418,7 @@ test('plan limits name the resource and usage without retrying the request', asy
   assert.equal(error.requestId, 'req-cap')
   assert.equal(error.retryable, false)
   assert.match(error.message, /board limit of 1.+usage is 4/)
-  assert.match(error.hint, /quackback billing status/)
+  assert.match(error.hint, /quackback billing usage/)
   assert.doesNotMatch(JSON.stringify(error), /server text/)
 })
 

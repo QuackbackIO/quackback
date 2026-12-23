@@ -228,9 +228,13 @@ On a paginated list, `meta.complete` is true only when the CLI can confirm it re
 
 Missing or repeated cursors, repeated IDs or an exhausted page budget return partial results with exit 11. On older servers that omit ticket pagination, `mode: "limited"` and `hasMore: null` describe the first page. A request for `--all` returns that page with exit 11. A continuation on those servers fails without returning rows.
 
-Keep the same workspace, filters and sort when resuming. The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+If a cursor list or message thread stops after a temporary error, wait for any retry delay and follow the hint. Follow the hint when a message thread reaches `--max-pages` too. Keep the same workspace, filters and sort. Use `--before` for ticket messages and `--cursor` for other cursor lists, including conversations. For `api get`, keep your filters in `--query` and add the continuation field there. Scripts can read `meta.pagination.cursor`. If the cursor is invalid, restart the list.
 
-For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. The CLI also checks for repeated people on the users and voters lists and a changing directory total within one run. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
+The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. If this happens after a successful page, the CLI keeps the earlier rows for inspection, clears the cursor and exits 11. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+
+If a page repeats a record, restart from the first page. Both `posts list --all` and `api get /posts --all` clear the cursor after a repeat. Users and voters lists keep the last accepted page’s cursor for reference. Do not use it to continue after a repeat or a change in the directory total.
+
+For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
 
 Post dates are inclusive. A date such as `--to 2024-02-29` includes the full UTC day. Timestamps need a timezone and accept up to six fractional digits. API clients should omit unused filters. This server returns HTTP 400 for malformed board IDs, tag IDs, date bounds or sort values. Earlier servers could ignore them and return a broader selection.
 
@@ -309,6 +313,26 @@ For [GitBook](https://gitbook.com/docs/docs-as-code/git-sync/content-configurati
 For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI reads `!!python/name` references inside the `markdown_extensions` list or mapping as metadata and reports a formatting warning. It never runs hooks or plugins. Other Python tags such as `!!python/object/apply` stop inspection. Unresolved tags in project settings such as the page directory, navigation or exclusions still stop inspection.
 
 The CLI skips paths named `build` or `dist` when reading a directory or ZIP. For documentation, check `skipped_output` in the issues for skipped folders outside hidden directories before planning. If the folder contains source articles, unpack any ZIP and inspect that folder directly. Check the selection and links before using a new root.
+
+For MkDocs heading links, use the IDs from the built page. The default [Python-Markdown table of contents](https://python-markdown.github.io/extensions/toc/) assigns `faq-tips` and `faq-tips_1` to the first two headings named “FAQ & Tips”. The CLI maps these IDs to the corresponding headings during import. It leaves your files unchanged.
+
+The [Extra extension](https://python-markdown.github.io/extensions/extra/) includes `attr_list`. Review headings with explicit IDs and classes in the drafts. Simple markers such as `{#install}` or `{: #install .wide }` can appear in the text. Start a page heading at the left margin and add a space after the heading marks. If a heading uses complex attributes or a custom slug function or separator, simplify it and check the links again, or link to the page without a heading.
+
+When a page has repeated headings, the order determines which section a link opens. A heading inside a list can become plain text in the draft. A link to the next heading with the same name could then open a different section.
+
+If inspection reports `mkdocs_heading`, check the file and line it names. One unclear line can stop all section links to that page. Put the heading at the left margin, with a blank line above it. Move headings outside lists, quotes, tables, tabs and callouts. Put code in a fenced block and remove IDs from paragraphs. Move footnote references to the paragraph below the heading. Remove attributes attached to inline links, emphasis or code in a heading. For example, replace `` `init`{.sh} command `` with `` `init` command ``. If you cannot change the page, link to it without the section ID and run `import inspect` again.
+
+An unsupported fence option or a mismatched closing fence can hide a later heading. Use the same number of backticks or tildes at both ends and keep only the language name after the opening fence. With SuperFences and highlighting on, you can use quoted `title`, `hl_lines` and `linenums` options. You can also put these options inside braces, such as `{ .yaml hl_lines="1" }`, with the default extensions.
+
+An emoji code, symbol shortcut, formula, `smarty` dash or `pymdownx.keys` shortcut can change a section ID. A named HTML character reference such as `&mdash;` can also produce a different ID in the draft. Use the actual character or move the expression below the heading. For literal text, use a code span. When `pymdownx.inlinehilite` is enabled, remove language markers from code spans in headings. For example, change `#!python setup` to `setup`. With `pymdownx.critic`, accept or reject tracked changes on the whole page first. An edit can add or remove a heading, even when the edit starts in a paragraph.
+
+With `attr_list` enabled, you can give the heading a unique ID such as `## Pre--release {#start}` and link to `#start`. If the heading uses a named character reference, put the ID first in the braces. For example, change `{.wide #start}` to `{#start .wide}`. Check the IDs on the built page and run `import inspect` again.
+
+A `mkdocs_heading_order` warning means the link depends on the order of headings and an extension may change that order. You can still prepare the import plan. Compare the section on the built site with the section in the draft before publishing.
+
+The CLI does not run MkDocs plugins. Replace `pymdownx.snippets` directives such as `--8<-- "section.md"` with the included Markdown before importing. Check any content added by a project setting such as `auto_append`.
+
+The default MkDocs extensions can treat a code comment as a heading. This can change the link for every later heading with the same name. Check links manually if another extension changes the text of a heading. If a corrected link changes a draft you already imported, compare it with the earlier version before planning a draft update.
 
 For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
 
@@ -477,6 +501,20 @@ quackback docs apply sync.json
 
 The server can replace a managed draft that is still unpublished and unchanged since import. Replacement preserves the article URL. A local edit or publication needs separate review. Missing source files do not delete articles. This workflow never publishes, and feedback migration remains create-only.
 
+## Read a support thread and choose a ticket status
+
+```sh
+quackback tickets messages "$TICKET_ID" --include-internal true --all --human
+quackback conversations messages "$CONVERSATION_ID" --all --human
+quackback tickets statuses
+quackback tickets resolve "$TICKET_ID" --dry-run
+quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
+```
+
+Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. The first line identifies the message type and sender role. The name appears below it, indented even when it wraps. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
+
+`tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
+
 ## Review a setting or publish a release
 
 Publishing a Help Center article takes effect immediately. To keep an article in draft, omit `--published-at` when editing the draft. Use `articles publish "$ARTICLE_ID"` when you are ready. Future article dates are rejected before login. For a changelog entry, a future `--published-at` schedules the release. If that time has passed when the server receives it, the release can go live immediately. Choose `--notify true` or `--notify false` when publishing or scheduling a changelog entry.
@@ -561,11 +599,17 @@ quackback billing status
 quackback billing invoices
 ```
 
-Use the review ID from the first response. Reviews and outcomes are available for one day.
+Use the review ID from the first response. Reviews and outcomes are available for one day. If Cloud subscription data is temporarily unavailable, you can still run `billing review` with the original personal key and billing permission.
 
+- A `reviewed` result means the server has no submission recorded yet. Use the original private file with `quackback billing apply <file>` if you still want the change. After a dry run, save the review with `--out`. If a submission was interrupted and you have no file, wait for the review to expire and check the subscription before starting again. The CLI uses the local clock to flag expiry.
+- A `declined` result means the request was refused. Check the subscription before creating another review.
+- A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
+- Canceling during a trial ends the trial immediately and moves the workspace to Free. Any separate branding add-on stays active and is still billed. For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
+- Starting a trial does not start a paid plan or charge you. After approval, `quackback billing status` shows when the trial ends.
 - A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
-- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan and `data.scheduledDowngrade`. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
+- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
 - If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
+- Check `meta.note` in the JSON output of `--dry-run`, `--out` or `billing review`. The local review file does not contain this note. The note includes known charge and timing warnings. A missing note does not rule out a charge. If `billing apply` exits 3 with `confirmation_required`, read `error.warnings` before deciding whether to approve. The CLI omits this field when there is no specific warning.
 - An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
 - `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
 - If the request was interrupted or the review shows `pending` or `unknown`, do not repeat the change. Check the review, subscription and invoices. The server can block new changes for up to 11 minutes. The original result can still be `unknown` after the hold ends.
@@ -640,7 +684,11 @@ If `posts update` exits with code 12 or returns HTTP 404, check the workspace an
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
-A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. Check `quackback billing status` with a billing administrator. Retry only after changing the request or resolving the limit.
+A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. A billing administrator can check the board limit with `quackback billing usage`. Follow `error.hint` for the specific limit.
+
+Daily invitation limits are separate from billing usage. Each team or portal invitation email counts against its own limit for 24 hours. Canceling an invitation does not reduce that count. If the server refuses a send, wait until the count is below the limit. If the limit is zero or missing, ask a workspace administrator to check it.
+
+A portal invitation marked `held` is queued. Do not resend it. Quackback sends it automatically if the daily limit allows before it expires. Portal invitations expire after 30 days. Run `quackback portal-invitations list --json --all --limit 100` and check `expiresAt` and `status`. If an older CLI or server rejects `--status expired`, leave out `--status` and check each row. If the expiry date has passed and the status is still `held` or `pending`, you can cancel the invitation. If the status is `expired`, no cancellation is needed. Send a new invitation only if the person still needs access.
 
 When the workspace plan disables a feature, the CLI exits with 1 and returns `entitlement_required`. For known identifiers, `error.entitlement` names the feature and `error.currentPlan` gives the current plan. `error.requiredPlan` appears only when the server names a recognized minimum plan above the current one or the current plan is unknown. A workspace can have a feature disabled even on a plan that normally includes it. Ask a billing administrator to review feature access. The CLI never follows an upgrade link or retries a refused request automatically.
 
