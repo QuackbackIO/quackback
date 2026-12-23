@@ -149,6 +149,57 @@ for (const [group, cursor] of [
   ['tickets', 'before'],
   ['conversations', 'cursor'],
 ]) {
+  test(group + ' gives a usable continuation when the message page limit is reached', async (t) => {
+    const { cli } = await sandbox(t)
+    const args = [group, 'messages', id(group.slice(0, -1))]
+    const api = ['api', 'get', '/' + group + '/' + args[2] + '/messages']
+    const { env } = await mock(t, ({ url }, send) => {
+      const older = url.searchParams.get(cursor) === answer.id
+      send({
+        data: older ? [first] : [answer],
+        meta: { pagination: { hasMore: !older, cursor: older ? null : answer.id } },
+      })
+    })
+    const cap = ['--all', '--max-pages', '1']
+    const options = { env, code: 11 }
+    const named = await cli([...args, ...cap, '--human'], options)
+    assert.match(named.stdout, /I will check/)
+    assert.ok(named.stderr.includes('--' + cursor + ' ' + answer.id))
+    const raw = await cli([...api, ...cap, '--human', '--fields', 'id'], options)
+    const example = /--query '([^']+)'/.exec(raw.stderr)
+    assert.ok(example)
+    assert.deepEqual(JSON.parse(example[1]), { [cursor]: answer.id })
+    const page = await cli([...args, ...cap], options)
+    assert.equal(page.error.code, 'incomplete_results')
+    assert.equal(page.meta.complete, false)
+    assert.equal(page.meta.pagination.cursor, answer.id)
+    const rest = await cli([...args, '--' + cursor, page.meta.pagination.cursor], { env })
+    assert.deepEqual(rest.data, [first])
+    const rawRest = await cli([...api, '--query', example[1]], { env })
+    assert.deepEqual(rawRest.data, [first])
+  })
+
+  test(group + ' keeps the messages but clears a failed continuation', async (t) => {
+    const { cli } = await sandbox(t)
+    const args = [group, 'messages', id(group.slice(0, -1)), '--all']
+    let expired = true
+    const { env } = await mock(t, ({ url }, send) => {
+      if (!url.searchParams.has(cursor))
+        return send({ data: [answer], meta: { pagination: { hasMore: true, cursor: answer.id } } })
+      if (expired) return send({ error: { code: 'INVALID_CURSOR' } }, 400)
+      send({ data: [], meta: { pagination: { hasMore: false, cursor: null } } })
+    })
+    for (const code of ['invalid_cursor', 'incomplete_results']) {
+      const failed = await cli(args, { env, code: 11 })
+      assert.equal(failed.error.code, code)
+      assert.deepEqual(failed.data, [answer])
+      assert.equal(failed.meta.pagination.cursor, null)
+      assert.equal(failed.meta.pagination.hasMore, null)
+      assert.doesNotMatch(failed.error.hint ?? '', /Continue with/)
+      expired = false
+    }
+  })
+
   test(group + ' threads keep all lines and label the sender and internal messages', async (t) => {
     const { cli } = await sandbox(t)
     const args = [group, 'messages', id(group.slice(0, -1)), '--include-internal', 'true']
@@ -190,7 +241,7 @@ for (const [group, cursor] of [
     assert.ok(page.stdout.includes('--' + cursor + ' ' + note.id))
     const api = ['api', 'get', '/' + group + '/' + args[2] + '/messages']
     const rawPage = await cli([...api, '--human'], { env })
-    assert.ok(rawPage.stdout.includes('"' + cursor + '":"' + note.id + '" in --query'))
+    assert.ok(rawPage.stdout.includes(`--query '{"${cursor}":"${note.id}"}'`))
     const full = await cli([...args, '--all', '--json'], { env })
     assert.deepEqual(full.data, [first, second, note, log])
     const fields = await cli([...args, '--human', '--fields', 'id,senderType'], { env })

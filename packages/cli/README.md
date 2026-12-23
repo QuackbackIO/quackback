@@ -228,9 +228,13 @@ On a paginated list, `meta.complete` is true only when the CLI can confirm it re
 
 Missing or repeated cursors, repeated IDs or an exhausted page budget return partial results with exit 11. On older servers that omit ticket pagination, `mode: "limited"` and `hasMore: null` describe the first page. A request for `--all` returns that page with exit 11. A continuation on those servers fails without returning rows.
 
-Keep the same workspace, filters and sort when resuming. The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+Keep the same workspace, filters and sort when resuming. When a message thread reaches `--max-pages`, use the ID in the hint with `--before` for tickets or `--cursor` for conversations. Scripts can read `meta.pagination.cursor`.
 
-For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. The CLI also checks for repeated people on the users and voters lists and a changing directory total within one run. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
+The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. If this happens after a successful page, the CLI keeps the earlier rows for inspection, clears the cursor and exits 11. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+
+If a page repeats a record, restart from the first page. Both `posts list --all` and `api get /posts --all` clear the cursor after a repeat. Users and voters lists keep the last accepted page’s cursor for reference. Do not use it to continue after a repeat or a change in the directory total.
+
+For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
 
 Post dates are inclusive. A date such as `--to 2024-02-29` includes the full UTC day. Timestamps need a timezone and accept up to six fractional digits. API clients should omit unused filters. This server returns HTTP 400 for malformed board IDs, tag IDs, date bounds or sort values. Earlier servers could ignore them and return a broader selection.
 
