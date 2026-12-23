@@ -311,8 +311,9 @@ for (const scenario of ['closed', 'open', 'reopened'] as const) {
   )
 }
 
-// Queue a real inbox write ahead of the worker's final conversation lock.
-// Do not release either until the worker has started its action.
+// Stop the real Close at its event insert, after the change but before
+// commit. The worker must be waiting behind the person, not alongside
+// them at an unrelated conversation lock.
 async function atNextWrite(
   chat: string,
   run: string,
@@ -320,13 +321,19 @@ async function atNextWrite(
   expected: 'assign_agent' | 'snooze' | null = 'assign_agent'
 ) {
   const sql = supportDb()
-  const row = await conversationRow(chat)
-  const blockedBy = (pid: number) =>
+  const blockedBy = (pid: number, what: 'close' | 'action') =>
     pollFor(
-      'the conversation write to queue',
+      what === 'close'
+        ? 'the Close to reach the event insert'
+        : 'the action to reach the conversation lock',
       async () => {
         const [other] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${pid}=ANY(pg_blocking_pids(pid)) AND (query ILIKE '%from%conversations%for%update%' OR query ILIKE '%update%conversations%set%')`
+          AND usename=current_user AND ${pid}=ANY(pg_blocking_pids(pid))
+          AND (CASE WHEN ${what}::text='close'
+            THEN query ILIKE '%insert%events%'
+            ELSE query ILIKE '%from%conversations%for%update%'
+              OR query ILIKE '%update%conversations%set%'
+              OR query ILIKE '%insert%conversation_messages%' END)`
         return other?.pid as number | undefined
       },
       { timeoutMs: 22000 }
@@ -336,14 +343,14 @@ async function atNextWrite(
     await sql.begin(async (tx) => {
       await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
       await tx`SET LOCAL lock_timeout='15s'`
-      const [gate] =
-        await tx`SELECT pg_backend_pid() pid FROM conversations WHERE id=${row.id as string} FOR NO KEY UPDATE`
+      await tx`LOCK TABLE events IN SHARE MODE`
+      const [gate] = await tx`SELECT pg_backend_pid() pid`
       changed = change()
       // Observe any early rejection immediately, rethrow below after unlocking.
       void changed.catch(() => undefined)
-      const human = await blockedBy(gate.pid)
+      const human = await blockedBy(gate.pid, 'close')
       expect(await fireWaitJobsNow(run)).toBe(1)
-      await blockedBy(human)
+      await blockedBy(human, 'action')
       const [checked] =
         await tx`SELECT state,cursor#>>'{checkpoint,inFlight}' as step FROM workflow_runs WHERE id=${run}`
       expect(checked).toEqual({ state: 'running', step: expected })
