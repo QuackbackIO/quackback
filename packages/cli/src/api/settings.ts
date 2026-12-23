@@ -292,6 +292,31 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   }
 }
 
+// A local receipt is a reminder. The server decides which changes it can undo.
+function undoNotice(area: Area, receipt: RecordData) {
+  const fields = receipt.fields ?? [receipt.field]
+  const unknown =
+    'Some fields in the local receipt are unknown. Check the saved plan before undoing this change.'
+  if (!Array.isArray(fields) || !fields.length || fields.length > 64) return unknown
+  const names = new Set<string>()
+  for (const field of fields) {
+    if (typeof field !== 'string') return unknown
+    let schema = schemaFor(area)
+    const parts = field.split('.', 4)
+    if (parts.length > 3) return unknown
+    for (const part of parts) {
+      if (!schema.properties || !Object.hasOwn(schema.properties, part)) return unknown
+      schema = schema.properties[part]!
+    }
+    names.add(area + '.' + field)
+  }
+  return (
+    'The local receipt lists ' +
+    [...names].join(', ') +
+    '. Check the saved plan for values and related changes.'
+  )
+}
+
 async function undo(id: string, opts: Options): Promise<Result> {
   requireId(id, 'audit', 'receipt ID')
   const dir = join(configDir(), 'receipts')
@@ -315,16 +340,23 @@ async function undo(id: string, opts: Options): Promise<Result> {
       'Undo requires the private reference saved when this CLI applied the settings change.'
     )
   const area = receipt.area
-  return restore(area, receipt.destination as Target, id, opts).catch((error) =>
-    reconcileChange(error, area)
+  return restore(area, receipt.destination as Target, id, opts, undoNotice(area, receipt)).catch(
+    (error) => reconcileChange(error, area)
   )
 }
-async function restore(area: Area, reviewed: Target, id: string, opts: Options): Promise<Result> {
+async function restore(
+  area: Area,
+  reviewed: Target,
+  id: string,
+  opts: Options,
+  notice: string
+): Promise<Result> {
   const { client, destination } = await target(opts, reviewed)
   await confirm(
     `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
     opts,
-    client
+    client,
+    [notice]
   )
   const { data } = await client.request('/settings/receipts/' + id + '/undo', { method: 'POST' })
   if (!object(data) || data.id !== id || data.area !== area || data.undone !== true)
@@ -421,6 +453,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings plan',
+      keywords: 'edit change update',
       args: '<area>',
       description: 'Preview settings with the server and save a private plan',
       scope,
@@ -449,6 +482,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings undo',
+      keywords: 'rollback revert',
       args: '<receipt>',
       description: 'Undo a settings change using a trusted local receipt',
       scope,

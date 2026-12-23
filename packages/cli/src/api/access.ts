@@ -1,6 +1,6 @@
 import { project, select } from './read'
 import { filters, searchOption, type Spec } from '../registry'
-import { object, table, usage, type Options } from '../result'
+import { labelled, object, table, usage, type Options } from '../result'
 import { deploymentRestriction } from './hosting'
 import { protocolError } from './client'
 import { target } from './plans'
@@ -147,6 +147,8 @@ async function grantsFor(opts: Options) {
 const supportsCheck = (spec: Spec) =>
   spec.effect !== 'offline' &&
   spec.effect !== 'local-write' &&
+  // Doctor checks connectivity itself. It has no group and action to explain.
+  spec.path !== 'doctor' &&
   !spec.path.startsWith('api ') &&
   spec.path !== 'workspace setup'
 
@@ -219,7 +221,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
     path: 'access commands',
     effect: 'read',
     description: 'List workspace commands by your current key and role, without running them',
-    keywords: 'rbac permissions capabilities grants eligible denied available',
+    keywords: 'rbac permissions capabilities grants eligible denied available what key',
     options: [
       ...filters,
       searchOption,
@@ -260,12 +262,29 @@ export function accessibleCommands(specs: Spec[]): Spec {
           ]
         })
         .sort((a, b) => a.command.localeCompare(b.command, 'en'))
+      // A table can cut off the exact grant or the end of a plan restriction.
+      // Keep explicit column choices and the full JSON rows unchanged.
+      const showReasons = opts.status === 'denied' && !selected && data.length > 0
+      const summary = showReasons
+        ? data
+            .map(({ command, effect, restriction, missing }) =>
+              [
+                command + ' · ' + effect + ' · denied',
+                ...(restriction ? [labelled('', restriction, 2)] : []),
+                ...(missing.length ? [labelled('  Missing', missing.join(', '), 11)] : []),
+              ].join('\n')
+            )
+            .join('\n\n')
+        : table(data, selected ?? ['command', 'effect', 'status'])
       return {
         data: selected ? data.map((row) => project(row, selected)) : data,
         meta: { ...meta, note },
         human: [
-          table(data, selected ?? ['command', 'effect', 'status']),
-          note,
+          ...(showReasons && data.length >= 10
+            ? [labelled('', data.length + ' denied commands. Use --search to narrow the list.'), '']
+            : []),
+          summary,
+          labelled('', note),
           'Use quackback access explain <group> <action> for details.',
         ].join('\n'),
       }

@@ -51,6 +51,8 @@ export class RecoveryApp {
   async start(
     request: APIRequestContext,
     opts?: {
+      /** Only for an explicit local upgrade test. The next start uses this checkout again. */
+      previousWebRoot?: string
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
       pauseWaits?: boolean
@@ -62,6 +64,7 @@ export class RecoveryApp {
     }
   ) {
     if (this.child) {
+      if (opts?.previousWebRoot) throw new Error('Stop the current build before switching versions')
       this.checkRunning()
       return
     }
@@ -77,10 +80,11 @@ export class RecoveryApp {
     // Explicit sweep tests own the clock. A scheduled pass in the same
     // minute would consume the crossing before the test advances time.
     if (this.manualWorkflowSweep) paused.push('workflow-sweep')
+    const webRoot = opts?.previousWebRoot ?? root
     const log = openSync(resolve(SUPPORT_RUN_DIR, 'app.log'), 'a')
     try {
-      this.child = spawn('bun', ['--no-env-file', resolve(root, '.output/server/index.mjs')], {
-        cwd: root,
+      this.child = spawn('bun', ['--no-env-file', resolve(webRoot, '.output/server/index.mjs')], {
+        cwd: webRoot,
         env: {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
