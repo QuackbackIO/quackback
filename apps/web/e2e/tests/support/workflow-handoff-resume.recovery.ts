@@ -546,18 +546,32 @@ type TransferCase = {
   marker: string
   entry: 'resumed' | 'trigger'
   when: 'closed' | 'timer' | 'race' | 'reopen' | 'open'
+  rating?: 'direct' | 'declined'
 }
 async function delayedHandoff(
-  { request, page, admin, marker, entry, when }: TransferCase,
+  { request, page, admin, marker, entry, when, rating }: TransferCase,
   action: GraphNode,
   check: (chat: string, id: string, closedAt: unknown) => Promise<void>
 ) {
   const sql = supportDb()
   const steps: GraphNode[] = []
+  if (rating) {
+    steps.push({
+      id: 'survey',
+      type: 'request_csat',
+      body: doc('How did we do?'),
+      allowTypingInterrupt: false,
+    })
+    if (rating === 'declined') steps.push({ id: 'again', type: 'let_assistant_answer' })
+  }
   if (when === 'timer' || when === 'race') steps.push({ id: 'later', type: 'wait', seconds: 3600 })
   if (when === 'reopen') steps.push({ id: 'reopen', type: 'action', action: { type: 'reopen' } })
   steps.push(action)
   const wf = triage(steps)
+  for (const edge of wf.graph.edges) {
+    if (edge.from === 'survey') edge.branch = '2'
+    if (edge.from === 'again') edge.branch = 'escalated'
+  }
   if (action.type === 'reply_buttons') {
     wf.graph.nodes.push({
       id: 'other',
@@ -624,6 +638,31 @@ async function delayedHandoff(
         await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${transfer}`
       }
       await deliverHandoff(request, chat)
+      if (rating) {
+        const survey = await waitForRun(chat, id, 'waiting')
+        expect(survey.cursor.waitKind).toBe('input')
+        if (rating === 'declined')
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        await page.goto('/widget?c=' + encodeURIComponent(chat))
+        const rate = page.getByRole('button', { name: 'Bad', exact: true })
+        await expect(rate).toBeVisible({ timeout: 20000 })
+        await rate.click()
+        // The score can be visible before the worker has left the survey.
+        await pollFor(
+          'rating to reach the next step',
+          async () => {
+            const [next] = await runsFor(chat, id)
+            return next &&
+              (next.state === 'done' ||
+                next.state === 'interrupted' ||
+                (next.state === 'waiting' && next.cursor.blockKind !== 'csat'))
+              ? next
+              : null
+          },
+          { timeoutMs: 40000 }
+        )
+        expect((await conversationRow(chat)).csat_rating).toBe(2)
+      }
       if (when === 'timer' || when === 'race') {
         const timer = await waitForRun(chat, id, 'waiting')
         expect(timer.cursor.waitKind).toBe('timer')
@@ -814,10 +853,30 @@ test('a delayed handoff message can still thank a customer for a rating', async 
   }
 })
 
+const afterRating = [
+  { when: 'closed', rating: 'direct' },
+  { when: 'closed', rating: 'declined' },
+  { when: 'reopen', rating: 'direct' },
+] as const
+const handoffCases: Pick<TransferCase, 'when' | 'rating'>[] = [
+  { when: 'closed' },
+  { when: 'timer' },
+  { when: 'race' },
+  { when: 'reopen' },
+  { when: 'open' },
+  ...afterRating,
+]
+
 for (const entry of ['resumed', 'trigger'] as const) {
-  for (const when of ['closed', 'timer', 'race', 'reopen', 'open'] as const) {
+  for (const { when, rating } of handoffCases) {
     test(
-      'a delayed handoff menu (' + entry + ', ' + when + ')',
+      'a delayed handoff menu' +
+        (rating ? ' after a rating ' + rating : '') +
+        ' (' +
+        entry +
+        ', ' +
+        when +
+        ')',
       async ({ request, page, playwright, newTeammate, marker }) => {
         const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
         try {
@@ -833,7 +892,7 @@ for (const entry of ['resumed', 'trigger'] as const) {
             ],
           }
           await delayedHandoff(
-            { request, page, admin, marker, entry, when },
+            { request, page, admin, marker, entry, when, rating },
             step,
             async (chat, id, closedAt) => {
               const stillClosed = when === 'closed' || when === 'timer' || when === 'race'
@@ -868,7 +927,7 @@ for (const entry of ['resumed', 'trigger'] as const) {
               )
               expect.soft(menus).toHaveLength(stillClosed ? 0 : 1)
               if (stillClosed) {
-                expect.soft(events).not.toContain('block_sent')
+                expect.soft(events.filter((k) => k === 'block_sent')).toHaveLength(rating ? 1 : 0)
                 expect.soft(events.filter((k) => k === 'completed')).toHaveLength(1)
               } else {
                 expect(menus[0]?.content).toContain(text)
