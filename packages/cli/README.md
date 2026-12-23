@@ -490,6 +490,8 @@ quackback settings undo "$RECEIPT_ID"
 
 For this example, put `{"welcomeMessage":"How can we help?"}` in `welcome.json`. Use `settings describe <area>` offline to inspect the patch schema and access requirements for `branding`, `portal`, `messenger`, `modules`, `office_hours`, `routing`, `email_ack`, `auto_close`, `close_spam`, `default_sla`, `status`, `changelog`, `help_center` or `languages`. The server previews the patch. The private file contains the old and new text and revision. Apply repeats the preview and uses the reviewed revision. If the value changed, make a fresh plan. A no-op makes no write. An undoable receipt can be reversed with its saved local reference while the server still allows it.
 
+Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm.
+
 If a settings write exits 12, run `quackback settings get messenger` in the same workspace and compare the value with the reviewed change. A lost response can leave the change in place without a local undo reference.
 
 ```sh

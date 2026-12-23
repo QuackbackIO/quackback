@@ -513,10 +513,41 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.deepEqual(commit.body, patch)
   assert.equal(commit.url.search, '')
   assert.equal(check.url.search, '?dry_run=true')
+  const previewUndo = await cli(undo, { env, code: 3 })
+  assert.equal(previewUndo.error.code, 'confirmation_required')
+  assert.match(previewUndo.error.warnings[0], /messenger\.welcomeMessage/)
+  assert.doesNotMatch(JSON.stringify(previewUndo.error), /Welcome|Hello/)
+  assert.ok(!calls.some((call) => call.method === 'POST'))
   const restored = await cli([...undo, '--yes'], { env })
   assert.equal(restored.data.undone, true)
   assert.equal(calls.at(-1).method, 'POST')
   assert.equal(calls.at(-1).url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
+})
+
+test('undo shows only known fields from local receipts and still accepts older receipts', async (t) => {
+  const { cli, calls, env, file } = await settings(t)
+  await cli(plan, { env, code: 10 })
+  const { field, ...receipt } = (await cli([...apply, '--yes'], { env })).data.receipt
+  delete receipt.fields
+  const path = 'config/quackback/receipts/' + audit + '.json'
+  const preview = async (details) => {
+    await file(path, JSON.stringify({ ...receipt, ...details }))
+    const result = await cli(undo, { env, code: 3 })
+    assert.equal(result.error.code, 'confirmation_required')
+    return result.error.warnings.join(' ')
+  }
+  assert.match(await preview({ field }), /messenger\.welcomeMessage/)
+  assert.match(
+    await preview({ area: 'branding', fields: ['themeMode', 'dark.primary'] }),
+    /branding\.themeMode, branding\.dark\.primary/
+  )
+  for (const fields of [['enabled', 'privateField'], ['constructor'], ['enabled.name']]) {
+    const note = await preview({ fields })
+    assert.doesNotMatch(note, /privateField|constructor|enabled/)
+    assert.match(note, /Check the saved plan/)
+  }
+  assert.ok(!calls.some((call) => call.method === 'POST'))
+  assert.equal((await cli([...undo, '--yes'], { env })).data.undone, true)
 })
 
 test('invalid switches and legacy servers are refused, a no-op requires no commit', async (t) => {
