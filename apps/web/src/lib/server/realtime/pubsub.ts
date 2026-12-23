@@ -42,8 +42,9 @@
  * subscriber. That configuration is not supposed to exist, which is exactly why
  * nothing else would have caught it.
  */
-import { sql } from 'drizzle-orm'
-import { db } from '@/lib/server/db'
+import { sql, type SQL } from 'drizzle-orm'
+import type { ConversationStreamEvent } from '@/lib/shared/conversation/types'
+import { db, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '../workspaces/workspace-keyed'
 import { isPooledTenancy } from '../workspaces/mode'
@@ -124,6 +125,12 @@ function registryKey(namespace: string, channel: string): string {
   return `${namespace}\u0000${channel}`
 }
 
+// Overflow bodies can finish loading after a later inline reply. Keep
+// the receipt order per subscription so only an obsolete preview is
+// discarded. Never make a persisted message wait for an earlier fetch.
+const lastReply = new WeakMap<Set<Handler>, number>()
+let received = 0
+
 function dispatch(namespace: string, listener: RealtimeListener, raw: string): void {
   // Delivery-check probes share the channel and are not envelopes.
   if (raw.startsWith('__verify__')) return
@@ -151,6 +158,27 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
   const handlers = listeners.get(registryKey(namespace, envelope.c))
   if (!handlers || handlers.size === 0) return
 
+  const order = ++received
+  const deliver = (payload: unknown) => {
+    if (envelope.c.startsWith('conversation:')) {
+      const event = payload as ConversationStreamEvent | null
+      const latest = lastReply.get(handlers) ?? 0
+      if (
+        order < latest &&
+        (event?.kind === 'assistant_delta' || event?.kind === 'assistant_activity')
+      )
+        return
+      if (
+        event?.kind === 'message' &&
+        (event.message?.senderType === 'agent' ||
+          event.message?.systemEvent?.kind === 'assistant_handoff')
+      ) {
+        lastReply.set(handlers, Math.max(latest, order))
+      }
+    }
+    emit(handlers, JSON.stringify(payload ?? null), envelope.s)
+  }
+
   if (typeof envelope.o === 'string') {
     // Oversized: the body is in a row, read back on the listener's own
     // connection. Several replicas may each need it, so the reader must not
@@ -159,13 +187,13 @@ function dispatch(namespace: string, listener: RealtimeListener, raw: string): v
       .fetchOverflow(namespace, envelope.o)
       .then((body) => {
         if (body === null) return
-        emit(handlers, JSON.stringify(body), envelope.s)
+        deliver(body)
       })
       .catch((err) => log.warn({ err }, 'overflow fetch failed'))
     return
   }
 
-  emit(handlers, JSON.stringify(envelope.p ?? null), envelope.s)
+  deliver(envelope.p)
 }
 
 function emit(handlers: Set<Handler>, message: string, meta?: unknown): void {
@@ -340,8 +368,10 @@ export function publish(channel: string, payload: unknown): void {
 export async function publishAsync(
   channel: string,
   payload: unknown,
-  meta?: unknown
-): Promise<void> {
+  meta?: unknown,
+  onlyIf?: SQL,
+  executor: Pick<Transaction, 'execute'> = db
+): Promise<boolean> {
   const namespace = currentWorkspaceNamespace()
   const withMeta = meta === undefined ? {} : { s: meta }
   const inline = JSON.stringify({
@@ -350,23 +380,30 @@ export async function publishAsync(
     p: payload,
     ...withMeta,
   } satisfies Envelope)
-  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) {
-    await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${inline})`)
-    return
+  // For a preview the caller holds a shared conversation lock. Check
+  // its audience here, on the connection that will send the frame.
+  const where = onlyIf ? sql`WHERE ${onlyIf}` : sql``
+  const notify = async (frame: string) => {
+    const result = await executor.execute(
+      sql`SELECT pg_notify(${'quackback_realtime'}, ${frame}) ${where}`
+    )
+    return !onlyIf || getExecuteRows(result).length > 0
   }
+  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) return notify(inline)
 
-  const result = await db.execute(sql`
+  const result = await executor.execute(sql`
     INSERT INTO realtime_overflow (workspace_key, channel, payload, expires_at)
-    VALUES (
+    SELECT
       ${namespace},
       ${channel},
       ${JSON.stringify(payload ?? null)}::jsonb,
       now() + make_interval(secs => ${OVERFLOW_TTL_SECONDS})
-    )
+    ${where}
     RETURNING id
   `)
   const rows = getExecuteRows<{ id: string | number | bigint }>(result)
   const id = rows[0]?.id
+  if (id === undefined && onlyIf) return false
   if (id === undefined) throw new Error('realtime overflow insert returned no id')
   const envelope = JSON.stringify({
     t: namespace,
@@ -374,7 +411,7 @@ export async function publishAsync(
     o: String(id),
     ...withMeta,
   } satisfies Envelope)
-  await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${envelope})`)
+  return notify(envelope)
 }
 
 /**

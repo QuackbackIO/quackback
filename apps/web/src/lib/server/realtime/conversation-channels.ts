@@ -29,6 +29,8 @@ import type {
   ConversationSide,
 } from '@/lib/shared/conversation/types'
 import { conversationIdOf } from '@/lib/shared/conversation/types'
+import type { SQL } from 'drizzle-orm'
+import { conversations, db, eq, and } from '@/lib/server/db'
 import { publish, publishAsync } from './pubsub'
 import { CONVERSATION_INBOX_CHANNEL, publishInboxFrame } from './inbox-publish'
 import { conversationScopeOf, type InboxItemScope } from './inbox-envelope'
@@ -178,9 +180,32 @@ export function publishConversationOnlyEvent(
  */
 export function publishConversationOnlyEventAsync(
   conversationId: ConversationId,
-  event: ConversationStreamEvent
-): Promise<void> {
-  return publishAsync(conversationChannel(conversationId), event)
+  event: ConversationStreamEvent,
+  onlyIf?: SQL
+): Promise<boolean> {
+  const channel = conversationChannel(conversationId)
+  if (!onlyIf) return publishAsync(channel, event)
+  return db.transaction(async (tx) => {
+    // Serialise the preview with a teammate's reply. The second statement
+    // reads a fresh snapshot under the lock and its NOTIFY commits before
+    // a waiting reply can overtake it.
+    const [chat] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('share', { skipLocked: true })
+    if (!chat) {
+      // Don't wait behind a busy chat for an already superseded request.
+      // A note or an unrelated update shouldn't lose a valid frame.
+      const [current] = await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.id, conversationId), onlyIf))
+        .for('share')
+      if (!current) return false
+    }
+    return publishAsync(channel, event, undefined, onlyIf, tx)
+  })
 }
 
 /**

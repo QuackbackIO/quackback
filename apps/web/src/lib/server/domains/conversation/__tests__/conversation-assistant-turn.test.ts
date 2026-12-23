@@ -64,6 +64,7 @@ const readTurnState = vi.hoisted(() => vi.fn(async () => stableTurn))
 vi.mock('@/lib/server/domains/assistant/assistant.turn-state', async (original) => ({
   ...(await original<typeof import('@/lib/server/domains/assistant/assistant.turn-state')>()),
   readTurnState,
+  mayPreview: vi.fn(),
 }))
 
 const testCustomers = vi.hoisted(() => new Set<string>())
@@ -126,7 +127,7 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationUpdate: vi.fn(),
   publishTyping: vi.fn(),
   publishConversationOnlyEvent: vi.fn(),
-  publishConversationOnlyEventAsync: vi.fn(async () => {}),
+  publishConversationOnlyEventAsync: vi.fn(async () => true),
 }))
 const mockWriteActivitySnapshot = vi.hoisted(() =>
   vi.fn<typeof writeActivitySnapshot>(async () => {})
@@ -902,6 +903,7 @@ describe('runAssistantTurnForConversation turn signal order', () => {
       const label = event.kind === 'assistant_delta' ? `delta:${event.text}` : event.kind
       // Whether the reply row was already written when this signal went out.
       published.push(insertedMessages.length > 0 ? `${label} (after reply)` : label)
+      return true
     })
     assistantMock.runAssistantTurn.mockImplementation(
       async (input: { onActivity: (a: unknown) => void; onTextDelta: (d: string) => void }) => {
@@ -930,6 +932,35 @@ describe("runAssistantTurnForConversation on a teammate's test thread", () => {
     input.onTextDelta('Hi! I am here.')
     return answered({ text: 'Hi! I am here.' })
   }
+
+  it('stops all preview signals and mirrors once the guard declines a frame', async () => {
+    const { publishConversationOnlyEventAsync } =
+      await import('@/lib/server/realtime/conversation-channels')
+    const publish = vi.mocked(publishConversationOnlyEventAsync)
+    publish.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    testConversations.add(CONV)
+    try {
+      assistantMock.runAssistantTurn.mockImplementation(
+        async (input: { onActivity: (a: unknown) => void; onTextDelta: (d: string) => void }) => {
+          input.onActivity({ kind: 'thinking' })
+          input.onTextDelta('First draft')
+          input.onActivity({ kind: 'thinking' })
+          input.onTextDelta('Second draft')
+          return answered({ text: 'Second draft' })
+        }
+      )
+      await runAssistantTurnForConversation(CONV)
+    } finally {
+      testConversations.clear()
+    }
+    expect(publish.mock.calls.map(([, e]) => e.kind)).toEqual([
+      'assistant_activity',
+      'assistant_delta',
+    ])
+    expect((await inboxEvents()).map((e) => e.kind)).toEqual(['assistant_activity'])
+    expect(mockWriteActivitySnapshot).toHaveBeenCalledTimes(1)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledTimes(1)
+  })
 
   it('mirrors the live turn to the inbox so the Try Messenger pane streams it too', async () => {
     testConversations.add(CONV)

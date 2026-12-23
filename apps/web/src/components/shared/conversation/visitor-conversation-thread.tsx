@@ -616,6 +616,7 @@ export function VisitorConversationThread({
   // could undo. A polling visitor never gets a stream echo of their send.
   // Typing and assistant progress do not affect the snapshot.
   const streamEventCountRef = useRef(0)
+  const assistantFrameCountRef = useRef(0)
 
   // Both delivery paths can bring the same ticket change. Only read a
   // new event once, and discard a response overtaken by a newer change or
@@ -652,6 +653,9 @@ export function VisitorConversationThread({
   const refreshMessages = useCallback(async () => {
     const thread = ticketThread.current
     if (!conversationId || thread?.conversationId !== conversationId) return
+    // A frame that arrives during any attempt belongs to the live stream.
+    // Retrying the read must not turn that frame into an old preview.
+    const framesBefore = assistantFrameCountRef.current
     for (let attempt = 0; attempt < 3; attempt++) {
       const eventsBefore = streamEventCountRef.current
       const ratingBefore = ratingWriteRef.current
@@ -667,6 +671,25 @@ export function VisitorConversationThread({
       }
       if (ticketThread.current !== thread) return
       if (streamEventCountRef.current !== eventsBefore) continue
+      // A dropped stream can miss the handoff entirely. Clear the old
+      // preview on catch-up, unless a new frame arrived during this read.
+      if (assistantFrameCountRef.current === framesBefore) {
+        const previous = queryClient.getQueryData<VisitorThreadCache>(
+          conversationKeys.visitorThread(conversationId)
+        )
+        if (previous) {
+          const known = new Set(previous.messages.map((m) => m.id))
+          if (
+            page.messages.some(
+              (m) =>
+                (m.senderType === 'agent' || m.systemEvent?.kind === 'assistant_handoff') &&
+                !known.has(m.id)
+            )
+          ) {
+            clearAssistantTurn()
+          }
+        }
+      }
       refreshLinkedTicket(page.messages)
       queryClient.setQueryData(
         conversationKeys.visitorThread(conversationId),
@@ -693,7 +716,7 @@ export function VisitorConversationThread({
       )
       return
     }
-  }, [conversationId, getAuthHeaders, queryClient, refreshLinkedTicket])
+  }, [conversationId, getAuthHeaders, queryClient, refreshLinkedTicket, clearAssistantTurn])
 
   // Prepend an older page (keyset cursor = oldest loaded message id).
   const { loadingOlder, loadOlder } = useOlderMessages({
@@ -745,13 +768,16 @@ export function VisitorConversationThread({
         clearAssistantTurn() // the persisted reply replaces the live trace/stream
         onAgentActivity?.() // an agent is clearly here right now
       } else if (evt.kind === 'message') {
+        if (evt.message.systemEvent?.kind === 'assistant_handoff') clearAssistantTurn()
         refreshLinkedTicket([evt.message])
       } else if (evt.kind === 'typing' && evt.side === 'agent') {
         onRemoteTyping()
         onAgentActivity?.()
       } else if (evt.kind === 'assistant_activity') {
+        assistantFrameCountRef.current++
         onAssistantActivity(evt.status)
       } else if (evt.kind === 'assistant_delta') {
+        assistantFrameCountRef.current++
         onAssistantDelta(evt.text)
       }
     },

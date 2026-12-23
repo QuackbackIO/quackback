@@ -359,13 +359,22 @@ export const Route = createFileRoute('/api/chat/stream')({
             // dropped. Live events are buffered until backfill finishes, then
             // flushed in order (deduped against what backfill already sent).
             const sentMessageIds = new Set<string>()
-            let backfilling = Boolean(backfillConversationId && lastEventId)
-            const liveBuffer: Array<{ id?: string; frame: string }> = []
+            // A fresh connection can receive a public reply while the activity
+            // read is in flight too. Keep it after the snapshot.
+            let backfilling = Boolean(backfillConversationId)
+            const liveBuffer: Array<{ id?: string; frame: string; preview: boolean }> = []
+            let lastReplyId: string | undefined
+            let bufferAtBackfill = 0
 
             const deliver = (message: string, event: ParsedConversationFrame) => {
               const { id, frame } = formatFrame(message, event)
               if (backfilling) {
-                liveBuffer.push({ id, frame })
+                liveBuffer.push({
+                  id,
+                  frame,
+                  preview:
+                    event?.kind === 'assistant_activity' || event?.kind === 'assistant_delta',
+                })
                 return
               }
               if (id) sentMessageIds.add(id)
@@ -425,20 +434,6 @@ export const Route = createFileRoute('/api/chat/stream')({
             }
             unsubscribe = unsub
 
-            // Replay Quackback AI's in-flight activity trace, if any: a subscriber
-            // connecting mid-turn (most visibly a brand-new conversation,
-            // where the stream opens after the turn already started) would
-            // otherwise miss every "thinking" / "searching" frame published
-            // before it subscribed. Kicked off AFTER subscribing (no gap) but
-            // awaited past the backfill below so the snapshot read overlaps the
-            // backfill round trips; sent before the live-buffer flush so an activity
-            // frame that arrived during backfill is flushed after it and wins.
-            // Only for a conversation-scoped stream — the trace is never
-            // inbox-wide.
-            const activitySnapshot = backfillConversationId
-              ? readActivitySnapshot(backfillConversationId)
-              : null
-
             // Backfill messages the client missed while disconnected (see
             // listMissedMessagesForBackfill for the audience and keyset rules).
             // A backfill failure must not tear down the live stream, so it's
@@ -452,8 +447,11 @@ export const Route = createFileRoute('/api/chat/stream')({
                   lastEventId,
                   { includeInternal: isTeamMember(effectiveRole) }
                 )
+                bufferAtBackfill = liveBuffer.length
                 for (const dto of missed) {
                   sentMessageIds.add(dto.id)
+                  if (dto.senderType === 'agent' || dto.systemEvent?.kind === 'assistant_handoff')
+                    lastReplyId = dto.id
                   sse.send(
                     'message',
                     { kind: 'message', conversationId: dto.conversationId, message: dto },
@@ -465,17 +463,35 @@ export const Route = createFileRoute('/api/chat/stream')({
               }
             }
 
-            const snapshot = activitySnapshot ? await activitySnapshot : null
-            if (snapshot) {
-              const json = JSON.stringify(snapshot)
-              const { frame } = formatFrame(json, parseConversationFrame(json))
-              sse.sendRaw(frame)
+            // A reply seen in backfill can supersede an activity cached
+            // before it. Read afterwards, then flush newer live frames.
+            if (backfillConversationId) {
+              try {
+                const snapshot = await readActivitySnapshot(backfillConversationId)
+                if (snapshot) {
+                  const json = JSON.stringify(snapshot)
+                  const { frame } = formatFrame(json, parseConversationFrame(json))
+                  sse.sendRaw(frame)
+                }
+              } catch (err) {
+                log.warn({ err }, 'assistant activity replay failed')
+              }
             }
 
             // Flush live events buffered during backfill, skipping any message
             // already delivered by the backfill.
             backfilling = false
-            for (const { id, frame } of liveBuffer) {
+            // Backfill is chronological. Only the last reply ends the old
+            // preview. Earlier replies may predate this subscription.
+            // If the live copy is still in transit, discard previews
+            // that were already buffered when backfill found the reply.
+            let boundary = 0
+            if (lastReplyId !== undefined) {
+              const reply = liveBuffer.findIndex(({ id }) => id === lastReplyId)
+              boundary = reply < 0 ? bufferAtBackfill : reply + 1
+            }
+            for (const [index, { id, frame, preview }] of liveBuffer.entries()) {
+              if (preview && index < boundary) continue
               if (id && sentMessageIds.has(id)) continue
               if (id) sentMessageIds.add(id)
               sse.sendRaw(frame)

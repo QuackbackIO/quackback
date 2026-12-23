@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import {
   and,
@@ -12,23 +13,14 @@ import {
 } from '@/lib/server/db'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 
-// A send can start its transaction before the model call and commit while
-// it runs. Compare the IDs of visible teammate replies. Deleting an old
-// reply and sending a new one can leave the count unchanged.
-export async function readTurnState(
-  conversationId: ConversationId,
-  assistantId: PrincipalId,
-  tx?: Transaction,
-  ownReply?: ConversationMessageId
-) {
+function publicTeammateReply(assistant: SQL) {
   const m = conversationMessages
-  const assistant = eq(m.principalId, assistantId)
   // Tracker and incident updates keep the author of the broadcast.
   // Neither means a teammate has answered this particular question.
   // Both kinds of API key speak as services. A card shared on its own
   // also leaves the question unanswered. Keep attachments and inline
   // images, including those sent alongside a card without a caption.
-  const teammate = sql`${m.senderType} = 'agent' and (${assistant}) is not true
+  return sql`${m.senderType} = 'agent' and (${assistant}) is not true
     and ${m.deletedAt} is null
     and ${m.metadata}->>'statusIncidentLinkId' is null
     and ${m.metadata}->>'repliedAllFromTicketId' is null
@@ -41,6 +33,51 @@ export async function readTurnState(
         && @.attrs.src != ""
       )'
     )`
+}
+
+export type TurnAudience = { team: string[]; handoffs: number }
+
+/** Use the same test for a teammate's public reply as the final write.
+ * Check when publishing and on reconnect. A slow reply can commit after
+ * the request started with an earlier timestamp. */
+export function mayPreview(
+  conversationId: ConversationId,
+  assistantId: PrincipalId | null,
+  before: TurnAudience
+) {
+  const m = conversationMessages
+  const teammate = publicTeammateReply(assistantId ? eq(m.principalId, assistantId) : sql`false`)
+  // readTurnState returns UUIDs as text. Unnest the array once: a generic
+  // query plan can otherwise parse the entire list for each message.
+  const earlier = before.team.length
+    ? sql`and ${m.id} not in (select unnest(string_to_array(${before.team.join(',')}, ',')::uuid[]))`
+    : sql``
+  return sql`
+    not exists (
+      select 1 from ${m}
+      left join ${principal} on ${principal.id} = ${m.principalId}
+      where ${eq(m.conversationId, conversationId)}
+        and not ${m.isInternal} and ${m.metadata}->'block' is null
+        ${earlier} and ${teammate}
+    )
+    and (select count(*) from ${assistantInvolvements}
+      where ${eq(assistantInvolvements.conversationId, conversationId)}
+      and ${assistantInvolvements.status} = 'handed_off') <= ${before.handoffs}
+  `
+}
+
+// A send can start its transaction before the model call and commit while
+// it runs. Compare the IDs of visible teammate replies. Deleting an old
+// reply and sending a new one can leave the count unchanged.
+export async function readTurnState(
+  conversationId: ConversationId,
+  assistantId: PrincipalId,
+  tx?: Transaction,
+  ownReply?: ConversationMessageId
+) {
+  const m = conversationMessages
+  const assistant = eq(m.principalId, assistantId)
+  const teammate = publicTeammateReply(assistant)
   const [row] = await (tx ?? db)
     .select({
       // Keep microseconds for requests that share a displayed timestamp.

@@ -49,7 +49,7 @@ import {
   runAssistantTurn,
   activityToStatus,
 } from '.'
-import { acceptTurn, readTurnState } from './assistant.turn-state'
+import { acceptTurn, mayPreview, readTurnState } from './assistant.turn-state'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 
@@ -245,34 +245,47 @@ export async function runAssistantTurnForConversation(
   // could otherwise overtake the 'thinking' status sent just before it (or a
   // late fragment the final reply). A failed publish is logged and the chain
   // carries on; the persisted reply is the durable record.
+  const previewAllowed = mayPreview(conversationId, assistantPrincipalId, initial)
+  const activityOwner = {
+    requestId: randomUUID(),
+    startedAt: initial.startedAt,
+    team: initial.team,
+    handoffs: initial.handoffs,
+  }
+  let superseded = false
   let turnSignals: Promise<void> = Promise.resolve()
+  let snapshotWrites: Promise<void> = Promise.resolve()
   const publishTurnSignal = (event: ConversationStreamEvent) => {
     turnSignals = turnSignals
-      .then(() => publishConversationOnlyEventAsync(conversationId, event))
+      .then(async () => {
+        if (superseded) return
+        if (!(await publishConversationOnlyEventAsync(conversationId, event, previewAllowed))) {
+          superseded = true
+          return
+        }
+        if (event.kind === 'assistant_activity') {
+          // Keep refreshes ordered without holding up later answer fragments.
+          snapshotWrites = snapshotWrites
+            .then(() =>
+              superseded ? undefined : writeActivitySnapshot(conversationId, event, activityOwner)
+            )
+            .catch((err: unknown) =>
+              log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
+            )
+        }
+        if (mirrorScope) publishAgentConversationEvent(event, mirrorScope)
+      })
       .catch((err: unknown) =>
         log.warn({ err, conversationId, kind: event.kind }, 'assistant turn signal publish failed')
       )
-    if (mirrorScope) publishAgentConversationEvent(event, mirrorScope)
   }
-  // Mirrored into the KV cache on every publish (and cleared when the turn ends)
-  // so a subscriber that connects mid-turn can replay the current state
-  // instead of missing it — see assistant-activity-snapshot.ts. Writes are
-  // chained so they land in publish order and the clear can wait for them.
-  const activityOwner = { requestId: randomUUID(), startedAt: initial.startedAt }
-  let snapshotWrites: Promise<void> = Promise.resolve()
   const publishActivity = (status: 'thinking' | 'searching_kb' | 'reviewing_conversation') => {
-    const event = {
-      kind: 'assistant_activity' as const,
+    publishTurnSignal({
+      kind: 'assistant_activity',
       conversationId,
       status,
       at: new Date().toISOString(),
-    }
-    publishTurnSignal(event)
-    snapshotWrites = snapshotWrites
-      .then(() => writeActivitySnapshot(conversationId, event, activityOwner))
-      .catch((err: unknown) =>
-        log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
-      )
+    })
   }
   // Ends the live trace: drains the signals and the snapshot writes, then
   // clears the snapshot. It runs BEFORE any terminal message (reply, hand-off,
