@@ -20,8 +20,10 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { createId, type ConversationId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  assistantInvolvements,
   conversationMessages,
   conversations,
+  officeHoursSchedules,
   principal,
   slaEvents,
   user,
@@ -44,6 +46,7 @@ import {
   applySlaToConversation,
   pauseSlaOnSnooze,
   recordFirstResponse,
+  resumeSlaFromSnooze,
   type SlaApplied,
 } from '../sla.service'
 import { sweepOverdueSlaBreaches } from '../sla.sweep'
@@ -476,5 +479,247 @@ describe.skipIf(!fixture.available)('a cycle an earlier build armed', () => {
       // The 12:00 cycle, unanswered, breaches at the 23:00 sweep.
       { kind: 'next_response_breached', dueAt: iso('14:00'), at: iso('23:00') },
     ])
+  })
+})
+
+describe.skipIf(!fixture.available)('a conversation policy applied by a delayed AI handoff', () => {
+  beforeEach(fixture.begin)
+  afterEach(fixture.rollback)
+
+  async function handoff(thread: Thread, hhmm = '10:20') {
+    await testDb.insert(assistantInvolvements).values({
+      conversationId: thread.conversationId,
+      triggeredBy: 'first_touch',
+      status: 'handed_off',
+      createdAt: at('10:05'),
+      endedAt: at(hhmm),
+    })
+  }
+
+  async function apply(thread: Thread, first = true, next = true, pause = true) {
+    const policy = await createSlaPolicy({
+      name: 'Handoff ' + suffix(),
+      firstResponseTargetSecs: first ? 7200 : null,
+      nextResponseTargetSecs: next ? 3600 : null,
+      timeToCloseTargetSecs: 14400,
+      pauseOnSnooze: pause,
+    })
+    return applySlaToConversation(thread.conversationId, policy.id, at('11:00'), {
+      fromAssistantHandoff: true,
+    })
+  }
+
+  it('ignores replies before the latest handoff and keeps the actual application time', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    const prior = await write(thread, 'agent', '10:30')
+    await handoff(thread, '10:40')
+    await apply(thread)
+    await recordSlaFromEvent(prior)
+    expect(await stampOf(thread.conversationId)).toMatchObject({
+      responsesSince: iso('10:40'),
+      appliedAt: iso('11:00'),
+      firstResponseAt: null,
+      firstResponseDueAt: iso('13:00'),
+      timeToCloseDueAt: iso('15:00'),
+    })
+  })
+
+  it('falls back to the ordinary application when there is no handoff record', async () => {
+    const thread = await seedAnsweredThread()
+    const stamp = await apply(thread)
+    expect(stamp?.responsesSince).toBeUndefined()
+    expect(stamp?.firstResponseAt).toBeNull()
+  })
+
+  it.each([true, false])(
+    'only arms the outstanding question and counts snooze once (pause %s)',
+    async (pause) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      const first = await write(thread, 'agent', '10:25')
+      const earlier = await write(thread, 'visitor', '10:30')
+      const second = await write(thread, 'agent', '10:35')
+      const latest = await write(thread, 'visitor', '10:40')
+      await recordStatusChange('conversation', id, 'open', 'snoozed', at('10:45'))
+      await recordStatusChange('conversation', id, 'snoozed', 'open', at('10:55'))
+      await apply(thread, true, true, pause)
+      for (const message of [latest, second, earlier, first]) await recordSlaFromEvent(message)
+      const dueAt = iso(pause ? '11:50' : '11:40')
+      expect(await stampOf(id)).toMatchObject({
+        firstResponseAt: iso('10:25'),
+        nextResponseCycleAt: iso('10:40'),
+        nextResponseDueAt: dueAt,
+        timeToCloseDueAt: iso('15:00'),
+      })
+      expect(await nextResponseEvents(id)).toEqual([
+        expect.objectContaining({ kind: 'next_response_breached', dueAt }),
+      ])
+    }
+  )
+
+  it('avoids recording a second outcome for an already answered question', async () => {
+    const thread = await seedAnsweredThread()
+    await handoff(thread)
+    const question = await write(thread, 'visitor', '10:35')
+    const reply = await write(thread, 'agent', '10:40')
+    await recordSlaFromEvent(question)
+    await recordSlaFromEvent(reply)
+    await apply(thread)
+    await recordSlaFromEvent(reply)
+    await recordSlaFromEvent(question)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.firstResponseAt).toBe(iso('10:30'))
+    expect(!!stamp.nextResponseDueAt && !stamp.nextResponseAt).toBe(false)
+    expect(await nextResponseEvents(thread.conversationId)).toEqual([
+      expect.objectContaining({ kind: 'next_response_met', at: iso('10:40') }),
+    ])
+  })
+
+  it.each([true, false])(
+    'keeps the existing one-clock policy rules (first response %s)',
+    async (first) => {
+      const thread = await seedThread()
+      await handoff(thread)
+      const reply = await write(thread, 'agent', '10:25')
+      const question = await write(thread, 'visitor', '10:30')
+      await apply(thread, first, !first)
+      await recordSlaFromEvent(reply)
+      await recordSlaFromEvent(question)
+      const stamp = await stampOf(thread.conversationId)
+      expect(stamp.firstResponseAt).toBe(first ? iso('10:25') : null)
+      expect(stamp.nextResponseDueAt ?? null).toBeNull()
+    }
+  )
+
+  it.each(['before', 'after'] as const)(
+    'does not charge an old answer to the new policy when it commits %s application',
+    async (order) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      await handoff(thread)
+      await write(thread, 'agent', '10:21')
+      await write(thread, 'visitor', '10:26')
+      const policy = await createSlaPolicy({
+        name: 'Delayed ' + suffix(),
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 600,
+      })
+      const install = () =>
+        applySlaToConversation(id, policy.id, at('11:00'), { fromAssistantHandoff: true })
+      if (order === 'after') await install()
+      const reply = await write(thread, 'agent', '10:50')
+      if (order === 'before') await install()
+      await recordSlaFromEvent(reply)
+      await recordSlaFromEvent(await write(thread, 'agent', '11:05'))
+      const stamp = await stampOf(id)
+      expect(stamp.nextResponseBreachedAt ?? null).toBeNull()
+      expect(!!stamp.nextResponseDueAt && !stamp.nextResponseAt).toBe(false)
+      expect(await nextResponseEvents(id)).toEqual([])
+    }
+  )
+
+  it.each(['same', 'changed'] as const)(
+    'only carries breach markers for the same question and deadline (%s policy)',
+    async (mode) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      const current = await createSlaPolicy({
+        name: 'Short ' + suffix(),
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 600,
+      })
+      await applySlaToConversation(id, current.id, at('10:05'))
+      await handoff(thread)
+      await recordSlaFromEvent(await write(thread, 'agent', '10:25'))
+      await recordSlaFromEvent(await write(thread, 'visitor', '10:30'))
+      await sweepOverdueSlaBreaches(at('10:45'))
+      const breached = await stampOf(id)
+      expect(breached.nextResponseBreachedAt).toBeTruthy()
+      if (mode === 'same') {
+        await applySlaToConversation(id, current.id, at('11:00'), { fromAssistantHandoff: true })
+        expect((await stampOf(id)).nextResponseBreachedAt).toBe(breached.nextResponseBreachedAt)
+        expect(await nextResponseEvents(id)).toHaveLength(1)
+        return
+      }
+      const later = await createSlaPolicy({
+        name: 'Long ' + suffix(),
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 14400,
+      })
+      await recordStatusChange('conversation', id, 'open', 'snoozed', at('10:50'))
+      await testDb.update(conversations).set({ status: 'snoozed' }).where(eq(conversations.id, id))
+      await applySlaToConversation(id, later.id, at('11:00'), { fromAssistantHandoff: true })
+      await recordStatusChange('conversation', id, 'snoozed', 'open', at('11:10'))
+      await testDb.update(conversations).set({ status: 'open' }).where(eq(conversations.id, id))
+      await resumeSlaFromSnooze(id, at('11:10'))
+      const stamp = await stampOf(id)
+      expect(stamp.nextResponseDueAt).toBe(iso('14:50'))
+      expect(stamp.nextResponseBreachedAt ?? null).toBeNull()
+      await recordSlaFromEvent(await write(thread, 'agent', '11:15'))
+      expect((await nextResponseEvents(id)).map((event) => event.kind)).toEqual([
+        'next_response_breached',
+        'next_response_met',
+      ])
+    }
+  )
+
+  it.each([false, true])(
+    'does not repeat a breach when the same policy is applied mid-snooze (office hours %s)',
+    async (pinned) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      const [schedule] = pinned
+        ? await testDb
+            .insert(officeHoursSchedules)
+            .values({
+              timezone: 'Europe/London',
+              intervals: [1, 2, 3, 4, 5].map((day) => ({ day, start: '09:00', end: '17:00' })),
+              holidays: [{ date: '2026-01-06', name: 'Winter break' }],
+            })
+            .returning()
+        : []
+      const policy = await createSlaPolicy({
+        officeHoursScheduleId: schedule?.id ?? null,
+        name: 'Snooze ' + suffix(),
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 600,
+      })
+      await applySlaToConversation(id, policy.id, at('10:05'))
+      await handoff(thread)
+      await recordSlaFromEvent(await write(thread, 'agent', '10:25'))
+      await recordSlaFromEvent(await write(thread, 'visitor', '10:30'))
+      await sweepOverdueSlaBreaches(at('10:45'))
+      const breach = (await stampOf(id)).nextResponseBreachedAt
+      expect(breach).toBeTruthy()
+      await recordStatusChange('conversation', id, 'open', 'snoozed', at('10:50'))
+      await testDb.update(conversations).set({ status: 'snoozed' }).where(eq(conversations.id, id))
+      await pauseSlaOnSnooze(id, at('10:50'))
+      await applySlaToConversation(id, policy.id, at('11:00'), { fromAssistantHandoff: true })
+      await recordStatusChange('conversation', id, 'snoozed', 'open', at('11:10'))
+      await testDb.update(conversations).set({ status: 'open' }).where(eq(conversations.id, id))
+      await resumeSlaFromSnooze(id, at('11:10'))
+      expect(await stampOf(id)).toMatchObject({
+        nextResponseBreachedAt: breach,
+        nextResponseDueAt: iso('11:00'),
+      })
+      expect(await nextResponseEvents(id)).toHaveLength(1)
+    }
+  )
+
+  it('settles a follow-up and reply that both commit after the policy', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    await write(thread, 'visitor', '10:30')
+    await apply(thread)
+    const next = await write(thread, 'visitor', '10:55')
+    const reply = await write(thread, 'agent', '10:56')
+    await recordSlaFromEvent(reply)
+    await recordSlaFromEvent(next)
+    expect(await nextResponseEvents(thread.conversationId)).toHaveLength(0)
+    const stamp = await stampOf(thread.conversationId)
+    expect(!!stamp.nextResponseDueAt && !stamp.nextResponseAt).toBe(false)
   })
 })
