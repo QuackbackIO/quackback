@@ -255,9 +255,23 @@ function approvalWarnings(t: BillingReview['terms']): string[] {
   return warnings
 }
 
+function isTrialCancellation(status: string, terms: BillingReview['terms']) {
+  return status === 'downgraded' && terms.selection.action === 'cancel' && terms.trialActive
+}
+
 function summary(review: BillingReview, origin: string) {
   const t = review.terms,
     s = t.selection
+  // A receipt confirms the end of the trial. A separate grant can keep
+  // the workspace on a higher plan, so Free is only the requested plan.
+  if (isTrialCancellation(review.status, t)) {
+    return [
+      origin + ' · ' + review.workspaceId,
+      'Trial    ' + sanitize(t.currentPlan),
+      'Request  ' + actions.cancel,
+      'Review   ' + review.reviewId,
+    ].join('\n')
+  }
   const lines = [
     origin + ' · ' + review.workspaceId,
     'Before   ' +
@@ -437,6 +451,12 @@ const receiptFacts: Record<string, string> = {
   updated: 'The subscription changed. Payment may still be due.',
 }
 
+function receiptFact(status: string, terms: BillingReview['terms']) {
+  return isTrialCancellation(status, terms)
+    ? 'The trial ended. This change did not cancel billing for any separate branding add-on. Updates can take time to appear.'
+    : receiptFacts[status]
+}
+
 // A change receipt and an invoice describe different outcomes. The provider
 // can change the plan and leave the invoice open after a failed payment.
 function receiptGuidance(human: string, status: string, terms: BillingReview['terms']) {
@@ -474,7 +494,7 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
     status === 'started' ||
     status === 'already_started'
   ) {
-    const note = receiptFacts[status] + ' ' + checkStatus
+    const note = receiptFact(status, terms) + ' ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'updated' && action === 'branding-remove')
@@ -495,7 +515,7 @@ function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
   const human = summary(review, origin)
   if (unavailable) {
     const note = [
-      receiptFacts[review.status],
+      receiptFact(review.status, review.terms),
       'Cloud billing data is unavailable. Wait for it to return before starting or approving a change.',
       'Then check quackback billing status or contact support with the review ID.',
     ]
@@ -577,7 +597,7 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
   const data = { workspaceId, reviewId, status, replayed }
   let human =
     'Billing ' +
-    status.replaceAll('_', ' ') +
+    (isTrialCancellation(status, review.terms) ? 'receipt' : status.replaceAll('_', ' ')) +
     ' · ' +
     reviewId +
     (replayed ? ' (previous result)' : '')
