@@ -490,6 +490,19 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(results).toMatchObject([{ ok: true, held: true }])
     })
 
+    it('reports expiry instead of promising delivery of an expired held invitation', async () => {
+      const email = 'expired-held@acme.example'
+      const id = await seedHeld(email, new Date(Date.now() - LIFETIME - HOUR))
+      const before = await rowOf(email)
+      const expired = { code: 'INVITE_EXPIRED', statusCode: 409 }
+
+      await expect(resendPortalInvitation(id, context())).rejects.toMatchObject(expired)
+      await expect(portalInvitationLink(id, context())).rejects.toMatchObject(expired)
+      expect(await rowOf(email)).toEqual(before)
+      expect(hoisted.mint).not.toHaveBeenCalled()
+      expect(hoisted.delivery).not.toHaveBeenCalled()
+    })
+
     it('refuses to resend a held invitation', async () => {
       const id = await seedHeld('held@acme.example', new Date(), 'Welcome')
       const before = await rowOf('held@acme.example')

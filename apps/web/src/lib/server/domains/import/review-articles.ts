@@ -70,6 +70,17 @@ export async function articleDigests(tx: Transaction, ids: string[], paths?: Map
   return values
 }
 
+// The API exposes only the one-based record number. Source paths and the
+// mapping from a record to a local file stay with the caller.
+function atArticle<T>(index: number, convert: () => T): T {
+  try {
+    return convert()
+  } catch (error) {
+    if (!(error instanceof ValidationError)) throw error
+    throw new ValidationError(error.code, error.message, { record: index + 1 })
+  }
+}
+
 // Preserve external links without dereferencing them. Never fetch or promote files on an import.
 // Each relative URL must resolve to another selected article, and each
 // mapped URL must survive conversion to a link in the canonical document.
@@ -181,28 +192,35 @@ export async function reviewArticles(
       )
   }
   const ids = new Set(input.records.map((r) => r.id))
-  const prepared = input.records.map((row) => {
-    if (row.locale && row.locale !== locale)
-      throw new ValidationError('IMPORT_LOCALE', 'Select documents in the main workspace language.')
-    const slug =
-      (slugify(row.title).slice(0, 120) || 'article') +
-      '-' +
-      digest([input.account, row.id]).slice(0, 12)
-    return { slug, ...prepare(row, ids) }
-  })
+  const prepared = input.records.map((row, index) =>
+    atArticle(index, () => {
+      if (row.locale && row.locale !== locale)
+        throw new ValidationError(
+          'IMPORT_LOCALE',
+          'Select documents in the main workspace language.'
+        )
+      const slug =
+        (slugify(row.title).slice(0, 120) || 'article') +
+        '-' +
+        digest([input.account, row.id]).slice(0, 12)
+      return { slug, ...prepare(row, ids) }
+    })
+  )
   const documents = new Map(input.records.map((r, i) => [r.id, prepared[i]!.doc]))
   const anchors = new Map<string, Map<string, string>>()
-  for (const { links } of prepared) {
-    for (const link of links) {
-      if (link.fragment.length < 2) continue
-      let targets = anchors.get(link.target)
-      if (!targets) {
-        targets = headingTargets(documents.get(link.target)!)
-        anchors.set(link.target, targets)
+  prepared.forEach(({ links }, index) =>
+    atArticle(index, () => {
+      for (const link of links) {
+        if (link.fragment.length < 2) continue
+        let targets = anchors.get(link.target)
+        if (!targets) {
+          targets = headingTargets(documents.get(link.target)!)
+          anchors.set(link.target, targets)
+        }
+        link.fragment = resolveFragment(targets, link.fragment)
       }
-      link.fragment = resolveFragment(targets, link.fragment)
-    }
-  }
+    })
+  )
   const slugs = prepared.filter((_, i) => !existing.has(i)).map((p) => p.slug)
   if (slugs.length) {
     const conflict = await tx

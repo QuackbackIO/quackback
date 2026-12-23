@@ -81,13 +81,15 @@ resource('/moderation/default', 'Moderation', {
 resource('/portal/invitations', 'Portal', {
   get: {
     summary: 'List customer portal invitations by status',
+    description:
+      'Filter by stored status. The daily job marks invitations as expired. Until it runs, check expiresAt on pending and held invitations.',
     query: invitationPage,
     data: z.array(invitation),
   },
   post: {
     summary: 'Email a portal invitation to up to 50 customers',
     description:
-      'Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only. A result with held true is over the daily invitation limit: it is recorded, not emailed, and sent automatically when the limit allows.',
+      'Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only. If held is true, the daily limit has been reached. The system saves the invitation and sends it automatically if the limit allows before it expires.',
     body: sendPortalInviteSchema,
     data: z.object({
       results: z.array(
@@ -105,7 +107,7 @@ resource('/portal/invitations', 'Portal', {
 })
 resource('/portal/invitations/{invitationId}', 'Portal', {
   delete: {
-    summary: 'Revoke pending portal access and outstanding invitation links',
+    summary: 'Cancel a pending or held portal invitation and revoke its links',
     data: z.object({ inviteId: id, status: text }),
   },
 })
@@ -113,7 +115,7 @@ resource('/portal/invitations/{invitationId}/resend', 'Portal', {
   post: {
     summary: 'Renew a pending invitation and email the customer',
     description:
-      'Refused with 402 once the daily invitation limit is reached, and with 409 for a held invitation, which is sent automatically.',
+      'Resend only a pending invitation before it expires. If the daily limit has been reached, you get 402. A held invitation returns 409. The system sends it automatically if the limit allows before it expires. Once the daily job marks an invitation as expired, resend returns 404.',
     data: z.object({ inviteId: id, emailSent: b }),
   },
 })
