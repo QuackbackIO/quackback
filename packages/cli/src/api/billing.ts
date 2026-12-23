@@ -214,7 +214,12 @@ const actions: Record<Action, string> = {
   'branding-remove': 'Remove the branding add-on',
 }
 
+const brandingChecks =
+  'Run quackback billing status to check the add-on after the change. Updates can take time to appear. Run quackback billing invoices to check for charges or credits.'
+
 function missingTerms(action: Action, trialActive = false) {
+  if (action === 'branding-remove')
+    return 'Approval can restore Quackback branding immediately. ' + brandingChecks
   if (action === 'cancel')
     return trialActive
       ? 'This ends your trial now and moves the workspace to Free. Any separate branding add-on stays active and is still billed.'
@@ -472,6 +477,8 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
     const note = receiptFacts[status] + ' ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
+  if (status === 'updated' && action === 'branding-remove')
+    return { meta: { note: brandingChecks }, human: human + '\n' + brandingChecks }
   if (status === 'updated' && chargeActions.includes(action)) {
     const note =
       action === 'downgrade'
@@ -881,7 +888,8 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
 
 function approvalGuidance(action: Action): string {
   const warning = missingTerms(action)
-  if (action === 'cancel') return ' This ends an active trial immediately. ' + warning
+  if (action === 'cancel')
+    return ' Approval ends an active trial immediately. In this case, any separate branding add-on stays active and is still billed. For other cancellations, run quackback billing status after approval to check the plan and any scheduled end date.'
   if (warning) return ' ' + warning
   if (action === 'downgrade')
     return ' A scheduled downgrade starts at the next renewal. Scheduling creates no charge or credit. Check the start date in the review (data.terms.effectiveAt in JSON). Without a start date, approval may charge your saved payment method immediately or require checkout.'
