@@ -4,6 +4,8 @@ import { noteInsertedWork } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 
+export const PAUSED_WARNING_PREFIX = 'workflow-sla-warning:plan:'
+
 /** Move only a private timer for this exact clock. An earlier, already
  * delivered window and the public event keep their original timestamps.
  * Commit with the pause ledger, so a restart cannot leave the old wake
@@ -15,6 +17,24 @@ export async function shiftWarningTimers(
   patch: Record<string, unknown>
 ) {
   const ticket = 'ticketId' in subject
+  // A warning first claimed inside the pause still has all of its
+  // leads together. Wake that batch without changing its original date.
+  // The planner checks the entire pause history before moving any lead.
+  if (!ticket && patch.pausedAt === null) {
+    const result = await tx.execute(sql`
+      UPDATE job_queue SET run_at=now(), updated_at=now()
+      WHERE queue='workflow-dispatch' AND status='pending'
+        AND dedupe_key LIKE ${PAUSED_WARNING_PREFIX + '%'}
+        AND payload #>> '{event,data,conversationId}'=${subject.conversationId}
+      RETURNING job_id
+    `)
+    const rows = getExecuteRows<{ job_id: string }>(result)
+    if (rows.length)
+      noteInsertedWork(
+        tx,
+        rows.map((row) => row.job_id)
+      )
+  }
   const clocks = ticket
     ? [{ clock: 'time_to_resolve', dueField: 'timeToResolveDueAt' }]
     : SLA_CLOCKS

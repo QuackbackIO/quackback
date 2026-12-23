@@ -679,6 +679,7 @@ for (const order of [
   'before handoff',
   'after handoff',
   'without reapplying',
+  'while still snoozed',
   'no snooze',
 ] as const) {
   test(
@@ -690,9 +691,17 @@ for (const order of [
       try {
         const policy = await setUp(admin, marker, 1800)
         await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
+        const paused = order === 'while still snoozed'
+        // Both rules are due on resume. The shorter lead has first choice.
+        const firstWindow: WorkflowSpec[] = paused
+          ? [
+              { ...warningAt(45), class: 'customer_facing', sortOrder: 1 },
+              { ...warningAt(60), class: 'customer_facing', sortOrder: 2 },
+            ]
+          : [warningAt(45)]
         await withWorkflows(
-          [policyRule(policy.id), warningAt(45), warningAt(15)],
-          async ([apply, early, late]) => {
+          [policyRule(policy.id), firstWindow[0], warningAt(15), ...firstWindow.slice(1)],
+          async ([apply, early, late, second]) => {
             const { conversationId: chat } = await customerSays(
               visitor,
               'Where is my receipt? ' + marker
@@ -711,12 +720,14 @@ for (const order of [
             await runSweep(request, 'workflow-sweep')
             const warning = await warningJob(chat, 'workflow-dispatch', 'pending')
 
-            const snoozeAndResume = async () => {
+            const snooze = async () => {
               await fnOk(admin, 'snoozeConversationFn', {
                 conversationId: chat,
                 until: minutesFromNow(60).toISOString(),
               })
               await waitForStamp(uuid, 'snooze', (s) => !!s.pausedAt)
+            }
+            const resume = async () => {
               await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
               await waitForStamp(
                 uuid,
@@ -724,8 +735,11 @@ for (const order of [
                 (s) => !s.pausedAt && s.nextResponseDueAt !== original.nextResponseDueAt
               )
             }
-            const reapply = order !== 'without reapplying'
-            if (order === 'before handoff' || !reapply) await snoozeAndResume()
+            const reapply = order !== 'without reapplying' && !paused
+            if (order === 'before handoff' || !reapply) {
+              await snooze()
+              if (!paused) await resume()
+            }
             const held = reapply ? warning : event
             const sql = supportDb()
             expect(
@@ -743,10 +757,25 @@ for (const order of [
             if (reapply) {
               expect(await handoff(chat, 'succeeded')).toBe(event)
               await waitForRun(chat, apply, 'done')
-              if (order === 'after handoff') await snoozeAndResume()
+              if (order === 'after handoff') {
+                await snooze()
+                await resume()
+              }
               await release()
             }
             expect(await warningJob(chat, 'workflow-dispatch', 'succeeded')).toBe(warning)
+            if (paused) {
+              expect(await runsFor(chat, early)).toHaveLength(0)
+              expect(
+                await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
+                AND status='pending' AND payload#>>'{event,data,conversationId}'=${chat}
+                AND payload#>>'{event,type}'='sla.approaching_breach'`
+              ).toHaveLength(1)
+              await app.crash()
+              await app.start(request)
+              await resume()
+              await waitForRun(chat, early, 'done')
+            }
             const current = await slaStampOf(uuid)
             expect(current?.nextResponseCycleAt).toBe(original.nextResponseCycleAt)
             const deadline = Date.parse(String(current?.nextResponseDueAt))
@@ -766,6 +795,10 @@ for (const order of [
               await sql`SELECT event_id FROM events WHERE type='sla.approaching_breach'
             AND payload->>'conversationId'=${chat}`
             ).toHaveLength(1)
+            if (paused) {
+              expect(await runsFor(chat, second)).toHaveLength(0)
+              expect(await runsFor(chat, early)).toHaveLength(1)
+            }
             if (!reapply) {
               await release()
               expect(await handoff(chat, 'succeeded')).toBe(event)
