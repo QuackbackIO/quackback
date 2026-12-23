@@ -96,22 +96,25 @@ async function setup(opts: Options): Promise<Result> {
   if (!adminEmail || adminEmail.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adminEmail))
     usage('Supply --admin-email with a valid email address.')
   const input = { workspaceName, adminName, adminEmail }
+  const warnings = [
+    'An existing verified account will be promoted and its sessions signed out.',
+    'Keep the Owner workspace key in the output file private.',
+  ]
   const summary = [
     'Self-hosted operator setup',
     'Create ' + workspaceName + ' on ' + origin,
     'First administrator  ' + adminName + ' <' + adminEmail + '>',
-    'An existing verified account will be promoted and its sessions signed out.',
     'Save the Owner workspace key to ' + opts.out,
   ].join('\n')
   if (opts.dryRun) {
     if (opts.yes || opts.withToken) usage('Run --dry-run without --yes or --with-token.')
     return {
       data: { origin, ...input, keyFile: opts.out },
-      meta: { sent: false },
-      human: summary + '\nPreview only. No token read or request sent.',
+      meta: { sent: false, warnings },
+      human: [summary, ...warnings, 'Preview only. No token read or request sent.'].join('\n'),
     }
   }
-  await confirm(summary, opts)
+  await confirm(summary, opts, undefined, warnings)
   const token = await readToken(opts, 'setup')
   if (!/^[\x21-\x7e]{32,4096}$/.test(token) || /^qb_[0-9a-f]{48}$/.test(token))
     usage(

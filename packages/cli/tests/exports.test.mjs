@@ -150,7 +150,10 @@ test('a lost POST is never repeated and generic API commands cannot bypass works
   assert.equal(calls.length, 0)
   assert.equal((await cli(start, { env, code: 1 })).error.code, 'export_access_required')
   enabled = true
-  await cli(start.slice(0, -1), { env, code: 3 })
+  const refused = await cli(start.slice(0, -1), { env, code: 3 })
+  assert.equal(refused.error.code, 'confirmation_required')
+  assert.match(refused.error.warnings[0], /private notes, messages and personal data/)
+  assert.match(refused.error.warnings[1], /seven days/)
   assert.equal(writes, 0)
   assert.match((await cli(start, { env, code: 12 })).error.hint, /exports list/)
   assert.equal(writes, 1)

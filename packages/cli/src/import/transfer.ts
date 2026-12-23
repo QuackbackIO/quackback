@@ -114,17 +114,27 @@ function review(value: unknown, workspace: string): Review {
   return value as unknown as Review
 }
 
-function summary(origin: string, v: Review) {
+function approvalWarnings(v: Review) {
+  const visibility = v.destination.visibility
+  const audience =
+    visibility === 'public'
+      ? 'PUBLIC · Imported posts are visible to everyone immediately.'
+      : visibility === 'private'
+        ? 'Team only · Only your team can see the imported posts.'
+        : v.totals.update
+          ? 'This replaces the drafts marked for update. Articles stay as unpublished drafts.'
+          : 'Articles stay as unpublished drafts.'
+  return [
+    audience,
+    'There is no import undo command. Check the destination and counts before you approve.',
+  ]
+}
+
+function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
   const d = v.destination
   return [
     'Workspace    ' + origin + ' · ' + v.workspaceId,
     'Destination  ' + sanitize(d.name) + ' · ' + d.id,
-    'Visibility   ' +
-      (d.visibility === 'public'
-        ? 'PUBLIC · visible to everyone'
-        : d.visibility === 'private'
-          ? 'Team only'
-          : 'Unpublished drafts'),
     ...(v.kind === 'article'
       ? ['Author       ' + d.authorId + ' · ' + sanitize(d.locale)]
       : ['Authors      Historical display names only. No account access or invitations.']),
@@ -147,6 +157,7 @@ function summary(origin: string, v: Review) {
         .map(([key, n]) => n + ' ' + sanitize(key))
         .join(' · ') || 'None'),
     'Review       ' + v.planId + ' · expires ' + v.expiresAt,
+    ...warnings,
   ].join('\n')
 }
 
@@ -367,7 +378,7 @@ async function loadPlan(file: string, opts: Options, syncOnly = false) {
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
   const { current, client, destination } = await loadPlan(file, opts, syncOnly)
-  await confirm(summary(client.origin, current), opts, client)
+  await confirm(summary(client.origin, current, []), opts, client, approvalWarnings(current))
   try {
     const result = await client.request(runs, {
       method: 'POST',
