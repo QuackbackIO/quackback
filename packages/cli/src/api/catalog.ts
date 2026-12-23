@@ -62,7 +62,7 @@ interface Policy {
   effect: 'read' | 'write' | 'stage'
   scope: string | null
   permission: string | null
-  pagination: 'cursor' | 'none'
+  pagination: 'cursor' | 'offset' | 'none'
 }
 export interface Endpoint extends Policy, Definition {
   key: Operation
@@ -305,6 +305,9 @@ export function inputs(ep: Endpoint) {
     })
   }
   return all
+}
+export function postStatusChange(ep: Endpoint) {
+  return ep.key === 'PATCH /posts/{postId}' || ep.key === 'POST /posts/bulk-status'
 }
 export function subscriberImport(ep: Endpoint) {
   return (

@@ -1,10 +1,11 @@
 import { resolve } from 'node:path'
+import { batchLabel, batchSummary, type Batch } from './batches'
 import { failure, labelled, Problem, usage, type Options, type Result } from '../result'
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
 import { people, peopleTables } from './people'
 import { localSource, docSources, inventoryOnly } from './catalog'
-import { inventory } from './input'
+import { inventory, skippedOutputHint } from './input'
 import { detectDocs, documents, docsPattern } from './docs'
 import { detectFeedback } from './feedback-columns'
 import { feedback } from './feedback'
@@ -12,7 +13,7 @@ import { Scan, type Mapping, type PlanningStatus } from './report'
 import { readTables, tabular, textFile } from './tables'
 import { readMapping, template } from './mapping'
 import { workspace } from './workspace'
-import { selectionBlocker, selection, sourceHint } from './prepare'
+import { selectionBlockers, selection, sourceHint } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
   const override = localSource(source, opts.from)
@@ -65,7 +66,8 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
       scan.issue(
         'warning',
         'excluded_tables',
-        'Tabular records are outside this documentation selection.'
+        'Tabular records are outside this documentation selection.',
+        { file: tables[0] }
       )
     documents(scan)
     return scan
@@ -73,7 +75,9 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
   if (!tables.length)
     throw new Problem(
       'unknown_source',
-      'No supported documents or tabular exports found. Use quackback guide import.'
+      'No supported documents or tabular exports found. Use quackback guide import.',
+      1,
+      { hint: skippedOutputHint(input.skippedOutputs) }
     )
   const files = readTables(input, tables)
   if (override === 'people' || (!override && peopleTables(files))) {
@@ -142,7 +146,7 @@ function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
   return steps.join(' ') + ' Check the same source again with --map and the edited file.'
 }
 
-function planning(
+export function planning(
   scan: Scan,
   opts: Options,
   map?: Mapping
@@ -150,6 +154,8 @@ function planning(
   status: PlanningStatus
   message: string
   code?: string
+  batches?: Batch[]
+  blockers?: ReturnType<typeof selectionBlockers>
 } {
   if (scan.type === 'quackback')
     return {
@@ -160,13 +166,17 @@ function planning(
           ? 'Regenerate the ZIP on an updated server if the totals differ.'
           : 'Compare the totals with the source workspace. Restore is unavailable.',
     }
+  const blockers = selectionBlockers(scan)
+  const reasons = blockers.map(({ message }) => message).join(' ')
   if (scan.exit) {
     const feedback = feedbackNext(scan, opts, map)
     return {
       status: 'blocked',
+      ...(blockers.length ? { blockers } : {}),
       message:
         feedback ??
         'Fix the errors shown above. Repeat the check with the same source.' +
+          (reasons ? ' ' + reasons : '') +
           (opts.writeMap ? ' Review the saved template and pass it with --map.' : ''),
     }
   }
@@ -178,8 +188,8 @@ function planning(
           ? 'This check only lists HTML pages. For draft articles, convert the pages to Markdown and run quackback guide import markdown.'
           : 'Review the supplied inventory. This reader cannot upload or publish records.',
     }
-  const blocker = selectionBlocker(scan)
-  if (blocker) return { status: 'needs_review', code: 'unsupported_selection', message: blocker }
+  if (blockers.length)
+    return { status: 'needs_review', code: 'unsupported_selection', message: reasons, blockers }
   const feedback = feedbackNext(scan, opts, map)
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
@@ -198,7 +208,18 @@ function planning(
     }
   }
   try {
-    selection(scan, map, opts)
+    const { batches } = selection(scan, map, opts)
+    if (batches)
+      return {
+        status: 'needs_review',
+        code: 'unsupported_selection',
+        batches,
+        message:
+          batchSummary(batches) +
+          ' Run quackback import plan with the same source and mapping.' +
+          (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
+          ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan separately.',
+      }
   } catch (e) {
     const error = failure(e)
     return { status: 'needs_review', code: error.code, message: error.message }
@@ -211,10 +232,14 @@ function planning(
 }
 
 export async function inspectCommand(source: string, opts: Options): Promise<Result> {
+  if (opts.includeLabels && !opts.writeMap)
+    usage('Use --include-labels with --write-map and a new private file.')
   if (opts.report && opts.writeMap && resolve(opts.report) === resolve(opts.writeMap))
     usage('Map and report need different output paths.')
   const map = await readMapping(opts.map)
   const scan = await inspect(source, opts, map)
+  if (opts.includeLabels && (scan.unit !== 'posts' || inventoryOnly.includes(scan.type)))
+    usage('Use --include-labels only with a feedback export.')
   if (opts.postsOnly && (scan.unit !== 'posts' || !map || inventoryOnly.includes(scan.type)))
     usage('Use --posts-only with a feedback mapping to check explicit exclusions.')
   const next = planning(scan, opts, map)
@@ -226,7 +251,13 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
   result.meta = { ...result.meta, planning: next }
   if (opts.writeMap) {
     if (inventoryOnly.includes(scan.type)) usage('This format supports inventory checks only.')
-    await writeJson(opts.writeMap, template(scan, map))
+    const mapping = template(scan, map, opts.includeLabels)
+    if (Buffer.byteLength(JSON.stringify(mapping, null, 2) + '\n') > 1024 * 1024)
+      throw new Problem(
+        'mapping_too_large',
+        'The mapping exceeds 1 MiB. Split the export or omit --include-labels.'
+      )
+    await writeJson(opts.writeMap, mapping)
     result.human += '\nMapping template saved.'
     result.meta = { ...result.meta, mapWritten: true }
   }
@@ -240,6 +271,9 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
     result.human += '\nInspection report saved.'
     result.meta = { ...result.meta, reportWritten: true }
   }
+  if (next.batches)
+    result.human +=
+      '\n\n' + next.batches.map((b) => batchLabel(b) + ' · --batch ' + b.id).join('\n')
   result.human += '\n' + labelled('Next', next.message, 6)
   if (
     opts.destinations ||

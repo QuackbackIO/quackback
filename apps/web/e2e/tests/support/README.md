@@ -91,6 +91,26 @@ production app on a fresh database with durable commits. The separate
 database. The required `support-isolated` check waits for both jobs. Check
 the failing job’s report and `e2e/.auth/support/app.log` when a test fails.
 
+### Optional cross-version timer test
+
+The default suite uses a real timer claim and models earlier saved states.
+To reproduce the original decision on the old workers, build the widget
+and web server as above in two other clean checkouts. From the new
+`apps/web` checkout, run this against the disposable database.
+
+```sh
+# First path at ab5db47b84 and second at a18e659096
+E2E_TIMER_LEGACY_WEB=/path/to/legacy/apps/web \
+E2E_TIMER_CHECKPOINT_WEB=/path/to/checkpoint/apps/web \
+bun run test:e2e:workflows workflow-pause.recovery --grep 'upgrade holds'
+```
+
+The test checks each source revision and records which worker saw Pause.
+The old worker takes the claim. After a forced stop, the test runs the
+upgrade command and starts the current worker against the same database.
+Only the release control pauses **after** authorisation. The other cases
+pause **during** the claim and must keep the conversation open.
+
 ## Writing a test
 
 ```ts

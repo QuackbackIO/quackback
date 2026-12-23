@@ -268,17 +268,15 @@ export async function listInboxPosts(
           )
         }
       } else if (sort === 'priority') {
-        // Keyset on the computed score: look up the cursor post's score with
-        // the same expression the ORDER BY uses.
-        const [scoreRow] = await db
-          .select({ score: priorityScoreSql })
+        // The score of a recent post falls with time. Compare the cursor
+        // and the page in one statement so both use the same now().
+        const priorityCursor = db
+          .select({ score: priorityScoreSql, createdAt: posts.createdAt, id: posts.id })
           .from(posts)
           .where(eq(posts.id, cursor as PostId))
-        if (scoreRow) {
-          conditions.push(
-            sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < (${scoreRow.score}, ${cursorDate}, ${cursorUuid}::uuid)`
-          )
-        }
+        conditions.push(
+          sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < ${priorityCursor}`
+        )
       } else if (sort === 'votes') {
         conditions.push(
           sql`(${posts.voteCount}, ${posts.createdAt}, ${posts.id}) < (${cursorPost.voteCount}, ${cursorDate}, ${cursorUuid}::uuid)`
@@ -307,6 +305,23 @@ export async function listInboxPosts(
     relevance: search ? postSearchOrder(search, searchMode) : [],
   }
 
+  // Ranking needs every match. Pick the page before loading boards, tags
+  // and authors, then restore its order in the same statement. Date and vote
+  // sorts can stop early on an index, so leave those queries unchanged.
+  const orderBy = orderByMap[sort]
+  const pageFilter =
+    search && (sort === 'priority' || sort === 'relevance')
+      ? inArray(
+          posts.id,
+          db
+            .select({ id: posts.id })
+            .from(posts)
+            .where(whereClause)
+            .orderBy(...orderBy)
+            .limit(limit + 1)
+        )
+      : whereClause
+
   // Fetch limit+1 to determine hasMore without a COUNT query
   const rawPosts = await db.query.posts.findMany({
     columns: {
@@ -332,8 +347,8 @@ export async function listInboxPosts(
       summaryUpdatedAt: true,
       attachments: true,
     },
-    where: whereClause,
-    orderBy: orderByMap[sort],
+    where: pageFilter,
+    orderBy,
     limit: limit + 1,
     with: {
       board: {

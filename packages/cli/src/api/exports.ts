@@ -197,12 +197,14 @@ async function runExport(
     await confirm(
       [
         'Workspace  ' + destination.origin + ' · ' + destination.workspaceId,
-        'Export all workspace data included in the archive, including private notes, messages and personal data.',
-        'The archive will be available for seven days after it finishes.',
         ...(save ? ['Save to    ' + sanitize(opts.out)] : []),
       ].join('\n'),
       opts,
-      client
+      client,
+      [
+        'The workspace archive includes private notes, messages and personal data.',
+        'The archive will be available for seven days after it finishes.',
+      ]
     )
     try {
       const { data } = await client.request('/exports', {

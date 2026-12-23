@@ -26,6 +26,12 @@ function displayOf(input: { hosting?: unknown; workspaceName?: unknown }) {
   }
 }
 type State = { version: 1; active: string | null; profiles: Profile[] }
+function saveFailed() {
+  return new Problem(
+    'profile_save_failed',
+    'Could not save the profile. Check free space and write access in your configuration directory.'
+  )
+}
 export interface SecretStore {
   get: (profile: Profile) => Promise<string>
   set: (profile: Profile, key: string) => Promise<void>
@@ -33,11 +39,14 @@ export interface SecretStore {
 }
 export const unavailable = () =>
   new Problem('keychain_unavailable', 'Could not access the OS credential store.', 3, {
-    hint: 'On Linux, unlock Secret Service and install secret-tool. For process-only use set QUACKBACK_URL and QUACKBACK_API_KEY together.',
+    hint:
+      (process.platform === 'linux'
+        ? 'Unlock Secret Service and install secret-tool. '
+        : 'Saving profiles currently requires Linux. ') +
+      'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
   })
 
-// Before offering browser approval, catch a missing backend without creating a
-// key or probing the user's saved credentials. The store can still lock later.
+// Check before asking for a key or browser approval. The store can still lock later.
 export async function requireKeychain() {
   if (process.platform !== 'linux') throw unavailable()
   await access('/usr/bin/secret-tool', constants.X_OK).catch(() => {
@@ -206,7 +215,8 @@ export class Profiles {
     const lock = this.file + '.lock'
     try {
       await writeNew(lock, String(process.pid))
-    } catch {
+    } catch (e) {
+      if (!(e instanceof Problem && e.code === 'file_exists')) throw saveFailed()
       throw new Problem(
         'config_busy',
         'Another profile update may be in progress. Check profiles.json.lock and try again.'
@@ -216,38 +226,104 @@ export class Profiles {
     try {
       const state = await this.read()
       return await change(state, async () => {
-        await writeJson(temp, state)
-        await rename(temp, this.file)
+        try {
+          await writeJson(temp, state)
+          await rename(temp, this.file)
+        } catch {
+          throw saveFailed()
+        }
       })
     } finally {
       await unlink(temp).catch(() => {})
       await unlink(lock).catch(() => {})
     }
   }
-  async add(name: string, creds: Credentials & { workspaceId: string } & Display) {
+  async forReplacement(name: string, origin: string) {
+    const previous = (await this.read()).profiles.find((item) => item.name === name)
+    if (!previous)
+      throw new Problem(
+        'credentials_required',
+        'This profile is not saved. Run quackback auth list or omit --replace to add a profile.',
+        3
+      )
+    if (previous.origin !== origin)
+      throw new Problem(
+        'wrong_workspace',
+        'The URL differs from the saved origin. Check quackback auth list or choose a new profile name.'
+      )
+    return previous
+  }
+  async saveLogin(
+    name: string,
+    creds: Credentials & { workspaceId: string } & Display,
+    previous?: Profile
+  ) {
     if (!isId(creds.workspaceId, 'workspace')) invalidConfig()
     return this.update(async (state, save) => {
       nameOf(name)
-      if (state.profiles.some((p) => p.name === name))
+      const origin = originOf(creds.origin)
+      const index = state.profiles.findIndex((p) => p.name === name)
+      const current = state.profiles[index]
+      if (previous) {
+        // A browser approval or a key prompt can outlive another login.
+        // Recheck the exact saved entry while holding the update lock.
+        if (!current || current.handle !== previous.handle || previous.name !== name)
+          throw new Problem(
+            'config_busy',
+            'The profile changed during login. Run quackback auth list and check the target again.'
+          )
+        if (
+          current.origin !== origin ||
+          previous.origin !== origin ||
+          current.workspaceId !== creds.workspaceId ||
+          previous.workspaceId !== creds.workspaceId
+        )
+          throw new Problem(
+            'wrong_workspace',
+            'The key belongs to a different workspace. Use a new profile name.'
+          )
+      } else if (current)
         throw new Problem(
           'profile_exists',
           'Choose a new profile name or log out of the existing profile first.'
         )
       const profile = {
         name,
-        origin: originOf(creds.origin),
+        origin,
         workspaceId: creds.workspaceId,
         handle: randomUUID(),
+        ...(current && displayOf(current)),
         ...displayOf(creds),
       }
-      await this.store.set(profile, tokenOf(creds.key))
-      state.profiles.push(profile)
-      state.active = name
+      // Stage a new item. The old key stays usable until the profile file
+      // points to the verified replacement. Keep the existing default.
+      if (current) state.profiles[index] = profile
+      else {
+        state.profiles.push(profile)
+        state.active = name
+      }
+      const key = tokenOf(creds.key)
       try {
+        await this.store.set(profile, key)
         await save()
       } catch (e) {
         await this.store.delete(profile).catch(() => {})
         throw e
+      }
+      // A cleanup error after the rename must not suggest another login.
+      let cleanupFailed = false
+      if (current) {
+        try {
+          await this.store.delete(current)
+        } catch {
+          cleanupFailed = true
+        }
+      }
+      return {
+        names: state.profiles.map((p) => p.name),
+        active: state.active,
+        display: displayOf(profile),
+        cleanupFailed,
       }
     })
   }
@@ -269,7 +345,7 @@ export class Profiles {
       const profile = this.find(state, name)
       state.active = profile.name
       await save()
-      return profile
+      return { profile, names: state.profiles.map((p) => p.name) }
     })
   }
   async forget(name?: string) {
@@ -284,10 +360,24 @@ export class Profiles {
   }
   async client(selected?: string) {
     const profile = this.find(await this.read(), selected)
+    let key: string
+    try {
+      key = await this.store.get(profile)
+    } catch (e) {
+      // A replacement can remove the old entry after we read the file.
+      // Ask before using a key that may have a different owner or scope.
+      const current = (await this.read()).profiles.find((p) => p.name === profile.name)
+      if (current?.handle !== profile.handle)
+        throw new Problem(
+          'config_busy',
+          'The profile changed while loading its key. Check quackback auth list before trying again.'
+        )
+      throw e
+    }
     return new Client({
       profile: profile.name,
       origin: profile.origin,
-      key: await this.store.get(profile),
+      key,
       workspaceId: profile.workspaceId,
     })
   }
@@ -296,9 +386,11 @@ export class Profiles {
 export function profileOf(opts: Options) {
   return opts.profile ?? process.env.QUACKBACK_PROFILE
 }
-export function requireProfilesOnly() {
+export function requireProfilesOnly(
+  message = 'Unset the environment credential pair before using named profiles.'
+) {
   if (process.env.QUACKBACK_URL !== undefined || process.env.QUACKBACK_API_KEY !== undefined)
-    usage('Unset the environment credential pair before using named profiles.')
+    usage(message)
 }
 
 export async function connect(opts: Options) {
