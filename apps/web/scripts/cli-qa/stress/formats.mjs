@@ -110,7 +110,12 @@ async function exercise(seed, type, records, index, issue) {
         records.reduce((n, row) => n + row.vote_count, 0),
         'vote total'
       )
-      const staged = selection(scan, map, { from })
+      const { inputs: staged, batch, batches } = selection(scan, map, { from })
+      assert.ok(staged && !batch && !batches, 'small input must fit one plan')
+      assert.equal(staged.kind, 'post', 'feedback plan')
+      assert.equal(staged.boardId, map.targetBoardId, 'target board')
+      assert.equal(staged.visibility, 'private', 'post visibility')
+      assert.equal(staged.excluded.voteTotals, 0, 'vote exclusions')
       assert.equal(staged.excluded.authorEmails, records.length, 'email exclusions')
       assert.deepEqual(staged.records, records.map(target), 'normalized records')
       summary.validRowsCompared += records.length

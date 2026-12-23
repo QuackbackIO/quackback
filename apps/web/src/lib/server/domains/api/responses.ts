@@ -336,6 +336,7 @@ export function handleDomainError(error: unknown): Response {
       case 'FILE_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 400)
 
+      case 'INVITE_EXPIRED':
       case 'SYNC_INVALID_MAPPING':
       case 'INTEGRATION_RECONNECT_REQUIRED':
       case 'INVALID_MERGE_TARGET':
@@ -362,6 +363,7 @@ export function handleDomainError(error: unknown): Response {
       case 'MAPPING_CONFLICT':
       case 'PROVIDER_CHANGED':
       case 'VERIFY_RATE_LIMITED':
+      case 'INVITE_HELD':
       // Clients can resume a running export and request another after expiry.
       case 'EXPORT_ACTIVE':
       case 'EXPORT_NOT_READY':

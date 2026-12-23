@@ -112,7 +112,10 @@ async function exercise(lab) {
       }
 
       assert.deepEqual((await example('commands'))[0].path, ['posts', 'list'])
-      assert.match(await example('auth login', 'API key (hidden)', keys.admin), /Saved work/)
+      assert.match(
+        await example('auth login', 'API key (hidden)', keys.admin),
+        /Saved default profile work for /
+      )
       await example('auth list')
       await example('auth switch')
       assert.equal((await example('auth status')).identity.workspaceId, workspaceId)

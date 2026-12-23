@@ -74,11 +74,11 @@
   "overrides": {
     "@tanstack/openai-base": "1.1.0",
     "body-parser": "2.4.0",
+    "domutils": "4.1.2",
+    "es-toolkit": "1.53.1",
     "@tiptap/extension-floating-menu": "3.35.0",
     "prosemirror-model": "1.25.11",
     "prosemirror-view": "1.42.3",
-    "postcss-selector-parser": "6.1.6",
-    "domutils": "4.1.2",
-    "es-toolkit": "1.53.1"
+    "postcss-selector-parser": "6.1.6"
   }
 }
