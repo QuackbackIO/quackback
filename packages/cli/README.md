@@ -314,6 +314,20 @@ For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project
 
 The CLI skips paths named `build` or `dist` when reading a directory or ZIP. For documentation, check `skipped_output` in the issues for skipped folders outside hidden directories before planning. If the folder contains source articles, unpack any ZIP and inspect that folder directly. Check the selection and links before using a new root.
 
+For MkDocs heading links, use the IDs from the built page. The default [Python-Markdown table of contents](https://python-markdown.github.io/extensions/toc/) assigns `faq-tips` and `faq-tips_1` to the first two headings named “FAQ & Tips”. The CLI maps these IDs to the corresponding headings during import. It leaves your files unchanged.
+
+The [Extra extension](https://python-markdown.github.io/extensions/extra/) includes `attr_list`. Review headings with explicit IDs and classes in the drafts. Simple markers such as `{#install}` or `{: #install .wide }` can appear in the text. Start a page heading at the left margin and add a space after the heading marks. If a heading uses complex attributes or a custom slug function or separator, simplify it and check the links again, or link to the page without a heading.
+
+When a page has repeated headings, the order determines which section a link opens. A heading inside a list can become plain text in the draft. A link to the next heading with the same name could then open a different section.
+
+If inspection reports `mkdocs_heading`, check the file and line it names. One unclear line can stop all section links to that page. Put the heading at the left margin, with a blank line above it. Move headings outside lists, quotes, tables, tabs and callouts. Put code in a fenced block and remove IDs from paragraphs. Move footnote references to the paragraph below the heading. Remove attributes attached to inline links, emphasis or code in a heading. For example, replace `` `init`{.sh} command `` with `` `init` command ``. If you cannot change the page, link to it without the section ID and run `import inspect` again.
+
+An unsupported fence option or a mismatched closing fence can hide a later heading. Use the same number of backticks or tildes at both ends and keep only the language name after the opening fence. With SuperFences and highlighting on, you can use quoted `title`, `hl_lines` and `linenums` options. You can also put these options inside braces, such as `{ .yaml hl_lines="1" }`, with the default extensions.
+
+The CLI does not run MkDocs plugins. Replace `pymdownx.snippets` directives such as `--8<-- "section.md"` with the included Markdown before importing. Check any content added by a project setting such as `auto_append`.
+
+The default MkDocs extensions can treat a code comment as a heading. This can change the link for every later heading with the same name. Check links manually when an extension changes the text of a heading, such as by replacing an emoji name. If a corrected link changes a draft you already imported, compare it with the earlier version before planning a draft update.
+
 For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
 
 For [ReadMe](https://docs.readme.com/main/docs/documentation-structure), select the `docs/` folder from a single version branch. Keep the `_order.yaml` files in place. The reader walks each category in sidebar order and puts a folder’s `index.md` before its children. Leave `index` out of the order list. The import creates drafts in one target category. Review hidden pages, page hierarchy and custom components before publishing. Keep the same selection root for repeat imports so the relative paths stay stable.
