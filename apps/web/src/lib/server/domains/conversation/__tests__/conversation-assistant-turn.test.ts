@@ -6,6 +6,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationId } from '@quackback/ids'
+import type {
+  writeActivitySnapshot,
+  clearActivitySnapshot,
+} from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import type { AssistantTurnResult } from '@/lib/server/domains/assistant/assistant.runtime'
 
 const assistantMock = vi.hoisted(() => ({
@@ -49,7 +53,13 @@ vi.mock('@/lib/server/kv/pg-kv', async (original) => ({
   kvGet: getAnsweredThrough,
   kvSet: setAnsweredThrough,
 }))
-const stableTurn = vi.hoisted(() => ({ team: [] as string[], ai: 0, customer: 1, handoffs: 0 }))
+const stableTurn = vi.hoisted(() => ({
+  startedAt: '1772355600000001',
+  team: [] as string[],
+  ai: 0,
+  customer: 1,
+  handoffs: 0,
+}))
 const readTurnState = vi.hoisted(() => vi.fn(async () => stableTurn))
 vi.mock('@/lib/server/domains/assistant/assistant.turn-state', async (original) => ({
   ...(await original<typeof import('@/lib/server/domains/assistant/assistant.turn-state')>()),
@@ -118,8 +128,12 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationOnlyEvent: vi.fn(),
   publishConversationOnlyEventAsync: vi.fn(async () => {}),
 }))
-const mockWriteActivitySnapshot = vi.hoisted(() => vi.fn(async () => {}))
-const mockClearActivitySnapshot = vi.hoisted(() => vi.fn(async () => {}))
+const mockWriteActivitySnapshot = vi.hoisted(() =>
+  vi.fn<typeof writeActivitySnapshot>(async () => {})
+)
+const mockClearActivitySnapshot = vi.hoisted(() =>
+  vi.fn<typeof clearActivitySnapshot>(async () => {})
+)
 vi.mock('@/lib/server/domains/assistant/assistant-activity-snapshot', () => ({
   writeActivitySnapshot: mockWriteActivitySnapshot,
   clearActivitySnapshot: mockClearActivitySnapshot,
@@ -939,8 +953,8 @@ describe("runAssistantTurnForConversation on a teammate's test thread", () => {
   })
 })
 
-describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () => {
-  it('mirrors every onActivity publish into Redis, keyed by conversation', async () => {
+describe('runAssistantTurnForConversation activity snapshot', () => {
+  it('mirrors activity and clears the same request', async () => {
     assistantMock.runAssistantTurn.mockImplementation(
       async (input: { onActivity: (a: unknown) => void }) => {
         input.onActivity({ kind: 'thinking' })
@@ -951,14 +965,17 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
 
     expect(mockWriteActivitySnapshot).toHaveBeenCalledWith(
       CONV,
-      expect.objectContaining({ kind: 'assistant_activity', status: 'thinking' })
+      expect.objectContaining({ kind: 'assistant_activity', status: 'thinking' }),
+      expect.objectContaining({ requestId: expect.any(String), startedAt: stableTurn.startedAt })
     )
+    const owner = mockWriteActivitySnapshot.mock.calls[0][2]
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, owner.requestId)
   })
 
   it('clears the snapshot once the reply lands (answer/offer path)', async () => {
     assistantMock.runAssistantTurn.mockResolvedValue(answered({}))
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   // A stream that opens the moment the reply is published must not replay a
@@ -1038,13 +1055,13 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
       answered({ escalation: { ...HANDOFF_PACKET, mode: 'handoff' } })
     )
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('clears the snapshot when the engine suppresses on the silence rule', async () => {
     assistantMock.runAssistantTurn.mockResolvedValue({ status: 'suppressed', reason: 'silence' })
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('fails over to a human handoff on a model failure: no Quinn reply, system message only', async () => {
@@ -1069,7 +1086,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
       'system_error',
       'ai'
     )
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('skips the failure-floor handoff when a human took over mid-turn', async () => {
@@ -1082,7 +1099,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
 
     expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('skips the failure-floor handoff when the conversation is already handed off', async () => {
@@ -1099,7 +1116,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
     expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
     expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('never writes or clears when the turn never starts (respond off)', async () => {

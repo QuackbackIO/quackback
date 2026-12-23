@@ -10,6 +10,7 @@
  * (`appendAssistantReply`, `executeAssistantHandoff`). That direction of the
  * assistant<->conversation cycle is adjudicated and recorded in GRAPH.md.
  */
+import { randomUUID } from 'node:crypto'
 import type { AssistantHandoffReason } from '@/lib/server/db'
 import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
 import type {
@@ -257,6 +258,7 @@ export async function runAssistantTurnForConversation(
   // so a subscriber that connects mid-turn can replay the current state
   // instead of missing it — see assistant-activity-snapshot.ts. Writes are
   // chained so they land in publish order and the clear can wait for them.
+  const activityOwner = { requestId: randomUUID(), startedAt: initial.startedAt }
   let snapshotWrites: Promise<void> = Promise.resolve()
   const publishActivity = (status: 'thinking' | 'searching_kb' | 'reviewing_conversation') => {
     const event = {
@@ -267,7 +269,7 @@ export async function runAssistantTurnForConversation(
     }
     publishTurnSignal(event)
     snapshotWrites = snapshotWrites
-      .then(() => writeActivitySnapshot(conversationId, event))
+      .then(() => writeActivitySnapshot(conversationId, event, activityOwner))
       .catch((err: unknown) =>
         log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
       )
@@ -282,7 +284,9 @@ export async function runAssistantTurnForConversation(
     (traceEnd ??= (async () => {
       await turnSignals
       await snapshotWrites
-      await clearActivitySnapshot(conversationId)
+      await clearActivitySnapshot(conversationId, activityOwner.requestId).catch((err: unknown) =>
+        log.warn({ err, conversationId }, 'assistant activity snapshot clear failed')
+      )
     })())
 
   // The queue can retry preparation. Cross the no-retry boundary only
