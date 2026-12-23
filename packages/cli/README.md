@@ -435,6 +435,30 @@ Each batch creates its own records for historical authors. If the same person wr
 
 Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place.
 
+### Continue a batch import
+
+For feedback and documentation, add `--report inspection.json` to `import inspect`. Keep the private report, plan files and verification reports outside the source folder.
+
+If you lost the inspection report or did not save one, run `quackback import inspect` again with `--report` and a new file name. Use the same CLI version, source files, mapping and options to get the same batch IDs.
+
+1. Match each plan's `batch.id` to `meta.planning.batches` in the inspection report. The plan file also includes `batch.number` and `batch.total`. If the selection fits in one plan, there are no batch details. Earlier CLI versions omitted these details even for a batch. For those plans, check the original planning output or your notes.
+2. A plan file alone does not prove that a batch was applied. Check the workspace and destination. If you lost the apply output, set `RUN_ID` to `review.planId` from that plan file. Use the same workspace and profile to run `quackback import status "$RUN_ID"`.
+3. If the run completed, use `quackback import verify "$RUN_ID" --report checked-1.json` with a new report name. Check that `meta.complete` is true. If it is still running, add `--wait 60` to the status command. If it failed, review the run before planning again.
+4. If the source and mapping still match the report, continue with the next unprocessed batch. Check the full IDs. Batch numbers can change after an edit.
+
+If status finds no run, the plan may still need approval or may have expired. Check your workspace, key and destination before you retry. If the plan is still valid, use the same file. If it expired, inspect again and review a new plan.
+
+For feedback, check the completed runs before you continue with changed files. If you edit a post in the export after importing it, the next plan can stop with `import_source_changed`. Compare the source post with the post in the workspace. Keep the same source name and post ID. Importing feedback does not update existing posts.
+
+#### If the documentation changes during import
+
+1. Run `import inspect` again with the same mapping and a new report name. If the status is `needs_review` and the report lists no batches, resolve the reported problem first.
+2. Work through **all** current batches one at a time, including the ones you started earlier. Use `docs plan` with the new batch ID. Omit `--batch` if inspection says `ready`.
+3. One batch can create missing drafts and update existing drafts. Review each proposed replacement with `quackback docs diff sync.json --record 1`. Use your plan file and the record number in that plan. If someone edited or published an imported draft in the workspace, the CLI can stop the whole batch. Review the affected article in the workspace.
+4. Use `docs apply` and `import verify` for one batch before planning the next. Removing a source page leaves any draft you already imported in place.
+
+Verification compares the current workspace with a specific run. A later sync can make an older run show `changed` and exit with code 11. Check the latest run for that draft before you retry.
+
 ## Stage documentation drafts
 
 ```sh
@@ -464,7 +488,7 @@ For article imports, grant `write:settings` and `write:article` to the key. The 
 
 Run `quackback import inspect ./docs --from mintlify --map articles.json` after editing the mapping. This check runs offline. If the collection needs several plans, the report shows `needs_review` and lists batch IDs. You can use batches with local files and ZIP archives. A website URL needs its own plan.
 
-Each plan accepts up to 500 articles and 4 MiB of JSON. Inspection checks the article count before you add a mapping. Supply `--map` to check the JSON size. Each Markdown page can contain up to 2,000 links and images in total. Every link to another imported article keeps both pages in the same batch. This also applies to chains and cycles. If a linked group exceeds either limit, inspection identifies a page in that group. Review the links and size before trying again. An invalid page anywhere in the source can block every batch.
+Each plan accepts up to 500 articles and 4 MiB of JSON. Without a mapping, inspection can flag linked groups over 500 articles. Supply `--map` to list batches and check the JSON size. Each Markdown page can contain up to 2,000 links and images in total. Every link to another imported article keeps both pages in the same batch. This also applies to chains and cycles. If every article links to the same imported home page, all those articles form one group. If the group exceeds either limit, inspection identifies a page in that group. Review the links and size before trying again. An invalid page anywhere in the source can block every batch.
 
 Keep the same files, project root and mapping. Save all outputs outside that directory. Set `BATCH_ID` to the first ID in the report. Check the plan before applying it. Set `RUN_ID` from the apply result.
 
@@ -479,6 +503,8 @@ quackback import verify "$RUN_ID" --report verified-1.json
 For scripts, read `meta.planning.batches` during inspection and `meta.batch` after planning. Each batch has an `id`, `number`, `total`, count of `records` and inclusive `recordRanges`. For example, `[[1, 3], [8, 8]]` selects articles 1, 2, 3 and 8 in import order. Article numbers follow the documentation navigation when available. If `reordered` is true, linked articles can change the order of new drafts across batches. Check the category after import.
 
 You can also use the current batch IDs with `docs plan` and then `docs apply` to sync drafts. Adding a link can combine groups and change which pages fit. A staging error for a rejected article uses its position in the full collection and names the file. Draft updates, `docs diff --record`, apply errors and verification reports count from 1 within each plan.
+
+If you stop after a batch or the documentation changes, see [Continue a batch import](#continue-a-batch-import).
 
 ### Stage a website
 
@@ -496,6 +522,8 @@ quackback import verify "$RUN_ID" --inventory urls.json --report site-result.jso
 The server checks `/robots.txt`, `/sitemap.xml`, static navigation and internal links. It follows only in-scope article redirects. It does not send workspace keys, cookies or custom headers to the site or execute scripts. The pilot supports a single XML URL set or static discovery when the sitemap is missing. It is limited to 25 paths, 1 MiB per response, 8 MiB in aggregate, 20 seconds and one discovery per workspace per minute. No index sitemaps, custom ports, authenticated pages, encoded paths or query strings. A capped crawl, inaccessible page, nested version folder, unsupported asset or unresolved link stops the plan. Try a local export when coverage is incomplete.
 
 `--report urls.json` saves public paths and mapping keys separately from the redacted plan. Keep that inventory unchanged. `verify --inventory` checks the original snapshot and returns `data.urls` with source URLs, aliases, matches and draft paths. Apply never recrawls the site. **Publishing and installing redirects are separate actions.**
+
+If an entry in `data.urls` has `match` set to `matched` and `targetPath` set to `null`, the server found the draft but returned no URL. Verification is incomplete. Check the draft in the workspace before you set up redirects.
 
 ### Local Docusaurus projects
 
