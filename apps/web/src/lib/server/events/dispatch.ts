@@ -922,13 +922,13 @@ export async function dispatchSlaApproachingBreach(
 }
 
 // Propagate write errors so the sweep can leave the breach marker unset.
-export async function dispatchSlaBreached(id: string, payload: SlaTimerPayload) {
-  await dispatchEvent(
+export async function dispatchSlaBreached(id: string, payload: SlaTimerPayload, tx?: Transaction) {
+  await dispatchSlaTimer(
     {
       ...timerEventEnvelope(id),
       type: 'sla.breached',
       data: payload,
     },
-    { rethrow: true }
+    tx
   )
 }

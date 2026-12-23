@@ -175,7 +175,7 @@ describe.skipIf(!fixture.available)(
       )
     })
 
-    it('does not claim the breach marker when the outbox write for sla.breached fails', async () => {
+    it('rolls back the breach marker when the outbox write for sla.breached fails', async () => {
       await seedLiveTimerWorkflow('sla.breached')
       sweepSlaBreachTriggers.mockResolvedValue([breachedCandidate()])
 
@@ -183,7 +183,12 @@ describe.skipIf(!fixture.available)(
 
       expect(mockWriteEventToOutbox).toHaveBeenCalledTimes(1)
       expect(fired).toBe(0)
-      expect(claimSlaTimerTriggerMarker).not.toHaveBeenCalled()
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
+        expect.anything(),
+        'breach',
+        expect.any(Date),
+        expect.anything()
+      )
       expect(mockLogError).toHaveBeenCalledWith(
         expect.objectContaining({ err: outboxError }),
         'sla.breached dispatch failed; continuing the rest of the batch'

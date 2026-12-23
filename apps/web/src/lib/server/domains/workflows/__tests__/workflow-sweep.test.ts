@@ -1594,7 +1594,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(dispatchSlaApproachingBreach).not.toHaveBeenCalled()
     })
 
-    it('dispatches sla.breached for each scanned candidate', async () => {
+    it('dispatches sla.breached only for a clock claimed in the same transaction', async () => {
       await seedLiveTimerWorkflow('sla.breached', {})
       const conversationId = await seedConversation()
       const candidate = {
@@ -1610,13 +1610,22 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       const now = new Date()
       const fired = await sweepSlaTimerTriggers(now)
       expect(fired).toBe(1)
-      expect(dispatchSlaBreached).toHaveBeenCalledWith(expect.any(String), {
-        conversationId,
-        conversation: conversationRef(conversationId),
-        clock: 'resolution',
-        dueAt: '2026-01-05T09:00:00.000Z',
-      })
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now)
+      expect(dispatchSlaBreached).toHaveBeenCalledWith(
+        expect.any(String),
+        {
+          conversationId,
+          conversation: conversationRef(conversationId),
+          clock: 'resolution',
+          dueAt: '2026-01-05T09:00:00.000Z',
+        },
+        expect.anything()
+      )
+      const tx = dispatchSlaBreached.mock.calls[0][2]
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now, tx)
+
+      claimSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaBreached).toHaveBeenCalledTimes(1)
     })
 
     it('one failed sla.breached dispatch does not stop the rest of the scanned batch — and leaves its own marker unclaimed', async () => {
@@ -1642,14 +1651,16 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
       expect(dispatchSlaBreached).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ conversationId: okConversationId })
+        expect.objectContaining({ conversationId: okConversationId }),
+        expect.anything()
       )
-      // Only the successfully enqueued candidate gets its marker claimed.
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      // Both attempt to claim. Only the successful transaction commits.
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: okConversationId }),
         'breach',
-        expect.any(Date)
+        expect.any(Date),
+        expect.anything()
       )
     })
 
@@ -1664,23 +1675,24 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         dueAt: '2026-01-05T11:00:00.000Z',
         appliedAt: '2026-01-05T10:00:00.000Z',
       }
-      // The marker is never claimed while the enqueue fails, so the scan
+      // The marker rolls back if the enqueue fails, so the scan
       // keeps re-finding the candidate on later ticks.
       sweepSlaBreachTriggers.mockResolvedValue([candidate])
       dispatchSlaBreached.mockRejectedValueOnce(new Error('queue down'))
 
       const firstTick = await sweepSlaTimerTriggers(new Date('2026-01-05T11:05:00Z'))
       expect(firstTick).toBe(0)
-      expect(claimSlaTimerTriggerMarker).not.toHaveBeenCalled()
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
 
       const secondTick = await sweepSlaTimerTriggers(new Date('2026-01-05T11:10:00Z'))
       expect(secondTick).toBe(1)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
         candidate,
         'breach',
-        new Date('2026-01-05T11:10:00Z')
+        new Date('2026-01-05T11:10:00Z'),
+        expect.anything()
       )
     })
 

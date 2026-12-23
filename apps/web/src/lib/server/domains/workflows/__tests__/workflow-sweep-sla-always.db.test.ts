@@ -252,6 +252,71 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
     expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
   })
 
+  it('does not publish a breach if the clock settles between scan and claim', async () => {
+    const id = await seedDueAtEleven()
+    const at = new Date('2026-01-05T11:05:00Z')
+    const sweep = await import('@/lib/server/domains/sla/sla.sweep')
+    const candidates = (await sweep.sweepSlaBreachTriggers(at)).filter(
+      (c) => c.conversationId === id
+    )
+    expect(candidates).toHaveLength(1)
+    await testDb
+      .update(conversations)
+      .set({
+        slaApplied: sql`${conversations.slaApplied} || '{"firstResponseAt":"2026-01-05T10:59:00.000Z"}'::jsonb`,
+      })
+      .where(eq(conversations.id, id))
+
+    const scan = vi.spyOn(sweep, 'sweepSlaBreachTriggers').mockResolvedValueOnce(candidates)
+    try {
+      await sweepSlaTimerTriggers(at)
+      expect(scan).toHaveBeenCalledTimes(1)
+    } finally {
+      scan.mockRestore()
+    }
+    expect(await slaEventsFor(id, 'sla.breached')).toHaveLength(0)
+  })
+
+  it('rolls back a failed breach, then repairs a missing marker without repeating the event', async () => {
+    const id = await seedDueAtEleven()
+    const at = new Date('2026-01-05T11:05:00Z')
+    const marker = async () => {
+      const [row] = await testDb
+        .select({
+          value: sql<
+            string | null
+          >`${conversations.slaApplied}->>'firstResponseBreachTriggerFiredAt'`,
+        })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+      return row.value
+    }
+    const outbox = await import('@/lib/server/events/outbox-dispatch')
+    const write = vi
+      .spyOn(outbox, 'writeEventToOutbox')
+      .mockRejectedValueOnce(new Error('outbox unavailable'))
+    try {
+      await sweepSlaTimerTriggers(at)
+      expect(write).toHaveBeenCalledTimes(1)
+    } finally {
+      write.mockRestore()
+    }
+    expect(await marker()).toBeNull()
+    expect(await slaEventsFor(id, 'sla.breached')).toHaveLength(0)
+    await sweepSlaTimerTriggers(at)
+    expect(await marker()).toBe(at.toISOString())
+    expect(await slaEventsFor(id, 'sla.breached')).toHaveLength(1)
+
+    // Older workers could stop between these two writes.
+    await testDb
+      .update(conversations)
+      .set({ slaApplied: sql`${conversations.slaApplied} - 'firstResponseBreachTriggerFiredAt'` })
+      .where(eq(conversations.id, id))
+    await sweepSlaTimerTriggers(at)
+    expect(await marker()).toBe(at.toISOString())
+    expect(await slaEventsFor(id, 'sla.breached')).toHaveLength(1)
+  })
+
   it('fires the breach once when no workflow listens', async () => {
     const conversationId = await seedDueAtEleven()
 
