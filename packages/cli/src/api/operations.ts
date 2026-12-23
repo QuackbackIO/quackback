@@ -4,6 +4,7 @@ import {
   labelled,
   object,
   Problem,
+  sanitize,
   usage,
   type Options,
   type RecordData,
@@ -649,24 +650,41 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
             path: '/api/v1' + path,
             resolveFrom: '/api/v1/ticket-statuses',
             category,
+            selector: kind === 'resolve' ? { slug: 'resolved' } : { isDefault: true },
           },
           meta: { offline: true, sent: false },
         }
       }
-      const { client } = await target(opts)
-      const { data } = await client.request('/ticket-statuses')
+      const verified = await target(opts)
+      const { data } = await verified.client.request('/ticket-statuses')
       if (!Array.isArray(data) || !data.every((s) => object(s) && isId(s.id, 'ticket_status')))
         throw protocolError()
-      const matches = data.filter((s) => s.category === category)
-      const chosen =
-        matches.find((s) => (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault)) ??
-        matches[0]
-      if (!chosen)
+      const matches = data.filter(
+        (s) =>
+          s.category === category &&
+          (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault === true)
+      )
+      if (matches.length !== 1)
         throw new Problem(
           'status_unavailable',
-          'No ' + category + ' status is configured. Check quackback tickets statuses.'
+          'Could not identify a single ' +
+            (kind === 'resolve' ? 'closed status with slug resolved' : 'default open status') +
+            '. Run quackback tickets statuses. Choose the ID and run quackback tickets status <ticket-id> --status <status-id>.'
         )
-      return call(ep, path, opts, true, { statusId: chosen.id })
+      const chosen = matches[0]
+      if (
+        typeof chosen.name !== 'string' ||
+        !chosen.name.trim() ||
+        data.filter((s) => s.id === chosen.id).length !== 1
+      )
+        throw protocolError()
+      verified.client.confirmation = [
+        verified.client.confirmation,
+        'Ticket status  ' + sanitize(chosen.name),
+      ]
+        .filter(Boolean)
+        .join('\n')
+      return call(ep, path, opts, true, { statusId: chosen.id }, verified)
     },
   }
 }
