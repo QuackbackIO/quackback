@@ -563,6 +563,7 @@ class HandoffClosed extends Error {}
 // A survey and its immediate follow-up use the close they are rating.
 function handoffStep(action: WalkResult['actions'][number]) {
   if (action.type === 'send_block' && action.block.kind === 'message') return 'message'
+  if (action.type === 'send_block' && action.block.kind === 'buttons') return 'reply_buttons'
   return null
 }
 
@@ -600,8 +601,7 @@ async function runPlanAndSettle(
   const saved = checkpoint(run)
   let blockMessageId: string | null = null
   let assistantDeclined = saved?.assistantDeclined ?? false
-  // The interactive block the plan would park on posted nothing (a declined
-  // csat ask): nothing will ever answer it.
+  // A skipped prompt posted nothing, so no answer can resume its wait.
   let parkedBlockSkipped = saved?.parkedBlockSkipped ?? false
 
   const prior = readCursor(run)
@@ -875,6 +875,8 @@ async function runPlanAndSettle(
       } catch (err) {
         if (handoff && err instanceof HandoffClosed) {
           effects.started = previousEffects
+          // An unanswered menu cannot select a path, even if this step is retried.
+          if (interactive) parkedBlockSkipped = true
           if (!(await finishSkipped(index, `handoff_skipped:closed:${handoff}`))) {
             return currentRun(run.id)
           }

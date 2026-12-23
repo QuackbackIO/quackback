@@ -111,6 +111,7 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
 
 const HANDOFF_SKIPS: Partial<Record<string, MessageDescriptor>> = {
   'handoff_skipped:closed:message': BLOCK_STEP_MESSAGES.message,
+  'handoff_skipped:closed:reply_buttons': BLOCK_STEP_MESSAGES.reply_buttons,
 }
 
 /**
