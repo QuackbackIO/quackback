@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Неуспешно действие: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Неизвестен резултат",
   "admin.automation.runs.event.assignmentPriority": "Пропуснато възлагане · {workflow} е с приоритет",
+  "admin.automation.runs.event.handoffClosed": "{action} · Пропуснато · Разговорът е затворен",
   "admin.automation.runs.event.slaClosed": "Пропуснато прилагане на SLA · Разговорът е затворен",
   "admin.automation.runs.event.assignmentClosed": "Пропуснато възлагане · Разговорът е затворен",
   "admin.automation.runs.event.monitorRecovered": "{action} · Пропуснато · Мониторът се възстанови",

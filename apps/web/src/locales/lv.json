@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Darbība neizdevās: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultāts nav zināms",
   "admin.automation.runs.event.assignmentPriority": "Piešķiršana izlaista · {workflow} bija prioritāte",
+  "admin.automation.runs.event.handoffClosed": "{action} · Izlaists · Saruna slēgta",
   "admin.automation.runs.event.slaClosed": "SLA piemērošana izlaista · Saruna slēgta",
   "admin.automation.runs.event.assignmentClosed": "Piešķiršana izlaista · Saruna slēgta",
   "admin.automation.runs.event.monitorRecovered": "{action} · Izlaists · Monitors atjaunojās",

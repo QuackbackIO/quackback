@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "操作失败：{action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 结果未知",
   "admin.automation.runs.event.assignmentPriority": "已跳过分配 · 优先执行了 {workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · 已跳过 · 对话已关闭",
   "admin.automation.runs.event.slaClosed": "已跳过 SLA · 对话已关闭",
   "admin.automation.runs.event.assignmentClosed": "已跳过分配 · 对话已关闭",
   "admin.automation.runs.event.monitorRecovered": "{action} · 已跳过 · 监控器已恢复",

@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Eylem başarısız oldu: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Sonuç bilinmiyor",
   "admin.automation.runs.event.assignmentPriority": "Atama atlandı · {workflow} öncelik aldı",
+  "admin.automation.runs.event.handoffClosed": "{action} · Atlandı · Konuşma kapatıldı",
   "admin.automation.runs.event.slaClosed": "SLA atlandı · Konuşma kapatıldı",
   "admin.automation.runs.event.assignmentClosed": "Atama atlandı · Konuşma kapatıldı",
   "admin.automation.runs.event.monitorRecovered": "{action} · Atlandı · İzleme düzeldi",

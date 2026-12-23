@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Үйлдэл амжилтгүй: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Үр дүн тодорхойгүй",
   "admin.automation.runs.event.assignmentPriority": "Хуваарилалтыг алгаслаа · {workflow} давуу эрхтэй байсан",
+  "admin.automation.runs.event.handoffClosed": "{action} · Алгассан · Харилцан яриаг хаасан",
   "admin.automation.runs.event.slaClosed": "SLA-г алгаслаа · Харилцан яриаг хаасан",
   "admin.automation.runs.event.assignmentClosed": "Хуваарилалтыг алгаслаа · Харилцан яриаг хаасан",
   "admin.automation.runs.event.monitorRecovered": "{action} · Алгассан · Монитор сэргэсэн",

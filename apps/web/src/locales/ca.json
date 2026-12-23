@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Ha fallat l’acció: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultat desconegut",
   "admin.automation.runs.event.assignmentPriority": "S’ha omès l’assignació · {workflow} ha tingut prioritat",
+  "admin.automation.runs.event.handoffClosed": "{action} · Omès · S’ha tancat la conversa",
   "admin.automation.runs.event.slaClosed": "S’ha omès l’SLA · S’ha tancat la conversa",
   "admin.automation.runs.event.assignmentClosed": "S’ha omès l’assignació · S’ha tancat la conversa",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omès · Un monitor s’ha recuperat",

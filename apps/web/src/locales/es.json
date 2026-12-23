@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Falló la acción: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultado desconocido",
   "admin.automation.runs.event.assignmentPriority": "Asignación omitida · {workflow} tuvo prioridad",
+  "admin.automation.runs.event.handoffClosed": "{action} · Omitido · Conversación cerrada",
   "admin.automation.runs.event.slaClosed": "Se omitió el SLA · Conversación cerrada",
   "admin.automation.runs.event.assignmentClosed": "Asignación omitida · Conversación cerrada",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omitido · Un monitor se recuperó",

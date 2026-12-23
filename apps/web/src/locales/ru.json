@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Действие не выполнено: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Результат неизвестен",
   "admin.automation.runs.event.assignmentPriority": "Назначение пропущено · Приоритет у {workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · Пропущено · Переписка закрыта",
   "admin.automation.runs.event.slaClosed": "Применение SLA пропущено · Переписка закрыта",
   "admin.automation.runs.event.assignmentClosed": "Назначение пропущено · Переписка закрыта",
   "admin.automation.runs.event.monitorRecovered": "{action} · Пропущено · Монитор снова работает",

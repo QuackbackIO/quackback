@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Η ενέργεια απέτυχε: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Άγνωστο αποτέλεσμα",
   "admin.automation.runs.event.assignmentPriority": "Η ανάθεση παραλείφθηκε · Προτεραιότητα είχε το {workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · Παραλείφθηκε · Η συνομιλία έκλεισε",
   "admin.automation.runs.event.slaClosed": "Παραλείφθηκε η εφαρμογή του SLA · Η συνομιλία έκλεισε",
   "admin.automation.runs.event.assignmentClosed": "Η ανάθεση παραλείφθηκε · Η συνομιλία έκλεισε",
   "admin.automation.runs.event.monitorRecovered": "{action} · Παραλείφθηκε · Ένας έλεγχος αποκαταστάθηκε",

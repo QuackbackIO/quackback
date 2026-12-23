@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Aktion fehlgeschlagen: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ergebnis unbekannt",
   "admin.automation.runs.event.assignmentPriority": "Zuweisung übersprungen · {workflow} hatte Vorrang",
+  "admin.automation.runs.event.handoffClosed": "{action} · Übersprungen · Unterhaltung geschlossen",
   "admin.automation.runs.event.slaClosed": "SLA übersprungen · Unterhaltung geschlossen",
   "admin.automation.runs.event.assignmentClosed": "Zuweisung übersprungen · Unterhaltung geschlossen",
   "admin.automation.runs.event.monitorRecovered": "{action} · Übersprungen · Monitor wieder erreichbar",

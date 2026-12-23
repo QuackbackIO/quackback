@@ -5040,6 +5040,7 @@
   "admin.automation.runs.event.actionFailed": "Action failed: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Outcome unknown",
   "admin.automation.runs.event.assignmentPriority": "Assignment skipped · {workflow} took priority",
+  "admin.automation.runs.event.handoffClosed": "{action} · Skipped · Conversation closed",
   "admin.automation.runs.event.slaClosed": "SLA skipped · Conversation closed",
   "admin.automation.runs.event.assignmentClosed": "Assignment skipped · Conversation closed",
   "admin.automation.runs.event.monitorRecovered": "{action} · Skipped · Monitor recovered",

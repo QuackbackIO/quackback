@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "অ্যাকশন ব্যর্থ হয়েছে: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ফলাফল অজানা",
   "admin.automation.runs.event.assignmentPriority": "দায়িত্ব দেওয়া হয়নি · {workflow} অগ্রাধিকার পেয়েছে",
+  "admin.automation.runs.event.handoffClosed": "{action} · এড়িয়ে যাওয়া হয়েছে · কথোপকথন বন্ধ করা হয়েছে",
   "admin.automation.runs.event.slaClosed": "SLA প্রয়োগ করা হয়নি · কথোপকথন বন্ধ করা হয়েছে",
   "admin.automation.runs.event.assignmentClosed": "দায়িত্ব দেওয়া হয়নি · কথোপকথন বন্ধ করা হয়েছে",
   "admin.automation.runs.event.monitorRecovered": "{action} · এড়িয়ে যাওয়া হয়েছে · মনিটর আবার চালু হয়েছে",

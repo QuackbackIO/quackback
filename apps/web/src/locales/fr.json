@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Échec de l'action : {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Résultat inconnu",
   "admin.automation.runs.event.assignmentPriority": "Attribution ignorée · {workflow} était prioritaire",
+  "admin.automation.runs.event.handoffClosed": "{action} · Ignoré · Conversation fermée",
   "admin.automation.runs.event.slaClosed": "SLA non appliqué · Conversation fermée",
   "admin.automation.runs.event.assignmentClosed": "Attribution ignorée · Conversation fermée",
   "admin.automation.runs.event.monitorRecovered": "{action} · Ignoré · Un moniteur est rétabli",

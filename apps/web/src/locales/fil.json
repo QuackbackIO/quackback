@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "Nabigo ang aksyon: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Hindi alam ang resulta",
   "admin.automation.runs.event.assignmentPriority": "Nilaktawan ang pagtatalaga · Nauna ang {workflow}",
+  "admin.automation.runs.event.handoffClosed": "{action} · Nilaktawan · Naisara ang pag-uusap",
   "admin.automation.runs.event.slaClosed": "Nilaktawan ang SLA · Naisara ang pag-uusap",
   "admin.automation.runs.event.assignmentClosed": "Nilaktawan ang pagtatalaga · Naisara ang pag-uusap",
   "admin.automation.runs.event.monitorRecovered": "{action} · Nilaktawan · Nakabawi ang monitor",

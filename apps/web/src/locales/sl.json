@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Dejanje ni uspelo: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Izid ni znan",
   "admin.automation.runs.event.assignmentPriority": "Dodelitev preskočena · {workflow} ima prednost",
+  "admin.automation.runs.event.handoffClosed": "{action} · Preskočeno · Pogovor je zaprt",
   "admin.automation.runs.event.slaClosed": "Uporaba SLA preskočena · Pogovor je zaprt",
   "admin.automation.runs.event.assignmentClosed": "Dodelitev preskočena · Pogovor je zaprt",
   "admin.automation.runs.event.monitorRecovered": "{action} · Preskočeno · Nadzor spet deluje",
