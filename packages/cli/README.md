@@ -338,7 +338,7 @@ The CLI does not run MkDocs plugins. Replace `pymdownx.snippets` directives such
 
 The default MkDocs extensions can treat a code comment as a heading. This can change the link for every later heading with the same name. Check links manually if another extension changes the text of a heading. If a corrected link changes a draft you already imported, compare it with the earlier version before planning a draft update.
 
-For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
+For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries. For a different collection, follow the [draft update instructions](#update-documentation-drafts) to keep both collections separate.
 
 For [ReadMe](https://docs.readme.com/main/docs/documentation-structure), select the `docs/` folder from a single version branch. Keep the `_order.yaml` files in place. The reader walks each category in sidebar order and puts a folder’s `index.md` before its children. Leave `index` out of the order list. The import creates drafts in one target category. Review hidden pages, page hierarchy and custom components before publishing. Keep the same selection root for repeat imports so the relative paths stay stable.
 
@@ -411,7 +411,7 @@ quackback import verify "$RUN_ID" --report verified.json
 
 If a plan request loses its response, `preview_unconfirmed` means an encrypted preview may remain until expiry. No import was applied. Start a fresh plan.
 
-Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID before retrying the same plan. A committed plan returns its original receipt. An uncommitted or expired plan may have no status. Never use a new namespace to work around a conflict.
+Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID before retrying the same plan. A committed plan returns its original receipt. An uncommitted or expired plan may have no status. For the same source, never change the namespace to work around a conflict.
 
 `import verify` compares the mapped records with current destinations. Inspect `data.records` and `data.summary.excluded`. A successful report covers the selected records only. A fresh plan for an unchanged export should show zero creates. Changed sources, destination edits or deletions require manual review. Freeze the original system or account for final changes before switching traffic.
 
@@ -495,7 +495,11 @@ To keep a reviewed local copy, add `--out <new-private-directory>`. Read `review
 
 ### Update documentation drafts
 
-Use `docs plan` to refresh drafts created from the same source. Keep the original mapping and source identifiers. Review every proposed replacement, substituting its record number for `1`.
+Use `docs plan` to refresh drafts created from the same source. Keep the original folder, mapping and source identifiers. Review every proposed replacement, substituting its record number for `1`.
+
+If you import `./guides` and then select `./api`, both folders can contain `index.md`. With the same `source`, the second page can replace the first draft. Check the page even if both titles are the same. For a different collection, copy the mapping file. Set a new `source` in the copy and plan again with `--map` pointing to the copy. Keep the original mapping for future updates to the first collection.
+
+For draft replacements, read `meta.warnings` in `docs plan` and `docs diff`. A title change adds a warning to the comparison. The CLI also returns `error.warnings` if you run `docs apply` without the required confirmation. The same checks apply to `import plan --update-drafts` and `import apply`.
 
 ```sh
 quackback docs plan ./docs --from mintlify --map articles.json --out sync.json

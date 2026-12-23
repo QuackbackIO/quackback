@@ -29,7 +29,7 @@ import { readMapping } from './mapping'
 import { batchLabel, batchSummary } from './batches'
 import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
-import { diffDraft, validateChanges, updateSummary } from './drafts'
+import { diffDraft, validateChanges, updateSummary, updateWarnings } from './drafts'
 import { selection, selectionBlockers } from './prepare'
 import { safeImportLabel } from './report'
 
@@ -127,7 +127,12 @@ function approvalWarnings(v: Review) {
   return [
     audience,
     'There is no import undo command. Check the destination and counts before you approve.',
+    ...updateWarnings(v),
   ]
+}
+
+function updateMeta(v: Review) {
+  return v.updates?.length ? { warnings: approvalWarnings(v) } : {}
 }
 
 function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
@@ -196,7 +201,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
     await writeJson(opts.out, { version: 1, kind, destination, review: v })
     return {
       data: v,
-      meta: { ...meta, planWritten: true },
+      meta: { ...meta, planWritten: true, ...updateMeta(v) },
       exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
       human:
         human +
@@ -318,6 +323,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       uploaded: true,
       planWritten: true,
       applied: false,
+      ...updateMeta(v),
       ...(batch ? { batch } : {}),
     },
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
