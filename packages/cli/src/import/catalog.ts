@@ -36,6 +36,7 @@ export function transferMode(id: string) {
 export const aliases: Record<string, string> = {
   md: 'markdown',
   mdx: 'markdown',
+  tsv: 'csv',
   jsonl: 'json',
   ndjson: 'json',
   'canny-classic': 'canny',
@@ -107,7 +108,7 @@ function preparationAdvice(item: (typeof catalog)[number]): string {
       return 'The CLI cannot preserve the original conversations or permissions. Keep the original archive. Only prepare a separate feedback CSV for content approved for the target board. Run quackback guide import csv.'
     default:
       if (item.id === 'spreadsheet')
-        return 'Export one sheet as CSV. For feedback posts, run quackback guide import csv. For a local customer inventory, run quackback guide import people.'
+        return 'Export each sheet as CSV or TSV. If you already have a TSV file, inspect it directly with quackback import inspect posts.tsv. For a local customer inventory, run quackback guide import people.'
       if (item.id === 'documents')
         return 'For draft articles, convert the approved pages to static Markdown and run quackback guide import markdown.'
       return 'This source cannot be transferred directly. Keep the original files. For draft articles, prepare the page content as static Markdown and run quackback guide import markdown.'

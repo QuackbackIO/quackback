@@ -1,6 +1,6 @@
 import { posix as path } from 'node:path'
 import ignore from 'ignore'
-import { parseDocument } from 'yaml'
+import { isMap, isSeq, parseDocument } from 'yaml'
 import { object, type RecordData } from '../result'
 import type { Scan } from './report'
 import { textFile } from './tables'
@@ -19,14 +19,46 @@ export interface DocProject {
   excluded?: (file: string) => boolean
 }
 
+class InvalidConfig extends Error {
+  constructor(
+    readonly file: string,
+    readonly line?: number
+  ) {
+    super()
+  }
+}
+
 function config(scan: Scan, file: string): RecordData {
   const text = textFile(scan.input, file)
   if (text.length > 2 * 1024 * 1024) throw Error()
   const doc = parseDocument(text, { schema: 'core', strict: true, uniqueKeys: true })
-  if (doc.errors.length || doc.warnings.length) throw Error()
+  if (doc.errors.length) throw new InvalidConfig(file, doc.errors[0]?.linePos?.[0]?.line)
+  // Material for MkDocs names Python functions in extension options. Parse
+  // YAML as data only. Never ignore an unresolved tag outside that section,
+  // especially one that changes the directory, exclusions or navigation.
+  const extensions = mkdocs.test(file) ? doc.get('markdown_extensions', true) : undefined
+  const range = isSeq(extensions) || isMap(extensions) ? extensions.range : undefined
+  for (const warning of doc.warnings) {
+    const [start, end] = warning.pos
+    if (
+      warning.code !== 'TAG_RESOLVE_FAILED' ||
+      !range ||
+      start < range[0] ||
+      end > range[1] ||
+      !/^!!python\/name:[A-Za-z_][\w.]*$/.test(text.slice(start, end))
+    )
+      throw new InvalidConfig(file, warning.linePos?.[0]?.line)
+  }
   const value: unknown = doc.toJS({ maxAliasCount: 0 })
   if (value == null && gitbookSpace.test(file)) return {}
   if (!object(value)) throw Error()
+  if (doc.warnings.length)
+    scan.issue(
+      'warning',
+      'mkdocs_extension',
+      'The CLI did not run Python Markdown extensions. Check the formatting of the imported drafts.',
+      { file, line: doc.warnings[0]?.linePos?.[0]?.line }
+    )
   return value
 }
 
@@ -157,6 +189,7 @@ export function docProject(
   }
   if (!sites.length && !spaces.length && !configs.length && !summaries.length) return
   const gitbook = sites.length || spaces.length || summaries.length
+  let issue: InvalidConfig | undefined
   try {
     if (configs.length === 1 && !gitbook && framework === 'mkdocs')
       return mkdocsProject(scan, configs[0]!)
@@ -168,15 +201,21 @@ export function docProject(
       framework === 'gitbook'
     )
       return gitbookProject(scan, spaces[0], sites[0])
-  } catch {
+  } catch (error) {
     // Never fall back to importing every Markdown file after a config error.
+    if (error instanceof InvalidConfig) issue = error
   }
   scan.issue(
     'incomplete',
     'invalid_documentation_project',
     gitbook
       ? 'Select one local GitBook space. Check the mapped directory, root and structure paths. Supply generated references separately.'
-      : 'Select one MkDocs project. Resolve inherited settings and use a local docs_dir with static exclusion rules.'
+      : 'Select one MkDocs project. Resolve inherited settings and YAML tags. Use a local docs_dir with static navigation and exclusion rules.',
+    issue
+      ? { file: issue.file, line: issue.line }
+      : !gitbook && configs.length === 1
+        ? { file: configs[0] }
+        : {}
   )
   return null
 }

@@ -400,10 +400,9 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         ? (localizedColumns(r) ?? r.columns)
         : r.columns
       : select(r.listFields, opts.fields)!
-  const query =
-    r.name === 'tickets'
-      ? (await prepareInputs(catalog.get('GET /tickets')!, opts, true)).query
-      : queryOf(r, opts)
+  const ticketInput =
+    r.name === 'tickets' ? await prepareInputs(catalog.get('GET /tickets')!, opts, true) : undefined
+  const query = ticketInput?.query ?? queryOf(r, opts)
   if (r.name === 'tickets') {
     query.limit = String(positive(opts.limit, 20, 100, 'limit'))
     if (opts.cursor !== undefined) query.cursor = requireId(opts.cursor, r.prefix, '--cursor')
@@ -436,7 +435,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       data: rows,
       meta: {
         ...client.destination,
-        complete: !error,
+        complete: !error && !limited && hasMore !== true,
         pagination,
         visibility: 'accessible',
         fields,
@@ -455,6 +454,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
     try {
       reply = await client.request(r.path, {
         query: query.cursor ? { ...query, strictCursor: 'true' } : query,
+        validation: ticketInput?.validation,
       })
       if (!Array.isArray(reply.data) || reply.data.some((v) => !object(v) || !isId(v.id, r.prefix)))
         throw protocolError()
@@ -558,6 +558,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       return partial('The page budget was reached. Continue with --cursor or narrow the filters.')
     seen.add(cursor)
     query.cursor = cursor
+    ticketInput?.validation.labels.delete('cursor')
   }
 }
 

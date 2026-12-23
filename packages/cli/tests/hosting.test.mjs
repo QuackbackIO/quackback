@@ -135,7 +135,11 @@ test('public doctor reports the selected origin, compatibility and fallback with
     )
   )
   const before = calls.length
-  await cli(['doctor', '--url', origin], { code: 2, env })
+  const conflict = await cli(['doctor', '--url', origin], { code: 2, env })
+  assert.match(
+    conflict.error.message,
+    /Omit --url.*QUACKBACK_URL and QUACKBACK_API_KEY.*public check/
+  )
   await cli(['doctor', '--url', origin, '--profile', 'old'], { code: 2 })
   assert.equal(calls.length, before)
 })

@@ -20,6 +20,7 @@ import {
   longFlag,
   methods,
   pathNames,
+  postStatusChange,
   subscriberImport,
   textField,
   type Endpoint,
@@ -49,7 +50,7 @@ const query: Flags[number] = [
   'Query fields in a JSON object, @file or - for stdin',
 ]
 const all: Flags = [
-  ['--all', 'Read all cursor pages up to the page and memory limits'],
+  ['--all', 'Read all pages up to the page and memory limits'],
   ['--max-pages <n>', 'Page budget with --all, 1 to 1000 (default 100)'],
 ]
 const stdin = 'One JSON object with --data - or --query -, or file contents with --file -'
@@ -60,7 +61,25 @@ const argsFor = (ep: Endpoint) =>
     .map((name) => '<' + kebab(name) + '>')
     .join(' ')
 
-function describeInput(input: Input) {
+function describeInput(input: Input, ep: Endpoint) {
+  if (input.name === 'publishedAt') {
+    if (ep.key === 'PATCH /help-center/articles/{articleId}')
+      return 'Publish immediately with a current or past timestamp. Articles cannot be scheduled. Use null to unpublish.'
+    if (ep.key === 'POST /changelog' || ep.key === 'PATCH /changelog/{entryId}')
+      return (
+        'A future time schedules the release. A current or past time publishes it now. Choose --notify true or --notify false.' +
+        (ep.method === 'PATCH' ? ' Use null to unpublish.' : ' Omit to save a draft.')
+      )
+  }
+  if (postStatusChange(ep)) {
+    if (input.name === 'statusId')
+      return (
+        (input.required ? 'Required. ' : '') +
+        'Use a post_status_… ID from quackback statuses list. Choose --notify true or --notify false.'
+      )
+    if (input.name === 'notifySubscribers')
+      return 'Required with --status. Choose true to notify followers or false to skip follower notifications. Webhooks and integrations still receive the change.'
+  }
   const { schema, required } = input
   const detail = schema.enum
     ? 'Choose ' + schema.enum.join(' | ')
@@ -79,7 +98,7 @@ function describeInput(input: Input) {
 }
 function requestFlags(ep: Endpoint) {
   const options: Flags = []
-  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i)])
+  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i, ep)])
   if (ep.binary)
     options.push(['--file <path>', 'Upload raw bytes. Use - with an explicit filename for stdin'])
   else if (ep.body) {
@@ -96,7 +115,7 @@ function requestFlags(ep: Endpoint) {
     )
   }
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
-  if (ep.pagination === 'cursor') options.push(...all)
+  if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
   if (ep.template.endsWith('/transcript')) options.push(outOption)
   else if (ep.effect === 'read' && ep.fields.length) options.push(...filters)
@@ -280,7 +299,7 @@ const examples: Record<string, string> = {
   'workspace keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'boards create': '--name "Product ideas" --slug product-ideas',
   'posts create': '--board "$BOARD_ID" --title "Keyboard navigation" --file feedback.md',
-  'posts update': '--status "$POST_STATUS_ID"',
+  'posts update': '--status "$POST_STATUS_ID" --notify false',
   'keys create': '--name "Feedback bot" --role-id "$ROLE_ID" --scopes read:feedback',
   'keys rename': '--name "Product bot"',
   'keys role': '--role-id "$ROLE_ID"',
@@ -383,7 +402,7 @@ function detail(ep: Endpoint) {
       )
     ),
     ...inputs(ep).map((i) =>
-      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i), 30)
+      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i, ep), 30)
     ),
     ep.binary ? 'Body        Raw bytes from --file' : '',
     ep.fields.length ? labelled('Fields', ep.fields.join(', '), 12) : '',
@@ -392,7 +411,18 @@ function detail(ep: Endpoint) {
   ]
     .filter(Boolean)
     .join('\n')
-  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated }, human }
+  // Keep the server schema intact. The CLI requires an explicit choice even
+  // when the server has a default for older clients.
+  const cliBodyRules = postStatusChange(ep)
+    ? {
+        dependentRequired: {
+          statusId: ['notifySubscribers'],
+          notifySubscribers: ['statusId'],
+          comment: ['statusId'],
+        },
+      }
+    : undefined
+  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated, cliBodyRules }, human }
 }
 function list(opts: Options): Result {
   const method = opts.method?.toUpperCase()
