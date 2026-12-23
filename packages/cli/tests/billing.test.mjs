@@ -535,7 +535,59 @@ for (const change of ['upgrade', 'switch', 'branding', 'downgrade', 'dated downg
 test('cancel help explains when a trial ends before sign-in', async (t) => {
   const { cli } = await sandbox(t)
   const { stdout } = await cli(['billing', 'cancel', '--help'])
-  assert.match(stdout.replace(/\s+/g, ' '), /ends an active trial immediately/)
+  const text = stdout.replace(/\s+/g, ' ')
+  assert.match(text, /ends an active trial immediately.*separate branding add-on.*still billed/)
+  assert.match(text, /For other cancellations,.*billing status.*any scheduled end date/)
+})
+
+test('removing the branding add-on explains the timing before approval', async (t) => {
+  const { cli, run, preview, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'branding-remove' },
+    planId: 'free',
+    billingPeriod: null,
+    planCents: null,
+    addOnCents: 0,
+    brandingRemoved: true,
+  })
+  const { stdout } = await cli(['billing', 'branding-remove', '--help'])
+  const saved = await run(['branding-remove', '--out', 'review.json'])
+  const notice = saved.meta.note
+  assert.match(notice, /restore Quackback branding immediately/)
+  assert.match(notice, /quackback billing status.*quackback billing invoices/)
+  assert.doesNotMatch(notice, /trial|scheduled end date|to Free/)
+  assert.ok(stdout.replace(/\s+/g, ' ').includes(notice))
+  assert.ok((await preview(['branding-remove'])).stdout.includes(notice))
+  assert.ok((await run(['review', reviewId])).meta.note.includes(notice))
+  assert.deepEqual((await run(apply, 3)).error.warnings, [notice])
+  assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
+})
+
+test('a branding removal receipt tells the caller what to check without requesting another change', async (t) => {
+  const { run, human, review, receipt, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'branding-remove' },
+    currentPlan: 'pro',
+    currentStatus: 'active',
+    currentPeriod: 'monthly',
+    planCents: null,
+    addOnCents: 0,
+    brandingRemoved: true,
+  })
+  await run(['branding-remove', '--out', 'review.json'])
+  receipt.status = 'updated'
+  delete receipt.url
+  const { meta } = await run([...apply, '--yes'])
+  assert.match(
+    meta.note,
+    /quackback billing status.*quackback billing invoices.*charges or credits/
+  )
+  assert.doesNotMatch(meta.note, /restore|approval|end date|checkout/i)
+  review.status = 'updated'
+  assert.equal((await run([...apply, '--yes'])).meta.note, meta.note)
+  assert.equal((await run(['review', reviewId])).meta.note, meta.note)
+  assert.ok((await human(['review', reviewId])).includes(meta.note))
+  assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
 })
 
 test('trial warnings match the current review when approval is missing', async (t) => {
