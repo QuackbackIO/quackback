@@ -562,6 +562,7 @@ class HandoffClosed extends Error {}
 
 // A survey and its immediate follow-up use the close they are rating.
 function handoffStep(action: WalkResult['actions'][number]) {
+  if (action.type === 'snooze') return 'snooze'
   if (action.type === 'send_block' && action.block.kind === 'message') return 'message'
   if (action.type === 'send_block' && action.block.kind === 'buttons') return 'reply_buttons'
   return null
