@@ -6,7 +6,7 @@
  * an issue is linked, and reports what it queued.
  */
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderInEnglish } from '@/test/english-intl'
 import type { TicketId } from '@quackback/ids'
@@ -50,6 +50,11 @@ vi.mock('@/lib/client/queries/inbox', () => ({
     }),
   },
 }))
+// The dialog is a lazy chunk. Load it first, so a busy machine's import time
+// does not count against the one second each query waits.
+beforeAll(async () => {
+  await import('@/components/admin/linked-items/linked-item-dialog')
+}, 60_000)
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
