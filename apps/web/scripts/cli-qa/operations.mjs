@@ -13,11 +13,11 @@ function actions(dir) {
     }
   )
 }
-async function personal({ cli, api, check }) {
+async function personal({ cli, api, check }, expected = 'billing_access_required') {
   for (const key of ['automation', 'admin', 'manageSettings']) {
     await check(key + ' has no implicit billing privileges even with an owner role', async () => {
       const status = await cli(['billing', 'status'], { key, code: 1 })
-      assert.equal(status.error.code, 'billing_access_required')
+      assert.equal(status.error.code, expected)
       await api('billing', { key, status: 403 })
       for (const path of ['reviews', 'changes'])
         await api('billing/' + path, { key, status: 403, method: 'POST', body: {} })
@@ -29,16 +29,18 @@ async function personal({ cli, api, check }) {
       key: 'readBilling',
       code: 1,
     })
-    assert.equal(result.error.code, 'billing_access_required')
+    assert.equal(result.error.code, expected)
   })
 }
 
 async function selfbilling(ctx) {
-  await personal(ctx)
+  await personal(ctx, 'billing_unavailable')
   const { cli, check } = ctx
   await check('Self-hosted workspace fails closed without calling any provider', async () => {
     const result = await cli(['billing', 'status'], { ...opts, code: 1 })
-    assert.equal(result.error.serverCode, 'BILLING_DISABLED')
+    assert.equal(result.error.code, 'billing_unavailable')
+    const direct = await ctx.api('billing', { ...opts, status: 409 })
+    assert.equal(direct.error.code, 'BILLING_DISABLED')
   })
 }
 

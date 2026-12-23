@@ -9,6 +9,7 @@ export function object(value: unknown): value is RecordData {
 export interface ErrorDetail {
   code: string
   message: string
+  warnings?: string[]
   hint?: string
   helpArgs?: string[]
   suggestion?: string
@@ -24,6 +25,7 @@ export interface ErrorDetail {
   max?: number
   serverCode?: string
   requestId?: string
+  invalidFields?: string[]
   record?: number
   file?: string
   line?: number
@@ -98,8 +100,10 @@ export interface Options {
   to?: string
   map?: string
   writeMap?: string
+  includeLabels?: boolean
   out?: string
   report?: string
+  batch?: string
   inventory?: string
   file?: string
   workspaceName?: string
@@ -107,6 +111,7 @@ export interface Options {
   adminEmail?: string
   url?: string
   withToken?: boolean
+  replace?: boolean
   cloud?: boolean
   newWorkspace?: boolean
   browser?: boolean
@@ -267,6 +272,8 @@ export function display(result: Result, json: boolean): number {
         output.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ') + '\n'
       )
     if (result.error) {
+      for (const warning of result.error.warnings ?? [])
+        process.stderr.write(sanitize(warning) + '\n')
       process.stderr.write(
         `Error (${sanitize(result.error.code)}): ${sanitize(result.error.message)}\n`
       )

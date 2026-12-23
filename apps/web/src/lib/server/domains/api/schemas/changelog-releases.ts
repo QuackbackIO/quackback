@@ -9,7 +9,7 @@ registerPath('/changelog/releases', {
     tags: ['Changelog'],
     summary: 'Publish a changelog release once per workspace and release key',
     description:
-      'Requires changelog.manage and write:changelog. A new repository@tag publishes immediately, with normal subscriber notifications unless notify is false. Identical retries return the original receipt even after later edits or deletion. A different title, body or delivery choice conflicts. Supply Markdown text without images.',
+      'Requires changelog.manage and write:changelog. A new repository@tag publishes immediately. By default, eligible subscribers may receive email and in-app notifications. Set notify to false to skip both and the changelog.published event, including its webhooks. Identical retries return the original receipt even after later edits or deletion. A different title, body or notification choice conflicts. Supply Markdown text without images.',
     requestBody: { required: true, content: { 'application/json': { schema: releaseSchema } } },
     responses: {
       200: {

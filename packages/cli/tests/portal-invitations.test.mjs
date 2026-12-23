@@ -12,6 +12,37 @@ const workspace = {
 }
 const invite = (n) => 'invite_' + suffix.slice(0, -1) + n
 
+test('listing expired invitations keeps the status filter across all pages', async (t) => {
+  const { cli } = await sandbox(t)
+  const rows = ['b', 'a'].map((n) => ({ id: invite(n), status: 'expired' }))
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') {
+      return send({
+        data: { ...workspace, scopes: ['read:settings', 'read:access'], capabilities: {} },
+      })
+    }
+    const first = !url.searchParams.has('cursor')
+    return send({
+      data: [rows[first ? 0 : 1]],
+      meta: { pagination: { hasMore: first, cursor: first ? rows[0].id : null } },
+    })
+  })
+  const result = await cli(
+    ['portal-invitations', 'list', '--all', '--limit', '1', '--status', 'expired', '--json'],
+    { env }
+  )
+  assert.deepEqual(result.data, rows)
+  assert.equal(result.meta.complete, true)
+  assert.equal(result.meta.pagination.hasMore, false)
+  const pages = calls.filter((c) => c.url.pathname === '/api/v1/portal/invitations')
+  assert.equal(pages.length, 2)
+  for (const { url } of pages) {
+    assert.equal(url.searchParams.get('status'), 'expired')
+    assert.equal(url.searchParams.get('limit'), '1')
+  }
+  assert.equal(pages[1].url.searchParams.get('cursor'), rows[0].id)
+})
+
 async function create(t, results, { human = false, api = false } = {}) {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, ({ url }, send) => {
@@ -98,7 +129,7 @@ test('a cancellation conflict helps the caller check for an already expired invi
   assert.equal(result.error.serverCode, 'CONFLICT')
   assert.match(
     result.error.hint,
-    /quackback portal-invitations list --json.*expired.*no need to cancel/
+    /quackback portal-invitations list --json --all --limit 100.*expired.*no need to cancel/
   )
   assert.doesNotMatch(JSON.stringify(result.error), /@example\.test|try again/i)
   const { stderr } = await cli(['api', 'delete', path, '--yes', '--human'], { env, code: 1 })
@@ -114,7 +145,10 @@ test('a missing invitation on resend points back to the list without assuming ex
   })
   const result = await cli(['portal-invitations', 'resend', invite('a'), '--yes'], { env, code: 1 })
   assert.equal(result.error.code, 'not_found')
-  assert.match(result.error.hint, /quackback portal-invitations list --json.*pending/)
+  assert.match(
+    result.error.hint,
+    /quackback portal-invitations list --json --all --limit 100.*pending/
+  )
   assert.doesNotMatch(JSON.stringify(result.error), /@example\.test|has expired/i)
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1)
 })
