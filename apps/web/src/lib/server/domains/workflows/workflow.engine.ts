@@ -749,7 +749,9 @@ async function runPlanAndSettle(
           ...(field && (prior.resumedHandoff || (owners && prior.fromAssistantHandoff))
             ? { guardClosedAssignment: true }
             : {}),
-          ...(prior.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
+          ...(prior.fromAssistantHandoff || prior.resumedHandoff
+            ? { fromAssistantHandoff: true }
+            : {}),
           ...(action.type === 'assign_team' && prior.teamVersion
             ? {
                 teamWatch: {

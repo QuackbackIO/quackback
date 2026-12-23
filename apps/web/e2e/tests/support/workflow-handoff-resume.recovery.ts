@@ -559,37 +559,48 @@ for (const when of ['closed', 'timer', 'reopen', 'open'] as const) {
     async ({ request, page, playwright, newTeammate, marker }) => {
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
       try {
-        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
-        const policy = await createSlaPolicy(admin, {
-          name: 'Refund follow-up ' + marker,
-          firstResponseTargetSecs: 7200,
-          nextResponseTargetSecs: 3600,
-          timeToCloseTargetSecs: 14400,
-        })
-        const clock: GraphNode = {
-          id: 'clock',
-          type: 'action',
-          action: { type: 'apply_sla', policyId: policy.id },
-        }
-        await delayedHandoff(
-          { request, page, admin, marker, when },
-          clock,
-          async (chat, id, closedAt) => {
-            const run = await waitForRun(chat, id, 'done')
-            const row = await conversationRow(chat)
-            expect(row.priority).toBe('high')
-            const stamp = await slaStampOf(uuidOf(chat))
-            const history = await runEventKinds(run.id)
-            if (when === 'closed' || when === 'timer') {
-              expect.soft(stamp).toBeNull()
-              expect.soft(row.resolved_at).toEqual(closedAt)
-              expect.soft(history.filter((k) => k === 'sla_skipped:closed')).toHaveLength(1)
-            } else {
-              expect(stamp?.policyId).toBe(policy.id)
-              expect(history).not.toContain('sla_skipped:closed')
-            }
-          }
+        const original = await fnOk<{ policyId: string | null }>(
+          admin,
+          'fetchDefaultSlaPolicyFn',
+          undefined,
+          { method: 'GET' }
         )
+        try {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+          const policy = await createSlaPolicy(admin, {
+            name: 'Refund follow-up ' + marker,
+            firstResponseTargetSecs: 7200,
+            nextResponseTargetSecs: 3600,
+            timeToCloseTargetSecs: 14400,
+          })
+          const clock: GraphNode = {
+            id: 'clock',
+            type: 'action',
+            action: { type: 'apply_sla', policyId: policy.id },
+          }
+          await delayedHandoff(
+            { request, page, admin, marker, when },
+            clock,
+            async (chat, id, closedAt) => {
+              const run = await waitForRun(chat, id, 'done')
+              const row = await conversationRow(chat)
+              expect(row.priority).toBe('high')
+              const stamp = await slaStampOf(uuidOf(chat))
+              const history = await runEventKinds(run.id)
+              if (when === 'closed' || when === 'timer') {
+                expect.soft(stamp).toBeNull()
+                expect.soft(row.resolved_at).toEqual(closedAt)
+                expect.soft(history.filter((k) => k === 'sla_skipped:closed')).toHaveLength(1)
+              } else {
+                expect(stamp?.policyId).toBe(policy.id)
+                expect(history).not.toContain('sla_skipped:closed')
+              }
+            }
+          )
+        } finally {
+          await app.start(request)
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', original)
+        }
       } finally {
         await admin.dispose()
       }
