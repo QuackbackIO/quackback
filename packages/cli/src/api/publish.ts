@@ -4,6 +4,7 @@ import { yesOption, type Spec } from '../registry'
 import { object, Problem, failure, usage, sanitize, type Options, type Result } from '../result'
 import { target } from './plans'
 import { uncertain } from './client'
+import { changelogNotice } from './notices'
 import { isId } from './types'
 import type { ReleaseInput } from './wire.generated'
 
@@ -52,11 +53,11 @@ async function publish(opts: Options): Promise<Result> {
     'Release    ' + key,
     'Title      ' + sanitize(title),
     'Body       ' + content.length + ' characters · payload SHA-256 ' + payloadDigest,
-    silent
-      ? 'A new release is public immediately without subscriber email.'
-      : 'A new release is public immediately and triggers normal subscriber notifications.',
   ].join('\n')
-  await confirm(summary, opts, client)
+  await confirm(summary, opts, client, [
+    'A new release publishes immediately. Repeating the same release returns its original receipt.',
+    changelogNotice(!silent),
+  ])
   try {
     const { data } = await client.request('/changelog/releases', { method: 'POST', body })
     if (
@@ -88,7 +89,7 @@ async function publish(opts: Options): Promise<Result> {
       meta: destination,
       error: {
         ...error.toJSON(),
-        hint: 'Retry this exact title, file, delivery choice and key in the same workspace to recover the original receipt.',
+        hint: 'Retry this exact title, file, notification choice and key in the same workspace to recover the original receipt.',
       },
     }
   }
@@ -105,7 +106,10 @@ export const publishCommand: Spec = {
     ['--key <repository@tag>', 'Stable workspace release key'],
     ['--title <text>', 'Release title'],
     ['--file <file>', 'UTF-8 Markdown body without images'],
-    ['--notify <boolean>', 'Email eligible subscribers on first publication (default true)'],
+    [
+      '--notify <boolean>',
+      'Notify eligible subscribers by email and in-app on first publication (default true). False also skips changelog.published webhooks.',
+    ],
     yesOption,
   ],
   fields: ['key', 'id', 'publishedAt', 'payloadDigest'],
