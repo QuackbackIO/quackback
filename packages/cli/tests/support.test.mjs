@@ -1,6 +1,5 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import measure from 'fast-string-truncated-width'
 import { mock, sandbox } from './helpers.mjs'
 import { id } from './operation-inputs.mjs'
 
@@ -200,6 +199,32 @@ for (const [group, cursor] of [
   })
 }
 
+// Fixed widths for the characters in these fixtures. Keep this independent
+// of the CLI's terminal layout code.
+function columns(text) {
+  let total = 0
+  for (const char of text) {
+    if (char === '\u0301' || char === '\u200d') continue
+    total += '明𠮷ꀀ🦆👩👧👦'.includes(char) ? 2 : 1
+  }
+  return total
+}
+
+test('a long unbroken message wraps without losing characters', async (t) => {
+  const { cli } = await sandbox(t)
+  const content = 'ж'.repeat(200_000)
+  const { env } = await mock(t, (_, send) =>
+    send({
+      data: [message(1, { content })],
+      meta: { pagination: { hasMore: false, cursor: null } },
+    })
+  )
+  const { stdout } = await cli(['tickets', 'messages', ticket, '--human'], { env })
+  const body = stdout.slice(stdout.indexOf('  | ')).trimEnd().split('\n')
+  assert.ok(body.every((line) => line.length <= 80))
+  assert.equal(body.map((line) => line.slice(4)).join(''), content)
+})
+
 for (const width of [24, 80]) {
   const options =
     '--import=data:text/javascript,' +
@@ -211,6 +236,11 @@ for (const width of [24, 80]) {
       '明'.repeat(100) + 'Lee',
       '𠮷'.repeat(80),
       'A'.repeat(151) + 'Message · Customer',
+      'ж'.repeat(60) + 'A'.repeat(11) + ' Service review ' + 'x'.repeat(60),
+      'ꀀ'.repeat(81),
+      '\u06001'.repeat(70),
+      'Zo' + 'e\u0301'.repeat(89) + '🦆',
+      '👩‍👩‍👧‍👦'.repeat(21),
     ]
     const { env } = await mock(t, (_, send) =>
       send({
@@ -228,7 +258,10 @@ for (const width of [24, 80]) {
       assert.ok(lines.length >= 2)
       assert.match(lines[0], /^  Name +/)
       assert.ok(lines.slice(1).every((line) => /^ {9}\S/.test(line)))
-      assert.ok(lines.every((line) => measure(line).width <= width))
+      assert.ok(lines.every((line) => columns(line) <= width))
+      assert.ok(lines.every((line) => !line.slice(9).startsWith('\u0301')))
+      if (names[i].startsWith('👩'))
+        assert.ok(lines.every((line) => /^(?:👩‍👩‍👧‍👦)+$/u.test(line.slice(9))))
       const name = lines.join('').replace(/^  Name/, '')
       assert.equal(name.replace(/ /g, ''), names[i].replace(/ /g, ''))
     })
@@ -254,7 +287,7 @@ for (const width of [24, 80]) {
     })
     const time = stdout.slice(stdout.indexOf('Sent'), stdout.indexOf('\nID')).split('\n')
     const files = stdout.split('1 attachment\n')[1].split('\n  | ')[0].split('\n')
-    assert.ok([...files, ...time].every((line) => measure(line).width <= width))
+    assert.ok([...files, ...time].every((line) => columns(line) <= width))
     assert.ok(files.every((line) => line.startsWith('         ')))
     assert.equal(files.join('').replace(/ /g, ''), filename)
     assert.equal(time.join('').replace(/ /g, ''), 'Sent' + timestamp)
@@ -268,6 +301,8 @@ for (const width of [24, 80]) {
       '\t'.repeat(5) + 'trace',
       'https://example.org/' + 'z'.repeat(150),
       '明'.repeat(90),
+      'Пример задачи на английском ' + 'We’ve reviewed the team’s latest changes. '.repeat(5),
+      'ꀀ'.repeat(92) + 'Report',
     ].join('\n')
     const { env } = await mock(t, (_, send) =>
       send({
@@ -279,10 +314,10 @@ for (const width of [24, 80]) {
       env: { ...env, NODE_OPTIONS: options },
     })
     const lines = stdout.slice(stdout.indexOf('  | ')).trimEnd().split('\n')
-    assert.equal(lines.filter((line) => line.startsWith('  | ')).length, 4)
+    assert.equal(lines.filter((line) => line.startsWith('  | ')).length, 6)
     for (const line of lines) {
       assert.match(line, /^  [| ] /)
-      assert.ok(measure(line).width <= width)
+      assert.ok(columns(line) <= width)
     }
     assert.equal(
       lines

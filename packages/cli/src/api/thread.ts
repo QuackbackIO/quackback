@@ -1,4 +1,4 @@
-import measure from 'fast-string-truncated-width'
+import { eastAsianWidth } from 'get-east-asian-width'
 import { labelled, object, sanitize, type RecordData } from '../result'
 import { isId } from './types'
 
@@ -22,35 +22,64 @@ function heading(row: RecordData) {
   return labelled('', visibility + ' · ' + role)
 }
 
-// Wrap long words as well as sentences. A terminal would otherwise put
-// the overflow in the first column, where message headings start.
+let characters: Intl.Segmenter | undefined
+
+// Keep graphemes together. Count each visible part of a joined emoji so
+// the line also fits terminals that display the parts separately. Assume
+// one column for ambiguous letters such as Cyrillic, as most terminals do.
+function columns(segment: string) {
+  if (segment.length === 1 && segment.charCodeAt(0) < 128) return 1
+  let width = 0
+  for (const part of segment) {
+    if (/[\p{Mn}\p{Me}\u200c\u200d]/u.test(part)) continue
+    width += /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Co}\p{Cn}]/u.test(part)
+      ? 2
+      : eastAsianWidth(part.codePointAt(0)!)
+  }
+  return Math.max(segment.includes('\uFE0F') || segment.includes('\u20E3') ? 2 : 1, width)
+}
+
+// Walk the line once. Remember the width up to the last space so we can
+// carry the next word onto a new line without measuring the suffix again.
 function wrap(lines: string[], prefix: string, value: string) {
   const text = sanitize(value).replace(/[\u2028\u2029]/g, ' ')
   const limit = Math.max(24, process.stdout.columns || 80) - prefix.length
   const padding = ' '.repeat(prefix.length)
-  let segments: Intl.Segments | undefined
   let from = 0
-  do {
-    const rest = text.slice(from)
-    const { index, truncated } = measure(rest, { limit })
-    const start = from ? padding : prefix
-    if (!truncated) {
-      lines.push(start + rest)
-      return
+  let used = 0
+  let space = -1
+  let throughSpace = 0
+  const emit = (end: number) => lines.push((from ? padding : prefix) + text.slice(from, end))
+
+  // ASCII needs no grapheme segmentation, even for a large thread.
+  const parts = /[^\x20-\x7e]/.test(text)
+    ? (characters ??= new Intl.Segmenter('en', { granularity: 'grapheme' })).segment(text)
+    : text
+  let next = 0
+  for (const part of parts) {
+    const segment = typeof part === 'string' ? part : part.segment
+    const index = next
+    next += segment.length
+    const width = columns(segment)
+    used += width
+    if (segment === ' ' && index > from) {
+      space = index
+      throughSpace = used
     }
-    const space = rest.lastIndexOf(' ', index)
-    if (space > 0) {
-      lines.push(start + rest.slice(0, space))
-      from += space + 1
-    } else {
-      // Keep a character together even if the width estimate falls inside it.
-      segments ??= new Intl.Segmenter().segment(text)
-      const next = segments.containing(from + index)
-      const end = !next ? text.length : next.index > from ? next.index : from + next.segment.length
-      lines.push(start + text.slice(from, end))
-      from = end
+    if (used <= limit || index === from) continue
+    if (space > from) {
+      emit(space)
+      from = space + 1
+      used -= throughSpace
+      space = -1
+      if (used <= limit || index === from) continue
     }
-  } while (from < text.length)
+    // No break fits, even after moving the last word. Split the word.
+    emit(index)
+    from = index
+    used = width
+  }
+  if (from < text.length || !text) emit(text.length)
 }
 
 // Each message is a block. Keep line breaks and indent every body line so a
