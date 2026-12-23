@@ -2,9 +2,9 @@
   {
     "id": "csv",
     "group": "File formats and URLs",
-    "name": "Mapped CSV",
+    "name": "Mapped CSV and TSV",
     "input": "File",
-    "request": "One UTF-8 table or a folder of related tables",
+    "request": "One UTF-8 CSV or TSV file or a folder of related tables",
     "check": "Check headers, encoding, dates, duplicates and row counts. Use a stable source ID for each post. Changed records need manual review.",
     "references": ["https://quackback.io/migration-service"]
   },
@@ -13,8 +13,8 @@
     "group": "File formats and URLs",
     "name": "Quackback intermediate CSV",
     "input": "Files",
-    "request": "Posts, comments, votes and notes from the existing Bun workflow",
-    "check": "Preserve comment IDs and parent IDs. Separate internal notes from public replies. Flag orphan relationships.",
+    "request": "A posts CSV with IDs, titles, bodies and author names or emails. Include separate comment, vote and note files for local checks.",
+    "check": "Keep comment and parent IDs. Separate internal notes from public replies. To exclude all related tables, use --posts-only with both import inspect --map and import plan --map.",
     "references": []
   },
   {
@@ -49,8 +49,8 @@
     "group": "File formats and URLs",
     "name": "JSON and JSON Lines",
     "input": "Files",
-    "request": "Documented Quackback records or an explicit mapping for .json and .jsonl",
-    "check": "Require entity type, schema version, source identity and relationship keys. Reject arbitrary unrecognised structures.",
+    "request": "An array of flat objects in .json or one object per line in .jsonl or .ndjson",
+    "check": "Use one value per field. Map a stable ID, a title and an author name or email for each post. Keep IDs as strings.",
     "references": []
   },
   {
@@ -74,10 +74,10 @@
   {
     "id": "spreadsheet",
     "group": "File formats and URLs",
-    "name": "TSV and Excel",
+    "name": "Excel workbooks",
     "input": "File",
-    "request": "A tab-separated file or selected .xlsx worksheets with column mappings",
-    "check": "Preserve leading zeros and dates. Skip macros and formulas. CSV export covers most early use cases.",
+    "request": "The original workbook and a separate export of each selected worksheet",
+    "check": "Preserve leading zeros and dates. Export values without macros or formulas.",
     "references": []
   },
   {
@@ -288,8 +288,8 @@
     "name": "Docusaurus",
     "input": "Folder or URL",
     "request": "docs, sidebars, versions.json, versioned_docs, translations and static assets",
-    "check": "Check the docs directory, version folders, static assets and generated navigation. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
-    "references": ["https://docusaurus.io/docs/versioning"]
+    "check": "Check the docs directory, version folders, static assets and generated navigation. The reader assumes the default /docs route and skips partials with an underscore prefix. Check custom paths separately. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
+    "references": ["https://docusaurus.io/docs/versioning", "https://docusaurus.io/docs/create-doc"]
   },
   {
     "id": "mintlify",

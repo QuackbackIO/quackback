@@ -187,12 +187,22 @@ async function check(client: Client, diagnose = false): Promise<Result> {
 
 async function login(opts: Options): Promise<Result> {
   requireProfilesOnly()
+  if (opts.replace && (!opts.profile || !opts.url))
+    usage(
+      'Use --replace with --profile NAME and --url ORIGIN. Run quackback auth list to check both.'
+    )
   const selected = profileOf(opts)
   let name = nameOf(selected ?? 'default')
   const profiles = new Profiles()
-  if (interactive(opts) && !opts.withToken && (opts.url === undefined || opts.browser)) {
+  // Validate explicit targets and script flags first. The interactive chooser
+  // can open a browser, so defer that path until we know we can save a key.
+  const prompt = interactive(opts) && !opts.withToken
+  const direct = !prompt || opts.url !== undefined ? await destination(opts) : undefined
+  const previous = opts.replace ? await profiles.forReplacement(name, direct!.origin) : undefined
+  if (previous) await requireKeychain()
+  else if (prompt || (opts.withToken && !process.stdin.isTTY)) {
     const state = await profiles.read()
-    if (opts.url === undefined && state.profiles.length > 0) {
+    if (prompt && opts.url === undefined && state.profiles.length > 0) {
       const rows = state.profiles.map(({ name, origin, workspaceName, workspaceId, hosting }) => ({
         name,
         hosting: hostLabel(hosting),
@@ -206,12 +216,12 @@ async function login(opts: Options): Promise<Result> {
       )
     }
     while (state.profiles.some((p) => p.name === name)) {
-      if (selected !== undefined)
+      if (!prompt || selected !== undefined)
         throw new Problem(
           'profile_exists',
           'This profile already exists. Use auth switch ' +
             name +
-            ' or choose a different --profile.'
+            ' or choose a different --profile. To change its key, use --replace with --profile and --url.'
         )
       const input = await question(
         'Profile ' +
@@ -226,22 +236,36 @@ async function login(opts: Options): Promise<Result> {
     }
     await requireKeychain()
   }
-  const target = await destination(opts)
+  const target = direct ?? (await destination(opts))
   const { origin } = target
+  if (previous && interactive(opts) && !opts.withToken)
+    process.stderr.write(
+      'Replace the key for profile ' +
+        name +
+        ' on ' +
+        destinationLabel(origin, previous.workspaceName, previous.workspaceId, previous.hosting) +
+        '. The saved default will stay the same.\n'
+    )
   if (target.method === 'key' && interactive(opts) && !opts.withToken)
     process.stderr.write(
       'Workspace  ' +
         origin +
         '\nFor browser approval run auth login --url ' +
         origin +
-        ' --browser.\n'
+        (previous ? ' --replace --profile ' + name : '') +
+        ' --browser\n'
     )
-  const grant = target.method === 'browser' ? await browserKey(target, opts) : undefined
+  const grant =
+    target.method === 'browser'
+      ? await browserKey({ ...target, expected: previous?.hosting ?? target.expected }, opts)
+      : undefined
   const key = grant?.key ?? tokenOf(await readToken(opts))
   try {
-    const me = await verified(new Client({ origin, key, workspaceId: grant?.workspaceId }))
+    const me = await verified(
+      new Client({ origin, key, workspaceId: grant?.workspaceId ?? previous?.workspaceId })
+    )
     const hosting = me.deployment?.hosting
-    const expected = grant?.hosting ?? target.expected
+    const expected = grant?.hosting ?? previous?.hosting ?? target.expected
     if (expected && hosting && hosting !== expected)
       throw new Problem(
         'hosting_mismatch',
@@ -253,23 +277,41 @@ async function login(opts: Options): Promise<Result> {
         'The workspace could not verify scoped personal access.'
       )
     const { workspaceId, workspaceName } = me
-    await profiles.add(name, { origin, key, workspaceId, workspaceName, hosting })
+    const saved = await profiles.saveLogin(
+      name,
+      { origin, key, workspaceId, workspaceName, hosting },
+      previous
+    )
+    const selection = profileSelection(saved.names, saved.active)
+    const warning = saved.cleanupFailed
+      ? 'The new key is saved. The keyring could not remove the old local key. Check the new key before revoking the old one in Quackback.'
+      : undefined
+    const savedHosting = !hosting && saved.display.hosting
+    const meta = previous
+      ? { ...selection, replaced: true, warning, ...(savedHosting && { hostingSource: 'saved' }) }
+      : selection
     return {
       data: {
         profile: name,
         origin,
         workspaceId,
-        workspaceName,
-        hosting: hosting ?? 'unknown',
+        workspaceName: saved.display.workspaceName,
+        hosting: saved.display.hosting ?? 'unknown',
         status: 'verified',
       },
+      meta,
       human:
-        'Saved ' +
+        (previous ? 'Replaced the key for profile ' : 'Saved default profile ') +
         name +
         ' for ' +
-        destinationLabel(origin, workspaceName, workspaceId, hosting) +
+        destinationLabel(origin, saved.display.workspaceName, workspaceId, saved.display.hosting) +
         '.' +
-        (grant ? '\nApproved scopes  ' + me.scopes!.join(', ') : ''),
+        (savedHosting ? '\nThe server omitted the hosting mode. Showing the saved value.' : '') +
+        (previous && saved.active ? '\nSaved default  ' + saved.active : '') +
+        (previous ? '\nCheck access with quackback auth status --profile ' + name : '') +
+        (warning ? '\n' + warning : '') +
+        (grant ? '\nApproved scopes  ' + me.scopes!.join(', ') : '') +
+        (meta.note ? '\n' + meta.note : ''),
     }
   } catch (e) {
     if (!grant) throw e
@@ -282,7 +324,9 @@ async function login(opts: Options): Promise<Result> {
 }
 async function doctor(opts: Options): Promise<Result> {
   if (opts.url === undefined) return check(await connect(opts), true)
-  requireProfilesOnly()
+  requireProfilesOnly(
+    'Omit --url to check the environment credentials, or unset QUACKBACK_URL and QUACKBACK_API_KEY for a public check.'
+  )
   if (profileOf(opts) !== undefined)
     usage('Choose --url for a public check or a profile for an authenticated check.')
   const origin = originOf(opts.url)
@@ -332,15 +376,59 @@ async function doctor(opts: Options): Promise<Result> {
     ].join('\n'),
   }
 }
-// auth list is offline. Explain selection without reading or verifying a key.
-function environmentHint(opts: Options): string {
+const firstLogin =
+  process.platform === 'linux'
+    ? 'Run quackback auth login --profile <name> to sign in.'
+    : 'Set QUACKBACK_URL and QUACKBACK_API_KEY together to connect without a saved profile.'
+
+// Describe the same precedence as connect() without reading a key. Never
+// interpolate an unknown flag or environment value in the output.
+function profileSelection(names: string[], savedDefault: string | null, flag?: string) {
   const { QUACKBACK_URL: url, QUACKBACK_API_KEY: key } = process.env
-  if (url === undefined && key === undefined) return ''
-  if (!url || !key)
-    return 'Set both QUACKBACK_URL and QUACKBACK_API_KEY or unset both to use a profile.'
-  if (profileOf(opts) !== undefined)
-    return 'Remove --profile and unset QUACKBACK_PROFILE to use the environment credentials.'
-  return 'The CLI uses QUACKBACK_URL and QUACKBACK_API_KEY. Run quackback auth status to verify the connection.'
+  const selected = flag ?? process.env.QUACKBACK_PROFILE
+  if (url !== undefined || key !== undefined) {
+    const note =
+      !url || !key
+        ? 'Set both QUACKBACK_URL and QUACKBACK_API_KEY or unset both to use a profile.'
+        : selected !== undefined
+          ? 'Remove --profile and unset QUACKBACK_PROFILE to use the environment credentials.'
+          : 'The CLI uses QUACKBACK_URL and QUACKBACK_API_KEY. Run quackback auth status to verify the connection.'
+    return {
+      savedDefault,
+      effectiveProfile: null,
+      selectionSource: url && key && selected === undefined ? 'environment' : 'conflict',
+      note,
+    }
+  }
+  if (selected === undefined)
+    return {
+      savedDefault,
+      effectiveProfile: savedDefault,
+      selectionSource: savedDefault ? 'default' : 'none',
+      note:
+        savedDefault || !names.length
+          ? undefined
+          : 'No default profile. Run quackback auth switch <name>.',
+    }
+  const selectionSource = flag !== undefined ? '--profile' : 'QUACKBACK_PROFILE'
+  const effectiveProfile = names.includes(selected) ? selected : null
+  const note = effectiveProfile
+    ? selectionSource + ' selects ' + effectiveProfile + '.'
+    : selectionSource +
+      ' does not match a saved profile. ' +
+      (names.length
+        ? 'Use --profile with a saved name.'
+        : (flag === undefined ? 'Unset QUACKBACK_PROFILE. ' : '') + firstLogin)
+  return {
+    savedDefault,
+    effectiveProfile,
+    selectionSource,
+    note:
+      note +
+      (flag === undefined && savedDefault && effectiveProfile !== savedDefault
+        ? ' Run unset QUACKBACK_PROFILE to use the saved default.'
+        : ''),
+  }
 }
 
 export function authCommands(): Spec[] {
@@ -350,9 +438,10 @@ export function authCommands(): Spec[] {
       keywords: 'signin sign-in',
       effect: 'local-write',
       description:
-        'Choose Cloud or self-hosted, verify access and save a named profile in the OS keychain',
+        'Verify Cloud or self-hosted access and save a profile with Linux Secret Service',
       options: [
         ['--url <origin>', 'HTTPS workspace origin'],
+        ['--replace', 'Replace the key for --profile at the same --url and keep the saved default'],
         ['--with-token', 'Read one key from stdin'],
         ['--cloud', 'Select a Cloud workspace in the browser'],
         ['--new-workspace', 'Open Cloud workspace creation with --cloud'],
@@ -377,7 +466,11 @@ export function authCommands(): Spec[] {
       example: 'quackback auth list',
       async run(_, opts) {
         const { profiles, active } = await new Profiles().read()
-        const hint = environmentHint(opts)
+        const meta = profileSelection(
+          profiles.map((p) => p.name),
+          active,
+          opts.profile
+        )
         const data = profiles.map(({ name, origin, workspaceId, workspaceName, hosting }) => ({
           name,
           hosting: hosting ?? 'unknown',
@@ -388,21 +481,18 @@ export function authCommands(): Spec[] {
         }))
         return {
           data,
+          meta,
           human: data.length
             ? [
-                table(data, [
-                  'name',
-                  'hosting',
-                  'workspaceName',
-                  'origin',
-                  'workspaceId',
-                  'active',
-                ]),
-                hint,
+                table(
+                  data.map(({ active, ...p }) => ({ ...p, default: active })),
+                  ['name', 'hosting', 'workspaceName', 'origin', 'workspaceId', 'default']
+                ),
+                meta.note,
               ]
                 .filter(Boolean)
                 .join('\n')
-            : 'No saved profiles. ' + (hint || 'Run quackback auth login to sign in.'),
+            : 'No saved profiles. ' + (meta.note || firstLogin),
         }
       },
     },
@@ -416,10 +506,17 @@ export function authCommands(): Spec[] {
       async run([name], opts) {
         requireProfilesOnly()
         if (opts.profile) usage('Choose a profile using the positional name only.')
-        const p = await new Profiles().select(name!)
+        const { profile: p, names } = await new Profiles().select(name!)
+        const meta = profileSelection(names, p.name)
         return {
           data: { profile: p.name, origin: p.origin },
-          human: `Active profile: ${p.name} · ${destinationLabel(p.origin, p.workspaceName, p.workspaceId, p.hosting)}`,
+          meta,
+          human: [
+            `Saved default profile ${p.name} · ${destinationLabel(p.origin, p.workspaceName, p.workspaceId, p.hosting)}`,
+            meta.note,
+          ]
+            .filter(Boolean)
+            .join('\n'),
         }
       },
     },

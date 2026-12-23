@@ -89,6 +89,9 @@ export function deploymentRestriction(
   billingManager = false
 ): string | undefined {
   if (!d) return
+  // A managed workspace can temporarily lack its subscription data. Looking
+  // up a receipt only needs the original personal key and billing permission.
+  if (command === 'billing review' && d.hosting === 'cloud') return
   if (command.startsWith('billing ') && (!d.billing || d.hosting !== 'cloud'))
     return 'Cloud billing is unavailable on this workspace.'
   // The provider decides plan-specific eligibility when reviewing a change.

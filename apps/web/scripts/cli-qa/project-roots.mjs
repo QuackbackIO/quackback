@@ -18,10 +18,15 @@ async function exercise(type, { dir, cli, file, sql, check, categoryId, authorId
         [2, 3],
         [5, 0],
       ]
-    : [
-        [0, 1],
-        [1, 0],
-      ]
+    : type === 'mkdocs'
+      ? [
+          [0, 1, '#faq-tips-1'],
+          [1, 0, '#overview-info'],
+        ]
+      : [
+          [0, 1],
+          [1, 0],
+        ]
   await packedFixture(input, join(dir, 'docs.zip'))
   const proof = { type }
   await check(
@@ -83,10 +88,12 @@ async function exercise(type, { dir, cli, file, sql, check, categoryId, authorId
       assert.ok(
         drafts.every((row) => row.published_at === null && !row.content.includes('EXCLUDED_BODY'))
       )
-      for (const [source, dest] of links) {
+      for (const [source, dest, fragment = ''] of links) {
         const r = drafts[dest]
         assert.ok(
-          drafts[source].content.includes('](/hc/en/articles/' + r.url_id + '-' + r.slug + ')')
+          drafts[source].content.includes(
+            '](/hc/en/articles/' + r.url_id + '-' + r.slug + fragment + ')'
+          )
         )
       }
       proof.verified = ids.length

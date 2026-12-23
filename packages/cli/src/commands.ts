@@ -60,6 +60,7 @@ export function commands(root: Command): Spec[] {
         sourceOption,
         mapOption,
         ['--write-map <file>', 'Create a suggested mapping without overwriting a file'],
+        ['--include-labels', 'Add source status and board labels to the private feedback map'],
         reportOption,
         [
           '--posts-only',
