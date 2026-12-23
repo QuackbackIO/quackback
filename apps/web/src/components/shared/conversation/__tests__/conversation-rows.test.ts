@@ -28,6 +28,19 @@ const base = {
   showCsat: false,
 }
 
+describe('a survey whose public reply has been removed', () => {
+  it('releases the composer without consuming any other prompt', () => {
+    const block = { ...csatBlock, allowTypingInterrupt: false }
+    const answered = agentMsg('survey1', { block, surveyAnswered: true })
+    expect(deriveComposerLock([answered], 'closed')).toEqual({ disabled: false, lockedBy: null })
+    expect(hasCsatBlockMessage([answered])).toBe(true)
+    expect(deriveComposerLock([answered, agentMsg('survey2', { block })], 'closed')).toEqual({
+      disabled: true,
+      lockedBy: 'csat',
+    })
+  })
+})
+
 describe('buildConversationRows', () => {
   it('returns no rows for an empty, flag-less thread', () => {
     expect(buildConversationRows(base)).toEqual([])

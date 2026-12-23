@@ -320,6 +320,40 @@ for (const deleted of [false, true])
               .toMatchObject({ csat_rating: 2, status: 'closed' })
             const replies = (await messagesOf(chat)).filter((m) => m.sender_type === 'visitor')
             expect(replies.map((m) => m.content)).toEqual([marker, CSAT_FACES[1]])
+            // Deleting the public answer must not trap the visitor in
+            // a survey whose next tap the server will always reject.
+            const editor = second.locator('.ProseMirror[contenteditable="true"]').last()
+            await expect.soft(editor, 'the visitor can type after a rejected retry').toBeVisible({
+              timeout: 10000,
+            })
+            await second.goto('/widget')
+            await second.getByRole('button', { name: 'Messages', exact: true }).click()
+            await second
+              .getByText(/How did we do/)
+              .first()
+              .click({ timeout: 15000 })
+            await expect(second.getByText(marker, { exact: true }).last()).toBeVisible({
+              timeout: 15000,
+            })
+            await expect.soft(great).toHaveCount(0)
+            await expect.soft(comment).toHaveCount(0)
+            await expect.soft(second.getByText(CSAT_FACES[1], { exact: true })).toHaveCount(0)
+            await expect(
+              editor,
+              'the visitor can still type after reopening Messenger'
+            ).toBeVisible({
+              timeout: 10000,
+            })
+            await editor.fill('I have another question.')
+            await second.getByRole('button', { name: 'Send', exact: true }).click()
+            await expect
+              .poll(async () =>
+                (await messagesOf(chat)).filter(
+                  (m) => m.sender_type === 'visitor' && m.content === 'I have another question.'
+                )
+              )
+              .toHaveLength(1)
+            await expect.poll(async () => (await conversationRow(chat)).status).toBe('open')
             return
           }
           await expect(comment).toBeVisible({ timeout: 15000 })

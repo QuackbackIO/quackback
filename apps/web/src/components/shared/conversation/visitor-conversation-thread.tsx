@@ -76,6 +76,7 @@ import {
 import {
   applyVisitorThreadEvent,
   appendSentVisitorMessage,
+  markSurveyAnswered,
   prependOlderVisitorMessages,
   type VisitorThreadCache,
 } from '@/components/conversation/events-reducer'
@@ -886,8 +887,15 @@ export function VisitorConversationThread({
           error instanceof Error &&
           'code' in error &&
           error.code === 'MESSAGE_NOT_FOUND'
-        )
+        ) {
+          streamEventCountRef.current++
+          queryClient.setQueryData(
+            conversationKeys.visitorThread(conversationId),
+            (prev: VisitorThreadCache | undefined) =>
+              markSurveyAnswered(prev, blockReply.inReplyToMessageId)
+          )
           return 'removed'
+        }
         // Leave it tappable again for a retry.
         sendThrottle.noteFailure(error)
         return 'failed'
@@ -1392,7 +1400,7 @@ export function VisitorConversationThread({
                 }
               />
             )}
-            {block.kind === 'csat' && (
+            {block.kind === 'csat' && !m.surveyAnswered && (
               <BlockCsatRow
                 block={block}
                 state={row.blockState}

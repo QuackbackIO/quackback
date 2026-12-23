@@ -103,6 +103,7 @@ import {
   type AuthorAudiences,
 } from '../principals/principal-display'
 import { toMessageDTO } from '@/lib/server/messages/message-core'
+import { withAnsweredSurveys } from './visitor-survey'
 import { aggregateReactions } from '@/lib/shared'
 import { truncate } from '@/lib/shared/utils/string'
 import type { Channel } from '@/lib/shared/channels'
@@ -1149,12 +1150,13 @@ export async function listMissedMessagesForBackfill(
     missed.map((m) => m.principalId),
     { preferAccountName: opts.includeInternal, forCustomer: true }
   )
-  return missed.map((m) =>
+  const messages = missed.map((m) =>
     toMessageDTO(
       m,
       m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null
     )
   )
+  return opts.includeInternal ? messages : withAnsweredSurveys(conversationId, messages)
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,6 +1219,8 @@ export async function listMessages(
     strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
+    /** Only the interactive visitor thread needs to restore a survey's state. */
+    visitorSurveyState?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
     linkedTicketViewer?: Actor
     /** Agent surfaces show the account name. Posts and the visitor widget do not. */
@@ -1271,15 +1275,18 @@ export async function listMessages(
     const translatedFrom = m.metadata?.translatedFrom
     if (translatedFrom) translatedFromPointers.set(m.id, translatedFrom)
   }
+  const messages = page.map((m) =>
+    // System events have a null principal and therefore no author.
+    toMessageDTO(
+      m,
+      m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
+      assistantPrincipalId
+    )
+  )
   return {
-    messages: page.map((m) =>
-      // System events have a null principal and therefore no author.
-      toMessageDTO(
-        m,
-        m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
-        assistantPrincipalId
-      )
-    ),
+    messages: opts?.visitorSurveyState
+      ? await withAnsweredSurveys(conversationId, messages)
+      : messages,
     hasMore,
     nextCursor: page[0]?.id ?? null,
     postSuggestions,
