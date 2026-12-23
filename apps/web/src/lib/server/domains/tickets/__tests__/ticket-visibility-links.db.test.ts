@@ -337,7 +337,7 @@ describe('ticket link writes check visibility (real DB, rolled back)', () => {
       ).toHaveLength(1)
       expect(emitTicketCreated).toHaveBeenCalledTimes(1)
       expect(publishConversationEvent).toHaveBeenCalledTimes(1)
-      expect(emitTicketCreated).toHaveBeenCalledBefore(publishConversationEvent)
+      expect(emitTicketCreated).toHaveBeenCalledBefore(vi.mocked(publishConversationEvent))
     })
 
     it('publishes the converted deadline while preserving the creation event', async () => {
