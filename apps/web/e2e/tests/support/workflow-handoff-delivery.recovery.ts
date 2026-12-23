@@ -210,22 +210,19 @@ for (const [queued, at, model] of [
         AND payload->>'conversationId'=${chat}`
             await app.start(request)
           }
-          if (queued)
-            await pollFor(
-              'original AI job settled',
-              async () =>
-                (
-                  await sql`SELECT job_id FROM job_queue WHERE job_id=${initialTurns[0].job_id} AND status='succeeded'`
-                )[0],
-              { timeoutMs: 30000 }
-            )
+          // Once the provider has started, a stopped assistant turn can
+          // deliberately finish in review. Never mask a different failure or
+          // require a second call to the provider to recover the handoff.
+          const interrupted = queued && at === 'during classification'
           const idle = async () =>
             pollFor(
               'all conversation jobs settled',
               async () => {
                 const rows = await sql`SELECT queue,status FROM job_queue j WHERE queue IN
         ('workflow-dispatch','workflow-assistant-turn',${delivery},'events','event-dispatch','event-reactions','workflow-rating')
-        AND status<>'succeeded' AND (
+        AND status<>'succeeded'
+        AND NOT (${interrupted} AND queue='workflow-assistant-turn' AND status='failed'
+          AND coalesce(last_error,'') LIKE '%Assistant turn may already have started.%') AND (
           payload->>'conversationId'=${chat} OR payload#>>'{event,data,conversationId}'=${chat}
           OR payload#>>'{event,data,message,conversationId}'=${chat}
           OR payload#>>'{event,data,conversation,id}'=${chat}
@@ -241,6 +238,16 @@ for (const [queued, at, model] of [
             })
             expect(sweep).toMatchObject({ ok: true, job: 'workflow-sweep' })
             await idle()
+          }
+          if (queued) {
+            const turns = await sql`SELECT job_id,status,last_error FROM job_queue
+              WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}`
+            for (const job of initialTurns)
+              expect(turns.some((t) => t.job_id === job.job_id)).toBe(true)
+            const failed = turns.filter((t) => t.status !== 'succeeded')
+            expect(failed.length).toBeLessThanOrEqual(interrupted ? 1 : 0)
+            if (failed.length)
+              expect(failed[0].last_error).toContain('Assistant turn may already have started.')
           }
           const after = await observed(chat, id, team.id)
           const publicCount = await count()
