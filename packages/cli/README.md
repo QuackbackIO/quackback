@@ -557,10 +557,15 @@ quackback billing status
 quackback billing invoices
 ```
 
-Use the review ID from the first response. Reviews and outcomes are available for one day.
+Use the review ID from the first response. Reviews and outcomes are available for one day. If Cloud subscription data is temporarily unavailable, you can still run `billing review` with the original personal key and billing permission.
 
+- A `reviewed` result means the server has no submission recorded yet. Use the original private file with `quackback billing apply <file>` if you still want the change. After a dry run, save the review with `--out`. If a submission was interrupted and you have no file, wait for the review to expire and check the subscription before starting again. The CLI uses the local clock to flag expiry.
+- A `declined` result means the request was refused. Check the subscription before creating another review.
+- A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
+- Canceling during a trial ends the trial immediately and moves the workspace to Free. Any separate branding add-on stays active and is still billed. For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
+- Starting a trial does not start a paid plan or charge you. After approval, `quackback billing status` shows when the trial ends.
 - A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
-- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan and `data.scheduledDowngrade`. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
+- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
 - If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
 - An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
 - `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
@@ -636,7 +641,11 @@ If `posts update` exits with code 12 or returns HTTP 404, check the workspace an
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
-A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. Check `quackback billing status` with a billing administrator. Retry only after changing the request or resolving the limit.
+A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. A billing administrator can check the board limit with `quackback billing usage`. Follow `error.hint` for the specific limit.
+
+Daily invitation limits are separate from billing usage. Each team or portal invitation email counts against its own limit for 24 hours. Canceling an invitation does not reduce that count. If the server refuses a send, wait until the count is below the limit. If the limit is zero or missing, ask a workspace administrator to check it.
+
+A portal invitation marked `held` is queued. Do not resend it. Quackback sends it automatically if the daily limit allows before it expires. Portal invitations expire after 30 days. Run `quackback portal-invitations list --json --all --limit 100` and check `expiresAt` and `status`. If an older CLI or server rejects `--status expired`, leave out `--status` and check each row. If the expiry date has passed and the status is still `held` or `pending`, you can cancel the invitation. If the status is `expired`, no cancellation is needed. Send a new invitation only if the person still needs access.
 
 When the workspace plan disables a feature, the CLI exits with 1 and returns `entitlement_required`. For known identifiers, `error.entitlement` names the feature and `error.currentPlan` gives the current plan. `error.requiredPlan` appears only when the server names a recognized minimum plan above the current one or the current plan is unknown. A workspace can have a feature disabled even on a plan that normally includes it. Ask a billing administrator to review feature access. The CLI never follows an upgrade link or retries a refused request automatically.
 
