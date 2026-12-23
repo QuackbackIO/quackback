@@ -422,11 +422,14 @@ async function tryResumeInputWait(
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
   outcome: AssistantOutcome,
-  eventType: EventData['type'],
+  event: EventData,
   progress?: DispatchProgress,
   closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
-  const run = await findWaitingCustomerFacingRun(conversationId)
+  const run =
+    event.type === 'conversation.status_changed'
+      ? await findWaitingCustomerFacingRun(conversationId, event.id)
+      : await findWaitingCustomerFacingRun(conversationId)
   if (!run || run.id === closingRunId) return null
 
   const cursor = readCursor(run)
@@ -436,7 +439,7 @@ async function tryResumeAssistantWait(
     assistantOutcome: outcome,
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
-    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
+    claimEvent: event.type === 'assistant.handed_off' ? 'block_engaged' : undefined,
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
@@ -597,6 +600,7 @@ export async function dispatchWorkflowsForEvent(
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
     ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
+    ...(isClose ? { closeEventId: event.id } : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }
 
@@ -630,7 +634,7 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeAssistantWait(
           trigger.conversationId,
           assistantOutcome,
-          event.type,
+          event,
           progress,
           closingRunId
         )
@@ -662,7 +666,7 @@ export async function dispatchWorkflowsForEvent(
       progress,
     })
     // A preserved run may still own the exclusive slot. Let dispatch check.
-    if (!isVisitorMessage && !closingRunId) activeCustomerFacingRunHint = false
+    if (!isVisitorMessage && !isClose) activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
     await interruptWaitingRuns(trigger.conversationId, {
       ...preserve,

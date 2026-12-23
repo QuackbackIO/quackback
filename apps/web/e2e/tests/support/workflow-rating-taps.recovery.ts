@@ -14,6 +14,7 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { withSettings, WIDGET_BASELINE } from '../../support/isolated-settings'
@@ -346,3 +347,303 @@ for (const deleted of [false, true])
       }
     }
   )
+
+const dispatchJob = async (chat: string, type: string, status: 'pending' | 'succeeded') =>
+  pollFor(
+    type + ' to be ' + status,
+    async () =>
+      (
+        await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+    AND status=${status} AND payload#>>'{event,type}'=${type} AND
+      (payload#>>'{event,data,conversation,id}'=${chat} OR payload#>>'{event,data,message,conversationId}'=${chat})
+      ORDER BY created_at DESC`
+      )[0],
+    { timeoutMs: 45000 }
+  )
+// Recreate historical cursor shapes without changing the original event or
+// its job. Only the saved boundary tells a retry whether this run saw it.
+const cutoffs = ['missing', 'below', 'equal', 'above'] as const
+type Cutoff = (typeof cutoffs)[number]
+async function priorCursor(run: string, job: string, cutoff: Cutoff) {
+  const sql = supportDb()
+  const [row] = await sql`SELECT e.id::text as position FROM events e
+    JOIN job_queue j ON j.payload#>>'{event,id}'=e.event_id WHERE j.job_id=${job}
+    AND e.type='conversation.status_changed' AND e.payload->>'newStatus'='closed'`
+  const position = BigInt(row.position) + (cutoff === 'below' ? -1n : cutoff === 'above' ? 1n : 0n)
+  const updated = await sql`UPDATE workflow_runs SET cursor=CASE WHEN ${cutoff}='missing'
+    THEN cursor-'manualThroughEvent'
+    ELSE jsonb_set(cursor,'{manualThroughEvent}',to_jsonb(${position.toString()}::text)) END
+    WHERE id=${run} AND state='waiting' RETURNING id`
+  expect(updated).toHaveLength(1)
+}
+
+for (const timing of [
+  'before',
+  'delayed',
+  'delayed with a second survey',
+  'later',
+  ...cutoffs,
+] as const) {
+  test(
+    'a manual survey started after a close (' + timing + ')',
+    async ({ marker, request, newTeammate, playwright }) => {
+      // Control the order of delivery without changing the original event.
+      await app.crash()
+      await app.start(request, { pauseDispatch: true })
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const sql = supportDb()
+      try {
+        const onClose: WorkflowSpec = {
+          name: 'Review the close',
+          class: 'background',
+          triggerType: 'conversation.status_changed',
+          live: true,
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              {
+                id: 'review',
+                type: 'action',
+                action: { type: 'add_note', body: 'Review the refund' },
+              },
+            ],
+            edges: [{ from: 'start', to: 'review' }],
+          },
+        }
+        const workflows = [survey, onClose]
+        if (timing === 'delayed with a second survey') {
+          workflows.push({
+            ...survey,
+            name: 'Survey on close',
+            triggerType: 'conversation.status_changed',
+          })
+        }
+        await withWorkflows(workflows, async ([id, rule, alternative]) => {
+          const { id: chat } = await startPortalConversation(visitor, customer, marker)
+          await dispatchJob(chat, 'message.created', 'pending')
+          const change = (status: 'open' | 'closed') =>
+            fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
+          await change('closed')
+          const close = await dispatchJob(chat, 'conversation.status_changed', 'pending')
+          const held = timing !== 'before' && timing !== 'later'
+          if (held)
+            await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes' WHERE job_id=${close.job_id}`
+          await app.crash()
+          await app.start(request)
+          await dispatchJob(chat, 'message.created', 'succeeded')
+          if (!held)
+            expect(
+              (await dispatchJob(chat, 'conversation.status_changed', 'succeeded')).job_id
+            ).toBe(close.job_id)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const parked = await waitForRun(chat, id, 'waiting')
+          expect(parked.cursor.waitKind).toBe('input')
+          const block = String(parked.cursor.blockMessageId)
+          if (held && timing !== 'delayed' && timing !== 'delayed with a second survey') {
+            await priorCursor(parked.id, close.job_id, timing)
+          }
+          if (held) {
+            const woke =
+              await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close.job_id} AND status='pending' RETURNING job_id`
+            expect(woke).toHaveLength(1)
+            expect(
+              (await dispatchJob(chat, 'conversation.status_changed', 'succeeded')).job_id
+            ).toBe(close.job_id)
+          }
+          // The close still belongs to the status rule, even when it must
+          // leave the newer survey alone.
+          await waitForRun(chat, rule, 'done')
+          // Only one survey can own the customer-facing slot.
+          if (alternative) expect(await runsFor(chat, alternative)).toEqual([])
+          expect(await runsFor(chat, rule)).toHaveLength(1)
+          if (timing === 'missing' || timing === 'below') {
+            await waitForRun(chat, id, 'interrupted')
+            return
+          }
+          if (timing === 'later') {
+            await change('open')
+            await change('closed')
+            await waitForRun(chat, id, 'interrupted')
+            expect((await conversationRow(chat)).status).toBe('closed')
+            return
+          }
+          const tap = await callFn<Receipt>(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: CSAT_FACES[1],
+            blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
+          })
+          expect(tap.ok).toBe(true)
+          const run = await waitForRun(chat, id, ['interrupted', 'done'])
+          const state = await conversationRow(chat)
+          expect(state.csat_rating).toBe(2)
+          expect.soft(run.state).toBe('done')
+          expect(state.priority).toBe('urgent')
+        })
+      } finally {
+        await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
+}
+test('a fresh close takes the slot of a waiting manual menu', async ({
+  marker,
+  newTeammate,
+  playwright,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  // A survey requires a closed chat. Use buttons to park on an open chat.
+  const menu: WorkflowSpec = {
+    name: 'Manual menu ' + marker,
+    class: 'customer_facing',
+    triggerType: 'assistant.handed_off',
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'ask',
+          type: 'reply_buttons',
+          body: doc('How can we help?'),
+          options: [
+            { key: 'orders', label: 'Orders' },
+            { key: 'sales', label: 'Sales' },
+          ],
+          allowTyping: false,
+        },
+        { id: 'orders', type: 'message', body: doc('Order support') },
+        { id: 'sales', type: 'message', body: doc('Sales support') },
+      ],
+      edges: [
+        { from: 'start', to: 'ask' },
+        { from: 'ask', to: 'orders', branch: 'orders' },
+        { from: 'ask', to: 'sales', branch: 'sales' },
+      ],
+    },
+  }
+  const other: WorkflowSpec = {
+    name: 'Check back tomorrow',
+    class: 'customer_facing',
+    triggerType: 'conversation.status_changed',
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'later', type: 'wait', seconds: 3600 },
+        { id: 'check', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+      ],
+      edges: [
+        { from: 'start', to: 'later' },
+        { from: 'later', to: 'check' },
+      ],
+    },
+  }
+  try {
+    await withWorkflows([menu, other], async ([id, onClose]) => {
+      const { id: chat } = await startPortalConversation(visitor, customer, marker)
+      await dispatchJob(chat, 'message.created', 'succeeded')
+      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+      expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('input')
+      expect((await conversationRow(chat)).status).toBe('open')
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await dispatchJob(chat, 'conversation.status_changed', 'succeeded')
+      await waitForRun(chat, id, 'interrupted')
+      expect((await waitForRun(chat, onClose, 'waiting')).cursor.waitKind).toBe('timer')
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})
+
+for (const mode of ['an earlier close', 'a fresh close', ...cutoffs] as const) {
+  const earlier = mode !== 'a fresh close'
+  test(
+    'a manual AI wait receives ' + mode,
+    async ({ request, page, marker, newTeammate, playwright }) => {
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const answer = 'Your payment receipt is in your billing settings.'
+      const rule: WorkflowSpec = {
+        name: 'Find a receipt',
+        live: true,
+        class: 'customer_facing',
+        triggerType: 'assistant.handed_off',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Look for a receipt' },
+            { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            {
+              id: 'escalate',
+              type: 'action',
+              action: { type: 'set_priority', priority: 'urgent' },
+            },
+          ],
+          edges: [
+            { from: 'start', to: 'ask' },
+            { from: 'ask', to: 'resolved' },
+            { from: 'ask', to: 'escalate', branch: 'escalated' },
+          ],
+        },
+      }
+      try {
+        await withWorkflows([rule], async ([id]) => {
+          const chat = await widgetStartConversation(page, 'Where is my payment receipt? ' + marker)
+          await dispatchJob(chat, 'message.created', 'succeeded')
+          const change = (status: 'open' | 'closed') =>
+            fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
+          await app.crash()
+          await app.start(request, { pauseDispatch: true })
+          if (earlier) {
+            await change('closed')
+            await dispatchJob(chat, 'conversation.status_changed', 'pending')
+            await change('open')
+          }
+          const sql = supportDb()
+          const closeJob = async () =>
+            (
+              await sql`SELECT job_id,status FROM job_queue
+          WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='conversation.status_changed'
+          AND payload#>>'{event,data,newStatus}'='closed' AND payload#>>'{event,data,conversation,id}'=${chat}`
+            )[0]
+          await fakeAi.script({ marker, reply: answer })
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const waiting = await waitForRun(chat, id, 'waiting')
+          expect(waiting.cursor.waitKind).toBe('assistant')
+          await pollFor(
+            'the AI to answer',
+            async () => (await messagesOf(chat)).find((m) => m.content === answer),
+            { timeoutMs: 30000 }
+          )
+          if (!earlier) await change('closed')
+          await expect
+            .poll(async () => (await closeJob())?.status, { timeout: 20000 })
+            .toBe('pending')
+          const saved = await closeJob()
+          if (mode !== 'an earlier close' && mode !== 'a fresh close') {
+            await priorCursor(waiting.id, saved.job_id, mode)
+          }
+          const protectedWait = earlier && mode !== 'below' && mode !== 'missing'
+          await app.crash()
+          await app.start(request)
+          await expect
+            .poll(async () => await closeJob(), { timeout: 25000 })
+            .toMatchObject({ job_id: saved.job_id, status: 'succeeded' })
+          expect.soft((await conversationRow(chat)).priority).toBe(protectedWait ? 'none' : 'low')
+          expect(await runsFor(chat, id)).toMatchObject([
+            { id: waiting.id, state: protectedWait ? 'waiting' : 'done' },
+          ])
+        })
+      } finally {
+        await fakeAi.clear(marker)
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        await admin.dispose()
+      }
+    }
+  )
+}

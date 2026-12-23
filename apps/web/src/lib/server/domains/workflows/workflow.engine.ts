@@ -18,7 +18,6 @@ import {
   and,
   eq,
   ne,
-  desc,
   events,
   inArray,
   sql,
@@ -39,6 +38,7 @@ import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { watchTeam } from '../conversation/routing/team-watch'
 import { routesIncomingEmail } from './email-routing'
@@ -100,6 +100,7 @@ import {
   hasFrequencyCap,
   claimFrequencyCapSlot,
   findWaitingCustomerFacingRun,
+  unseenByManualRun,
 } from './dispatcher.guards'
 import { getWorkflowAbandonedAutoCloseSettings } from '@/lib/server/domains/settings/settings.workflows'
 
@@ -191,22 +192,31 @@ async function prepareBlocks(
   }
 }
 
-// Visitor writes update this conversation before inserting their outbox
-// events. Serialize with that write until the manual run exists. Queue
-// order, client timestamps and the order of message UUIDs can all differ.
+// Start means the durable insert, not the earlier eligibility check. Include
+// messages and status events already saved when that insert takes the
+// conversation lock. Later closes can still end a wait, even on retry.
 async function manualStartCursor(tx: Transaction, conversationId: ConversationId) {
   await tx
     .select({ id: conversations.id })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .for('no key update')
-  const [last] = await tx
-    .select({ id: events.id })
-    .from(events)
-    .where(and(eq(events.entityType, 'conversation_message'), eq(events.entityId, conversationId)))
-    .orderBy(desc(events.id))
-    .limit(1)
-  return last ? { manualThroughEvent: last.id.toString() } : {}
+  // Two index probes keep the lock short on long conversations. An OR
+  // across the two entity types can fetch and sort the entire transcript.
+  const result = await tx.execute(sql`
+    select greatest(
+      (select ${events.id} from ${events}
+       where ${events.entityType} = 'conversation_message' and ${events.entityId} = ${conversationId}
+       order by ${events.id} desc limit 1),
+      (select ${events.id} from ${events}
+       where ${events.entityType} = 'conversation' and ${events.entityId} = ${conversationId}
+         and ${events.type} = 'conversation.status_changed'
+       order by ${events.id} desc limit 1)
+    )::text as through
+  `)
+  const [last] = getExecuteRows<{ through: string | null }>(result)
+  if (!last) throw new Error('Could not read the manual workflow boundary')
+  return last.through ? { manualThroughEvent: last.through } : {}
 }
 
 export interface RunWorkflowOptions {
@@ -1415,6 +1425,7 @@ export async function interruptWaitingRuns(
     closingRunId?: WorkflowRun['id']
     openingMessage?: boolean
     visitorEventId?: string
+    closeEventId?: string
     progress?: DispatchProgress
   }
 ): Promise<number> {
@@ -1433,15 +1444,12 @@ export async function interruptWaitingRuns(
     filters.push(
       sql`${workflowRuns.cursor}->>'ratingMessageEventId' IS DISTINCT FROM ${opts.visitorEventId}`
     )
-    // Protect only the manual runs that already saw this message. A
-    // missing event or an older cursor keeps the usual interruption rule.
-    filters.push(sql`NOT EXISTS (
-      SELECT 1 FROM ${events}
-      WHERE ${events.eventId} = ${opts.visitorEventId}
-        AND ${events.entityId} = ${conversationId}
-        AND ${events.type} = 'message.created'
-        AND ${events.id} <= (${workflowRuns.cursor}->>'manualThroughEvent')::bigint
-    )`)
+    filters.push(unseenByManualRun(conversationId, 'message.created', opts.visitorEventId))
+  }
+  if (opts?.closeEventId) {
+    filters.push(
+      unseenByManualRun(conversationId, 'conversation.status_changed', opts.closeEventId)
+    )
   }
   if (opts?.excludeWaitKind) {
     filters.push(
