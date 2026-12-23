@@ -85,10 +85,38 @@ describe('markdownToTiptapJson', () => {
 
   test('converts images', () => {
     const result = markdownToTiptapJson('![Alt text](https://example.com/image.png)')
-    const image = result.content!.find((n) => n.type === 'image')
+    expect(result.content!.map((n) => n.type)).toEqual(['paragraph'])
+    const image = result.content![0].content!.find((n) => n.type === 'image')
     expect(image).toBeDefined()
     expect(image!.attrs?.src).toBe('https://example.com/image.png')
     expect(image!.attrs?.alt).toBe('Alt text')
+  })
+
+  test('writes an image in a list without a blank line before it', () => {
+    const src = 'https://example.com/image.png'
+    for (const markdown of [`- Save\n  ![](${src})`, `- [ ] Save\n  ![](${src})`]) {
+      const [marker] = markdown.split('Save')
+      const type = marker === '- ' ? 'listItem' : 'taskItem'
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: type === 'listItem' ? 'bulletList' : 'taskList',
+            content: [
+              {
+                type,
+                ...(type === 'taskItem' ? { attrs: { checked: false } } : {}),
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'Save' }] },
+                  { type: 'paragraph', content: [{ type: 'image', attrs: { src } }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      expect(tiptapJsonToMarkdown(doc)).toBe(markdown)
+    }
   })
 
   test('converts blockquotes', () => {

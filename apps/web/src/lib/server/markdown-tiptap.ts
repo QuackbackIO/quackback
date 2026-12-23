@@ -18,6 +18,7 @@ import TableHeader from '@tiptap/extension-table-header'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
+import { wrapBlockImages } from '@/lib/shared/block-images'
 import { parseEmbedUrl } from '@/lib/shared/embeds/parse-embed-url'
 import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 import { preTextLinks } from '@/lib/shared/email-pre-links'
@@ -416,10 +417,11 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
 }
 
 /**
- * The Markdown manager can emit repeated marks and marks on inline code.
- * ProseMirror rejects both when the editor opens the saved document. Keep
- * links clickable, otherwise preserve code over emphasis. Walk the fresh
- * parse in place without assuming a maximum nesting depth.
+ * The Markdown manager can emit repeated marks, marks on inline code and
+ * images outside a paragraph. The editor's schema allows none of them in the
+ * saved document. Keep links clickable, otherwise preserve code over
+ * emphasis. Walk the fresh parse in place without assuming a maximum nesting
+ * depth.
  */
 function prepareForEditor(doc: TiptapContent) {
   const pending = [doc]
@@ -448,7 +450,7 @@ function prepareForEditor(doc: TiptapContent) {
       for (const child of node.content) pending.push(child)
     }
   }
-  return { doc, simplifiedInlineCode }
+  return { doc: wrapBlockImages(doc), simplifiedInlineCode }
 }
 
 /** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */
@@ -473,7 +475,24 @@ function fitsParser(markdown: string): boolean {
  * links/images in markdown. The contentJson preserves the full fidelity.
  */
 export function tiptapJsonToMarkdown(json: TiptapContent | JSONContent): string {
-  return manager.serialize(json as JSONContent)
+  return manager.serialize(tightenListImages(json as JSONContent))
+}
+
+/**
+ * A list item's image paragraphs as bare images. Written as a paragraph, an
+ * image is set off by a blank line, which the parser can read as the end of
+ * the item and lose the image.
+ */
+function tightenListImages(node: JSONContent): JSONContent {
+  if (!Array.isArray(node.content)) return node
+  const inItem = node.type === 'listItem' || node.type === 'taskItem'
+  return {
+    ...node,
+    content: node.content.map((child) => {
+      const only = child?.type === 'paragraph' && child.content?.length === 1 && child.content[0]
+      return inItem && only && only.type === 'image' ? only : child && tightenListImages(child)
+    }),
+  }
 }
 
 /**
