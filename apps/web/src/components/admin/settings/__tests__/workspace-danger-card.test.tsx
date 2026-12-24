@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import {
   previewWorkspaceDeletionFn,
   wipeCloudWorkspaceFn,
@@ -138,16 +138,95 @@ describe('WorkspaceDangerCard', () => {
     )
   })
 
+  /** Opens the dialog and waits for the preview, answered or not, to settle. */
+  async function openSettled() {
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
+    const dialog = screen.getByRole('alertdialog')
+    await waitFor(() => expect(dialog.querySelector('ol')?.getAttribute('aria-busy')).toBe('false'))
+    return dialog
+  }
+
   it('holds the delete back until the workspace name is typed', async () => {
+    let settle!: (preview: null) => void
+    vi.mocked(previewWorkspaceDeletionFn).mockReturnValueOnce(
+      new Promise<null>((resolve) => {
+        settle = resolve
+      })
+    )
     renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
     const dialog = screen.getByRole('alertdialog')
     const confirm = Array.from(dialog.querySelectorAll('button')).find(
       (b) => b.textContent === 'Delete workspace'
     )!
-    expect(confirm.hasAttribute('disabled')).toBe(true)
-    fireEvent.change(screen.getByLabelText('Type Acme to confirm'), { target: { value: 'Acme' } })
-    await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false))
+    const type = (value: string) =>
+      fireEvent.change(screen.getByLabelText('Type Acme to confirm'), { target: { value } })
+
+    // While the preview is pending, even the right name does not release it.
+    expect(confirm.disabled).toBe(true)
+    type('Acme')
+    expect(confirm.disabled).toBe(true)
+    type('')
+
+    settle(null)
+    await waitFor(() => expect(dialog.querySelector('ol')?.getAttribute('aria-busy')).toBe('false'))
+    expect(confirm.disabled).toBe(true)
+    type('Acm')
+    expect(confirm.disabled).toBe(true)
+    type('Acme')
+    expect(confirm.disabled).toBe(false)
+  })
+
+  it.each([
+    ['no preview', null],
+    ['a purge date that is not a date', { ...PAID, purgeAt: 'soon' }],
+  ])('says "In 30 days" in the dialog with %s', async (_case, preview) => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce(preview)
+    const dialog = await openSettled()
+    const purge = within(dialog).getByText('Permanently deleted').closest('li')!
+    expect(within(purge).getByText('In 30 days')).toBeTruthy()
+  })
+
+  it('gives no dated plan row for a plan end that has passed', async () => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce({
+      ...PAID,
+      endsAt: '2020-03-12T00:00:00.000Z',
+    })
+    const dialog = await openSettled()
+    expect(within(dialog).queryByText('Your Pro plan ends')).toBeNull()
+    expect(dialog.textContent).not.toContain('2020')
+    const plan = within(dialog)
+      .getByText(/any paid plan won't renew/i)
+      .closest('li')!
+    expect(plan.querySelector('span')?.textContent).toBe('')
+  })
+
+  it('lets the action labels wrap inside the dialog', async () => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce(PAID)
+    const dialog = await openSettled()
+    const confirm = within(dialog).getByText('Cancel plan and delete workspace')
+    expect(confirm.classList.contains('whitespace-normal')).toBe(true)
+    expect(confirm.classList.contains('whitespace-nowrap')).toBe(false)
+  })
+
+  describe('for a viewer away from UTC', () => {
+    const originalTz = process.env.TZ
+    afterEach(() => {
+      if (originalTz === undefined) delete process.env.TZ
+      else process.env.TZ = originalTz
+    })
+
+    // The billing page shows the same plan end in the viewer's own zone.
+    it('names the day the billing page names', async () => {
+      process.env.TZ = 'Asia/Tokyo'
+      vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce({
+        ...PAID,
+        endsAt: '2099-03-12T23:30:00.000Z',
+      })
+      const dialog = await openSettled()
+      expect(within(dialog).getByText('Mar 13, 2099')).toBeTruthy()
+    })
   })
 
   it('confirms before calling the delete, and calls it with the wipe confirmation', async () => {

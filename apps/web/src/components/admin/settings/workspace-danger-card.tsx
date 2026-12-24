@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { DAY_WITH_YEAR, useLocalDateFormatter } from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -26,6 +27,7 @@ export function WorkspaceDangerCard({
   workspaceName?: string
 }) {
   const intl = useIntl()
+  const formatDay = useLocalDateFormatter()
   const [wipeOpen, setWipeOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +71,7 @@ export function WorkspaceDangerCard({
   function date(value?: string | null) {
     if (!value || Date.parse(value) <= Date.now() || !Number.isFinite(Date.parse(value)))
       return null
-    return intl.formatDate(value, { dateStyle: 'medium', timeZone: 'UTC' })
+    return formatDay(value, DAY_WITH_YEAR)
   }
   const end = date(preview?.endsAt)
   // A plan can outlast the restore window: a year paid up front, or a month
@@ -233,6 +235,7 @@ export function WorkspaceDangerCard({
         }
         isPending={busy}
         confirmDisabled={!confirmed || preview === undefined}
+        wrapActions
         onConfirm={wipe}
       >
         <div className="space-y-3 [overflow-wrap:anywhere]">
