@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import {
   segmentCreate,
   segmentPatch,
@@ -49,6 +50,7 @@ resource('/segments/{slug}/members', 'Segments', {
     summary: 'Page through audience membership and its source',
     description: 'Requires read:feedback and all corresponding workspace permissions.',
     query: memberQuery,
+    errors: cursorListErrors,
     data: z.array(z.object({ id, source: z.string(), addedAt: z.string() })),
   },
 })
@@ -75,7 +77,7 @@ resource('/users/{principalId}/segments', 'Users', {
   get: {
     summary: 'List segments that include a person',
     description: 'Requires read:feedback and all corresponding workspace permissions.',
-    data: z.array(summary),
+    data: z.array(summary.extend({ type: segment.shape.type })),
   },
 })
 resource('/user-tags', 'Users', {
