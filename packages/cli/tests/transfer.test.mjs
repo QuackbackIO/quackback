@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
 
@@ -58,6 +58,13 @@ async function setup(t) {
   const state = { mode: 'ok', writes: 0, summary: null, selected: null }
   const api = await mock(t, ({ method, url, body }, send, res) => {
     const route = url.pathname.slice('/api/v1/'.length)
+    if (state.disconnect === route) return res.destroy()
+    if (state.interrupt === route)
+      return send({ data: { private: 'do not show' } }, state.status, { 'retry-after': '30' })
+    if (state.mode === 'noRoute' && route.startsWith('imports/'))
+      return send({ error: { message: 'private response' } }, 404)
+    if (state.mode === 'noRun' && route.startsWith('imports/'))
+      return send({ error: { code: 'IMPORT_NOT_FOUND', message: 'private response' } }, 404)
     if (route === 'me') {
       if (state.mode === 'different')
         return send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
@@ -109,17 +116,43 @@ async function setup(t) {
         state.summary.updates = replace
           ? [
               {
-                record: 1,
+                record: body.records.length,
                 articleId: 'article_' + suffix,
                 previous: 'a'.repeat(64),
                 proposed: 'b'.repeat(64),
               },
             ]
           : []
+        if (state.secondDraft) {
+          state.summary.updates.unshift({
+            ...state.summary.updates[0],
+            record: 2,
+            articleId: 'article_' + '0'.repeat(26),
+          })
+        }
         state.summary.totals.update = state.summary.updates.length
-        state.summary.totals.create -= state.summary.totals.update
+        if (replace) {
+          state.summary.totals.create = 0
+          state.summary.totals.unchanged = body.records.length - state.summary.updates.length
+        }
       }
       return send({ data: state.summary })
+    }
+    if (route === 'imports/plans/' + planId + '/diff') {
+      if (state.reviewIssue) return send({ error: state.reviewIssue }, 409)
+      const record = Number(url.searchParams.get('record'))
+      const { title, content } = state.selected.records[record - 1]
+      return send({
+        data: {
+          planId,
+          workspaceId: identity.workspaceId,
+          snapshot: state.summary.snapshot,
+          articleId: state.summary.updates[0].articleId,
+          record,
+          before: { title: state.previousTitle, content: 'Previous private text' },
+          source: { title, content },
+        },
+      })
     }
     if (route === 'imports/plans/' + planId)
       return send({
@@ -133,6 +166,7 @@ async function setup(t) {
       if (state.mode === 'bad')
         return send({ data: { ...done, summary: { ...state.summary, snapshot: 'c'.repeat(64) } } })
       if (state.mode === 'changed') return send({ error: { code: 'STALE_IMPORT' } }, 412)
+      if (state.reviewIssue) return send({ error: state.reviewIssue }, 409)
       return send({ data: done })
     }
     if (route === 'imports/runs/' + planId) {
@@ -144,10 +178,11 @@ async function setup(t) {
     if (route === 'imports/runs/' + planId + '/report') {
       const item = {
         record: 1,
-        historicalVotes: state.mode === 'votes' ? 4 : 3,
+        ...(state.summary.kind === 'post'
+          ? { historicalVotes: state.mode === 'votes' ? 4 : 3, targetId: 'post_' + suffix }
+          : { targetId: 'article_' + suffix }),
         sourceKey: 'c'.repeat(64),
         action: 'created',
-        targetId: 'post_' + suffix,
         match: 'matched',
       }
       const records =
@@ -210,6 +245,7 @@ test('preview validates the selection before sending anything and requires expli
     /private@example|not-selected|csv:acme|secret-cell|qb_TEST/
   )
   const path = join(cwd, 'plan.json')
+  assert.equal('batch' in JSON.parse(await readFile(path, 'utf8')), false)
   assert.doesNotMatch(
     await readFile(path, 'utf8'),
     /Requested feature|private@example|not-selected|csv:acme|secret-cell|qb_TEST/
@@ -238,6 +274,10 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   assert.match(planning.message, /500 posts.*4 MiB.*3 plans.*--batch/)
   const { batches } = planning
   assert.deepEqual(
+    batches.map((b) => b.id),
+    [1, 2, 3].map((n) => n + '-1cd0c8a26085b04c2f41')
+  )
+  assert.deepEqual(
     batches.map((b) => [b.firstRecord, b.lastRecord, b.records]),
     [
       [1, 500, 500],
@@ -260,6 +300,9 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
     const out = 'part-' + batch.number + '.json'
     const result = await cli([...plan.slice(0, -1), out, '--batch', batch.id], { env })
     assert.deepEqual(result.meta.batch, batch)
+    const savedPlan = JSON.parse(await readFile(join(cwd, out), 'utf8'))
+    assert.deepEqual(savedPlan.batch, batch)
+    assert.equal(savedPlan.review.planId, result.data.planId)
     assert.equal(result.data.totals.rows, batch.records)
     assert.equal(result.meta.applied, false)
     const sent = state.selected
@@ -283,6 +326,58 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   assert.equal(calls.filter((c) => c.method === 'POST').length, 3)
 })
 
+test('batch details stay local and older plans still apply without them', async (t) => {
+  const { cli, file, cwd, env, calls } = await setup(t)
+  await file('export/posts.csv', makeExport(501))
+  const { batches } = (await cli(inspectFeedback)).meta.planning
+  const args = [...plan, '--batch', batches[1].id]
+  const { stdout } = await cli([...args, '--human'], { env })
+  assert.match(stdout, /private plan file includes the batch ID and plan ID/)
+  const path = join(cwd, 'plan.json')
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  assert.deepEqual(saved.batch, batches[1])
+  assert.equal('batch' in saved.review, false)
+  const expected = { planId: saved.review.planId, snapshot: saved.review.snapshot }
+  const run = async () => {
+    const done = await cli([...apply, '--yes'], { env })
+    assert.equal(done.data.runId, expected.planId)
+    assert.deepEqual(calls.at(-1).body, expected)
+  }
+  await run()
+  saved.batch = batches[0]
+  await file('plan.json', JSON.stringify(saved))
+  await run()
+  delete saved.batch
+  await file('plan.json', JSON.stringify(saved))
+  await run()
+})
+
+test('an unavailable run tells the caller what to check before a retry', async (t) => {
+  const { cli, env, state } = await setup(t)
+  await cli(plan, { env })
+  state.mode = 'noRun'
+  for (const args of [status, verify]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'import_not_found')
+    assert.equal(error.serverCode, 'IMPORT_NOT_FOUND')
+    assert.match(error.message, /could not confirm this import run/)
+    assert.match(error.hint, /quackback auth status.*review\.planId.*expired.*destination/)
+    assert.doesNotMatch(JSON.stringify(error), /private response/)
+  }
+  const human = await cli([...status, '--human'], { env, code: 1 })
+  assert.match(human.stderr, /review\.planId/)
+  const missingPlan = await cli([...apply, '--yes'], { env, code: 1 })
+  assert.equal(missingPlan.error.code, 'import_not_found')
+  assert.doesNotMatch(missingPlan.error.hint, /review\.planId/)
+  state.mode = 'noRoute'
+  for (const args of [status, verify]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'not_found')
+    assert.doesNotMatch(JSON.stringify(error), /review\.planId|private response/)
+  }
+  assert.equal(state.writes, 0)
+})
+
 test('changed feedback, changed mapping and cross-batch duplicates stop before contact', async (t) => {
   const { cli, file, env, calls } = await setup(t)
   const original = makeExport(501)
@@ -291,7 +386,7 @@ test('changed feedback, changed mapping and cross-batch duplicates stop before c
   const args = [...plan, '--batch', batches[0].id]
   await file('export/posts.csv', original.replace('Idea 500', 'Different'))
   const stale = await cli(args, { env, code: 2 })
-  assert.match(stale.error.message, /does not match.*import inspect/)
+  assert.match(stale.error.message, /does not match.*import inspect.*--from/)
   await file('export/posts.csv', original)
   await file('map.json', JSON.stringify({ ...mapping, visibility: 'public' }))
   await cli(args, { env, code: 2 })
@@ -421,6 +516,306 @@ test('restricted records, missing source IDs and unsupported assets cannot be st
   assert.equal(calls.length, 0)
 })
 
+const articleMap = {
+  version: 1,
+  columns: {},
+  source: 'docs:manual',
+  targetCategoryId: 'kb_category_' + suffix,
+  authorId: identity.principalId,
+}
+const inspectArticles = ['import', 'inspect', 'manual', '--map', 'articles.json']
+const planArticles = ['import', 'plan', 'manual', '--map', 'articles.json', '--out', 'plan.json']
+
+async function manual(t, count, content = () => 'Text') {
+  const tools = await setup(t)
+  await tools.file('articles.json', JSON.stringify(articleMap))
+  const page = (n, text) =>
+    tools.file('manual/' + sourceId(n) + '.md', '# Page ' + n + '\n\n' + text + '\n')
+  for (let n = 1; n <= count; n++) await page(n, content(n))
+  return { ...tools, page }
+}
+
+test('article batches keep linked pages together and share IDs between import and sync', async (t) => {
+  const { cli, page, calls, env, state, cwd } = await manual(t, 501)
+  const isolated = (await cli(inspectArticles)).meta.planning
+  assert.equal(isolated.status, 'needs_review')
+  assert.match(isolated.message, /500 articles.*4 MiB.*2 plans.*--batch.*verify/i)
+  assert.deepEqual(
+    isolated.batches.map((b) => b.recordRanges),
+    [[[1, 500]], [[501, 501]]]
+  )
+  assert.ok(isolated.batches.every((b) => !b.reordered))
+  await page(1, '[Last](0000501.md)')
+  await page(501, '[First](0000001.md)')
+  await page(2, '[Self](0000002.md)')
+  await page(4, '[Back](0000003.md)')
+  const { batches, message } = (await cli([...inspectArticles, '--report', 'report.json'])).meta
+    .planning
+  assert.deepEqual(
+    batches.map((b) => b.recordRanges),
+    [
+      [
+        [1, 499],
+        [501, 501],
+      ],
+      [[500, 500]],
+    ]
+  )
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [500, 1]
+  )
+  assert.ok(batches.every((b) => b.reordered && !('firstRecord' in b) && !('lastRecord' in b)))
+  assert.match(message, /order.*docs plan/)
+  const saved = await readFile(join(cwd, 'report.json'), 'utf8')
+  assert.deepEqual(JSON.parse(saved).meta.planning.batches, batches)
+  assert.doesNotMatch(saved, /Page 501|\[Last\]/)
+  const human = await cli([...inspectArticles, '--human'])
+  assert.ok(human.stdout.includes('articles 1–499, 501 · --batch ' + batches[0].id))
+  const missing = await cli(planArticles, { env, code: 1 })
+  assert.match(missing.error.message, /500 articles.*import inspect.*--batch/)
+  await cli([...planArticles, '--batch', isolated.batches[1].id], { env, code: 2 })
+  assert.equal(calls.length, 0)
+
+  const first = [...planArticles, '--batch', batches[0].id]
+  state.issue = { code: 'IMPORT_SOURCE_CHANGED', message: 'private', details: { record: 500 } }
+  const problem = (await cli(first, { env, code: 1 })).error
+  assert.equal(problem.record, 501)
+  assert.equal(problem.file, '0000501.md')
+  assert.match(problem.message, /record 501.*batch 1, record 500.*0000501\.md/)
+  assert.doesNotMatch(JSON.stringify(problem), /private|Page 501/)
+  state.issue.details.record = 501
+  const invalid = (await cli(first, { env, code: 1 })).error
+  assert.equal(invalid.record, undefined)
+  assert.equal(invalid.file, undefined)
+  state.issue = undefined
+  const staged = await cli(first, { env })
+  assert.deepEqual(staged.meta.batch, batches[0])
+  const savedPlan = await readFile(join(cwd, 'plan.json'), 'utf8')
+  assert.deepEqual(JSON.parse(savedPlan).batch, batches[0])
+  assert.doesNotMatch(savedPlan, /Page 501|0000501\.md|\[Last\]/)
+  assert.equal(staged.data.totals.rows, 500)
+  const { records } = state.selected
+  assert.equal(records[499].title, 'Page 501')
+  assert.equal(records[0].links[0].target, records[499].id)
+  assert.equal(records[499].links[0].target, records[0].id)
+  assert.equal(records[1].links[0].target, records[1].id)
+  assert.equal(records[3].links[0].target, records[2].id)
+  assert.doesNotMatch(JSON.stringify(state.selected), /recordRanges|0000500\.md/)
+  assert.ok(!JSON.stringify(state.selected).includes(batches[0].id))
+
+  const rest = ['docs', ...planArticles.slice(1, -1), 'sync.json', '--batch', batches[1].id]
+  const sync = await cli(rest, { env })
+  assert.deepEqual(sync.meta.batch, batches[1])
+  const savedSync = JSON.parse(await readFile(join(cwd, 'sync.json'), 'utf8'))
+  assert.deepEqual(savedSync.batch, batches[1])
+  assert.equal(savedSync.review.planId, sync.data.planId)
+  assert.equal(state.selected.updateDrafts, true)
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 500']
+  )
+  assert.equal(new Set([...records, ...state.selected.records].map((row) => row.id)).size, 501)
+  assert.equal(sync.data.sourceDigest, staged.data.sourceDigest)
+  assert.equal(state.writes, 0)
+})
+
+test('article batches reject changed sources, incomplete selections and URLs before contact', async (t) => {
+  const { cli, page, env, calls, file, cwd } = await manual(t, 501)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  const args = [...planArticles, '--batch', batches[0].id]
+  await file('articles.json', JSON.stringify({ ...articleMap, source: 'docs:other' }))
+  await cli(args, { env, code: 2 })
+  await file('articles.json', JSON.stringify(articleMap))
+  await page(501, 'Different')
+  await cli(args, { env, code: 2 })
+  await page(501, '[Missing](absent.md)')
+  const blocked = await cli(args, { env, code: 1 })
+  assert.equal(blocked.meta.planning.status, 'blocked')
+  assert.equal(blocked.meta.planning.batches, undefined)
+  await rm(join(cwd, 'manual', '0000501.md'))
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  await cli(args, { env, code: 2 })
+  for (const verb of ['import', 'docs']) {
+    await cli([verb, 'plan', 'https://example.org/docs/', ...args.slice(3)], { env, code: 2 })
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('interleaved navigation keeps every article number in JSON and limits the human summary', async (t) => {
+  const { cli, file, env, calls, state } = await manual(t, 503, (n) =>
+    n <= 2 ? 'Start' : '[Previous](' + sourceId(n - 2) + '.md)'
+  )
+  const names = Array.from({ length: 503 }, (_, i) => sourceId(i + 1))
+  const menu = (pages) =>
+    file(
+      'manual/docs.json',
+      JSON.stringify({ name: 'Handbook', navigation: { groups: [{ group: 'Topics', pages }] } })
+    )
+  await menu(names)
+  const offline = (await cli(['import', 'inspect', 'manual'])).meta.planning
+  assert.equal(offline.status, 'needs_mapping')
+  assert.equal(offline.batches, undefined)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [252, 251]
+  )
+  assert.deepEqual(
+    batches[1].recordRanges,
+    Array.from({ length: 251 }, (_, i) => [2 * i + 2, 2 * i + 2])
+  )
+  const human = (await cli([...inspectArticles, '--human'])).stdout
+  assert.ok(
+    human.includes(
+      'articles 2, 4, 6, 8 … (251 total, see --json for all ranges) · --batch ' + batches[1].id
+    )
+  )
+  assert.equal(calls.length, 0)
+  const second = [...planArticles, '--batch', batches[1].id]
+  state.issue = { code: 'INVALID_IMPORT_ROW', message: 'private', details: { record: 251 } }
+  const failure = (await cli(second, { env, code: 1 })).error
+  assert.equal(failure.record, 502)
+  assert.equal(failure.file, '0000502.md')
+  assert.match(failure.message, /record 502.*batch 2, record 251/)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED' }
+  const mapping = await cli(['docs', ...second.slice(1)], { env, code: 1 })
+  assert.equal(mapping.error.record, undefined)
+  assert.match(mapping.error.hint, /targetCategoryId.*authorId.*mapping/)
+  state.issue.details = { record: 251 }
+  const relabelled = await cli(['docs', ...second.slice(1)], { env, code: 1 })
+  assert.equal(relabelled.error.record, 502)
+  assert.equal(relabelled.error.file, '0000502.md')
+  assert.match(
+    relabelled.error.hint,
+    /import verify.*main workspace language.*settings get languages/
+  )
+  assert.doesNotMatch(relabelled.error.hint, /targetCategoryId|authorId/)
+  state.issue = null
+  state.mode = 'draftUpdate'
+  const preview = await cli(
+    [
+      'docs',
+      'plan',
+      ...inspectArticles.slice(2),
+      '--batch',
+      batches[1].id,
+      '--out',
+      'sync.json',
+      '--human',
+    ],
+    { env }
+  )
+  // The last page in this group is source page 502 and record 251 in the plan.
+  assert.equal(state.summary.updates[0].record, 251)
+  assert.match(preview.stdout, /Record 251 in this plan → article_/)
+  assert.match(preview.stdout, /--record 251\b/)
+  const before = calls.length
+  await menu(names.reverse())
+  await cli(second, { env, code: 2 })
+  assert.equal(calls.length, before)
+})
+
+test('a connected group can fill a plan but cannot cross its record limit', async (t) => {
+  const { cli, page, env, calls } = await manual(t, 500, (n) =>
+    n === 1 ? 'First' : '[Previous](' + sourceId(n - 1) + '.md)'
+  )
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  await page(1, '[Self](0000001.md) '.repeat(4))
+  await page(2, '[Previous](0000001.md) '.repeat(4))
+  await page(501, '[Previous](0000500.md) and [First](0000001.md)')
+  const result = await cli(inspectArticles.slice(0, 3))
+  const { blockers, message, batches } = result.meta.planning
+  assert.equal(blockers[0].code, 'article_count')
+  assert.match(message, /501.*500.*0000501\.md.*optional links.*copy.*import inspect/)
+  assert.equal(batches, undefined)
+  await cli(planArticles, { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
+test('a page over the link limit stops every batch with a repair for that page', async (t) => {
+  const { cli, env, calls, page } = await manual(t, 501)
+  const link = '[Start](0000001.md)\n\n'
+  await page(501, link.repeat(2000))
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [500, 1]
+  )
+  await page(501, link.repeat(2001))
+  const blocked = await cli(inspectArticles, { code: 1 })
+  assert.equal(blocked.meta.planning.status, 'blocked')
+  assert.equal(blocked.meta.planning.batches, undefined)
+  const issue = blocked.data.issues.find((r) => r.code === 'invalid_document')
+  assert.equal(issue.file, '0000501.md')
+  assert.match(issue.message, /2,000.*links.*images.*[Ss]plit/)
+  const plan = await cli([...planArticles, '--batch', batches[1].id], { code: 1, env })
+  assert.equal(plan.data.issueCounts.invalid_document, 1)
+  assert.equal(calls.length, 0)
+})
+
+test('article batches count escaped UTF-8 bytes and reject a linked group above 4 MiB', async (t) => {
+  const text = '漢'.repeat(105000) + '"'.repeat(70000)
+  const { cli, page, env, state, calls } = await manual(t, 10, () => text)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [9, 1]
+  )
+  const args = [...planArticles, '--batch', batches[0].id, '--update-drafts']
+  await cli(args, { env })
+  assert.equal(state.selected.records.length, 9)
+  assert.ok(Buffer.byteLength(JSON.stringify(state.selected)) <= 4 * 1024 * 1024)
+  for (let i = 2; i <= 10; i++) await page(i, text + '\n\n[Start](0000001.md)')
+  const tooBig = (await cli(inspectArticles)).meta.planning
+  assert.equal(tooBig.status, 'needs_review')
+  assert.equal(tooBig.batches, undefined)
+  assert.match(tooBig.message, /10.*4 MiB.*0000002\.md.*optional links/)
+  const before = calls.length
+  await cli([...planArticles.slice(0, -1), 'another.json', '--batch', batches[0].id], {
+    env,
+    code: 1,
+  })
+  assert.equal(calls.length, before)
+})
+
+test('import and sync agree at the exact JSON budget and one byte over it', async (t) => {
+  const body = '漢'.repeat(128000) + '"'.repeat(15000)
+  const { cli, page, env, state, calls } = await manual(t, 10, () => body)
+  const budget = 4 * 1024 * 1024 - 128
+  const bytes = () =>
+    Buffer.byteLength(
+      JSON.stringify({
+        ...state.selected,
+        workspaceId: undefined,
+        updateDrafts: undefined,
+      })
+    )
+  await cli(planArticles, { env })
+  assert.ok(state.selected.records.every((row) => row.content.includes(body)))
+  const extra = budget - bytes()
+  assert.ok(extra > 0 && extra + body.length < 200000)
+  const exact = body + 'x'.repeat(extra)
+  await page(10, exact)
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  const args = ['docs', ...planArticles.slice(1, -1), 'sync.json']
+  const at = await cli(args, { env })
+  assert.equal(at.data.totals.rows, 10)
+  assert.ok(state.selected.records.at(-1).content.includes(exact))
+  assert.equal(bytes(), budget)
+  assert.ok(Buffer.byteLength(JSON.stringify(state.selected)) <= 4 * 1024 * 1024)
+
+  await page(10, exact + 'x')
+  const before = calls.length
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [9, 1]
+  )
+  await cli([...args.slice(0, -1), 'over.json'], { env, code: 1 })
+  assert.equal(calls.length, before)
+})
+
 test('documents follow Mintlify order and include only selected bodies and link targets', async (t) => {
   const { file, cli, env, state } = await setup(t)
   await file(
@@ -463,6 +858,7 @@ test('documents follow Mintlify order and include only selected bodies and link 
 
 test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
   const { cli, env, state, file } = await setup(t)
+  await file('docs/intro.md', '# Introduction')
   await file('docs/page.md', '# Welcome')
   await file(
     'map.json',
@@ -477,8 +873,17 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
   for (const mode of ['create', 'draftUpdate']) {
     state.mode = mode
     const output = mode + '.json'
-    await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], { env })
+    const { meta } = await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], {
+      env,
+    })
     const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
+    if (mode === 'draftUpdate') {
+      assert.deepEqual(meta.warnings, error.warnings)
+      assert.match(meta.warnings.join(' '), /quackback docs diff <plan> --record 2\b/)
+    } else {
+      assert.equal(meta.warnings, undefined)
+      assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
+    }
     assert.equal(error.code, 'confirmation_required')
     assert.match(error.warnings[0], /unpublished drafts/)
     assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
@@ -486,6 +891,74 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
     assert.equal(state.writes, 0)
   }
 })
+
+for (const titleChanged of [true, false]) {
+  test(
+    'two index pages in different folders need review with ' +
+      (titleChanged ? 'different titles' : 'the same title'),
+    async (t) => {
+      const { cli, env, file, cwd, state } = await setup(t)
+      await file('guides/index.md', '# User guide\n\nPrevious private text')
+      await file(
+        'api/index.md',
+        '# ' + (titleChanged ? 'API guide' : 'User guide') + '\n\nIncoming private text'
+      )
+      await file(
+        'map.json',
+        JSON.stringify({
+          version: 1,
+          source: 'docs:internal',
+          columns: {},
+          targetCategoryId: 'kb_category_' + suffix,
+          authorId: identity.principalId,
+        })
+      )
+      const args = ['--from', 'markdown', '--map', 'map.json', '--out']
+      await cli(['docs', 'plan', 'guides', ...args, 'old.json'], { env })
+      const prior = state.selected.records[0]
+      state.previousTitle = prior.title
+      state.mode = 'draftUpdate'
+      const human = await cli(['docs', 'plan', 'api', ...args, 'text.json', '--human'], { env })
+      const staged = await cli(['import', 'plan', 'api', '--update-drafts', ...args, 'sync.json'], {
+        env,
+      })
+      assert.equal(state.selected.records[0].id, prior.id)
+      assert.doesNotMatch(
+        await readFile(join(cwd, 'sync.json'), 'utf8'),
+        /private text|index\.md|docs:internal|warnings/
+      )
+      const blocked = await cli(['import', 'apply', 'sync.json'], { env, code: 3 })
+      assert.deepEqual(staged.meta.warnings, blocked.error.warnings)
+      const diff = ['docs', 'diff', 'sync.json', '--record', '1']
+      const view = await cli(diff, { env })
+      const saved = await cli([...diff, '--out', 'diff.json'], { env })
+      assert.deepEqual(JSON.parse(await readFile(join(cwd, 'diff.json'), 'utf8')), view.data)
+      const printed = await cli([...diff, '--human'], { env })
+      const quiet = await cli([...diff, '--out', 'quiet.json', '--human'], { env })
+      const diffs = [
+        view.meta.warnings.join(' '),
+        saved.meta.warnings.join(' '),
+        printed.stdout,
+        quiet.stdout,
+      ]
+      for (const text of diffs) assert.equal(/title changed/i.test(text), titleChanged)
+      for (const text of [staged.meta.warnings.join(' '), human.stdout, ...diffs]) {
+        assert.match(text, /relative path/)
+        assert.match(text, /different collection/i)
+        assert.match(text, /copy the mapping file/i)
+        assert.match(text, /"source" in the copy/)
+        assert.match(text, /keep the original mapping/i)
+      }
+      for (const reply of [staged.meta, blocked.error, view.meta, saved, quiet]) {
+        assert.doesNotMatch(
+          JSON.stringify(reply),
+          /User guide|API guide|private text|index\.md|docs:internal/
+        )
+      }
+      assert.equal(state.writes, 0)
+    }
+  )
+}
 
 for (const visibility of ['private', 'public']) {
   test(
@@ -511,6 +984,195 @@ for (const visibility of ['private', 'public']) {
       assert.equal(state.writes, 0)
     }
   )
+}
+
+// Expire one request budget before fetch without waiting 15 seconds in the test.
+function expireRequest(env, request) {
+  const hook = `
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    let count = 0
+    AbortSignal.timeout = ms => ++count === ${request} ? AbortSignal.abort() : timeout(ms)
+  `
+  return { ...env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook) }
+}
+
+for (const command of ['import', 'docs']) {
+  test(`${command} apply distinguishes a read failure before submission from a lost receipt`, async (t) => {
+    const { cli, env, state, calls, cwd } = await manual(t, 1)
+    if (command === 'docs') state.mode = 'draftUpdate'
+    await cli(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan, { env })
+    const args = [command, 'apply', 'plan.json', '--yes']
+    const saved = await readFile(join(cwd, 'plan.json'))
+    for (const request of [1, 2]) {
+      const before = calls.length
+      const options = { env: expireRequest(env, request), code: 1 }
+      const result = await cli(args, options)
+      assert.equal(result.error.code, 'timeout')
+      assert.equal(result.error.retryable, true)
+      assert.match(result.error.hint, /did not send.*apply request/)
+      assert.ok(result.error.hint.includes('quackback import status ' + planId + ' before'))
+      assert.match(result.error.hint, /same plan file/)
+      const { stdout, stderr } = await cli([...args, '--human'], options)
+      assert.equal(stdout, '')
+      assert.ok(stderr.includes(result.error.hint))
+      assert.equal(calls.length - before, (request - 1) * 2)
+      assert.ok(calls.slice(before).every((call) => call.method === 'GET'))
+      assert.equal(state.writes, 0)
+      assert.deepEqual(await readFile(join(cwd, 'plan.json')), saved)
+    }
+    if (command === 'docs') {
+      const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1'], {
+        env: expireRequest(env, 2),
+        code: 1,
+      })
+      assert.equal(diff.error.code, 'timeout')
+      assert.doesNotMatch(diff.error.hint ?? '', /apply request|import status/)
+    }
+    for (const route of ['me', 'imports/plans/' + planId]) {
+      state.disconnect = route
+      const offline = await cli(args, { env, code: 1 })
+      assert.equal(offline.error.code, 'connection_failed')
+      assert.equal(offline.error.retryable, true)
+      assert.match(offline.error.hint, /did not send.*apply request/)
+      assert.match(offline.error.hint, /workspace URL.*TLS certificate/)
+      assert.match(offline.error.hint, /original workspace and key/)
+      assert.ok(offline.error.hint.includes('quackback import status ' + planId))
+      const { stderr } = await cli([...args, '--human'], { env, code: 1 })
+      assert.ok(stderr.includes(offline.error.hint))
+      assert.equal(state.writes, 0)
+    }
+    delete state.disconnect
+    state.mode = 'lost'
+    const lost = await cli(args, { env, code: 12 })
+    assert.equal(lost.error.code, 'outcome_unknown')
+    assert.equal(lost.error.retryable, false)
+    assert.doesNotMatch(lost.error.hint, /did not send/)
+    assert.equal(state.writes, 1)
+  })
+}
+
+test('an interrupted import check preserves the server advice and does not send a write', async (t) => {
+  const { cli, env, state, calls } = await setup(t)
+  await cli(plan, { env })
+  for (const route of ['me', 'imports/plans/' + planId]) {
+    state.interrupt = route
+    for (const [http, expected] of [
+      [429, 'rate_limited'],
+      [503, 'server_error'],
+      [200, 'invalid_response'],
+    ]) {
+      state.status = http
+      const before = calls.length
+      const { error } = await cli([...apply, '--yes'], { env, code: 1 })
+      assert.equal(error.code, expected)
+      assert.match(error.hint, /did not send an apply request/)
+      assert.match(error.hint, /same profile or environment settings/)
+      assert.ok(error.hint.includes('quackback import status ' + planId))
+      assert.doesNotMatch(error.hint, /--profile|do not show|qb_TEST/)
+      if (http === 429) {
+        assert.equal(error.retryAfterSeconds, 30)
+        assert.match(error.hint, /30 seconds/)
+      }
+      if (http === 503) assert.match(error.hint, /workspace administrator/)
+      assert.equal(calls.length - before, route === 'me' ? 1 : 2)
+      assert.equal(state.writes, 0)
+    }
+  }
+})
+
+if (process.platform === 'linux') {
+  const store = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+  test('import recovery never copies a key-like profile name into a command', async (t) => {
+    const { cli, origin, state } = await setup(t)
+    await cli(['auth', 'login', '--profile', 'qb_PRIVATE', '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    await cli(plan, { env: store })
+    state.disconnect = 'me'
+    const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+    assert.match(error.hint, /--profile "<name>"/)
+    assert.doesNotMatch(error.hint, /qb_PRIVATE|qb_SYNTHETIC_LOGIN/)
+    assert.equal(state.writes, 0)
+  })
+  for (const command of ['import', 'docs']) {
+    test(`${command} recovery keeps the selected profile when another workspace is the default`, async (t) => {
+      const { cli, origin, state } = await manual(t, 1)
+      const other = await mock(t, (_, send) =>
+        send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+      )
+      const name = 'Team.qa-7_work'
+      const profile = ['--profile', name]
+      for (const [label, url] of [
+        [name, origin],
+        ['other', other.origin],
+      ]) {
+        await cli(['auth', 'login', '--profile', label, '--url', url, '--with-token'], {
+          input: 'qb_SYNTHETIC_LOGIN\n',
+          env: store,
+        })
+      }
+      const env = { ...store, QUACKBACK_PROFILE: 'other' }
+      const args = [command, 'apply', 'plan.json', '--yes', ...profile]
+      const check = 'quackback import status ' + planId + ' --profile ' + name
+      if (command === 'docs') state.mode = 'draftUpdate'
+      await cli([...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile], {
+        env,
+      })
+
+      state.mode = 'lost'
+      const lost = await cli(args, { env, code: 12 })
+      assert.equal(lost.error.code, 'outcome_unknown')
+      const printed = lost.error.hint.match(/quackback import status \S+(?: --profile \S+)?/)?.[0]
+      assert.equal(printed, check)
+      const recovered = await cli(printed.split(' ').slice(1), { env: store })
+      assert.equal(recovered.data.runId, planId)
+      assert.equal(recovered.data.status, 'completed')
+      assert.equal(state.writes, 1)
+      const again = await cli([...args, '--human'], { env, code: 12 })
+      assert.ok(again.stderr.includes(lost.error.hint))
+      for (const route of ['me', 'imports/plans/' + planId]) {
+        state.disconnect = route
+        const { stderr } = await cli([...args, '--human'], { env, code: 1 })
+        assert.match(stderr, /connection_failed/)
+        assert.match(stderr, /did not send an apply request/)
+        assert.ok(stderr.includes(check))
+        assert.doesNotMatch(stderr, /qb_SYNTHETIC_LOGIN/)
+      }
+      delete state.disconnect
+      assert.equal(state.writes, 2)
+
+      if (command === 'docs') {
+        state.interrupt = 'imports/plans/' + planId
+        state.status = 503
+        const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1', ...profile], {
+          env,
+          code: 1,
+        })
+        assert.equal(diff.error.code, 'server_error')
+        assert.doesNotMatch(diff.error.hint, /apply request|import status/)
+        delete state.interrupt
+      }
+
+      state.mode = 'pending'
+      const active = { ...store, QUACKBACK_PROFILE: name }
+      const waiting = await cli([...status, '--human'], { env: active, code: 13 })
+      assert.ok(waiting.stdout.includes(check))
+      state.mode = 'ok'
+      const completed = await cli([...status, ...profile, '--human'], { env: store })
+      assert.ok(
+        completed.stdout.includes('quackback import verify ' + planId + ' --profile ' + name)
+      )
+      state.mode = 'noRun'
+      const missing = await cli([...status, ...profile], { env, code: 1 })
+      assert.equal(missing.error.code, 'import_not_found')
+      assert.ok(missing.error.hint.includes('quackback auth status --profile ' + name))
+      await cli(['auth', 'switch', name], { env: store })
+      const fromDefault = await cli(verify, { env: store, code: 1 })
+      assert.ok(fromDefault.error.hint.includes('quackback auth status --profile ' + name))
+      assert.equal(other.calls.length, 1)
+    })
+  }
 }
 
 test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {
@@ -556,6 +1218,32 @@ test('a lost or inconsistent acknowledgement returns the preassigned run ID with
   assert.equal(state.writes, 2)
 })
 
+test('a vote mismatch explains why verification failed even when every post matched', async (t) => {
+  const { cli, env, state, cwd } = await setup(t)
+  await cli(plan, { env })
+  state.mode = 'votes'
+  const result = await cli([...verify, '--report', 'totals.json'], { env, code: 11 })
+  assert.equal(result.error.code, 'incomplete_transfer')
+  assert.equal(result.meta.complete, false)
+  assert.equal(result.meta.matched, result.meta.expected)
+  assert.match(result.error.message, /historical vote totals.*3.*4/i)
+  assert.match(result.error.hint, /Keep this output private.*workspace admin/)
+  assert.doesNotMatch(result.error.hint, /Check the workspace before you retry/)
+  assert.match(result.error.hint, /data\.summary\.historicalVotes.*data\.records.*saved report/)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'totals.json'))), result)
+  const human = await cli([...verify, '--human'], { env, code: 11 })
+  assert.match(human.stderr, /historical vote totals.*3.*4/i)
+  assert.match(human.stderr, /Keep this output private.*workspace admin/)
+  assert.doesNotMatch(human.stdout, /Verified 1 of 1/)
+  assert.match(human.stderr, /data\.summary\.historicalVotes.*data\.records.*--json/)
+  state.mode = 'missing'
+  const missing = await cli(verify, { env, code: 11 })
+  assert.doesNotMatch(missing.error.message, /vote/)
+  state.mode = 'ok'
+  assert.equal((await cli(verify, { env })).meta.complete, true)
+  assert.equal(state.writes, 0)
+})
+
 test('verification independently reconciles selected counts, identities and matches', async (t) => {
   const { cli, env, cwd, state } = await setup(t)
   await cli(plan, { env })
@@ -564,6 +1252,8 @@ test('verification independently reconciles selected counts, identities and matc
     const name = mode + '.json'
     const check = await cli([...verify, '--report', name], { env, code: 11 })
     assert.equal(check.error.code, 'incomplete_transfer')
+    assert.match(check.error.hint, /data\.records.*saved report.*workspace/)
+    assert.doesNotMatch(check.error.hint, /draft|published|later sync/)
     assert.equal(check.meta.complete, false)
     assert.deepEqual(JSON.parse(await readFile(join(cwd, name))), check)
   }
@@ -586,6 +1276,175 @@ test('a plan, run status and verification report must identify the selected work
   state.runId = 'import_run_' + '0'.repeat(26)
   for (const args of [status, verify])
     assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  assert.equal(state.writes, 0)
+})
+
+test('docs diff lists record numbers in this plan when more than one draft needs review', async (t) => {
+  const { cli, env, state, calls } = await manual(t, 4)
+  state.mode = 'draftUpdate'
+  state.secondDraft = true
+  await cli(['docs', 'plan', ...planArticles.slice(2)], { env })
+  const args = ['docs', 'diff', 'plan.json']
+  const result = await cli(args, { env, code: 2 })
+  assert.equal(result.error.code, 'invalid_usage')
+  assert.match(result.error.message, /--record.*in this plan.*2, 4\./)
+  const human = await cli([...args, '--human'], { env, code: 2 })
+  assert.match(human.stderr, /--record.*in this plan.*2, 4\./)
+  assert.ok(!calls.some((call) => call.url.pathname.endsWith('/diff')))
+  assert.equal(state.writes, 0)
+})
+
+test('a rejected draft sync points to the mapping without assuming an edit', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED', message: 'private response' }
+  for (const args of [
+    ['docs', 'plan', ...planArticles.slice(2)],
+    [...planArticles, '--update-drafts'],
+  ]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'import_target_changed')
+    assert.match(error.hint, /targetCategoryId.*authorId.*mapping/)
+    assert.match(error.hint, /main workspace language.*settings get languages/)
+    assert.doesNotMatch(error.hint, /item changed or is missing|import verify|private response/)
+  }
+  const post = await cli(plan, { env, code: 1 })
+  assert.doesNotMatch(post.error.hint, /draft|targetCategoryId|authorId|workspace language/)
+  state.issue.details = { record: 1 }
+  const numbered = await cli(plan, { env, code: 1 })
+  assert.match(numbered.error.hint, /import verify/)
+  assert.doesNotMatch(numbered.error.hint, /workspace language/)
+  assert.equal(state.writes, 0)
+})
+
+test('a draft sync checks the language even when an article has a record number', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.mode = 'draftUpdate'
+  await cli(['docs', 'plan', ...planArticles.slice(2)], { env })
+  const diff = ['docs', 'diff', 'plan.json', '--record', '1']
+  state.reviewIssue = { code: 'IMPORT_TARGET_CHANGED' }
+  for (const args of [diff, ['docs', 'apply', 'plan.json', '--yes'], [...apply, '--yes']]) {
+    const result = await cli(args, { env, code: 1 })
+    assert.equal(result.error.code, 'import_target_changed')
+    assert.match(result.error.hint, /main workspace language.*draft.*settings get languages/i)
+    assert.match(result.error.hint, /workspace admin.*restore the original main language/)
+    assert.doesNotMatch(
+      result.error.hint,
+      /changed or is missing|targetCategoryId|authorId|import verify/
+    )
+  }
+  state.reviewIssue.details = { record: 1 }
+  for (const args of [diff, [...apply, '--yes']]) {
+    const edited = await cli(args, { env, code: 1 })
+    assert.equal(edited.error.record, 1)
+    assert.match(edited.error.hint, /changed or is missing.*import verify/)
+    assert.match(
+      edited.error.hint,
+      /main workspace language.*settings get languages.*defaultLanguage/
+    )
+    assert.match(edited.error.hint, /workspace admin.*restore the original main language/)
+    assert.doesNotMatch(edited.error.hint, /targetCategoryId|authorId/)
+  }
+  assert.equal(state.writes, 3)
+})
+
+for (const sync of [true, false]) {
+  const action = sync ? 'sync' : 'import'
+  test(`an article ${action} with no planned replacements keeps both recovery steps`, async (t) => {
+    const { cli, env, state } = await manual(t, 1)
+    const args = sync ? ['docs', 'plan', ...planArticles.slice(2)] : planArticles
+    const conflict = {
+      code: 'IMPORT_TARGET_CHANGED',
+      details: { record: 1 },
+      message: 'private response',
+    }
+    state.issue = conflict
+    const rejected = await cli(args, { env, code: 1 })
+    assert.equal(rejected.error.file, '0000001.md')
+    delete state.issue
+    await cli(args, { env })
+    assert.deepEqual(state.summary.updates, sync ? [] : undefined)
+    state.reviewIssue = conflict
+    const attempt = await cli([sync ? 'docs' : 'import', 'apply', 'plan.json', '--yes'], {
+      env,
+      code: 1,
+    })
+    for (const { error } of [rejected, attempt]) {
+      assert.equal(error.code, 'import_target_changed')
+      assert.equal(error.record, 1)
+      assert.match(error.hint, /changed or is missing.*import verify.*earlier run ID/)
+      assert.match(error.hint, /main workspace language.*settings get languages.*defaultLanguage/)
+      assert.doesNotMatch(error.hint, /targetCategoryId|authorId|private response/)
+    }
+    assert.equal(state.writes, 1)
+  })
+}
+
+test('an unnumbered conflict on a plain article import gives no replacement advice', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED' }
+  const rejected = await cli(planArticles, { env, code: 1 })
+  state.reviewIssue = state.issue
+  delete state.issue
+  await cli(planArticles, { env })
+  const attempt = await cli([...apply, '--yes'], { env, code: 1 })
+  for (const { error } of [rejected, attempt]) {
+    assert.equal(error.code, 'import_target_changed')
+    assert.match(error.hint, /import verify/)
+    assert.doesNotMatch(error.hint, /workspace language|targetCategoryId|authorId/)
+  }
+  assert.equal(state.writes, 1)
+})
+
+test('a different draft sync error keeps its own guidance', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.mode = 'draftUpdate'
+  const args = ['docs', 'plan', ...planArticles.slice(2)]
+  const issue = { code: 'IMPORT_SOURCE_CHANGED', message: 'private response' }
+  state.issue = issue
+  const rejected = await cli(args, { env, code: 1 })
+  delete state.issue
+  await cli(args, { env })
+  state.reviewIssue = issue
+  const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1'], { env, code: 1 })
+  const attempt = await cli(['docs', 'apply', 'plan.json', '--yes'], { env, code: 1 })
+  for (const { error } of [rejected, diff, attempt]) {
+    assert.equal(error.code, 'import_source_changed')
+    assert.match(error.hint, /reused source ID or article path/)
+    assert.doesNotMatch(error.hint, /workspace language|targetCategoryId|authorId|private response/)
+  }
+  assert.equal(state.writes, 1)
+})
+
+test('verification explains a changed draft without implying that the original run failed', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  await cli(planArticles, { env })
+  state.mode = 'edited'
+  const result = await cli(verify, { env, code: 11 })
+  assert.equal(result.data.status, 'completed')
+  assert.equal(result.error.code, 'incomplete_transfer')
+  assert.match(result.error.hint, /data\.records.*--json.*later sync.*published.*workspace/)
+  const human = await cli([...verify, '--human'], { env, code: 11 })
+  assert.match(human.stderr, /data\.records.*--json.*later sync/)
+  const saved = await cli([...verify, '--report', 'older.json'], { env, code: 11 })
+  assert.match(saved.error.hint, /saved report.*later sync/)
+  state.mode = 'missing'
+  const absent = await cli(verify, { env, code: 11 })
+  assert.doesNotMatch(absent.error.hint, /later sync/)
+  state.mode = 'ok'
+  state.issue = { code: 'IMPORT_TARGET_CHANGED', details: { record: 1 } }
+  const conflict = await cli(['docs', 'plan', ...planArticles.slice(2, -1), 'sync.json'], {
+    env,
+    code: 1,
+  })
+  assert.equal(conflict.error.code, 'import_target_changed')
+  assert.equal(conflict.error.record, 1)
+  assert.match(
+    conflict.error.hint,
+    /changed or is missing.*quackback import verify.*earlier run ID/
+  )
+  assert.doesNotMatch(conflict.error.hint, /targetCategoryId|authorId/)
+  assert.match(conflict.error.hint, /main workspace language.*settings get languages/)
+  assert.match(conflict.error.hint, /workspace admin.*restore the original main language/)
   assert.equal(state.writes, 0)
 })
 
@@ -685,10 +1544,32 @@ test('a website inventory is kept separate from the redacted reference and a par
     })
   )
   let mode = 'incomplete'
+  let approved
   const { env, calls } = await mock(t, ({ url, body }, send) => {
     if (url.pathname === '/api/v1/me')
       return send({ data: { ...identity, capabilities: { importWebsite: true } } })
+    if (url.pathname === '/api/v1/imports/runs/' + planId + '/report') {
+      const record = {
+        record: 1,
+        action: 'created',
+        sourceKey: 'f'.repeat(64),
+        targetId: 'article_' + suffix,
+        match: 'matched',
+        ...(mode === 'located' ? { targetPath: '/hc/en/articles/123-guide' } : {}),
+      }
+      return send({
+        data: {
+          runId: planId,
+          status: 'completed',
+          summary: approved,
+          records: [record],
+          complete: true,
+          matched: 1,
+        },
+      })
+    }
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
+    if (mode === 'mapping') return send({ error: { code: 'IMPORT_TARGET_CHANGED' } }, 409)
     const discovery = {
       root,
       adapter: 'website',
@@ -722,6 +1603,17 @@ test('a website inventory is kept separate from the redacted reference and a par
         locale: 'en',
       },
     }
+    if (body.updateDrafts) {
+      review.totals = { rows: 1, create: 0, update: 1, unchanged: 0 }
+      review.updates = [
+        {
+          record: 1,
+          articleId: 'article_' + suffix,
+          previous: 'a'.repeat(64),
+          proposed: 'b'.repeat(64),
+        },
+      ]
+    }
     const inventory = {
       ...discovery,
       complete: true,
@@ -736,6 +1628,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       ],
     }
     review.sourceDigest = createHash('sha256').update(JSON.stringify(inventory)).digest('hex')
+    approved = review
     return send({ data: { review, discovery: inventory } })
   })
   const args = [
@@ -772,9 +1665,35 @@ test('a website inventory is kept separate from the redacted reference and a par
   const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
   assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
   assert.equal(JSON.parse(await readFile(join(cwd, 'urls.json'))).meta.planId, planId)
-  const request = calls.at(-1)
+  const verifySite = [...verify, '--inventory', 'urls.json']
+  const missing = await cli([...verifySite, '--report', 'checked.json'], { env, code: 11 })
+  assert.equal(missing.meta.matched, 1)
+  assert.equal(missing.meta.complete, false)
+  assert.equal(missing.data.urls[0].targetPath, null)
+  assert.equal(missing.error.code, 'incomplete_transfer')
+  assert.match(missing.error.message, /website URLs/)
+  assert.match(missing.error.hint, /data\.urls.*data\.records.*saved report/)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'checked.json'))), missing)
+  const human = await cli([...verifySite, '--human'], { env, code: 11 })
+  assert.match(human.stdout, /guides\/ → No draft URL/)
+  assert.match(human.stderr, /data\.urls.*--json/)
+  mode = 'located'
+  const located = await cli(verifySite, { env })
+  assert.equal(located.meta.complete, true)
+  assert.equal(located.data.urls[0].targetPath, '/hc/en/articles/123-guide')
+
+  const request = calls.findLast((call) => call.url.pathname === '/api/v1/imports/websites')
   assert.equal(request.body.root, root)
   assert.doesNotMatch(JSON.stringify(request.body), /site:example|qb_TEST/)
+  assert.equal(preview.meta.warnings, undefined)
+  const sync = await cli(['docs', ...args.slice(1, -1), 'sync.json'], { env })
+  assert.match(sync.meta.warnings.join(' '), /URL.*different collection/i)
+  assert.doesNotMatch(sync.meta.warnings.join(' '), /docs\.example|guides|site:example/)
+  mode = 'mapping'
+  const conflict = await cli(['docs', ...args.slice(1, -1), 'rejected.json'], { env, code: 1 })
+  assert.equal(conflict.error.code, 'import_target_changed')
+  assert.match(conflict.error.hint, /targetCategoryId.*authorId.*mapping.*main workspace language/)
+  assert.doesNotMatch(conflict.error.hint, /changed or is missing|import verify/)
 })
 
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {

@@ -89,6 +89,9 @@ function pinnedFirstThen(sort: SortOrder) {
   return [
     sql`${posts.pinnedAt} DESC NULLS LAST`,
     getPostSortOrder(sort === 'relevance' ? 'trending' : sort),
+    // OFFSET pages need a consistent order when scores or dates tie.
+    ...(sort === 'new' ? [] : [desc(posts.createdAt)]),
+    desc(posts.id),
   ]
 }
 

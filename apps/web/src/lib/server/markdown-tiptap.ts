@@ -18,6 +18,7 @@ import TableHeader from '@tiptap/extension-table-header'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
+import { wrapBlockImages } from '@/lib/shared/block-images'
 import { parseEmbedUrl } from '@/lib/shared/embeds/parse-embed-url'
 import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 import { preTextLinks } from '@/lib/shared/email-pre-links'
@@ -416,10 +417,11 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
 }
 
 /**
- * The Markdown manager can emit repeated marks and marks on inline code.
- * ProseMirror rejects both when the editor opens the saved document. Keep
- * links clickable, otherwise preserve code over emphasis. Walk the fresh
- * parse in place without assuming a maximum nesting depth.
+ * The Markdown manager can emit repeated marks, marks on inline code and
+ * images outside a paragraph. The editor's schema allows none of them in the
+ * saved document. Keep links clickable, otherwise preserve code over
+ * emphasis. Walk the fresh parse in place without assuming a maximum nesting
+ * depth.
  */
 function prepareForEditor(doc: TiptapContent) {
   const pending = [doc]
@@ -448,7 +450,7 @@ function prepareForEditor(doc: TiptapContent) {
       for (const child of node.content) pending.push(child)
     }
   }
-  return { doc, simplifiedInlineCode }
+  return { doc: wrapBlockImages(doc), simplifiedInlineCode }
 }
 
 /** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */
