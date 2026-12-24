@@ -204,7 +204,8 @@ describe('WorkspaceDangerCard', () => {
 
   it.each([
     ['a dated paid plan', PAID, true],
-    ['no paid plan', { ...PAID, paid: false, planName: null, endsAt: null }, false],
+    ['nothing paid', { ...PAID, paid: false }, false],
+    ['a paid plan without a name', { ...PAID, planName: null }, false],
     ['a plan end that has passed', { ...PAID, endsAt: '2020-03-12T00:00:00.000Z' }, false],
     ['no preview', null, false],
   ])('says whether restoring renews the plan with %s', async (_case, preview, renews) => {

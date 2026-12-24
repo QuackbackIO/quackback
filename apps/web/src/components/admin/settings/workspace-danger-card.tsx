@@ -86,11 +86,13 @@ export function WorkspaceDangerCard({
         defaultMessage: "Your plan won't renew. Your unpaid invoice is still due.",
       })
     : undefined
+  // The day a paid plan ends, when both the plan and the day can be named.
+  const planEnd = preview?.paid && preview.planName ? end : null
   // Shown when the control plane did not answer too, so it says "any".
   const planRow =
-    preview === undefined || preview?.paid === false ? null : end && preview?.planName ? (
+    preview === undefined || preview?.paid === false ? null : planEnd ? (
       <TimelineRow
-        date={end}
+        date={planEnd}
         title={intl.formatMessage(
           {
             id: 'admin.settings.workspace.workspaceDangerCard.ends',
@@ -293,7 +295,7 @@ export function WorkspaceDangerCard({
                 defaultMessage: 'Permanently deleted',
               })}
               detail={
-                preview?.paid && end
+                planEnd
                   ? intl.formatMessage({
                       id: 'admin.settings.workspace.workspaceDangerCard.restorePaid',
                       defaultMessage:
