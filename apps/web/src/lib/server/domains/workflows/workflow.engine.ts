@@ -44,6 +44,7 @@ import { watchTeam } from '../conversation/routing/team-watch'
 import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { recheckAfterSnooze } from './workflow-sla-warning'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import {
   needsReminderReview,
@@ -313,6 +314,12 @@ export async function runWorkflow(
       if (opts.slaWarning) {
         const reason = await slaWarningSkipReason(tx, opts.slaWarning)
         if (reason) {
+          if (
+            opts.progress &&
+            (reason === 'sla_paused' || reason === 'sla_changed') &&
+            (await recheckAfterSnooze(tx, opts.slaWarning, opts.progress))
+          )
+            return null
           await opts.progress?.skipWarning(tx, workflow.id, reason)
           return null
         }

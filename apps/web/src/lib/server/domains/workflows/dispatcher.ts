@@ -366,6 +366,7 @@ export async function dispatchWorkflowTrigger(
       if (!eligible(wf)) continue
       if (!(await frequencyCapAllows(wf, subject))) continue
       const run = await start(wf)
+      if (progress?.recheckWarning) return
       if (run) break // locked + ran; the rest are excluded for this conversation
     }
   }

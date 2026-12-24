@@ -5,6 +5,9 @@ import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 
 export const PAUSED_WARNING_PREFIX = 'workflow-sla-warning:plan:'
+// A new timer can inherit the unstarted rules from a partly delivered
+// batch. Its own first committed start also marks the wait handled.
+export const WARNING_WINDOW_PREFIX = 'workflow-sla-warning:window:'
 
 /** Move only a private timer for this exact clock. An earlier, already
  * delivered window and the public event keep their original timestamps.
@@ -54,7 +57,8 @@ export async function shiftWarningTimers(
         payload=jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${after}::text)),
         updated_at=now()
       WHERE queue='workflow-sla-warning' AND status='pending'
-        AND NOT (payload->'progress' ? 'remaining')
+        AND (NOT (payload->'progress' ? 'remaining')
+          OR (dedupe_key LIKE ${WARNING_WINDOW_PREFIX + '%'} AND NOT (payload->'progress' ? 'wait')))
         AND ${who} AND payload #>> '{event,data,clock}'=${clock}
         AND payload #>> '{event,data,dueAt}'=${before}
         AND payload #>> '{event,timestamp}' >= ${warningAppliedAt(clock, stamp)}::text
