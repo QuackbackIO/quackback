@@ -6,25 +6,32 @@ import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
 import { parseDocument } from 'yaml'
 import { digest } from '../files'
 import { object, type RecordData } from '../result'
-import type { Scan } from './report'
+import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
   footnoteLabels,
+  emojiSlugs,
   headingAttributes,
   headingFootnote,
   headingLayout,
+  headingReplacement,
+  mkdocsOptions,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
+  trackedEditLine,
   unverifiedHeading,
   type Heading,
   type MkdocsOptions,
 } from './mkdocs-anchors'
 
 export const docsPattern = /\.(?:mdx?|markdown|html?)$/i
+const maxPageReferences = 2000
+class TooManyReferences extends Error {}
+
 const staticHeadingId = /\s\{#[\p{L}\p{M}\p{N}\p{Extended_Pictographic}_.:-]+\}\s*$/u
 const configPattern =
   /(^|\/)(?:docs\.json|mint\.json|docusaurus\.config\.[cm]?[jt]s|mkdocs\.ya?ml|\.gitbook\.ya?ml|gitbook-docs\.ya?ml|SUMMARY\.md|docs\.yml|_order\.ya?ml)$/i
@@ -148,6 +155,15 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
   const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
+  if (page.mkdocsOptions?.critic) {
+    const edit = trackedEditLine(root, page.text)
+    if (edit !== undefined)
+      page.unsupportedHeading ??= {
+        line: edit + offset,
+        message:
+          'A tracked edit can add or remove headings. Accept or reject the tracked changes. For a code example, link to the page without a section ID.',
+      }
+  }
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
   // A link can appear before its definition, even when the definition is
@@ -247,6 +263,42 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const attributes = page.mkdocsOptions?.attributes
         ? headingAttributes(name, tail, node, page.text)
         : undefined
+      const options = page.mkdocsOptions
+      let emoji: Heading['emoji']
+      // An explicit MkDocs ID bypasses extension-based slug generation.
+      // The draft also needs a stable alias. With {.wide #start} it uses
+      // the title, so named references can still make the alias drift.
+      if (options && attributes !== null && !(attributes?.id && explicit)) {
+        const replacement = headingReplacement(
+          node,
+          page.text,
+          attributes?.id ? undefined : options,
+          attributes?.attributeLength
+        )
+        if (replacement) {
+          const repair = attributes?.id
+            ? 'Keep the ID alone at the end, as in {#start}. Use that ID in the link.'
+            : options.attributes
+              ? 'Give this heading a unique ID such as {#start} and update the links to use that ID.'
+              : 'Move it below the heading or link to the page without a section ID.'
+          const literal =
+            {
+              'an HTML character reference': 'You can also use the actual character.',
+              'a language marker in inline code': 'Remove the language marker from the code span.',
+            }[replacement] ?? 'For literal text, use a code span.'
+          const textEmoji = replacement === 'an emoji code' && options.emoji === 'unknown'
+          const reason = textEmoji
+            ? 'The configured emoji generator can add text to the heading ID. The CLI cannot check section links to this page.'
+            : `This heading contains ${replacement} that can change the section ID.`
+          const issue = { line, message: `${reason} ${repair} ${literal}` }
+          const slugs =
+            replacement === 'an emoji code' && options.emoji === 'image'
+              ? emojiSlugs(node, attributes?.title ?? name)
+              : undefined
+          if (slugs) emoji = { slugs, issue }
+          else page.unsupportedHeading ??= issue
+        }
+      }
       if (notes?.size && headingFootnote(node, page.text, notes))
         page.unsupportedHeading ??= {
           line,
@@ -284,6 +336,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
           // Headings without an ASCII letter or digit have no help center anchor.
           alias: /[a-z0-9]/i.test(name) ? value : '',
           explicit: attributes?.id,
+          emoji,
           // A unique MkDocs ID can still need a suffix in the draft.
           orderDependent: complex || value !== base,
         })
@@ -311,7 +364,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
       for (const attr of node.value.matchAll(/\b(href|src)=["']([^"']+)["']/gi))
         page.refs.push({ url: attr[2]!, image: attr[1]!.toLowerCase() === 'src', line })
     }
-    if (page.refs.length > 2000) throw Error()
+    if (page.refs.length > maxPageReferences) throw new TooManyReferences()
     if ('children' in node)
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
   }
@@ -547,6 +600,7 @@ function checkRef(
   if (fragment && dest?.mkdocs && !ref.image && (!target || mapped)) {
     const issue =
       dest.unsupportedHeading ??
+      dest.mkdocs.emojiConflict(fragment) ??
       (dest.mkdocs.needsOrder.has(fragment) ? dest.complexHeading : undefined)
     if (issue) {
       scan.issue(
@@ -568,7 +622,18 @@ function checkRef(
       )
       return
     }
-    const alias = link.indexOf('#') === link.lastIndexOf('#') && dest.mkdocs.targets.get(fragment)
+    if (dest.mkdocsOptions?.missingProject && !scan.counts.mkdocs_project_missing)
+      scan.issue(
+        'warning',
+        'mkdocs_project_missing',
+        'No MkDocs project file was found. Import the folder containing mkdocs.yml or mkdocs.yaml. Without the project settings, section links can open the wrong heading.',
+        loc,
+        page.name
+      )
+    const alternative = dest.mkdocs.alternatives.get(fragment)
+    const alias =
+      link.indexOf('#') === link.lastIndexOf('#') &&
+      (dest.mkdocs.targets.get(fragment) ?? alternative)
     if (!alias) {
       scan.issue(
         'warning',
@@ -579,6 +644,23 @@ function checkRef(
       )
       return
     }
+    if (alternative)
+      scan.issue(
+        'warning',
+        'mkdocs_emoji',
+        'This link matches the heading only if MkDocs replaces an emoji code. Check the section on the built site and in the draft.',
+        loc,
+        page.name
+      )
+    const extensions = dest.mkdocsOptions?.reviewExtensions
+    if (extensions && dest.mkdocs.needsOrder.has(fragment))
+      scan.issue(
+        'warning',
+        'mkdocs_heading_order',
+        `This project uses ${safeImportLabel(extensions)}. Check this link on the built site and in the draft. The heading order can differ.`,
+        loc,
+        page.name
+      )
     if (alias !== fragment) {
       url = link.slice(0, link.indexOf('#') + 1) + encodeURIComponent(alias)
       if (url.length > 2048 || link !== ref.url) {
@@ -677,6 +759,12 @@ function inspectPages(scan: Scan) {
     markers[0] ?? configs.sort((a, b) => a.split('/').length - b.split('/').length)[0]
   const project = docProject(scan, framework, configs)
   if (project === null) return
+  // With --from mkdocs the caller can select just the pages directory.
+  // Named references can change an ID even with all extensions off.
+  const mkdocs =
+    framework === 'mkdocs'
+      ? (project?.mkdocs?.options ?? { ...mkdocsOptions(undefined), missingProject: true })
+      : undefined
   let root = project?.projectRoot ?? path.dirname(configFile ?? '.')
   if (framework === 'readme') {
     // A partial export may have order files only in sibling categories.
@@ -768,7 +856,7 @@ function inspectPages(scan: Scan) {
       slug: '',
       refs: [],
       anchors: new Set(),
-      mkdocsOptions: project?.mkdocs?.options,
+      mkdocsOptions: mkdocs,
     }
     if (page.text.length > 265536) {
       scan.issue(
@@ -783,11 +871,13 @@ function inspectPages(scan: Scan) {
     try {
       if (/\.html?$/i.test(name)) html(scan, page)
       else markdown(scan, page, framework)
-    } catch {
+    } catch (error) {
       scan.issue(
         'error',
         'invalid_document',
-        'The page or its front matter could not be parsed safely.',
+        error instanceof TooManyReferences
+          ? `A Markdown page can have up to ${maxPageReferences.toLocaleString('en-US')} links and images in total. Split the page or remove unused links and images. Then inspect the collection again.`
+          : 'The page or its front matter could not be parsed safely.',
         { file: name },
         name
       )
