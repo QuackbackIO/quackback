@@ -1012,6 +1012,7 @@ const noticeCases: Pick<TransferCase, 'entry' | 'when' | 'rating'>[] = [
   { entry: 'resumed', when: 'reopen' },
   { entry: 'resumed', when: 'race' },
   { entry: 'trigger', when: 'closed', rating: 'direct' },
+  { entry: 'resumed', when: 'reopen', rating: 'direct' },
 ]
 for (const [kind, block] of [
   ['show_reply_time', 'replyTime'],

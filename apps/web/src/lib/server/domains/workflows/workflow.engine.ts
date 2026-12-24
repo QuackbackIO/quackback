@@ -561,11 +561,13 @@ class RatingSuperseded extends Error {}
 class HandoffClosed extends Error {}
 
 // A survey can thank the customer without reopening their conversation.
-// A new menu needs an open chat, including directly after the rating.
+// Handoff menus, estimates and ticket forms still need an open conversation.
 function handoffStep(action: WalkResult['actions'][number], afterRating: boolean) {
   if (action.type === 'snooze') return afterRating ? null : 'snooze'
   if (action.type !== 'send_block') return null
   if (action.block.kind === 'buttons') return 'reply_buttons'
+  if (action.block.kind === 'replyTime') return 'show_reply_time'
+  if (action.block.kind === 'ticketForm') return 'send_ticket_form'
   if (action.block.kind === 'message' && !afterRating) return 'message'
   return null
 }
