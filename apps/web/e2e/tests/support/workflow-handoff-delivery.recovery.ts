@@ -102,7 +102,17 @@ async function saveChoiceFirst<T>(
   return result.value
 }
 
-for (const [queued, at, model, edit] of [
+// Matching a teammate's selection does not mean AI made that selection.
+// Only an AI write should leave a classification note or auto-close spam.
+for (const [queued, at, model, edit, spam] of [
+  [false, 'no restart', false, 'before', true],
+  [true, 'no restart', false, 'before', true],
+  [false, 'no restart', false, 'during', true],
+  [true, 'no restart', false, 'during', true],
+  [false, 'no restart', false, 'different', true],
+  [true, 'no restart', false, 'different', true],
+  [false, 'no restart', false, undefined, true],
+  [true, 'no restart', false, undefined, true],
   [false, 'no restart', false, 'before'],
   [true, 'no restart', false, 'before'],
   [false, 'no restart', false, 'during'],
@@ -118,9 +128,11 @@ for (const [queued, at, model, edit] of [
   [true, 'no restart', true],
 ] as const)
   test(
-    (edit
-      ? 'a handoff keeps a teammate choice ' + edit + ' classification ('
-      : 'a visible handoff reaches Billing (') +
+    (spam
+      ? 'a handoff credits only an AI spam write ' + (edit ?? 'alone') + ' ('
+      : edit
+        ? 'a handoff keeps a teammate choice ' + edit + ' classification ('
+        : 'a visible handoff reaches Billing (') +
       (queued ? 'queued' : 'direct') +
       ', ' +
       (model ? 'model' : 'provider failure') +
@@ -142,21 +154,32 @@ for (const [queued, at, model, edit] of [
           options: { id: string; label: string }[] | null
         }[]
       >(admin, 'listConversationAttributesFn', {}, { method: 'GET' })
-      const def = attributes.find((d) => d.key === 'issue_type')!
+      const key = spam ? 'spam' : 'issue_type'
+      const def = attributes.find((d) => d.key === key)!
       // Only the handoff classifies keys not referenced by the live workflow.
       // The first message can also start a live recheck for issue type.
       const fullCheck = 'Attribute "urgency"'
       const extra = attributes.find((d) => d.key === 'urgency')!
-      const billing = def.options!.find((o) => o.label === 'Billing')!.id
+      const prediction = def.options!.find((o) => o.label === (spam ? 'Spam' : 'Billing'))!.id
+      const previous = spam
+        ? await fnOk<{ enabled: boolean }>(admin, 'fetchWorkflowCloseSpamFn', undefined, {
+            method: 'GET',
+          })
+        : null
       const result = {
         results: [
-          { key: 'issue_type', optionId: billing, reasoning: 'Duplicate charge on a refund' },
+          {
+            key,
+            optionId: prediction,
+            reasoning: spam ? 'Unsolicited offer' : 'Duplicate charge on a refund',
+          },
         ],
       }
       const clear = async () =>
         Promise.all([fakeAi.clear(marker), fakeAi.clear(classify), fakeAi.clear(fullCheck)])
       await clear()
       try {
+        if (spam) await fnOk(admin, 'updateWorkflowCloseSpamFn', { enabled: true })
         await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
         await fnOk(admin, 'updateConversationAttributeFn', { id: extra.id, aiDetect: true })
         await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
@@ -179,7 +202,7 @@ for (const [queued, at, model, edit] of [
                 branches: [
                   {
                     key: 'billing',
-                    condition: { field: 'conversation.attr.issue_type', op: 'eq', value: billing },
+                    condition: { field: `conversation.attr.${key}`, op: 'eq', value: prediction },
                   },
                   { key: 'other', condition: {}, otherwise: true },
                 ],
@@ -257,7 +280,7 @@ for (const [queued, at, model, edit] of [
           expect(visible).toBe(1)
           const issue = async () => {
             const [row] =
-              await sql`SELECT custom_attributes#>>'{issue_type,v}' AS value FROM conversations
+              await sql`SELECT custom_attributes->${key}::text->>'v' AS value FROM conversations
               WHERE id=${toUuid(chat as ConversationId)}`
             return row.value
           }
@@ -269,7 +292,11 @@ for (const [queued, at, model, edit] of [
           if (queued) expect(initialTurns.length).toBeGreaterThan(0)
           else expect(initialTurns).toHaveLength(0)
           if (unused) expect(await runsFor(chat, unused)).toHaveLength(0)
-          const chosen = edit ? def.options!.find((o) => o.id !== billing)!.id : null
+          const chosen = !edit
+            ? null
+            : spam && edit !== 'different'
+              ? prediction
+              : def.options!.find((o) => o.id !== prediction)!.id
           if (at === 'during classification') {
             await app.crash()
 
@@ -288,13 +315,13 @@ for (const [queued, at, model, edit] of [
                   'setConversationAttributeValueFn',
                   {
                     conversationId: chat,
-                    key: 'issue_type',
+                    key,
                     value: chosen,
                   }
                 )
               const saved =
                 edit === 'during' ? await saveChoiceFirst(chat, select, release) : await select()
-              expect(saved.customAttributes.issue_type).toMatchObject({
+              expect(saved.customAttributes[key]).toMatchObject({
                 src: 'teammate',
                 v: chosen,
               })
@@ -385,6 +412,22 @@ for (const [queued, at, model, edit] of [
           const publicCount = await count()
 
           expect(publicCount).toBe(1)
+          expect.soft(await issue()).toBe(chosen ?? prediction)
+          if (spam) {
+            const edits = await sql`SELECT payload->>'source' AS writer FROM events
+              WHERE entity_id=${chat} AND type='conversation.attribute_changed' AND payload->>'key'='spam'`
+            const [row] =
+              await sql`SELECT custom_attributes#>>'{spam,src}' AS writer, status FROM conversations
+              WHERE id=${toUuid(chat as ConversationId)}`
+            const notes = await sql`SELECT id FROM conversation_messages
+              WHERE conversation_id=${toUuid(chat as ConversationId)} AND is_internal
+                AND content LIKE 'Quackback AI classified this conversation:%'`
+            const writer = chosen ? 'teammate' : 'ai'
+            expect.soft(edits).toEqual([{ writer }])
+            expect.soft(row).toMatchObject({ writer, status: chosen ? 'open' : 'closed' })
+            expect(notes).toHaveLength(chosen ? 0 : 1)
+            return
+          }
           if (chosen) {
             const edits = await sql`SELECT payload->>'source' AS writer FROM events
               WHERE entity_id=${chat} AND type='conversation.attribute_changed' AND payload->>'key'='issue_type'`
@@ -394,7 +437,6 @@ for (const [queued, at, model, edit] of [
               FROM conversations WHERE id=${toUuid(chat as ConversationId)}`
             expect.soft(row).toMatchObject({ writer: 'teammate', priority: 'low' })
           }
-          expect.soft(await issue()).toBe(chosen ?? billing)
           if (model) {
             const replies = await sql`SELECT id FROM conversation_messages
        WHERE conversation_id=${toUuid(chat as ConversationId)} AND sender_type='agent'
@@ -415,6 +457,7 @@ for (const [queued, at, model, edit] of [
         await clear()
         try {
           await app.start(request)
+          if (previous) await fnOk(admin, 'updateWorkflowCloseSpamFn', previous)
           await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
           await fnOk(admin, 'updateConversationAttributeFn', {
             id: extra.id,
