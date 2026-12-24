@@ -880,7 +880,7 @@
     },
     "sweep:doc:admin:/admin/settings/widget": {
       "dbQueries": 16,
-      "htmlKB": 118.7
+      "htmlKB": 119.6
     },
     "sweep:ui:admin:/admin/settings/widget": {
       "dbQueries": 77,
