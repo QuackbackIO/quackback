@@ -377,11 +377,10 @@ function textAsParagraphs(tokens: MarkdownToken[]): MarkdownToken[] {
 export const LocalStarterKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((extension) => {
-      const parse = extension.config.parseMarkdown
-      if (!parse) return extension
       if (extension.name === 'listItem') {
         return extension.extend({
-          parseMarkdown: (token, helpers) => {
+          parseMarkdown(token, helpers) {
+            const parse = this.parent!
             const [first, ...rest] = token.tokens ?? []
             if (!first || !isBlockText(first)) {
               return parse({ ...token, tokens: textAsParagraphs(token.tokens ?? []) }, helpers)
@@ -396,11 +395,11 @@ export const LocalStarterKit = StarterKit.extend({
       }
       if (extension.name === 'orderedList') {
         return extension.extend({
-          parseMarkdown: (token, helpers) => {
+          parseMarkdown(token, helpers) {
             const items = token.items?.map((item) =>
               item.tokens ? { ...item, tokens: textAsParagraphs(item.tokens) } : item
             )
-            return parse({ ...token, items }, helpers)
+            return this.parent!({ ...token, items }, helpers)
           },
         })
       }
@@ -411,11 +410,13 @@ export const LocalStarterKit = StarterKit.extend({
 
 /** The task item, reading the text among its nested blocks as the other lists do. */
 export const LocalTaskItem = TaskItem.extend({
-  parseMarkdown: (token, helpers) =>
-    TaskItem.config.parseMarkdown!(
-      token.nestedTokens ? { ...token, nestedTokens: textAsParagraphs(token.nestedTokens) } : token,
+  parseMarkdown(token, helpers) {
+    const { nestedTokens } = token
+    return this.parent!(
+      nestedTokens ? { ...token, nestedTokens: textAsParagraphs(nestedTokens) } : token,
       helpers
-    ),
+    )
+  },
 })
 
 /**
