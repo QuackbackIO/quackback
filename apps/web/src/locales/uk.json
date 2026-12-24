@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Видалено назавжди",
   "admin.settings.workspace.workspaceDangerCard.restore": "До того часу його можна відновити з панелі Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "До того часу його можна відновити з панелі Quackback. Якщо відновити його до завершення тарифу, тариф знову подовжуватиметься.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш тариф не подовжиться. Ваш відкритий рахунок досі потрібно сплатити."
 }

@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} kundan keyin",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Butunlay oʻchiriladi",
   "admin.settings.workspace.workspaceDangerCard.restore": "Shu vaqtgacha uni Quackback hisobingizdan tiklashingiz mumkin.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Shu vaqtgacha uni Quackback hisobingizdan tiklashingiz mumkin. Tarif tugashidan oldin tiklasangiz, tarif yana yangilanadi.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Tarifingiz yangilanmaydi. Ochiq hisob-fakturangiz hali ham toʻlanishi kerak."
 }

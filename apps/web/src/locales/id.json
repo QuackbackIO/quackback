@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Dalam {days} hari",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Dihapus permanen",
   "admin.settings.workspace.workspaceDangerCard.restore": "Sampai saat itu, Anda bisa memulihkannya dari dasbor.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Sampai saat itu, Anda bisa memulihkannya dari dasbor. Jika Anda memulihkannya sebelum paket berakhir, paket akan diperpanjang lagi.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Paket Anda tidak akan diperpanjang. Faktur Anda yang belum dibayar tetap harus dilunasi."
 }

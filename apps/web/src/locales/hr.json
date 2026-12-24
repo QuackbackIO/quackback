@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dana",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno se briše",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tada ga možete vratiti s nadzorne ploče.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Do tada ga možete vratiti s nadzorne ploče. Ako ga vratite prije završetka paketa, paket će se ponovno obnavljati.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš se paket neće obnoviti. Vaš neplaćeni račun i dalje treba platiti."
 }

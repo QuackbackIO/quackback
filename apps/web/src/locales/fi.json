@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päivän kuluttua",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Poistetaan pysyvästi",
   "admin.settings.workspace.workspaceDangerCard.restore": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä. Jos palautat sen ennen pakettisi päättymistä, paketti uusiutuu taas.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Pakettiasi ei uusita. Maksamaton laskusi on yhä maksettava."
 }
