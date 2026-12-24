@@ -199,6 +199,18 @@ describe('markdownToTiptapJson', () => {
     expect(blocks.map((block) => block.content)).toEqual([[{ type: 'text', text: 'code' }]])
   })
 
+  test.each(['```', '~~~'])(
+    'takes only its own indent off the code in an indented %s fence',
+    (fence) => {
+      const lines = ['  key:', '    child: 1', '', ' less', '\tif a:', '\t\tb', '  \tc']
+      const doc = markdownToTiptapJson([`  ${fence}`, ...lines, `  ${fence}`].join('\n'))
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toEqual([
+        { type: 'text', text: 'key:\n  child: 1\n\nless\n\tif a:\n\t\tb\n\tc' },
+      ])
+    }
+  )
+
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
     const blockquote = result.content!.find((n) => n.type === 'blockquote')

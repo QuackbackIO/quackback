@@ -400,16 +400,22 @@ export const LocalStarterKit = StarterKit.extend({
         return extension.extend({
           // A fence may be indented by up to three spaces, as it often is in a
           // list. The stock node drops the block unless its source starts with
-          // the fence itself. The parser takes the indent off the lines inside
-          // for a fence of backticks, and not for one of tildes.
+          // the fence itself. The parser's own text has too much or none of that
+          // indent removed, so take it off the source: up to as many spaces from
+          // each line as the fence has, and never a tab.
           parseMarkdown(token, helpers) {
-            const indent = /^ {1,3}(?=(```|~~~))/.exec(token.raw ?? '')
+            const { raw = '', text } = token
+            const indent = /^( {1,3})(?:```|~~~)/.exec(raw)?.[1].length
             if (!indent) return this.parent!(token, helpers)
-            const text =
-              indent[1] === '~~~'
-                ? token.text?.replace(new RegExp(`^ {1,${indent[0].length}}`, 'gm'), '')
-                : token.text
-            return this.parent!({ ...token, raw: token.raw!.trimStart(), text }, helpers)
+            const spaces = new RegExp(`^ {1,${indent}}`)
+            const code =
+              text &&
+              raw
+                .split('\n')
+                .slice(1, 1 + text.split('\n').length)
+                .map((line) => line.replace(spaces, ''))
+                .join('\n')
+            return this.parent!({ ...token, raw: raw.trimStart(), text: code }, helpers)
           },
         })
       }
