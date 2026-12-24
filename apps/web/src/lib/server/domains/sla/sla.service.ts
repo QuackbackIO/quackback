@@ -567,12 +567,10 @@ export async function recordFirstResponse(
     const handoffAt = applied.responsesSince
       ? (applied.handoffReplyCutoff ?? applied.appliedAt)
       : undefined
-    if (
-      handoffAt &&
-      at.getTime() <= Date.parse(handoffAt) &&
-      (await removedBeforeHandoff(conversationId, messageId, handoffAt))
-    )
-      return
+    // The database dates message creation. The handoff and deletion
+    // can already be visible even when creation appears later. Use the
+    // same withdrawal boundary as the handoff snapshot.
+    if (handoffAt && (await removedBeforeHandoff(conversationId, messageId, handoffAt))) return
     // A later reply's reaction can arrive before the first one.
     const settleAt = await earliestOf(
       at,
@@ -816,11 +814,7 @@ async function syncNextResponse(
       return
     const cutoff =
       own.kind === 'reply' ? (applied.handoffReplyCutoff ?? applied.appliedAt) : applied.appliedAt
-    if (
-      applied.responsesSince &&
-      own.at.getTime() <= Date.parse(cutoff) &&
-      (await removedBeforeHandoff(conversationId, messageId, cutoff))
-    )
+    if (applied.responsesSince && (await removedBeforeHandoff(conversationId, messageId, cutoff)))
       return
     if (applied.nextResponseDueAt && !applied.nextResponseCycleAt) {
       const adopted = await adoptArmedCycle(conversationId, applied, own.at)
