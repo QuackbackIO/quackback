@@ -5,7 +5,7 @@ import {
 } from '@/lib/shared/schemas/portal-invitation'
 import type { InviteId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
-import { db, invitation, principal, user, eq, and, gt, or, sql } from '@/lib/server/db'
+import { db, invitation, principal, user, eq, and, gt, inArray, sql } from '@/lib/server/db'
 import {
   appendInviteMagicLinkToken,
   removeInviteMagicLinkToken,
@@ -467,19 +467,21 @@ export async function recentPortalInvitations() {
   const rows = await db.query.invitation.findMany({
     where: and(
       eq(invitation.kind, 'portal'),
-      or(
-        eq(invitation.status, 'pending'),
-        eq(invitation.status, 'held'),
-        eq(invitation.status, 'accepted'),
-        eq(invitation.status, 'canceled')
-      )
+      inArray(invitation.status, ['pending', 'held', 'accepted', 'canceled', 'expired'])
     ),
     orderBy: [
       // Pending first — active invites are most actionable. Held ones have yet
       // to be sent, so they list with them.
       sql`CASE WHEN "invitation"."status" IN ('pending', 'held') THEN 0 ELSE 1 END`,
-      sql`"invitation"."last_sent_at" DESC NULLS LAST`,
+      // A held invitation may expire or be revoked before its first send.
+      // Use its creation date among completed invitations so older rows
+      // cannot push it out of the recent list.
+      sql`CASE WHEN "invitation"."status" IN ('pending', 'held')
+        THEN "invitation"."last_sent_at"
+        ELSE COALESCE("invitation"."last_sent_at", "invitation"."created_at")
+      END DESC NULLS LAST`,
       sql`"invitation"."created_at" DESC`,
+      sql`"invitation"."id" DESC`,
     ],
     limit: 100,
   })

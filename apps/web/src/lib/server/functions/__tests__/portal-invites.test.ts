@@ -118,6 +118,7 @@ vi.mock('@/lib/server/db', () => {
     eq: vi.fn((col, val) => ({ col, val })),
     and: vi.fn((...args: unknown[]) => args),
     or: vi.fn((...args: unknown[]) => args),
+    inArray: vi.fn((col, values) => ({ col, values })),
     gt: vi.fn((col, val) => ({ col, val })),
     lt: vi.fn((col, val) => ({ col, val })),
     isNull: vi.fn((col) => ({ col, isNull: true })),
@@ -902,7 +903,7 @@ describe('fetchPortalInvitesFn', () => {
     await expect((fetchHandler as () => Promise<unknown>)()).rejects.toThrow('Access denied')
   })
 
-  it('returns only kind=portal rows (findMany is called)', async () => {
+  it('requests recent portal invitations including expired rows', async () => {
     const mockRows = [
       {
         id: 'invite_1',
@@ -922,6 +923,15 @@ describe('fetchPortalInvitesFn', () => {
     expect(items).toHaveLength(1)
     expect(items[0].id).toBe('invite_1')
     expect(items[0].kind).toBe('portal')
+    expect(hoisted.mockDbQuery.invitation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: [
+          { col: 'kind', val: 'portal' },
+          { col: 'status', values: expect.arrayContaining(['expired']) },
+        ],
+        limit: 100,
+      })
+    )
   })
 
   it('serializes dates to ISO strings', async () => {
