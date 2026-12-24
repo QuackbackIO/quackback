@@ -637,9 +637,8 @@ async function dispatchScannedSlaTimer(
  * reaching here has a dispatch target. The count includes recovered
  * markers for events already committed by an older worker.
  *
- * Conversation timers and ticket breaches claim the clock and write the
- * event in one transaction. A stale scan writes neither. Ticket warnings
- * still claim after dispatch.
+ * Claim the clock and write its event in one transaction. A stale scan
+ * writes neither. A failed dispatch leaves the clock eligible for retry.
  */
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   let fired = 0
@@ -656,25 +655,7 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   // dedupe window.
   const ticketCandidates = await sweepApproachingTicketSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(ticketCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.approaching_breach:ticket:${c.ticketId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaApproachingBreach(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-        ticketId: c.ticketId,
-        ticket: c.ticket,
-      })
-    } catch (err) {
-      log.error(
-        { err, ticketId: c.ticketId, clock: c.clock },
-        'sla.approaching_breach ticket dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimTicketSlaTimerTriggerMarker(c, 'warning', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'warning', now)) fired++
   })
 
   const breachSince = await slaBreachEventsSince(now)

@@ -1026,20 +1026,27 @@ for (const write of ['commit', 'marker', 'event'] as const) {
             await app.crash()
             await app.start(request, { pauseDispatch: true, pauseHooks: true, pauseEvents: true })
             expect(await events()).toHaveLength(0)
-            if (write === 'commit') {
-              await runSweep(request, 'workflow-sweep')
-              await app.crash()
-            } else await stopDuringTimerWrite(request, uuid, write, 'ticket')
             const saved = write === 'commit'
-            expect(await marked()).toBe(saved)
-            expect
-              .soft(await events(), 'a public warning without its marker')
-              .toHaveLength(saved ? 1 : 0)
-            await app.start(request)
+            try {
+              if (saved) {
+                await runSweep(request, 'workflow-sweep')
+                await app.crash()
+              } else await stopDuringTimerWrite(request, uuid, write, 'ticket')
+              expect(await marked()).toBe(saved)
+              expect
+                .soft(await events(), 'a public warning without its marker')
+                .toHaveLength(saved ? 1 : 0)
+            } finally {
+              await app.start(request)
+            }
             await flush()
             expect.soft(await notes(chat)).toHaveLength(saved ? 1 : 0)
             await pauseAndResumeTicket(admin, ticketId, due)
-            await runSweep(request, 'workflow-sweep')
+            // Overlapping scans must also agree on one delivery.
+            await Promise.all([
+              runSweep(request, 'workflow-sweep'),
+              runSweep(request, 'workflow-sweep'),
+            ])
             await flush()
             expect.soft(await events()).toHaveLength(1)
             expect.soft((await runsFor(chat, warn)).map((r) => r.state)).toEqual(['done'])

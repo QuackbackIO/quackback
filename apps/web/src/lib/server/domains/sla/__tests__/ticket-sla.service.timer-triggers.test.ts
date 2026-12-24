@@ -6,8 +6,7 @@
  * candidate. The ticket-specific wrinkle: a BACK-OFFICE ticket (no linked
  * CUSTOMER conversation) is never returned as a candidate — its marker is
  * claimed INLINE instead, so later ticks stop re-scanning a candidate that
- * can never dispatch (the documented v1 limitation, unchanged by
- * claim-after-enqueue — see ticket-sla.sweep.ts's resolveTicketTriggerTarget).
+ * can never dispatch. See resolveTicketTriggerTarget in ticket-sla.sweep.ts.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
@@ -141,6 +140,30 @@ describe.skipIf(!fixture.available)('ticket SLA timer-trigger scans (real DB, ro
     return fixture.begin()
   })
   afterEach(fixture.rollback)
+
+  it.each(['warning', 'breach'] as const)(
+    'leaves the ticket %s eligible after a failed transaction',
+    async (marker) => {
+      const { ticketId } = await seedTicket({ linked: true })
+      const policy = await createSlaPolicy({ name: 'TTR', timeToResolveTargetSecs: 3600 })
+      await applySlaToTicket(ticketId, policy.id, new Date('2026-01-05T10:00:00Z'))
+      const warning = marker === 'warning'
+      const now = new Date(warning ? '2026-01-05T10:50:00Z' : '2026-01-05T11:05:00Z')
+      const scan = () =>
+        warning ? sweepApproachingTicketSlaBreaches(15, now) : sweepTicketSlaBreachTriggers(now)
+      const [candidate] = await scan()
+      expect(candidate.ticketId).toBe(ticketId)
+      await expect(
+        testDb.transaction(async (tx) => {
+          expect(await claimTicketSlaTimerTriggerMarker(candidate, marker, now, tx)).toBe(true)
+          throw new Error('event unavailable')
+        })
+      ).rejects.toThrow('event unavailable')
+      const field = warning ? 'resolutionWarningFiredAt' : 'resolutionBreachTriggerFiredAt'
+      expect((await loadStamp(ticketId))?.[field]).toBeFalsy()
+      expect(await scan()).toEqual([candidate])
+    }
+  )
 
   describe('sweepApproachingTicketSlaBreaches + claimTicketSlaTimerTriggerMarker(warning)', () => {
     it('scans a linked ticket whose TTR clock enters the lead window WITHOUT claiming; the claim then stamps the marker exactly once', async () => {
@@ -310,23 +333,6 @@ describe.skipIf(!fixture.available)('ticket SLA timer-trigger scans (real DB, ro
   })
 
   describe('sweepTicketSlaBreachTriggers + claimTicketSlaTimerTriggerMarker(breach)', () => {
-    it('leaves the ticket breach eligible after a failed transaction', async () => {
-      const { ticketId } = await seedTicket({ linked: true })
-      const policy = await createSlaPolicy({ name: 'TTR', timeToResolveTargetSecs: 3600 })
-      await applySlaToTicket(ticketId, policy.id, new Date('2026-01-05T10:00:00Z'))
-      const now = new Date('2026-01-05T11:05:00Z')
-      const [breach] = await sweepTicketSlaBreachTriggers(now)
-      expect(breach.ticketId).toBe(ticketId)
-      await expect(
-        testDb.transaction(async (tx) => {
-          expect(await claimTicketSlaTimerTriggerMarker(breach, 'breach', now, tx)).toBe(true)
-          throw new Error('event unavailable')
-        })
-      ).rejects.toThrow('event unavailable')
-      expect((await loadStamp(ticketId))?.resolutionBreachTriggerFiredAt).toBeFalsy()
-      expect(await sweepTicketSlaBreachTriggers(now)).toEqual([breach])
-    })
-
     it('scans an overdue, unsettled TTR clock; the claim stamps the trigger marker exactly once', async () => {
       const { ticketId, conversationId } = await seedTicket({ linked: true })
       const policy = await createSlaPolicy({ name: 'TTR', timeToResolveTargetSecs: 3600 })

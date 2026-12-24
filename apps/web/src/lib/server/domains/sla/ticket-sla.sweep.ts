@@ -20,10 +20,9 @@
  *    marker and appends the sla_events row, atomically in one transaction;
  *  - sweepApproachingTicketSlaBreaches / sweepTicketSlaBreachTriggers ride
  *    workflow-sweep.ts's 5-minute sweepSlaTimerTriggers (the workflow-TRIGGER
- *    axis): they scan without claiming. The caller commits a breach
- *    marker with the event and claims a warning after dispatch.
- *    A workflow run needs the ticket's
- *    linked CUSTOMER conversation, so back-office tickets are never returned
+ *    axis). The caller claims the timer and writes its event in one
+ *    transaction. A workflow run needs the ticket's linked CUSTOMER
+ *    conversation, so back-office tickets are never returned
  *    as candidates; their marker is claimed inline instead — see
  *    resolveTicketTriggerTarget.
  */
@@ -347,9 +346,8 @@ export async function claimTicketSlaTimerTriggerMarker(
 /**
  * Scan for tickets whose unsettled TTR clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
- * unclaimed candidate (claim-after-enqueue — see
- * claimTicketSlaTimerTriggerMarker; the `resolutionWarningFiredAt` marker is
- * claimed by the caller post-enqueue). Pause-aware the same way
+ * unclaimed candidate. The caller commits `resolutionWarningFiredAt`
+ * with the warning event. Pause-aware the same way
  * sweepOverdueTicketSlaBreaches is. Already-due clocks are excluded — those
  * are sla.breached's job, not a warning. Returns the dispatchable candidates
  * for the caller (workflow-sweep.ts); back-office tickets are claimed inline
@@ -382,7 +380,7 @@ export async function sweepApproachingTicketSlaBreaches(
       if (!target) {
         // Back-office ticket: no dispatch exists to protect from loss, so the
         // fire-once marker is claimed inline (stops the re-scan) — the
-        // documented v1 limitation, unchanged by claim-after-enqueue.
+        // documented limitation for tickets without a conversation.
         await claimTicketSlaMarker(row.id, applied.appliedAt, 'resolutionWarningFiredAt', dueAt, at)
         return
       }
