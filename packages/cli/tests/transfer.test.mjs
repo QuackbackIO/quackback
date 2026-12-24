@@ -59,6 +59,8 @@ async function setup(t) {
   const api = await mock(t, ({ method, url, body }, send, res) => {
     const route = url.pathname.slice('/api/v1/'.length)
     if (state.disconnect === route) return res.destroy()
+    if (state.interrupt === route)
+      return send({ data: { private: 'do not show' } }, state.status, { 'retry-after': '30' })
     if (state.mode === 'noRoute' && route.startsWith('imports/'))
       return send({ error: { message: 'private response' } }, 404)
     if (state.mode === 'noRun' && route.startsWith('imports/'))
@@ -1035,6 +1037,8 @@ for (const command of ['import', 'docs']) {
       assert.match(offline.error.hint, /workspace URL.*TLS certificate/)
       assert.match(offline.error.hint, /original workspace and key/)
       assert.ok(offline.error.hint.includes('quackback import status ' + planId))
+      const { stderr } = await cli([...args, '--human'], { env, code: 1 })
+      assert.ok(stderr.includes(offline.error.hint))
       assert.equal(state.writes, 0)
     }
     delete state.disconnect
@@ -1045,6 +1049,130 @@ for (const command of ['import', 'docs']) {
     assert.doesNotMatch(lost.error.hint, /did not send/)
     assert.equal(state.writes, 1)
   })
+}
+
+test('an interrupted import check preserves the server advice and does not send a write', async (t) => {
+  const { cli, env, state, calls } = await setup(t)
+  await cli(plan, { env })
+  for (const route of ['me', 'imports/plans/' + planId]) {
+    state.interrupt = route
+    for (const [http, expected] of [
+      [429, 'rate_limited'],
+      [503, 'server_error'],
+      [200, 'invalid_response'],
+    ]) {
+      state.status = http
+      const before = calls.length
+      const { error } = await cli([...apply, '--yes'], { env, code: 1 })
+      assert.equal(error.code, expected)
+      assert.match(error.hint, /did not send an apply request/)
+      assert.match(error.hint, /same profile or environment settings/)
+      assert.ok(error.hint.includes('quackback import status ' + planId))
+      assert.doesNotMatch(error.hint, /--profile|do not show|qb_TEST/)
+      if (http === 429) {
+        assert.equal(error.retryAfterSeconds, 30)
+        assert.match(error.hint, /30 seconds/)
+      }
+      if (http === 503) assert.match(error.hint, /workspace administrator/)
+      assert.equal(calls.length - before, route === 'me' ? 1 : 2)
+      assert.equal(state.writes, 0)
+    }
+  }
+})
+
+if (process.platform === 'linux') {
+  const store = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+  test('import recovery never copies a key-like profile name into a command', async (t) => {
+    const { cli, origin, state } = await setup(t)
+    await cli(['auth', 'login', '--profile', 'qb_PRIVATE', '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    await cli(plan, { env: store })
+    state.disconnect = 'me'
+    const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+    assert.match(error.hint, /--profile "<name>"/)
+    assert.doesNotMatch(error.hint, /qb_PRIVATE|qb_SYNTHETIC_LOGIN/)
+    assert.equal(state.writes, 0)
+  })
+  for (const command of ['import', 'docs']) {
+    test(`${command} recovery keeps the selected profile when another workspace is the default`, async (t) => {
+      const { cli, origin, state } = await manual(t, 1)
+      const other = await mock(t, (_, send) =>
+        send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+      )
+      const name = 'Team.qa-7_work'
+      const profile = ['--profile', name]
+      for (const [label, url] of [
+        [name, origin],
+        ['other', other.origin],
+      ]) {
+        await cli(['auth', 'login', '--profile', label, '--url', url, '--with-token'], {
+          input: 'qb_SYNTHETIC_LOGIN\n',
+          env: store,
+        })
+      }
+      const env = { ...store, QUACKBACK_PROFILE: 'other' }
+      const args = [command, 'apply', 'plan.json', '--yes', ...profile]
+      const check = 'quackback import status ' + planId + ' --profile ' + name
+      if (command === 'docs') state.mode = 'draftUpdate'
+      await cli([...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile], {
+        env,
+      })
+
+      state.mode = 'lost'
+      const lost = await cli(args, { env, code: 12 })
+      assert.equal(lost.error.code, 'outcome_unknown')
+      const printed = lost.error.hint.match(/quackback import status \S+(?: --profile \S+)?/)?.[0]
+      assert.equal(printed, check)
+      const recovered = await cli(printed.split(' ').slice(1), { env: store })
+      assert.equal(recovered.data.runId, planId)
+      assert.equal(recovered.data.status, 'completed')
+      assert.equal(state.writes, 1)
+      const again = await cli([...args, '--human'], { env, code: 12 })
+      assert.ok(again.stderr.includes(lost.error.hint))
+      for (const route of ['me', 'imports/plans/' + planId]) {
+        state.disconnect = route
+        const { stderr } = await cli([...args, '--human'], { env, code: 1 })
+        assert.match(stderr, /connection_failed/)
+        assert.match(stderr, /did not send an apply request/)
+        assert.ok(stderr.includes(check))
+        assert.doesNotMatch(stderr, /qb_SYNTHETIC_LOGIN/)
+      }
+      delete state.disconnect
+      assert.equal(state.writes, 2)
+
+      if (command === 'docs') {
+        state.interrupt = 'imports/plans/' + planId
+        state.status = 503
+        const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1', ...profile], {
+          env,
+          code: 1,
+        })
+        assert.equal(diff.error.code, 'server_error')
+        assert.doesNotMatch(diff.error.hint, /apply request|import status/)
+        delete state.interrupt
+      }
+
+      state.mode = 'pending'
+      const active = { ...store, QUACKBACK_PROFILE: name }
+      const waiting = await cli([...status, '--human'], { env: active, code: 13 })
+      assert.ok(waiting.stdout.includes(check))
+      state.mode = 'ok'
+      const completed = await cli([...status, ...profile, '--human'], { env: store })
+      assert.ok(
+        completed.stdout.includes('quackback import verify ' + planId + ' --profile ' + name)
+      )
+      state.mode = 'noRun'
+      const missing = await cli([...status, ...profile], { env, code: 1 })
+      assert.equal(missing.error.code, 'import_not_found')
+      assert.ok(missing.error.hint.includes('quackback auth status --profile ' + name))
+      await cli(['auth', 'switch', name], { env: store })
+      const fromDefault = await cli(verify, { env: store, code: 1 })
+      assert.ok(fromDefault.error.hint.includes('quackback auth status --profile ' + name))
+      assert.equal(other.calls.length, 1)
+    })
+  }
 }
 
 test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {
