@@ -127,6 +127,18 @@ describe('WidgetHelpCategory subcategories', () => {
     expect(screen.queryByText('No articles in this category')).toBeNull()
   })
 
+  it('marks the language of a subcategory name that has no translation', async () => {
+    fns.listCategories.mockResolvedValue(
+      categories.map((c) => (c.id === 'kb_category_web' ? { ...c, locale: 'ar' } : c))
+    )
+    fns.listArticles.mockResolvedValue([])
+    renderCategory('kb_category_guides', 'Guides')
+
+    const name = await screen.findByText('Web app')
+    expect(name.getAttribute('lang')).toBe('ar')
+    expect(name.getAttribute('dir')).toBe('rtl')
+  })
+
   it('keeps the empty state for a collection with nothing in it', async () => {
     fns.listCategories.mockResolvedValue(categories)
     fns.listArticles.mockResolvedValue([])

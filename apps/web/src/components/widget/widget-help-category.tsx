@@ -110,7 +110,10 @@ export function WidgetHelpCategory({
                   >
                     <CategoryIcon icon={sub.icon} className="w-5 h-5 shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-medium text-foreground line-clamp-1 leading-snug">
+                      <h3
+                        {...contentLangProps(sub.locale)}
+                        className="text-sm font-medium text-foreground line-clamp-1 leading-snug"
+                      >
                         {sub.name}
                       </h3>
                       <p className="text-[11px] text-muted-foreground/60 mt-0.5 tabular-nums">
