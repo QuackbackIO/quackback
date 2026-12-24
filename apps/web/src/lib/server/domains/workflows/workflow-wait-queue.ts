@@ -79,6 +79,8 @@ export interface WaitCursor {
   /** A rating accepted before its message job ran. Only that message
    * belongs to the earlier question, even after another park. */
   ratingMessageEventId?: string
+  /** A visitor message already handled by this run's AI close. */
+  assistantConfirmationMessageId?: string
   /** An automated AI handoff must not assign a chat after it closes. */
   fromAssistantHandoff?: boolean
   /** Last message event visible to a manual start. Keep the bigint exact in JSON. */

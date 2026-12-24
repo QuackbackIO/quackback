@@ -345,6 +345,7 @@ for (const order of [
           const [sent] = await deliveriesOf(marker, statusEvent, chat)
           expectSigned(sent, hook.secret)
           const { data } = bodyOf(sent)
+          expect(data).toMatchObject({ newStatus: 'closed', previousStatus: 'open' })
           expect(Object.keys(data).sort()).toEqual(['conversation', 'newStatus', 'previousStatus'])
           // A relay from the previous release can still read this outbox row.
           // The public payload itself must be safe before any worker filters it.
@@ -353,7 +354,9 @@ for (const order of [
             FROM events e JOIN job_queue j ON j.job_id=${visitorJob.job_id}
             WHERE e.type='conversation.status_changed' AND e.entity_id=${chat}
             AND e.payload->>'newStatus'='closed' ORDER BY e.id DESC LIMIT 1`
-          expect.soft(close.handled).toBeTruthy()
+          expect(close.handled).toBeTruthy()
+          expect(sent.body).not.toContain(close.handled)
+          expect(sent.body).not.toContain('assistantConfirmationMessageId')
           expect.soft(close.payload).not.toHaveProperty('assistantConfirmationMessageId')
           expect.soft(close.context).toHaveProperty('assistantConfirmationMessageId', close.handled)
           const [first, second] = firstMessage ? [visitorJob, closeJob] : [closeJob, visitorJob]

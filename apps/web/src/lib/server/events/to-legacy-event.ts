@@ -14,7 +14,7 @@
 import type { DomainEvent } from './envelope'
 import type { EventData, EventActor } from './types'
 
-export function toLegacyEvent(event: DomainEvent): EventData {
+export function toLegacyEvent(event: DomainEvent, target?: 'workflow'): EventData {
   const actor: EventActor =
     event.actorType === 'user'
       ? { type: 'user', principalId: event.actorId, userId: undefined }
@@ -25,5 +25,10 @@ export function toLegacyEvent(event: DomainEvent): EventData {
     timestamp: event.occurredAt.toISOString(),
     actor,
     data: event.payload,
+    ...(target === 'workflow' &&
+    event.type === 'conversation.status_changed' &&
+    event.context.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: event.context.assistantConfirmationMessageId }
+      : {}),
   } as unknown as EventData
 }

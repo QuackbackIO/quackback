@@ -28,6 +28,8 @@ export interface EventContext {
   source?: string
   /** Private count of public customer and direct AI messages at the first rating. */
   surveyMessageCount?: number
+  /** Private visitor message handled by the AI close. Never part of the event payload. */
+  assistantConfirmationMessageId?: string
 }
 
 /** The canonical in-memory event, hydrated from an `events` row. */
