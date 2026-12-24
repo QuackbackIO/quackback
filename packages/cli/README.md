@@ -310,7 +310,7 @@ Inspect a Confluence HTML space as HTML first. Convert selected pages to Markdow
 
 For [GitBook](https://gitbook.com/docs/docs-as-code/git-sync/content-configuration), select one space per import. The reader uses a single mapped directory in `gitbook-docs.yaml` and reads `root`, `structure.readme` and `structure.summary` from `.gitbook.yaml`. For multi-space sites, select a local space directory directly. Check draft status and audience again before publishing. A custom table of contents stays out of the draft list.
 
-For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI reads `!!python/name` references inside the `markdown_extensions` list or mapping as metadata and reports a formatting warning. It never runs hooks or plugins. Other Python tags such as `!!python/object/apply` stop inspection. Unresolved tags in project settings such as the page directory, navigation or exclusions still stop inspection.
+For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. If you see `mkdocs_project_missing` after selecting only the pages, run `import inspect` on the folder containing `mkdocs.yml` or `mkdocs.yaml`. Without those settings, a section link can open the wrong heading. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI reads `!!python/name` references inside the `markdown_extensions` list or mapping as metadata and reports a formatting warning. It never runs hooks or plugins. Other Python tags such as `!!python/object/apply` stop inspection. Unresolved tags in project settings such as the page directory, navigation or exclusions still stop inspection.
 
 The CLI skips paths named `build` or `dist` when reading a directory or ZIP. For documentation, check `skipped_output` in the issues for skipped folders outside hidden directories before planning. If the folder contains source articles, unpack any ZIP and inspect that folder directly. Check the selection and links before using a new root.
 
@@ -324,7 +324,11 @@ If inspection reports `mkdocs_heading`, check the file and line it names. One un
 
 An unsupported fence option or a mismatched closing fence can hide a later heading. Use the same number of backticks or tildes at both ends and keep only the language name after the opening fence. With SuperFences and highlighting on, you can use quoted `title`, `hl_lines` and `linenums` options. You can also put these options inside braces, such as `{ .yaml hl_lines="1" }`, with the default extensions.
 
-An emoji code, symbol shortcut, formula, `smarty` dash or `pymdownx.keys` shortcut can change a section ID. A named HTML character reference such as `&mdash;` can also produce a different ID in the draft. Use the actual character or move the expression below the heading. For literal text, use a code span. When `pymdownx.inlinehilite` is enabled, remove language markers from code spans in headings. For example, change `#!python setup` to `setup`. With `pymdownx.critic`, accept or reject tracked changes on the whole page first. An edit can add or remove a heading, even when the edit starts in a paragraph.
+An emoji code, symbol shortcut, formula, `smarty` dash or `pymdownx.keys` shortcut can change a section ID. A named HTML character reference such as `&mdash;` can also produce a different ID in the draft. Use the actual character or move the expression below the heading. For literal text, use a code span. When `pymdownx.inlinehilite` is enabled, remove language markers from code spans in headings. For example, change `#!python setup` to `setup`. With `pymdownx.critic`, accept or reject edits that can change a heading. Simple examples such as `{--flag--}` inside a fenced code sample can stay. Edits that span lines or change a code fence can still expose headings.
+
+With `pymdownx.emoji`, a link to `#download` can work even if another heading contains `:rocket:`. If `## :rocket: Setup` and `## Setup` could both match `#setup`, give the headings distinct IDs. If you mix emoji codes with formatting such as bold text in a heading, the CLI can still stop all section links on that page. A `mkdocs_emoji` warning means the link matches one heading only when MkDocs replaces the code. Check the link on the built site and in the draft.
+
+The `to_alt`, `to_png_sprite` and `to_svg_sprite` generators can add text to a heading ID. For example, `:one:` can add the digit `1`. With these or an unknown generator, an emoji code in a heading can stop section links to the entire page. Give that heading a unique ID with `attr_list`, move the emoji code below the heading or link to the page without a section ID. The default generator, PyMdown’s `to_png` and `to_svg`, and Material’s `material.extensions.emoji.to_svg` keep the more specific link checks.
 
 With `attr_list` enabled, you can give the heading a unique ID such as `## Pre--release {#start}` and link to `#start`. If the heading uses a named character reference, put the ID first in the braces. For example, change `{.wide #start}` to `{#start .wide}`. Check the IDs on the built page and run `import inspect` again.
 
@@ -334,7 +338,7 @@ The CLI does not run MkDocs plugins. Replace `pymdownx.snippets` directives such
 
 The default MkDocs extensions can treat a code comment as a heading. This can change the link for every later heading with the same name. Check links manually if another extension changes the text of a heading. If a corrected link changes a draft you already imported, compare it with the earlier version before planning a draft update.
 
-For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
+For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries. For a different collection, follow the [draft update instructions](#update-documentation-drafts) to keep both collections separate.
 
 For [ReadMe](https://docs.readme.com/main/docs/documentation-structure), select the `docs/` folder from a single version branch. Keep the `_order.yaml` files in place. The reader walks each category in sidebar order and puts a folder’s `index.md` before its children. Leave `index` out of the order list. The import creates drafts in one target category. Review hidden pages, page hierarchy and custom components before publishing. Keep the same selection root for repeat imports so the relative paths stay stable.
 
@@ -358,7 +362,7 @@ If your file has a durable `External ID`, map it to `source_id`. If `Submitted B
 quackback import inspect ideas.csv --from canny-ideas --map mapping.json --json
 ```
 
-Check that `error` is null and `meta.planning.status` is `ready` before using `import plan`. The exit code alone cannot tell you whether a selection is ready.
+Check that `error` is null. If `meta.planning.status` is `ready`, use `import plan` for the selection. If it is `needs_review` with `meta.planning.batches`, review the batches and choose one. Otherwise follow the planning message. The exit code alone cannot tell you whether a selection is ready.
 
 ## Stage and apply feedback
 
@@ -407,7 +411,7 @@ quackback import verify "$RUN_ID" --report verified.json
 
 If a plan request loses its response, `preview_unconfirmed` means an encrypted preview may remain until expiry. No import was applied. Start a fresh plan.
 
-Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID before retrying the same plan. A committed plan returns its original receipt. An uncommitted or expired plan may have no status. Never use a new namespace to work around a conflict.
+Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID before retrying the same plan. A committed plan returns its original receipt. An uncommitted or expired plan may have no status. For the same source, never change the namespace to work around a conflict.
 
 `import verify` compares the mapped records with current destinations. Inspect `data.records` and `data.summary.excluded`. A successful report covers the selected records only. A fresh plan for an unchanged export should show zero creates. Changed sources, destination edits or deletions require manual review. Freeze the original system or account for final changes before switching traffic.
 
@@ -429,7 +433,43 @@ Verify each batch before staging the next one with a new filename. When the serv
 
 Each batch creates its own records for historical authors. If the same person wrote posts in two batches, the posts can show the same name with separate author records. Importing the posts does not link those records to a login or send invitations.
 
-Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place. This option applies only to local feedback exports. For documentation, keep linked pages together under the same project root.
+Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place.
+
+### Continue a batch import
+
+For feedback and documentation, add `--report inspection.json` to `import inspect`. Keep the private report, plan files and verification reports outside the source folder.
+
+If you lost the inspection report or did not save one, run `quackback import inspect` again with `--report` and a new file name. Use the same CLI version, source files, mapping and options to get the same batch IDs.
+
+1. Match each plan's `batch.id` to `meta.planning.batches` in the inspection report. The plan file also includes `batch.number` and `batch.total`. If the selection fits in one plan, there are no batch details. Earlier CLI versions omitted these details even for a batch. For those plans, check the original planning output or your notes.
+2. A plan file alone does not prove that a batch was applied. Check the workspace and destination. If you lost the apply output, set `RUN_ID` to `review.planId` from that plan file. Use the same workspace and profile to run `quackback import status "$RUN_ID"`.
+3. If the run completed, use `quackback import verify "$RUN_ID" --report checked-1.json` with a new report name. Check that `meta.complete` is true. If it is still running, add `--wait 60` to the status command. If it failed, review the run before planning again.
+4. If the source and mapping still match the report, continue with the next unprocessed batch. Check the full IDs. Batch numbers can change after an edit.
+
+If you lost both the plan file and the apply output, run `quackback import history --json` in the same workspace with the original API key. By default, history lists runs for that key. A new key for the same account can show an empty list. History requires `settings.manage` and `read:settings`. The `write:settings` scope includes `read:settings`.
+
+A staged plan does not appear in history until you apply it. Look for a run with `reviewed` set to `true`. Add `--all` to include older runs. Check `createdAt`, `status` and `totals`. For reviewed imports, `totals.skipped` counts unchanged records. `totals.updated` counts the drafts that the import replaced.
+
+Use the run's `id` as `RUN_ID` to check its status and verify its records. Both commands need the original key and import permissions. History does not show batch IDs. If several runs look alike, compare the records with the destination before you retry.
+
+If status finds no run, the plan may still need approval or may have expired. Check your workspace, key and destination before you retry. If the plan is still valid, use the same file. If it expired, inspect again and review a new plan.
+
+For feedback, check the completed runs before you continue with changed files. If you edit a post in the export after importing it, the next plan can stop with `import_source_changed`. Compare the source post with the post in the workspace. Keep the same source name and post ID. Importing feedback does not update existing posts.
+
+#### If the documentation changes during import
+
+1. Run `import inspect` again with the same mapping and a new report name. If the status is `needs_review` and the report lists no batches, resolve the reported problem first.
+2. Work through **all** current batches one at a time, including the ones you started earlier. Use `docs plan` with the new batch ID. Omit `--batch` if inspection says `ready`.
+3. One batch can create missing drafts and update existing drafts. Review each proposed replacement with `quackback docs diff sync.json --record 1`. Use your plan file and the record number in that plan. If someone edited or published an imported draft in the workspace, the CLI can stop the whole batch. Review the affected article in the workspace.
+4. Use `docs apply` and `import verify` for one batch before planning the next. Removing a source page leaves any draft you already imported in place.
+
+Verification compares the current workspace with a specific run. A later sync can make an older run show `changed` and exit with code 11. Check the latest run for that draft before you retry.
+
+If an article import or sync stops with `import_target_changed`, check the draft. For a sync, check that `targetCategoryId` and `authorId` still match the original category and author.
+
+Run `quackback settings get languages` and check `defaultLanguage`. A change to the main language can switch the article to a translation, change its language label or leave it in a different language from the workspace. If the main language changed, ask a workspace admin whether to restore the original language. This setting affects the whole workspace.
+
+If the mismatch is resolved and nothing else changed, you can retry an unexpired plan. If planning failed or the plan expired, create a new plan. For a sync, use `quackback docs diff` to review each proposed replacement before you apply the plan. The CLI cannot replace a draft in a different language from the workspace. A new plan cannot change the draft language.
 
 ## Stage documentation drafts
 
@@ -452,9 +492,33 @@ Edit `articles.json` between inspection and planning. For a website, start with 
 }
 ```
 
-Select one version in the main workspace language. Resolve internal links within the batch. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
 
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
+
+### Stage a large documentation collection
+
+Run `quackback import inspect ./docs --from mintlify --map articles.json` after editing the mapping. This check runs offline. If the collection needs several plans, the report shows `needs_review` and lists batch IDs. You can use batches with local files and ZIP archives. A website URL needs its own plan.
+
+Each plan accepts up to 500 articles and 4 MiB of JSON. Without a mapping, inspection can flag linked groups over 500 articles. Supply `--map` to list batches and check the JSON size. Each Markdown page can contain up to 2,000 links and images in total. Every link to another imported article keeps both pages in the same batch. This also applies to chains and cycles. If every article links to the same imported home page, all those articles form one group. If the group exceeds either limit, inspection identifies a page in that group. Review the links and size before trying again. An invalid page anywhere in the source can block every batch.
+
+Keep the same files, project root and mapping. Save all outputs outside that directory. Set `BATCH_ID` to the first ID in the report. Check the plan before applying it. Set `RUN_ID` from the apply result.
+
+```sh
+quackback import plan ./docs --from mintlify --map articles.json --batch "$BATCH_ID" --out part-1.json
+quackback import apply part-1.json
+quackback import verify "$RUN_ID" --report verified-1.json
+```
+
+**Verify each batch before planning the next one.** Creating drafts can invalidate a second plan for the same category. Each batch is a separate change. Earlier batches stay in place if a later one fails. Use new output names for each batch. If files or the mapping change, inspect again and check completed runs before continuing.
+
+For scripts, read `meta.planning.batches` during inspection and `meta.batch` after planning. Each batch has an `id`, `number`, `total`, count of `records` and inclusive `recordRanges`. For example, `[[1, 3], [8, 8]]` selects articles 1, 2, 3 and 8 in import order. Article numbers follow the documentation navigation when available. If `reordered` is true, linked articles can change the order of new drafts across batches. Check the category after import.
+
+You can also use the current batch IDs with `docs plan` and then `docs apply` to sync drafts. Adding a link can combine groups and change which pages fit. A staging error for a rejected article uses its position in the full collection and names the file. Draft updates, `docs diff --record`, apply errors and verification reports count from 1 within each plan.
+
+If you stop after a batch or the documentation changes, see [Continue a batch import](#continue-a-batch-import).
+
+### Stage a website
 
 For an **authorized public site**, the server inspects a simple HTTPS root and path. Use a narrow documentation path and verify the inventory against your expected page list.
 
@@ -470,6 +534,8 @@ quackback import verify "$RUN_ID" --inventory urls.json --report site-result.jso
 The server checks `/robots.txt`, `/sitemap.xml`, static navigation and internal links. It follows only in-scope article redirects. It does not send workspace keys, cookies or custom headers to the site or execute scripts. The pilot supports a single XML URL set or static discovery when the sitemap is missing. It is limited to 25 paths, 1 MiB per response, 8 MiB in aggregate, 20 seconds and one discovery per workspace per minute. No index sitemaps, custom ports, authenticated pages, encoded paths or query strings. A capped crawl, inaccessible page, nested version folder, unsupported asset or unresolved link stops the plan. Try a local export when coverage is incomplete.
 
 `--report urls.json` saves public paths and mapping keys separately from the redacted plan. Keep that inventory unchanged. `verify --inventory` checks the original snapshot and returns `data.urls` with source URLs, aliases, matches and draft paths. Apply never recrawls the site. **Publishing and installing redirects are separate actions.**
+
+If an entry in `data.urls` has `match` set to `matched` and `targetPath` set to `null`, the server found the draft but returned no URL. Verification is incomplete. Check the draft in the workspace before you set up redirects.
 
 ### Local Docusaurus projects
 
@@ -491,7 +557,11 @@ To keep a reviewed local copy, add `--out <new-private-directory>`. Read `review
 
 ### Update documentation drafts
 
-Use `docs plan` to refresh drafts created from the same source. Keep the original mapping and source identifiers. Review every proposed replacement, substituting its record number for `1`.
+Use `docs plan` to refresh drafts created from the same source. Keep the original folder, mapping and source identifiers. Review every proposed replacement, substituting its record number for `1`.
+
+If you import `./guides` and then select `./api`, both folders can contain `index.md`. With the same `source`, the second page can replace the first draft. Check the page even if both titles are the same. For a different collection, copy the mapping file. Set a new `source` in the copy and plan again with `--map` pointing to the copy. Keep the original mapping for future updates to the first collection.
+
+For draft replacements, read `meta.warnings` in `docs plan` and `docs diff`. A title change adds a warning to the comparison. The CLI also returns `error.warnings` if you run `docs apply` without the required confirmation. The same checks apply to `import plan --update-drafts` and `import apply`.
 
 ```sh
 quackback docs plan ./docs --from mintlify --map articles.json --out sync.json
@@ -532,9 +602,13 @@ quackback settings undo "$RECEIPT_ID"
 
 For this example, put `{"welcomeMessage":"How can we help?"}` in `welcome.json`. Use `settings describe <area>` offline to inspect the patch schema and access requirements for `branding`, `portal`, `messenger`, `modules`, `office_hours`, `routing`, `email_ack`, `auto_close`, `close_spam`, `default_sla`, `status`, `changelog`, `help_center` or `languages`. The server previews the patch. The private file contains the old and new text and revision. Apply repeats the preview and uses the reviewed revision. If the value changed, make a fresh plan. A no-op makes no write. An undoable receipt can be reversed with its saved local reference while the server still allows it.
 
-Before you apply a settings plan, read `meta.warnings` in the JSON plan output. If you run `settings apply --json` without `--yes`, read `error.warnings` before you approve. After a change is applied, `meta.warnings` repeats the warnings. They cover module activation, portal support, page visibility, search indexing, automatic translation and the risk of replacing articles when you change the default language. If you add a language or change the default language, run `quackback settings get languages` to check which content types use automatic translation. Quackback can translate existing posts and conversations when people open them if translation is on for those content types.
+Before you apply a settings plan, read `meta.warnings` in the JSON plan output. If you run `settings apply --json` without `--yes`, read `error.warnings` before you approve. After a change is applied, `meta.warnings` repeats the warnings. They cover module activation, portal support, page visibility, search indexing, automatic translation and the risk of replacing articles when you change the default language.
 
-Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm.
+If you add a language, change the default language or edit the glossary, run `quackback settings get languages` to check which content types use automatic translation. The plan shows only what changes. Quackback can translate existing posts and conversations when people open them if translation is on for those content types. With post translation on, changing, clearing or restoring the glossary can send existing posts to the AI model again when people read them.
+
+A `glossary` patch replaces the whole list. Include every term you want to keep. For example, `{"glossary":[{"term":"Quackback"}]}` keeps just one term and leaves it unchanged in every language. The CLI adds the default `"translations": {}` to the plan.
+
+Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm. If you restore the glossary with `settings undo --yes`, the translation warning appears in the result and in `meta.warnings` for JSON output.
 
 If a settings write exits 12, run `quackback settings get messenger` in the same workspace and compare the value with the reviewed change. A lost response can leave the change in place without a local undo reference.
 
@@ -600,7 +674,8 @@ Use the review ID from the first response. Reviews and outcomes are available fo
 - A `reviewed` result means the server has no submission recorded yet. Use the original private file with `quackback billing apply <file>` if you still want the change. After a dry run, save the review with `--out`. If a submission was interrupted and you have no file, wait for the review to expire and check the subscription before starting again. The CLI uses the local clock to flag expiry.
 - A `declined` result means the request was refused. Check the subscription before creating another review.
 - A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
-- Canceling during a trial ends the trial immediately and moves the workspace to Free. Any separate branding add-on stays active and is still billed. For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
+- If you cancel an active trial, the preview says “This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.” For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
+- Removing the branding add-on is a separate action. Preview it with `quackback billing branding-remove --dry-run`. Approval can restore Quackback branding immediately. Check `quackback billing status` for the add-on and `quackback billing invoices` for charges or credits.
 - Starting a trial does not start a paid plan or charge you. After approval, `quackback billing status` shows when the trial ends.
 - A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
 - A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
