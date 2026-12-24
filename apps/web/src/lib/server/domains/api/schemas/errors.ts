@@ -24,6 +24,35 @@ export const ConflictErrorSchema = z
   })
   .meta({ description: 'The request conflicts with the current state of the resource' })
 
+/** The server can reject a request before its route reads the body. */
+export const RequestTooLargeSchema = z.object({
+  code: z.literal('REQUEST_TOO_LARGE'),
+  error: z.string(),
+})
+
+export function validationErrors(...codes: string[]) {
+  const schema = ValidationErrorSchema.extend({
+    error: ValidationErrorSchema.shape.error.extend({
+      code: z.enum([...ValidationErrorSchema.shape.error.shape.code.options, ...codes]),
+    }),
+  })
+  return {
+    400: { description: 'Invalid request', content: { 'application/json': { schema } } },
+  }
+}
+
+export function conflictErrors(...codes: string[]) {
+  const schema = ConflictErrorSchema.extend({
+    error: ConflictErrorSchema.shape.error.extend({ code: z.enum(['CONFLICT', ...codes]) }),
+  })
+  return {
+    409: {
+      description: 'Conflict with the current record',
+      content: { 'application/json': { schema } },
+    },
+  }
+}
+
 export const PreconditionErrorSchema = z
   .object({
     error: z.object({

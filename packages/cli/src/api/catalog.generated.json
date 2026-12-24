@@ -1157,7 +1157,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1176,7 +1181,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1217,7 +1227,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1236,7 +1251,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1256,7 +1276,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1298,7 +1323,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1527,7 +1557,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1546,7 +1581,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1667,7 +1707,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -19001,10 +19046,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -19022,10 +19070,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -19055,10 +19106,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -19076,10 +19130,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20117,10 +20174,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20147,10 +20207,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20168,10 +20231,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20203,10 +20269,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       },
       {
         "name": "userTagId",
@@ -20235,10 +20304,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20268,10 +20340,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20289,10 +20364,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20310,10 +20388,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25025,10 +25106,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25081,10 +25165,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25102,10 +25189,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
