@@ -281,6 +281,20 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     expect((await conversationAttributes(legacyConversation)).plan).toBe('legacy')
   })
 
+  it('returns the customer choice without announcing a blocked AI change', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    const choice = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'customer')
+    dispatchConversationAttributeChanged.mockClear()
+    for (const guess of ['starter', null]) {
+      expect(await setConversationAttribute({ conversationId }, 'plan', guess, 'ai')).toEqual(
+        choice
+      )
+    }
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+    expect(await conversationAttributes(conversationId)).toEqual(choice)
+  })
+
   it('lets a customer fill an empty slot or one only AI has touched, but refuses to overwrite teammate/workflow/legacy values', async () => {
     await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
 
