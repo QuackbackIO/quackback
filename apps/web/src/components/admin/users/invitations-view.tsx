@@ -22,6 +22,10 @@ const STATUS_LABEL: Record<InvitesStatus, MessageDescriptor> = {
   all: { id: 'admin.people.invitations.all', defaultMessage: 'All' },
 }
 
+const inviteHint: MessageDescriptor = {
+  id: 'admin.people.invitations.emptyAll',
+  defaultMessage: 'Invite users to give them access to your portal.',
+}
 const EMPTY_COPY: Record<InvitesStatus, { title: MessageDescriptor; body: MessageDescriptor }> = {
   pending: {
     title: { id: 'admin.people.invitations.emptyTitle', defaultMessage: 'No invitations yet' },
@@ -45,17 +49,11 @@ const EMPTY_COPY: Record<InvitesStatus, { title: MessageDescriptor; body: Messag
       id: 'admin.people.invitations.emptyExpiredTitle',
       defaultMessage: 'No expired invitations',
     },
-    body: {
-      id: 'admin.people.invitations.emptyExpired',
-      defaultMessage: 'Pending invitations expire after 30 days and show here to resend.',
-    },
+    body: inviteHint,
   },
   all: {
     title: { id: 'admin.people.invitations.emptyTitle', defaultMessage: 'No invitations yet' },
-    body: {
-      id: 'admin.people.invitations.emptyAll',
-      defaultMessage: 'Invite users to give them access to your portal.',
-    },
+    body: inviteHint,
   },
 }
 

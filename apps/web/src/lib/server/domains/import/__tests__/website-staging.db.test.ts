@@ -206,6 +206,45 @@ describe('reviewing a website', () => {
     ).toEqual([])
   })
 
+  it('uses the stored help center default and rechecks the language after the crawl', async () => {
+    await testDb
+      .update(settings)
+      .set({
+        languageConfig: null,
+        helpCenterConfig: JSON.stringify({ locales: { default: 'de', additional: [] } }),
+      })
+      .where(eq(settings.id, workspaceId))
+    read.mockImplementationOnce(async () => {
+      await testDb
+        .update(settings)
+        .set({ languageConfig: JSON.stringify({ mainLanguage: 'fr' }) })
+        .where(eq(settings.id, workspaceId))
+      return crawl()
+    })
+    await expect(stageWebsite(auth, website)).rejects.toMatchObject({ code: 'IMPORT_LOCALE' })
+    expect(read).toHaveBeenCalledWith(website, 'de')
+  })
+
+  it('refuses to apply a website review that names the previous language', async () => {
+    read.mockResolvedValueOnce(crawl())
+    const { review } = await stageWebsite(auth, website)
+    const { planId, snapshot, destination } = review!
+    expect(destination.locale).toBe('en')
+    await testDb
+      .update(settings)
+      .set({ languageConfig: JSON.stringify({ mainLanguage: 'fr' }) })
+      .where(eq(settings.id, workspaceId))
+    await expect(applyImport(auth, { planId, snapshot })).rejects.toMatchObject({
+      code: 'IMPORT_LOCALE',
+    })
+    expect(
+      await testDb
+        .select()
+        .from(helpCenterArticles)
+        .where(eq(helpCenterArticles.categoryId, categoryId))
+    ).toEqual([])
+  })
+
   it('binds the inventory to the preview and rewrites only the approved draft links', async () => {
     const sample = crawl()
     read.mockResolvedValueOnce(sample)

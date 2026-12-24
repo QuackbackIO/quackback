@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { getPortalInviteLinkFn } from '@/lib/server/functions/portal-invites'
 import { cn } from '@/lib/shared/utils'
 import { LocalDate } from '@/components/ui/local-date'
+import { TimeAgo } from '@/components/ui/time-ago'
 import type { PortalInvite } from './use-portal-invites'
 
 const INVITE_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
@@ -63,9 +64,9 @@ interface InviteRowProps {
 
 /**
  * One row in the portal-invites list. Pending invites show Copy-link /
- * Resend / Revoke actions; other statuses just show the badge. A held invite
- * (over the daily invitation limit, sent automatically when it allows) has no
- * link yet, so it says when it is sent and can only be revoked.
+ * Resend / Revoke actions. A held invite has no link yet and can only be
+ * revoked. Show the expiry time on expired rows. Invitations revoked on
+ * hold have no send date.
  *
  * The Revoke button uses an inline "confirm" two-step (avoids a dialog
  * for a per-row destructive action). Copy-link mints a fresh magic-link
@@ -82,6 +83,7 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
   const [fallbackLink, setFallbackLink] = useState<string | null>(null)
   const sentDate = invite.lastSentAt ?? invite.createdAt
   const held = invite.status === 'held'
+  const revokedOnHold = invite.status === 'canceled' && !invite.lastSentAt
   const copyStateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearCopyStateTimeout = () => {
@@ -147,20 +149,28 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
           <p className="truncate text-sm" dir="auto">
             {invite.email}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {held ? (
-              <FormattedMessage
-                id="admin.people.inviteRow.heldHint"
-                defaultMessage="Over today's invitation limit. It is sent automatically when the limit allows."
-              />
-            ) : (
-              <FormattedMessage
-                id="admin.people.inviteRow.sent"
-                defaultMessage={'Sent {date}'}
-                values={{ date: <LocalDate date={sentDate} options={INVITE_DATE} /> }}
-              />
-            )}
-          </p>
+          {!revokedOnHold && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {held ? (
+                <FormattedMessage
+                  id="admin.people.inviteRow.heldHint"
+                  defaultMessage="Over today's invitation limit. It is sent automatically when the limit allows."
+                />
+              ) : invite.status === 'expired' ? (
+                <FormattedMessage
+                  id="admin.people.inviteRow.expiredAgo"
+                  defaultMessage="Expired {time}"
+                  values={{ time: <TimeAgo date={invite.expiresAt} /> }}
+                />
+              ) : (
+                <FormattedMessage
+                  id="admin.people.inviteRow.sent"
+                  defaultMessage={'Sent {date}'}
+                  values={{ date: <LocalDate date={sentDate} options={INVITE_DATE} /> }}
+                />
+              )}
+            </p>
+          )}
         </div>
         <InviteStatusBadge status={invite.status} />
         {(invite.status === 'pending' || held) && (
