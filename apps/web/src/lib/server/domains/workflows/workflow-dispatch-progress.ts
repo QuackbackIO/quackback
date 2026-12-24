@@ -35,6 +35,8 @@ export class DispatchProgress {
   readonly occurredAt?: number
   readonly jobId: string
   readonly dedupeKey?: string | null
+  readonly queue?: ClaimedJob['queue']
+  private warningPayload?: SQL
   private readonly lease: string
   private initialBackground = '{}'
   private readonly choices = new Map<WorkflowId, boolean[]>()
@@ -42,8 +44,10 @@ export class DispatchProgress {
   private needsReceipt = false
 
   constructor(
-    job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'> & Partial<Pick<ClaimedJob, 'dedupeKey'>>
+    job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'> &
+      Partial<Pick<ClaimedJob, 'queue' | 'dedupeKey'>>
   ) {
+    this.queue = job.queue
     this.dedupeKey = job.dedupeKey
     this.jobId = job.id
     const timestamp = (job.payload.event as { timestamp?: string } | undefined)?.timestamp
@@ -122,7 +126,8 @@ export class DispatchProgress {
       - ${workflow.id}::text,
       'runs', coalesce(payload->'progress'->'runs', '[]'::jsonb)
         || ${JSON.stringify(runId ? [runId] : [])}::jsonb)
-      || ${JSON.stringify({ originalOwners: this.originalOwners })}::jsonb`
+      || ${JSON.stringify({ originalOwners: this.originalOwners })}::jsonb`,
+      this.warningPayload
     )
     this.needsReceipt = false
     this.background.delete(workflow.id)
@@ -152,15 +157,13 @@ export class DispatchProgress {
     timers: EnqueueJobInput[],
     revisedDueAt?: string
   ) {
-    // Recovery reads this private job's copy before it can resume step
-    // zero. Never rewrite the event used for webhooks and agent alerts.
-    await this.record(
-      tx,
-      sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`,
-      revisedDueAt
-        ? sql`jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${revisedDueAt}::text))`
-        : undefined
-    )
+    // A retry before the first decision needs the original deadline to
+    // verify another snooze. Only a committed start or skip fixes the
+    // private dispatch date for recovery and the remaining siblings.
+    this.warningPayload = revisedDueAt
+      ? sql`jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${revisedDueAt}::text))`
+      : undefined
+    await this.record(tx, sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`)
     if (timers.length) await enqueueJobs(timers, { executor: tx })
   }
 
@@ -176,7 +179,8 @@ export class DispatchProgress {
       tx,
       sql`jsonb_build_object('skippedWarnings',
       coalesce(payload->'progress'->'skippedWarnings', '{}'::jsonb)
-      || ${JSON.stringify({ [workflowId]: reason })}::jsonb)`
+      || ${JSON.stringify({ [workflowId]: reason })}::jsonb)`,
+      this.warningPayload
     )
   }
 

@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import { planWarnings, dueWarnings } from '../workflow-sla-warning'
 import { claimedDispatch } from './dispatch-fixture'
@@ -119,6 +120,76 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
   })
   afterEach(fixture.rollback)
 
+  it('keeps both reminders when a snooze shifts the early one to the old time of the later one', async () => {
+    const chat = await seedConversation()
+    const event = warningEvent(chat)
+    const now = Date.now()
+    const iso = (mins: number) => new Date(now + mins * 60000).toISOString()
+    const [early, late] = await Promise.all(
+      [45, 30].map((breachLeadMinutes) => seedLiveWorkflow(event.type, { breachLeadMinutes }))
+    )
+    event.data.dueAt = iso(40)
+    const first = planWarnings(event, [early, late], now)
+    const again = planWarnings(event, [early], now, iso(55))
+    expect(first.timers).toHaveLength(1)
+    expect(again.timers).toHaveLength(1)
+    expect(first.timers[0].runAt).toEqual(again.timers[0].runAt)
+    const lease = await (await claimedDispatch())()
+    for (const plan of [first, again]) {
+      await testDb.transaction((tx) => lease.scheduleWarnings(tx, plan.ready, plan.timers))
+    }
+    const pending = getExecuteRows(
+      await testDb.execute(sql`
+      SELECT (payload->>'leadMinutes')::int AS minutes FROM job_queue
+      WHERE queue='workflow-sla-warning' AND payload #>> '{event,id}'=${event.id}
+      ORDER BY minutes DESC`)
+    )
+    expect(pending).toEqual([{ minutes: 45 }, { minutes: 30 }])
+  })
+
+  it('schedules a ready lead once if another snooze pushes it back into the future', async () => {
+    const chat = await seedConversation()
+    const event = warningEvent(chat)
+    const now = Date.now()
+    const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString()
+    event.timestamp = iso(-70)
+    event.data.dueAt = iso(5)
+    const rules = [await seedLiveWorkflow(event.type, { breachLeadMinutes: 45 })]
+    const read = await claimedDispatch()
+    const job = await read()
+    await testDb.execute(
+      sql`UPDATE job_queue SET payload=jsonb_build_object('event',${JSON.stringify(event)}::jsonb) WHERE id=${job.jobId}`
+    )
+    const spans = [{ from: iso(-60), until: iso(-30) }]
+    const update = async (minutes: number) => {
+      await testDb
+        .update(conversations)
+        .set({
+          slaApplied: {
+            appliedAt: iso(-75),
+            firstResponseDueAt: iso(minutes),
+            pausedSpans: spans,
+          },
+        })
+        .where(eq(conversations.id, chat))
+    }
+    await update(35)
+    expect((await dueWarnings(event, rules, job)).pending).toEqual(rules)
+    spans.push({ from: iso(-20), until: iso(0) })
+    await update(55)
+    for (let n = 0; n < 2; n++) {
+      const retry = await read()
+      expect((await dueWarnings(event, rules, retry)).pending).toEqual([])
+      const timers = getExecuteRows(
+        await testDb.execute(sql`
+        SELECT (payload->>'leadMinutes')::int AS lead, run_at=${iso(10)}::timestamptz AS scheduled
+        FROM job_queue WHERE queue='workflow-sla-warning' AND payload #>> '{event,id}'=${event.id}
+      `)
+      )
+      expect(timers).toEqual([{ lead: 45, scheduled: true }])
+    }
+  })
+
   it('keeps the original groups if the dispatch resumes after another lead passes', async () => {
     const chat = await seedConversation()
     const event = warningEvent(chat)
@@ -176,10 +247,16 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
         .update(conversations)
         .set({ slaApplied: stamp })
         .where(eq(conversations.id, chat))
+      // Also take the path through the private batch woken by resume.
+      // Both customer-facing rules were due when the worker first stopped.
+      const parked = clock === 'first_response'
       const rules = await Promise.all(
-        [60, 45, 15].map((breachLeadMinutes) => seedLiveWorkflow(event.type, { breachLeadMinutes }))
+        [60, 45, 15].map(async (breachLeadMinutes) => {
+          const rule = await seedLiveWorkflow(event.type, { breachLeadMinutes })
+          return parked ? { ...rule, class: 'customer_facing' as const } : rule
+        })
       )
-      const read = await claimedDispatch()
+      const read = await claimedDispatch(parked ? PAUSED_WARNING_PREFIX + randomUUID() : null)
       const job = await read()
       await testDb.execute(
         sql`UPDATE job_queue SET payload=jsonb_build_object('event',${JSON.stringify(event)}::jsonb) WHERE id=${job.jobId}`
@@ -190,16 +267,36 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
       expect(event.data.dueAt).toBe(iso(5))
       expect(warning.data.dueAt).toBe(revised)
       expect(pending).toEqual(rules.slice(0, 2))
-      // The parent and the timer recover from their private copies. The later
-      // threshold must not fire now or become eligible on a parent retry.
-      const [saved] = getExecuteRows<{ event: SlaApproachingBreachEvent }>(
-        await testDb.execute(
-          sql`SELECT payload->'event' AS event FROM job_queue WHERE id=${job.jobId}`
-        )
-      )
-      expect(saved.event).toEqual(warning)
-      expect((await dueWarnings(saved.event, rules, await read())).pending).toEqual(pending)
-      expect(await testDb.transaction((tx) => slaWarningSkipReason(tx, saved.event))).toBeNull()
+      const saved = async () =>
+        getExecuteRows<{ event: SlaApproachingBreachEvent }>(
+          await testDb.execute(
+            sql`SELECT payload->'event' AS event FROM job_queue WHERE id=${job.jobId}`
+          )
+        )[0].event
+      expect(await saved()).toEqual(event)
+      const retry = await read()
+      expect(await dueWarnings(await saved(), rules, retry)).toEqual({ pending, warning })
+      // A decision freezes the verified date before another worker can
+      // recover a sibling. A failed transaction has no such effect.
+      await expect(
+        testDb.transaction(async (tx) => {
+          await retry.recordStart(tx, rules[0])
+          throw new Error('rollback')
+        })
+      ).rejects.toThrow('rollback')
+      expect(await saved()).toEqual(event)
+      if (clock === 'next_response') {
+        await testDb.transaction((tx) => retry.skipWarning(tx, rules[0].id, 'sla_paused'))
+      } else {
+        await testDb.transaction((tx) => retry.recordStart(tx, rules[0]))
+      }
+      if (parked) {
+        const afterStart = await read()
+        expect(afterStart.pending(rules)).toEqual([])
+      }
+      const committed = await saved()
+      expect(committed).toEqual(warning)
+      expect(await testDb.transaction((tx) => slaWarningSkipReason(tx, committed))).toBeNull()
       const timers = getExecuteRows(
         await testDb.execute(sql`
       SELECT payload,run_at=${iso(20)}::timestamptz AS scheduled

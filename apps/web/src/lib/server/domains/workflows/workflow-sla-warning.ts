@@ -44,13 +44,18 @@ export function planWarnings(
 
   const timers: EnqueueJobInput[] = []
   for (const [at, warningLeads] of later) {
+    const leadMinutes = (due - at) / 60_000
     timers.push({
       queue: 'workflow-sla-warning',
-      dedupeKey: `workflow-sla-warning:${event.id}:${at}`,
+      // A later threshold can already own this wall time from before
+      // the snooze. Its timer follows the deadline but keeps the old key.
+      dedupeKey: revisedDueAt
+        ? `workflow-sla-warning:${event.id}:lead:${leadMinutes}`
+        : `workflow-sla-warning:${event.id}:${at}`,
       payload: {
         event: warning,
         originalDueAt: event.data.dueAt,
-        leadMinutes: (due - at) / 60_000,
+        leadMinutes,
         progress: { warningLeads },
       },
       runAt: new Date(at),
@@ -74,15 +79,20 @@ export async function dueWarnings(
   })
   if (!progress) return select(event, planWarnings(event, candidates, Date.now()).ready)
   const { warningLeads, remaining, skippedWarnings } = progress.previous
-  let batch = candidates
-  if (warningLeads) {
-    const saved = select(event, warningLeads)
-    if (!progress.dedupeKey?.startsWith(PAUSED_WARNING_PREFIX) || remaining || skippedWarnings)
-      return saved
-    // Only the original, unchanged rules can follow this batch through a pause.
-    batch = saved.pending
-    if (!batch.length) return saved
-  }
+  const parked = progress.dedupeKey?.startsWith(PAUSED_WARNING_PREFIX)
+  const ticket = event.data.ticketId || event.data.clock === 'time_to_resolve'
+  const saved = warningLeads && select(event, warningLeads)
+  if (
+    saved &&
+    (remaining ||
+      skippedWarnings ||
+      (!parked && (ticket || progress.queue !== 'workflow-dispatch')) ||
+      !saved.pending.length)
+  )
+    return saved
+  // Restrict a retry to the original group. Later thresholds already
+  // have private timers and must not join this batch.
+  const batch = saved?.pending ?? candidates
 
   // The public warning may have been queued before a snooze. Verify its
   // pause ledger under the same lock used to move the private timers.
@@ -107,6 +117,7 @@ export async function dueWarnings(
       })
       return { warning: event, pending: [] }
     }
+    if (saved && !parked && !move) return saved
     const { warning, ready, timers } = planWarnings(event, batch, Date.now(), move?.deadline)
     await progress.scheduleWarnings(tx, ready, timers, move?.deadline)
     return select(warning, ready)
