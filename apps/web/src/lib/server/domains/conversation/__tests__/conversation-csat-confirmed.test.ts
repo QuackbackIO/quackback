@@ -10,13 +10,20 @@ import { vi } from 'vitest'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantInvolvements, conversations, principal, eq } from '@/lib/server/db'
+import {
+  assistantInvolvements,
+  conversationMessages,
+  conversations,
+  principal,
+  eq,
+} from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
+import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
 import { confirmResolutionFromCsat } from '@/lib/server/domains/assistant/assistant.involvement'
 
 const fixture = await createDbTestFixture({
@@ -46,6 +53,17 @@ async function seedInvolvement(
     .insert(assistantInvolvements)
     .values({ conversationId, triggeredBy: 'first_touch', lastAssistantAnswerAt, ...opened })
     .returning()
+  if (lastAssistantAnswerAt) {
+    const assistant = await ensureAssistantPrincipal(testDb)
+    await testDb.insert(conversationMessages).values({
+      conversationId,
+      principalId: assistant.id,
+      senderType: 'agent',
+      content: 'Your invoice is under Billing.',
+      isInternal: false,
+      createdAt: lastAssistantAnswerAt,
+    })
+  }
   return row
 }
 
