@@ -270,6 +270,21 @@ describe('end_conversation', () => {
     expect(out).toEqual({ closed: true })
   })
 
+  it('passes only the visitor message seen by this turn to the closing service', async () => {
+    const c = ctx({
+      conversationId: 'conversation_1' as never,
+      latestCustomerMessageId: 'conversation_message_1',
+      db: fakeDbReturning({ status: 'open' }) as never,
+    })
+    await spec.execute({}, c)
+    expect(mockSetConversationStatus).toHaveBeenCalledWith(
+      'conversation_1',
+      'closed',
+      expect.anything(),
+      { assistantResolution: true, assistantConfirmationMessageId: 'conversation_message_1' }
+    )
+  })
+
   it('is graceful when the conversation is already closed, without calling the service', async () => {
     const c = ctx({
       conversationId: 'conversation_1' as never,

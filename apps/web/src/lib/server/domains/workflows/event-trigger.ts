@@ -386,6 +386,11 @@ async function tryResumeInputWait(
 
   const cursor = readCursor(run)
   if (cursor.ratingMessageEventId === event.id) return null
+  if (
+    cursor.assistantConfirmationMessageId &&
+    cursor.assistantConfirmationMessageId === event.data.message.id
+  )
+    return null
   if (cursor.waitKind !== 'input' || (!cursor.blockMessageId && !cursor.watchesRating)) return null
 
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)
@@ -422,7 +427,7 @@ async function tryResumeInputWait(
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
   outcome: AssistantOutcome,
-  eventType: EventData['type'],
+  event: EventData,
   progress?: DispatchProgress,
   closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
@@ -434,9 +439,16 @@ async function tryResumeAssistantWait(
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
+    ...(event.type === 'conversation.status_changed' &&
+    event.actor.type === 'service' &&
+    event.data.assistantResolution &&
+    !event.data.workflowRunId &&
+    event.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: event.assistantConfirmationMessageId }
+      : {}),
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
-    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
+    claimEvent: event.type === 'assistant.handed_off' ? 'block_engaged' : undefined,
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
@@ -596,7 +608,9 @@ export async function dispatchWorkflowsForEvent(
   const closingRunId = origin && isTypeId(origin, 'workflow_run') ? origin : undefined
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
-    ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
+    ...(isVisitorMessage
+      ? { visitorEventId: event.id, visitorMessageId: event.data.message.id }
+      : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }
 
@@ -630,7 +644,7 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeAssistantWait(
           trigger.conversationId,
           assistantOutcome,
-          event.type,
+          event,
           progress,
           closingRunId
         )

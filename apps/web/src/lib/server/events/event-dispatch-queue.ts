@@ -182,7 +182,13 @@ export async function runEventDispatch(
       if (targets.length > 0) {
         const jobs = targets.map((t) => ({
           name: `${event.type}:${t.type}`,
-          data: { hookType: t.type, event: legacy, target: t.target, config: t.config },
+          data: {
+            hookType: t.type,
+            // Only the workflow job needs the private cause of an AI close.
+            event: t.type === 'workflow' ? toLegacyEvent(event, 'workflow') : legacy,
+            target: t.target,
+            config: t.config,
+          },
           jobId: eventHookJobId(event.eventId, t),
         }))
         await enqueue(jobs, { executor: tx })

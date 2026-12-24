@@ -18,6 +18,7 @@ vi.mock('@/lib/server/domains/workflows/workflow-dispatch-queue', () => ({
 import { createId } from '@quackback/ids'
 import { workflowTriggerResolver } from '../resolvers/workflow.resolver'
 import { webhookEventData } from '../hook-utils'
+import { toLegacyEvent } from '../to-legacy-event'
 import { workflowHook } from '../handlers/workflow'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -94,6 +95,27 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(webhookEventData(event)).toEqual(original)
     await workflowHook.run(event, {}, {})
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
+  })
+
+  it('omits the private AI confirmation from webhook and app status deliveries', () => {
+    const data = {
+      conversation: { id: 'conversation_1' },
+      previousStatus: 'open',
+      newStatus: 'closed',
+    }
+    const id = createId('conversation_message')
+    const close: DomainEvent = {
+      ...evt('conversation.status_changed'),
+      actorType: 'service',
+      context: { depth: 0, assistantConfirmationMessageId: id },
+      payload: { ...data, assistantResolution: true },
+    }
+    const event = toLegacyEvent(close)
+    expect(webhookEventData(event)).toEqual(data)
+    expect(JSON.stringify(event)).not.toContain(id)
+    const workflow = toLegacyEvent(close, 'workflow')
+    expect(workflow.data).not.toHaveProperty('assistantConfirmationMessageId')
+    expect(workflow).toHaveProperty('assistantConfirmationMessageId', id)
   })
 
   it('keeps the closing run private when delivering a status change to webhooks', () => {

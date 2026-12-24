@@ -484,8 +484,13 @@ export interface ConversationStatusOrigin {
   workflowRunId?: string
   /** Only an executed end_conversation tool can set this. Not a billing outcome. */
   assistantResolution?: true
+  /** Visitor message handled by the assistant turn that closed this conversation. */
+  assistantConfirmationMessageId?: string
 }
-export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
+export interface ConversationStatusChangedPayload extends Omit<
+  ConversationStatusOrigin,
+  'assistantConfirmationMessageId'
+> {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -888,6 +893,8 @@ export interface ConversationCreatedEvent extends EventBase<'conversation.create
 }
 export interface ConversationStatusChangedEvent extends EventBase<'conversation.status_changed'> {
   data: ConversationStatusChangedPayload
+  /** Private workflow context kept outside the data sent to hooks. */
+  assistantConfirmationMessageId?: string
 }
 export interface ConversationAssignedEvent extends EventBase<'conversation.assigned'> {
   data: ConversationAssignedPayload

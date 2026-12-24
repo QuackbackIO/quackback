@@ -457,9 +457,17 @@ export async function dispatchConversationStatusChanged(
   origin?: ConversationStatusOrigin,
   tx?: Transaction
 ): Promise<void> {
+  const aiClose =
+    actor.type === 'service' &&
+    newStatus === 'closed' &&
+    !origin?.workflowRunId &&
+    origin?.assistantResolution
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
+    ...(aiClose && origin.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: origin.assistantConfirmationMessageId }
+      : {}),
     data: {
       conversation,
       previousStatus,
@@ -467,7 +475,7 @@ export async function dispatchConversationStatusChanged(
       // Pick only the internal fields. The producer can also carry a notice name.
       ...(origin?.workflowRunId
         ? { workflowRunId: origin.workflowRunId }
-        : actor.type === 'service' && newStatus === 'closed' && origin?.assistantResolution
+        : aiClose
           ? { assistantResolution: true as const }
           : {}),
     },

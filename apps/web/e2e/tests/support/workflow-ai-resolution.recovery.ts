@@ -4,6 +4,11 @@
 import { toUuid, type TeamId } from '@quackback/ids'
 import {
   messagesOf,
+  markerChain,
+  createAttributeDefinition,
+  attributeOf,
+  doc,
+  fireWaitJobsNow,
   waitForRun,
   waitJobsOf,
   withWorkflows,
@@ -206,4 +211,267 @@ for (const source of [
       await sql`UPDATE teams SET deleted_at=now() WHERE id=${toUuid(team.id as TeamId)}`
     }
   })
+}
+
+// The visitor confirms that AI solved the problem. Close and the message
+// both reach the queue. Neither order should turn the confirmation into
+// an answer to the question that follows it.
+for (const order of [
+  'message first',
+  'close first',
+  'another wait',
+  'fresh question',
+  'fresh after another wait',
+  'collect reply',
+] as const) {
+  test(
+    'AI closes after the customer confirms (' + order + ')',
+    async ({ baseURL, marker, playwright, newTeammate, request }) => {
+      test.setTimeout(140_000)
+      const firstMessage = order === 'message first'
+      const two = order === 'another wait' || order === 'fresh after another wait'
+      const fresh = order === 'fresh question' || order === 'fresh after another wait'
+      const collect = order === 'collect reply'
+      const sql = supportDb()
+      const code = 'confirmation' + marker.slice(-9)
+      const person = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, person)
+      const who = await newTeammate({ roleKey: 'admin' })
+      const admin = await who.api(playwright)
+      const team = await createTeam(marker, 'Accounts ' + marker.slice(-9))
+      const api = await playwright.request.newContext({
+        baseURL,
+        extraHTTPHeaders: {
+          authorization: 'Bearer ' + createSupportApiKey(who.email),
+          [CLIENT_IP_HEADER]: clientIpFor(marker),
+        },
+      })
+      const hook = await subscribe(api, marker, [statusEvent])
+      try {
+        const wf = triage(marker, team.id, false)
+        const { graph } = wf
+        const body = 'Visitor confirmed the refund. ' + marker
+        const onMessage: WorkflowSpec = {
+          name: 'Log the confirmation',
+          triggerType: 'message.created',
+          class: 'background',
+          live: true,
+          graph: markerChain(code, [
+            { id: 'note', type: 'action', action: { type: 'add_note', body } },
+          ]),
+        }
+        const key = collect
+          ? await createAttributeDefinition({
+              key: 'e2e_reference_' + Date.now().toString(36),
+              label: 'Reference ' + marker,
+              fieldType: 'text',
+            })
+          : ''
+        if (collect) {
+          graph.nodes = graph.nodes.filter((n) => n.id !== 'hold')
+          graph.nodes.push({
+            id: 'hold',
+            type: 'collect_reply',
+            attributeKey: key,
+            body: doc('What is your invoice number?'),
+          })
+        } else if (two) {
+          graph.nodes.push({ id: 'other', type: 'wait', seconds: 3600 })
+          graph.edges = graph.edges.filter((e) => e.from !== 'hold')
+          graph.edges.push({ from: 'hold', to: 'other' }, { from: 'other', to: 'review' })
+        }
+        await withWorkflows([wf, onMessage], async ([id]) => {
+          const { id: chat, uuid } = await startPortalConversation(
+            visitor,
+            person,
+            'Where is the March refund? ' + marker
+          )
+          await dispatched(chat, 'conversation.created')
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+          const answer = 'You can find the refund on your March invoice.'
+          await fakeAi.script({ marker, reply: answer })
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const involvement = () =>
+            sql`SELECT status FROM assistant_involvements WHERE conversation_id=${uuid} AND last_assistant_answer_at IS NOT NULL`
+          await pollFor('AI response committed', async () => (await involvement())[0], {
+            timeoutMs: 20000,
+          })
+          expect((await messagesOf(chat)).filter((m) => m.content === answer)).toHaveLength(1)
+          const run = await waitForRun(chat, id, 'waiting', 20000)
+          expect(run.cursor.waitKind).toBe('assistant')
+
+          const dispatch = async (
+            t: 'message.created' | 'conversation.status_changed',
+            state: string,
+            after = 0
+          ) => {
+            return pollFor(
+              t + ' job ' + state,
+              async () =>
+                (
+                  await sql`SELECT job_id,id,status FROM job_queue
+           WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'=${t}
+           AND (payload#>>'{event,data,message,conversationId}'=${chat} OR payload#>>'{event,data,conversation,id}'=${chat})
+           AND (payload#>>'{event,type}'<>'message.created' OR payload#>>'{event,data,message,senderType}'='visitor')
+           AND id>${after} AND status=${state} ORDER BY id DESC LIMIT 1`
+                )[0],
+              { timeoutMs: 24000 }
+            )
+          }
+          const opening = await dispatch('message.created', 'succeeded')
+          await pollFor(
+            'any outstanding agent message jobs',
+            async () => {
+              const [b] =
+                await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status in ('pending','running') AND payload#>>'{event,data,message,conversationId}'=${chat}`
+              return b ? null : true
+            },
+            { timeoutMs: 20000 }
+          )
+          await app.crash()
+          await app.start(request, { pauseDispatch: true })
+          await scriptAssistantOutcome(code, 'resolved')
+          await customerSays(visitor, 'That solved it. Thanks. ' + code, chat)
+          const visitorJob = await dispatch('message.created', 'pending', Number(opening.id))
+          const closeJob = await dispatch(statusEvent, 'pending')
+          await pollFor(
+            'sign-off committed',
+            async () =>
+              (await messagesOf(chat)).find((m) => m.content === 'Glad that is sorted ' + code),
+            { timeoutMs: 15000 }
+          )
+          expect((await conversationState(chat)).status).toBe('closed')
+
+          const [sent] = await deliveriesOf(marker, statusEvent, chat)
+          expectSigned(sent, hook.secret)
+          const { data } = bodyOf(sent)
+          expect(data).toMatchObject({ newStatus: 'closed', previousStatus: 'open' })
+          expect(Object.keys(data).sort()).toEqual(['conversation', 'newStatus', 'previousStatus'])
+          // A relay from the previous release can still read this outbox row.
+          // The public payload itself must be safe before any worker filters it.
+          const [close] = await sql`SELECT e.payload, e.context,
+            j.payload#>>'{event,data,message,id}' AS handled
+            FROM events e JOIN job_queue j ON j.job_id=${visitorJob.job_id}
+            WHERE e.type='conversation.status_changed' AND e.entity_id=${chat}
+            AND e.payload->>'newStatus'='closed' ORDER BY e.id DESC LIMIT 1`
+          expect(close.handled).toBeTruthy()
+          expect(sent.body).not.toContain(close.handled)
+          expect(sent.body).not.toContain('assistantConfirmationMessageId')
+          expect.soft(close.payload).not.toHaveProperty('assistantConfirmationMessageId')
+          expect.soft(close.context).toHaveProperty('assistantConfirmationMessageId', close.handled)
+          const [first, second] = firstMessage ? [visitorJob, closeJob] : [closeJob, visitorJob]
+          const block = async (jid: string, delayed: boolean) => {
+            const [row] =
+              await sql`UPDATE job_queue SET run_at=now()+(CASE WHEN ${delayed} THEN interval '2 hours' ELSE interval '0 seconds' END)
+           WHERE job_id=${jid} AND status='pending' RETURNING job_id`
+            expect(row.job_id).toBe(jid)
+          }
+          const wait = async (jid: string) => {
+            await pollFor(
+              'specific delivery finished',
+              async () =>
+                (await sql`SELECT id FROM job_queue WHERE job_id=${jid} AND status='succeeded'`)[0],
+              { timeoutMs: 23000 }
+            )
+            return waitForRun(chat, id, undefined, 5000)
+          }
+          await block(second.job_id, true)
+          await app.crash()
+          await app.start(request)
+          const state = await wait(first.job_id)
+          expect(state.id).toBe(run.id)
+          expect(state.state).toBe('waiting')
+          if (firstMessage) expect(state.cursor.waitKind).toBe('assistant')
+          else if (collect) expect(state.cursor.waitKind).toBe('input')
+          else expect(state.cursor.resumeNodeId).toBe(two ? 'other' : 'review')
+          if (two) {
+            expect(await fireWaitJobsNow(run.id)).toBe(1)
+            await pollFor('the new one-hour timer', async () => {
+              const timers = await waitJobsOf(run.id)
+              return timers.length === 2 &&
+                timers[0].status === 'succeeded' &&
+                timers[1].status === 'pending'
+                ? true
+                : null
+            })
+            await app.crash()
+            await app.start(request)
+            const r = await waitForRun(chat, id, 'waiting')
+            expect(r.cursor.resumeNodeId).toBe('review')
+          }
+          if (fresh) {
+            await fnOk(admin, 'updateWidgetAssistantDeploymentFn', {
+              enabled: false,
+              respond: false,
+            })
+            await customerSays(
+              visitor,
+              'Actually the receipt still has the wrong name. ' + marker,
+              chat
+            )
+            await dispatch('message.created', 'succeeded', Number(visitorJob.id))
+            expect((await waitForRun(chat, id, undefined, 5000)).state).toBe('interrupted')
+          }
+          await block(second.job_id, false)
+          const after = await wait(second.job_id)
+          expect(after.id).toBe(run.id)
+
+          // A separate message rule still gets the original message once.
+          expect
+            .soft((await messagesOf(chat)).filter((m) => m.is_internal && m.content === body))
+            .toHaveLength(1)
+          if (collect) {
+            expect.soft(after.state).toBe('waiting')
+            expect.soft(await attributeOf(chat, key)).toBeUndefined()
+            if (after.state !== 'waiting') return
+            await fnOk(admin, 'updateWidgetAssistantDeploymentFn', {
+              enabled: false,
+              respond: false,
+            })
+            // Messenger attaches the pending question to a free-text answer.
+            // A plain visitor message would interrupt the run instead.
+            const { messages } = await fnOk<{
+              messages: { id: string; block?: { kind: string } }[]
+            }>(visitor, 'listConversationMessagesFn', { conversationId: chat }, { method: 'GET' })
+            const ask = messages.find((m) => m.block?.kind === 'collectReply')
+            if (!ask) throw new Error('The visitor did not receive the invoice question')
+            expect(ask.id).toBe(after.cursor.blockMessageId)
+            await fnOk(visitor, 'sendConversationMessageFn', {
+              conversationId: chat,
+              content: 'INV-25',
+              blockReply: { kind: 'collectReply', inReplyToMessageId: ask.id, value: 'INV-25' },
+            })
+            await waitForRun(chat, id, 'done')
+            expect(await attributeOf(chat, key)).toMatchObject({ v: 'INV-25' })
+            return
+          }
+          expect(await fireWaitJobsNow(run.id)).toBe(1)
+          const committed = await pollFor(
+            'timer settled',
+            async () => {
+              const j = (await waitJobsOf(run.id)).at(-1)
+              return j && (j.status === 'failed' || j.status === 'succeeded') ? j : null
+            },
+            { timeoutMs: 30000 }
+          )
+          expect(committed.status).toBe('succeeded')
+          const [conv] = await sql`SELECT status,priority FROM conversations WHERE id=${uuid}`
+          const last = await waitForRun(chat, id, undefined, 5000)
+          expect.soft(last.state).toBe(fresh ? 'interrupted' : 'done')
+          expect.soft(conv.priority).toBe(fresh ? 'none' : 'low')
+          if (!fresh) expect.soft(conv.status).toBe('closed')
+        })
+      } finally {
+        await unsubscribe(api, hook)
+        await Promise.all([
+          admin.dispose(),
+          api.dispose(),
+          visitor.dispose(),
+          fakeAi.clear(code),
+          fakeAi.clear(marker),
+        ])
+        await sql`UPDATE teams SET deleted_at=now() WHERE id=${toUuid(team.id as TeamId)}`
+      }
+    }
+  )
 }

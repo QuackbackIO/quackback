@@ -1174,6 +1174,7 @@ export async function resumeWorkflowRun(
   opts?: {
     blockAnswer?: BlockAnswer
     assistantOutcome?: AssistantOutcome
+    assistantConfirmationMessageId?: string
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
     ratingSubmittedAt?: Date
@@ -1299,6 +1300,9 @@ export async function resumeWorkflowRun(
             : {}),
           ...(acceptedRating != null ? { ratingOnFile: acceptedRating } : {}),
           ...(ratingMessageEventId ? { ratingMessageEventId } : {}),
+          ...(opts?.assistantConfirmationMessageId
+            ? { assistantConfirmationMessageId: opts.assistantConfirmationMessageId }
+            : {}),
           resumedAt: new Date().toISOString(),
           ...(typeof prepared === 'string'
             ? {}
@@ -1415,6 +1419,7 @@ export async function interruptWaitingRuns(
     closingRunId?: WorkflowRun['id']
     openingMessage?: boolean
     visitorEventId?: string
+    visitorMessageId?: string
     progress?: DispatchProgress
   }
 ): Promise<number> {
@@ -1426,6 +1431,13 @@ export async function interruptWaitingRuns(
   if (opts?.closingRunId) filters.push(ne(workflowRuns.id, opts.closingRunId))
   if (opts?.openingMessage) {
     filters.push(sql`${workflowRuns.cursor}->>'fromConversationCreated' IS DISTINCT FROM 'true'`)
+  }
+  if (opts?.visitorMessageId) {
+    // The close can reach the queue first. Compare the message on the
+    // current row so this protection survives a concurrent wait claim.
+    filters.push(
+      sql`${workflowRuns.cursor}->>'assistantConfirmationMessageId' IS DISTINCT FROM ${opts.visitorMessageId}`
+    )
   }
   if (opts?.visitorEventId) {
     // The score or expiry job may already have consumed this exact answer.

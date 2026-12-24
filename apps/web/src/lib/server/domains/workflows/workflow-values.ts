@@ -57,6 +57,9 @@ export function pinnedRunValues(cursor: Partial<WaitCursor>) {
     ...(cursor.fromConversationCreated ? { fromConversationCreated: true } : {}),
     ...(cursor.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
     ...(cursor.ratingMessageEventId ? { ratingMessageEventId: cursor.ratingMessageEventId } : {}),
+    ...(cursor.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: cursor.assistantConfirmationMessageId }
+      : {}),
     ...(cursor.manualThroughEvent ? { manualThroughEvent: cursor.manualThroughEvent } : {}),
     ...(cursor.owners ? { owners: cursor.owners } : {}),
     ...(cursor.teamVersion ? { teamVersion: cursor.teamVersion } : {}),

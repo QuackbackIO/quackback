@@ -79,7 +79,13 @@ function outboxInput(event: EventData) {
     payload: event.data as unknown as Record<string, unknown>,
     actor: mapActor(event.actor),
     entityId: extractEntityId(event),
-    context: { source: event.actor.service, correlationId: event.id },
+    context: {
+      source: event.actor.service,
+      correlationId: event.id,
+      ...(event.type === 'conversation.status_changed' && event.assistantConfirmationMessageId
+        ? { assistantConfirmationMessageId: event.assistantConfirmationMessageId }
+        : {}),
+    },
     dedupeKey: TIMER_DEDUPED_TYPES.has(event.type) ? event.id : null,
   }
 }
