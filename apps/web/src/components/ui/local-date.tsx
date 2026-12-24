@@ -42,6 +42,13 @@ export const NUMERIC_DATE_TIME: Intl.DateTimeFormatOptions = {
   second: 'numeric',
 }
 
+/** A day with its year, "Oct 1, 2026": how a plan's dates read wherever they show. */
+export const DAY_WITH_YEAR: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+}
+
 export type DateInput = Date | string | number
 
 /**
