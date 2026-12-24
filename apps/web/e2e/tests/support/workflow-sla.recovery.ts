@@ -980,3 +980,77 @@ for (const target of ['conversation', 'ticket'] as const) {
     )
   }
 }
+
+// Let any committed warning finish before the ticket pauses. If a crash
+// separated the event and its marker, resuming could send a second warning.
+for (const write of ['commit', 'marker', 'event'] as const) {
+  test(
+    'a ticket warning survives a pause after restart (' + write + ')',
+    async ({ playwright, request, newTeammate, marker }) => {
+      test.setTimeout(150000)
+      const sql = supportDb()
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const customer = await seedPerson(marker, 'customer')
+      try {
+        await runSweep(request, 'workflow-sweep')
+        await withClock(
+          admin,
+          await apiAs(playwright, customer),
+          customer,
+          'ticket',
+          [60],
+          59,
+          async (chat, [warn], due, ticketId) => {
+            if (!ticketId) throw new Error('Expected a linked ticket')
+            const uuid = uuidOf(ticketId)
+            const marked = async () =>
+              Boolean((await ticketSlaStampOf(uuid))?.resolutionWarningFiredAt)
+            const events = () =>
+              sql`SELECT event_id FROM events WHERE type='sla.approaching_breach' AND payload->>'ticketId'=${ticketId}`
+            const flush = async () => {
+              const rows = await events()
+              if (!rows.length) return
+              await pollFor(
+                'all ticket warnings to commit',
+                async () => {
+                  const jobs =
+                    await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
+        AND payload#>>'{event,type}'='sla.approaching_breach' AND payload#>>'{event,data,ticketId}'=${ticketId}`
+                  return jobs.length === rows.length && jobs.every((j) => j.status === 'succeeded')
+                    ? true
+                    : null
+                },
+                { timeoutMs: 45000 }
+              )
+            }
+            await app.crash()
+            await app.start(request, { pauseDispatch: true, pauseHooks: true, pauseEvents: true })
+            expect(await events()).toHaveLength(0)
+            if (write === 'commit') {
+              await runSweep(request, 'workflow-sweep')
+              await app.crash()
+            } else await stopDuringTimerWrite(request, uuid, write, 'ticket')
+            const saved = write === 'commit'
+            expect(await marked()).toBe(saved)
+            expect
+              .soft(await events(), 'a public warning without its marker')
+              .toHaveLength(saved ? 1 : 0)
+            await app.start(request)
+            await flush()
+            expect.soft(await notes(chat)).toHaveLength(saved ? 1 : 0)
+            await pauseAndResumeTicket(admin, ticketId, due)
+            await runSweep(request, 'workflow-sweep')
+            await flush()
+            expect.soft(await events()).toHaveLength(1)
+            expect.soft((await runsFor(chat, warn)).map((r) => r.state)).toEqual(['done'])
+            expect.soft(await notes(chat)).toEqual(['Due in 60 minutes'])
+            expect(await marked()).toBe(true)
+          }
+        )
+      } finally {
+        await app.start(request)
+        await admin.dispose()
+      }
+    }
+  )
+}
