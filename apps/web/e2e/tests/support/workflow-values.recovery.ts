@@ -21,6 +21,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { fnOk } from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -108,6 +109,147 @@ for (const type of ['collect_data', 'collect_reply'] as const) {
       expect(await results(chat)).toEqual([matched])
     })
   })
+}
+
+// Let the inbox edit reach the chat row before releasing the saved visitor answer.
+async function saveChoiceFirst<T>(
+  chat: string,
+  edit: () => Promise<T>,
+  releaseVisitor: () => Promise<unknown>
+): Promise<T> {
+  const db = supportDb()
+  const { pending } = await db.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+    const [lock] = await tx`SELECT pg_backend_pid() AS pid FROM conversations
+      WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+    const writers = (count: number) =>
+      pollFor(
+        count + ' attribute writers behind the conversation lock',
+        async () => {
+          // A second writer may queue behind the first one.
+          const rows = await db`WITH RECURSIVE waiting(pid) AS (
+            SELECT ${lock.pid}::integer UNION
+            SELECT a.pid FROM pg_stat_activity a
+            JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
+            WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+              AND (ltrim(a.query) ILIKE 'update%conversations%set%custom_attributes%'
+                OR ltrim(a.query) ILIKE 'select%custom_attributes%from%conversations%for %update%')
+          ) SELECT pid FROM waiting WHERE pid<>${lock.pid}`
+          return rows.length === count ? rows : null
+        },
+        { timeoutMs: 24000 }
+      )
+    const pending = edit().then(
+      (value) => ({ ok: true as const, value }),
+      (error) => ({ ok: false as const, error })
+    )
+    const [teammate] = await writers(1)
+    await releaseVisitor()
+    const both = await writers(2)
+    expect(both.map((row) => row.pid)).toContain(teammate.pid)
+    return { pending }
+  })
+  const result = await pending
+  if (!result.ok) throw result.error
+  return result.value
+}
+
+for (const type of ['collect_data', 'collect_reply'] as const) {
+  for (const edit of ['while saving', 'before resume'] as const)
+    test(`${type} respects a teammate receipt (${edit})`, async ({
+      page,
+      marker,
+      playwright,
+      request,
+      newTeammate,
+    }) => {
+      test.setTimeout(128000)
+      const key = await createAttributeDefinition({
+        key: `e2e_receipt_${Date.now().toString(36)}`,
+        label: `Receipt ${marker}`,
+        fieldType: 'text',
+      })
+      const answer = `INV-${Date.now()}`
+      const first = {
+        id: 'collect',
+        type,
+        body: doc('What is the receipt number?'),
+        attributeKey: key,
+        ...(type === 'collect_data' ? { fieldType: 'text', required: true } : {}),
+      }
+      const wf = branchOn(marker, first, {
+        field: `conversation.attr.${key}`,
+        op: 'eq',
+        value: answer,
+      })
+      await withWorkflows([wf], async ([id]) => {
+        const chat = await widgetStartConversation(page, `I need a receipt ${marker}`)
+        await waitForRun(chat, id, 'waiting')
+        await expect(page.getByText('What is the receipt number?').first()).toBeVisible({
+          timeout: 15000,
+        })
+        const teammate = await newTeammate({ roleKey: 'admin' })
+        const inbox = await teammate.api(playwright)
+        try {
+          await app.crash()
+          await app.start(request, { pauseDispatch: true })
+          if (type === 'collect_data') {
+            await page.locator('input:visible').last().fill(answer)
+            await page.getByRole('button', { name: 'Submit' }).click()
+          } else {
+            await widgetSend(page, answer)
+          }
+
+          const sql = supportDb()
+          const job = await pollFor('pending answer dispatch', async () => {
+            const [job] = await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
+          AND status='pending' AND payload#>>'{event,type}'='message.created'
+          AND payload#>>'{event,data,message,conversationId}'=${chat}
+          AND payload#>>'{event,data,isFirstMessage}' IS DISTINCT FROM 'true'
+          AND payload#>>'{event,data,message,senderType}'='visitor'
+          AND payload#>>'{event,data,message,content}'=${answer}`
+            return job
+          })
+          const held =
+            await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE id=${job.id} AND status='pending' RETURNING job_id`
+          expect(held).toHaveLength(1)
+          await app.crash()
+          await app.start(request)
+          const release = async () => {
+            const current =
+              await sql`UPDATE job_queue SET run_at=now() WHERE id=${job.id} AND status='pending' RETURNING job_id`
+            expect(current).toHaveLength(1)
+          }
+          const selected = 'SUPPORT-' + Date.now()
+          const save = () =>
+            fnOk<{ customAttributes: Record<string, { src: string; v: string }> }>(
+              inbox,
+              'setConversationAttributeValueFn',
+              { conversationId: chat, key, value: selected }
+            )
+          const saved =
+            edit === 'while saving' ? await saveChoiceFirst(chat, save, release) : await save()
+          expect(saved.customAttributes[key]).toMatchObject({ src: 'teammate', v: selected })
+          if (edit === 'before resume') await release()
+          await expect
+            .poll(
+              async () => (await sql`SELECT status FROM job_queue WHERE id=${job.id}`)[0]?.status,
+              { timeout: 30000 }
+            )
+            .toBe('succeeded')
+          const run = (await runsFor(chat, id))[0]
+          const value = await attributeOf(chat, key)
+          const sent = await results(chat)
+          const history = await runEventKinds(run.id)
+          expect.soft(value).toMatchObject({ v: selected, src: 'teammate' })
+          expect.soft(run.state).toBe('interrupted')
+          expect.soft(history).toContain('action_failed:set_attribute')
+          expect(sent).toEqual([])
+        } finally {
+          await inbox.dispose()
+        }
+      })
+    })
 }
 
 const timer = { id: 'wait', type: 'wait', seconds: 3600 }
