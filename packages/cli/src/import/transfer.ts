@@ -11,7 +11,8 @@ import {
   type Options,
   type Result,
 } from '../result'
-import { readArtifact, target, type Target } from '../api/plans'
+import { readArtifact, target, verifyTarget, type Target } from '../api/plans'
+import { connect } from '../api/profiles'
 import { protocolError, uncertain } from '../api/client'
 import { isId, requireId } from '../api/types'
 import { confirm } from '../prompt'
@@ -381,7 +382,12 @@ async function plan(source: string, opts: Options): Promise<Result> {
   }
 }
 
-function runResult(data: unknown, expectedId: string, destination: Target): Result {
+function runResult(
+  data: unknown,
+  expectedId: string,
+  destination: Target,
+  profileFlag: string
+): Result {
   if (!object(data) || data.runId !== expectedId) throw protocolError()
   const meta = { ...destination, complete: data.status === 'completed' }
   if (data.status === 'completed') {
@@ -390,7 +396,7 @@ function runResult(data: unknown, expectedId: string, destination: Target): Resu
     return {
       data: { runId: expectedId, status: 'completed', summary: v },
       meta,
-      human: `Completed ${expectedId} · ${v.totals.create} created · ${v.totals.update ? String(v.totals.update) + ' updated · ' : ''}${v.totals.unchanged} unchanged.\nCheck with quackback import verify ${expectedId}`,
+      human: `Completed ${expectedId} · ${v.totals.create} created · ${v.totals.update ? String(v.totals.update) + ' updated · ' : ''}${v.totals.unchanged} unchanged.\nCheck with quackback import verify ${expectedId}${profileFlag}`,
     }
   }
   if (data.status === 'failed')
@@ -408,7 +414,7 @@ function runResult(data: unknown, expectedId: string, destination: Target): Resu
       data: { runId: expectedId, status: data.status },
       meta,
       exit: 13,
-      human: `Import ${expectedId} is still running. Check with quackback import status ${expectedId}.`,
+      human: `Import ${expectedId} is still running. Check with quackback import status ${expectedId}${profileFlag}`,
     }
   throw protocolError()
 }
@@ -424,24 +430,30 @@ async function loadPlan(
   const saved = review(artifact.review, expected.workspaceId)
   if (syncOnly && (saved.kind !== 'article' || !saved.updates))
     usage('Use a draft sync review from quackback docs plan.')
+  const client = await connect(opts)
   // For apply, these reads happen before approval. A lost write response needs reconciliation.
   function readError(error: unknown): never {
     if (
       action === 'apply' &&
       error instanceof Problem &&
-      (error.code === 'timeout' || error.code === 'connection_failed')
+      ['timeout', 'connection_failed', 'rate_limited', 'server_error', 'invalid_response'].includes(
+        error.code
+      )
     ) {
-      const check = error.details.hint ?? 'Wait a moment and check your connection.'
+      const check =
+        error.details.hint ?? 'Wait a moment. Check your connection and the workspace URL.'
       error.details.hint =
         `This attempt did not send an apply request. ${check} ` +
-        'If you tried this plan earlier, use the original workspace and key to run ' +
-        `quackback import status ${saved.planId} before you retry. Keep the same plan file.`
+        'If you tried this plan earlier, check the original workspace and key. Use the same profile or environment settings. ' +
+        `Run quackback import status ${saved.planId}${client.profileFlag} before you retry. Keep the same plan file.`
     }
     throw error
   }
-  const { client, destination } = await target(opts, expected).catch(readError)
-  const { data } = await client.request(plans + '/' + saved.planId).catch(readError)
-  const current = review(data, destination.workspaceId)
+  const { destination } = await verifyTarget(client, expected).catch(readError)
+  const current = await client
+    .request(plans + '/' + saved.planId)
+    .then(({ data }) => review(data, destination.workspaceId))
+    .catch(readError)
   if (!isDeepStrictEqual(current, saved))
     throw new Problem(
       'stale_plan',
@@ -457,7 +469,7 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
       method: 'POST',
       body: { planId: current.planId, snapshot: current.snapshot } satisfies ApplyInput,
     })
-    const response = runResult(result.data, current.planId, destination)
+    const response = runResult(result.data, current.planId, destination, client.profileFlag)
     if (
       object(result.data) &&
       result.data.status === 'completed' &&
@@ -480,8 +492,9 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
       error: {
         ...problem.toJSON(),
         hint:
-          'Check with quackback import status ' +
+          'Use the same profile or environment settings. Check with quackback import status ' +
           current.planId +
+          client.profileFlag +
           ' before retrying this same plan.',
       },
     }
@@ -497,7 +510,7 @@ async function status(id: string, opts: Options): Promise<Result> {
   for (;;) {
     try {
       const { data } = await client.request(runs + '/' + id, { deadline })
-      last = runResult(data, id, destination)
+      last = runResult(data, id, destination, client.profileFlag)
     } catch (e) {
       if (last && failure(e).code === 'timeout') return last
       throw e
@@ -512,7 +525,7 @@ async function verify(id: string, opts: Options): Promise<Result> {
   requireId(id, 'import_run')
   const { client, destination } = await target(opts)
   const { data } = await client.request(runs + '/' + id + '/report')
-  const result = runResult(data, id, destination)
+  const result = runResult(data, id, destination, client.profileFlag)
   if (result.exit) return result
   if (!object(data) || !Array.isArray(data.records)) throw protocolError()
   const v = review(data.summary, destination.workspaceId)
