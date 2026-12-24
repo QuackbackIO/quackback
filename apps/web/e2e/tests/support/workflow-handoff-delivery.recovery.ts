@@ -18,6 +18,7 @@ import {
 import { fnOk } from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
 import { createTeam } from '../../support/teammates'
+import { adminWrite } from '../../support/widget-portal'
 import {
   CLIENT_IP_HEADER,
   clientIpFor,
@@ -561,6 +562,24 @@ for (const at of assignmentFaults) {
       run_at=now()+interval '1 hour' WHERE queue=${delivery} AND payload->>'conversationId'=${chat} AND status='running' RETURNING job_id`
         expect(held).toHaveLength(1)
         await app.start(request)
+        if (!notice && at !== 'uninterrupted') {
+          // Health can turn green before the worker's first UPDATE events.
+          // Let it finish this note while the handoff is parked. Otherwise
+          // our events lock can block startup before the assignment runs.
+          const note = await adminWrite(admin, 'note', chat, 'Checking the duplicate payment.')
+          await pollFor(
+            'the restarted worker to dispatch the new note',
+            async () => {
+              const [sent] = await sql`SELECT j.id FROM events e JOIN job_queue j
+              ON j.payload->>'eventId'=e.event_id
+              WHERE e.type='message.note_created' AND e.entity_id=${chat}
+                AND e.payload#>>'{message,id}'=${note.id}
+                AND j.queue='event-dispatch' AND j.status='succeeded'`
+              return sent
+            },
+            { timeoutMs: 20000 }
+          )
+        }
         online = await goOnline(responder)
         const id = held[0].job_id
         const release = () =>
