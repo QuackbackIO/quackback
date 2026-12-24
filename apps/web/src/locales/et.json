@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Läheb kõigi jaoks võrgust välja",
   "admin.settings.workspace.workspaceDangerCard.services": "Sinu portaal, vidin ja {host} lakkavad töötamast.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Sinu pakett {plan} lõpeb",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Praeguse arveldusperioodi lõpp. Rohkem tasusid ei tule. Kasutamata päevade eest raha ei tagastata.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Sinu pakett ei uuene. Rohkem tasusid ei tule.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Tasuline pakett ei uuene. See lõpeb praeguse arveldusperioodi lõpus.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päeva pärast",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kustutatakse jäädavalt",
   "admin.settings.workspace.workspaceDangerCard.restore": "Seni saad selle taastada Quackbacki töölaualt.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Sinu tasumata arve tuleb endiselt tasuda. Kasutamata päevade eest raha ei tagastata."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Sinu pakett ei uuene. Sinu tasumata arve tuleb endiselt tasuda."
 }

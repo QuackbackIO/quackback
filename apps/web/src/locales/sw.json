@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Litaacha kupatikana kwa kila mtu",
   "admin.settings.workspace.workspaceDangerCard.services": "Lango lako, wijeti na {host} vitaacha kufanya kazi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Mpango {plan} unakwisha",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Mwisho wa kipindi chako cha sasa cha malipo. Hakuna malipo zaidi, na hakuna marejesho kwa siku zilizobaki.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Mpango wako hautahuishwa. Hakuna malipo zaidi.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Mpango wa kulipia hautahuishwa. Utaisha mwishoni mwa kipindi cha sasa cha malipo.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Baada ya siku {days}",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Litafutwa kabisa",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hadi wakati huo, unaweza kulirejesha kutoka dashibodi yako.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ankara yako ambayo haijalipwa bado inapaswa kulipwa. Hakuna marejesho kwa siku zilizobaki."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Mpango wako hautahuishwa. Ankara yako ambayo haijalipwa bado inapaswa kulipwa."
 }

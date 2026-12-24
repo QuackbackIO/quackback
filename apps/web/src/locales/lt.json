@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Taps nepasiekiama visiems",
   "admin.settings.workspace.workspaceDangerCard.services": "Jūsų portalas, valdiklis ir {host} nustos veikti.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Planas „{plan}“ baigiasi",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Dabartinio atsiskaitymo laikotarpio pabaiga. Daugiau mokesčių nebus, o už likusias dienas pinigai negrąžinami.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Jūsų planas nebus pratęstas. Daugiau mokesčių nebus.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Mokamas planas nebus pratęstas. Jis baigiasi dabartinio atsiskaitymo laikotarpio pabaigoje.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Po {days} d.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bus ištrinta visam laikui",
   "admin.settings.workspace.workspaceDangerCard.restore": "Iki tol galite ją atkurti iš savo valdymo skydelio.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsų neapmokėta sąskaita faktūra vis dar turi būti apmokėta. Už likusias dienas pinigai negrąžinami."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsų planas nebus pratęstas. Jūsų neapmokėta sąskaita faktūra vis dar turi būti apmokėta."
 }

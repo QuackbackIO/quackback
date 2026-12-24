@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Za vse postane nedosegljiv",
   "admin.settings.workspace.workspaceDangerCard.services": "Vaš portal, gradnik in {host} prenehajo delovati.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Paket {plan} se izteče",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Konec tekočega obračunskega obdobja. Ni več zaračunavanja, za preostale dni pa ni vračila.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Vaš paket se ne bo podaljšal. Zaračunavanja ne bo več.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Plačljivi paket se ne bo podaljšal. Konča se ob koncu tekočega obračunskega obdobja.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Čez {days} dni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno izbrisan",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do takrat ga lahko obnovite na nadzorni plošči.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš odprti račun je treba še vedno poravnati. Za preostale dni ni vračila."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš paket se ne bo podaljšal. Vaš odprti račun je treba še vedno poravnati."
 }

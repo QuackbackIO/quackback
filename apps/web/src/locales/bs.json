@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Postaje nedostupan svima",
   "admin.settings.workspace.workspaceDangerCard.services": "Vaš portal, widget i {host} prestaju raditi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Vaš {plan} paket ističe",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Kraj tekućeg perioda naplate. Nema više naplate. Nema povrata za preostale dane.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Vaš paket se neće obnoviti. Nema više naplate.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Plaćeni paket se neće obnoviti. Prestaje na kraju tekućeg perioda naplate.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dana",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno izbrisan",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tada možete vratiti radni prostor s kontrolne ploče.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaša neplaćena faktura i dalje mora biti plaćena. Nema povrata za preostale dane."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš paket se neće obnoviti. Vaša neplaćena faktura i dalje mora biti plaćena."
 }

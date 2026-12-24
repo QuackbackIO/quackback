@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Τίθεται εκτός λειτουργίας για όλους",
   "admin.settings.workspace.workspaceDangerCard.services": "Η πύλη σας, το widget σας και ο τομέας {host} σταματούν να λειτουργούν.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Το πρόγραμμα {plan} σας λήγει",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Τέλος της τρέχουσας περιόδου χρέωσης. Δεν θα γίνουν άλλες χρεώσεις. Δεν γίνεται επιστροφή για τις υπόλοιπες ημέρες.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Το πρόγραμμά σας δεν θα ανανεωθεί. Δεν θα γίνουν άλλες χρεώσεις.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ένα επί πληρωμή πρόγραμμα δεν θα ανανεωθεί. Λήγει στο τέλος της τρέχουσας περιόδου χρέωσης.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Σε {days} ημέρες",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Διαγράφεται οριστικά",
   "admin.settings.workspace.workspaceDangerCard.restore": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Το ανεξόφλητο τιμολόγιό σας πρέπει ακόμη να εξοφληθεί. Δεν γίνεται επιστροφή για τις υπόλοιπες ημέρες."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Το πρόγραμμά σας δεν θα ανανεωθεί. Το ανεξόφλητο τιμολόγιό σας πρέπει ακόμη να εξοφληθεί."
 }

@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "सभी के लिए ऑफ़लाइन हो जाएगा",
   "admin.settings.workspace.workspaceDangerCard.services": "आपका पोर्टल, विजेट और {host} काम करना बंद कर देंगे।",
   "admin.settings.workspace.workspaceDangerCard.ends": "आपका {plan} प्लान खत्म हो जाएगा",
-  "admin.settings.workspace.workspaceDangerCard.charges": "आपकी मौजूदा बिलिंग अवधि का अंत। अब कोई शुल्क नहीं लगेगा, और बचे हुए दिनों का कोई रिफंड नहीं मिलेगा।",
+  "admin.settings.workspace.workspaceDangerCard.charges": "आपका प्लान रिन्यू नहीं होगा। अब कोई शुल्क नहीं लगेगा।",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "पेड प्लान रिन्यू नहीं होगा। यह मौजूदा बिलिंग अवधि के अंत पर बंद हो जाएगा।",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} दिन में",
   "admin.settings.workspace.workspaceDangerCard.permanent": "हमेशा के लिए मिटा दिया जाएगा",
   "admin.settings.workspace.workspaceDangerCard.restore": "तब तक आप इसे अपने डैशबोर्ड से वापस ला सकते हैं।",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "आपका बकाया इनवॉइस अभी भी चुकाना बाकी है। बचे हुए दिनों का कोई रिफ़ंड नहीं मिलेगा।"
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "आपका प्लान रिन्यू नहीं होगा। आपका बकाया इनवॉइस अभी भी चुकाना बाकी है।"
 }

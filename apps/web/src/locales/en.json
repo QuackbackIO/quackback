@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Goes offline for everyone",
   "admin.settings.workspace.workspaceDangerCard.services": "Your portal, widget and {host} stop working.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Your {plan} plan ends",
-  "admin.settings.workspace.workspaceDangerCard.charges": "The end of your current billing period. No more charges, and no refund for the days left.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Your plan won't renew, and you won't be billed for it again.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Any paid plan won't renew. It stops at the end of the current billing period.",
   "admin.settings.workspace.workspaceDangerCard.grace": "In {days} days",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Permanently deleted",
   "admin.settings.workspace.workspaceDangerCard.restore": "Until then you can restore it from your dashboard.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Your unpaid invoice is still due. No refund for the days left."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Your plan won't renew. Your unpaid invoice is still due."
 }

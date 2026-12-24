@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "سب کے لیے آف لائن ہو جائے گی",
   "admin.settings.workspace.workspaceDangerCard.services": "آپ کا پورٹل، ویجیٹ اور {host} کام کرنا بند کر دیں گے۔",
   "admin.settings.workspace.workspaceDangerCard.ends": "آپ کا {plan} پلان ختم ہو جائے گا",
-  "admin.settings.workspace.workspaceDangerCard.charges": "موجودہ بلنگ کی مدت کا اختتام۔ اب کوئی چارج نہیں ہو گا، اور باقی دنوں کی رقم واپس نہیں ہو گی۔",
+  "admin.settings.workspace.workspaceDangerCard.charges": "آپ کے پلان کی تجدید نہیں ہو گی۔ اب کوئی چارج نہیں ہو گا۔",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "ادا شدہ پلان کی تجدید نہیں ہو گی۔ یہ موجودہ بلنگ کی مدت کے اختتام پر ختم ہو جائے گا۔",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} دن بعد",
   "admin.settings.workspace.workspaceDangerCard.permanent": "مستقل طور پر حذف ہو جائے گی",
   "admin.settings.workspace.workspaceDangerCard.restore": "تب تک آپ اسے اپنے ڈیش بورڈ سے بحال کر سکتے ہیں۔",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "آپ کی کھلی انوائس ابھی ادا کرنی ہے۔ باقی دنوں کی رقم واپس نہیں ہو گی۔"
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "آپ کے پلان کی تجدید نہیں ہو گی۔ آپ کی کھلی انوائس ابھی ادا کرنی ہے۔"
 }

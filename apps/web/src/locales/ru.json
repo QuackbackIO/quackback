@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Станет недоступно для всех",
   "admin.settings.workspace.workspaceDangerCard.services": "Портал, виджет и {host} перестанут работать.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Ваш тариф {plan} заканчивается",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Конец текущего периода оплаты. Списаний больше не будет, и деньги за оставшиеся дни не возвращаются.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Ваш тариф не продлится. Списаний больше не будет.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Платный тариф не продлится. Он закончится в конце текущего периода оплаты.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Удаляется навсегда",
   "admin.settings.workspace.workspaceDangerCard.restore": "До этого его можно восстановить из панели.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш неоплаченный счёт всё ещё нужно оплатить. Деньги за оставшиеся дни не возвращаются."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш тариф не продлится. Ваш неоплаченный счёт всё ещё нужно оплатить."
 }

@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Спира да работи за всички",
   "admin.settings.workspace.workspaceDangerCard.services": "Порталът, уиджетът и {host} спират да работят.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Вашият план {plan} изтича",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Край на текущия период на фактуриране. Няма повече начисления. Няма възстановяване за оставащите дни.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Планът ви няма да бъде подновен. Няма повече начисления.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Платен план няма да бъде подновен. Спира в края на текущия период на фактуриране.",
   "admin.settings.workspace.workspaceDangerCard.grace": "След {days} дни",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Окончателно изтрито",
   "admin.settings.workspace.workspaceDangerCard.restore": "Дотогава можете да възстановите пространството от контролния панел.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Неплатената ви фактура все още е дължима. Няма възстановяване за оставащите дни."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Планът ви няма да бъде подновен. Неплатената ви фактура все още е дължима."
 }

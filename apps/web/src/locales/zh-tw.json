@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "對所有人下線",
   "admin.settings.workspace.workspaceDangerCard.services": "你的入口網站、小工具和 {host} 將停止運作。",
   "admin.settings.workspace.workspaceDangerCard.ends": "你的 {plan} 方案將到期",
-  "admin.settings.workspace.workspaceDangerCard.charges": "目前計費期間結束。不再收費，剩餘天數不予退款。",
+  "admin.settings.workspace.workspaceDangerCard.charges": "你的方案不會續訂。不再收費。",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "付費方案不會續訂。將在目前計費期間結束時停止。",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天後",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久刪除",
   "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以從主控台還原。",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你未付的帳單仍需支付。剩餘天數不予退款。"
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你的方案不會續訂。你未付的帳單仍需支付。"
 }

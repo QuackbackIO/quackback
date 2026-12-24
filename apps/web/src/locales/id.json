@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Offline untuk semua orang",
   "admin.settings.workspace.workspaceDangerCard.services": "Portal, widget, dan {host} Anda berhenti berfungsi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Paket {plan} Anda berakhir",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Akhir periode tagihan Anda saat ini. Tidak ada biaya lagi, dan tidak ada pengembalian dana untuk sisa hari.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Paket Anda tidak akan diperpanjang. Tidak ada biaya lagi.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Paket berbayar tidak akan diperpanjang. Paket berhenti pada akhir periode tagihan saat ini.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dalam {days} hari",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Dihapus permanen",
   "admin.settings.workspace.workspaceDangerCard.restore": "Sampai saat itu, Anda bisa memulihkannya dari dasbor.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Faktur Anda yang belum dibayar tetap harus dilunasi. Tidak ada pengembalian dana untuk hari yang tersisa."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Paket Anda tidak akan diperpanjang. Faktur Anda yang belum dibayar tetap harus dilunasi."
 }

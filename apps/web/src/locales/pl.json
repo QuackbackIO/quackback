@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Przestaje działać dla wszystkich",
   "admin.settings.workspace.workspaceDangerCard.services": "Twój portal, widżet i {host} przestaną działać.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Twój {plan} plan kończy się",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Koniec obecnego okresu rozliczeniowego. Nie będzie już opłat, a za pozostałe dni nie zwracamy pieniędzy.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Twój plan się nie odnowi. Nie będzie już opłat.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Płatny plan się nie odnowi. Zakończy się z końcem obecnego okresu rozliczeniowego.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trwale usunięty",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tego czasu możesz go przywrócić z panelu Quackback.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Twoja nieopłacona faktura nadal wymaga zapłaty. Za pozostałe dni zwrot nie przysługuje."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Twój plan się nie odnowi. Twoja nieopłacona faktura nadal wymaga zapłaty."
 }

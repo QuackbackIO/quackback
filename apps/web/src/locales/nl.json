@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Gaat voor iedereen offline",
   "admin.settings.workspace.workspaceDangerCard.services": "Je portaal, widget en {host} werken niet meer.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Je {plan}-abonnement eindigt",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Het einde van je huidige factureringsperiode. Geen kosten meer, en geen restitutie voor de resterende dagen.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Je abonnement wordt niet verlengd. Er komen geen kosten meer bij.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Een betaald abonnement wordt niet verlengd. Het stopt aan het einde van de huidige factureringsperiode.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Over {days} dagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Definitief verwijderd",
   "admin.settings.workspace.workspaceDangerCard.restore": "Tot die tijd kun je hem herstellen via je Quackback-dashboard.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Je onbetaalde factuur moet nog steeds worden betaald. Voor de resterende dagen krijg je geen terugbetaling."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Je abonnement wordt niet verlengd. Je onbetaalde factuur moet nog steeds worden betaald."
 }

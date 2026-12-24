@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Passe hors ligne pour tout le monde",
   "admin.settings.workspace.workspaceDangerCard.services": "Votre portail, votre widget et {host} cessent de fonctionner.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Votre offre {plan} se termine",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Fin de votre période de facturation en cours. Plus aucun prélèvement. Aucun remboursement pour les jours restants.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Votre offre ne sera pas renouvelée. Il n’y aura plus aucun prélèvement.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Une offre payante ne sera pas renouvelée. Elle s'arrête à la fin de la période de facturation en cours.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dans {days} jours",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Supprimé définitivement",
   "admin.settings.workspace.workspaceDangerCard.restore": "D'ici là, vous pouvez le restaurer depuis votre tableau de bord.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Votre facture impayée doit encore être réglée. Aucun remboursement pour les jours restants."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Votre offre ne sera pas renouvelée. Votre facture impayée doit encore être réglée."
 }

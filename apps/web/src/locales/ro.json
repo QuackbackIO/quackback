@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Devine indisponibil pentru toată lumea",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalul, widgetul și {host} nu mai funcționează.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Abonamentul dvs. {plan} se încheie",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Sfârșitul perioadei de facturare curente. Nu mai există plăți și nu se rambursează zilele rămase.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Abonamentul dvs. nu se va reînnoi. Nu vor mai exista plăți.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Un abonament plătit nu se va reînnoi. Se încheie la sfârșitul perioadei de facturare curente.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Peste {days} de zile",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Ștergere definitivă",
   "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Factura dvs. neachitată trebuie achitată în continuare. Nu se rambursează zilele rămase."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Abonamentul dvs. nu se va reînnoi. Factura dvs. neachitată trebuie achitată în continuare."
 }

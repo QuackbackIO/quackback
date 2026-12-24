@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Geht für alle offline",
   "admin.settings.workspace.workspaceDangerCard.services": "Dein Portal, dein Widget und {host} funktionieren nicht mehr.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Dein {plan}-Tarif endet",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Ende des aktuellen Abrechnungszeitraums. Keine weiteren Zahlungen. Keine Erstattung für die restlichen Tage.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Dein Tarif verlängert sich nicht. Es fallen keine weiteren Zahlungen an.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ein bezahlter Tarif verlängert sich nicht. Er endet mit dem aktuellen Abrechnungszeitraum.",
   "admin.settings.workspace.workspaceDangerCard.grace": "In {days} Tagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Endgültig gelöscht",
   "admin.settings.workspace.workspaceDangerCard.restore": "Bis dahin kannst du den Workspace über dein Dashboard wiederherstellen.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Deine offene Rechnung ist noch fällig. Keine Erstattung für die restlichen Tage."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Dein Tarif verlängert sich nicht. Deine offene Rechnung ist noch fällig."
 }

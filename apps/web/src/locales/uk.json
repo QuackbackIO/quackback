@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Вимкнеться для всіх",
   "admin.settings.workspace.workspaceDangerCard.services": "Ваш портал, віджет і {host} перестануть працювати.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Тариф {plan} завершується",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Кінець поточного періоду оплати. Списань більше не буде, а кошти за решту днів не повертаються.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Ваш тариф не подовжиться. Списань більше не буде.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Платний тариф не подовжиться. Він завершиться в кінці поточного періоду оплати.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Видалено назавжди",
   "admin.settings.workspace.workspaceDangerCard.restore": "До того часу його можна відновити з панелі Quackback.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш відкритий рахунок досі потрібно сплатити. Кошти за решту днів не повертаються."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш тариф не подовжиться. Ваш відкритий рахунок досі потрібно сплатити."
 }

@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Va offline per tutti",
   "admin.settings.workspace.workspaceDangerCard.services": "Il tuo portale, il widget e {host} smettono di funzionare.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Il tuo piano {plan} termina",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Fine del periodo di fatturazione corrente. Nessun altro addebito e nessun rimborso per i giorni rimanenti.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Il tuo piano non si rinnoverà. Non ci saranno altri addebiti.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Un piano a pagamento non si rinnova. Termina alla fine del periodo di fatturazione corrente.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Tra {days} giorni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminato definitivamente",
   "admin.settings.workspace.workspaceDangerCard.restore": "Fino ad allora puoi ripristinarlo dalla dashboard.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "La tua fattura non pagata deve ancora essere saldata. Non è previsto alcun rimborso per i giorni rimanenti."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Il tuo piano non si rinnoverà. La tua fattura non pagata deve ancora essere saldata."
 }

@@ -129,7 +129,7 @@ describe('WorkspaceDangerCard', () => {
     renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
     expect(await screen.findByText(/unpaid invoice is still due/)).toBeTruthy()
-    expect(screen.queryByText(/No more charges/)).toBeNull()
+    expect(screen.queryByText(/won't be billed/)).toBeNull()
     fireEvent.change(screen.getByLabelText('Type Acme to confirm'), { target: { value: 'Acme' } })
     await waitFor(() =>
       expect(screen.getByText('Cancel plan and delete workspace').closest('button')?.disabled).toBe(

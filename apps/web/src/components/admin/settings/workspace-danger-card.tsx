@@ -83,7 +83,7 @@ export function WorkspaceDangerCard({
   const owed = preview?.openInvoice
     ? intl.formatMessage({
         id: 'admin.settings.workspace.workspaceDangerCard.invoiceDue',
-        defaultMessage: 'Your unpaid invoice is still due. No refund for the days left.',
+        defaultMessage: "Your plan won't renew. Your unpaid invoice is still due.",
       })
     : undefined
   // Shown when the control plane did not answer too, so it says "any".
@@ -102,8 +102,7 @@ export function WorkspaceDangerCard({
           owed ??
           intl.formatMessage({
             id: 'admin.settings.workspace.workspaceDangerCard.charges',
-            defaultMessage:
-              'The end of your current billing period. No more charges, and no refund for the days left.',
+            defaultMessage: "Your plan won't renew, and you won't be billed for it again.",
           })
         }
       />

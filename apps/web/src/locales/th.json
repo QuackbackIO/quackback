@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "ออฟไลน์สำหรับทุกคน",
   "admin.settings.workspace.workspaceDangerCard.services": "พอร์ทัล วิดเจ็ต และ {host} จะหยุดทำงาน",
   "admin.settings.workspace.workspaceDangerCard.ends": "แพ็กเกจ {plan} ของคุณจะสิ้นสุด",
-  "admin.settings.workspace.workspaceDangerCard.charges": "สิ้นสุดรอบการเรียกเก็บเงินปัจจุบัน จะไม่มีการเรียกเก็บเงินอีก และไม่มีการคืนเงินสำหรับวันที่เหลือ",
+  "admin.settings.workspace.workspaceDangerCard.charges": "แพ็กเกจของคุณจะไม่ต่ออายุ จะไม่มีการเรียกเก็บเงินอีก",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "แพ็กเกจแบบชำระเงินจะไม่ต่ออายุ และจะสิ้นสุดเมื่อครบรอบการเรียกเก็บเงินปัจจุบัน",
   "admin.settings.workspace.workspaceDangerCard.grace": "อีก {days} วัน",
   "admin.settings.workspace.workspaceDangerCard.permanent": "ลบถาวร",
   "admin.settings.workspace.workspaceDangerCard.restore": "ก่อนถึงตอนนั้น คุณกู้คืนได้จากแดชบอร์ดของคุณ",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "ใบแจ้งหนี้ที่ค้างอยู่ของคุณยังต้องชำระ จะไม่คืนเงินสำหรับวันที่เหลือ"
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "แพ็กเกจของคุณจะไม่ต่ออายุ ใบแจ้งหนี้ที่ค้างอยู่ของคุณยังต้องชำระ"
 }

@@ -11851,10 +11851,10 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Går offline for alle",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalen, widgeten og {host} slutter å fungere.",
   "admin.settings.workspace.workspaceDangerCard.ends": "{plan}-planen din avsluttes",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Slutten på den gjeldende faktureringsperioden. Ingen flere trekk, og ingen refusjon for de resterende dagene.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Planen din fornyes ikke. Det blir ingen flere trekk.",
   "admin.settings.workspace.workspaceDangerCard.noRenew": "En betalt plan fornyes ikke. Den avsluttes ved slutten av den gjeldende faktureringsperioden.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dager",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Slettet for godt",
   "admin.settings.workspace.workspaceDangerCard.restore": "Frem til da kan du gjenopprette det fra Quackback-dashbordet ditt.",
-  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Den ubetalte fakturaen din må fortsatt betales. Det gis ingen refusjon for de gjenværende dagene."
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Planen din fornyes ikke. Den ubetalte fakturaen din må fortsatt betales."
 }
