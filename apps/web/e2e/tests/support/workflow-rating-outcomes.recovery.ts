@@ -1308,12 +1308,39 @@ for (const path of [
   })
 }
 
-for (const via of ['incident', 'tracker', 'no copy', 'direct reply'] as const) {
+for (const { via, last } of [
+  { via: 'incident', last: 'assistant' },
+  { via: 'tracker', last: 'assistant' },
+  { via: 'no copy', last: 'assistant' },
+  { via: 'direct reply', last: 'teammate' },
+  { via: 'incident', last: 'teammate' },
+  { via: 'tracker', last: 'teammate' },
+  { via: 'no copy', last: 'none' },
+  { via: 'incident', last: 'none' },
+  { via: 'tracker', last: 'none' },
+] as const) {
   afterAnswer(
-    'a rating after a broadcast or direct reply (' + via + ')',
+    last === 'assistant' || via === 'direct reply'
+      ? 'a rating after a broadcast or direct reply (' + via + ')'
+      : 'a rating with a missing or superseded answer (' + last + ', ' + via + ')',
     async ({ survey, marker }) => {
       const { admin, chat, involvement } = survey
-      if (via === 'direct reply') await teammateAnswer(survey)
+      if (last === 'teammate') await teammateAnswer(survey)
+      if (last === 'none') {
+        const answer = (await messagesOf(chat)).find(
+          (m) =>
+            m.sender_type === 'agent' &&
+            !m.is_internal &&
+            m.content === 'You can find the refund on your March invoice.'
+        )
+        if (!answer) throw new Error('Expected the assistant reply')
+        await fnOk(admin, 'deleteConversationMessageFn', {
+          messageId: fromUuid('conversation_msg', answer.id),
+        })
+        const [deleted] =
+          await supportDb()`SELECT deleted_at FROM conversation_messages WHERE id=${answer.id}`
+        expect(deleted?.deleted_at).toBeTruthy()
+      }
       if (via === 'incident' || via === 'tracker') {
         await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
         const content = 'The invoice export is available again. ' + marker
@@ -1380,7 +1407,7 @@ for (const via of ['incident', 'tracker', 'no copy', 'direct reply'] as const) {
         }
       }
       expect((await involvement())?.status).toBe('active')
-      const credited = via !== 'direct reply'
+      const credited = last === 'assistant'
       await withWorkflows([onConfirmation(marker)], async ([id]) => {
         await changeScore(survey, 5)
         await ratingsSettled(chat)
@@ -1394,7 +1421,7 @@ for (const via of ['incident', 'tracker', 'no copy', 'direct reply'] as const) {
         expect.soft(events).toHaveLength(credited ? 1 : 0)
         expect.soft(await runsFor(chat, id)).toHaveLength(credited ? 1 : 0)
         expect.soft((await conversationRow(chat)).priority).toBe(credited ? 'high' : 'none')
-        await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
+        await expectSurveyResponder(chat, last)
       })
     }
   )
