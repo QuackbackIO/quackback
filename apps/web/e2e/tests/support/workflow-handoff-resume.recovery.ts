@@ -1002,3 +1002,70 @@ for (const entry of ['resumed', 'trigger'] as const) {
     )
   }
 }
+
+// Exercise each notice on both paths. Split the controls between them to
+// keep this a bounded restart suite.
+const noticeCases: Pick<TransferCase, 'entry' | 'when' | 'rating'>[] = [
+  { entry: 'trigger', when: 'closed' },
+  { entry: 'resumed', when: 'closed' },
+  { entry: 'trigger', when: 'open' },
+  { entry: 'resumed', when: 'reopen' },
+  { entry: 'resumed', when: 'race' },
+  { entry: 'trigger', when: 'closed', rating: 'direct' },
+]
+for (const [kind, block] of [
+  ['show_reply_time', 'replyTime'],
+  ['send_ticket_form', 'ticketForm'],
+] as const) {
+  for (const { entry, when, rating } of noticeCases) {
+    test(
+      'a delayed handoff notice (' +
+        kind +
+        ', ' +
+        entry +
+        ', ' +
+        when +
+        (rating ? ', rated' : '') +
+        ')',
+      async ({ request, page, playwright, marker, newTeammate }) => {
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        try {
+          const step: GraphNode =
+            kind === 'send_ticket_form'
+              ? { id: 'notice', type: kind, body: doc('Start a ticket for this refund.') }
+              : { id: 'notice', type: kind }
+          await delayedHandoff(
+            { request, page, admin, marker, entry, when, rating },
+            step,
+            async (chat, id, closedAt) => {
+              const closed = when === 'closed' || when === 'race'
+              const run = await waitForRun(chat, id, 'done')
+              const row = await conversationRow(chat)
+              const kinds = await runEventKinds(run.id)
+              const notices = (await messagesOf(chat)).filter(
+                (m) =>
+                  !m.is_internal &&
+                  (m.metadata?.block as { kind?: string } | undefined)?.kind === block
+              )
+              expect.soft(row.status).toBe(closed ? 'closed' : 'open')
+              if (when === 'race') expect.soft(row.resolved_at).toBeTruthy()
+              else if (closed) expect.soft(row.resolved_at).toEqual(closedAt)
+              expect.soft(notices).toHaveLength(closed ? 0 : 1)
+              expect
+                .soft(kinds.filter((k) => k === 'handoff_skipped:closed:' + kind))
+                .toHaveLength(closed ? 1 : 0)
+              expect
+                .soft(kinds.filter((k) => k === 'block_sent'))
+                .toHaveLength((rating ? 1 : 0) + (closed ? 0 : 1))
+              expect(kinds.some((k) => k.startsWith('action_failed:'))).toBe(false)
+              // An estimate or form takes no immediate input. Continue after it.
+              expect(row.priority).toBe('high')
+            }
+          )
+        } finally {
+          await admin.dispose()
+        }
+      }
+    )
+  }
+}
