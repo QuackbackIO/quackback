@@ -15,7 +15,7 @@ import { tickets, ticketTypes, ticketStatuses, settings, eq, and, isNull } from 
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 // Neutralize createTicketCore's fire-and-forget side channels (they resolve
@@ -52,6 +52,7 @@ import {
   listTicketTypes,
   getTicketType,
   countTicketsUsingType,
+  resolveCategoryDefaultType,
   resolveTicketTypeForCreate,
   ticketTypeToDTO,
 } from '../ticket-type.service'
@@ -182,6 +183,82 @@ describe.skipIf(!fixture.available)('ticket-type.service (real DB, rolled back)'
     ).rejects.toThrow(ConflictError)
   })
 
+  it.each([
+    { isDefault: false, patch: { isDefault: false } },
+    { isDefault: true, patch: { isDefault: true } },
+    { isDefault: false, patch: { category: 'customer' as const } },
+    { isDefault: true, patch: { category: 'customer' as const, isDefault: true } },
+  ])(
+    'returns the unchanged ticket type for a repeated setting ($patch)',
+    async ({ isDefault, patch }) => {
+      await cleanSlate()
+      const type = await createTicketType({ name: 'Request', category: 'customer', isDefault })
+      expect(await updateTicketType(type.id, patch)).toEqual(type)
+      expect(await getTicketType(type.id)).toEqual(type)
+    }
+  )
+
+  it('saves other edits alongside a repeated ticket type setting', async () => {
+    await cleanSlate()
+    const type = await createTicketType({ name: 'Request', category: 'customer' })
+    await updateTicketType(type.id, { name: 'Help', category: 'customer', isDefault: false })
+    expect(await getTicketType(type.id)).toMatchObject({
+      name: 'Help',
+      category: 'customer',
+      isDefault: false,
+    })
+  })
+
+  it.each([false, true])(
+    'moves and promotes in the new category (has default: %s)',
+    async (occupied) => {
+      await cleanSlate()
+      const original = await createTicketType({
+        name: 'One',
+        category: 'customer',
+        isDefault: true,
+      })
+      const moving = await createTicketType({ name: 'Two', category: 'customer' })
+      if (occupied) await createTicketType({ name: 'Three', category: 'tracker', isDefault: true })
+      await updateTicketType(moving.id, { category: 'tracker', isDefault: true })
+      expect((await liveDefaults('customer')).map((t) => t.id)).toEqual([original.id])
+      expect((await liveDefaults('tracker')).map((t) => t.id)).toEqual([moving.id])
+    }
+  )
+
+  it.each([false, true])(
+    'keeps a live default in its category (destination has default: %s)',
+    async (occupied) => {
+      await cleanSlate()
+      const current = await createTicketType({ name: 'One', category: 'customer', isDefault: true })
+      if (occupied) await createTicketType({ name: 'Two', category: 'tracker', isDefault: true })
+      const before = await liveDefaults('tracker')
+      await expect(updateTicketType(current.id, { category: 'tracker' })).rejects.toMatchObject({
+        code: 'CANNOT_UNSET_DEFAULT',
+      })
+      expect(await liveDefaults('customer')).toEqual([current])
+      expect(await liveDefaults('tracker')).toEqual(before)
+    }
+  )
+
+  it('rolls back promotion on a duplicate slug and distinguishes other database errors', async () => {
+    await cleanSlate()
+    const current = await createTicketType({ name: 'One', category: 'customer', isDefault: true })
+    const next = await createTicketType({ name: 'Two', category: 'customer' })
+    await expect(
+      updateTicketType(next.id, { isDefault: true, slug: current.slug })
+    ).rejects.toMatchObject({
+      code: 'DUPLICATE_SLUG',
+    })
+    await expect(
+      updateTicketType(next.id, { slug: 'available', position: 2 ** 31 })
+    ).rejects.toMatchObject({
+      cause: { code: '22003' },
+    })
+    expect(await liveDefaults('customer')).toEqual([current])
+    expect(await getTicketType(next.id)).toEqual(next)
+  })
+
   it('update isDefault:true swaps atomically; unsetting the only default is refused', async () => {
     await cleanSlate()
     const a = await createTicketType({ name: 'Alpha', category: 'customer', isDefault: true })
@@ -217,6 +294,32 @@ describe.skipIf(!fixture.available)('ticket-type.service (real DB, rolled back)'
     await expect(updateTicketType(type.id, { category: 'tracker' })).rejects.toThrow(
       /cannot change category: 1 ticket/i
     )
+    const other = await createTicketType({ name: 'Issue', category: 'tracker', isDefault: true })
+    await expect(
+      updateTicketType(type.id, { category: 'tracker', isDefault: true })
+    ).rejects.toMatchObject({ code: 'TICKET_TYPE_CATEGORY_LOCKED' })
+    expect(await liveDefaults('tracker')).toEqual([other])
+    expect(await getTicketType(type.id)).toEqual(type)
+  })
+
+  it('can still resolve a type and create tickets in a category with no default', async () => {
+    await cleanSlate()
+    await seedSettings()
+    await seedDefaultStatus()
+    expect(await resolveCategoryDefaultType('customer')).toBeNull()
+    const untyped = await createTicketCore({ title: 'Unassigned' }, adminActor())
+    expect(untyped.ticketType).toBeNull()
+
+    const first = await createTicketType({ name: 'First', category: 'customer' })
+    await createTicketType({ name: 'Second', category: 'customer' })
+    const fallback = await resolveCategoryDefaultType('customer')
+    expect(fallback?.id).toBe(first.id)
+    const ticket = await createTicketCore(
+      { title: 'Follow up', ticketTypeId: fallback?.id },
+      adminActor()
+    )
+    expect(ticket.ticketType?.id).toBe(first.id)
+    expect(await liveDefaults('customer')).toEqual([])
   })
 
   it('recategorizes a type no ticket uses', async () => {
