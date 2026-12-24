@@ -217,8 +217,11 @@ export function planning(
         message:
           batchSummary(batches) +
           ' Run quackback import plan with the same source and mapping.' +
+          (scan.unit === 'articles'
+            ? ' To update existing drafts, use quackback docs plan with the same batch ID.'
+            : '') +
           (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
-          ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan separately.',
+          ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan before planning the next batch.',
       }
   } catch (e) {
     const error = failure(e)

@@ -3,34 +3,37 @@ import { digest } from '../files'
 import { Problem, usage, type Options } from '../result'
 import { destinationId, labelKey } from './mapping'
 import type { Mapping, Scan } from './report'
-import { feedbackBatches, inputBytes, type Batch } from './batches'
+import { feedbackBatches, inputBytes, sourceRecords } from './batches'
+import { articleBatches, articleGroupBlocker } from './article-batches'
 
 function block(message: string): never {
   throw new Problem('unsupported_selection', message)
 }
 export function selection(scan: Scan, map: Mapping, opts: Options) {
   const inputs = prepareSelection(scan, map, opts)
-  let batch: Batch | undefined
-  if (inputs.kind === 'post') {
-    const batches = feedbackBatches(scan.type, inputs)
-    if (batches.length && opts.batch === undefined) return { batches }
-    if (opts.batch !== undefined) {
-      batch = batches.find((b) => b.id === opts.batch)
-      if (!batch)
-        usage(
-          'This batch does not match the export and mapping. Run quackback import inspect again with the same source and --map. Use a current batch ID only if the report lists one.'
-        )
-      const start = batch.firstRecord - 1
-      inputs.records = inputs.records.slice(start, batch.lastRecord)
-      const rows = scan.posts.slice(start, batch.lastRecord)
+  const batches =
+    inputs.kind === 'post' ? feedbackBatches(scan.type, inputs) : articleBatches(scan, inputs)
+  if (batches.length && opts.batch === undefined) return { batches }
+  const batch = batches.find((b) => b.id === opts.batch)
+  if (opts.batch !== undefined && !batch)
+    usage(
+      'This batch does not match the export and mapping. Run quackback import inspect again with the same source and --map. Include --from if you used it before. Use a batch ID only if that report lists one.'
+    )
+  if (batch) {
+    const numbers = sourceRecords(batch)
+    const selected = <T>(records: T[]) => numbers.map((n) => records[n - 1]!)
+    if (inputs.kind === 'article') inputs.records = selected(inputs.records)
+    else {
+      inputs.records = selected(inputs.records)
+      const rows = selected(scan.posts)
       inputs.excluded.authorEmails = rows.filter(
         (row) => row.author_email || row.author_name?.includes('@')
       ).length
       inputs.excluded.voteTotals =
         map.votes === 'none' ? rows.reduce((n, row) => n + (row.vote_count ?? 0), 0) : 0
     }
-  } else if (opts.batch !== undefined) usage('Use --batch only with a local feedback export.')
-  if (Buffer.byteLength(JSON.stringify(inputs)) > inputBytes)
+  }
+  if (Buffer.byteLength(JSON.stringify({ ...inputs, updateDrafts: undefined })) > inputBytes)
     block('The selection exceeds 4 MiB. Split it into smaller plans.')
   return { inputs, batch }
 }
@@ -76,11 +79,8 @@ export function selectionBlockers(scan: Scan) {
     scan.inventory.explicitLocales! > 1
   )
     add('article_versions', 'Choose one documentation version and language at a time.')
-  if (scan.articles.length > 500)
-    add(
-      'article_count',
-      'Select at most 500 articles per plan. Keep linked pages together. Use the same project root, relative paths and source namespace across batches.'
-    )
+  const tooMany = articleGroupBlocker(scan.articles)
+  if (tooMany) add('article_count', tooMany)
   return reasons
 }
 
