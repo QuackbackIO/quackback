@@ -53,9 +53,12 @@ vi.mock('../conversation-attribute.service', () => ({
   listConversationAttributes: (...args: unknown[]) => mockListConversationAttributes(...args),
 }))
 
-const mockSetConversationAttribute = vi.fn()
+const mockCheckSpam = vi.hoisted(() => vi.fn())
+vi.mock('../close-if-spam', () => ({ maybeCloseConversationIfSpamClassified: mockCheckSpam }))
+
+const mockApplyAiClassification = vi.fn()
 vi.mock('../set-attribute.service', () => ({
-  setConversationAttribute: (...args: unknown[]) => mockSetConversationAttribute(...args),
+  applyAiClassification: (...args: unknown[]) => mockApplyAiClassification(...args),
 }))
 
 const mockLoadConversationThread = vi.fn()
@@ -166,9 +169,7 @@ beforeEach(() => {
     { senderType: 'visitor', content: 'I was charged twice for my subscription this month.' },
   ])
   mockEnsureAssistantPrincipal.mockResolvedValue({ id: 'principal_quinn' })
-  mockSetConversationAttribute.mockResolvedValue({
-    issue_type: { v: 'opt_billing', src: 'ai', at: '2026-01-01' },
-  })
+  mockApplyAiClassification.mockResolvedValue(true)
   mockInsertReturning.mockResolvedValue([{ id: 'message_1' }])
   mockConversationRow.current = { customAttributes: {} }
   testConversations.clear()
@@ -180,7 +181,7 @@ describe('classifyConversationAttributes: gating', () => {
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
     expect(result).toEqual([])
     expect(mockChat).not.toHaveBeenCalled()
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
   })
 
   it('is a no-op when the AI client is not configured', async () => {
@@ -316,7 +317,51 @@ describe('classifyConversationAttributes: gating', () => {
 })
 
 describe('classifyConversationAttributes: happy path', () => {
-  it('classifies, writes through setConversationAttribute with src ai, and reports applied', async () => {
+  it('omits the outcome and note when a concurrent writer owns the choice', async () => {
+    mockApplyAiClassification.mockResolvedValue(false)
+    mockChat.mockResolvedValue({
+      results: [{ key: 'issue_type', optionId: 'opt_billing', reasoning: 'Duplicate charge.' }],
+    })
+    expect(await classifyConversationAttributes(conversationId, { trigger: 'handoff' })).toEqual([])
+    expect(mockApplyAiClassification).toHaveBeenCalledOnce()
+    expect(mockCheckSpam).not.toHaveBeenCalled()
+    expect(mockInsertValues).not.toHaveBeenCalled()
+    expect(mockPublishAgentConversationEvent).not.toHaveBeenCalled()
+  })
+
+  it('keeps other AI changes when a teammate owns the matching spam choice', async () => {
+    mockListConversationAttributes.mockResolvedValue([
+      fakeDefinition({
+        id: 'conv_attr_2',
+        key: 'spam',
+        label: 'Spam',
+        options: [{ id: 'opt_spam', label: 'Spam', description: null }],
+      }),
+      fakeDefinition(),
+    ])
+    mockChat.mockResolvedValue({
+      results: [
+        { key: 'spam', optionId: 'opt_spam', reasoning: 'Sent to a mailing list.' },
+        { key: 'issue_type', optionId: 'opt_billing', reasoning: 'A duplicate charge.' },
+      ],
+    })
+    mockApplyAiClassification.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const choices = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
+    expect(choices).toEqual([
+      { key: 'issue_type', applied: true, reasoning: 'A duplicate charge.' },
+    ])
+    expect(mockInsertValues).toHaveBeenCalledOnce()
+    const text = String(mockInsertValues.mock.calls[0][0].content)
+    expect(text).toContain('Billing')
+    expect(text).not.toContain('Spam')
+    expect(text).not.toContain('mailing list')
+    expect(mockCheckSpam).toHaveBeenCalledTimes(1)
+    expect(mockCheckSpam).toHaveBeenCalledWith(conversationId, [
+      { key: 'issue_type', optionLabel: 'Billing' },
+    ])
+  })
+
+  it('reports a classification only when AI writes the choice', async () => {
     mockChat.mockResolvedValue({
       results: [
         {
@@ -329,11 +374,10 @@ describe('classifyConversationAttributes: happy path', () => {
 
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
 
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId },
+    expect(mockApplyAiClassification).toHaveBeenCalledWith(
+      conversationId,
       'issue_type',
-      'opt_billing',
-      'ai'
+      'opt_billing'
     )
     expect(result).toEqual([
       { key: 'issue_type', applied: true, reasoning: 'Customer was charged twice.' },
@@ -386,7 +430,7 @@ describe('classifyConversationAttributes: happy path', () => {
       results: [{ key: 'issue_type', optionId: 'opt_not_real', reasoning: 'x' }],
     })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
     expect(result).toEqual([])
   })
 
@@ -395,7 +439,7 @@ describe('classifyConversationAttributes: happy path', () => {
       results: [{ key: 'not_a_real_attribute', optionId: 'opt_billing', reasoning: 'x' }],
     })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
     expect(result).toEqual([])
   })
 
@@ -404,7 +448,7 @@ describe('classifyConversationAttributes: happy path', () => {
       results: [{ key: 'issue_type', optionId: null, reasoning: 'Unclear.' }],
     })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
     expect(result).toEqual([])
   })
 
@@ -419,7 +463,7 @@ describe('classifyConversationAttributes: happy path', () => {
       results: [{ key: 'issue_type', optionId: 'opt_billing', reasoning: 'Still billing.' }],
     })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
     expect(mockDb.insert).not.toHaveBeenCalled()
     expect(result).toEqual([])
   })
@@ -428,17 +472,11 @@ describe('classifyConversationAttributes: happy path', () => {
     mockConversationRow.current = {
       customAttributes: { issue_type: { v: 'opt_billing', src: 'ai', at: '2025-01-01' } },
     }
-    mockSetConversationAttribute.mockResolvedValue({})
     mockChat.mockResolvedValue({
       results: [{ key: 'issue_type', optionId: null, reasoning: 'No longer applies.' }],
     })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId },
-      'issue_type',
-      null,
-      'ai'
-    )
+    expect(mockApplyAiClassification).toHaveBeenCalledWith(conversationId, 'issue_type', null)
     expect(result).toEqual([{ key: 'issue_type', applied: true, reasoning: 'No longer applies.' }])
   })
 
@@ -448,7 +486,7 @@ describe('classifyConversationAttributes: happy path', () => {
     mockChat.mockResolvedValue({ results: [] })
     const result = await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
     expect(result).toEqual([])
-    expect(mockSetConversationAttribute).not.toHaveBeenCalled()
+    expect(mockApplyAiClassification).not.toHaveBeenCalled()
   })
 
   it('never throws when the model call itself rejects', async () => {

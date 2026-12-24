@@ -34,7 +34,7 @@ vi.mock('@/lib/server/events/dispatch', () => ({ dispatchConversationAttributeCh
 const { getAssistantRuntimeConfig } = vi.hoisted(() => ({ getAssistantRuntimeConfig: vi.fn() }))
 vi.mock('@/lib/server/domains/settings/settings.assistant', () => ({ getAssistantRuntimeConfig }))
 
-import { setConversationAttribute } from '../set-attribute.service'
+import { applyAiClassification, setConversationAttribute } from '../set-attribute.service'
 import {
   createConversationAttribute,
   archiveConversationAttribute,
@@ -279,6 +279,19 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     const legacyConversation = await seedConversation({ plan: 'legacy' })
     await setConversationAttribute({ conversationId: legacyConversation }, 'plan', 'ai-take', 'ai')
     expect((await conversationAttributes(legacyConversation)).plan).toBe('legacy')
+  })
+
+  it('distinguishes an AI write from a matching teammate choice', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    expect(await applyAiClassification(conversationId, 'plan', 'starter')).toBe(true)
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(true)
+    const choice = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'teammate')
+    dispatchConversationAttributeChanged.mockClear()
+    expect(await applyAiClassification(conversationId, 'plan', 'pro')).toBe(false)
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(false)
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+    expect(await conversationAttributes(conversationId)).toEqual(choice)
   })
 
   it('returns the customer choice without announcing a blocked AI change', async () => {
