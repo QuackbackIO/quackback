@@ -43,8 +43,9 @@ async function changeSinceApplication(
       : clock === 'first_response' && 'responsesSince' in stamp && stamp.responsesSince
         ? new Date(stamp.responsesSince)
         : appliedAt
-  const handoffAt = 'responsesSince' in stamp && stamp.responsesSince ? stamp.appliedAt : undefined
-  if (await earliestHumanReplyAfter(chat, since, tx, handoffAt)) return 'sla_settled'
+  const handoff = 'responsesSince' in stamp && stamp.responsesSince ? stamp : undefined
+  const replyCutoff = handoff?.handoffReplyCutoff ?? handoff?.appliedAt
+  if (await earliestHumanReplyAfter(chat, since, tx, replyCutoff)) return 'sla_settled'
   if (clock === 'next_response') {
     const [opener] = await latestOpenersBetween(
       chat,
@@ -52,8 +53,8 @@ async function changeSinceApplication(
       new Date(event.data.dueAt),
       1,
       tx,
-      handoffAt,
-      'handoffExcludedMessageIds' in stamp ? stamp.handoffExcludedMessageIds : undefined
+      handoff?.appliedAt,
+      handoff?.handoffExcludedMessageIds
     )
     if (opener && opener > since) return 'sla_changed'
   }

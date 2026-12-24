@@ -32,6 +32,7 @@ import {
 } from '@/lib/server/db'
 import { humanReply, cycleOpener } from '@/lib/server/messages/reply-rule'
 import type { SQL } from 'drizzle-orm'
+import type { SlaApplied } from './sla.service'
 import type { ConversationId, ConversationMessageId } from '@quackback/ids'
 
 // Reconstruct the conversation as it stood when the handoff policy
@@ -115,10 +116,11 @@ export async function responseMessagesSince(
   conversationId: ConversationId,
   since: Date,
   executor: Pick<typeof db, 'select'> = db,
-  handoffAppliedAt?: string,
-  excluded?: ConversationMessageId[]
+  handoff?: Pick<SlaApplied, 'appliedAt' | 'handoffReplyCutoff' | 'handoffExcludedMessageIds'>
 ): Promise<ResponseMessage[]> {
-  const capture = handoffAppliedAt && !excluded
+  const excluded = handoff?.handoffExcludedMessageIds
+  const capture = handoff && !excluded
+  const replyCutoff = handoff?.handoffReplyCutoff ?? handoff?.appliedAt
   const rows = await executor
     .select({
       at: conversationMessages.createdAt,
@@ -131,8 +133,10 @@ export async function responseMessagesSince(
         eq(conversationMessages.conversationId, conversationId),
         eq(conversationMessages.isInternal, false),
         gte(conversationMessages.createdAt, since),
-        visibleAtHandoff(handoffAppliedAt),
-        or(humanReply, cycleOpener),
+        or(
+          and(humanReply, visibleAtHandoff(replyCutoff)),
+          and(cycleOpener, visibleAtHandoff(handoff?.appliedAt))
+        ),
         excluded?.length ? notInArray(conversationMessages.id, excluded) : undefined
       )
     )

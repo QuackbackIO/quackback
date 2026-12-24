@@ -1080,6 +1080,69 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     }
   )
 
+  it('checks a delayed reply at the original cutoff and a removed question at the latest one', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await apply(thread)
+    const original = await stampOf(id)
+    const repeat = (when: string) =>
+      applySlaToConversation(id, original.policyId, at(when), { fromAssistantHandoff: true })
+    await repeat('11:02')
+    await repeat('11:05')
+    expect(await stampOf(id)).toMatchObject({
+      appliedAt: iso('11:05'),
+      handoffReplyCutoff: original.appliedAt,
+    })
+    // These writes began during the first application and are visible
+    // only after its two repeats. Neither reaction has run yet.
+    const reply = await write(thread, 'agent', '11:01')
+    await remove(reply, '11:03')
+    const question = await write(thread, 'visitor', '11:02')
+    await remove(question, '11:04')
+    expect(await warning(thread, 'first_response', iso('13:05'))).toBe('sla_settled')
+    for (const e of [question, reply]) await recordSlaFromEvent(e)
+    const final = await stampOf(id)
+    expect(final.firstResponseAt).toBe(iso('11:01'))
+    expect(final.nextResponseDueAt ?? null).toBeNull()
+    expect(await nextResponseEvents(id)).toEqual([])
+  })
+
+  it('suppresses the follow-up warning and credits a delayed answer once after a repeat', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    await write(thread, 'visitor', '10:40')
+    await apply(thread)
+    const { policyId } = await stampOf(id)
+    await applySlaToConversation(id, policyId, at('11:05'), { fromAssistantHandoff: true })
+    expect(await warning(thread, 'next_response', iso('11:40'))).toBeNull()
+
+    // The query used for reapplication did not see this in-flight
+    // reply. Its timestamps put the withdrawal between applications.
+    const reply = await write(thread, 'agent', '11:01')
+    await remove(reply, '11:03')
+    expect(await warning(thread, 'next_response', iso('11:40'))).toBe('sla_settled')
+    await recordSlaFromEvent(reply)
+    await recordSlaFromEvent(reply)
+    expect((await stampOf(id)).nextResponseAt).toBe(iso('11:01'))
+
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:08'))
+    expect(await stampOf(id)).toMatchObject({
+      nextResponseCycleAt: iso('11:08'),
+      nextResponseAt: null,
+      nextResponseDueAt: iso('12:08'),
+    })
+    expect(await warning(thread, 'next_response', iso('12:08'))).toBeNull()
+    await recordSlaFromEvent(await write(thread, 'agent', '11:12'))
+    // A reply sent before reapplication settles its question but
+    // doesn't log an outcome against the reapplied policy.
+    expect(await nextResponseEvents(id)).toEqual([
+      { kind: 'next_response_met', dueAt: iso('12:08'), at: iso('11:12') },
+    ])
+  })
+
   it('keeps a withdrawn follow-up settled through a delayed reaction, then arms the next question', async () => {
     const thread = await seedThread()
     const id = thread.conversationId
@@ -1137,6 +1200,7 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     // first policy must not bring its earlier warnings back.
     await reapply(other, '10:45')
     expect((await stampOf(id)).nextResponseWarningOrigin).toBeUndefined()
+    expect((await stampOf(id)).handoffReplyCutoff).toBeUndefined()
     await reapply(first, '10:50')
     expect((await stampOf(id)).nextResponseWarningOrigin).toBeUndefined()
     await reapply(first, '10:55')

@@ -60,13 +60,21 @@ export async function handoffResponses(
   // timestamp. Keep the original list across repeats, including an empty
   // list or a continuing policy from before this field was recorded.
   const excluded = repeated ? (previous.handoffExcludedMessageIds ?? []) : undefined
-  const history = await responseMessagesSince(conversationId, since, tx, stamp.appliedAt, excluded)
+  // Use the same handoff and policy checks as the reply history above.
+  // Changing the first response or resolution target alone does not
+  // erase an answer. The new targets still determine their own deadlines.
+  if (repeated) patch.handoffReplyCutoff = previous.handoffReplyCutoff ?? previous.appliedAt
+  const history = await responseMessagesSince(conversationId, since, tx, {
+    appliedAt: stamp.appliedAt,
+    handoffReplyCutoff: patch.handoffReplyCutoff,
+    handoffExcludedMessageIds: excluded,
+  })
   patch.handoffExcludedMessageIds =
     excluded ?? history.flatMap((m) => (m.automaticId ? [m.automaticId] : []))
   const messages = excluded ? history : history.filter((m) => !m.automaticId)
   if (repeated) {
-    // Reapplying the policy moves the visibility cutoff. A reply withdrawn
-    // since it settled a deadline still answers the earlier question.
+    // A withdrawal can start before the original read and commit later.
+    // Preserve any settlement the earlier application actually observed.
     const visibleCount = messages.length
     for (const settledAt of [previous.firstResponseAt, previous.nextResponseAt]) {
       if (!settledAt) continue
