@@ -315,8 +315,12 @@ describe('listPublicPostsWithVotesAndAvatars — pinned posts lead every sort', 
       expect(pinned).toBeDefined()
       expect(mockMainOrderBy).toHaveBeenCalledTimes(1)
       const args = mockMainOrderBy.mock.calls[0]
-      expect(args).toHaveLength(2)
+      expect(args).toHaveLength(sort === 'new' ? 3 : 4)
       expect(args[0]).toBe(pinned)
+      expect(args.slice(-2)).toEqual([
+        { _tag: 'desc', col: mockPosts.createdAt },
+        { _tag: 'desc', col: mockPosts.id },
+      ])
     }
   )
 
