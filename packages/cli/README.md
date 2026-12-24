@@ -446,6 +446,12 @@ If you lost the inspection report or did not save one, run `quackback import ins
 3. If the run completed, use `quackback import verify "$RUN_ID" --report checked-1.json` with a new report name. Check that `meta.complete` is true. If it is still running, add `--wait 60` to the status command. If it failed, review the run before planning again.
 4. If the source and mapping still match the report, continue with the next unprocessed batch. Check the full IDs. Batch numbers can change after an edit.
 
+If you lost both the plan file and the apply output, run `quackback import history --json` in the same workspace with the original API key. By default, history lists runs for that key. A new key for the same account can show an empty list. History requires `settings.manage` and `read:settings`. The `write:settings` scope includes `read:settings`.
+
+A staged plan does not appear in history until you apply it. Look for a run with `reviewed` set to `true`. Add `--all` to include older runs. Check `createdAt`, `status` and `totals`. For reviewed imports, `totals.skipped` counts unchanged records. `totals.updated` counts the drafts that the import replaced.
+
+Use the run's `id` as `RUN_ID` to check its status and verify its records. Both commands need the original key and import permissions. History does not show batch IDs. If several runs look alike, compare the records with the destination before you retry.
+
 If status finds no run, the plan may still need approval or may have expired. Check your workspace, key and destination before you retry. If the plan is still valid, use the same file. If it expired, inspect again and review a new plan.
 
 For feedback, check the completed runs before you continue with changed files. If you edit a post in the export after importing it, the next plan can stop with `import_source_changed`. Compare the source post with the post in the workspace. Keep the same source name and post ID. Importing feedback does not update existing posts.
@@ -458,6 +464,12 @@ For feedback, check the completed runs before you continue with changed files. I
 4. Use `docs apply` and `import verify` for one batch before planning the next. Removing a source page leaves any draft you already imported in place.
 
 Verification compares the current workspace with a specific run. A later sync can make an older run show `changed` and exit with code 11. Check the latest run for that draft before you retry.
+
+If an article import or sync stops with `import_target_changed`, check the draft. For a sync, check that `targetCategoryId` and `authorId` still match the original category and author.
+
+Run `quackback settings get languages` and check `defaultLanguage`. A change to the main language can switch the article to a translation, change its language label or leave it in a different language from the workspace. If the main language changed, ask a workspace admin whether to restore the original language. This setting affects the whole workspace.
+
+If the mismatch is resolved and nothing else changed, you can retry an unexpired plan. If planning failed or the plan expired, create a new plan. For a sync, use `quackback docs diff` to review each proposed replacement before you apply the plan. The CLI cannot replace a draft in a different language from the workspace. A new plan cannot change the draft language.
 
 ## Stage documentation drafts
 
