@@ -7,8 +7,10 @@
 import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core'
 import { MarkdownManager } from '@tiptap/markdown'
 import { Table, preprocessTablePipes } from '@tiptap/extension-table'
+import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import Underline from '@tiptap/extension-underline'
+import StarterKit from '@tiptap/starter-kit'
 
 type Tokenize = MarkdownTokenizer['tokenize']
 type Tokens = Parameters<Tokenize>[1]
@@ -353,6 +355,67 @@ export const LocalUnderline = Underline.extend({
     ...stockUnderline,
     start: () => -1,
     tokenize: tokenizeUnderline,
+  },
+})
+
+/** A run of text the parser gives among blocks, holding its inline tokens. */
+function isBlockText(token: MarkdownToken): boolean {
+  return token.type === 'text' && !!token.tokens?.length
+}
+
+/**
+ * Read runs of text among a list item's blocks as paragraphs. In a tight list
+ * the parser gives the text after a nested list, a heading or a code block as
+ * a `text` token. The stock items write its source into the document as it
+ * stands.
+ */
+function textAsParagraphs(tokens: MarkdownToken[]): MarkdownToken[] {
+  return tokens.map((token) => (isBlockText(token) ? { ...token, type: 'paragraph' } : token))
+}
+
+/** The starter kit, with lists that keep the formatting of every run of text in an item. */
+export const LocalStarterKit = StarterKit.extend({
+  addExtensions() {
+    return this.parent!().map((extension) => {
+      if (extension.name === 'listItem') {
+        return extension.extend({
+          parseMarkdown(token, helpers) {
+            const parse = this.parent!
+            const [first, ...rest] = token.tokens ?? []
+            if (!first || !isBlockText(first)) {
+              return parse({ ...token, tokens: textAsParagraphs(token.tokens ?? []) }, helpers)
+            }
+            // The stock item keeps the formatting of the text it starts with only
+            // when no paragraph follows, so it is given that text on its own.
+            const item = parse({ ...token, tokens: [first] }, helpers) as JSONContent
+            const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
+            return { ...item, content: [...item.content!, ...parseBlocks(textAsParagraphs(rest))] }
+          },
+        })
+      }
+      if (extension.name === 'orderedList') {
+        return extension.extend({
+          parseMarkdown(token, helpers) {
+            const items = token.items?.map((item) =>
+              item.tokens ? { ...item, tokens: textAsParagraphs(item.tokens) } : item
+            )
+            return this.parent!({ ...token, items }, helpers)
+          },
+        })
+      }
+      return extension
+    })
+  },
+})
+
+/** The task item, reading the text among its nested blocks as the other lists do. */
+export const LocalTaskItem = TaskItem.extend({
+  parseMarkdown(token, helpers) {
+    const { nestedTokens } = token
+    return this.parent!(
+      nestedTokens ? { ...token, nestedTokens: textAsParagraphs(nestedTokens) } : token,
+      helpers
+    )
   },
 })
 

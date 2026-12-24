@@ -129,6 +129,53 @@ describe('markdownToTiptapJson', () => {
     })
   })
 
+  describe('text after another block in a list item stays formatted', () => {
+    const outline = (node: JSONContent): unknown =>
+      node.type === 'text'
+        ? [node.text, ...(node.marks ?? []).map((mark) => mark.type)]
+        : node.type === 'image'
+          ? node.attrs?.src
+          : [node.type, ...(node.content ?? []).map(outline)]
+    const src = 'https://example.com/image.png'
+
+    const formatted = ['paragraph', ['Then '], ['bold', 'bold'], [' and '], ['link', 'link']]
+    const text = 'Then **bold** and [link](https://example.com)'
+    const outer = (markdown: string) =>
+      (markdownToTiptapJson(markdown) as JSONContent).content![0].content![0]
+
+    test.each([
+      ['a numbered list', '  1. Inner\n\n'],
+      ['a task list', '  - [ ] Inner\n\n'],
+      ['a heading', '  ## Inner\n\n'],
+      ['a code block', '  ```\n  code\n  ```\n'],
+    ])('after %s', (_name, before) => {
+      const start = `- Save\n${before}  `
+      expect(outline(outer(start + text).content!.at(-1)!)).toEqual(formatted)
+      expect(outline(outer(`${start}![](${src})`).content!.at(-1)!)).toEqual(['paragraph', src])
+    })
+
+    test('at the start of an item, with a nested list and more text after it', () => {
+      const item = outer(`- ${text}\n  - ## Inner\n  ${text}`)
+      expect(item.content!.map(outline)).toEqual([
+        formatted,
+        ['bulletList', ['listItem', ['paragraph', ['Inner']]]],
+        formatted,
+      ])
+    })
+
+    test.each([
+      ['a numbered item', '- Save\n  1. Inner\n    ## Heading\n    '],
+      ['a task item', '- - [ ] Inner\n    ## Heading\n    '],
+    ])('in %s inside another list', (_name, start) => {
+      const inner = outer(start + text).content!.at(-1)!.content![0]
+      expect(inner.content!.map(outline)).toEqual([
+        ['paragraph', ['Inner']],
+        ['heading', ['Heading']],
+        formatted,
+      ])
+    })
+  })
+
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
     const blockquote = result.content!.find((n) => n.type === 'blockquote')
