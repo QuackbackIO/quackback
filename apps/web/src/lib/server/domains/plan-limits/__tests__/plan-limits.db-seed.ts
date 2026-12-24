@@ -176,6 +176,8 @@ export function projectedLimits(boards: number | null) {
     maxStatusMonitors: null,
     minStatusMonitorIntervalSeconds: null,
     maxStatusMonitorLocations: null,
+    portalInvitesPerDay: null,
+    teamInvitesPerDay: null,
   }
 }
 

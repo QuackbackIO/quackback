@@ -4,6 +4,7 @@ import {
   labelled,
   object,
   Problem,
+  sanitize,
   usage,
   type Options,
   type RecordData,
@@ -20,6 +21,7 @@ import {
   longFlag,
   methods,
   pathNames,
+  postStatusChange,
   subscriberImport,
   textField,
   type Endpoint,
@@ -49,7 +51,7 @@ const query: Flags[number] = [
   'Query fields in a JSON object, @file or - for stdin',
 ]
 const all: Flags = [
-  ['--all', 'Read all cursor pages up to the page and memory limits'],
+  ['--all', 'Read all pages up to the page and memory limits'],
   ['--max-pages <n>', 'Page budget with --all, 1 to 1000 (default 100)'],
 ]
 const stdin = 'One JSON object with --data - or --query -, or file contents with --file -'
@@ -60,7 +62,25 @@ const argsFor = (ep: Endpoint) =>
     .map((name) => '<' + kebab(name) + '>')
     .join(' ')
 
-function describeInput(input: Input) {
+function describeInput(input: Input, ep: Endpoint) {
+  if (input.name === 'publishedAt') {
+    if (ep.key === 'PATCH /help-center/articles/{articleId}')
+      return 'Publish immediately with a current or past timestamp. Articles cannot be scheduled. Use null to unpublish.'
+    if (ep.key === 'POST /changelog' || ep.key === 'PATCH /changelog/{entryId}')
+      return (
+        'A future time schedules the release. A current or past time publishes it now. Choose --notify true or --notify false.' +
+        (ep.method === 'PATCH' ? ' Use null to unpublish.' : ' Omit to save a draft.')
+      )
+  }
+  if (postStatusChange(ep)) {
+    if (input.name === 'statusId')
+      return (
+        (input.required ? 'Required. ' : '') +
+        'Use a post_status_… ID from quackback statuses list. Choose --notify true or --notify false.'
+      )
+    if (input.name === 'notifySubscribers')
+      return 'Required with --status. Choose true to notify followers or false to skip follower notifications. Webhooks and integrations still receive the change.'
+  }
   const { schema, required } = input
   const detail = schema.enum
     ? 'Choose ' + schema.enum.join(' | ')
@@ -79,7 +99,7 @@ function describeInput(input: Input) {
 }
 function requestFlags(ep: Endpoint) {
   const options: Flags = []
-  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i)])
+  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i, ep)])
   if (ep.binary)
     options.push(['--file <path>', 'Upload raw bytes. Use - with an explicit filename for stdin'])
   else if (ep.body) {
@@ -96,7 +116,7 @@ function requestFlags(ep: Endpoint) {
     )
   }
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
-  if (ep.pagination === 'cursor') options.push(...all)
+  if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
   if (ep.template.endsWith('/transcript')) options.push(outOption)
   else if (ep.effect === 'read' && ep.fields.length) options.push(...filters)
@@ -280,7 +300,7 @@ const examples: Record<string, string> = {
   'workspace keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'boards create': '--name "Product ideas" --slug product-ideas',
   'posts create': '--board "$BOARD_ID" --title "Keyboard navigation" --file feedback.md',
-  'posts update': '--status "$POST_STATUS_ID"',
+  'posts update': '--status "$POST_STATUS_ID" --notify false',
   'keys create': '--name "Feedback bot" --role-id "$ROLE_ID" --scopes read:feedback',
   'keys rename': '--name "Product bot"',
   'keys role': '--role-id "$ROLE_ID"',
@@ -383,7 +403,7 @@ function detail(ep: Endpoint) {
       )
     ),
     ...inputs(ep).map((i) =>
-      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i), 30)
+      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i, ep), 30)
     ),
     ep.binary ? 'Body        Raw bytes from --file' : '',
     ep.fields.length ? labelled('Fields', ep.fields.join(', '), 12) : '',
@@ -392,7 +412,18 @@ function detail(ep: Endpoint) {
   ]
     .filter(Boolean)
     .join('\n')
-  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated }, human }
+  // Keep the server schema intact. The CLI requires an explicit choice even
+  // when the server has a default for older clients.
+  const cliBodyRules = postStatusChange(ep)
+    ? {
+        dependentRequired: {
+          statusId: ['notifySubscribers'],
+          notifySubscribers: ['statusId'],
+          comment: ['statusId'],
+        },
+      }
+    : undefined
+  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated, cliBodyRules }, human }
 }
 function list(opts: Options): Result {
   const method = opts.method?.toUpperCase()
@@ -491,10 +522,39 @@ function apiCommands(): Spec[] {
   ]
 }
 
+// Discovery only. The live catalog determines availability for each workspace.
+const providers =
+  'slack discord linear jira github intercom teams zendesk hubspot asana clickup shortcut zapier azure-devops notion trello gitlab stripe monday freshdesk salesforce n8n make segment ntfy'
+
+// Task vocabulary that is absent from the generated API summaries.
+const taskKeywords: Partial<Record<Operation, string>> = {
+  'GET /ai/agent': 'assistant',
+  'GET /inbox': 'support',
+  'GET /integrations': 'disconnect ' + providers,
+  'GET /integrations/catalog': 'connect ' + providers,
+  'GET /suggestions': 'find duplicate feedback',
+  'GET /ticket-statuses': 'ticket-statuses list',
+  'GET /users': 'find search customer email name',
+  'GET /workflows/{workflowId}/preview/{conversationId}': 'test',
+  'PATCH /ai/agent': 'configure',
+  'PATCH /changelog/{entryId}': 'publish draft release',
+  'PATCH /help-center/articles/{articleId}': 'edit docs',
+  'PATCH /posts/{postId}': 'edit feedback',
+  'POST /conversations/{conversationId}/note': 'private',
+  'POST /conversations/{conversationId}/tags': 'label add-label',
+  'POST /invitations': 'add teammate',
+  'POST /posts': 'add feedback feature request',
+  'POST /tickets/{ticketId}/note': 'private',
+  'POST /users/identify': 'add customer',
+  'POST /users/{principalId}/block': 'ban',
+  'DELETE /users/{principalId}/block': 'unban',
+}
+
 function named(ep: Endpoint): Spec {
   const options = requestFlags(ep)
   return {
     path: ep.command!,
+    keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
     description: ep.summary,
@@ -549,6 +609,7 @@ function shortcut(
   return {
     ...named(ep),
     path: name,
+    keywords: undefined,
     description,
     options: [...extra, ...writes],
     stdin: undefined,
@@ -569,6 +630,7 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
   return {
     ...named(ep),
     path: 'tickets ' + kind,
+    keywords: kind === 'resolve' ? 'close' : undefined,
     description:
       kind === 'resolve'
         ? 'Resolve a ticket using the workspace’s resolved status'
@@ -588,24 +650,41 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
             path: '/api/v1' + path,
             resolveFrom: '/api/v1/ticket-statuses',
             category,
+            selector: kind === 'resolve' ? { slug: 'resolved' } : { isDefault: true },
           },
           meta: { offline: true, sent: false },
         }
       }
-      const { client } = await target(opts)
-      const { data } = await client.request('/ticket-statuses')
+      const verified = await target(opts)
+      const { data } = await verified.client.request('/ticket-statuses')
       if (!Array.isArray(data) || !data.every((s) => object(s) && isId(s.id, 'ticket_status')))
         throw protocolError()
-      const matches = data.filter((s) => s.category === category)
-      const chosen =
-        matches.find((s) => (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault)) ??
-        matches[0]
-      if (!chosen)
+      const matches = data.filter(
+        (s) =>
+          s.category === category &&
+          (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault === true)
+      )
+      if (matches.length !== 1)
         throw new Problem(
           'status_unavailable',
-          'No ' + category + ' status is configured. Check quackback tickets statuses.'
+          'Could not identify a single ' +
+            (kind === 'resolve' ? 'closed status with slug resolved' : 'default open status') +
+            '. Run quackback tickets statuses. Choose the ID and run quackback tickets status <ticket-id> --status <status-id>.'
         )
-      return call(ep, path, opts, true, { statusId: chosen.id })
+      const chosen = matches[0]
+      if (
+        typeof chosen.name !== 'string' ||
+        !chosen.name.trim() ||
+        data.filter((s) => s.id === chosen.id).length !== 1
+      )
+        throw protocolError()
+      verified.client.confirmation = [
+        verified.client.confirmation,
+        'Ticket status  ' + sanitize(chosen.name),
+      ]
+        .filter(Boolean)
+        .join('\n')
+      return call(ep, path, opts, true, { statusId: chosen.id }, verified)
     },
   }
 }

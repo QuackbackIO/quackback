@@ -11,7 +11,8 @@ import {
   type Options,
   type Result,
 } from '../result'
-import { readArtifact, target, type Target } from '../api/plans'
+import { readArtifact, target, verifyTarget, type Target } from '../api/plans'
+import { connect } from '../api/profiles'
 import { protocolError, uncertain } from '../api/client'
 import { isId, requireId } from '../api/types'
 import { confirm } from '../prompt'
@@ -26,10 +27,12 @@ import {
 } from '../registry'
 import { writeJson } from '../files'
 import { readMapping } from './mapping'
-import { inspect } from './inspect'
+import { batchLabel, batchSummary, sourceRecords } from './batches'
+import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
-import { diffDraft, validateChanges, updateSummary } from './drafts'
-import { selection } from './prepare'
+import { diffDraft, validateChanges, updateSummary, updateWarnings } from './drafts'
+import { selection, selectionBlockers } from './prepare'
+import { safeImportLabel } from './report'
 
 const kind = 'quackback.import'
 const scope = 'write:settings + destination read/write'
@@ -112,17 +115,32 @@ function review(value: unknown, workspace: string): Review {
   return value as unknown as Review
 }
 
-function summary(origin: string, v: Review) {
+function approvalWarnings(v: Review) {
+  const visibility = v.destination.visibility
+  const audience =
+    visibility === 'public'
+      ? 'PUBLIC · Imported posts are visible to everyone immediately.'
+      : visibility === 'private'
+        ? 'Team only · Only your team can see the imported posts.'
+        : v.totals.update
+          ? 'This replaces the drafts marked for update. Articles stay as unpublished drafts.'
+          : 'Articles stay as unpublished drafts.'
+  return [
+    audience,
+    'There is no import undo command. Check the destination and counts before you approve.',
+    ...updateWarnings(v),
+  ]
+}
+
+function updateMeta(v: Review) {
+  return v.updates?.length ? { warnings: approvalWarnings(v) } : {}
+}
+
+function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
   const d = v.destination
   return [
     'Workspace    ' + origin + ' · ' + v.workspaceId,
     'Destination  ' + sanitize(d.name) + ' · ' + d.id,
-    'Visibility   ' +
-      (d.visibility === 'public'
-        ? 'PUBLIC · visible to everyone'
-        : d.visibility === 'private'
-          ? 'Team only'
-          : 'Unpublished drafts'),
     ...(v.kind === 'article'
       ? ['Author       ' + d.authorId + ' · ' + sanitize(d.locale)]
       : ['Authors      Historical display names only. No account access or invitations.']),
@@ -145,7 +163,35 @@ function summary(origin: string, v: Review) {
         .map(([key, n]) => n + ' ' + sanitize(key))
         .join(' · ') || 'None'),
     'Review       ' + v.planId + ' · expires ' + v.expiresAt,
+    ...warnings,
   ].join('\n')
+}
+
+// Switching languages can swap in a translation or relabel an article (a record
+// conflict). A draft can also keep its old language and block the whole update.
+function explainArticleConflict(error: unknown, step: 'plan' | 'review', replacing: boolean) {
+  if (!(error instanceof Problem) || error.code !== 'import_target_changed') return
+
+  const language =
+    'Run quackback settings get languages and check defaultLanguage. If it changed, ask a workspace admin whether to restore the original main language.'
+  if (error.details.record !== undefined) {
+    error.details.hint = [
+      error.details.hint,
+      'A change to the main workspace language can also cause this.',
+      language,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  } else if (replacing) {
+    const mapping =
+      step === 'plan'
+        ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
+        : ''
+    error.details.hint =
+      mapping +
+      'The main workspace language must match each draft you replace. A new plan cannot change the draft language. ' +
+      language
+  }
 }
 
 async function plan(source: string, opts: Options): Promise<Result> {
@@ -158,7 +204,14 @@ async function plan(source: string, opts: Options): Promise<Result> {
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
-    const website = await websitePlan(source, map, opts)
+    if (opts.batch !== undefined)
+      usage(
+        'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
+      )
+    const website = await websitePlan(source, map, opts).catch((error: unknown) => {
+      explainArticleConflict(error, 'plan', !!opts.updateDrafts)
+      throw error
+    })
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
     const v = review(website.review, destination.workspaceId)
@@ -182,7 +235,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
     await writeJson(opts.out, { version: 1, kind, destination, review: v })
     return {
       data: v,
-      meta: { ...meta, planWritten: true },
+      meta: { ...meta, planWritten: true, ...updateMeta(v) },
       exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
       human:
         human +
@@ -196,8 +249,30 @@ async function plan(source: string, opts: Options): Promise<Result> {
       'Use --report with import inspect for local files, or with import plan for a public website.'
     )
   const scan = await inspect(source, opts, map)
-  if (scan.exit) return scan.result()
-  const inputs = selection(scan, map, opts)
+  const blockers = selectionBlockers(scan)
+  if (scan.exit || (scan.unit === 'articles' && blockers.length)) {
+    const next = planning(scan, opts, map)
+    const result = scan.result(opts.verbose, next.status)
+    result.meta = { ...result.meta, planning: next }
+    if (!scan.exit) {
+      result.error = {
+        code: 'unsupported_selection',
+        message: next.message,
+        hint: scan.issues.length
+          ? 'Use quackback import inspect <source> --verbose to see the affected files.'
+          : undefined,
+      }
+      result.exit = 1
+    }
+    return result
+  }
+  const { inputs, batch, batches } = selection(scan, map, opts)
+  if (!inputs)
+    throw new Problem(
+      'unsupported_selection',
+      batchSummary(batches) +
+        ' Run quackback import inspect with the same source, --map and exclusions. Then use one --batch ID per plan.'
+    )
   const { client, me, destination } = await target(opts)
   if (me.capabilities[inputs.kind === 'post' ? 'importPosts' : 'importDrafts'] !== true)
     throw new Problem(
@@ -212,7 +287,59 @@ async function plan(source: string, opts: Options): Promise<Result> {
       }
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
-  const response = await client.request(plans, { method: 'POST', body })
+  const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
+    // Add the hint before wrapping a numbered error with its source file.
+    if (inputs.kind === 'article') explainArticleConflict(error, 'plan', !!opts.updateDrafts)
+    // The server counts from one within the submitted plan. Use the same
+    // source numbers as the offline report. Never send local paths to the server.
+    if (
+      error instanceof Problem &&
+      error.details.record &&
+      (error.details.serverCode?.startsWith('IMPORT_') ||
+        error.details.serverCode === 'INVALID_IMPORT_ROW') &&
+      error.status &&
+      error.status >= 400 &&
+      error.status < 500
+    ) {
+      if (batch) {
+        const local = error.details.record
+        const record = sourceRecords(batch)[local - 1]
+        const file =
+          record && inputs.kind === 'article'
+            ? safeImportLabel(scan.articles[record - 1]!.path)
+            : undefined
+        throw new Problem(
+          error.code,
+          record
+            ? 'Check import record ' +
+                record +
+                ' in the full export (batch ' +
+                batch.number +
+                ', record ' +
+                local +
+                ').' +
+                (file ? ' Check ' + file + '.' : '')
+            : 'Check batch ' + batch.number + '. The server returned an invalid record number.',
+          error.exit,
+          { ...error.details, record, file },
+          error.status
+        )
+      }
+      if (inputs.kind !== 'article') throw error
+      const article = scan.articles[error.details.record - 1]
+      if (article) {
+        const file = safeImportLabel(article.path)
+        throw new Problem(
+          error.code,
+          error.message + ' Check ' + file + '.',
+          error.exit,
+          { ...error.details, file },
+          error.status
+        )
+      }
+    }
+    throw error
+  })
   const v = review(response.data, destination.workspaceId)
   if (
     !!v.updates !== !!opts.updateDrafts ||
@@ -228,17 +355,39 @@ async function plan(source: string, opts: Options): Promise<Result> {
       : v.destination.id !== body.categoryId || v.destination.authorId !== body.authorId)
   )
     throw protocolError()
-  const artifact = { version: 1, kind, destination, review: v }
+  // Keep the local batch label outside the server review. Only the review
+  // identifies the staged changes when the caller applies this plan.
+  const artifact = { version: 1, kind, destination, review: v, ...(batch ? { batch } : {}) }
   await writeJson(opts.out, artifact)
   return {
     data: v,
-    meta: { ...client.destination, uploaded: true, planWritten: true, applied: false },
+    meta: {
+      ...client.destination,
+      uploaded: true,
+      planWritten: true,
+      applied: false,
+      ...updateMeta(v),
+      ...(batch ? { batch } : {}),
+    },
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
-    human: summary(client.origin, v) + '\nPrivate reference saved. Nothing has been applied.',
+    human:
+      (batch ? batchLabel(batch) + '\n' : '') +
+      (batch && 'reordered' in batch && batch.reordered
+        ? 'Linked articles stay together. New drafts can appear in a different order.\n'
+        : '') +
+      summary(client.origin, v) +
+      (batch
+        ? '\nThe private plan file includes the batch ID and plan ID. This command did not apply changes.'
+        : '\nPrivate reference saved. Nothing has been applied.'),
   }
 }
 
-function runResult(data: unknown, expectedId: string, destination: Target): Result {
+function runResult(
+  data: unknown,
+  expectedId: string,
+  destination: Target,
+  profileFlag: string
+): Result {
   if (!object(data) || data.runId !== expectedId) throw protocolError()
   const meta = { ...destination, complete: data.status === 'completed' }
   if (data.status === 'completed') {
@@ -247,7 +396,7 @@ function runResult(data: unknown, expectedId: string, destination: Target): Resu
     return {
       data: { runId: expectedId, status: 'completed', summary: v },
       meta,
-      human: `Completed ${expectedId} · ${v.totals.create} created · ${v.totals.update ? String(v.totals.update) + ' updated · ' : ''}${v.totals.unchanged} unchanged.\nCheck with quackback import verify ${expectedId}`,
+      human: `Completed ${expectedId} · ${v.totals.create} created · ${v.totals.update ? String(v.totals.update) + ' updated · ' : ''}${v.totals.unchanged} unchanged.\nCheck with quackback import verify ${expectedId}${profileFlag}`,
     }
   }
   if (data.status === 'failed')
@@ -265,20 +414,46 @@ function runResult(data: unknown, expectedId: string, destination: Target): Resu
       data: { runId: expectedId, status: data.status },
       meta,
       exit: 13,
-      human: `Import ${expectedId} is still running. Check with quackback import status ${expectedId}.`,
+      human: `Import ${expectedId} is still running. Check with quackback import status ${expectedId}${profileFlag}`,
     }
   throw protocolError()
 }
 
-async function loadPlan(file: string, opts: Options, syncOnly = false) {
+async function loadPlan(
+  file: string,
+  opts: Options,
+  syncOnly: boolean,
+  action: 'apply' | 'diff' = 'diff'
+) {
   const artifact = await readArtifact(file, kind)
   const expected = artifact.destination as Target
   const saved = review(artifact.review, expected.workspaceId)
   if (syncOnly && (saved.kind !== 'article' || !saved.updates))
     usage('Use a draft sync review from quackback docs plan.')
-  const { client, destination } = await target(opts, expected)
-  const { data } = await client.request(plans + '/' + saved.planId)
-  const current = review(data, destination.workspaceId)
+  const client = await connect(opts)
+  // For apply, these reads happen before approval. A lost write response needs reconciliation.
+  function readError(error: unknown): never {
+    if (
+      action === 'apply' &&
+      error instanceof Problem &&
+      ['timeout', 'connection_failed', 'rate_limited', 'server_error', 'invalid_response'].includes(
+        error.code
+      )
+    ) {
+      const check =
+        error.details.hint ?? 'Wait a moment. Check your connection and the workspace URL.'
+      error.details.hint =
+        `This attempt did not send an apply request. ${check} ` +
+        'If you tried this plan earlier, check the original workspace and key. Use the same profile or environment settings. ' +
+        `Run quackback import status ${saved.planId}${client.profileFlag} before you retry. Keep the same plan file.`
+    }
+    throw error
+  }
+  const { destination } = await verifyTarget(client, expected).catch(readError)
+  const current = await client
+    .request(plans + '/' + saved.planId)
+    .then(({ data }) => review(data, destination.workspaceId))
+    .catch(readError)
   if (!isDeepStrictEqual(current, saved))
     throw new Problem(
       'stale_plan',
@@ -287,14 +462,14 @@ async function loadPlan(file: string, opts: Options, syncOnly = false) {
   return { current, client, destination }
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
-  const { current, client, destination } = await loadPlan(file, opts, syncOnly)
-  await confirm(summary(client.origin, current), opts, client)
+  const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
+  await confirm(summary(client.origin, current, []), opts, client, approvalWarnings(current))
   try {
     const result = await client.request(runs, {
       method: 'POST',
       body: { planId: current.planId, snapshot: current.snapshot } satisfies ApplyInput,
     })
-    const response = runResult(result.data, current.planId, destination)
+    const response = runResult(result.data, current.planId, destination, client.profileFlag)
     if (
       object(result.data) &&
       result.data.status === 'completed' &&
@@ -305,7 +480,11 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
   } catch (e) {
     let problem = failure(e)
     if (problem.code === 'invalid_response') problem = uncertain()
-    if (problem.exit !== 12) throw problem
+    if (problem.exit !== 12) {
+      if (current.kind === 'article')
+        explainArticleConflict(problem, 'review', !!current.updates?.length)
+      throw problem
+    }
     return {
       data: { runId: current.planId },
       meta: { ...destination, complete: false },
@@ -313,8 +492,9 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
       error: {
         ...problem.toJSON(),
         hint:
-          'Check with quackback import status ' +
+          'Use the same profile or environment settings. Check with quackback import status ' +
           current.planId +
+          client.profileFlag +
           ' before retrying this same plan.',
       },
     }
@@ -330,7 +510,7 @@ async function status(id: string, opts: Options): Promise<Result> {
   for (;;) {
     try {
       const { data } = await client.request(runs + '/' + id, { deadline })
-      last = runResult(data, id, destination)
+      last = runResult(data, id, destination, client.profileFlag)
     } catch (e) {
       if (last && failure(e).code === 'timeout') return last
       throw e
@@ -345,7 +525,7 @@ async function verify(id: string, opts: Options): Promise<Result> {
   requireId(id, 'import_run')
   const { client, destination } = await target(opts)
   const { data } = await client.request(runs + '/' + id + '/report')
-  const result = runResult(data, id, destination)
+  const result = runResult(data, id, destination, client.profileFlag)
   if (result.exit) return result
   if (!object(data) || !Array.isArray(data.records)) throw protocolError()
   const v = review(data.summary, destination.workspaceId)
@@ -409,18 +589,19 @@ async function verify(id: string, opts: Options): Promise<Result> {
     matched: data.matched,
     complete: data.complete,
   }
-  const complete =
-    data.complete &&
-    (!urls ||
-      (urls.every((row) => row.match === 'matched' && row.targetPath) &&
-        urls.filter((row) => !row.redirect).length === v.totals.rows)) &&
-    historicalVotes === (v.historicalVotes ?? 0) &&
+  const urlsVerified =
+    !urls ||
+    (urls.every((row) => row.match === 'matched' && row.targetPath) &&
+      urls.filter((row) => !row.redirect).length === v.totals.rows)
+  const recordsVerified =
     data.matched === matched &&
     matched === v.totals.rows &&
     created === v.totals.create &&
     keys.size === matched &&
     ids.size === matched &&
     data.records.length === matched
+  const voteMismatch = recordsVerified && historicalVotes !== (v.historicalVotes ?? 0)
+  const complete = data.complete && urlsVerified && recordsVerified && !voteMismatch
   const meta = {
     ...destination,
     complete,
@@ -428,12 +609,30 @@ async function verify(id: string, opts: Options): Promise<Result> {
     expected: v.totals.rows,
     scope: 'selected records',
   }
+  const fields = voteMismatch
+    ? 'data.summary.historicalVotes and data.records[].historicalVotes'
+    : urlsVerified
+      ? 'data.records'
+      : 'data.urls and data.records'
   const error = complete
     ? undefined
     : {
         code: 'incomplete_transfer',
-        message:
-          'Some selected records are missing, duplicated or changed. Review the reconciliation report.',
+        message: voteMismatch
+          ? `The historical vote totals differ. The run summary lists ${v.historicalVotes}. The records add up to ${historicalVotes}.`
+          : urlsVerified
+            ? 'The CLI could not verify all records in this run.'
+            : 'The CLI could not verify all website URLs in this run.',
+        hint:
+          (opts.report
+            ? `Check ${fields} in the saved report.`
+            : `Check ${fields} in the JSON output (--json). To save a report, use --report with a new file name.`) +
+          (v.kind === 'article' && data.records.some((row) => row.match === 'changed')
+            ? ' A later sync can change a draft. Someone may also have edited or published it.'
+            : '') +
+          (voteMismatch
+            ? ' Keep this output private. Ask a workspace admin to check the totals before you retry.'
+            : ' Check the workspace before you retry.'),
       }
   if (opts.report)
     await writeJson(opts.report, { schemaVersion: 1, data: report, meta, error: error ?? null })
@@ -443,13 +642,19 @@ async function verify(id: string, opts: Options): Promise<Result> {
     error,
     exit: complete ? 0 : 11,
     human:
-      `Verified ${matched} of ${v.totals.rows} selected records for ${id}.` +
+      `${complete ? 'Verified' : 'Matched'} ${matched} of ${v.totals.rows} selected records for ${id}.` +
       (Object.values(v.excluded).some((n) => n > 0)
         ? '\nThe review excluded some source data. Check the report before cutover.'
         : '') +
       (urls
         ? '\n' +
-          urls.map((row) => row.sourceUrl + ' → ' + (row.targetPath ?? row.match)).join('\n') +
+          urls
+            .map((row) => {
+              const target =
+                row.match === 'matched' ? (row.targetPath ?? 'No draft URL') : row.match
+              return row.sourceUrl + ' → ' + target
+            })
+            .join('\n') +
           '\nDraft URLs only. No redirects were installed.'
         : '') +
       (opts.report ? '\nPrivate report saved.' : ''),
@@ -470,12 +675,13 @@ export function transferCommands(): Spec[] {
       effect: 'stage',
       description:
         'Review a draft sync from Markdown, a docs project or a public HTTPS path. Never deletes or publishes',
-      keywords: 'sync repeat update diffs managed source docs-as-code',
+      keywords: 'sync repeat update diffs managed source docs-as-code documentation',
       options: [
         sourceOption,
         mapOption,
         outOption,
         diffOption,
+        ['--batch <id>', 'Stage one local article batch from import inspect with --map'],
         ['--report <file>', 'Save the website inventory privately'],
       ],
       example: 'quackback docs plan ./docs --map mapping.json --out sync.json',
@@ -488,11 +694,17 @@ export function transferCommands(): Spec[] {
       effect: 'read',
       description:
         'Compare current draft Markdown with one proposed replacement in an unapplied plan',
-      options: [['--record <number>', 'Source record number from the reviewed updates'], outOption],
+      options: [
+        ['--record <number>', 'Record number within this plan from the reviewed updates'],
+        outOption,
+      ],
       example: 'quackback docs diff sync.json --record 1',
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
-        return diffDraft(client, current, opts)
+        return diffDraft(client, current, opts).catch((error: unknown) => {
+          explainArticleConflict(error, 'review', true)
+          throw error
+        })
       },
     },
     {
@@ -526,6 +738,10 @@ export function transferCommands(): Spec[] {
           'Review changes to unchanged drafts from the same source (equivalent to docs plan)',
         ],
         ['--posts-only', 'Explicitly exclude related tables from the selected feedback'],
+        [
+          '--batch <id>',
+          'Stage one local feedback or article batch from import inspect with --map',
+        ],
       ],
       example: 'quackback import plan ./export --map mapping.json --out plan.json',
       run: ([source], opts) => plan(source!, opts),

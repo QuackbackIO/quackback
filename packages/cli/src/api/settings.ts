@@ -62,6 +62,17 @@ function validatePatch(area: Area, value: unknown): Patch {
   if (!object(value) || !Object.keys(value).length) usage('Choose at least one setting to change.')
   const issue = validate(schemaFor(area), value, area, true)
   if (issue) usage(issue + ' See quackback settings describe ' + area + '.')
+  // The server fills in this default for protected terms. Send and save it
+  // explicitly so the preview must still match the reviewed patch exactly.
+  if (area === 'languages' && Array.isArray(value.glossary))
+    return {
+      ...value,
+      glossary: value.glossary.map((entry) =>
+        object(entry) && !Object.hasOwn(entry, 'translations')
+          ? { ...entry, translations: {} }
+          : entry
+      ),
+    }
   return value
 }
 const moduleEffects: Readonly<Record<string, readonly string[]>> = {
@@ -69,6 +80,8 @@ const moduleEffects: Readonly<Record<string, readonly string[]>> = {
   helpCenter: ['helpTab'],
   statusPage: ['statusEnabled'],
 }
+const glossaryNotice =
+  'If post translation is on, changing the glossary can send existing posts to the AI model again when people read them.'
 const automatic = new Set([
   'translateArticles',
   'translateChangelog',
@@ -125,6 +138,79 @@ function validChanges(area: Area, patch: Patch, value: unknown): value is Change
   }
   return true
 }
+function approvalWarnings(area: Area, changes: Change[], patch: Patch) {
+  const warnings = []
+  const changed = (field: string) => changes.some((c) => c.path.join('.') === field)
+  const enabled = (field: string) =>
+    changes.some((c) => c.path.join('.') === field && c.after === true)
+  if (changes.some((change) => change.effects?.includes('portalSupport')))
+    warnings.push(
+      'Support will also open in the portal. Check the current AI agent deployment before enabling replies.'
+    )
+  if (area === 'modules' && enabled('supportTickets'))
+    warnings.push(
+      'Enabling tickets makes the Support tab available in the portal. Check who can view tickets.'
+    )
+  if (area === 'modules' && ['statusPage', 'helpCenter', 'changelog'].some(enabled))
+    warnings.push('Each module you enable becomes available to its configured audience.')
+  if (area === 'status' && (changed('audience') || changed('allowedSegmentIds')))
+    warnings.push(
+      'This can change who can read the status page. Check the audience and allowed segments.'
+    )
+  if (area === 'changelog' && changed('audience'))
+    warnings.push('This can change who can read the changelog. Check the audience.')
+  if (area === 'help_center' && enabled('seo.indexable'))
+    warnings.push(
+      'Search engines can index public Help Center pages. Check which pages are public.'
+    )
+  if (area === 'languages') {
+    const languages = changes.find((change) => change.path.join('.') === 'extraLanguages')
+    const before = languages?.before
+    const after = languages?.after
+    const added =
+      Array.isArray(before) && Array.isArray(after) && after.some((lang) => !before.includes(lang))
+    const turnsOn = [...automatic].some(enabled)
+    const languagesChanged = added || changed('defaultLanguage')
+    // The plan omits unchanged switches. If the server turns one on for the first
+    // extra language, all switches were off before this change.
+    const firstActivation = [...automatic].some(
+      (field) => enabled(field) && !Object.hasOwn(patch, field)
+    )
+    const mayRun = (field: string) => enabled(field) || (!firstActivation && patch[field] !== false)
+    // Post translations depend on the glossary. Saved conversation translations do not.
+    const glossaryAffectsPosts =
+      changed('glossary') && !enabled('translatePosts') && mayRun('translatePosts')
+    if (turnsOn || languagesChanged || glossaryAffectsPosts) {
+      let notice: string
+      if (turnsOn) {
+        notice = 'This turns on automatic translation. '
+        notice +=
+          !firstActivation && (languagesChanged || glossaryAffectsPosts)
+            ? 'Check the plan and run "quackback settings get languages" for the current settings.'
+            : 'Check the languages and content types in the plan.'
+      } else {
+        notice = languagesChanged
+          ? 'If automatic translation is on, check which content types use it with "quackback settings get languages".'
+          : 'Run "quackback settings get languages" to check post translation.'
+      }
+      const affected = (field: string) => (languagesChanged ? mayRun(field) : enabled(field))
+      const types = []
+      if (affected('translatePosts')) types.push('posts')
+      if (affected('translateConversations')) types.push('conversations')
+      if (types.length)
+        notice +=
+          ' Quackback may translate existing ' + types.join(' and ') + ' when people open them.'
+      if (glossaryAffectsPosts) notice += ' ' + glossaryNotice
+      warnings.push(notice)
+    }
+  }
+  if (area === 'languages' && changed('defaultLanguage'))
+    warnings.push(
+      'Changing the default language can replace main articles with their translations.'
+    )
+  return warnings
+}
+
 function summary(destination: Target, area: Area, changes: Change[]) {
   return [
     'Workspace   ' + destination.origin + ' · ' + destination.workspaceId,
@@ -136,19 +222,6 @@ function summary(destination: Target, area: Area, changes: Change[]) {
           'After       ' + JSON.stringify(change.after),
           ...(change.effects?.length
             ? ['Also sets   ' + change.effects.join(', ') + ' to ' + String(change.after)]
-            : []),
-          ...(change.effects?.includes('portalSupport')
-            ? [
-                'Support will also open in the portal. Check the current AI agent deployment before enabling replies.',
-              ]
-            : []),
-          ...(area === 'modules' &&
-          change.after === true &&
-          ['statusPage', 'helpCenter', 'changelog'].includes(change.path[0] ?? '')
-            ? ['The module becomes available to its configured audience.']
-            : []),
-          ...(area === 'languages' && change.path[0] === 'defaultLanguage'
-            ? ['Changing the default language can replace main articles with their translations.']
             : []),
         ])),
   ].join('\n')
@@ -196,12 +269,16 @@ async function plan(name: string, opts: Options): Promise<Result> {
   const changes = await preview(client, area, patch)
   const value: Plan = { kind: planKind, version: 1, area, destination, patch, ...changes }
   await writeJson(opts.out, value)
+  const warnings = approvalWarnings(area, value.changes, patch)
   return {
     data: value,
-    meta: { applied: false, planWritten: true },
+    meta: { applied: false, planWritten: true, ...(warnings.length ? { warnings } : {}) },
     exit: opts.exitCode && value.changes.length ? 10 : 0,
-    human:
-      summary(destination, area, value.changes) + '\nPrivate plan saved. No settings were changed.',
+    human: [
+      summary(destination, area, value.changes),
+      ...warnings,
+      'Private plan saved. No settings were changed.',
+    ].join('\n'),
   }
 }
 
@@ -231,7 +308,8 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   if (!current.changes.length) return { data: { status: 'noop', destination }, human: show }
   const dir = join(configDir(), 'receipts')
   await privateDirectory(dir)
-  await confirm(show, opts, client)
+  const warnings = approvalWarnings(area, current.changes, patch)
+  await confirm(show, opts, client, warnings)
   const { data } = await client.request('/settings/' + area, {
     method: 'PATCH',
     revision: '"' + current.revision + '"',
@@ -261,15 +339,18 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
     undoable: receipt.undoable,
   }
   const result = { status: 'applied', receipt: value, destination }
+  const meta = { applied: true, ...(warnings.length ? { warnings } : {}) }
+  // With --yes there was no prompt to show these reminders.
+  const applied = [show, ...(opts.yes ? warnings : []), 'Applied. Receipt: ' + value.id].join('\n')
   if (receipt.undoable) {
     try {
       await writeJson(join(dir, value.id + '.json'), value)
     } catch {
       return {
         data: result,
-        meta: { applied: true, receiptSaved: false },
+        meta: { ...meta, receiptSaved: false },
         exit: 11,
-        human: show + '\nApplied. Receipt: ' + value.id,
+        human: applied,
         error: {
           code: 'receipt_not_saved',
           message:
@@ -281,15 +362,40 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   }
   return {
     data: result,
-    meta: { applied: true, receiptSaved: receipt.undoable },
+    meta: { ...meta, receiptSaved: receipt.undoable },
     human:
-      show +
-      '\nApplied. Receipt: ' +
-      value.id +
+      applied +
       (receipt.undoable
         ? '\nUndo with quackback settings undo ' + value.id
         : '\nThis change cannot be undone.'),
   }
+}
+
+// A local receipt is a reminder. The server decides which changes it can undo.
+function undoWarnings(area: Area, receipt: RecordData): [string, ...string[]] {
+  const fields = receipt.fields ?? [receipt.field]
+  const unknown: [string] = [
+    'Some fields in the local receipt are unknown. Check the saved plan before undoing this change.',
+  ]
+  if (!Array.isArray(fields) || !fields.length || fields.length > 64) return unknown
+  const names = new Set<string>()
+  for (const field of fields) {
+    if (typeof field !== 'string') return unknown
+    let schema = schemaFor(area)
+    const parts = field.split('.', 4)
+    if (parts.length > 3) return unknown
+    for (const part of parts) {
+      if (!schema.properties || !Object.hasOwn(schema.properties, part)) return unknown
+      schema = schema.properties[part]!
+    }
+    names.add(area + '.' + field)
+  }
+  return [
+    'The local receipt lists ' +
+      [...names].join(', ') +
+      '. Check the saved plan for values and related changes.',
+    ...(names.has('languages.glossary') ? [glossaryNotice] : []),
+  ]
 }
 
 async function undo(id: string, opts: Options): Promise<Result> {
@@ -315,23 +421,34 @@ async function undo(id: string, opts: Options): Promise<Result> {
       'Undo requires the private reference saved when this CLI applied the settings change.'
     )
   const area = receipt.area
-  return restore(area, receipt.destination as Target, id, opts).catch((error) =>
-    reconcileChange(error, area)
+  return restore(area, receipt.destination as Target, id, opts, undoWarnings(area, receipt)).catch(
+    (error) => reconcileChange(error, area)
   )
 }
-async function restore(area: Area, reviewed: Target, id: string, opts: Options): Promise<Result> {
+async function restore(
+  area: Area,
+  reviewed: Target,
+  id: string,
+  opts: Options,
+  [receiptNotice, ...effects]: [string, ...string[]]
+): Promise<Result> {
   const { client, destination } = await target(opts, reviewed)
   await confirm(
     `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
     opts,
-    client
+    client,
+    [receiptNotice, ...effects]
   )
   const { data } = await client.request('/settings/receipts/' + id + '/undo', { method: 'POST' })
   if (!object(data) || data.id !== id || data.area !== area || data.undone !== true)
     throw uncertain()
   return {
     data: { id, area, undone: true, destination },
-    human: 'Restored the previous ' + area + ' settings on ' + destination.origin + '.',
+    ...(effects.length ? { meta: { warnings: effects } } : {}),
+    human: [
+      'Restored the previous ' + area + ' settings on ' + destination.origin + '.',
+      ...(opts.yes ? effects : []),
+    ].join('\n'),
   }
 }
 
@@ -421,6 +538,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings plan',
+      keywords: 'edit change update',
       args: '<area>',
       description: 'Preview settings with the server and save a private plan',
       scope,
@@ -449,6 +567,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings undo',
+      keywords: 'rollback revert',
       args: '<receipt>',
       description: 'Undo a settings change using a trusted local receipt',
       scope,

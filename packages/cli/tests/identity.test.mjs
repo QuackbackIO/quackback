@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { readFile, stat, access } from 'node:fs/promises'
+import { readFile, stat, access, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -164,15 +164,18 @@ test('login and setup disable echo before prompting and restore it on cancellati
     process.on('exit', () => write(input.isRaw ? 'raw-left-on' : 'echo-restored'))
   `
   )
-  const { stderr } = await cli(['auth', 'login', '--url', 'http://localhost', '--human'], {
-    env: { NODE_OPTIONS: '--import=' + pathToFileURL(probe).href },
-    input: 'private-test-string\x03',
-    code: 3,
-  })
-  assert.match(stderr, /hidden-ready API key \(hidden\)/)
-  assert.match(stderr, /Login cancelled/)
-  assert.match(stderr, /echo-restored/)
-  assert.doesNotMatch(stderr, /private-test-string/)
+  if (process.platform === 'linux') {
+    const store = new URL('./profile-store.mjs', import.meta.url).href
+    const { stderr } = await cli(['auth', 'login', '--url', 'http://localhost', '--human'], {
+      env: { NODE_OPTIONS: '--import=' + store + ' --import=' + pathToFileURL(probe).href },
+      input: 'private-test-string\x03',
+      code: 3,
+    })
+    assert.match(stderr, /hidden-ready API key \(hidden\)/)
+    assert.match(stderr, /Login cancelled/)
+    assert.match(stderr, /echo-restored/)
+    assert.doesNotMatch(stderr, /private-test-string/)
+  }
 
   const setup = await cli(
     [
@@ -209,7 +212,17 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   const args = ['auth', 'login', '--profile', 'work', '--url', origin]
   const missing = await cli([...args, '--no-input'], { code: 3 })
   assert.equal(missing.error.code, 'token_required')
-  const invalid = await cli([...args, '--with-token'], { code: 4, input: 'qb_TEST_STDIN\n' })
+  if (process.platform !== 'linux') {
+    const unsupported = await cli([...args, '--with-token'], { code: 3, input: 'qb_TEST_STDIN\n' })
+    assert.equal(unsupported.error.code, 'keychain_unavailable')
+    assert.equal(calls.length, 0)
+    return
+  }
+  const invalid = await cli([...args, '--with-token'], {
+    code: 4,
+    input: 'qb_TEST_STDIN\n',
+    env: { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href },
+  })
   assert.equal(calls.length, 1)
   assert.equal(calls[0].headers.authorization, 'Bearer qb_TEST_STDIN')
   assert.doesNotMatch(JSON.stringify(invalid), /qb_TEST/)
@@ -301,7 +314,7 @@ test('request guidance matches the failed operation without repeating a write', 
   }
 })
 
-test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
+async function profileFixture(t) {
   const { file, cwd } = await sandbox(t)
   const bundle = await build({
     stdin: {
@@ -315,6 +328,78 @@ test('named profiles switch and log out locally without storing API keys or reta
   })
   const entry = await file('profiles.mjs', bundle.outputFiles[0].contents)
   const { Profiles, verified } = await import(pathToFileURL(entry))
+  return { Profiles, verified, cwd }
+}
+
+test('key replacement commits one verified local entry and rejects an outdated selection', async (t) => {
+  const { Profiles, cwd } = await profileFixture(t)
+  const vault = new Map()
+  const dir = join(cwd, 'saved')
+  const events = []
+  const profiles = new Profiles(dir, {
+    get: async (p) => vault.get(p.handle),
+    set: async (p, key) => {
+      events.push('set')
+      vault.set(p.handle, key)
+    },
+    delete: async (p) => {
+      const saved = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8'))
+      events.push(
+        saved.profiles.some((x) => x.handle === p.handle) ? 'still referenced' : 'removed'
+      )
+      vault.delete(p.handle)
+    },
+  })
+  const origin = 'https://team.example'
+  const first = { origin, workspaceId: identity.workspaceId, key: 'qb_SYNTHETIC_FIRST' }
+  const second = { ...first, key: 'qb_SYNTHETIC_SECOND' }
+  await profiles.saveLogin('team', first)
+  await profiles.saveLogin('other', first)
+  await profiles.forget('other')
+  events.length = 0
+  const selected = await profiles.forReplacement('team', origin)
+  for (const change of [
+    { origin: 'https://new.example' },
+    { workspaceId: 'workspace_' + '0'.repeat(26) },
+  ]) {
+    await assert.rejects(profiles.saveLogin('team', { ...second, ...change }, selected), {
+      code: 'wrong_workspace',
+    })
+  }
+  assert.deepEqual(events, [])
+  assert.deepEqual([...vault.values()], [first.key])
+  const result = await profiles.saveLogin('team', second, selected)
+  assert.equal(result.active, null)
+  assert.equal(result.cleanupFailed, false)
+  assert.deepEqual(events, ['set', 'removed'])
+  assert.equal(vault.has(selected.handle), false)
+  const active = await profiles.forReplacement('team', origin)
+  assert.equal(vault.get(active.handle), second.key)
+  await assert.rejects(profiles.saveLogin('team', first, selected), { code: 'config_busy' })
+  assert.deepEqual(await profiles.forReplacement('team', origin), active)
+  assert.deepEqual(events, ['set', 'removed'])
+  assert.deepEqual([...vault.values()], [second.key])
+})
+
+test('a concurrent replacement during a read asks the user to recheck the profile', async (t) => {
+  const { Profiles, cwd } = await profileFixture(t)
+  const origin = 'https://team.example'
+  const current = { origin, workspaceId: identity.workspaceId, key: 'qb_SYNTHETIC_FIRST' }
+  const profiles = new Profiles(join(cwd, 'saved'), {
+    get: async (p) => {
+      // Simulate another process committing just before this keyring lookup.
+      await profiles.saveLogin('work', { ...current, key: 'qb_SYNTHETIC_SECOND' }, p)
+      throw new Error('The previous item has been removed')
+    },
+    set: async () => {},
+    delete: async () => {},
+  })
+  await profiles.saveLogin('work', current)
+  await assert.rejects(profiles.client('work'), { code: 'config_busy', message: /auth list/ })
+})
+
+test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
+  const { Profiles, verified, cwd } = await profileFixture(t)
   const vault = new Map()
   const storage = new Profiles(join(cwd, 'saved'), {
     get: async (p) => vault.get(p.handle),
@@ -333,8 +418,8 @@ test('named profiles switch and log out locally without storing API keys or reta
       data: mode === 'ok' ? identity : { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) },
     })
   })
-  await assert.rejects(storage.add('unverified', { origin, key }), { code: 'invalid_config' })
-  await storage.add('check', { origin, key, workspaceId: identity.workspaceId })
+  await assert.rejects(storage.saveLogin('unverified', { origin, key }), { code: 'invalid_config' })
+  await storage.saveLogin('check', { origin, key, workspaceId: identity.workspaceId })
   const saved = await storage.client('check')
   assert.equal((await verified(saved)).workspaceId, identity.workspaceId)
   mode = 'other'
@@ -352,6 +437,7 @@ test('named profiles switch and log out locally without storing API keys or reta
     assert.equal(e.code, 'invalid_credentials')
     assert.equal(e.exit, 4)
     assert.match(e.details.hint, /auth list.*--profile/)
+    assert.match(e.details.hint, /auth login --replace --profile NAME --url ORIGIN$/)
     assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
     return true
   })
@@ -359,18 +445,22 @@ test('named profiles switch and log out locally without storing API keys or reta
   await assert.rejects(saved.request('/posts'), (e) => {
     assert.equal(e.code, 'missing_scope')
     assert.match(e.details.hint, /--profile <name>.*same workspace.*read:feedback/)
+    assert.match(e.details.hint, /auth login --replace --profile NAME --url ORIGIN$/)
     assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
     return true
   })
   await storage.forget('check')
   const workspaceId = identity.workspaceId
-  await storage.add('a', { origin: 'https://first.example', key, workspaceId })
-  await storage.add('b', { origin: 'https://second.example', key, workspaceId })
+  await storage.saveLogin('a', { origin: 'https://first.example', key, workspaceId })
+  await storage.saveLogin('b', { origin: 'https://second.example', key, workspaceId })
   assert.equal((await storage.client()).origin, 'https://second.example')
   assert.equal((await storage.client('a')).origin, 'https://first.example')
-  await assert.rejects(storage.add('b', { origin: 'https://other.example', key, workspaceId }), {
-    code: 'profile_exists',
-  })
+  await assert.rejects(
+    storage.saveLogin('b', { origin: 'https://other.example', key, workspaceId }),
+    {
+      code: 'profile_exists',
+    }
+  )
   await storage.select('a')
   assert.equal((await storage.client()).origin, 'https://first.example')
   const path = join(cwd, 'saved', 'profiles.json')
@@ -466,6 +556,354 @@ const plan = [
 const apply = ['settings', 'apply', 'plan.json']
 const undo = ['settings', 'undo', audit]
 
+const supportNotice = /Support will also open in the portal.*AI agent/
+const audienceNotice = /available to its configured audience/
+const glossary = [{ term: 'SampleTerm', translations: {} }]
+const glossaryChange = { path: ['glossary'], before: [], after: glossary }
+for (const [name, area, diff, notices, patch] of [
+  [
+    'portal support and public modules',
+    'modules',
+    [
+      {
+        path: ['supportInbox'],
+        before: false,
+        after: true,
+        effects: ['widget', 'messengerTab', 'messengerEnabled', 'portalSupport'],
+      },
+      { path: ['helpCenter'], before: false, after: true, effects: ['helpTab'] },
+      { path: ['statusPage'], before: false, after: true, effects: ['statusEnabled'] },
+    ],
+    [supportNotice, audienceNotice],
+  ],
+  [
+    'messenger activation',
+    'messenger',
+    [
+      {
+        path: ['enabled'],
+        before: false,
+        after: true,
+        effects: ['messengerTab', 'widget', 'supportInbox', 'messengerEnabled', 'portalSupport'],
+      },
+    ],
+    [supportNotice],
+  ],
+  [
+    'the default language',
+    'languages',
+    [{ path: ['defaultLanguage'], before: 'en', after: 'de' }],
+    [
+      /If automatic translation is on.*existing posts and conversations/,
+      /replace main articles with their translations/,
+    ],
+  ],
+  [
+    'changing the default language and turning off translation for posts',
+    'languages',
+    [
+      { path: ['defaultLanguage'], before: 'en', after: 'de' },
+      { path: ['translatePosts'], before: true, after: false },
+    ],
+    [
+      /If automatic translation is on.*existing conversations/,
+      /replace main articles with their translations/,
+    ],
+  ],
+  [
+    'changing the default language and enabling translation for posts',
+    'languages',
+    [
+      { path: ['defaultLanguage'], before: 'en', after: 'de' },
+      { path: ['translatePosts'], before: false, after: true },
+    ],
+    [
+      /turns on automatic translation.*settings get languages.*existing posts and conversations/,
+      /replace main articles with their translations/,
+    ],
+  ],
+  [
+    'the first language and automatic translation',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+      { path: ['translateChangelog'], before: false, after: true },
+    ],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+    { extraLanguages: ['de'] },
+  ],
+  [
+    'the first language when all translation switches turn on',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+      { path: ['translateChangelog'], before: false, after: true },
+      { path: ['translatePosts'], before: false, after: true },
+      { path: ['translateConversations'], before: false, after: true },
+    ],
+    [/turns on automatic translation.*existing posts and conversations/],
+    { extraLanguages: ['de'] },
+  ],
+  [
+    'another language with no change to translation settings',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/If automatic translation is on.*existing posts and conversations/],
+  ],
+  [
+    'replacing one language with another',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['fr'] }],
+    [/If automatic translation is on.*existing posts and conversations/],
+  ],
+  [
+    'enabling translation for posts',
+    'languages',
+    [{ path: ['translatePosts'], before: false, after: true }],
+    [/turns on automatic translation.*existing posts/],
+  ],
+  [
+    'enabling translation for conversations',
+    'languages',
+    [{ path: ['translateConversations'], before: false, after: true }],
+    [/turns on automatic translation.*existing conversations/],
+  ],
+  [
+    'adding a language while enabling translation for another content type',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translateChangelog'], before: false, after: true },
+    ],
+    [/turns on automatic translation.*settings get languages.*existing posts and conversations/],
+  ],
+  [
+    'adding a language while turning off translation for conversations',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translateConversations'], before: true, after: false },
+    ],
+    [/If automatic translation is on.*existing posts when people open them/],
+  ],
+  [
+    'enabling translation for articles alone',
+    'languages',
+    [{ path: ['translateArticles'], before: false, after: true }],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+  ],
+  [
+    'turning off both on-read translations in a language change',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/If automatic translation is on, .*settings get languages"\.$/],
+    { extraLanguages: ['de', 'fr'], translatePosts: false, translateConversations: false },
+  ],
+  [
+    'adding a glossary term without changing the translation switches',
+    'languages',
+    [glossaryChange],
+    [/settings get languages.*If post translation is on.*glossary.*existing posts.*AI model again/],
+  ],
+  [
+    'a protected glossary term without a translations map',
+    'languages',
+    [glossaryChange],
+    [/settings get languages.*glossary.*existing posts.*AI model again/],
+    { glossary: [{ term: 'SampleTerm' }] },
+  ],
+  [
+    'updating the glossary when adding a language without changing any switches',
+    'languages',
+    [glossaryChange, { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/settings get languages.*existing posts and conversations.*glossary.*AI model again/],
+  ],
+  [
+    'clearing the glossary',
+    'languages',
+    [{ path: ['glossary'], before: glossary, after: [] }],
+    [/settings get languages.*glossary.*existing posts.*AI model again/],
+  ],
+  [
+    'updating the glossary while turning post translation off',
+    'languages',
+    [glossaryChange, { path: ['translatePosts'], before: true, after: false }],
+    [],
+  ],
+  [
+    'updating the glossary while keeping post translation off',
+    'languages',
+    [glossaryChange],
+    [],
+    { glossary, translatePosts: false },
+  ],
+  [
+    'updating the glossary while enabling conversation translation',
+    'languages',
+    [glossaryChange, { path: ['translateConversations'], before: false, after: true }],
+    [
+      /turns on automatic translation.*existing conversations when people open them\. If post translation is on, changing the glossary can send existing posts to the AI model again/,
+    ],
+  ],
+  [
+    'updating the glossary while enabling article translation',
+    'languages',
+    [glossaryChange, { path: ['translateArticles'], before: false, after: true }],
+    [
+      /turns on automatic translation.*settings get languages.*glossary.*existing posts.*AI model again/,
+    ],
+  ],
+  [
+    'updating the glossary as the server enables only article translation',
+    'languages',
+    [
+      glossaryChange,
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+    ],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+    { glossary, extraLanguages: ['de'] },
+  ],
+  [
+    'updating the glossary and enabling post translation',
+    'languages',
+    [glossaryChange, { path: ['translatePosts'], before: false, after: true }],
+    [/turns on automatic translation.*existing posts when people open them\.$/],
+  ],
+  [
+    'updating the glossary and enabling post translation with a new language',
+    'languages',
+    [
+      glossaryChange,
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translatePosts'], before: false, after: true },
+    ],
+    [
+      /turns on automatic translation.*settings get languages.*existing posts and conversations when people open them\.$/,
+    ],
+  ],
+  [
+    'removing a language',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de', 'fr'], after: ['fr'] }],
+    [],
+  ],
+  [
+    'enabling the changelog',
+    'modules',
+    [{ path: ['changelog'], before: false, after: true }],
+    [audienceNotice],
+  ],
+  [
+    'enabling tickets',
+    'modules',
+    [{ path: ['supportTickets'], before: false, after: true }],
+    [/Support tab.*portal/],
+  ],
+  [
+    'status page access',
+    'status',
+    [
+      { path: ['audience'], before: 'segments', after: 'public' },
+      { path: ['allowedSegmentIds'], before: ['team-a'], after: [] },
+    ],
+    [/who can read the status page/],
+  ],
+  [
+    'changelog access',
+    'changelog',
+    [{ path: ['audience'], before: 'authenticated', after: 'public' }],
+    [/who can read the changelog/],
+  ],
+  [
+    'help center indexing',
+    'help_center',
+    [{ path: ['seo', 'indexable'], before: false, after: true }],
+    [/Search engines can index/],
+  ],
+  ['disabling a module', 'modules', [{ path: ['helpCenter'], before: true, after: false }], []],
+  [
+    'messenger without opening portal support',
+    'messenger',
+    [{ path: ['enabled'], before: false, after: true, effects: ['messengerTab'] }],
+    [],
+  ],
+]) {
+  test('settings warnings match the preview for ' + name, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      if (!url.searchParams.has('dry_run'))
+        return send({
+          data: {
+            status: 'applied',
+            receipt: { id: audit, area, revision: nextRevision, undoable: false, changes: diff },
+          },
+        })
+      send({ data: { status: 'dry_run', area, revision, changes: diff } }, 200, {
+        ETag: '"' + revision + '"',
+      })
+    })
+    const input = JSON.stringify(
+      patch ??
+        Object.fromEntries(
+          diff.map(({ path, after }) => [path[0], path.length === 1 ? after : { [path[1]]: after }])
+        )
+    )
+    const args = ['settings', 'plan', area, '--data', '-', '--out', 'plan.json']
+    const preview = await cli([...args, '--json'], { env, input })
+    const refused = await cli([...apply, '--json'], { env, code: 3 })
+    assert.equal(refused.error.code, 'confirmation_required')
+    assert.doesNotMatch(
+      JSON.stringify(refused.error),
+      /"en"|"de"|"team-a"|"public"|"before"|"after"|"changes"|SampleTerm/
+    )
+    const warnings = preview.meta.warnings ?? []
+    assert.equal(warnings.length, notices.length)
+    assert.deepEqual(refused.error.warnings ?? [], warnings)
+    notices.forEach((notice, i) => assert.match(warnings[i], notice))
+    if (diff.includes(glossaryChange)) {
+      assert.deepEqual(preview.data.patch.glossary, glossary)
+      if (!diff.some((c) => ['extraLanguages', 'translateConversations'].includes(c.path[0])))
+        assert.doesNotMatch(warnings.join(' '), /conversations/)
+    }
+    const { stdout } = await cli([...args.slice(0, -1), 'text.json', '--human'], { env, input })
+    const { stderr } = await cli([...apply, '--human', '--no-input'], { env, code: 3 })
+    for (const warning of warnings) {
+      assert.equal(stdout.split(warning).length, 2)
+      assert.equal(stderr.split(warning).length, 2)
+    }
+    const attempts = calls.filter((c) => c.method === 'PATCH')
+    assert.equal(attempts.length, 4)
+    for (const attempt of attempts) assert.equal(attempt.url.search, '?dry_run=true')
+    const applied = await cli([...apply, '--human', '--yes'], { env })
+    for (const warning of warnings) assert.equal(applied.stdout.split(warning).length, 2)
+    const confirmed = await cli([...apply, '--json', '--yes'], { env })
+    assert.equal(confirmed.meta.applied, true)
+    assert.deepEqual(confirmed.meta.warnings ?? [], warnings)
+  })
+}
+
+test('a glossary preview cannot replace a protected term with a translation', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: identity })
+    const after = [{ term: 'SampleTerm', translations: { de: 'Beispiel' } }]
+    const changes = [{ ...glossaryChange, after }]
+    send({ data: { status: 'dry_run', area: 'languages', revision, changes } }, 200, {
+      ETag: '"' + revision + '"',
+    })
+  })
+  const args = ['settings', 'plan', 'languages', '--data', '-', '--out', 'plan.json']
+  const input = JSON.stringify({ glossary: [{ term: 'SampleTerm' }] })
+  const result = await cli(args, { env, input, code: 1 })
+  assert.equal(result.error.code, 'unsupported_preview')
+  assert.deepEqual(calls.at(-1).body.glossary, glossary)
+  assert.equal(calls.at(-1).url.search, '?dry_run=true')
+})
+
 test('compressed previews accept the matching weak ETag and keep strong write preconditions', async (t) => {
   const { cli, env, calls, state } = await settings(t)
   const get = ['settings', 'get', 'messenger']
@@ -493,6 +931,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.equal(area.data.revision, revision)
   const preview = await cli(plan, { env, code: 10 })
   assert.deepEqual(preview.data.changes, changes)
+  assert.equal(preview.meta.warnings, undefined)
   assert.equal(calls.at(-1).url.searchParams.get('dry_run'), 'true')
   assert.equal(calls.at(-1).method, 'PATCH')
   assert.equal(state.writes, 0)
@@ -501,7 +940,10 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.doesNotMatch(await readFile(path, 'utf8'), /qb_TEST/)
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   assert.equal((await cli(undo, { env, code: 1 })).error.code, 'unknown_receipt')
-  assert.equal((await cli(apply, { env, code: 3 })).error.code, 'confirmation_required')
+  const refused = await cli(apply, { env, code: 3 })
+  assert.equal(refused.error.code, 'confirmation_required')
+  assert.equal(refused.error.warnings, undefined)
+  assert.doesNotMatch(JSON.stringify(refused.error), /Welcome|Hello/)
   assert.equal(state.writes, 0)
   const result = await cli([...apply, '--yes'], { env })
   assert.equal(result.data.receipt.id, audit)
@@ -513,10 +955,85 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.deepEqual(commit.body, patch)
   assert.equal(commit.url.search, '')
   assert.equal(check.url.search, '?dry_run=true')
+  const previewUndo = await cli(undo, { env, code: 3 })
+  assert.equal(previewUndo.error.code, 'confirmation_required')
+  assert.match(previewUndo.error.warnings[0], /messenger\.welcomeMessage/)
+  assert.doesNotMatch(JSON.stringify(previewUndo.error), /Welcome|Hello/)
+  assert.ok(!calls.some((call) => call.method === 'POST'))
   const restored = await cli([...undo, '--yes'], { env })
   assert.equal(restored.data.undone, true)
   assert.equal(calls.at(-1).method, 'POST')
   assert.equal(calls.at(-1).url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
+})
+
+test('a confirmed glossary undo repeats the translation warning when there was no prompt', async (t) => {
+  const { cli, cwd } = await sandbox(t)
+  const { env, origin, calls } = await mock(t, ({ method, url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: identity })
+    assert.equal(method, 'POST')
+    assert.equal(url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
+    send({ data: { id: audit, area: 'languages', undone: true } })
+  })
+  const receipts = join(cwd, 'config/quackback/receipts')
+  await mkdir(receipts, { recursive: true, mode: 0o700 })
+  await writeFile(
+    join(receipts, audit + '.json'),
+    JSON.stringify({
+      kind: 'quackback.settings.receipt',
+      version: 1,
+      destination: { origin, workspaceId: identity.workspaceId },
+      id: audit,
+      area: 'languages',
+      revision,
+      fields: ['glossary'],
+      undoable: true,
+    }),
+    { mode: 0o600 }
+  )
+  const refused = await cli(undo, { env, code: 3 })
+  const warning = refused.error.warnings.find((line) => line.includes('AI model'))
+  assert.match(warning, /If post translation is on.*existing posts.*AI model again/)
+  assert.ok(!calls.some((call) => call.method === 'POST'))
+  const restored = await cli([...undo, '--yes', '--json'], { env })
+  assert.equal(restored.data.undone, true)
+  assert.deepEqual(restored.meta.warnings, [warning])
+  const { stdout } = await cli([...undo, '--yes', '--human'], { env })
+  assert.equal(stdout.split(warning).length, 2)
+  assert.equal(calls.filter((call) => call.method === 'POST').length, 2)
+})
+
+test('undo shows only known fields from local receipts and still accepts older receipts', async (t) => {
+  const { cli, calls, env, file } = await settings(t)
+  await cli(plan, { env, code: 10 })
+  const { field, ...receipt } = (await cli([...apply, '--yes'], { env })).data.receipt
+  delete receipt.fields
+  const path = 'config/quackback/receipts/' + audit + '.json'
+  const preview = async (details) => {
+    await file(path, JSON.stringify({ ...receipt, ...details }))
+    const result = await cli(undo, { env, code: 3 })
+    assert.equal(result.error.code, 'confirmation_required')
+    return result.error.warnings.join(' ')
+  }
+  assert.match(await preview({ field }), /messenger\.welcomeMessage/)
+  assert.match(
+    await preview({ area: 'languages', fields: ['glossary'] }),
+    /languages\.glossary.*If post translation is on.*existing posts.*AI model again/
+  )
+  assert.doesNotMatch(
+    await preview({ area: 'languages', fields: ['translateArticles'] }),
+    /glossary|AI model/
+  )
+  assert.match(
+    await preview({ area: 'branding', fields: ['themeMode', 'dark.primary'] }),
+    /branding\.themeMode, branding\.dark\.primary/
+  )
+  for (const fields of [['enabled', 'privateField'], ['constructor'], ['enabled.name']]) {
+    const note = await preview({ fields })
+    assert.doesNotMatch(note, /privateField|constructor|enabled/)
+    assert.match(note, /Check the saved plan/)
+  }
+  assert.ok(!calls.some((call) => call.method === 'POST'))
+  assert.equal((await cli([...undo, '--yes'], { env })).data.undone, true)
 })
 
 test('invalid switches and legacy servers are refused, a no-op requires no commit', async (t) => {

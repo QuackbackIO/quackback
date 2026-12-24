@@ -46,6 +46,7 @@ interface Request {
   query?: Record<string, string>
   body?: unknown
   revision?: string
+  validation?: { method: string; template: string; labels: ReadonlyMap<string, string> }
   // True only when the operation is guaranteed to have no persistent effects.
   preview?: boolean
   deadline?: number
@@ -66,7 +67,9 @@ const previewUnknown = (details: Problem['details'] = {}) =>
     }
   )
 const checkPostUpdate =
-  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If you included a comment, run quackback comments list "$POST_ID" too. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+const checkStatusBatch =
+  'Check the status and comments on every requested post in the same workspace. For each ID, run quackback posts get "$POST_ID" and quackback comments list "$POST_ID". Do not repeat the batch. Retry a post only if you can confirm its change was not saved.'
 
 export function uncertain(path?: string, method?: Request['method']) {
   const creatingPost = path === '/posts' && method === 'POST'
@@ -83,7 +86,9 @@ export function uncertain(path?: string, method?: Request['method']) {
         ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.'
         : updatingPost
           ? checkPostUpdate
-          : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
+          : path === '/posts/bulk-status' && method === 'POST'
+            ? checkStatusBatch
+            : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
     }
   )
 }
@@ -158,7 +163,7 @@ const importHints: Record<string, string> = {
   IMPORT_SOURCE_CHANGED:
     'A previously imported item changed. Check for a reused source ID or article path across batches. Compare both copies before continuing.',
   IMPORT_TARGET_CHANGED:
-    'A previous destination was edited or removed. Verify the earlier run before continuing.',
+    'An imported item changed or is missing. Run quackback import verify with the earlier run ID. Check the item in the workspace before you retry.',
   IMPORT_DUPLICATE: 'Choose unique source IDs within this export.',
   IMPORT_LOCALE: 'Select articles in the main workspace language.',
   IMPORT_LINK:
@@ -175,6 +180,14 @@ const importHints: Record<string, string> = {
 // Explain safe, fixed machine codes. Raw error messages may echo a
 // credential, a provider response or a private customer's identity.
 const managementErrors: Record<string, [string, string]> = {
+  INVITE_HELD: [
+    'This portal invitation is held.',
+    'Do not resend it. Quackback sends it automatically if the daily limit allows before it expires.',
+  ],
+  INVITE_EXPIRED: [
+    'This portal invitation has expired.',
+    'Cancel it only if its status is still held or pending. Send a new invitation only if the person still needs access.',
+  ],
   STALE_LIMITS: [
     'The plan, selection or available records have changed.',
     'Read the limits again and use the latest revision for this choice.',
@@ -329,8 +342,10 @@ function serverError(
   headers: Headers,
   path: string,
   source: KeySource,
+  profileFlag: string,
   key?: string,
-  policy?: ReturnType<typeof checkOperation>
+  policy?: ReturnType<typeof checkOperation>,
+  validation?: Request['validation']
 ) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
@@ -341,6 +356,8 @@ function serverError(
       ? raw
       : undefined
   const serverCode = safe(error.code)
+  const replaceHint =
+    ' To change a saved key, run quackback auth login --replace --profile NAME --url ORIGIN'
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
   const requestId = safe(error.requestId ?? headers.get('x-request-id'))
   if (status === 402) {
@@ -371,7 +388,7 @@ function serverError(
     code = 'invalid_cursor'
     message = 'This cursor no longer points to an available record.'
     hint =
-      'Restart without --cursor or --before and replace any earlier pages. Keep the same workspace, filters and sort.'
+      'Restart without --cursor or --before. For API commands, remove cursor or before from --query. Replace earlier pages. Keep the same workspace, filters and sort.'
   } else if (path === '/openapi/json' && (status === 401 || status === 403)) {
     code = 'public_api_unavailable'
     message = 'The server denied access to the public API description. This check sends no API key.'
@@ -385,7 +402,8 @@ function serverError(
       if (path !== '/me') hint += ' Then run quackback auth status to verify the connection.'
     } else if (source === 'profile') {
       hint =
-        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile or sign in with quackback auth login under a new profile name.'
+        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile.' +
+        replaceHint
     } else {
       hint = 'Check the workspace URL and the key you supplied. Use a key from that workspace.'
     }
@@ -404,6 +422,7 @@ function serverError(
         hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
       else hint = `Supply a key for the same workspace with ${missingScope}.`
       if (path !== '/me') hint += ' Check the active key with quackback auth status.'
+      if (source === 'profile') hint += replaceHint
     } else if (code === 'missing_scope') {
       message = 'The CLI could not confirm which scope this API key is missing.'
       hint = checkAccess
@@ -491,6 +510,14 @@ function serverError(
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
     hint = 'Run quackback doctor and check that this workspace supports GET /me/permissions.'
   }
+  if (policy && 'command' in policy) {
+    if (status === 409 && policy.command === 'portal-invitations cancel')
+      hint =
+        'Run quackback portal-invitations list --json --all --limit 100. If the status is expired, there is no need to cancel. You can cancel only held or pending invitations.'
+    if (status === 404 && policy.command === 'portal-invitations resend')
+      hint =
+        'Check the workspace, invitation ID and status with quackback portal-invitations list --json --all --limit 100. You can resend only a pending invitation that has not expired.'
+  }
   if (serverCode && status >= 400 && status < 500 && Object.hasOwn(managementErrors, serverCode)) {
     ;[message, hint] = managementErrors[serverCode]!
   }
@@ -498,6 +525,40 @@ function serverError(
     hint = importHint
     code = serverCode.toLowerCase()
     message = record ? 'Check import record ' + record + '.' : 'The selected import needs review.'
+    if (
+      status === 404 &&
+      serverCode === 'IMPORT_NOT_FOUND' &&
+      policy &&
+      'via' in policy &&
+      (policy.via === 'import status' || policy.via === 'import verify')
+    ) {
+      message = 'The workspace could not confirm this import run.'
+      hint = `Run quackback auth status${profileFlag} to check the original workspace and key. Compare the run ID with review.planId in the plan file. The plan may still need approval or may have expired. Check the destination before you retry.`
+    }
+  }
+  let invalidFields: string[] | undefined
+  let helpArgs: string[] | undefined
+  if (
+    !hint &&
+    status === 400 &&
+    (serverCode === 'BAD_REQUEST' || serverCode === 'VALIDATION_ERROR') &&
+    validation
+  ) {
+    // Never echo server prose or unrecognized keys. Iterate the inputs we
+    // actually sent and check for the field error shape returned by the API.
+    const errors = object(error.details) && object(error.details.errors) ? error.details.errors : {}
+    const invalid = [...validation.labels].filter(
+      ([name]) =>
+        Object.hasOwn(errors, name) && Array.isArray(errors[name]) && errors[name].length > 0
+    )
+    const describe = ['api', 'describe', validation.method, validation.template]
+    hint =
+      (invalid.length ? 'Check ' + invalid.map(([, label]) => label).join(', ') + '. ' : '') +
+      'Run quackback ' +
+      describe.join(' ') +
+      ' to check the input requirements.'
+    helpArgs = [...describe, '--json']
+    if (invalid.length) invalidFields = invalid.map(([name]) => name)
   }
   return new Problem(
     code,
@@ -508,6 +569,8 @@ function serverError(
       requestId,
       requiredScope: code === 'missing_scope' ? missingScope : undefined,
       hint,
+      helpArgs,
+      invalidFields,
       record,
       retryAfterSeconds,
       retryable: status === 429 || status >= 500,
@@ -551,6 +614,13 @@ export class Client {
 
   get destination() {
     return { origin: this.origin, profile: this.profile ?? null }
+  }
+  // Saved names are validated by Profiles. Keep credentials out of suggested commands.
+  get profileFlag() {
+    const name = this.profile
+    if (!name) return ''
+    if (/^qb_/i.test(name) || (this.#key && name.includes(this.#key))) return ' --profile "<name>"'
+    return ' --profile ' + name
   }
   // Paths are provided by registered operations. No absolute URL, arbitrary
   // header or fetched schema can change where the bearer token is sent.
@@ -745,8 +815,10 @@ export class Client {
           response.headers,
           path,
           this.#keySource,
+          this.profileFlag,
           this.#key,
-          policy
+          policy,
+          opts.validation
         )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)
