@@ -2025,7 +2025,7 @@ export async function routeAfterWorkflows(
     conversation.assignedAgentPrincipalId
   )
     return
-  await assignRoutedConversation(conversation, { fallback: true })
+  await assignRoutedConversation(conversation, { fallback: source })
 }
 
 /** Best-effort auto-assign for any channel's new-conversation path. */
@@ -2053,7 +2053,7 @@ async function assignRoutedConversation(
     handoff,
   }: {
     prev?: ScopedRow
-    fallback?: boolean
+    fallback?: 'email' | 'handoff'
     handoff?: { involvementId: AssistantInvolvementId; lease: SQL }
   } = {}
 ): Promise<PrincipalId | null> {
@@ -2081,9 +2081,9 @@ async function assignRoutedConversation(
         )
       )
       .returning()
-  // A team choice, close or fresh AI turn may have landed while routing
-  // selected the assignee. Never revive the old handoff to apply the pick.
-  if (handoff) {
+  // Both handoff paths retry only while the chat is unassigned. Keep
+  // the notice and event in the same transaction as the owner.
+  if (handoff || fallback === 'handoff') {
     const result = await db.transaction(async (tx) => {
       const [now] = await tx
         .select()
@@ -2091,14 +2091,15 @@ async function assignRoutedConversation(
         .where(eq(conversations.id, conversation.id))
         .for('no key update')
       if (now?.status !== 'open' || now.assignedTeamId !== conversation.assignedTeamId) return null
-      const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
-      const latest = await getLatestInvolvement(now.id, tx)
-      if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return null
+      // Only the direct handoff holds a lease on an AI turn.
+      if (handoff) {
+        const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
+        const latest = await getLatestInvolvement(now.id, tx)
+        if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return null
+      }
       const [assigned] = await claim(tx)
       if (!assigned) return null
 
-      // The retry stops at an existing owner. Keep the inbox notice and
-      // assignment event durable before the new owner becomes visible.
       const name = await assignmentName(tx, assignedPrincipalId)
       const notice = await storeSystemMessage(
         tx,
