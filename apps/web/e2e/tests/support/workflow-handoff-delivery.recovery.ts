@@ -905,17 +905,15 @@ for (const mode of ['succeed on five', 'reject on five', 'stop on five'] as cons
           }
           expect(end.status).toBe(mode === 'succeed on five' ? 'succeeded' : 'failed')
           const routed = mode !== 'reject on five'
-          expect
-            .soft(snap)
-            .toMatchObject({
-              assigned: routed,
-              assignedEvents: routed ? 1 : 0,
-              assignedNotes: routed ? 1 : 0,
-              transfers: 1,
-              transferEvents: 1,
-              attempts: 5,
-              recorded: 'true',
-            })
+          expect.soft(snap).toMatchObject({
+            assigned: routed,
+            assignedEvents: routed ? 1 : 0,
+            assignedNotes: routed ? 1 : 0,
+            transfers: 1,
+            transferEvents: 1,
+            attempts: 5,
+            recorded: 'true',
+          })
           if (snap.transferEvents) {
             const sent = await deliveriesOf(marker, 'assistant.handed_off', chat)
             expect(sent).toHaveLength(1)
