@@ -40,16 +40,17 @@ function isExtraTrustedImageHost(rawSrc: string, extraHosts: string[] | undefine
   }
 }
 import { ARTICLE_SLUG_RE } from '@/lib/shared/embeds/parse-embed-url'
+import { MAX_STORED_DEPTH, MAX_STORED_NODES } from '@/lib/shared/block-images'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 
 // A flat width cap (paired with the depth cap) so a tampered client can't
 // doc-bomb thousands of sibling nodes — generous enough for any real document.
-export const MAX_TIPTAP_NODES = 5000
+export const MAX_TIPTAP_NODES = MAX_STORED_NODES
 const MAX_NODES = MAX_TIPTAP_NODES
 
 // Nodes nested deeper than this, counting the document as depth 0, are dropped.
-const MAX_DEPTH = 20
+const MAX_DEPTH = MAX_STORED_DEPTH
 
 /**
  * True when `content` is within the node and depth limits, so sanitizing it

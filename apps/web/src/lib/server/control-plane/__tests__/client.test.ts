@@ -15,7 +15,9 @@ import {
   fetchOwnerWorkspaces,
   leaveCloudWorkspace,
   pushWorkspaceMembership,
+  previewWorkspaceDeletion,
   wipeCloudWorkspace,
+  ControlPlaneUnavailableError,
   openOwnerWorkspace,
   transferWorkspaceOwnership,
   reportTrialActivation,
@@ -471,4 +473,38 @@ describe('workspace control-plane credential', () => {
     expect(String(init.body)).not.toContain('workspaceId')
     expect(String(init.body)).not.toContain('instanceId')
   })
+
+  it('keeps the status and code of a refused deletion', async () => {
+    hoisted.fetch.mockResolvedValue(
+      Response.json({ error: 'billing_stop_failed' }, { status: 409 })
+    )
+    await expect(wipeCloudWorkspace()).rejects.toMatchObject({
+      status: 409,
+      message: 'billing_stop_failed',
+    })
+  })
+
+  it('reads the deletion preview over GET', async () => {
+    const preview = {
+      host: 'portal.example.test',
+      paid: false,
+      planName: null,
+      endsAt: null,
+      purgeAt: '2099-03-22T00:00:00.000Z',
+      openInvoice: false,
+    }
+    hoisted.fetch.mockResolvedValue(Response.json(preview))
+    await expect(previewWorkspaceDeletion()).resolves.toEqual(preview)
+    const [url, init] = hoisted.fetch.mock.calls[0] as [URL, RequestInit]
+    expect(url.pathname).toBe('/api/v1/internal/lifecycle/soft-delete')
+    expect(init.method).toBe('GET')
+  })
+
+  it.each([[{}], [{ paid: 'yes' }], [{ paid: null }], [null]])(
+    'treats the malformed deletion preview %j as unavailable',
+    async (body) => {
+      hoisted.fetch.mockResolvedValue(Response.json(body))
+      await expect(previewWorkspaceDeletion()).rejects.toBeInstanceOf(ControlPlaneUnavailableError)
+    }
+  )
 })

@@ -163,7 +163,7 @@ const importHints: Record<string, string> = {
   IMPORT_SOURCE_CHANGED:
     'A previously imported item changed. Check for a reused source ID or article path across batches. Compare both copies before continuing.',
   IMPORT_TARGET_CHANGED:
-    'A previous destination was edited or removed. Verify the earlier run before continuing.',
+    'An imported item changed or is missing. Run quackback import verify with the earlier run ID. Check the item in the workspace before you retry.',
   IMPORT_DUPLICATE: 'Choose unique source IDs within this export.',
   IMPORT_LOCALE: 'Select articles in the main workspace language.',
   IMPORT_LINK:
@@ -342,6 +342,7 @@ function serverError(
   headers: Headers,
   path: string,
   source: KeySource,
+  profileFlag: string,
   key?: string,
   policy?: ReturnType<typeof checkOperation>,
   validation?: Request['validation']
@@ -524,6 +525,16 @@ function serverError(
     hint = importHint
     code = serverCode.toLowerCase()
     message = record ? 'Check import record ' + record + '.' : 'The selected import needs review.'
+    if (
+      status === 404 &&
+      serverCode === 'IMPORT_NOT_FOUND' &&
+      policy &&
+      'via' in policy &&
+      (policy.via === 'import status' || policy.via === 'import verify')
+    ) {
+      message = 'The workspace could not confirm this import run.'
+      hint = `Run quackback auth status${profileFlag} to check the original workspace and key. Compare the run ID with review.planId in the plan file. The plan may still need approval or may have expired. Check the destination before you retry.`
+    }
   }
   let invalidFields: string[] | undefined
   let helpArgs: string[] | undefined
@@ -603,6 +614,13 @@ export class Client {
 
   get destination() {
     return { origin: this.origin, profile: this.profile ?? null }
+  }
+  // Saved names are validated by Profiles. Keep credentials out of suggested commands.
+  get profileFlag() {
+    const name = this.profile
+    if (!name) return ''
+    if (/^qb_/i.test(name) || (this.#key && name.includes(this.#key))) return ' --profile "<name>"'
+    return ' --profile ' + name
   }
   // Paths are provided by registered operations. No absolute URL, arbitrary
   // header or fetched schema can change where the bearer token is sent.
@@ -797,6 +815,7 @@ export class Client {
           response.headers,
           path,
           this.#keySource,
+          this.profileFlag,
           this.#key,
           policy,
           opts.validation
