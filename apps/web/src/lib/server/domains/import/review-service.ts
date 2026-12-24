@@ -14,7 +14,8 @@ import {
 import { assertApiPermissions, type ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { assertImportAccess } from '../api/review-access'
 import { apiWorkspaceId } from '@/lib/server/domains/api/identity'
-import { getMainLanguage, isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { supportedLanguagesOf } from '../settings/settings.languages'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
 import { openBoardIds } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { encrypt, decrypt } from '@/lib/server/encryption'
@@ -35,6 +36,7 @@ import {
 } from '../api/review-contract'
 import {
   initialDigest,
+  lockImportSettings,
   stale,
   type Context,
   type Review,
@@ -53,9 +55,12 @@ export async function checkWebsiteDestination(
   auth: ApiAuthContext,
   input: Pick<DocsInput, 'workspaceId' | 'categoryId' | 'authorId'>
 ) {
-  const { locale } = await context(auth, { kind: 'article', workspaceId: input.workspaceId })
-  await db.transaction((tx) => articleDestination(tx, input))
-  return locale
+  await context(auth, { kind: 'article', workspaceId: input.workspaceId })
+  return db.transaction(async (tx) => {
+    const workspace = await lockImportSettings(tx, input.workspaceId)
+    await articleDestination(tx, input)
+    return supportedLanguagesOf(workspace).defaultLanguage
+  })
 }
 
 async function context(
@@ -67,7 +72,7 @@ async function context(
   if (workspaceId !== input.workspaceId) throw stale()
   if (input.kind === 'article') {
     if (!(await isFeatureEnabled('helpCenter'))) throw unavailable()
-    return { workspaceId, locale: await getMainLanguage(), maxPosts: null, open: null }
+    return { workspaceId, maxPosts: null, open: null }
   }
   if (input.visibility === 'public') assertApiPermissions(auth, [PERMISSIONS.POST_APPROVE])
   if (input.records.some((row) => row.status))
@@ -77,7 +82,7 @@ async function context(
   if (input.records.some((row) => row.voteCount))
     assertApiPermissions(auth, [PERMISSIONS.POST_VOTE_ON_BEHALF])
   const [limits, open] = await Promise.all([getTierLimits(), openBoardIds()])
-  return { workspaceId, locale: '', maxPosts: limits.maxPosts, open }
+  return { workspaceId, maxPosts: limits.maxPosts, open }
 }
 
 // No run, customer, taxonomy or content writes during preview. Only a bounded,

@@ -337,7 +337,7 @@ describe('reviewed imports', () => {
       testDb.transaction(async (tx) => {
         const plan = await prepare(
           tx,
-          { workspaceId, locale: 'en', maxPosts: null, open: null },
+          { workspaceId, maxPosts: null, open: null },
           changes,
           review.planId as ImportRunId,
           review.expiresAt
@@ -634,6 +634,43 @@ describe('reviewed imports', () => {
     expect((await verifyImport(auth, run1)).complete).toBe(true)
     // Missing files are never an instruction to delete.
     expect(await pages()).toHaveLength(3)
+  })
+
+  const setLanguage = async (mainLanguage: string) => {
+    const languageConfig = JSON.stringify({ mainLanguage })
+    await testDb.update(settings).set({ languageConfig }).where(eq(settings.id, workspaceId))
+  }
+
+  // Simulate the change that committed while apply waited. The settings
+  // service mock still reports English, but the locked row says French.
+  it.each(['create', 'replace'])('checks the locked language on draft %s', async (action) => {
+    const replace = action === 'replace'
+    if (replace) await run(await stage(docs))
+    const records = [{ ...article(0, 2), title: 'Revised' }, article(1, 2)]
+    const review = await stage({ ...docs, updateDrafts: true, records })
+    const id = review.planId as ImportRunId
+    const pages = () => testDb.select().from(helpCenterArticles).orderBy(helpCenterArticles.id)
+    const before = await pages()
+
+    await setLanguage('fr')
+    const code = replace ? 'IMPORT_TARGET_CHANGED' : 'STALE_IMPORT'
+    await expect(run(review)).rejects.toMatchObject({ code })
+    if (replace) {
+      const { draftDifference } = await import('../review-service')
+      const url = new URL('https://example.org/?record=1')
+      await expect(draftDifference(auth, id, url)).rejects.toMatchObject({ code })
+    }
+    expect(await pages()).toEqual(before)
+    await expect(importStatus(auth, id)).rejects.toMatchObject({ code: 'IMPORT_NOT_FOUND' })
+
+    await setLanguage('en')
+    expect((await run(review)).status).toBe('completed')
+  })
+
+  it('keeps a reviewed feedback import valid when only the language changes', async () => {
+    const review = await stage(feedback)
+    await setLanguage('fr')
+    expect((await run(review)).status).toBe('completed')
   })
 
   it('never rebases a sync over another approved sync with the same counts', async () => {

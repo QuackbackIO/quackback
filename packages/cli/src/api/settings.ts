@@ -62,6 +62,17 @@ function validatePatch(area: Area, value: unknown): Patch {
   if (!object(value) || !Object.keys(value).length) usage('Choose at least one setting to change.')
   const issue = validate(schemaFor(area), value, area, true)
   if (issue) usage(issue + ' See quackback settings describe ' + area + '.')
+  // The server fills in this default for protected terms. Send and save it
+  // explicitly so the preview must still match the reviewed patch exactly.
+  if (area === 'languages' && Array.isArray(value.glossary))
+    return {
+      ...value,
+      glossary: value.glossary.map((entry) =>
+        object(entry) && !Object.hasOwn(entry, 'translations')
+          ? { ...entry, translations: {} }
+          : entry
+      ),
+    }
   return value
 }
 const moduleEffects: Readonly<Record<string, readonly string[]>> = {
@@ -69,6 +80,8 @@ const moduleEffects: Readonly<Record<string, readonly string[]>> = {
   helpCenter: ['helpTab'],
   statusPage: ['statusEnabled'],
 }
+const glossaryNotice =
+  'If post translation is on, changing the glossary can send existing posts to the AI model again when people read them.'
 const automatic = new Set([
   'translateArticles',
   'translateChangelog',
@@ -158,28 +171,37 @@ function approvalWarnings(area: Area, changes: Change[], patch: Patch) {
       Array.isArray(before) && Array.isArray(after) && after.some((lang) => !before.includes(lang))
     const turnsOn = [...automatic].some(enabled)
     const languagesChanged = added || changed('defaultLanguage')
-    if (turnsOn || languagesChanged) {
-      const notice = turnsOn
-        ? 'This turns on automatic translation. Check the languages and content types in the plan.'
-        : 'If automatic translation is on, check which content types use it with "quackback settings get languages".'
-      // The plan omits unchanged switches. If the server turns one on for the first
-      // extra language, all switches were off before this change.
-      const firstActivation = [...automatic].some(
-        (field) => enabled(field) && !Object.hasOwn(patch, field)
-      )
-      const affected = (field: string) =>
-        enabled(field) || (languagesChanged && !firstActivation && patch[field] !== false)
+    // The plan omits unchanged switches. If the server turns one on for the first
+    // extra language, all switches were off before this change.
+    const firstActivation = [...automatic].some(
+      (field) => enabled(field) && !Object.hasOwn(patch, field)
+    )
+    const mayRun = (field: string) => enabled(field) || (!firstActivation && patch[field] !== false)
+    // Post translations depend on the glossary. Saved conversation translations do not.
+    const glossaryAffectsPosts =
+      changed('glossary') && !enabled('translatePosts') && mayRun('translatePosts')
+    if (turnsOn || languagesChanged || glossaryAffectsPosts) {
+      let notice: string
+      if (turnsOn) {
+        notice = 'This turns on automatic translation. '
+        notice +=
+          !firstActivation && (languagesChanged || glossaryAffectsPosts)
+            ? 'Check the plan and run "quackback settings get languages" for the current settings.'
+            : 'Check the languages and content types in the plan.'
+      } else {
+        notice = languagesChanged
+          ? 'If automatic translation is on, check which content types use it with "quackback settings get languages".'
+          : 'Run "quackback settings get languages" to check post translation.'
+      }
+      const affected = (field: string) => (languagesChanged ? mayRun(field) : enabled(field))
       const types = []
       if (affected('translatePosts')) types.push('posts')
       if (affected('translateConversations')) types.push('conversations')
-      warnings.push(
-        types.length
-          ? notice +
-              ' Quackback may translate existing ' +
-              types.join(' and ') +
-              ' when people open them.'
-          : notice
-      )
+      if (types.length)
+        notice +=
+          ' Quackback may translate existing ' + types.join(' and ') + ' when people open them.'
+      if (glossaryAffectsPosts) notice += ' ' + glossaryNotice
+      warnings.push(notice)
     }
   }
   if (area === 'languages' && changed('defaultLanguage'))
@@ -350,10 +372,11 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
 }
 
 // A local receipt is a reminder. The server decides which changes it can undo.
-function undoNotice(area: Area, receipt: RecordData) {
+function undoWarnings(area: Area, receipt: RecordData): [string, ...string[]] {
   const fields = receipt.fields ?? [receipt.field]
-  const unknown =
-    'Some fields in the local receipt are unknown. Check the saved plan before undoing this change.'
+  const unknown: [string] = [
+    'Some fields in the local receipt are unknown. Check the saved plan before undoing this change.',
+  ]
   if (!Array.isArray(fields) || !fields.length || fields.length > 64) return unknown
   const names = new Set<string>()
   for (const field of fields) {
@@ -367,11 +390,12 @@ function undoNotice(area: Area, receipt: RecordData) {
     }
     names.add(area + '.' + field)
   }
-  return (
+  return [
     'The local receipt lists ' +
-    [...names].join(', ') +
-    '. Check the saved plan for values and related changes.'
-  )
+      [...names].join(', ') +
+      '. Check the saved plan for values and related changes.',
+    ...(names.has('languages.glossary') ? [glossaryNotice] : []),
+  ]
 }
 
 async function undo(id: string, opts: Options): Promise<Result> {
@@ -397,7 +421,7 @@ async function undo(id: string, opts: Options): Promise<Result> {
       'Undo requires the private reference saved when this CLI applied the settings change.'
     )
   const area = receipt.area
-  return restore(area, receipt.destination as Target, id, opts, undoNotice(area, receipt)).catch(
+  return restore(area, receipt.destination as Target, id, opts, undoWarnings(area, receipt)).catch(
     (error) => reconcileChange(error, area)
   )
 }
@@ -406,21 +430,25 @@ async function restore(
   reviewed: Target,
   id: string,
   opts: Options,
-  notice: string
+  [receiptNotice, ...effects]: [string, ...string[]]
 ): Promise<Result> {
   const { client, destination } = await target(opts, reviewed)
   await confirm(
     `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
     opts,
     client,
-    [notice]
+    [receiptNotice, ...effects]
   )
   const { data } = await client.request('/settings/receipts/' + id + '/undo', { method: 'POST' })
   if (!object(data) || data.id !== id || data.area !== area || data.undone !== true)
     throw uncertain()
   return {
     data: { id, area, undone: true, destination },
-    human: 'Restored the previous ' + area + ' settings on ' + destination.origin + '.',
+    ...(effects.length ? { meta: { warnings: effects } } : {}),
+    human: [
+      'Restored the previous ' + area + ' settings on ' + destination.origin + '.',
+      ...(opts.yes ? effects : []),
+    ].join('\n'),
   }
 }
 
