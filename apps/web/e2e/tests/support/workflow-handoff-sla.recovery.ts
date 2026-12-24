@@ -674,6 +674,193 @@ async function warningJob(
   )
 }
 
+// Lock the rule until the worker has saved the group but has not yet
+// checked the clock for this rule. The deadline and warning receipt
+// come from the real sweep and the inbox snooze.
+for (const order of [
+  'no snooze',
+  'resumed',
+  'still snoozed',
+  'restart',
+  'restart only',
+  'after first rule',
+  'after first rule and restart',
+  'customer selection',
+] as const) {
+  test(
+    'a conversation warning snoozed between plan and start (' + order + ')',
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(225000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      try {
+        const policy = await setUp(admin, marker, 1800)
+        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
+
+        const first: WorkflowSpec[] = order.startsWith('after first rule')
+          ? [{ ...warningAt(45), name: 'Refund triage', class: 'customer_facing' }]
+          : []
+        const exclusive = order === 'customer selection'
+        const start: WorkflowSpec = exclusive
+          ? { ...warningAt(45), class: 'customer_facing', sortOrder: 1 }
+          : warningAt(45)
+        if (exclusive) first.push({ ...warningAt(60), class: 'customer_facing', sortOrder: 2 })
+        await withWorkflows(
+          [policyRule(policy.id), start, warningAt(15), ...first],
+          async ([apply, early, late, additional]) => {
+            const firstRule = exclusive ? undefined : additional
+            const { conversationId: chat } = await customerSays(
+              visitor,
+              'Where is my receipt? ' + marker
+            )
+            const uuid = uuidOf(chat)
+            const event = await handoff(chat, 'pending')
+            await waitForStamp(uuid, 'default policy', (s) => s.policyId === policy.id)
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+            await waitForStamp(uuid, 'answer', (s) => !!s.firstResponseAt)
+            await customerSays(visitor, 'Can I change my billing address?', chat)
+            const original = await waitForStamp(
+              uuid,
+              'customer question',
+              (s) => !!s.nextResponseDueAt
+            )
+
+            const sql = supportDb()
+            await runSweep(request, 'workflow-sweep')
+            const warning = await warningJob(chat, 'workflow-dispatch', 'pending')
+            const snooze = async () => {
+              await fnOk(admin, 'snoozeConversationFn', {
+                conversationId: chat,
+                until: minutesFromNow(60).toISOString(),
+              })
+              await waitForStamp(uuid, 'snooze', (s) => !!s.pausedAt)
+            }
+            const resume = async () => {
+              await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+              await waitForStamp(
+                uuid,
+                'resume',
+                (s) => !s.pausedAt && s.nextResponseDueAt !== original.nextResponseDueAt
+              )
+            }
+
+            // The default policy already owns this question. Keep the handoff
+            // out of the way until both warnings have had a chance to run.
+            expect(
+              await sql`UPDATE job_queue SET run_at=now()+interval '3 hours'
+             WHERE job_id=${event} AND status='pending' RETURNING id`
+            ).toHaveLength(1)
+            await app.crash()
+            const restart =
+              order === 'restart' ||
+              order === 'restart only' ||
+              order === 'after first rule and restart'
+            const shifted = order !== 'no snooze' && order !== 'restart only'
+            const saved = async () =>
+              (
+                await sql`SELECT status,attempts,payload->'progress' AS progress
+              FROM job_queue WHERE job_id=${warning}`
+              )[0]
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='115s'`
+              const [lock] = await tx`SELECT pg_backend_pid() AS pid FROM workflows
+                WHERE id=${uuidOf(early)} FOR UPDATE`
+              await app.start(request)
+              const writer = await pollFor(
+                'a planned warning blocked on the first rule',
+                async () => {
+                  const [row] =
+                    await sql`select pid from pg_stat_activity where datname=current_database()
+                 and ${lock.pid}=any(pg_blocking_pids(pid)) and query ilike '%workflows%'`
+                  return row
+                },
+                { timeoutMs: 45000 }
+              )
+              if (firstRule) await waitForRun(chat, firstRule, 'done')
+              const before = await saved()
+              expect(before.status).toBe('running')
+              expect(before.progress.warningLeads[early]).toBe(45)
+              expect(before.progress.warningLeads[late]).toBeUndefined()
+              expect(await runsFor(chat, early)).toHaveLength(0)
+              if (firstRule) {
+                expect(Object.keys(before.progress.remaining)).toEqual([early])
+                expect(before.progress.runs).toHaveLength(1)
+              }
+              if (shifted) {
+                await snooze()
+                if (order !== 'still snoozed') await resume()
+              }
+              if (restart) {
+                await app.crash()
+                // A server connection can outlive the worker while it waits
+                // for a database lock. Release only this test's blocked query.
+                await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+                   WHERE datname=current_database() AND pid=${writer.pid}
+                   AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
+                await pollFor('blocked start to disconnect', async () =>
+                  (
+                    await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                    AND pid=${writer.pid}`
+                  ).length
+                    ? null
+                    : true
+                )
+              }
+            })
+            if (restart) {
+              expect(
+                await sql`update job_queue set locked_until=now()-interval '1 minute' where
+               job_id=${warning} and status='running' returning id`
+              ).toHaveLength(1)
+              await app.start(request)
+            }
+            await expect
+              .poll(async () => (await saved()).status, { timeout: 45000 })
+              .toBe('succeeded')
+            if (order === 'still snoozed') {
+              expect(await runsFor(chat, early)).toHaveLength(0)
+              await resume()
+            }
+            const current = await slaStampOf(uuid)
+            const due = Date.parse(String(current!.nextResponseDueAt))
+            expect(current!.nextResponseCycleAt).toBe(original.nextResponseCycleAt)
+            if (shifted) expect(due).toBeGreaterThan(Date.parse(String(original.nextResponseDueAt)))
+            expect(await runsFor(chat, late)).toHaveLength(0)
+            const asOf = new Date(due - 14 * 60000)
+            await runSweep(request, 'workflow-sweep', { asOf })
+            await waitForRun(chat, late, 'done')
+            await runSweep(request, 'workflow-sweep', { asOf })
+            const one = await runsFor(chat, early)
+            const two = await runsFor(chat, late)
+            const final = await saved()
+            const events = await sql`select event_id from events where type='sla.approaching_breach'
+             and payload->>'conversationId'=${chat}`
+            if (firstRule) {
+              const firstRuns = await runsFor(chat, firstRule)
+              expect(firstRuns).toHaveLength(1)
+              expect(firstRuns[0].state).toBe('done')
+            }
+            if (exclusive) expect(await runsFor(chat, additional)).toHaveLength(0)
+            expect(events).toHaveLength(1)
+            expect(two).toHaveLength(1)
+            expect.soft(one, '45 minute warning').toHaveLength(1)
+            expect.soft(final.progress?.skippedWarnings?.[early]).toBeUndefined()
+            expect(
+              await sql`update job_queue set run_at=now() where job_id=${event} and status='pending' returning id`
+            ).toHaveLength(1)
+            expect(await handoff(chat, 'succeeded')).toBe(event)
+            await waitForRun(chat, apply, 'done')
+          }
+        )
+      } finally {
+        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+        await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
+}
+
 // Snooze while the public warning is already queued but before the
 // dispatcher has selected any workflows or created any private timers.
 for (const order of [
