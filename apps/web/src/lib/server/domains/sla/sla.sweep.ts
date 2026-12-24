@@ -298,9 +298,8 @@ export interface SlaTimerTriggerCandidate {
 
 /**
  * A competing claim, settlement, pause or reapplication can win after the
- * scan. For warnings, claim in the same transaction as the outbox event.
- * A failed event write then leaves the warning eligible for the next scan.
- * Breach callers still claim after dispatch.
+ * scan. Claim in the same transaction as the outbox event so a failed
+ * event write leaves the timer eligible for the next scan.
  */
 export async function claimSlaTimerTriggerMarker(
   candidate: Pick<SlaTimerTriggerCandidate, 'conversationId' | 'clock' | 'dueAt' | 'appliedAt'>,
@@ -374,9 +373,8 @@ export async function sweepApproachingSlaBreaches(
 
 /**
  * Scan for conversations whose unsettled clock has passed its due date and
- * return each as an unclaimed candidate (claim-after-enqueue — see
- * claimSlaTimerTriggerMarker; the `*BreachTriggerFiredAt` marker is claimed
- * by the caller post-enqueue). The breach-trigger marker is independent of
+ * return each as an unclaimed candidate. The caller commits the marker
+ * and event together. The breach-trigger marker is independent of
  * (and in addition to) sweepOverdueSlaBreaches's own `*BreachedAt` claim
  * above: different marker field, so whichever of the per-minute reporting
  * sweep or this 5-minute trigger sweep runs first never blocks the other. No

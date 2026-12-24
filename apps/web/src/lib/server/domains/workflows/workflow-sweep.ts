@@ -58,6 +58,7 @@ import { warningLeadMinutes } from './workflow-sla-warning'
 import { dispatchSlaApproachingBreach, dispatchSlaBreached } from '@/lib/server/events/dispatch'
 import {
   claimSlaTimerTriggerMarker,
+  type SlaTimerTriggerCandidate,
   sweepApproachingSlaBreaches,
   sweepSlaBreachTriggers,
 } from '@/lib/server/domains/sla/sla.sweep'
@@ -564,6 +565,39 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
   return new Date(since)
 }
 
+async function dispatchConversationSlaTimer(
+  c: SlaTimerTriggerCandidate,
+  marker: 'warning' | 'breach',
+  now: Date
+): Promise<boolean> {
+  const warning = marker === 'warning'
+  const type = warning ? 'sla.approaching_breach' : 'sla.breached'
+  const dispatch = warning ? dispatchSlaApproachingBreach : dispatchSlaBreached
+  const jobId = `timer:${type}:${c.conversationId}:${c.clock}:${c.dueAt}`
+  try {
+    return await db.transaction(async (tx) => {
+      if (!(await claimSlaTimerTriggerMarker(c, marker, now, tx))) return false
+      await dispatch(
+        jobId,
+        {
+          conversationId: c.conversationId,
+          conversation: c.conversation,
+          clock: c.clock,
+          dueAt: c.dueAt,
+        },
+        tx
+      )
+      return true
+    })
+  } catch (err) {
+    log.error(
+      { err, conversationId: c.conversationId, clock: c.clock },
+      `${type} dispatch failed; continuing the rest of the batch`
+    )
+    return false
+  }
+}
+
 /**
  * Scan + dispatch both SLA timer triggers on every tick, whether or not any
  * workflow listens: the events also drive the SLA warning/breach emails and
@@ -588,11 +622,11 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
  * ticket scans already skip back-office tickets entirely (no customer
  * conversation to run against; their marker is claimed inline — see
  * ticket-sla.sweep.ts's resolveTicketTriggerTarget), so every candidate
- * reaching here dispatches. Returns the total number of synthetic events
- * fired.
+ * reaching here has a dispatch target. The count includes recovered
+ * markers for events already committed by an older worker.
  *
- * Conversation warnings claim the clock and write the event in one
- * transaction. A stale scan writes neither. The other passes below still
+ * Conversation timers claim the clock and write the event in one
+ * transaction. A stale scan writes neither. The ticket passes below still
  * claim after dispatch, so a failed enqueue leaves them retryable.
  */
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
@@ -601,29 +635,7 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   const leadMinutes = await resolveBreachLeadMinutes()
   const candidates = await sweepApproachingSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(candidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.approaching_breach:${c.conversationId}:${c.clock}:${c.dueAt}`
-    try {
-      const claimed = await db.transaction(async (tx) => {
-        if (!(await claimSlaTimerTriggerMarker(c, 'warning', now, tx))) return false
-        await dispatchSlaApproachingBreach(
-          jobId,
-          {
-            conversationId: c.conversationId,
-            conversation: c.conversation,
-            clock: c.clock,
-            dueAt: c.dueAt,
-          },
-          tx
-        )
-        return true
-      })
-      if (claimed) fired++
-    } catch (err) {
-      log.error(
-        { err, conversationId: c.conversationId, clock: c.clock },
-        'sla.approaching_breach dispatch failed; continuing the rest of the batch'
-      )
-    }
+    if (await dispatchConversationSlaTimer(c, 'warning', now)) fired++
   })
 
   // Ticket-anchored TTR pass — same lead window, same trigger type; the
@@ -656,23 +668,7 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   const breachSince = await slaBreachEventsSince(now)
   const breachCandidates = await sweepSlaBreachTriggers(now, breachSince)
   await mapWithConcurrency(breachCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.breached:${c.conversationId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaBreached(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-      })
-    } catch (err) {
-      log.error(
-        { err, conversationId: c.conversationId, clock: c.clock },
-        'sla.breached dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimSlaTimerTriggerMarker(c, 'breach', now)
-    fired++
+    if (await dispatchConversationSlaTimer(c, 'breach', now)) fired++
   })
 
   // Ticket-anchored TTR pass — see the approaching_breach ticket pass above.
