@@ -20,28 +20,27 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
-  it('limits directory paths to principal IDs, including the members alias', () => {
-    for (const path of [
-      '/principals/{principalId}',
-      '/members/{principalId}',
-      '/users/{principalId}',
-      '/users/{principalId}/tags',
-    ]) {
-      expect(paths?.[path]?.get?.parameters, path).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: 'principalId',
-            in: 'path',
-            required: true,
-            schema: expect.objectContaining({
-              minLength: 36,
-              maxLength: 36,
-              pattern: expect.stringMatching(/^\^principal_/),
-            }),
+  it.each([
+    '/principals/{principalId}',
+    '/members/{principalId}',
+    '/users/{principalId}',
+    '/users/{principalId}/tags',
+    '/users/{principalId}/card',
+  ])('limits GET %s to principal IDs', (path) => {
+    expect(paths?.[path]?.get?.parameters, path).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'principalId',
+          in: 'path',
+          required: true,
+          schema: expect.objectContaining({
+            minLength: 36,
+            maxLength: 36,
+            pattern: expect.stringMatching(/^\^principal_/),
           }),
-        ])
-      )
-    }
+        }),
+      ])
+    )
   })
 
   it.each([
@@ -65,9 +64,15 @@ describe('OpenAPI response contracts', () => {
     ['post', '/tickets/{ticketId}/issue-operations', 409, 'STALE_REVIEW'],
     ['get', '/conversations/{conversationId}/transcript', 400, 'TRANSCRIPT_TOO_LARGE'],
     ['post', '/posts/{postId}/merge', 409, 'ALREADY_MERGED'],
+    ['post', '/suggestions/{suggestionId}/accept', 400, 'INVALID_MERGE'],
+    ['post', '/suggestions/{suggestionId}/accept', 400, 'INVALID_MERGE_TARGET'],
+    ['post', '/suggestions/{suggestionId}/accept', 409, 'ALREADY_MERGED'],
+    ['post', '/suggestions/{suggestionId}/accept', 409, 'INVALID_MERGE_TARGET'],
     ['get', '/inbox', 400, 'INVALID_CURSOR'],
     ['get', '/integration-sync', 400, 'INVALID_CURSOR'],
     ['get', '/segments/{slug}/members', 400, 'INVALID_CURSOR'],
+    ['post', '/tickets/{ticketId}/mute', 400, 'NOT_WATCHING'],
+    ['post', '/tickets/{ticketId}/unmute', 400, 'NOT_WATCHING'],
     ['post', '/tickets/{ticketId}/watchers', 400, 'INVALID_WATCHER'],
     ['put', '/posts/{postId}/voter-subscription', 400, 'NOT_A_VOTER'],
     ['patch', '/portal/access', 409, 'STALE_REVIEW'],
@@ -75,7 +80,7 @@ describe('OpenAPI response contracts', () => {
     ['patch', '/widget/configuration', 409, 'STALE_REVIEW'],
     ['post', '/assets/header-logo', 400, 'SVG_NOT_SAFE'],
     ['post', '/assets/font', 400, 'ASSET_FILE_TYPE'],
-  ] as const)('includes the response code for %s %s %i', (verb, path, status, code) => {
+  ] as const)('documents %s %s %i %s', (verb, path, status, code) => {
     expect(response(verb, path, status)).toMatchObject({
       properties: {
         error: {
