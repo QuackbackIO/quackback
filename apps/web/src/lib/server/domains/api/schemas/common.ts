@@ -9,6 +9,13 @@ import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
 
+// The directory routes parse this parameter as a principal TypeID.
+export const PrincipalIdSchema = z
+  .string()
+  .length(36)
+  .regex(/^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .meta({ description: 'Principal ID', example: 'principal_01h455vb4pex5vsknk084sn02q' })
+
 export const cursorListParameters = [
   {
     name: 'strictCursor',

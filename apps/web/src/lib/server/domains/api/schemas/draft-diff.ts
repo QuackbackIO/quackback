@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { reviewErrors } from './imports'
 import { draftDiffQuery } from '../review-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -10,6 +11,7 @@ resource('/imports/plans/{planId}/diff', 'Imports', {
     description:
       'Only the key that staged the review can inspect this text. Internal links in the source have not yet been rewritten.',
     query: draftDiffQuery,
+    errors: reviewErrors,
     data: z.object({
       planId: id,
       workspaceId: id,

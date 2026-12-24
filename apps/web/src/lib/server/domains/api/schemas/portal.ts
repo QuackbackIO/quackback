@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { conflictErrors } from './errors'
 import {
   accessPolicy,
   appearanceChange,
@@ -52,6 +53,7 @@ resource('/portal/access', 'Portal', {
     description:
       'Domain and segment arrays replace those lists. Making the portal public can expose existing content. Confirm the new audience before applying.',
     body: accessPolicy,
+    errors: conflictErrors('STALE_REVIEW'),
     data: policy,
   },
 })
@@ -67,6 +69,7 @@ resource('/portal/appearance', 'Portal', {
     description:
       'Review with portal appearance. Help Center updates require write:article and help_center.manage. Publishing an icon requires settings.manage.',
     body: appearanceChange,
+    errors: conflictErrors('STALE_REVIEW'),
     data: look.extend({ parts: z.array(text) }),
   },
 })

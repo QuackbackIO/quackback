@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import { syncPage, syncReference, syncRecovery } from '../integration-sync-contract'
 import { z } from 'zod'
 const text = z.string(),
@@ -30,6 +31,7 @@ resource('/integration-sync', 'Integrations', {
     description:
       'Requires read:chat to see ticket and conversation operations. The cursor is for this provider and filter.',
     query: syncPage,
+    errors: cursorListErrors,
     data: z.array(item),
   },
 })

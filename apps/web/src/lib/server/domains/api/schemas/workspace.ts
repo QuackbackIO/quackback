@@ -9,7 +9,7 @@ import 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema } from '../openapi'
 import type { apiIdentity } from '../identity'
-import { TimestampSchema } from './common'
+import { PrincipalIdSchema, TimestampSchema } from './common'
 import { errorResponses } from './errors'
 
 // Either cookie name, depending on whether the deployment serves HTTPS.
@@ -94,15 +94,7 @@ registerPath('/users/{principalId}/card', {
     description:
       'Small profile payload for an @-mention chip: name, avatar, role and join date, with no email. Authenticated by the signed-in session cookie, not an API key.',
     security: sessionSecurity,
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Profile card',
