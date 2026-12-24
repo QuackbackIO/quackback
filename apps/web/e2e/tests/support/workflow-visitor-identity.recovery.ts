@@ -4,6 +4,7 @@ import { runsFor, withWorkflows, type WorkflowSpec } from '../../support/automat
 import { pollFor, supportDb } from '../../support/db'
 import { test, expect } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { createTeam } from '../../support/teammates'
 import {
   mintVisitor,
   resetIdentifyBudget,
@@ -78,7 +79,12 @@ async function signInDuringDispatch(job: string, identify: () => Promise<string>
 }
 
 for (const triggerType of ['message.created', 'conversation.created'] as const) {
-  for (const ordering of ['before dispatch', 'during dispatch', 'after dispatch'] as const) {
+  for (const ordering of [
+    'before dispatch',
+    'during dispatch',
+    'during dispatch with a team wait',
+    'after dispatch',
+  ] as const) {
     test(
       'a visitor signs in around a queued start (' + triggerType + ', ' + ordering + ')',
       async ({ request, marker, customerEmail }) => {
@@ -101,6 +107,17 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
             ],
             edges: [{ from: 'start', to: 'priority' }],
           },
+        }
+        const watchTeam = ordering === 'during dispatch with a team wait'
+        if (watchTeam) {
+          // A later team assignment needs a conversation lock when the run
+          // starts. Sign-in takes that lock before updating the messages.
+          const team = await createTeam(marker)
+          rule.graph.nodes.push(
+            { id: 'later', type: 'wait', seconds: 3600 },
+            { id: 'route', type: 'action', action: { type: 'assign_team', teamId: team.id } }
+          )
+          rule.graph.edges.push({ from: 'priority', to: 'later' }, { from: 'later', to: 'route' })
         }
         const visitor = await mintVisitor()
         await resetIdentifyBudget()
@@ -125,17 +142,18 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
           )
           const identify = () => signIn(request, visitor.token, identity)
           let signedIn = ordering === 'before dispatch' ? await identify() : null
-          if (ordering === 'during dispatch')
+          const overlap = ordering === 'during dispatch' || watchTeam
+          if (overlap)
             expect(
               await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${job} AND status='pending' RETURNING id`
             ).toHaveLength(1)
           await app.crash()
           await app.start(request)
-          if (ordering === 'during dispatch') signedIn = await signInDuringDispatch(job, identify)
+          if (overlap) signedIn = await signInDuringDispatch(job, identify)
           const delivery = await pollFor(
             'the held dispatch to finish',
             async () => {
-              const [row] = await sql`SELECT status FROM job_queue WHERE job_id=${job}`
+              const [row] = await sql`SELECT status, attempts FROM job_queue WHERE job_id=${job}`
               return ['succeeded', 'failed'].includes(row?.status) ? row : null
             },
             { timeoutMs: 50000 }
@@ -153,7 +171,14 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
           expect(owner.identified).toBe(true)
           expect(delivery.status).toBe('succeeded')
           expect.soft(owner.priority).toBe('urgent')
-          expect.soft(runs.map((r) => r.state)).toEqual(['done'])
+          expect.soft(runs.map((r) => r.state)).toEqual([watchTeam ? 'waiting' : 'done'])
+          if (watchTeam) {
+            expect(delivery.attempts).toBe(1)
+            expect(runs[0]?.cursor).toMatchObject({
+              waitKind: 'timer',
+              teamVersion: expect.any(String),
+            })
+          }
           expect.soft(runs[0]?.subject_principal_id).toBe(owner.principal_id)
           expect.soft(events).toEqual([{ kind: 'started', attributed: true }])
 
