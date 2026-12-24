@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Peste {days} de zile",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Ștergere definitivă",
   "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Până atunci îl puteți restaura din tabloul de bord. Dacă îl restaurați înainte de încheierea abonamentului, abonamentul se va reînnoi din nou.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Abonamentul dvs. nu se va reînnoi. Factura dvs. neachitată trebuie achitată în continuare."
 }

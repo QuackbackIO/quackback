@@ -292,10 +292,18 @@ export function WorkspaceDangerCard({
                 id: 'admin.settings.workspace.workspaceDangerCard.permanent',
                 defaultMessage: 'Permanently deleted',
               })}
-              detail={intl.formatMessage({
-                id: 'admin.settings.workspace.workspaceDangerCard.restore',
-                defaultMessage: 'Until then you can restore it from your dashboard.',
-              })}
+              detail={
+                preview?.paid && end
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.workspaceDangerCard.restorePaid',
+                      defaultMessage:
+                        'Until then you can restore it from your dashboard. Restore it before your plan ends, and your plan renews again.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.workspaceDangerCard.restore',
+                      defaultMessage: 'Until then you can restore it from your dashboard.',
+                    })
+              }
             />
             {endsAfterPurge && planRow}
           </ol>

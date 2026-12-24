@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +55,22 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   const [started, setStarted] = useState(false)
   const wrapLabel = wrapActions && 'h-auto min-h-9 max-w-full whitespace-normal py-1.5'
   const busy = Boolean(isPending) || started
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const wasBusyRef = useRef(false)
+  // The buttons are disabled while the action runs, which drops keyboard focus
+  // to the page. If the dialog stays open afterwards, hand it back for a retry.
+  useEffect(() => {
+    if (wasBusyRef.current && !busy && open) {
+      const active = document.activeElement
+      if (
+        !active ||
+        active === document.body ||
+        active === confirmRef.current?.closest('[role="alertdialog"]')
+      )
+        confirmRef.current?.focus()
+    }
+    wasBusyRef.current = busy
+  }, [busy, open])
   // Mounted from the first open on (it has no trigger of its own), so the
   // confirm dialogs a list keeps per row cost nothing until one is asked for.
   const mounted = useOpenedOnce(open)
@@ -107,6 +123,7 @@ export const ConfirmDialog = memo(function ConfirmDialog({
             {cancelLabel ?? intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
           </AlertDialogCancel>
           <AlertDialogAction
+            ref={confirmRef}
             onClick={(event) => {
               if (busy || startedRef.current) {
                 event.preventDefault()

@@ -63,6 +63,49 @@ describe('ConfirmDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
+  it('gives keyboard focus back to the confirm button when a failed action leaves it open', async () => {
+    const request = Promise.withResolvers<void>()
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={vi.fn()}
+        title="Delete entry?"
+        confirmLabel="Delete"
+        onConfirm={() => request.promise}
+      />
+    )
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    confirm.focus()
+    fireEvent.click(confirm)
+    // The disabled button cannot hold focus, so it falls back to the dialog.
+    await waitFor(() => expect(confirm).toBeDisabled())
+    screen.getByRole('alertdialog').focus()
+    expect(document.activeElement).not.toBe(confirm)
+    request.reject(new Error('offline'))
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+  })
+
+  it('leaves focus where the person moved it during the action', async () => {
+    const request = Promise.withResolvers<void>()
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={vi.fn()}
+        title="Delete entry?"
+        confirmLabel="Delete"
+        onConfirm={() => request.promise}
+      >
+        <input aria-label="Reason" />
+      </ConfirmDialog>
+    )
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    fireEvent.click(confirm)
+    screen.getByLabelText('Reason').focus()
+    request.resolve()
+    await waitFor(() => expect(confirm).not.toBeDisabled())
+    expect(document.activeElement).toBe(screen.getByLabelText('Reason'))
+  })
+
   it('does not reject when the async confirm fails', async () => {
     const onConfirm = vi.fn(() => Promise.reject(new Error('nope')))
 

@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} nap múlva",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Véglegesen törlődik",
   "admin.settings.workspace.workspaceDangerCard.restore": "Addig az irányítópultodról visszaállíthatod.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Addig az irányítópultodról visszaállíthatod. Ha a csomagod vége előtt állítod vissza, a csomag újra megújul.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "A csomagod nem újul meg. A ki nem fizetett számlád továbbra is esedékes."
 }

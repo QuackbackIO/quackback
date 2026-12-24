@@ -202,11 +202,25 @@ describe('WorkspaceDangerCard', () => {
     expect(plan.querySelector('span')?.textContent).toBe('')
   })
 
+  it.each([
+    ['a dated paid plan', PAID, true],
+    ['no paid plan', { ...PAID, paid: false, planName: null, endsAt: null }, false],
+    ['a plan end that has passed', { ...PAID, endsAt: '2020-03-12T00:00:00.000Z' }, false],
+    ['no preview', null, false],
+  ])('says whether restoring renews the plan with %s', async (_case, preview, renews) => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce(preview as never)
+    const dialog = await openSettled()
+    const purge = within(dialog).getByText('Permanently deleted').closest('li')!
+    expect(purge.textContent).toContain('Until then you can restore it from your dashboard.')
+    expect(purge.textContent?.includes('your plan renews again')).toBe(renews)
+  })
+
   it('lets the action labels wrap inside the dialog', async () => {
     vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce(PAID)
     const dialog = await openSettled()
     const confirm = within(dialog).getByText('Cancel plan and delete workspace')
     expect(confirm.classList.contains('whitespace-normal')).toBe(true)
+    expect(confirm.parentElement?.classList.contains('sm:flex-wrap-reverse')).toBe(true)
     expect(confirm.classList.contains('whitespace-nowrap')).toBe(false)
   })
 

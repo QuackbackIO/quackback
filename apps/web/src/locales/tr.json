@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} gün sonra",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kalıcı olarak silinir",
   "admin.settings.workspace.workspaceDangerCard.restore": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz. Planınız sona ermeden geri yüklerseniz planınız yeniden yenilenir.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Planınız yenilenmez. Açık faturanız hâlâ ödenmelidir."
 }

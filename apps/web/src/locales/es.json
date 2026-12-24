@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "En {days} días",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminado para siempre",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hasta entonces puedes restaurarlo desde tu panel.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Hasta entonces puedes restaurarlo desde tu panel. Si lo restauras antes de que termine tu plan, el plan volverá a renovarse.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Tu plan no se renovará. Tu factura sin pagar sigue pendiente de pago."
 }

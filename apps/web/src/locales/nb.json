@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dager",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Slettet for godt",
   "admin.settings.workspace.workspaceDangerCard.restore": "Frem til da kan du gjenopprette det fra Quackback-dashbordet ditt.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Frem til da kan du gjenopprette det fra Quackback-dashbordet ditt. Hvis du gjenoppretter det før planen din avsluttes, fornyes planen igjen.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Planen din fornyes ikke. Den ubetalte fakturaen din må fortsatt betales."
 }

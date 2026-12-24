@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Po {days} d.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bus ištrinta visam laikui",
   "admin.settings.workspace.workspaceDangerCard.restore": "Iki tol galite ją atkurti iš savo valdymo skydelio.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Iki tol galite ją atkurti iš savo valdymo skydelio. Jei atkursite ją prieš pasibaigiant planui, planas vėl bus pratęsiamas.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsų planas nebus pratęstas. Jūsų neapmokėta sąskaita faktūra vis dar turi būti apmokėta."
 }

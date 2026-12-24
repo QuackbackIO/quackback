@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Sau {days} ngày",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bị xóa vĩnh viễn",
   "admin.settings.workspace.workspaceDangerCard.restore": "Cho đến lúc đó, bạn có thể khôi phục từ bảng điều khiển.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Cho đến lúc đó, bạn có thể khôi phục từ bảng điều khiển. Nếu bạn khôi phục trước khi gói kết thúc, gói sẽ lại được gia hạn.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Gói của bạn sẽ không được gia hạn. Hóa đơn đang mở của bạn vẫn cần được thanh toán."
 }

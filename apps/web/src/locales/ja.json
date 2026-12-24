@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days}日後",
   "admin.settings.workspace.workspaceDangerCard.permanent": "完全に削除されます",
   "admin.settings.workspace.workspaceDangerCard.restore": "それまではダッシュボードから復元できます。",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "それまではダッシュボードから復元できます。プランの終了前に復元すると、プランは再び更新されます。",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "プランは更新されません。未払いの請求書は引き続きお支払いが必要です。"
 }

@@ -11856,5 +11856,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天后",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久删除",
   "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以从控制台恢复。",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "在此之前，你可以从控制台恢复。如果在套餐到期前恢复，套餐将重新续订。",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你的套餐不会续订。你未付的账单仍需支付。"
 }
