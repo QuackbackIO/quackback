@@ -6,7 +6,7 @@ import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
 import { parseDocument } from 'yaml'
 import { digest } from '../files'
 import { object, type RecordData } from '../result'
-import type { Scan } from './report'
+import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
 import { readmeFile } from './readme'
@@ -16,9 +16,12 @@ import {
   headingAttributes,
   headingFootnote,
   headingLayout,
+  headingReplacement,
+  mkdocsOptions,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
+  trackedEditLine,
   unverifiedHeading,
   type Heading,
   type MkdocsOptions,
@@ -148,6 +151,15 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
   const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
+  if (page.mkdocsOptions?.critic) {
+    const edit = trackedEditLine(page.text)
+    if (edit !== undefined)
+      page.unsupportedHeading ??= {
+        line: edit + offset,
+        message:
+          'A tracked edit can add or remove headings. Accept or reject the tracked changes on this page, or link to the page without a heading.',
+      }
+  }
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
   // A link can appear before its definition, even when the definition is
@@ -247,6 +259,34 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const attributes = page.mkdocsOptions?.attributes
         ? headingAttributes(name, tail, node, page.text)
         : undefined
+      const options = page.mkdocsOptions
+      // An explicit MkDocs ID bypasses extension-based slug generation.
+      // The draft also needs a stable alias. With {.wide #start} it uses
+      // the title, so named references can still make the alias drift.
+      if (options && attributes !== null && !(attributes?.id && explicit)) {
+        const replacement = headingReplacement(
+          node,
+          page.text,
+          attributes?.id ? undefined : options,
+          attributes?.attributeLength
+        )
+        if (replacement) {
+          const repair = attributes?.id
+            ? 'Keep the ID alone at the end, as in {#start}. Use that ID in the link.'
+            : options.attributes
+              ? 'Give this heading a unique ID such as {#start} and update the links to use that ID.'
+              : 'Move it below the heading or link to the page without a section ID.'
+          const literal =
+            {
+              'an HTML character reference': 'You can also use the actual character.',
+              'a language marker in inline code': 'Remove the language marker from the code span.',
+            }[replacement] ?? 'For literal text, use a code span.'
+          page.unsupportedHeading ??= {
+            line,
+            message: `This heading contains ${replacement} that can change the section ID. ${repair} ${literal}`,
+          }
+        }
+      }
       if (notes?.size && headingFootnote(node, page.text, notes))
         page.unsupportedHeading ??= {
           line,
@@ -579,6 +619,15 @@ function checkRef(
       )
       return
     }
+    const extensions = dest.mkdocsOptions?.reviewExtensions
+    if (extensions && dest.mkdocs.needsOrder.has(fragment))
+      scan.issue(
+        'warning',
+        'mkdocs_heading_order',
+        `This project uses ${safeImportLabel(extensions)}. Check this link on the built site and in the draft. The heading order can differ.`,
+        loc,
+        page.name
+      )
     if (alias !== fragment) {
       url = link.slice(0, link.indexOf('#') + 1) + encodeURIComponent(alias)
       if (url.length > 2048 || link !== ref.url) {
@@ -677,6 +726,10 @@ function inspectPages(scan: Scan) {
     markers[0] ?? configs.sort((a, b) => a.split('/').length - b.split('/').length)[0]
   const project = docProject(scan, framework, configs)
   if (project === null) return
+  // With --from mkdocs the caller can select just the pages directory.
+  // Named references can change an ID even with all extensions off.
+  const mkdocs =
+    framework === 'mkdocs' ? (project?.mkdocs?.options ?? mkdocsOptions(undefined)) : undefined
   let root = project?.projectRoot ?? path.dirname(configFile ?? '.')
   if (framework === 'readme') {
     // A partial export may have order files only in sibling categories.
@@ -768,7 +821,7 @@ function inspectPages(scan: Scan) {
       slug: '',
       refs: [],
       anchors: new Set(),
-      mkdocsOptions: project?.mkdocs?.options,
+      mkdocsOptions: mkdocs,
     }
     if (page.text.length > 265536) {
       scan.issue(
