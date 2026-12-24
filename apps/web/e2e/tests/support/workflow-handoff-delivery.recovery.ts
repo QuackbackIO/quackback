@@ -1,7 +1,15 @@
 /** Compare the public handoff with the dispatch event and target team.
  * A local classifier's pending reply lets us stop the worker at a real boundary. */
 import { toUuid, type ConversationId } from '@quackback/ids'
-import { runsFor, withWorkflows, type WorkflowSpec } from '../../support/automation'
+import {
+  conversationRow,
+  messagesOf,
+  runsFor,
+  waitForRun,
+  widgetStartConversation,
+  withWorkflows,
+  type WorkflowSpec,
+} from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
@@ -467,6 +475,193 @@ for (const outcome of [
         } finally {
           await Promise.all([admin.dispose(), visitor.dispose()])
         }
+      }
+    }
+  )
+}
+
+// Wait for the actual queued event. The order of job execution is
+// controlled separately from the order in which the events were saved.
+async function heldDispatch(chat: string, type: 'assistant.handed_off' | 'conversation.created') {
+  return pollFor(
+    type,
+    async () => {
+      const [job] = await supportDb()<
+        { job_id: string; sequence: string }[]
+      >`SELECT j.job_id,e.id::text AS sequence
+      FROM job_queue j JOIN events e ON e.event_id=j.payload#>>'{event,id}'
+      WHERE j.queue='workflow-dispatch' AND j.status='pending'
+      AND e.entity_id=${chat} AND e.type=${type}
+`
+      return job
+    },
+    { timeoutMs: 30000 }
+  )
+}
+
+async function dispatched(job: string) {
+  await pollFor(
+    'dispatch of ' + job,
+    async () => {
+      const [row] =
+        await supportDb()`SELECT 1 FROM job_queue WHERE job_id=${job} AND status='succeeded'`
+      return row
+    },
+    { timeoutMs: 40000 }
+  )
+}
+
+for (const order of [
+  'event saved before start',
+  'during classification',
+  'new transfer',
+] as const) {
+  test(
+    'manual transfer boundary (' + order + ')',
+    async ({ request, page, marker, playwright, newTeammate }) => {
+      test.setTimeout(150_000)
+      await app.start(request, { pauseDispatch: true })
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const deploy = (enabled: boolean) =>
+        fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled, respond: enabled })
+
+      const first = order !== 'new transfer'
+      const slow = order === 'during classification'
+      const answer = 'You can view this receipt on the Billing page.'
+      const defs = await fnOk<{ id: string; key: string; aiDetect: boolean }[]>(
+        admin,
+        'listConversationAttributesFn',
+        {},
+        { method: 'GET' }
+      )
+      const depth = defs.find((d) => d.key === 'urgency')
+      if (!depth) throw new Error('Expected the built-in urgency field')
+      const classifier = classify
+      const key = 'Attribute "urgency"'
+      const setDetect = (aiDetect: boolean) =>
+        fnOk(admin, 'updateConversationAttributeFn', { id: depth.id, aiDetect })
+      const sql = supportDb()
+      const check: WorkflowSpec = {
+        name: 'Find a receipt',
+        live: true,
+        class: 'customer_facing',
+        triggerType: 'conversation.csat_submitted',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Find the latest receipt' },
+            { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            { id: 'human', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          ],
+          edges: [
+            { from: 'start', to: 'ask' },
+            { from: 'ask', to: 'resolved' },
+            { from: 'ask', to: 'human', branch: 'escalated' },
+          ],
+        },
+      }
+      const onHandoff: WorkflowSpec = {
+        name: 'Log the transfer',
+        live: true,
+        class: 'background',
+        triggerType: 'assistant.handed_off',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            {
+              id: 'note',
+              type: 'action',
+              action: { type: 'add_note', body: 'A teammate was requested.' },
+            },
+          ],
+          edges: [{ from: 'start', to: 'note' }],
+        },
+      }
+
+      try {
+        await setDetect(true)
+        await deploy(first)
+        if (first) await fakeAi.script({ marker, status: 400 })
+        await fakeAi.script({ marker: classifier, json: { results: [] } })
+        if (slow)
+          await fakeAi.script({
+            marker: key,
+            times: 1,
+            holdClassification: true,
+            json: { results: [] },
+          })
+        await withWorkflows([check, onHandoff], async ([id, logId]) => {
+          const chat = await widgetStartConversation(
+            page,
+            'Can you check a charge on my card? ' + marker
+          )
+          const uuid = toUuid(chat as ConversationId)
+          const records = async () =>
+            sql`SELECT status FROM assistant_involvements WHERE conversation_id=${uuid} ORDER BY created_at,id`
+          const count = async () =>
+            Number(
+              (
+                await sql`SELECT count(*)::int AS n FROM events WHERE entity_id=${chat} AND type='assistant.handed_off'`
+              )[0].n
+            )
+          await heldDispatch(chat, 'conversation.created')
+          if (slow) {
+            await fakeAi.waitForHeldAnswer(key)
+            await pollFor(
+              'saved transfer notice',
+              async () => (await messagesOf(chat)).find((m) => m.content.includes(handoffText)),
+              { timeoutMs: 30000 }
+            )
+            expect((await records()).map((r) => r.status)).toEqual(['handed_off'])
+            expect(await count()).toBe(0)
+          } else if (first) await heldDispatch(chat, 'assistant.handed_off')
+          await fakeAi.clear(marker)
+          await fakeAi.script(first ? { marker, reply: answer } : { marker, status: 400 })
+          await deploy(true)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const waiting = await waitForRun(chat, id, 'waiting')
+          expect(waiting.cursor.waitKind).toBe('assistant')
+          const through = BigInt(String(waiting.cursor.manualThroughEvent ?? '0'))
+          if (first)
+            await pollFor(
+              'new answer',
+              async () => (await messagesOf(chat)).find((m) => m.content === answer),
+              { timeoutMs: 30000 }
+            )
+          if (slow) {
+            expect(await count()).toBe(0)
+            await fakeAi.releaseAnswer(key)
+          }
+          // For the slow transfer the decision predates the manual check, but
+          // the outbox event is newer. A cutoff on the event alone misses it.
+          const prior = await heldDispatch(chat, 'assistant.handed_off')
+          if (!first || slow) expect(BigInt(prior.sequence)).toBeGreaterThan(through)
+          expect(await count()).toBe(1)
+          const sessions = (await records()).map((r) => r.status)
+          if (first) expect(sessions).toEqual(['handed_off', 'active'])
+          await app.crash()
+          await app.start(request)
+          await dispatched(prior.job_id)
+          const state = await runsFor(chat, id)
+          const bg = (await runsFor(chat, logId)).map((r) => r.state)
+          const priority = (await conversationRow(chat)).priority
+
+          expect.soft(bg).toEqual(['done'])
+          expect.soft(priority).toBe(first ? 'none' : 'urgent')
+          expect.soft(state).toMatchObject([{ id: waiting.id, state: first ? 'waiting' : 'done' }])
+          if (first && state[0]?.state === 'waiting') {
+            await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+            await waitForRun(chat, id, 'done')
+            expect((await conversationRow(chat)).priority).toBe('low')
+          }
+        })
+      } finally {
+        if (slow) await fakeAi.releaseAnswer(key).catch(() => {})
+        await app.start(request)
+        await Promise.all([fakeAi.clear(marker), fakeAi.clear(classifier), fakeAi.clear(key)])
+        await setDetect(depth.aiDetect)
+        await deploy(false)
+        await admin.dispose()
       }
     }
   )
