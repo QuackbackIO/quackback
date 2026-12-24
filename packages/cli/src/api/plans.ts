@@ -2,13 +2,17 @@ import { lstat } from 'node:fs/promises'
 import { readJson } from '../files'
 import { object, Problem, usage, type Options, type RecordData } from '../result'
 import { connect } from './profiles'
+import type { Client } from './client'
 import { verified } from './identity'
 import { isId } from './types'
 
 export type Target = { origin: string; workspaceId: string }
 
 export async function target(opts: Options, expected?: Target, deadline?: number) {
-  const client = await connect(opts)
+  return verifyTarget(await connect(opts), expected, deadline)
+}
+
+export async function verifyTarget(client: Client, expected?: Target, deadline?: number) {
   if (expected && client.origin !== expected.origin)
     throw new Problem(
       'wrong_workspace',

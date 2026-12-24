@@ -82,6 +82,8 @@ export async function mock(t, handler) {
   const calls = []
   const server = createServer(async (req, res) => {
     let body = ''
+    // A multibyte character can span two chunks of a large JSON request.
+    req.setEncoding('utf8')
     for await (const chunk of req) body += chunk
     const url = new URL(req.url, 'http://localhost')
     const call = {
