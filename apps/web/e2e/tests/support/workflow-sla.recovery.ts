@@ -951,6 +951,16 @@ for (const target of ['conversation', 'ticket'] as const) {
                 { timeoutMs: 90_000 }
               )
               expect.soft(await events(), 'public events').toHaveLength(1)
+              if (ticketId) {
+                const [event] = await sql`SELECT payload FROM events
+                  WHERE type='sla.breached' AND payload->>'conversationId'=${chat}`
+                expect(event.payload).toMatchObject({
+                  conversation: { id: chat },
+                  ticketId,
+                  ticket: { id: ticketId, type: 'customer' },
+                  clock: 'time_to_resolve',
+                })
+              }
               expect.soft((await runsFor(chat, ruleId)).map((r) => r.state)).toEqual(['done'])
               expect
                 .soft(
