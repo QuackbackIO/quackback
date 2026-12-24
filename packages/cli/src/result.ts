@@ -46,7 +46,38 @@ export class Problem extends Error {
   }
 }
 
-export function usage(message: string): never {
+// A local check has no verified profile. A literal placeholder cannot select
+// a saved workspace. Never echo an unchecked name or look up a credential.
+export function localProfile(opts: Pick<Options, 'profile'>) {
+  const named = opts.profile !== undefined || process.env.QUACKBACK_PROFILE !== undefined
+  return named &&
+    process.env.QUACKBACK_API_KEY === undefined &&
+    process.env.QUACKBACK_URL === undefined
+    ? { flag: ' --profile "<name>"', note: ' Use the same profile name.' }
+    : { flag: '', note: '' }
+}
+
+type WorkspaceHint = (flag: string) => string
+
+export function localHint(opts: Pick<Options, 'profile'>, describe: WorkspaceHint) {
+  const { flag, note } = localProfile(opts)
+  return describe(flag) + note
+}
+
+// Some ID checks run before the command receives its options. Resolve their
+// advice at the same boundary that formats other usage errors.
+class WorkspaceUsage extends Problem {
+  constructor(readonly describe: WorkspaceHint) {
+    super('invalid_usage', describe(''), 2)
+  }
+}
+
+export function usageMessage(error: Problem, opts: Pick<Options, 'profile'>) {
+  return error instanceof WorkspaceUsage ? localHint(opts, error.describe) : error.message
+}
+
+export function usage(message: string | WorkspaceHint): never {
+  if (typeof message === 'function') throw new WorkspaceUsage(message)
   throw new Problem('invalid_usage', message, 2)
 }
 
