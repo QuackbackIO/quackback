@@ -467,12 +467,13 @@ export const LocalStarterKit = StarterKit.extend({
             const indent = /^( {1,3})(?:```|~~~)/.exec(raw)?.[1].length
             if (!indent) return this.parent!(token, helpers)
             const spaces = new RegExp(`^ {1,${indent}}`)
+            // Blank lines at the end of an unclosed fence can be missing from the source.
+            const source = raw.split('\n').slice(1)
             const code =
               text &&
-              raw
+              text
                 .split('\n')
-                .slice(1, 1 + text.split('\n').length)
-                .map((line) => line.replace(spaces, ''))
+                .map((line, i) => (source[i] ?? line).replace(spaces, ''))
                 .join('\n')
             return this.parent!({ ...token, raw: raw.trimStart(), text: code }, helpers)
           },
