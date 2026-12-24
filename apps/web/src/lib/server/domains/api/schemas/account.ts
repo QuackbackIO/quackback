@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import { profilePatch, preferencePatch, bellFilters } from '../account-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -70,6 +71,7 @@ resource('/notifications', 'Notifications', {
     description:
       'The key owner sees only items they can still open. Include read:feedback, read:chat or read:settings for the corresponding notification types.',
     query: bellFilters,
+    errors: cursorListErrors,
     data: z.array(item),
   },
 })
