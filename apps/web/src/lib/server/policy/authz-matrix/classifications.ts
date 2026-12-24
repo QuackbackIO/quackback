@@ -1711,6 +1711,9 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // Cloud-workspace wipe: reachable self-hosted too, where the fn no-ops
   // without a control plane. The gate is identity, not role: only the owner
   // address may wipe, and the control plane re-checks when configured.
+  'lib/server/functions/workspace-wipe.ts::previewWorkspaceDeletionFn': END_USER(
+    'requires a verified workspace owner before reading the deletion preview'
+  ),
   'lib/server/functions/workspace-wipe.ts::wipeCloudWorkspaceFn': END_USER(
     'refuses unless the caller own session address equals the current owner; the control plane re-checks'
   ),
