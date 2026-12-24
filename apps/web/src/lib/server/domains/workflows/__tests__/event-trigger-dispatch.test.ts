@@ -629,7 +629,10 @@ describe('dispatchWorkflowsForEvent', () => {
     ] as const)(
       'a close by %s selects the assistant outcome without counting engagement',
       async (_source, attribution, expected) => {
-        findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+        findWaitingCustomerFacingRun.mockResolvedValue({
+          ...assistantWaitingRun,
+          cursor: { ...assistantWaitingRun.cursor, waitStartedAt: base.timestamp },
+        })
         resumeWorkflowRun.mockResolvedValue({
           id: assistantWaitingRun.id,
           workflowId: 'workflow_abc',
@@ -654,6 +657,7 @@ describe('dispatchWorkflowsForEvent', () => {
           },
         })
 
+        expect(savedHandoffBeforeClose).not.toHaveBeenCalled()
         expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
           assistantOutcome: expected,
           claimEvent: undefined,

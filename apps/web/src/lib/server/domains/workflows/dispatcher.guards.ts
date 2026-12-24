@@ -263,8 +263,10 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
 
 /**
  * A transfer commits before its classifier can publish the handoff event.
- * Both producers lock the conversation before enqueuing, so compare the
- * original jobs in the same sequence, regardless of delivery or retries.
+ * A handoff and setConversationStatus enqueue under the same row lock.
+ * Compare their original jobs regardless of delivery order or retries.
+ * End with a reason enqueues separately. For that path the order is
+ * when the events entered the queue, not when the chat changed.
  * A rebuilt Close job has a different transaction time from its event.
  * Without the original pair, keep normal close handling.
  */
