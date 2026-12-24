@@ -2,9 +2,9 @@
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantInvolvements, conversations, eq, principal, sql } from '@/lib/server/db'
+import { assistantInvolvements, conversations, eq, principal, sql, jobQueue } from '@/lib/server/db'
 import { completeJob } from '@/lib/server/jobs/job-queue'
-import { runAssistantHandoff } from '../assistant-handoff-queue'
+import { recoverExhaustedHandoffs, runAssistantHandoff } from '../assistant-handoff-queue'
 import { claimHandoff, deliverHandoff } from './assistant-handoff-fixture'
 import { setConversationAttribute } from '../../conversation-attributes/set-attribute.service'
 
@@ -200,6 +200,58 @@ describe('assistant handoff event', () => {
     await expect(runAssistantHandoff(job).then(() => completeJob(job))).rejects.toThrow('claim')
     expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
   })
+
+  async function exhaustedJob() {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    await testDb.execute(sql`update job_queue set status='failed',attempts=max_attempts,
+      lease_token=null, locked_until=null, last_error='lost last lease', finished_at=now()
+      where job_id=${job.jobId}`)
+    return job.jobId
+  }
+
+  it('recovers only the event, keeping the failed job even after a failed outbox write', async () => {
+    hasLiveWorkflowForTrigger.mockResolvedValue(true)
+    const id = await exhaustedJob()
+    const read = async () =>
+      (await testDb.select().from(jobQueue).where(eq(jobQueue.jobId, id)))[0]!
+    const failed = await read()
+    dispatchAssistantHandedOff.mockRejectedValueOnce(new Error('outbox unavailable'))
+    expect(await recoverExhaustedHandoffs()).toBe(0)
+    expect(await read()).toEqual(failed)
+    expect(await recoverExhaustedHandoffs()).toBe(1)
+    expect(await recoverExhaustedHandoffs()).toBe(0)
+    expect(await read()).toEqual({
+      ...failed,
+      payload: { ...(failed.payload as object), dispatched: true },
+    })
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(2)
+    expect(dispatchAssistantHandedOff).toHaveBeenLastCalledWith(
+      expect.objectContaining({ principalId: assistantAuthor.principalId }),
+      convId,
+      'explicit_request',
+      true,
+      expect.anything()
+    )
+    expect(routeConversation).not.toHaveBeenCalled()
+    expect(setConversationAttribute).not.toHaveBeenCalled()
+    expect(classifyConversationAttributes).not.toHaveBeenCalled()
+  })
+
+  it.each(['legacy', 'dispatched', 'other workspace', 'early failure'] as const)(
+    'leaves a failed handoff alone (%s)',
+    async (scenario) => {
+      const id = await exhaustedJob()
+      const fields = {
+        legacy: sql`payload=payload-'recoverEvent'`,
+        dispatched: sql`payload=payload||'{"dispatched":true}'::jsonb`,
+        'other workspace': sql`workspace_key='another-workspace'`,
+        'early failure': sql`attempts=max_attempts-1`,
+      }
+      await testDb.execute(sql`update job_queue set ${fields[scenario]} where job_id=${id}`)
+      expect(await recoverExhaustedHandoffs()).toBe(0)
+      expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
+    }
+  )
 
   it('never dispatches on a lease replaced during classification', async () => {
     const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)

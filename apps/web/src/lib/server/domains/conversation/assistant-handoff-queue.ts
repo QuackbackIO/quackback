@@ -3,6 +3,7 @@ import { and, conversations, db, eq, sql, type Transaction } from '@/lib/server/
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { getLatestInvolvement } from '../assistant/assistant.involvement'
@@ -24,6 +25,8 @@ type Handoff = {
   reason: string
   actor: ReturnType<typeof buildEventActor>
   deferRouting: boolean
+  /** Only new handoffs opt into event recovery after the last attempt. */
+  recoverEvent?: true
   dispatched?: true
 }
 
@@ -46,6 +49,7 @@ export async function enqueueHandoff(
       principalId: author.principalId,
       displayName: author.displayName ?? undefined,
     }),
+    recoverEvent: true,
     deferRouting: await hasLiveWorkflowForTrigger('assistant.handed_off', tx),
   }
   const saved = await enqueueJob({
@@ -120,7 +124,7 @@ async function routeIfNeeded(job: ClaimedJob, input: Handoff, fallback = false) 
 export async function runAssistantHandoff(job: ClaimedJob) {
   const input = job.payload as Handoff
   if (input.dispatched) return
-  const { conversationId, reason, actor, deferRouting } = input
+  const { conversationId, deferRouting } = input
   await recordReason(job, input)
   if (!deferRouting) await routeIfNeeded(job, input)
   if (await pendingHandoff(job, input)) {
@@ -147,10 +151,66 @@ export async function runAssistantHandoff(job: ClaimedJob) {
       }
       // A later close or handoff stops routing, not the announcement
       // of the handoff that took place. Workflows check current state.
-      await dispatchAssistantHandedOff(actor, conversationId, reason, deferRouting, tx)
+      await announceHandoff(tx, input)
     })
   } catch (err) {
     if (deferRouting && job.attempts >= job.maxAttempts) await routeIfNeeded(job, input, true)
     throw err
   }
+}
+
+function announceHandoff(tx: Transaction, input: Handoff) {
+  return dispatchAssistantHandedOff(
+    input.actor,
+    input.conversationId,
+    input.reason,
+    input.deferRouting,
+    tx
+  )
+}
+
+// A worker can die on its last lease without ever entering a failure
+// handler. The transfer has already happened. Publish only its event,
+// leaving the failed job and its error available to the operator.
+export async function recoverExhaustedHandoffs() {
+  const workspace = getCurrentWorkspace()?.workspaceKey ?? null
+  const eligible = sql`
+    queue=${queue} and dedupe_key is not null
+    and workspace_key is not distinct from ${workspace}::text
+    and status='failed' and attempts>=max_attempts
+    and payload->'recoverEvent'='true'::jsonb
+    and payload->>'dispatched' is null
+    and dedupe_key=payload->>'involvementId'`
+  const jobs = getExecuteRows<{ job_id: string }>(
+    await db.execute(sql`
+    select job_id from job_queue where ${eligible}
+    order by finished_at, id limit 25
+  `)
+  )
+  let recovered = 0
+  for (const job of jobs) {
+    try {
+      const sent = await db.transaction(async (tx) => {
+        // Recheck under the row lock. Another sweep or a manual retry
+        // can have taken this job since the scan.
+        const updated = await tx.execute(sql`
+          update job_queue set payload=payload||'{"dispatched":true}'::jsonb
+          where id=(
+            select id from job_queue where job_id=${job.job_id} and ${eligible}
+            for update skip locked
+          ) returning payload
+        `)
+        const [row] = getExecuteRows<{ payload: Handoff }>(updated)
+        if (!row) return false
+        await announceHandoff(tx, row.payload)
+        return true
+      })
+      if (sent) recovered++
+    } catch (err) {
+      // Keep other transfers independent. The next pass can retry this
+      // event because the receipt rolled back with the outbox insert.
+      log.error({ err, jobId: job.job_id }, 'Failed to record an exhausted handoff event')
+    }
+  }
+  return recovered
 }

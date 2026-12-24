@@ -723,13 +723,16 @@ export async function sweepWorkflowRuns(
   const assistantExpiredCount = await sweepExpiredAssistantWaits(now, job)
   const silence = await sweepSilences(now)
   const slaTimerCount = await sweepSlaTimerTriggers(now)
+  const { recoverExhaustedHandoffs } = await import('../conversation/assistant-handoff-queue')
+  const recoveredHandoffs = await recoverExhaustedHandoffs()
   if (
     staleCount > 0 ||
     rescheduledCount > 0 ||
     expiredCount > 0 ||
     assistantExpiredCount > 0 ||
     silence.queued + silence.deferred + silence.expired > 0 ||
-    slaTimerCount > 0
+    slaTimerCount > 0 ||
+    recoveredHandoffs > 0
   ) {
     log.info(
       {
@@ -740,6 +743,7 @@ export async function sweepWorkflowRuns(
         unresponsiveCount: silence.queued,
         silence,
         slaTimerCount,
+        recoveredHandoffs,
       },
       'workflow-sweep run complete'
     )
