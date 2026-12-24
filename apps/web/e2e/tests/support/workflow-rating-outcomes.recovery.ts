@@ -1433,12 +1433,10 @@ for (const card of ['track', 'share'] as const) {
           const events =
             await supportDb()`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
           if (events.length) await waitForRun(chat, id, 'done', 20000)
-          expect
-            .soft(await involvement())
-            .toMatchObject({
-              status: direct ? 'active' : 'resolved_confirmed',
-              rating: direct ? null : 5,
-            })
+          expect.soft(await involvement()).toMatchObject({
+            status: direct ? 'active' : 'resolved_confirmed',
+            rating: direct ? null : 5,
+          })
           expect.soft(events).toHaveLength(direct ? 0 : 1)
           expect.soft(await runsFor(chat, id)).toHaveLength(direct ? 0 : 1)
           expect.soft((await conversationRow(chat)).priority).toBe(direct ? 'none' : 'high')
