@@ -1465,3 +1465,148 @@ for (const order of ['before', 'overlap', 'after'] as const) {
     }
   )
 }
+
+// A workflow update may briefly own the default policy's response
+// clock. The handoff should restore the original customer question,
+// even when its warning or breach was already recorded.
+for (const scenario of ['warning', 'breach'] as const) {
+  for (const reactions of ['before', 'after'] as const) {
+    test(
+      'restore the visitor ' +
+        scenario +
+        ' after an update processed ' +
+        reactions +
+        ' policy application',
+      async ({ request, playwright, marker, newTeammate }) => {
+        test.setTimeout(200_000)
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        const visitor = await (await createCustomer(marker)).api(playwright)
+        try {
+          const sql = supportDb()
+          const policy = await setUp(admin, marker, 1800)
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
+          const delayed = reactions === 'after'
+          const text = 'We have passed your request to the billing team.'
+          const rule = policyRule(policy.id)
+          rule.class = 'customer_facing'
+          rule.graph.nodes.splice(
+            1,
+            0,
+            { id: 'update', type: 'message', body: doc(text) },
+            { id: 'wait', type: 'wait', seconds: 7200 }
+          )
+          rule.graph.edges = [
+            { from: 'start', to: 'update' },
+            { from: 'update', to: 'wait' },
+            { from: 'wait', to: 'clock' },
+          ]
+          await withWorkflows(
+            [rule, warningAt(45), warningAt(15)],
+            async ([workflow, early, late]) => {
+              const { conversationId: chat } = await customerSays(
+                visitor,
+                'Where is my receipt? ' + marker
+              )
+              const uuid = uuidOf(chat)
+              const event = await handoff(chat, 'pending')
+              await waitForStamp(uuid, 'workspace policy', (s) => s.policyId === policy.id)
+              await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+              await waitForStamp(uuid, 'first response', (s) => !!s.firstResponseAt)
+              await customerSays(visitor, 'Can I have a VAT receipt?', chat)
+              const q = await waitForStamp(uuid, 'new question', (s) => !!s.nextResponseDueAt)
+              const breaches = () =>
+                slaEventsFor({ conversationUuid: uuid }, 'next_response_breached')
+              const sweep = () =>
+                runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(35) })
+              const warnAt = new Date(Date.parse(String(q.nextResponseDueAt)) - 14 * 60000)
+              if (scenario === 'breach') {
+                await sweep()
+                expect(await breaches()).toHaveLength(1)
+              } else {
+                await runSweep(request, 'workflow-sweep')
+                await warningJob(chat, 'workflow-dispatch', 'pending')
+              }
+              const once = await slaStampOf(uuid)
+              expect(once?.nextResponseCycleAt).toBeTruthy()
+              expect(
+                scenario === 'breach'
+                  ? once?.nextResponseBreachedAt
+                  : once?.nextResponseWarningFiredAt
+              ).toBeTruthy()
+              expect(
+                await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${event} AND status='pending' RETURNING id`
+              ).toHaveLength(1)
+              await drainBeforeStop(false)
+              await app.start(request, { pauseReactions: delayed })
+              await afterMessages(chat)
+              if (scenario === 'warning') {
+                await waitForRun(chat, early, 'done')
+                await warningJob(chat, 'workflow-sla-warning', 'pending')
+              }
+              expect(
+                await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${event} AND status='pending' RETURNING id`
+              ).toHaveLength(1)
+              expect(await handoff(chat, 'succeeded')).toBe(event)
+              const pending = await waitForRun(chat, workflow, 'waiting')
+              const [posted] =
+                await sql`SELECT id,created_at FROM conversation_messages WHERE conversation_id=${uuid} AND content=${text} AND NOT is_internal`
+              expect(posted.created_at.getTime()).toBeGreaterThan(
+                Date.parse(String(q.nextResponseCycleAt))
+              )
+              if (delayed) {
+                await pollFor(
+                  'workflow update waiting for its reaction',
+                  async () =>
+                    (
+                      await sql`SELECT j.id FROM job_queue j JOIN events e ON e.event_id=coalesce(j.payload->>'eventId',j.payload#>>'{event,id}') WHERE j.queue='event-reactions' AND j.status='pending' AND e.type='message.created' AND e.entity_id=${chat} AND e.payload#>>'{message,content}'=${text}`
+                    )[0],
+                  { timeoutMs: 20000 }
+                )
+              } else {
+                await settleMessages(chat)
+                await waitForStamp(
+                  uuid,
+                  'automatic update moved the current cycle',
+                  (s) => s.nextResponseCycleAt === posted.created_at.toISOString()
+                )
+              }
+              expect(await fireWaitJobsNow(pending.id)).toBe(1)
+              await waitForRun(chat, workflow, 'done')
+              if (delayed) {
+                await drainBeforeStop(true, true)
+                await app.start(request)
+              }
+              await settleMessages(chat)
+              const current = await slaStampOf(uuid)
+              expect(current?.policyId).toBe(policy.id)
+              expect(current?.appliedAt).not.toBe(q.appliedAt)
+              expect.soft(current?.nextResponseCycleAt).toBe(q.nextResponseCycleAt)
+              expect.soft(current?.nextResponseDueAt).toBe(q.nextResponseDueAt)
+              if (scenario === 'breach') {
+                expect.soft(current?.nextResponseBreachedAt).toBe(once?.nextResponseBreachedAt)
+                await sweep()
+                expect.soft(await breaches(), 'one recorded breach for the visitor').toHaveLength(1)
+              } else {
+                await runSweep(request, 'workflow-sweep', { asOf: warnAt })
+                await warningJob(chat, 'workflow-sla-warning', 'succeeded')
+                await runSweep(request, 'workflow-sweep', { asOf: warnAt })
+                expect.soft(await runsFor(chat, early), 'initial warning').toHaveLength(1)
+                expect.soft(await runsFor(chat, late), 'later warning').toHaveLength(1)
+                expect
+                  .soft(
+                    await sql`SELECT id FROM events WHERE type='sla.approaching_breach' AND payload->>'conversationId'=${chat} AND payload->>'clock'='next_response'`,
+                    'one warning event'
+                  )
+                  .toHaveLength(1)
+              }
+            }
+          )
+        } finally {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+          await visitor.dispose()
+          await admin.dispose()
+        }
+      }
+    )
+  }
+}
