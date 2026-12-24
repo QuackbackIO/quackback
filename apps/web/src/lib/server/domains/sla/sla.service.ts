@@ -116,6 +116,9 @@ export type SlaApplied = {
   // Handoff only. A reply or follow-up can start before the policy is
   // applied and commit later. Resolution and pause identity stay on appliedAt.
   responsesSince?: string
+  // Reapplication still checks questions at appliedAt. A reply counts if
+  // it was visible at the first application of this same handoff policy.
+  handoffReplyCutoff?: string
   // Public automated replies already visible when the handoff policy
   // started. They cannot open a later response clock on delayed delivery.
   handoffExcludedMessageIds?: ConversationMessageId[]
@@ -561,7 +564,9 @@ export async function recordFirstResponse(
     if (!applied || !applied.firstResponseDueAt || applied.firstResponseAt) return
     const since = applied.responsesSince ?? applied.appliedAt
     if (predatesApplication(at, { appliedAt: since }, { conversation_id: conversationId })) return
-    const handoffAt = applied.responsesSince ? applied.appliedAt : undefined
+    const handoffAt = applied.responsesSince
+      ? (applied.handoffReplyCutoff ?? applied.appliedAt)
+      : undefined
     if (
       handoffAt &&
       at.getTime() <= Date.parse(handoffAt) &&
@@ -809,10 +814,12 @@ async function syncNextResponse(
       applied.handoffExcludedMessageIds?.includes(messageId)
     )
       return
+    const cutoff =
+      own.kind === 'reply' ? (applied.handoffReplyCutoff ?? applied.appliedAt) : applied.appliedAt
     if (
       applied.responsesSince &&
-      own.at.getTime() <= Date.parse(applied.appliedAt) &&
-      (await removedBeforeHandoff(conversationId, messageId, applied.appliedAt))
+      own.at.getTime() <= Date.parse(cutoff) &&
+      (await removedBeforeHandoff(conversationId, messageId, cutoff))
     )
       return
     if (applied.nextResponseDueAt && !applied.nextResponseCycleAt) {
@@ -863,8 +870,7 @@ async function knownResponseMessages(
     conversationId,
     cycleReadFrom(applied),
     db,
-    applied.responsesSince ? applied.appliedAt : undefined,
-    applied.handoffExcludedMessageIds
+    applied.responsesSince ? applied : undefined
   )
   const recorded: ResponseMessage[] = [own]
   if (applied.nextResponseCycleAt) {
