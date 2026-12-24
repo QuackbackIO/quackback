@@ -839,12 +839,38 @@ async function drainBeforeStop(holdReactions: boolean, finishDispatch = false) {
   await app.crash()
 }
 
-for (const reactions of ['before', 'after'] as const) {
+// Message creation uses the database clock. Keep the real withdrawal,
+// application and queue order, but simulate a database clock just ahead
+// of the worker on both copies of the timestamp. Reactions are paused.
+async function moveRemovedMessageAhead(uuid: string, content: string, appliedAt: string) {
+  const ahead = new Date(Date.parse(appliedAt) + 1).toISOString()
+  await supportDb().begin(async (tx) => {
+    const messages = await tx`UPDATE conversation_messages SET created_at=${ahead}
+     WHERE conversation_id=${uuid} AND content=${content} AND deleted_at<=${appliedAt}
+     RETURNING id`
+    expect(messages).toHaveLength(1)
+    const id = fromUuid('conversation_msg', messages[0].id)
+    const held =
+      await tx`UPDATE events e SET payload=jsonb_set(e.payload,'{message,createdAt}',to_jsonb(${ahead}::text))
+     FROM job_queue j WHERE j.queue='event-reactions' AND j.status='pending'
+       AND e.event_id=j.payload->>'eventId' AND e.type='message.created'
+       AND e.payload#>>'{message,id}'=${id}
+     RETURNING e.payload#>>'{message,createdAt}' AS created`
+    expect(held).toEqual([{ created: ahead }])
+  })
+}
+
+for (const timing of [
+  'before application',
+  'after application',
+  'after application with a faster database clock',
+] as const) {
   test(
-    'handoff checks removed messages when reactions finish ' + reactions + ' application',
+    'handoff checks removed messages when reactions finish ' + timing,
     async ({ request, playwright, marker, newTeammate }) => {
       test.setTimeout(210_000)
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const delayed = timing !== 'before application'
       const visitors: APIRequestContext[] = []
       try {
         const policy = await setUp(admin, marker)
@@ -870,7 +896,7 @@ for (const reactions of ['before', 'after'] as const) {
           }
           // Hold reactions independently of the handoff job. A delayed
           // message event must agree with the conversation at application.
-          if (reactions === 'after') {
+          if (delayed) {
             await drainBeforeStop(false)
             await app.start(request, { pauseDispatch: true, pauseReactions: true })
           }
@@ -883,19 +909,29 @@ for (const reactions of ['before', 'after'] as const) {
               if (state === 'removed question') await withdraw(admin, uuid, question)
             }
           }
-          await drainBeforeStop(reactions === 'after')
-          await app.start(request, { pauseReactions: reactions === 'after' })
+          await drainBeforeStop(delayed)
+          await app.start(request, { pauseReactions: delayed })
           for (const { state, conversationId, uuid, event } of chats) {
             expect(await handoff(conversationId, 'succeeded')).toBe(event)
             await waitForRun(conversationId, workflow, 'done')
             const stamp = await slaStampOf(uuid)
             expect(stamp?.policyId).toBe(policy.id)
+            if (
+              timing === 'after application with a faster database clock' &&
+              (state === 'removed question' || state === 'removed answer')
+            ) {
+              await moveRemovedMessageAhead(
+                uuid,
+                state === 'removed question' ? question : answer,
+                stamp!.appliedAt
+              )
+            }
             if (state === 'already settled') {
               expect(stamp?.firstResponseAt).toBeTruthy()
               await withdraw(admin, uuid, answer)
             }
           }
-          if (reactions === 'after') {
+          if (delayed) {
             // Only reactions are paused now. A message dispatch can still
             // hold a lease after the workflow has finished.
             await drainBeforeStop(true, true)
