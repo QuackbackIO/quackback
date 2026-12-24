@@ -176,6 +176,29 @@ describe('markdownToTiptapJson', () => {
     })
   })
 
+  test.each([
+    ['aligned on the right', '  9. A\n 10. B\n     Text\n 11. C', [['A'], ['B Text'], ['C']]],
+    ['far apart', '       1. A\n   10. B', [['A'], ['B']]],
+    ['in a nested list', '1. A\n    9. B\n   10. C\n2. D', [['A', [['B'], ['C']]], ['D']]],
+    [
+      'with a list under a later item',
+      '  1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+  ])('keeps every numbered item when they do not line up: %s', (_name, markdown, expected) => {
+    const items = (list: JSONContent): unknown[] =>
+      list.content!.map((item) =>
+        item.content!.map((node) =>
+          node.type === 'orderedList'
+            ? items(node)
+            : node.content!.map((child) => child.text!.replace(/\s+/g, ' ')).join('')
+        )
+      )
+    const doc = markdownToTiptapJson(markdown) as JSONContent
+    expect(doc.content).toHaveLength(1)
+    expect(items(doc.content![0])).toEqual(expected)
+  })
+
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
     const blockquote = result.content!.find((n) => n.type === 'blockquote')

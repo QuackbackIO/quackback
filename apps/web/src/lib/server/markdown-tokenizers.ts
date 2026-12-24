@@ -373,6 +373,65 @@ function textAsParagraphs(tokens: MarkdownToken[]): MarkdownToken[] {
   return tokens.map((token) => (isBlockText(token) ? { ...token, type: 'paragraph' } : token))
 }
 
+/** Reads which lines a list takes without parsing what is in them. */
+const LINES_ONLY = {
+  inlineTokens: () => [],
+  blockTokens: () => [],
+} as unknown as TokenizerHelper
+
+/** What could be an ordered item: its indent, and its marker with the space after it. */
+const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
+
+/**
+ * Read an ordered list whose items do not line up, as when numbers are
+ * aligned on the right:
+ *
+ *      9. Nine
+ *     10. Ten
+ *
+ * The stock tokenizer takes the first item of a list, or of a nested list, to
+ * be the one furthest left, and loses those that are not in line with that.
+ * Indent an item further left than the first of its list to match it, along
+ * with the lines under it, and hand that to the stock tokenizer. A list it
+ * reads in full is given to it as it is.
+ */
+function tokenizeOrderedList(
+  stock: MarkdownTokenizer,
+  src: string,
+  tokens: Tokens,
+  helper: TokenizerHelper
+): Token {
+  const taken = stock.tokenize(src, [], LINES_ONLY)?.raw
+  if (!taken) return undefined
+  // The lists the line being read is in. An item indented further than `reach` starts a new one.
+  const open: { reach: number; indent: number; shift: number }[] = []
+  let shift = 0
+  let shifted = false
+  const lines = taken.split('\n').map((line) => {
+    const match = ORDERED_ITEM.exec(line)
+    const item = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
+    if (item) {
+      const indent = item[1].length
+      while (open.length > 1 && indent <= open[open.length - 2]!.reach) open.pop()
+      const list = open[open.length - 1]
+      if (!list || indent > list.reach) {
+        shift = list?.shift ?? 0
+        open.push({ reach: indent, indent: indent + shift, shift })
+      } else {
+        shift = list.indent - indent
+        list.shift = shift
+        // From here a nested list starts where this item's text does.
+        if (shift > 0) list.reach = Math.min(indent + item[2].length - 1, list.indent)
+      }
+      shifted ||= shift > 0
+    }
+    return shift > 0 && (item || /^\s+\S/.test(line)) ? ' '.repeat(shift) + line : line
+  })
+  if (!shifted) return stock.tokenize(src, tokens, helper)
+  const token = stock.tokenize(lines.join('\n'), tokens, helper)
+  return token && { ...token, raw: taken }
+}
+
 /** The starter kit, with lists that keep the formatting of every run of text in an item. */
 export const LocalStarterKit = StarterKit.extend({
   addExtensions() {
@@ -394,7 +453,12 @@ export const LocalStarterKit = StarterKit.extend({
         })
       }
       if (extension.name === 'orderedList') {
-        return extension.extend({
+        const stock: MarkdownTokenizer = extension.config.markdownTokenizer!
+        const markdownTokenizer: MarkdownTokenizer = {
+          ...stock,
+          tokenize: (src, tokens, helper) => tokenizeOrderedList(stock, src, tokens, helper),
+        }
+        return extension.extend({ markdownTokenizer }).extend({
           parseMarkdown(token, helpers) {
             const items = token.items?.map((item) =>
               item.tokens ? { ...item, tokens: textAsParagraphs(item.tokens) } : item
