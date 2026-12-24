@@ -66,7 +66,7 @@ async function withClock(
   target: Target,
   leads: number[] | 'breach',
   remaining: number,
-  check: (chat: string, rules: string[], due: Date) => Promise<void>
+  check: (chat: string, rules: string[], due: Date, ticketId?: string) => Promise<void>
 ) {
   const policy = await createSlaPolicy(admin, {
     name: 'Deadline ' + customer.email,
@@ -105,11 +105,13 @@ async function withClock(
       async ([apply, ...rules]) => {
         const due = minutesFromNow(remaining)
         let chat: string
+        let ticketId: string | undefined
         if (target === 'ticket') {
           const ticket = await fnOk<{ id: string }>(visitor, 'createMyTicketFn', {
             title: 'Missing invoice',
             description: 'Could you send another copy?',
           })
+          ticketId = ticket.id
           const id = uuidOf(ticket.id)
           chat = conversationTypeId(await ticketConversationUuid(id))
           await waitForRun(chat, apply, 'done')
@@ -132,7 +134,7 @@ async function withClock(
             firstResponseDueAt: due.toISOString(),
           })
         }
-        await check(chat, rules, due)
+        await check(chat, rules, due, ticketId)
       }
     )
   } finally {
@@ -712,15 +714,22 @@ test('a leased SLA warning can move again after a second pause', async ({
 async function stopDuringTimerWrite(
   request: APIRequestContext,
   uuid: string,
-  write: 'marker' | 'event'
+  write: 'marker' | 'event',
+  target: Target = 'conversation'
 ) {
   const sql = supportDb()
-  const match = write === 'marker' ? '%update%conversations%set%sla_applied%' : '%insert%events%'
+  const match =
+    write === 'event'
+      ? '%insert%events%'
+      : target === 'ticket'
+        ? '%update%tickets%set%sla_applied%'
+        : '%update%conversations%set%sla_applied%'
   await sql.begin(async (tx) => {
     await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
-    if (write === 'marker')
-      await tx`SELECT id FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
-    else await tx`LOCK TABLE events IN SHARE MODE`
+    if (write === 'event') await tx`LOCK TABLE events IN SHARE MODE`
+    else if (target === 'ticket')
+      await tx`SELECT id FROM tickets WHERE id=${uuid} FOR NO KEY UPDATE`
+    else await tx`SELECT id FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
     const [gate] = await tx`SELECT pg_backend_pid() AS pid`
     const sweep = runSweep(request, 'workflow-sweep').then(
       () => true,
@@ -832,100 +841,132 @@ for (const write of ['marker', 'event'] as const) {
   )
 }
 
+async function pauseAndResumeTicket(admin: APIRequestContext, ticketId: string, due: Date) {
+  for (const paused of [true, false]) {
+    await fnOk(admin, 'setTicketStatusFn', {
+      ticketId,
+      statusId: await ticketStatusId(paused ? 'pending' : 'open'),
+    })
+    await pollFor('the ticket to ' + (paused ? 'pause' : 'resume'), async () => {
+      const stamp = await ticketSlaStampOf(uuidOf(ticketId))
+      if (paused) return stamp?.pausedAt || null
+      return stamp &&
+        !stamp.pausedAt &&
+        Date.parse(String(stamp.timeToResolveDueAt)) > due.getTime()
+        ? true
+        : null
+    })
+  }
+}
+
 // A snooze moves the due date in the event key. Once committed, the
 // marker must survive that move, even if the server stopped mid-sweep.
-for (const write of ['commit', 'marker', 'event'] as const) {
-  test(
-    'a conversation breach survives a snooze after restart (' + write + ')',
-    async ({ playwright, request, newTeammate, marker }) => {
-      test.setTimeout(170_000)
-      const sql = supportDb()
-      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-      const customer = await seedPerson(marker, 'customer')
-      try {
-        // A previous test may have run this workspace's first sweep in the future.
-        // This clock must start after the real-time breach cutoff.
-        await sweepingSinceAtMost(new Date().toISOString())
-        await runSweep(request, 'workflow-sweep')
-        await withClock(
-          admin,
-          await apiAs(playwright, customer),
-          customer,
-          'conversation',
-          'breach',
-          0.13,
-          async (chat, [ruleId], due) => {
-            const uuid = uuidOf(chat)
-            const events = () =>
-              sql`SELECT event_id FROM events WHERE type='sla.breached' AND payload->>'conversationId'=${chat}`
-            const paused = { pauseDispatch: true, pauseHooks: true, pauseEvents: true }
-            await app.crash()
-            await app.start(request, paused)
-            await pollFor(
-              'the real response deadline to expire',
-              async () => (Date.now() > due.getTime() + 100 ? true : null),
-              { timeoutMs: 17_000 }
-            )
-            await runSweep(request, 'sla-breach-sweep')
-            expect(await events()).toHaveLength(0)
-            try {
-              if (write === 'commit') {
-                await runSweep(request, 'workflow-sweep')
-                await app.crash()
-              } else await stopDuringTimerWrite(request, uuid, write)
-              const saved = write === 'commit'
-              expect(!!(await slaStampOf(uuid))?.firstResponseBreachTriggerFiredAt).toBe(saved)
-              expect
-                .soft(await events(), 'a public breach without its marker')
-                .toHaveLength(saved ? 1 : 0)
-            } finally {
-              // Cleanup needs a running server even when a crash assertion fails.
+for (const target of ['conversation', 'ticket'] as const) {
+  for (const write of ['commit', 'marker', 'event'] as const) {
+    test(
+      'a ' + target + ' breach survives a snooze after restart (' + write + ')',
+      async ({ playwright, request, newTeammate, marker }) => {
+        test.setTimeout(170_000)
+        const sql = supportDb()
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        const customer = await seedPerson(marker, 'customer')
+        try {
+          // A previous test may have run this workspace's first sweep in the future.
+          // This clock must start after the real-time breach cutoff.
+          await sweepingSinceAtMost(new Date().toISOString())
+          await runSweep(request, 'workflow-sweep')
+          await withClock(
+            admin,
+            await apiAs(playwright, customer),
+            customer,
+            target,
+            'breach',
+            0.13,
+            async (chat, [ruleId], due, ticketId) => {
+              expect(Boolean(ticketId)).toBe(target === 'ticket')
+              const uuid = uuidOf(ticketId ?? chat)
+              const marked = async () =>
+                ticketId
+                  ? !!(await ticketSlaStampOf(uuid))?.resolutionBreachTriggerFiredAt
+                  : !!(await slaStampOf(uuid))?.firstResponseBreachTriggerFiredAt
+              const events = () =>
+                sql`SELECT event_id FROM events WHERE type='sla.breached' AND payload->>'conversationId'=${chat}`
+              const paused = { pauseDispatch: true, pauseHooks: true, pauseEvents: true }
+              await app.crash()
               await app.start(request, paused)
-            }
-            await fnOk(admin, 'snoozeConversationFn', {
-              conversationId: chat,
-              until: minutesFromNow(60).toISOString(),
-            })
-            await waitForStamp(uuid, 'pause', (s) => !!s.pausedAt)
-            await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
-            await waitForStamp(
-              uuid,
-              'revised deadline',
-              (s) => !s.pausedAt && Date.parse(String(s.firstResponseDueAt)) > due.getTime()
-            )
-            await runSweep(request, 'workflow-sweep')
-            const count = (await events()).length
-            await app.crash()
-            await app.start(request)
-            await pollFor(
-              'every breach workflow to finish',
-              async () => {
-                const jobs = await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
-       AND payload#>>'{event,type}'='sla.breached' AND payload#>>'{event,data,conversationId}'=${chat}`
-                return jobs.length > 0 &&
-                  jobs.length === count &&
-                  jobs.every((j) => j.status === 'succeeded')
-                  ? true
-                  : null
-              },
-              { timeoutMs: 90_000 }
-            )
-            expect.soft(await events(), 'public events').toHaveLength(1)
-            expect.soft((await runsFor(chat, ruleId)).map((r) => r.state)).toEqual(['done'])
-            expect
-              .soft(
-                (await messagesOf(uuid)).filter(
-                  (m) => m.content === 'Follow up on the missed deadline'
-                )
+              await pollFor(
+                'the real deadline to expire',
+                async () => (Date.now() > due.getTime() + 100 ? true : null),
+                { timeoutMs: 17_000 }
               )
-              .toHaveLength(1)
-            expect((await slaStampOf(uuid))?.firstResponseBreachTriggerFiredAt).toBeTruthy()
-          }
-        )
-      } finally {
-        await app.start(request)
-        await admin.dispose()
+              await runSweep(request, 'sla-breach-sweep')
+              expect(await events()).toHaveLength(0)
+              try {
+                if (write === 'commit') {
+                  await runSweep(request, 'workflow-sweep')
+                  await app.crash()
+                } else await stopDuringTimerWrite(request, uuid, write, target)
+                const saved = write === 'commit'
+                expect(await marked()).toBe(saved)
+                expect
+                  .soft(await events(), 'a public breach without its marker')
+                  .toHaveLength(saved ? 1 : 0)
+              } finally {
+                // Cleanup needs a running server even when a crash assertion fails.
+                await app.start(request, paused)
+              }
+              if (ticketId) await pauseAndResumeTicket(admin, ticketId, due)
+              else {
+                await fnOk(admin, 'snoozeConversationFn', {
+                  conversationId: chat,
+                  until: minutesFromNow(60).toISOString(),
+                })
+                await waitForStamp(uuid, 'pause', (s) => !!s.pausedAt)
+                await fnOk(admin, 'setConversationStatusFn', {
+                  conversationId: chat,
+                  status: 'open',
+                })
+                await waitForStamp(
+                  uuid,
+                  'revised deadline',
+                  (s) => !s.pausedAt && Date.parse(String(s.firstResponseDueAt)) > due.getTime()
+                )
+              }
+              await runSweep(request, 'workflow-sweep')
+              const count = (await events()).length
+              await app.crash()
+              await app.start(request)
+              await pollFor(
+                'every breach workflow to finish',
+                async () => {
+                  const jobs =
+                    await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
+       AND payload#>>'{event,type}'='sla.breached' AND payload#>>'{event,data,conversationId}'=${chat}`
+                  return jobs.length > 0 &&
+                    jobs.length === count &&
+                    jobs.every((j) => j.status === 'succeeded')
+                    ? true
+                    : null
+                },
+                { timeoutMs: 90_000 }
+              )
+              expect.soft(await events(), 'public events').toHaveLength(1)
+              expect.soft((await runsFor(chat, ruleId)).map((r) => r.state)).toEqual(['done'])
+              expect
+                .soft(
+                  (await messagesOf(uuidOf(chat))).filter(
+                    (m) => m.content === 'Follow up on the missed deadline'
+                  )
+                )
+                .toHaveLength(1)
+              expect(await marked()).toBe(true)
+            }
+          )
+        } finally {
+          await app.start(request)
+          await admin.dispose()
+        }
       }
-    }
-  )
+    )
+  }
 }
