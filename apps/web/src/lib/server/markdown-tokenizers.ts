@@ -432,7 +432,10 @@ function tokenizeOrderedList(
   return token && { ...token, raw: taken }
 }
 
-/** The starter kit, with lists that keep the formatting of every run of text in an item. */
+/**
+ * The starter kit, with lists that keep the formatting of every run of text in
+ * an item, and code blocks that are kept when their fence is indented.
+ */
 export const LocalStarterKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((extension) => {
@@ -449,6 +452,29 @@ export const LocalStarterKit = StarterKit.extend({
             const item = parse({ ...token, tokens: [first] }, helpers) as JSONContent
             const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
             return { ...item, content: [...item.content!, ...parseBlocks(textAsParagraphs(rest))] }
+          },
+        })
+      }
+      if (extension.name === 'codeBlock') {
+        return extension.extend({
+          // A fence may be indented by up to three spaces, as it often is in a
+          // list. The stock node drops the block unless its source starts with
+          // the fence itself. The parser's own text has too much or none of that
+          // indent removed, so take it off the source: up to as many spaces from
+          // each line as the fence has, and never a tab.
+          parseMarkdown(token, helpers) {
+            const { raw = '', text } = token
+            const indent = /^( {1,3})(?:```|~~~)/.exec(raw)?.[1].length
+            if (!indent) return this.parent!(token, helpers)
+            const spaces = new RegExp(`^ {1,${indent}}`)
+            const code =
+              text &&
+              raw
+                .split('\n')
+                .slice(1, 1 + text.split('\n').length)
+                .map((line) => line.replace(spaces, ''))
+                .join('\n')
+            return this.parent!({ ...token, raw: raw.trimStart(), text: code }, helpers)
           },
         })
       }
