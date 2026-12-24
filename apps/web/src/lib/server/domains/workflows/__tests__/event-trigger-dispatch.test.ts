@@ -574,6 +574,7 @@ describe('dispatchWorkflowsForEvent', () => {
       // No excludeWaitKind: a teammate message interrupts everything, unlike
       // a visitor message (see the tests above).
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateReply: true,
         excludeWaitKind: undefined,
       })
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
