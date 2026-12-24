@@ -20,10 +20,9 @@
  *    marker and appends the sla_events row, atomically in one transaction;
  *  - sweepApproachingTicketSlaBreaches / sweepTicketSlaBreachTriggers ride
  *    workflow-sweep.ts's 5-minute sweepSlaTimerTriggers (the workflow-TRIGGER
- *    axis): they scan candidates WITHOUT claiming, and the fire-once marker
- *    is claimed by the caller only AFTER the candidate's dispatch was
- *    successfully enqueued (claim-after-enqueue — see
- *    claimTicketSlaTimerTriggerMarker's doc). Dispatch needs the ticket's
+ *    axis): they scan without claiming. The caller commits a breach
+ *    marker with the event and claims a warning after dispatch.
+ *    A workflow run needs the ticket's
  *    linked CUSTOMER conversation, so back-office tickets are never returned
  *    as candidates; their marker is claimed inline instead — see
  *    resolveTicketTriggerTarget.
@@ -129,7 +128,7 @@ async function claimTicketSlaMarker(
  * to `visit`. The skeleton itself never writes: claiming is each pass's own
  * choice (the reporting sweep claims + inserts atomically inside its visit;
  * the trigger sweeps leave the dispatchable candidates' claims to their
- * caller — see this module's doc for the claim-after-enqueue ordering).
+ * caller).
  *
  * The WHERE repeats the `tickets_sla_unsettled_idx` partial-index predicate
  * VERBATIM as its own top-level AND clause (migration 0212; the same
@@ -256,10 +255,8 @@ export async function sweepOverdueTicketSlaBreaches(
  *  the ticket's linked CUSTOMER conversation, resolved at scan time — ALL
  *  workflow runs are conversation-context, so a ticket clock's trigger must
  *  ride the conversation the ticket is anchored to. The candidate is scanned
- *  WITHOUT its fire-once marker claimed (claim-after-enqueue — see
- *  claimTicketSlaTimerTriggerMarker), so it carries everything the
- *  post-enqueue claim's CAS re-verifies: `appliedAt` pins the stamp identity
- *  and `dueAt` pins the deadline it computed from. */
+ *  without claiming. The marker update rechecks the scanned stamp
+ *  (`appliedAt`) and the deadline (`dueAt`) before it can commit. */
 export interface TicketSlaTimerTriggerCandidate {
   conversationId: ConversationId
   conversation: EventConversationRef
@@ -327,26 +324,23 @@ async function resolveTicketTriggerTarget(
 }
 
 /**
- * Claim the fire-once marker for a scanned timer-trigger candidate — called
- * by workflow-sweep.ts ONLY after the candidate's dispatch enqueue succeeded
- * (claim-after-enqueue, mirroring the conversation side's
- * claimSlaTimerTriggerMarker — see its doc for why the order is
- * enqueue-then-claim). The claim's CAS re-checks `resolvedAt` (see
- * claimTicketSlaMarker): a settle landing between scan and claim keeps the
- * marker unstamped — the stamp then truthfully records that this trigger
- * never fired for the settled clock.
+ * A settlement, pause, reapplication or moved deadline can invalidate a
+ * scanned candidate. Pass the caller's transaction to commit the claim
+ * with the outbox event. A failed event write then rolls back both.
  */
 export async function claimTicketSlaTimerTriggerMarker(
   candidate: Pick<TicketSlaTimerTriggerCandidate, 'ticketId' | 'dueAt' | 'appliedAt'>,
   marker: 'warning' | 'breach',
-  at: Date
+  at: Date,
+  executor: StampExecutor = db
 ): Promise<boolean> {
   return claimTicketSlaMarker(
     candidate.ticketId,
     candidate.appliedAt,
     marker === 'warning' ? 'resolutionWarningFiredAt' : 'resolutionBreachTriggerFiredAt',
     candidate.dueAt,
-    at
+    at,
+    executor
   )
 }
 
@@ -409,9 +403,8 @@ export async function sweepApproachingTicketSlaBreaches(
 
 /**
  * Scan for tickets whose unsettled TTR clock has passed its due date and
- * return each as an unclaimed candidate (claim-after-enqueue — see
- * claimTicketSlaTimerTriggerMarker; the `resolutionBreachTriggerFiredAt`
- * marker is claimed by the caller post-enqueue). The breach-trigger marker is
+ * return each as an unclaimed candidate. The caller commits the marker
+ * with the breach event. The breach-trigger marker is
  * independent of (and in addition to) sweepOverdueTicketSlaBreaches's own
  * `resolutionBreachedAt` claim above: different marker field, so whichever of
  * the per-minute reporting sweep or this 5-minute trigger sweep runs first

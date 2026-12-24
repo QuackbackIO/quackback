@@ -1772,12 +1772,17 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           dueAt: candidate.dueAt,
           ticketId: candidate.ticketId,
           ticket: candidate.ticket,
-        }
+        },
+        expect.anything()
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now)
+      const tx = dispatchSlaBreached.mock.calls[0][2]
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now, tx)
+      claimTicketSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaBreached).toHaveBeenCalledTimes(1)
     })
 
-    it('one failed ticket dispatch does not stop the rest of the scanned ticket batch — and leaves its own marker unclaimed', async () => {
+    it('continues the ticket batch and counts only successful dispatches', async () => {
       await seedLiveTimerWorkflow('sla.breached', {})
       const failing = ticketCandidate({ ticketId: 'ticket_bad' })
       const ok = ticketCandidate({ ticketId: 'ticket_ok' })
@@ -1791,13 +1796,15 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
       expect(dispatchSlaBreached).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ ticketId: 'ticket_ok' })
+        expect.objectContaining({ ticketId: 'ticket_ok' }),
+        expect.anything()
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(
         expect.objectContaining({ ticketId: 'ticket_ok' }),
         'breach',
-        expect.any(Date)
+        expect.any(Date),
+        expect.anything()
       )
     })
   })

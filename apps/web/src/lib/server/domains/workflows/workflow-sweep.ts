@@ -64,6 +64,7 @@ import {
 } from '@/lib/server/domains/sla/sla.sweep'
 import {
   claimTicketSlaTimerTriggerMarker,
+  type TicketSlaTimerTriggerCandidate,
   sweepApproachingTicketSlaBreaches,
   sweepTicketSlaBreachTriggers,
 } from '@/lib/server/domains/sla/ticket-sla.sweep'
@@ -565,18 +566,23 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
   return new Date(since)
 }
 
-async function dispatchConversationSlaTimer(
-  c: SlaTimerTriggerCandidate,
+async function dispatchScannedSlaTimer(
+  c: SlaTimerTriggerCandidate | TicketSlaTimerTriggerCandidate,
   marker: 'warning' | 'breach',
   now: Date
 ): Promise<boolean> {
   const warning = marker === 'warning'
   const type = warning ? 'sla.approaching_breach' : 'sla.breached'
   const dispatch = warning ? dispatchSlaApproachingBreach : dispatchSlaBreached
-  const jobId = `timer:${type}:${c.conversationId}:${c.clock}:${c.dueAt}`
+  const ticket = 'ticketId' in c
+  const subject = ticket ? `ticket:${c.ticketId}` : c.conversationId
+  const jobId = `timer:${type}:${subject}:${c.clock}:${c.dueAt}`
   try {
     return await db.transaction(async (tx) => {
-      if (!(await claimSlaTimerTriggerMarker(c, marker, now, tx))) return false
+      const claimed = ticket
+        ? await claimTicketSlaTimerTriggerMarker(c, marker, now, tx)
+        : await claimSlaTimerTriggerMarker(c, marker, now, tx)
+      if (!claimed) return false
       await dispatch(
         jobId,
         {
@@ -584,6 +590,7 @@ async function dispatchConversationSlaTimer(
           conversation: c.conversation,
           clock: c.clock,
           dueAt: c.dueAt,
+          ...(ticket ? { ticketId: c.ticketId, ticket: c.ticket } : {}),
         },
         tx
       )
@@ -591,7 +598,12 @@ async function dispatchConversationSlaTimer(
     })
   } catch (err) {
     log.error(
-      { err, conversationId: c.conversationId, clock: c.clock },
+      {
+        err,
+        conversationId: c.conversationId,
+        ticketId: ticket ? c.ticketId : undefined,
+        clock: c.clock,
+      },
       `${type} dispatch failed; continuing the rest of the batch`
     )
     return false
@@ -625,9 +637,9 @@ async function dispatchConversationSlaTimer(
  * reaching here has a dispatch target. The count includes recovered
  * markers for events already committed by an older worker.
  *
- * Conversation timers claim the clock and write the event in one
- * transaction. A stale scan writes neither. The ticket passes below still
- * claim after dispatch, so a failed enqueue leaves them retryable.
+ * Conversation timers and ticket breaches claim the clock and write the
+ * event in one transaction. A stale scan writes neither. Ticket warnings
+ * still claim after dispatch.
  */
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   let fired = 0
@@ -635,7 +647,7 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   const leadMinutes = await resolveBreachLeadMinutes()
   const candidates = await sweepApproachingSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(candidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    if (await dispatchConversationSlaTimer(c, 'warning', now)) fired++
+    if (await dispatchScannedSlaTimer(c, 'warning', now)) fired++
   })
 
   // Ticket-anchored TTR pass — same lead window, same trigger type; the
@@ -668,31 +680,13 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   const breachSince = await slaBreachEventsSince(now)
   const breachCandidates = await sweepSlaBreachTriggers(now, breachSince)
   await mapWithConcurrency(breachCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    if (await dispatchConversationSlaTimer(c, 'breach', now)) fired++
+    if (await dispatchScannedSlaTimer(c, 'breach', now)) fired++
   })
 
   // Ticket-anchored TTR pass — see the approaching_breach ticket pass above.
   const ticketBreachCandidates = await sweepTicketSlaBreachTriggers(now, undefined, breachSince)
   await mapWithConcurrency(ticketBreachCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.breached:ticket:${c.ticketId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaBreached(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-        ticketId: c.ticketId,
-        ticket: c.ticket,
-      })
-    } catch (err) {
-      log.error(
-        { err, ticketId: c.ticketId, clock: c.clock },
-        'sla.breached ticket dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimTicketSlaTimerTriggerMarker(c, 'breach', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'breach', now)) fired++
   })
 
   return fired

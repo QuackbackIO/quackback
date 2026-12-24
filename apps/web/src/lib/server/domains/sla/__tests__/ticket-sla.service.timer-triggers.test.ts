@@ -1,10 +1,8 @@
 /**
  * Real-DB coverage for the ticket-anchored TTR clock's two timer-driven
  * trigger scans (support platform §4.6): sweepApproachingTicketSlaBreaches /
- * sweepTicketSlaBreachTriggers, plus the post-enqueue claim
- * (claimTicketSlaTimerTriggerMarker). Same claim-after-enqueue contract as
- * the conversation side (see sla.service.timer-triggers.test.ts's module
- * doc): the scans are UNCLAIMED and the caller claims per dispatched
+ * sweepTicketSlaBreachTriggers, plus claimTicketSlaTimerTriggerMarker.
+ * The scans leave the marker for the caller to claim per dispatched
  * candidate. The ticket-specific wrinkle: a BACK-OFFICE ticket (no linked
  * CUSTOMER conversation) is never returned as a candidate — its marker is
  * claimed INLINE instead, so later ticks stop re-scanning a candidate that
@@ -312,6 +310,23 @@ describe.skipIf(!fixture.available)('ticket SLA timer-trigger scans (real DB, ro
   })
 
   describe('sweepTicketSlaBreachTriggers + claimTicketSlaTimerTriggerMarker(breach)', () => {
+    it('leaves the ticket breach eligible after a failed transaction', async () => {
+      const { ticketId } = await seedTicket({ linked: true })
+      const policy = await createSlaPolicy({ name: 'TTR', timeToResolveTargetSecs: 3600 })
+      await applySlaToTicket(ticketId, policy.id, new Date('2026-01-05T10:00:00Z'))
+      const now = new Date('2026-01-05T11:05:00Z')
+      const [breach] = await sweepTicketSlaBreachTriggers(now)
+      expect(breach.ticketId).toBe(ticketId)
+      await expect(
+        testDb.transaction(async (tx) => {
+          expect(await claimTicketSlaTimerTriggerMarker(breach, 'breach', now, tx)).toBe(true)
+          throw new Error('event unavailable')
+        })
+      ).rejects.toThrow('event unavailable')
+      expect((await loadStamp(ticketId))?.resolutionBreachTriggerFiredAt).toBeFalsy()
+      expect(await sweepTicketSlaBreachTriggers(now)).toEqual([breach])
+    })
+
     it('scans an overdue, unsettled TTR clock; the claim stamps the trigger marker exactly once', async () => {
       const { ticketId, conversationId } = await seedTicket({ linked: true })
       const policy = await createSlaPolicy({ name: 'TTR', timeToResolveTargetSecs: 3600 })
