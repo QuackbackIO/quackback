@@ -46,6 +46,8 @@ resource('/ticket-types/{ticketTypeId}', 'Tickets', {
   get: { summary: 'Inspect a ticket type and its form', data: kind, notFound },
   patch: {
     summary: 'Change the name, category or form of a ticket type',
+    description:
+      'Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.',
     body: editTicketType,
     notFound,
     data: kind,
