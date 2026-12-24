@@ -260,12 +260,15 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
   return Boolean(row)
 }
 
-// A prior handoff or close cannot answer a newer manual AI wait. Check
+type AssistantWaitEvent =
+  'conversation.status_changed' | 'assistant.handed_off' | 'assistant.resolved'
+
+// A prior AI outcome or close cannot answer a newer manual AI wait. Check
 // the same boundary on interruption. With no event or cutoff, keep the
 // usual behaviour for older jobs and runs.
 export function unseenByManualRun(
   conversationId: ConversationId,
-  type: 'message.created' | 'conversation.status_changed' | 'assistant.handed_off',
+  type: 'message.created' | AssistantWaitEvent,
   eventId: string
 ) {
   return sql`NOT EXISTS (
@@ -297,7 +300,7 @@ export function unseenByManualRun(
  */
 export async function findWaitingCustomerFacingRun(
   conversationId: ConversationId,
-  cause?: { id: string; type: 'conversation.status_changed' | 'assistant.handed_off' }
+  cause?: { id: string; type: AssistantWaitEvent }
 ): Promise<Pick<WorkflowRun, 'id' | 'cursor'> | null> {
   const [row] = await db
     .select({ id: workflowRuns.id, cursor: workflowRuns.cursor })

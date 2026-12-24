@@ -193,8 +193,8 @@ async function prepareBlocks(
 }
 
 // Start means the durable insert, not the earlier eligibility check. Include
-// messages and status events already saved when that insert takes the
-// conversation lock. Later closes can still end a wait, even on retry.
+// messages and AI outcomes already saved when that insert takes the
+// conversation lock. Later outcomes can still end a wait, even on retry.
 async function manualStartCursor(tx: Transaction, conversationId: ConversationId) {
   await tx
     .select({ id: conversations.id })
@@ -210,7 +210,7 @@ async function manualStartCursor(tx: Transaction, conversationId: ConversationId
        order by ${events.id} desc limit 1),
       (select ${events.id} from ${events}
        where ${events.entityType} = 'conversation' and ${events.entityId} = ${conversationId}
-         and ${events.type} in ('conversation.status_changed', 'assistant.handed_off')
+         and ${events.type} in ('conversation.status_changed', 'assistant.handed_off', 'assistant.resolved')
        order by ${events.id} desc limit 1)
     )::text as through
   `)
