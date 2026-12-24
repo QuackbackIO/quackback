@@ -176,14 +176,6 @@ export async function createTicketCore(
     throw new InternalError('NO_DEFAULT_STATUS', 'No default ticket status is configured')
   }
 
-  // CONVERGENCE PHASE 4 derivation: when a registry type is chosen, its
-  // category IS tickets.type (a mismatched explicit category is rejected);
-  // without one the legacy explicit-category path stands.
-  const resolvedType = await resolveTicketTypeForCreate({
-    ticketTypeId: input.ticketTypeId,
-    category: input.type,
-  })
-
   // Same sanitize/validate idioms as insertTicketMessage (ticket-message.service):
   // sanitize the doc, cap/validate attachments, derive the plaintext mirror from
   // the doc when the raw description is blank, and let a text-less rich doc
@@ -211,25 +203,31 @@ export async function createTicketCore(
   const hasOpeningMessage =
     !!resolvedDescription.trim() || openingAttachments.length > 0 || !!fallbackLabel
 
-  // CONVERGENCE PHASE 1b (see the doc header for the full contract + gating
-  // table): only the flagged customer-intake paths, and only a CUSTOMER ticket
-  // WITH a requester, gain a backing conversation. Everything else (agent
-  // standalone create, back-office/tracker, requester-less API/MCP creates)
-  // takes the legacy shape unchanged.
-  const wantsBackingConversation =
-    input.withBackingConversation === true &&
-    resolvedType.category === 'customer' &&
-    !!input.requesterPrincipalId
-  // The opening message rides the Phase 1a redirect onto the backing
-  // conversation AFTER commit — except the un-attributable edge: an
-  // agent-authored opening whose actor carries no principal id (a bare service
-  // actor; every real API/MCP actor resolves one) can't be attributed by the
-  // redirect's delegates, so it keeps the legacy in-transaction ticket-parented
-  // insert, which the union loader reads identically.
-  const openingViaRedirect =
-    wantsBackingConversation && hasOpeningMessage && (filedByRequester || !!actor.principalId)
-
   const created = await db.transaction(async (tx) => {
+    // Read and hold the type before choosing the category or creating its
+    // conversation. A concurrent move must finish first or see this ticket.
+    const resolvedType = await resolveTicketTypeForCreate(
+      { ticketTypeId: input.ticketTypeId, category: input.type },
+      tx
+    )
+    // CONVERGENCE PHASE 1b (see the doc header for the full contract + gating
+    // table): only the flagged customer-intake paths, and only a CUSTOMER ticket
+    // WITH a requester, gain a backing conversation. Everything else (agent
+    // standalone create, back-office/tracker, requester-less API/MCP creates)
+    // takes the legacy shape unchanged.
+    const wantsBackingConversation =
+      input.withBackingConversation === true &&
+      resolvedType.category === 'customer' &&
+      !!input.requesterPrincipalId
+    // The opening message rides the Phase 1a redirect onto the backing
+    // conversation AFTER commit — except the un-attributable edge: an
+    // agent-authored opening whose actor carries no principal id (a bare service
+    // actor; every real API/MCP actor resolves one) can't be attributed by the
+    // redirect's delegates, so it keeps the legacy in-transaction ticket-parented
+    // insert, which the union loader reads identically.
+    const openingViaRedirect =
+      wantsBackingConversation && hasOpeningMessage && (filedByRequester || !!actor.principalId)
+
     // PHASE 1b (1/3): the backing conversation FIRST, so the pair is
     // identity-consistent by construction — visitorPrincipalId IS the ticket's
     // requester. (Legacy edge, NOT this phase: a pre-1a pair can have
@@ -350,7 +348,7 @@ export async function createTicketCore(
         .limit(1)
       if (creator) await subscribeToTicket(creatorWatcher, ticket.id, 'manual', { tx })
     }
-    return { ticket, backingConversation }
+    return { ticket, backingConversation, openingViaRedirect }
   })
 
   // PHASE 1b post-commit, backing conversations only — the side-effect gating
@@ -364,7 +362,7 @@ export async function createTicketCore(
   let ticket: Ticket = created.ticket
   if (created.backingConversation) {
     const backingConversation = created.backingConversation
-    if (openingViaRedirect) {
+    if (created.openingViaRedirect) {
       // The opening message through the insertTicketMessage choke point: the
       // Phase 1a redirect lands it on the conversation with the full write
       // pipeline (last-message denorm, wait clock, read stamps,
