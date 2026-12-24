@@ -10,6 +10,9 @@
  */
 import {
   db,
+  eq,
+  sql,
+  workflowRuns,
   workflowRunEvents,
   type Workflow,
   type WorkflowRun,
@@ -30,10 +33,22 @@ export async function logRunEvent(
   kind: string,
   executor: Executor = db
 ): Promise<void> {
+  const id = runId as WorkflowRun['id']
+  // A visitor can sign in while a step is running. The merge moves runs
+  // before their history. Lock the run in the insert so either the merge
+  // picks up this entry or we see its new subject. A group message can
+  // belong to someone other than the conversation's visitor.
+  const subject =
+    subjectPrincipalId === null
+      ? null
+      : sql`(
+    SELECT ${workflowRuns.subjectPrincipalId} FROM ${workflowRuns}
+    WHERE ${eq(workflowRuns.id, id)} FOR NO KEY UPDATE
+  )`
   await executor.insert(workflowRunEvents).values({
-    runId: runId as WorkflowRun['id'],
+    runId: id,
     workflowId: workflowId as Workflow['id'],
-    subjectPrincipalId,
+    subjectPrincipalId: subject,
     kind,
   })
 }

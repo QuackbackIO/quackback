@@ -1140,6 +1140,15 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         .from(workflowRunEvents)
         .where(and(eq(workflowRunEvents.workflowId, wf.id), eq(workflowRunEvents.kind, 'started')))
       expect(starts.map((row) => row.subjectPrincipalId).sort()).toEqual([sender, other].sort())
+      const completions = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(
+          and(eq(workflowRunEvents.workflowId, wf.id), eq(workflowRunEvents.kind, 'completed'))
+        )
+      expect(completions.map((row) => row.subjectPrincipalId).sort()).toEqual(
+        [sender, other].sort()
+      )
     })
 
     it('re-checks the cap authoritatively at insert time: a second call sees the first started event and is denied', async () => {
