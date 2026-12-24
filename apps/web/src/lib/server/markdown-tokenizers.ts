@@ -373,7 +373,10 @@ function textAsParagraphs(tokens: MarkdownToken[]): MarkdownToken[] {
   return tokens.map((token) => (isBlockText(token) ? { ...token, type: 'paragraph' } : token))
 }
 
-/** The starter kit, with lists that keep the formatting of every run of text in an item. */
+/**
+ * The starter kit, with lists that keep the formatting of every run of text in
+ * an item, and code blocks that are kept when their fence is indented.
+ */
 export const LocalStarterKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((extension) => {
@@ -390,6 +393,23 @@ export const LocalStarterKit = StarterKit.extend({
             const item = parse({ ...token, tokens: [first] }, helpers) as JSONContent
             const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
             return { ...item, content: [...item.content!, ...parseBlocks(textAsParagraphs(rest))] }
+          },
+        })
+      }
+      if (extension.name === 'codeBlock') {
+        return extension.extend({
+          // A fence may be indented by up to three spaces, as it often is in a
+          // list. The stock node drops the block unless its source starts with
+          // the fence itself. The parser takes the indent off the lines inside
+          // for a fence of backticks, and not for one of tildes.
+          parseMarkdown(token, helpers) {
+            const indent = /^ {1,3}(?=(```|~~~))/.exec(token.raw ?? '')
+            if (!indent) return this.parent!(token, helpers)
+            const text =
+              indent[1] === '~~~'
+                ? token.text?.replace(new RegExp(`^ {1,${indent[0].length}}`, 'gm'), '')
+                : token.text
+            return this.parent!({ ...token, raw: token.raw!.trimStart(), text }, helpers)
           },
         })
       }
