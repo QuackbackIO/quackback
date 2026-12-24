@@ -1,7 +1,7 @@
 /** Compare the public handoff with the dispatch event and target team.
  * A local classifier's pending reply lets us stop the worker at a real boundary. */
 import { toUuid, type ConversationId } from '@quackback/ids'
-import { runsFor, withWorkflows, type WorkflowSpec } from '../../support/automation'
+import { runsFor, waitForRun, withWorkflows, type WorkflowSpec } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
@@ -705,6 +705,234 @@ for (const at of assignmentFaults) {
           await clear()
           await app.start(request)
           if (original) await fnOk(admin, 'updateConversationAttributeFn', original)
+        } finally {
+          try {
+            await unsubscribe(api, hook)
+          } finally {
+            await Promise.all([api.dispose(), admin.dispose(), visitor.dispose()])
+          }
+        }
+      }
+    }
+  )
+}
+
+// Exhaust the original job after a transfer is already visible. A final
+// write rejection and a dead worker take different paths in the queue.
+for (const mode of ['succeed on five', 'reject on five', 'stop on five'] as const) {
+  test(
+    'finish a handoff after four interruptions (' + mode + ')',
+    async ({ baseURL, playwright, request, marker, newTeammate }) => {
+      test.setTimeout(180000)
+      const sql = supportDb()
+      await app.start(request)
+      const agent = await newTeammate({ roleKey: 'admin' })
+      const admin = await agent.api(playwright)
+      const api = await playwright.request.newContext({
+        baseURL,
+        extraHTTPHeaders: {
+          authorization: 'Bearer ' + createSupportApiKey(agent.email),
+          [CLIENT_IP_HEADER]: clientIpFor(marker),
+          connection: 'close',
+        },
+      })
+      const other = await newTeammate({ roleKey: 'support_lead' })
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      let hook: Awaited<ReturnType<typeof subscribe>> | undefined
+      let online: Awaited<ReturnType<typeof goOnline>> | undefined
+      let attr: { id: string; aiDetect: boolean } | undefined
+      const clear = () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
+      try {
+        await clear()
+        const subscription = await subscribe(api, marker, [
+          'assistant.handed_off',
+          'conversation.assigned',
+        ])
+        hook = subscription
+        const attrs = await fnOk<{ key: string; id: string; aiDetect: boolean }[]>(
+          admin,
+          'listConversationAttributesFn',
+          {},
+          { method: 'GET' }
+        )
+        const def = attrs.find((d) => d.key === 'issue_type')!
+        attr = { id: def.id, aiDetect: def.aiDetect }
+        await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+        await fnOk(admin, 'updateConversationRoutingFn', {
+          enabled: true,
+          strategy: 'auto_assign_active',
+        })
+        await scriptAssistantOutcome(marker, 'explicit_request')
+        await fakeAi.script({
+          marker: classify,
+          times: 1,
+          holdClassification: true,
+          json: { results: [] },
+        })
+        const triage: WorkflowSpec = {
+          name: 'Escalate duplicate charges ' + marker,
+          triggerType: 'conversation.created',
+          class: 'customer_facing',
+          live: true,
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              { id: 'answer', type: 'let_assistant_answer' },
+              {
+                id: 'escalate',
+                type: 'action',
+                action: { type: 'set_priority', priority: 'high' },
+              },
+              { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            ],
+            edges: [
+              { from: 'start', to: 'answer' },
+              { from: 'answer', branch: 'escalated', to: 'escalate' },
+              { from: 'answer', to: 'resolved' },
+            ],
+          },
+        }
+        await withWorkflows([triage], async ([id]) => {
+          const { conversationId: chat } = await customerSays(
+            visitor,
+            'Can a person check this charge for me? ' + marker
+          )
+          await fakeAi.waitForHeldAnswer(classify)
+          const first = await waitForRun(chat, id, 'waiting')
+          expect(first.cursor.waitKind).toBe('assistant')
+          expect(
+            (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
+          ).toHaveLength(1)
+          await app.crash()
+          await fakeAi.releaseAnswer(classify)
+          const [held] =
+            await sql`UPDATE job_queue SET status='pending',locked_until=null,locked_by=null,lease_token=null,
+        run_at=now()+interval '1 hour' WHERE queue=${delivery} AND payload->>'conversationId'=${chat}
+        AND status='running' RETURNING job_id,attempts,max_attempts`
+          expect(held).toMatchObject({ attempts: 1, max_attempts: 5 })
+          const job = held.job_id
+          const wake = () =>
+            sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending'`
+          const current = async () =>
+            (
+              await sql`SELECT attempts,status,payload->>'dispatched' AS recorded FROM job_queue WHERE job_id=${job}`
+            )[0]
+          await fakeAi.clear(classify)
+          await fakeAi.script({
+            marker: classify,
+            holdClassification: mode === 'stop on five',
+            json: { results: [] },
+          })
+          await app.start(request)
+          online = await goOnline(other)
+          await sql.begin(async (tx) => {
+            await tx`SET LOCAL idle_in_transaction_session_timeout='90s'`
+            await tx`SET LOCAL lock_timeout='8s'`
+            await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+            const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+            const goal = mode === 'reject on five' ? 5 : 4
+            for (let times = 2; times <= goal; times++) {
+              await wake()
+              const writer = await pollFor(
+                'assignment attempt ' + times,
+                async () =>
+                  (
+                    await sql`SELECT pid FROM pg_stat_activity
+           WHERE datname=current_database() AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+           AND query ILIKE '%insert%conversation_messages%'`
+                  )[0],
+                { timeoutMs: 21000 }
+              )
+              expect(await current()).toMatchObject({ status: 'running', attempts: times })
+              const [cancelled] =
+                await sql`SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity
+           WHERE pid=${writer.pid} AND datname=current_database() AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+           AND query ILIKE '%insert%conversation_messages%'`
+              expect(cancelled?.ok).toBe(true)
+              if (times < 5) {
+                await pollFor(
+                  'assignment rollback ' + times,
+                  async () => {
+                    const r = await current()
+                    return r.status === 'pending' || r.attempts > times ? r : null
+                  },
+                  { timeoutMs: 15500 }
+                )
+              }
+            }
+          })
+          await wake()
+          if (mode === 'stop on five') {
+            await fakeAi.waitForHeldAnswer(classify)
+            expect(await current()).toMatchObject({ status: 'running', attempts: 5 })
+            await app.crash()
+            online.close()
+            await fakeAi.releaseAnswer(classify)
+            await fakeAi.clear(classify)
+            await fakeAi.script({ marker: classify, json: { results: [] } })
+            await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE job_id=${job} AND status='running'`
+            await app.start(request)
+          }
+          const end = await pollFor(
+            'final decision',
+            async () => {
+              const r = await current()
+              return ['succeeded', 'failed'].includes(r.status) ? r : null
+            },
+            { timeoutMs: 30000 }
+          )
+          // A completed retry and a dead worker both return to the same
+          // maintenance pass. A second pass must never repeat the handoff.
+          for (let i = 0; i < 2; i++) {
+            expect(await runSweep(request, 'workflow-sweep')).toMatchObject({
+              ok: true,
+              job: 'workflow-sweep',
+            })
+          }
+          const actual = await conversationState(chat)
+          const seen = await sql`SELECT type FROM events WHERE entity_id=${chat}
+       AND type IN ('assistant.handed_off','conversation.assigned')`
+          const notices = await systemNotices(chat)
+          const snap = {
+            mode,
+            ...(await current()),
+            assigned: !!actual.assignedAgent,
+            assignedEvents: seen.filter((r) => r.type === 'conversation.assigned').length,
+            assignedNotes: (await assignmentNotices(chat)).length,
+            transferEvents: seen.filter((r) => r.type === 'assistant.handed_off').length,
+            transfers: notices.filter((n) => n.kind === 'assistant_handoff').length,
+          }
+          expect(end.status).toBe(mode === 'succeed on five' ? 'succeeded' : 'failed')
+          const routed = mode !== 'reject on five'
+          expect
+            .soft(snap)
+            .toMatchObject({
+              assigned: routed,
+              assignedEvents: routed ? 1 : 0,
+              assignedNotes: routed ? 1 : 0,
+              transfers: 1,
+              transferEvents: 1,
+              attempts: 5,
+              recorded: 'true',
+            })
+          if (snap.transferEvents) {
+            const sent = await deliveriesOf(marker, 'assistant.handed_off', chat)
+            expect(sent).toHaveLength(1)
+            expectSigned(sent[0], subscription.secret)
+            await waitForRun(chat, id, 'done')
+          }
+          expect.soft(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+          const [chatRow] =
+            await sql`SELECT priority FROM conversations WHERE id=${toUuid(chat as ConversationId)}`
+          expect(chatRow.priority).toBe('high')
+        })
+      } finally {
+        online?.close()
+        try {
+          await clear()
+          await app.start(request)
+          if (attr) await fnOk(admin, 'updateConversationAttributeFn', attr)
         } finally {
           try {
             await unsubscribe(api, hook)
