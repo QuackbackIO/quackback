@@ -96,7 +96,7 @@ it('returns a conflict to the losing promotion and keeps one default', async () 
   const results = await writes
   expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
   expect(results.find((r) => r.status === 'rejected')).toMatchObject({
-    reason: { code: 'CONFLICT' },
+    reason: { code: 'TICKET_TYPE_DEFAULT_CHANGED' },
   })
   const active = await defaults()
   expect(active).toHaveLength(1)
@@ -114,7 +114,9 @@ it('keeps the new default if a promotion wins while restoring the old one', asyn
     await waitForWriters(1)
     await updateTicketType(active.id, { isDefault: true })
   })
-  expect(await restore).toMatchObject([{ status: 'rejected', reason: { code: 'CONFLICT' } }])
+  expect(await restore).toMatchObject([
+    { status: 'rejected', reason: { code: 'TICKET_TYPE_DEFAULT_CHANGED' } },
+  ])
   expect((await restoreTicketType(old.id)).isDefault).toBe(false)
   expect((await defaults()).map(({ id }) => id)).toEqual([active.id])
 })

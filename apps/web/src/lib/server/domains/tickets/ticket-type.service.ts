@@ -297,7 +297,7 @@ function throwTicketTypeError(error: unknown, slug?: string): never {
   }
   if (constraint === 'ticket_types_one_default_per_category_uq') {
     throw new ConflictError(
-      'CONFLICT',
+      'TICKET_TYPE_DEFAULT_CHANGED',
       'The default changed. Reload the ticket types and try again.'
     )
   }
