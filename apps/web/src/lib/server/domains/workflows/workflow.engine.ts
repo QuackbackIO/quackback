@@ -561,11 +561,13 @@ class RatingSuperseded extends Error {}
 class HandoffClosed extends Error {}
 
 // A survey can thank the customer without reopening their conversation.
-// Handoff menus, estimates and ticket forms still need an open conversation.
+// Other handoff prompts, estimates and forms still need an open conversation.
 function handoffStep(action: WalkResult['actions'][number], afterRating: boolean) {
   if (action.type === 'snooze') return afterRating ? null : 'snooze'
   if (action.type !== 'send_block') return null
   if (action.block.kind === 'buttons') return 'reply_buttons'
+  if (action.block.kind === 'collect') return 'collect_data'
+  if (action.block.kind === 'collectReply') return 'collect_reply'
   if (action.block.kind === 'replyTime') return 'show_reply_time'
   if (action.block.kind === 'ticketForm') return 'send_ticket_form'
   if (action.block.kind === 'message' && !afterRating) return 'message'
@@ -878,7 +880,7 @@ async function runPlanAndSettle(
       } catch (err) {
         if (handoff && err instanceof HandoffClosed) {
           effects.started = previousEffects
-          // An unanswered menu cannot select a path, even if this step is retried.
+          // An unanswered prompt cannot select a path, even if this step is retried.
           if (interactive) parkedBlockSkipped = true
           if (!(await finishSkipped(index, `handoff_skipped:closed:${handoff}`))) {
             return currentRun(run.id)
