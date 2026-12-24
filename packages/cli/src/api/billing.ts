@@ -214,10 +214,18 @@ const actions: Record<Action, string> = {
   'branding-remove': 'Remove the branding add-on',
 }
 
+const trialCancellationWarning =
+  'This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.'
+
+const brandingChecks =
+  'Run quackback billing status to check the add-on after the change. Updates can take time to appear. Run quackback billing invoices to check for charges or credits.'
+
 function missingTerms(action: Action, trialActive = false) {
+  if (action === 'branding-remove')
+    return 'Approval can restore Quackback branding immediately. ' + brandingChecks
   if (action === 'cancel')
     return trialActive
-      ? 'This ends your trial now and moves the workspace to Free. Any separate branding add-on stays active and is still billed.'
+      ? trialCancellationWarning
       : 'The review does not show the end date. After approval, run quackback billing status to check the plan and any scheduled end date.'
   if (action === 'trial')
     return 'This trial does not start a paid plan or charge you. Run quackback billing status after you approve to see when it ends.'
@@ -250,9 +258,24 @@ function approvalWarnings(t: BillingReview['terms']): string[] {
   return warnings
 }
 
+function isTrialCancellation(status: string, terms: BillingReview['terms']) {
+  return status === 'downgraded' && terms.selection.action === 'cancel' && terms.trialActive
+}
+
 function summary(review: BillingReview, origin: string) {
   const t = review.terms,
     s = t.selection
+  // A receipt confirms the end of the trial. A separate grant can keep
+  // the workspace on a higher plan, so Free is only the requested plan.
+  if (isTrialCancellation(review.status, t)) {
+    return [
+      origin + ' · ' + review.workspaceId,
+      'Trial    ' + sanitize(t.currentPlan),
+      'Request  ' + actions.cancel,
+      'Review   ' + review.reviewId,
+    ].join('\n')
+  }
+  const endingTrial = s.action === 'cancel' && t.trialActive
   const lines = [
     origin + ' · ' + review.workspaceId,
     'Before   ' +
@@ -262,20 +285,25 @@ function summary(review: BillingReview, origin: string) {
         .join(' · '),
     t.renewalAt ? 'Renewal  ' + sanitize(t.renewalAt) : '',
     t.cancellationAt ? 'Ends     ' + sanitize(t.cancellationAt) : '',
-    t.trialActive && t.trialEndsAt ? 'Trial ends ' + sanitize(t.trialEndsAt) : '',
+    t.trialActive && t.trialEndsAt
+      ? (endingTrial ? 'Original trial end  ' : 'Trial ends ') + sanitize(t.trialEndsAt)
+      : '',
     t.scheduledDowngrade ? pendingLine(t.scheduledDowngrade) : '',
-    'Change   ' +
-      (s.action === 'resume' && t.scheduledDowngrade
-        ? 'Cancel the downgrade and keep the current plan'
-        : actions[s.action]) +
+    (endingTrial && review.status !== 'reviewed' ? 'Request  ' : 'Change   ') +
+      (endingTrial
+        ? 'End the trial'
+        : s.action === 'resume' && t.scheduledDowngrade
+          ? 'Cancel the downgrade and keep the current plan'
+          : actions[s.action]) +
       (s.action === 'portal' ? ' (' + s.flow + ')' : ''),
     t.effectiveAt ? 'Starts   ' + t.effectiveAt : '',
     ['portal', 'branding-remove', 'branding'].includes(s.action)
       ? ''
-      : 'Plan     ' + [t.planId, t.billingPeriod].filter(Boolean).join(' · '),
+      : (endingTrial ? 'Requested plan   ' : 'Plan     ') +
+        [t.planId, t.billingPeriod].filter(Boolean).join(' · '),
     t.trialDays ? 'Trial    ' + t.trialDays + ' days' : '',
     t.planCents != null
-      ? 'Plan     ' +
+      ? (endingTrial ? 'Requested price  ' : 'Plan     ') +
         money(t.planCents) +
         (t.billingPeriod ? ' / ' + (t.billingPeriod === 'annual' ? 'year' : 'month') : '')
       : '',
@@ -288,7 +316,9 @@ function summary(review: BillingReview, origin: string) {
         : '',
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
-    ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
+    ...(t.impact?.featuresDisabled ?? []).map(
+      (f) => (endingTrial ? 'May lose ' : 'Lose     ') + sanitize(f)
+    ),
     'Review   ' + review.reviewId + ' · ' + review.status,
     review.status === 'reviewed' ? 'Expires  ' + sanitize(review.expiresAt) : '',
   ]
@@ -341,7 +371,8 @@ const checkPayment =
 const hints: Record<string, string> = {
   BILLING_NOT_UPGRADE:
     'For a change of period use billing switch. For a lower plan use billing downgrade.',
-  BILLING_NOT_DOWNGRADE: 'Choose a lower plan. Use billing cancel to return to Free.',
+  BILLING_NOT_DOWNGRADE:
+    'Choose a lower plan. To cancel a subscription or end a trial, run quackback billing cancel --dry-run to preview the change.',
   BILLING_ALREADY_ON_PLAN: 'This subscription already has that plan and period.',
   BILLING_USE_RESUME:
     'Your plan is set to end. Run quackback billing resume --dry-run to review automatic renewal before changing plans.',
@@ -432,6 +463,12 @@ const receiptFacts: Record<string, string> = {
   updated: 'The subscription changed. Payment may still be due.',
 }
 
+function receiptFact(status: string, terms: BillingReview['terms']) {
+  return isTrialCancellation(status, terms)
+    ? 'The trial ended. This change did not cancel billing for any separate branding add-on. Updates can take time to appear.'
+    : receiptFacts[status]
+}
+
 // A change receipt and an invoice describe different outcomes. The provider
 // can change the plan and leave the invoice open after a failed payment.
 function receiptGuidance(human: string, status: string, terms: BillingReview['terms']) {
@@ -469,9 +506,11 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
     status === 'started' ||
     status === 'already_started'
   ) {
-    const note = receiptFacts[status] + ' ' + checkStatus
+    const note = receiptFact(status, terms) + ' ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
+  if (status === 'updated' && action === 'branding-remove')
+    return { meta: { note: brandingChecks }, human: human + '\n' + brandingChecks }
   if (status === 'updated' && chargeActions.includes(action)) {
     const note =
       action === 'downgrade'
@@ -488,7 +527,7 @@ function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
   const human = summary(review, origin)
   if (unavailable) {
     const note = [
-      receiptFacts[review.status],
+      receiptFact(review.status, review.terms),
       'Cloud billing data is unavailable. Wait for it to return before starting or approving a change.',
       'Then check quackback billing status or contact support with the review ID.',
     ]
@@ -570,7 +609,7 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
   const data = { workspaceId, reviewId, status, replayed }
   let human =
     'Billing ' +
-    status.replaceAll('_', ' ') +
+    (isTrialCancellation(status, review.terms) ? 'receipt' : status.replaceAll('_', ' ')) +
     ' · ' +
     reviewId +
     (replayed ? ' (previous result)' : '')
@@ -881,7 +920,12 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
 
 function approvalGuidance(action: Action): string {
   const warning = missingTerms(action)
-  if (action === 'cancel') return ' This ends an active trial immediately. ' + warning
+  if (action === 'cancel')
+    return (
+      ' If you cancel an active trial, the preview says "' +
+      trialCancellationWarning +
+      '" For other cancellations, run quackback billing status after approval to check the plan and any scheduled end date.'
+    )
   if (warning) return ' ' + warning
   if (action === 'downgrade')
     return ' A scheduled downgrade starts at the next renewal. Scheduling creates no charge or credit. Check the start date in the review (data.terms.effectiveAt in JSON). Without a start date, approval may charge your saved payment method immediately or require checkout.'
@@ -937,7 +981,7 @@ export function billingCommands(): Spec[] {
         ? 'Run quackback billing plans to compare plans and prices.'
         : undefined,
       description:
-        actions[action] +
+        (action === 'cancel' ? 'Cancel a subscription or end a trial' : actions[action]) +
         '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
         approvalGuidance(action),
       effect: 'write',
