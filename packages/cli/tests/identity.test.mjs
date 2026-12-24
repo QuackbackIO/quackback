@@ -143,6 +143,341 @@ test('denied access suggests a key check without sending auth status back to its
   assert.match(status.error.hint, /administrator.*key scopes.*role/)
 })
 
+if (process.platform === 'linux') {
+  test('permission hints check the selected workspace even when another profile is the default', async (t) => {
+    const { cli } = await sandbox(t)
+    const name = 'Team.qa-7'
+    const store = {
+      NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
+    }
+    let denial = {}
+    let failureStatus = 403
+    let permissions
+    const selected = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      if (url.pathname === '/api/v1/me/permissions' && permissions)
+        return send({ data: permissions })
+      return send({ error: denial }, failureStatus)
+    })
+    const other = await mock(t, (_, send) =>
+      send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+    )
+    for (const [profile, server] of [
+      [name, selected],
+      ['other', other],
+    ])
+      await cli(['auth', 'login', '--profile', profile, '--url', server.origin, '--with-token'], {
+        input: 'qb_SYNTHETIC_LOGIN\n',
+        env: store,
+      })
+
+    const flag = ['--profile', name]
+    const options = { env: store, code: 1 }
+    const check = 'quackback auth status --profile ' + name
+    for (const failure of [
+      {},
+      { code: 'MISSING_SCOPE' },
+      { message: "This API key is missing the 'read:feedback' scope" },
+    ]) {
+      denial = failure
+      const { error } = await cli(['posts', 'list', ...flag], options)
+      const printed = error.hint.match(/quackback auth status(?: --profile \S+)?/)?.[0]
+      assert.equal(printed, check)
+      const result = await cli(printed.split(' ').slice(1), { env: store })
+      assert.equal(result.data.identity.workspaceId, identity.workspaceId)
+    }
+    denial = { message: "Requires the 'settings.manage' permission" }
+    const { error } = await cli(['posts', 'list'], {
+      env: { ...store, QUACKBACK_PROFILE: name },
+      code: 1,
+    })
+    const printed = error.hint.match(
+      /quackback access check settings\.manage(?: --profile \S+)?/
+    )?.[0]
+    assert.equal(printed, 'quackback access check settings.manage --profile ' + name)
+    const args = printed.split(' ').slice(1)
+    const stillDenied = await cli(args, options)
+    assert.doesNotMatch(stillDenied.error.hint, /access check/)
+    assert.ok(stillDenied.error.hint.includes(check))
+    permissions = [{ permission: 'settings.manage', scope: 'write:settings', allowed: false }]
+    const denied = await cli(args, { env: store, code: 3 })
+    assert.match(denied.error.hint, /administrator.*settings\.manage.*write:settings/)
+    assert.doesNotMatch(denied.error.hint, /auth status/)
+    permissions[0].allowed = true
+    const result = await cli(args, { env: store })
+    assert.equal(result.data.allowed, true)
+    denial = { code: 'GRANT_CEILING' }
+    const ceiling = await cli(['posts', 'list', ...flag], options)
+    const grants = ceiling.error.hint.match(/quackback access permissions(?: --profile \S+)?/)?.[0]
+    assert.equal(grants, 'quackback access permissions --profile ' + name)
+    assert.match(ceiling.error.hint, /write:billing/)
+    const checked = await cli(grants.split(' ').slice(1), { env: store })
+    assert.deepEqual(checked.data, permissions)
+    const deniedExport = await cli(['exports', 'start', ...flag], options)
+    assert.equal(deniedExport.error.code, 'export_access_required')
+    assert.ok(
+      deniedExport.error.hint.includes(
+        'quackback access explain exports start --profile ' + name + ' '
+      )
+    )
+    permissions = undefined
+    const noGrants = await cli(grants.split(' ').slice(1), options)
+    assert.doesNotMatch(noGrants.error.hint, /access permissions/)
+    assert.match(noGrants.error.hint, /administrator/)
+    denial = {}
+    failureStatus = 404
+    const unsupported = await cli(args, options)
+    assert.ok(unsupported.error.hint.includes('quackback doctor --profile ' + name + ' '))
+    const checks = [
+      [404, ['posts', 'get', 'post_' + suffix], 'posts list'],
+      [
+        404,
+        ['posts', 'create', '--title', 'Test', '--board', 'board_' + suffix, '--yes'],
+        'boards list',
+      ],
+      [404, ['posts', 'list'], 'doctor'],
+      [406, ['posts', 'list'], 'doctor'],
+    ]
+    for (const [status, command, suggestion] of checks) {
+      failureStatus = status
+      const { error } = await cli([...command, ...flag], options)
+      assert.equal(error.code, status === 404 ? 'not_found' : 'unsupported_response')
+      assert.ok(error.hint.includes('quackback ' + suggestion + ' --profile ' + name + ' '))
+    }
+    assert.equal(other.calls.length, 1)
+  })
+
+  test('settings suggestions keep the selected profile for undo and recovery', async (t) => {
+    const { cli, origin, state } = await settings(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const profile = ['--profile', 'work']
+    await cli(['auth', 'login', ...profile, '--url', origin, '--with-token'], {
+      input: 'qb_SYNTHETIC_LOGIN\n',
+      env,
+    })
+    await cli([...plan, ...profile], { env, code: 10 })
+    const applied = await cli([...apply, '--yes', '--human', ...profile], { env })
+    assert.ok(
+      applied.stdout.trimEnd().endsWith('quackback settings undo ' + audit + ' --profile work')
+    )
+    state.mode = 'error'
+    const unknown = await cli([...apply, ...profile, '--yes'], { env, code: 12 })
+    assert.match(unknown.error.hint, /settings get messenger --profile work /)
+    assert.equal(state.writes, 2)
+  })
+
+  test('server hints keep the selected profile and exclude server text', async (t) => {
+    const { cli } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const { origin, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      return send(
+        { error: { code: url.searchParams.get('search'), message: 'private details' } },
+        409
+      )
+    })
+    const profile = ['--profile', 'work']
+    await cli(['auth', 'login', ...profile, '--url', origin, '--with-token'], {
+      input: 'qb_SYNTHETIC_LOGIN\n',
+      env,
+    })
+    for (const [code, command] of Object.entries({
+      IMPORT_BOARD_NOT_FOUND: 'boards list',
+      IMPORT_CATEGORY_NOT_FOUND: 'categories list',
+      IMPORT_AUTHOR: 'members list',
+      IMPORT_STATUS: 'statuses list',
+      IMPORT_TAG: 'tags list',
+      IMPORT_VISIBILITY: 'boards list',
+      IMPORT_TARGET_CHANGED: 'import verify',
+      SUPPORT_DISABLED: 'settings plan modules',
+      INVALID_OWNER: 'posts owners',
+      NOT_WATCHING: 'tickets watch',
+      WEBHOOK_CHANGED: 'webhooks get',
+      INTEGRATION_RECONNECTED: 'integrations get',
+      SYNC_INVALID_MAPPING: 'integrations status-sync',
+      SYNC_ALREADY_ENABLED: 'integrations status-sync',
+      INTEGRATION_TARGET_REQUIRED: 'integrations set-destination',
+      INTEGRATION_NOT_ACTIVE: 'integrations get',
+      LAST_SIGN_IN_METHOD: 'identity methods',
+      MAPPING_UNSUPPORTED_STRIPPED: 'identity mapping',
+      PROVIDER_CHANGED: 'identity providers',
+    })) {
+      const { error } = await cli(['posts', 'list', '--search', code, ...profile], { env, code: 1 })
+      assert.equal(error.serverCode, code)
+      assert.ok(error.hint.includes('quackback ' + command + ' --profile work '), code)
+      assert.doesNotMatch(error.hint, /private details/)
+    }
+    assert.ok(calls.every((call) => call.method === 'GET'))
+  })
+
+  test('workspace suggestions keep the selected profile and use valid ticket and connector IDs', async (t) => {
+    const { cli, file } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const ticket = 'ticket_' + suffix
+    const connector = 'connector_' + suffix
+    const operationId = '01cac38c-d33e-4571-8a6f-73afd914b43c'
+    const grant = {
+      permission: 'settings.manage',
+      scope: 'write:settings',
+      allowed: true,
+      permissionHeld: true,
+      scopeHeld: true,
+    }
+    let invalid = false,
+      billing
+    const selected = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      if (url.pathname === '/api/v1/me/permissions') return send({ data: [grant] })
+      if (url.pathname === '/api/v1/ticket-statuses') return send({ data: [] })
+      if (url.pathname === '/api/v1/help-center/articles')
+        return send({ data: [{ id: 'article_' + suffix }] })
+      if (url.pathname === '/api/v1/ai/connectors')
+        return send({ data: { authorizationRequired: true, id: invalid ? 'wrong ID' : connector } })
+      if (url.pathname === '/api/v1/tickets/' + ticket + '/issue-operations/' + operationId)
+        return send({ data: { state: 'pending', operationId: invalid ? 'wrong ID' : operationId } })
+      if (billing && url.pathname === '/api/v1/posts') return send(billing, 402)
+      return send({}, 404)
+    })
+    const other = await mock(t, (_, send) =>
+      send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+    )
+    for (const [name, server] of [
+      ['work', selected],
+      ['work.', other],
+    ])
+      await cli(['auth', 'login', '--profile', name, '--url', server.origin, '--with-token'], {
+        input: 'qb_SYNTHETIC_LOGIN\n',
+        env,
+      })
+    const run = (args, code = 0) => cli([...args, '--profile', 'work'], { env, code })
+    const lookup = ['tickets', 'issue-status', ticket, operationId]
+    const setup = ['connectors', 'create', '--data', '@connector.json', '--yes']
+    await file(
+      'connector.json',
+      JSON.stringify({ name: 'Example', url: 'https://example.test/mcp' })
+    )
+    const pending = await run(lookup)
+    const created = await run(setup)
+    const closed = await run(['tickets', 'resolve', ticket, '--yes'], 1)
+    const missing = await run(['articles', 'list', '--fields', 'id,locale'], 1)
+    const check = await run(['access', 'check', 'unknown.name'], 2)
+    const list = await run(['access', 'commands', '--search', 'tickets', '--human'])
+    billing = { error: 'tier_limit_exceeded', limit: 'maxBoards', current: 2, max: 2 }
+    const limit = await run(['posts', 'list'], 1)
+    billing = { error: 'entitlement_required' }
+    const feature = await run(['posts', 'list'], 1)
+
+    assert.equal(pending.meta.next, 'quackback ' + lookup.join(' ') + ' --profile work')
+    await cli(pending.meta.next.split(' ').slice(1), { env })
+    assert.equal(
+      created.meta.next,
+      'quackback connectors authorize ' + connector + ' --profile work'
+    )
+    assert.match(closed.error.message, /quackback tickets statuses --profile work\s/)
+    assert.match(
+      closed.error.message,
+      /quackback tickets status .* --status .* --profile work(?:\s|$)/
+    )
+    assert.match(missing.error.hint, /quackback articles get .* --profile work(?:\s|$)/)
+    assert.match(check.error.message, /quackback access permissions --profile work\s/)
+    assert.match(list.stdout, /quackback access explain .* --profile work\s/)
+    assert.match(limit.error.hint, /quackback billing usage --profile work\s/)
+    assert.match(feature.error.hint, /quackback billing status --profile work\s/)
+    invalid = true
+    for (const command of [lookup, setup]) {
+      const incomplete = await run(command)
+      assert.equal(incomplete.meta.complete, false)
+      assert.equal(incomplete.meta.next, undefined)
+    }
+    assert.equal(other.calls.length, 1)
+  })
+
+  test('write recovery hints keep the selected profile after a refusal or unclear reply', async (t) => {
+    const { cli } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const flag = ['--profile', 'work']
+    const me = {
+      ...identity,
+      keyKind: 'personal',
+      scopePrincipalId: identity.principalId,
+      scopes: ['write:exports', 'write:feedback', 'write:access'],
+      capabilities: { exportRead: true, exportCreate: true },
+    }
+    let status = 404
+    let reply
+    const { origin, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: me })
+      if (url.pathname === '/api/v1/exports' && status === 409)
+        return send({ error: { code: 'EXPORT_ACTIVE' } }, status)
+      return status === 200 ? send({ data: reply ?? null }) : send({ error: {} }, status)
+    })
+    await cli(['auth', 'login', ...flag, '--url', origin, '--with-token'], {
+      env,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    const post = 'post_' + suffix
+    const invite = 'invite_' + suffix
+    const update = ['posts', 'update', post, '--title', 'Test']
+    const create = ['posts', 'create', '--title', 'Test', '--board', 'board_' + suffix]
+    const batch = [
+      'posts',
+      'bulk-status',
+      '--posts',
+      post,
+      '--status',
+      'post_status_' + suffix,
+      '--notify',
+      'false',
+    ]
+    const read = ['posts get "$POST_ID"', 'comments list "$POST_ID"']
+    const list = ['portal-invitations list --json --all --limit 100']
+    for (const [http, args, suggestions, result] of [
+      [404, ['portal-invitations', 'resend', invite], list],
+      [409, ['portal-invitations', 'cancel', invite], list],
+      [404, update, read],
+      [503, update, read],
+      [200, update, read],
+      [503, batch, read],
+      [200, batch, read, { succeeded: [], failed: [] }],
+      [200, batch, read, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
+      [200, create, ['posts list']],
+      [503, ['exports', 'start'], ['exports list']],
+      [409, ['exports', 'start'], ['exports list']],
+    ]) {
+      status = http
+      reply = result
+      const count = calls.length
+      const code = http === 404 || http === 409 ? 1 : 12
+      const { error } = await cli([...args, ...flag, '--yes'], { env, code })
+      for (const suggestion of suggestions) {
+        assert.ok(error.hint.includes('quackback ' + suggestion + ' --profile work '))
+      }
+      if (code === 12) {
+        assert.equal(error.code, 'outcome_unknown')
+        assert.equal(error.retryable, false)
+      }
+      assert.equal(calls.slice(count).filter((c) => c.method !== 'GET').length, 1)
+    }
+  })
+
+  test('billing access instructions keep the selected profile', async (t) => {
+    const { cli } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const { origin, calls } = await mock(t, (_, send) => send({ data: identity }))
+    await cli(['auth', 'login', '--profile', 'work', '--url', origin, '--with-token'], {
+      input: 'qb_SYNTHETIC_LOGIN\n',
+      env,
+    })
+    const { error } = await cli(['billing', 'status'], { env, code: 1 })
+    assert.equal(error.code, 'billing_access_required')
+    assert.match(error.hint, /auth status --profile work /)
+    assert.deepEqual(
+      calls.map((c) => c.url.pathname),
+      ['/api/v1/me', '/api/v1/me']
+    )
+  })
+}
+
 test('login and setup disable echo before prompting and restore it on cancellation', async (t) => {
   const { cli, file } = await sandbox(t)
   // Record the mode at the instant the prompt becomes visible, without
@@ -294,6 +629,14 @@ test('request guidance matches the failed operation without repeating a write', 
     )
   )
   assert.equal(calls.length, 7)
+
+  const saved = new Client({ origin, key: 'qb_TEST_SUPPLIED', profile: 'work' })
+  await assert.rejects(saved.request('/billing/reviews', { method: 'POST' }), (e) => {
+    assert.equal(e.code, 'conflict')
+    assert.match(e.details.hint, /quackback billing status --profile work /)
+    return true
+  })
+  assert.equal(calls.length, 8)
 
   // Only a direct post update can be checked by reading the post back.
   const post = '/posts/post_' + suffix

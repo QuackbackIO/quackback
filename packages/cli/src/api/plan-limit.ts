@@ -54,7 +54,11 @@ function plan(value: unknown) {
   return typeof value === 'string' && plans.has(value) ? value : undefined
 }
 
-function entitlementProblem(body: Record<string, unknown>, requestId?: string) {
+function entitlementProblem(
+  body: Record<string, unknown>,
+  requestId: string | undefined,
+  profileFlag: string
+) {
   const entitlement =
     typeof body.entitlement === 'string' && Object.hasOwn(features, body.entitlement)
       ? body.entitlement
@@ -81,13 +85,13 @@ function entitlementProblem(body: Record<string, unknown>, requestId?: string) {
       currentPlan,
       requiredPlan,
       retryable: false,
-      hint: 'Ask a billing administrator to check quackback billing status and review feature access.',
+      hint: `Ask a billing administrator to check quackback billing status${profileFlag} and review feature access.`,
     },
     402
   )
 }
 
-function limitHint(limit: string | undefined, max: number | undefined) {
+function limitHint(limit: string | undefined, max: number | undefined, profileFlag: string) {
   // Billing usage does not list the rolling limits for invitation emails.
   if (limit === 'teamInvitesPerDay' || limit === 'portalInvitesPerDay') {
     if (max === 0 || max === undefined) {
@@ -98,12 +102,16 @@ function limitHint(limit: string | undefined, max: number | undefined) {
   if (!limit || limit === 'maxStatusMonitorLocations' || limit === 'apiRequestsPerMinute') {
     return 'Ask a workspace administrator to check this limit before trying again.'
   }
-  return 'Check quackback billing usage or ask a billing administrator to review the plan.'
+  return `Check quackback billing usage${profileFlag} or ask a billing administrator to review the plan.`
 }
 
-export function planLimitProblem(body: unknown, requestId?: string) {
+export function planLimitProblem(
+  body: unknown,
+  requestId: string | undefined,
+  profileFlag: string
+) {
   if (!object(body)) return
-  if (body.error === 'entitlement_required') return entitlementProblem(body, requestId)
+  if (body.error === 'entitlement_required') return entitlementProblem(body, requestId, profileFlag)
   if (body.error !== 'tier_limit_exceeded') return
   const limit =
     typeof body.limit === 'string' && Object.hasOwn(counters, body.limit) ? body.limit : undefined
@@ -126,7 +134,7 @@ export function planLimitProblem(body: unknown, requestId?: string) {
       max,
       current,
       retryable: false,
-      hint: limitHint(limit, max),
+      hint: limitHint(limit, max, profileFlag),
     },
     402
   )
