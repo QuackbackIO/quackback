@@ -4,6 +4,7 @@ import { runsFor, withWorkflows, type WorkflowSpec } from '../../support/automat
 import { pollFor, supportDb } from '../../support/db'
 import { test, expect } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { sink } from '../../support/webhook-sink-client'
 import { createTeam } from '../../support/teammates'
 import {
   mintVisitor,
@@ -84,12 +85,17 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
     'during dispatch',
     'during dispatch with a team wait',
     'after dispatch',
+    'during webhook',
+    'after webhook',
+    'during webhook before wait',
   ] as const) {
     test(
       'a visitor signs in around a queued start (' + triggerType + ', ' + ordering + ')',
       async ({ request, marker, customerEmail }) => {
         test.setTimeout(130000)
         const sql = supportDb()
+        const webhook = ordering.includes('webhook')
+        const park = ordering === 'during webhook before wait'
         const rule: WorkflowSpec = {
           name: 'Prioritise support requests',
           class: 'background',
@@ -99,13 +105,45 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
           graph: {
             nodes: [
               { id: 'start', type: 'trigger' },
+              ...(webhook
+                ? [
+                    {
+                      id: 'lookup',
+                      type: 'action' as const,
+                      action: { type: 'send_webhook' as const, url: sink.url(marker) },
+                    },
+                  ]
+                : []),
               {
                 id: 'priority',
                 type: 'action',
                 action: { type: 'set_priority', priority: 'urgent' },
               },
+              ...(park
+                ? [
+                    { id: 'pause', type: 'wait' as const, seconds: 3600 },
+                    {
+                      id: 'later',
+                      type: 'action' as const,
+                      action: { type: 'set_priority' as const, priority: 'low' as const },
+                    },
+                  ]
+                : []),
             ],
-            edges: [{ from: 'start', to: 'priority' }],
+            edges: [
+              ...(webhook
+                ? [
+                    { from: 'start', to: 'lookup' },
+                    { from: 'lookup', to: 'priority' },
+                  ]
+                : [{ from: 'start', to: 'priority' }]),
+              ...(park
+                ? [
+                    { from: 'priority', to: 'pause' },
+                    { from: 'pause', to: 'later' },
+                  ]
+                : []),
+            ],
           },
         }
         const watchTeam = ordering === 'during dispatch with a team wait'
@@ -147,9 +185,27 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
             expect(
               await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${job} AND status='pending' RETURNING id`
             ).toHaveLength(1)
+          if (webhook) {
+            // Exercise the final attempt. A fresh attempt could reload the
+            // subject from the run and hide a failed transition.
+            expect(
+              await sql`UPDATE job_queue SET attempts=max_attempts-1
+              WHERE job_id=${job} AND status='pending' RETURNING id`
+            ).toHaveLength(1)
+            if (ordering !== 'after webhook') await sink.respondWith(marker, 'hold')
+          }
           await app.crash()
           await app.start(request)
           if (overlap) signedIn = await signInDuringDispatch(job, identify)
+          if (webhook && ordering !== 'after webhook') {
+            try {
+              const [sent] = await sink.waitForDeliveries(marker)
+              expect(sent.status).toBeNull()
+              signedIn = await identify()
+            } finally {
+              await sink.respondWith(marker, 200)
+            }
+          }
           const delivery = await pollFor(
             'the held dispatch to finish',
             async () => {
@@ -167,11 +223,12 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
           const events =
             await sql`SELECT e.kind,e.subject_principal_id=c.visitor_principal_id AS attributed
         FROM workflow_runs r JOIN workflow_run_events e ON r.id=e.run_id JOIN conversations c ON c.id=r.conversation_id
-        WHERE r.conversation_id=${uuid} AND e.kind='started'`
+        WHERE r.conversation_id=${uuid} AND r.id=${runs[0]?.id ?? null} ORDER BY e.kind`
           expect(owner.identified).toBe(true)
-          expect(delivery.status).toBe('succeeded')
+          if (webhook) expect((await sink.deliveries(marker)).map((d) => d.status)).toEqual([200])
+          expect.soft(delivery.status).toBe('succeeded')
           expect.soft(owner.priority).toBe('urgent')
-          expect.soft(runs.map((r) => r.state)).toEqual([watchTeam ? 'waiting' : 'done'])
+          expect.soft(runs.map((r) => r.state)).toEqual([watchTeam || park ? 'waiting' : 'done'])
           if (watchTeam) {
             expect(delivery.attempts).toBe(1)
             expect(runs[0]?.cursor).toMatchObject({
@@ -180,7 +237,13 @@ for (const triggerType of ['message.created', 'conversation.created'] as const) 
             })
           }
           expect.soft(runs[0]?.subject_principal_id).toBe(owner.principal_id)
-          expect.soft(events).toEqual([{ kind: 'started', attributed: true }])
+          expect
+            .soft(events)
+            .toEqual(
+              ['started', watchTeam || park ? 'waiting' : 'completed']
+                .sort()
+                .map((kind) => ({ kind, attributed: true }))
+            )
 
           // A later chat belongs to the same person and must not spend a second slot.
           const {
