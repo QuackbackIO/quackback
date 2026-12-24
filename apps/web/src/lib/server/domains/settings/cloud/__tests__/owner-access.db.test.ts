@@ -11,7 +11,11 @@ import {
   transferWorkspaceOwnershipFn,
   leaveCloudWorkspaceFn,
 } from '@/lib/server/functions/ownership'
-import { wipeCloudWorkspaceFn } from '@/lib/server/functions/workspace-wipe'
+import {
+  previewWorkspaceDeletionFn,
+  wipeCloudWorkspaceFn,
+} from '@/lib/server/functions/workspace-wipe'
+import { ControlPlaneUnavailableError } from '@/lib/server/control-plane/client'
 
 const service = vi.hoisted(() => ({
   owner: vi.fn(),
@@ -25,19 +29,26 @@ const service = vi.hoisted(() => ({
   paused: vi.fn(),
   leave: vi.fn(),
   removeSelf: vi.fn(),
+  fetch: vi.fn(),
 }))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
-vi.mock('@/lib/server/control-plane/client', () => ({
+// The deletion preview and the error class stay real, over a stubbed fetch.
+vi.mock('@/lib/server/workspaces/workspace-context', async (original) => ({
+  ...(await original<typeof import('@/lib/server/workspaces/workspace-context')>()),
+  getCurrentWorkspace: () => ({ id: 'workspace-1' }),
+  getWorkspaceSecretKey: () => 'workspace-a-secret-key-000000000000000000',
+}))
+vi.mock('@/lib/server/control-plane/client', async (original) => ({
+  ...(await original<typeof import('@/lib/server/control-plane/client')>()),
   fetchWorkspaceOwnerEmail: service.owner,
   fetchOwnerWorkspaces: service.list,
   openOwnerWorkspace: service.handoff,
   transferWorkspaceOwnership: service.transfer,
   wipeCloudWorkspace: service.wipe,
   leaveCloudWorkspace: service.leave,
-  ControlPlaneUnavailableError: class extends Error {},
 }))
 vi.mock('@/lib/server/domains/principals/principal.service', () => ({
   leaveTeamSelf: service.removeSelf,
@@ -51,9 +62,9 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
 vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
   enqueueMembershipSync: service.sync,
 }))
-vi.mock('@/lib/server/functions/auth-helpers', () => ({
+vi.mock('@/lib/server/functions/auth-helpers', async (original) => ({
+  ...(await original<typeof import('@/lib/server/functions/auth-helpers')>()),
   requireAuth: service.auth,
-  assertDashboardScope: vi.fn(),
 }))
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -61,6 +72,15 @@ vi.mock('@tanstack/react-start', () => ({
     return f
   },
 }))
+
+const PREVIEW = {
+  host: 'portal.example.test',
+  paid: true,
+  planName: 'Pro',
+  endsAt: '2099-03-12T00:00:00.000Z',
+  purgeAt: '2099-03-22T00:00:00.000Z',
+  openInvoice: false,
+}
 
 const fixture = await createDbTestFixture()
 async function teammate(verified = true) {
@@ -73,7 +93,7 @@ async function teammate(verified = true) {
   await testDb
     .insert(principal)
     .values({ id: principalId, userId: id, role: 'admin', type: 'user', createdAt: new Date() })
-  const actor = { user: { id, email }, principal: { id: principalId } }
+  const actor = { scope: 'dashboard', user: { id, email }, principal: { id: principalId } }
   service.auth.mockResolvedValue(actor)
   service.owner.mockResolvedValue(email)
   return actor
@@ -89,8 +109,15 @@ describe.skipIf(!fixture.available)(
       service.cloud.mockResolvedValue({ enabled: true, canManageBilling: true })
       service.list.mockResolvedValue([{ instanceId: 'other', displayName: 'Synthetic', url: null }])
       service.handoff.mockResolvedValue('https://example.test/session')
+      vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://control.example.test')
+      vi.stubGlobal('fetch', service.fetch)
+      service.fetch.mockImplementation(async () => Response.json(PREVIEW))
     })
-    afterEach(fixture.rollback)
+    afterEach(async () => {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+      await fixture.rollback()
+    })
     afterAll(fixture.close)
 
     it('a settings administrator who is not the owner cannot list, switch, transfer or delete', async () => {
@@ -234,6 +261,62 @@ describe.skipIf(!fixture.available)(
         wiped: true,
       })
       expect(service.wipe).toHaveBeenCalledOnce()
+    })
+    it('reads the deletion preview for the verified owner', async () => {
+      await teammate()
+      await expect(previewWorkspaceDeletionFn()).resolves.toEqual(PREVIEW)
+      expect(service.fetch).toHaveBeenCalledOnce()
+    })
+    it('refuses the deletion preview to a non-owner without asking Cloud for it', async () => {
+      await teammate()
+      service.owner.mockResolvedValue('other@example.test')
+      await expect(previewWorkspaceDeletionFn()).rejects.toMatchObject({ code: 'OWNER_REQUIRED' })
+      expect(service.fetch).not.toHaveBeenCalled()
+    })
+    it.each([
+      ['Cloud is off', { enabled: false, canUpgrade: true, canManageBilling: true }],
+      ['billing is not offered', { enabled: true, canUpgrade: false, canManageBilling: false }],
+    ])('refuses the deletion preview when %s', async (_case, cloud) => {
+      await teammate()
+      service.cloud.mockResolvedValue(cloud)
+      await expect(previewWorkspaceDeletionFn()).rejects.toMatchObject({
+        code: 'CLOUD_ACTIONS_UNAVAILABLE',
+      })
+      expect(service.owner).not.toHaveBeenCalled()
+      expect(service.fetch).not.toHaveBeenCalled()
+    })
+    it.each(['widget', 'portal'])(
+      'refuses the deletion preview to a %s session, even the owner’s',
+      async (scope) => {
+        service.auth.mockResolvedValue({ ...(await teammate()), scope })
+        await expect(previewWorkspaceDeletionFn()).rejects.toThrow('Requires a dashboard session')
+        expect(service.owner).not.toHaveBeenCalled()
+        expect(service.fetch).not.toHaveBeenCalled()
+      }
+    )
+    it('gives no preview when Cloud answers with a malformed one or refuses', async () => {
+      await teammate()
+      service.fetch.mockResolvedValueOnce(Response.json({ ...PREVIEW, paid: 'yes' }))
+      await expect(previewWorkspaceDeletionFn()).resolves.toBeNull()
+      service.fetch.mockResolvedValueOnce(new Response(null, { status: 405 }))
+      await expect(previewWorkspaceDeletionFn()).resolves.toBeNull()
+      expect(service.fetch).toHaveBeenCalledTimes(2)
+    })
+    it('reports a deletion that billing refused, and throws every other refusal', async () => {
+      await teammate()
+      const wipe = () => wipeCloudWorkspaceFn({ data: { confirm: 'wipe' } })
+      service.wipe.mockRejectedValueOnce(
+        new ControlPlaneUnavailableError('billing_stop_failed', 409)
+      )
+      await expect(wipe()).resolves.toEqual({ wiped: false, reason: 'billing_stop_failed' })
+      for (const refusal of [
+        new ControlPlaneUnavailableError('workspace_busy', 409),
+        new ControlPlaneUnavailableError('billing_stop_failed', 500),
+        new ControlPlaneUnavailableError(),
+      ]) {
+        service.wipe.mockRejectedValueOnce(refusal)
+        await expect(wipe()).rejects.toBe(refusal)
+      }
     })
     it('a blocked or paused seat, disabled Cloud and unknown owner all fail closed', async () => {
       const actor = await teammate()

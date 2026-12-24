@@ -284,4 +284,22 @@ describe.skipIf(!fixture.available)('post subscribers (real DB, rolled back)', (
     const { items } = await listInboxPosts({ followerId: agent, limit: 50 })
     expect(items.map((p) => p.id).sort()).toEqual([followed, viaSource].sort())
   })
+
+  it.each(['priority', 'relevance'] as const)(
+    'keeps to followed posts when a search is ranked by %s, across pages',
+    async (sort) => {
+      const agent = await seedPerson('Agent', { role: 'member' })
+      const ada = await seedPerson('Ada')
+      const followed = [await seedPost(ada), await seedPost(ada)]
+      await seedPost(ada)
+      for (const id of followed) await subscribeToPost(agent, id, 'manual')
+
+      const query = { followerId: agent, search: 'dark mode', sort, limit: 1 }
+      const first = await listInboxPosts(query)
+      expect(first.hasMore).toBe(true)
+      const second = await listInboxPosts({ ...query, cursor: first.nextCursor! })
+      expect(second.hasMore).toBe(false)
+      expect([...first.items, ...second.items].map((p) => p.id).sort()).toEqual(followed.sort())
+    }
+  )
 })

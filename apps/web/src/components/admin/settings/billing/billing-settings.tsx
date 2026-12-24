@@ -11,7 +11,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button, NewTabHint } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useFormatNumber } from '@/components/ui/format-number'
-import { useLocalDateFormatter, type LocalDateFormatter } from '@/components/ui/local-date'
+import {
+  DAY_WITH_YEAR,
+  useLocalDateFormatter,
+  type LocalDateFormatter,
+} from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { cn } from '@/lib/shared/utils'
 import { formatUsd } from '@/lib/shared/format-usd'
@@ -1292,5 +1296,5 @@ function PortalButton(props: { label: string; flow: 'card' | 'details' }) {
 
 /** e.g. "Oct 1, 2026"; a value that is not a date reads as given. */
 function formatDate(format: LocalDateFormatter, iso: string): string {
-  return format(iso, { year: 'numeric', month: 'short', day: 'numeric' }) || iso
+  return format(iso, DAY_WITH_YEAR) || iso
 }
