@@ -36,10 +36,10 @@ const warnings = [
   ],
 ]
 
-function advice(text, command) {
+function advice(text, command, expectedNote = note) {
   const example = 'quackback ' + command + placeholder
   assert.ok(text.includes(example + ' '), text)
-  assert.equal(text.split(note).length, 2, text)
+  assert.equal(text.split(expectedNote).length, 2, text)
   assert.ok(!text.includes(name), text)
   return example
 }
@@ -96,6 +96,55 @@ for (const variable of [false, true]) {
     }
   })
 }
+
+test('environment choices never send a suggested read to a conflicting workspace', async (t) => {
+  const { cli } = await sandbox(t)
+  const direct = await mock(t, (_, send) => send({ data: [] }))
+  // Include empty values. The CLI treats a partial pair as a configuration error.
+  const values = (value) => [value, '', undefined]
+  for (const url of values(direct.origin)) {
+    for (const key of values(direct.env.QUACKBACK_API_KEY)) {
+      for (const source of ['flag', 'variable', 'none']) {
+        const named = source !== 'none'
+        const pair = url !== undefined || key !== undefined
+        const env = {
+          QUACKBACK_URL: url,
+          QUACKBACK_API_KEY: key,
+          QUACKBACK_PROFILE: source === 'variable' ? name : undefined,
+        }
+        for (const human of [false, true]) {
+          const args = [...post, '--status', 'planned']
+          if (source === 'flag') args.push(...selected)
+          if (human) args.push('--human')
+          const before = direct.calls.length
+          const result = await cli(args, { env, code: 2 })
+          const message = human ? result.stderr : result.error.message
+          const needsKey = named && pair && process.platform !== 'linux'
+          const command = named
+            ? advice(message, 'statuses list', needsKey ? 'Saved profiles require Linux.' : note)
+            : 'quackback statuses list'
+          assert.ok(message.includes(command + ' to find it.'))
+          assert.equal(
+            message.includes('Unset QUACKBACK_URL and QUACKBACK_API_KEY'),
+            named && pair && !needsKey
+          )
+          if (needsKey) assert.ok(message.includes('remove --profile and unset QUACKBACK_PROFILE'))
+          assert.ok(!message.includes(direct.origin))
+          assert.ok(!message.includes(direct.env.QUACKBACK_API_KEY))
+          assert.equal(direct.calls.length, before)
+
+          // Paste the suggestion in this shell. Only a complete pair without a profile can send a request.
+          const pasted = command.replaceAll('"', '').split(' ').slice(1)
+          const allowed = !named && Boolean(url && key)
+          const unconfigured = !named && !pair
+          await cli(pasted, { env, code: allowed ? 0 : unconfigured ? 3 : 2 })
+          const reads = direct.calls.slice(before).map((c) => [c.method, c.url.pathname])
+          assert.deepEqual(reads, allowed ? [['GET', '/api/v1/statuses']] : [])
+        }
+      }
+    }
+  }
+})
 
 test('local errors leave default and direct key commands unchanged', async (t) => {
   const { cli } = await sandbox(t)
@@ -163,6 +212,22 @@ test('offline inspection and mapping errors keep the selected profile private', 
   const mapped = await cli([...args, '--map', 'review.json'])
   advice(mapped.meta.planning.message, 'categories list')
   assert.ok(!JSON.stringify(mapped).includes('qb_NEVER_REPEAT'))
+
+  await file(
+    'ready.json',
+    JSON.stringify({
+      version: 1,
+      source: 'markdown:example',
+      columns: {},
+      targetCategoryId: id('kb_category'),
+      authorId: id('principal'),
+    })
+  )
+  const ready = await cli([...args, '--map', 'ready.json'])
+  assert.equal(ready.meta.planning.status, 'ready')
+  advice(ready.meta.planning.message, 'import plan')
+  assert.match(ready.meta.planning.message, /Planning uploads/)
+  assert.ok(!JSON.stringify(ready).includes('qb_NEVER_REPEAT'))
 })
 
 test('human inspection keeps each copyable command and profile on one line', async (t) => {

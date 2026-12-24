@@ -1,15 +1,9 @@
 import { failure, object, Problem, table, usage, type Options, type Result } from '../result'
+import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
 import { interactive, question, readToken } from '../prompt'
 import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
-import {
-  connect,
-  nameOf,
-  profileOf,
-  Profiles,
-  requireKeychain,
-  requireProfilesOnly,
-} from './profiles'
+import { connect, nameOf, Profiles, requireKeychain, requireProfilesOnly } from './profiles'
 import { isId } from './types'
 
 import {
@@ -385,8 +379,8 @@ const firstLogin =
 // interpolate an unknown flag or environment value in the output.
 function profileSelection(names: string[], savedDefault: string | null, flag?: string) {
   const { QUACKBACK_URL: url, QUACKBACK_API_KEY: key } = process.env
-  const selected = flag ?? process.env.QUACKBACK_PROFILE
-  if (url !== undefined || key !== undefined) {
+  const selected = profileOf({ profile: flag })
+  if (hasEnvironmentKeyOrUrl()) {
     const note =
       !url || !key
         ? 'Set both QUACKBACK_URL and QUACKBACK_API_KEY or unset both to use a profile.'

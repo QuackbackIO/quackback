@@ -253,8 +253,12 @@ export function planning(
   }
   return {
     status: 'ready',
-    message:
-      'Use import plan with this mapping and a new --out file. Planning uploads the selected content.',
+    message: localHint(
+      opts,
+      (flag) =>
+        (flag ? 'Run quackback import plan' + flag : 'Use import plan') +
+        ' with this mapping and a new --out file. Planning uploads the selected content.'
+    ),
   }
 }
 

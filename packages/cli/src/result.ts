@@ -1,4 +1,5 @@
 import measure from 'fast-string-truncated-width'
+import { hasEnvironmentKeyOrUrl, profileOf } from './selection'
 
 export type RecordData = Record<string, unknown>
 
@@ -49,12 +50,14 @@ export class Problem extends Error {
 // A local check has no verified profile. A literal placeholder cannot select
 // a saved workspace. Never echo an unchecked name or look up a credential.
 export function localProfile(opts: Pick<Options, 'profile'>) {
-  const named = opts.profile !== undefined || process.env.QUACKBACK_PROFILE !== undefined
-  return named &&
-    process.env.QUACKBACK_API_KEY === undefined &&
-    process.env.QUACKBACK_URL === undefined
-    ? { flag: ' --profile "<name>"', note: ' Use the same profile name.' }
-    : { flag: '', note: '' }
+  if (profileOf(opts) === undefined) return { flag: '', note: '' }
+  const flag = ' --profile "<name>"'
+  if (!hasEnvironmentKeyOrUrl()) return { flag, note: ' Use the same profile name.' }
+  const note =
+    process.platform === 'linux'
+      ? ' Unset QUACKBACK_URL and QUACKBACK_API_KEY to use a profile. Use the same profile name.'
+      : ' Saved profiles require Linux. Check QUACKBACK_URL and QUACKBACK_API_KEY. To use them, remove --profile and unset QUACKBACK_PROFILE.'
+  return { flag, note }
 }
 
 type WorkspaceHint = (flag: string) => string

@@ -856,6 +856,22 @@ test('documents follow Mintlify order and include only selected bodies and link 
   assert.doesNotMatch(JSON.stringify(state.selected), /never-sent|Secret project name|docs:example/)
 })
 
+test('a draft sync command keeps the profile when given a feedback plan', async (t) => {
+  const { cli, env, calls } = await setup(t)
+  await cli(plan, { env })
+  const before = calls.length
+  for (const action of ['diff', 'apply']) {
+    const { error } = await cli(['docs', action, 'plan.json', '--profile', 'work-private'], {
+      code: 2,
+    })
+    assert.equal(error.code, 'invalid_usage')
+    assert.match(error.message, /quackback docs plan --profile "<name>" /)
+    assert.match(error.message, /Use the same profile name/)
+    assert.doesNotMatch(error.message, /work-private/)
+    assert.equal(calls.length, before)
+  }
+})
+
 test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
   const { cli, env, state, file } = await setup(t)
   await file('docs/intro.md', '# Introduction')
