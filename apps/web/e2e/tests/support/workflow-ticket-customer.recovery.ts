@@ -73,6 +73,14 @@ for (const stage of ['conversion first', 'sign-in first', 'after conversion'] as
             await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending' RETURNING id`
           ).toHaveLength(1)
         }
+        // This suite owns its database and runs one test at a time. A
+        // successful queue retry alone would not rule out a deadlock.
+        const deadlocks = async () => {
+          const [stats] = await sql`SELECT deadlocks::text AS total
+            FROM pg_stat_database WHERE datname=current_database()`
+          return stats.total
+        }
+        const beforeRace = await deadlocks()
         const identify = () => signIn(request, visitor.token, identity)
         let signedIn: Promise<number> | undefined
         if (stage === 'after conversion') {
@@ -95,8 +103,25 @@ for (const stage of ['conversion first', 'sign-in first', 'after conversion'] as
             const [gate] = await tx`SELECT pg_backend_pid() AS pid`
             await tx`LOCK TABLE ticket_subscriptions IN SHARE MODE`
             const first = stage === 'sign-in first'
-            if (first) signedIn = identify()
-            else await resume()
+            if (first) {
+              // A queued start can also lock the message sender. Let it
+              // finish and read the guest before racing the ticket write.
+              // Rolling back to this savepoint leaves the subscription gate held.
+              await tx`SAVEPOINT before_type_lookup`
+              await tx`LOCK TABLE ticket_types IN ACCESS EXCLUSIVE MODE`
+              await resume()
+              await pollFor(
+                'the conversion to select a ticket type',
+                async () => {
+                  const [row] =
+                    await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                  AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%select%ticket_types%'`
+                  return row
+                },
+                { timeoutMs: 25000 }
+              )
+              signedIn = identify()
+            } else await resume()
             const merging = '%delete from "ticket_subscriptions"%'
             const subscribing = '%insert into "ticket_subscriptions"%'
             const match = first ? merging : subscribing
@@ -110,7 +135,7 @@ for (const stage of ['conversion first', 'sign-in first', 'after conversion'] as
               },
               { timeoutMs: 30000 }
             )
-            if (first) await resume()
+            if (first) await tx`ROLLBACK TO SAVEPOINT before_type_lookup`
             else signedIn = identify()
             // The second writer must have reached either the gate or the
             // row held by the first one before releasing the table lock.
@@ -154,6 +179,17 @@ for (const stage of ['conversion first', 'sign-in first', 'after conversion'] as
         expect.soft(status).toBe('succeeded')
         // Also catch an unlinked ticket or a duplicate on retry.
         expect.soft(await sql`SELECT id FROM tickets WHERE title=${title}`).toHaveLength(1)
+        await expect
+          .poll(
+            async () =>
+              (
+                await sql`SELECT event_id FROM events WHERE type='ticket.created'
+            AND payload#>>'{ticket,title}'=${title}`
+              ).length,
+            { timeout: 10000 }
+          )
+          .toBe(1)
+        expect.soft(await deadlocks(), 'deadlocks during conversion').toBe(beforeRace)
         expect
           .soft(ownership, 'signed-in requester and subscription')
           .toEqual([{ identified: true, correct_requester: true, correct_subscription: true }])
