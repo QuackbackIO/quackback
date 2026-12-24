@@ -124,6 +124,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: null },
         },
       ])
       // The scan alone must NOT claim the marker (claim-after-enqueue): an
@@ -227,6 +228,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'first_response',
           dueAt: '2026-01-05T11:30:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: null },
         },
       ])
       expect(
@@ -283,7 +285,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'next_response',
           dueAt: '2026-01-05T14:33:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
-          nextResponse: { origin: '2026-01-05T10:00:00.000Z', cycle: '2026-01-05T12:33:00.000Z' },
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: '2026-01-05T12:33:00.000Z' },
         },
       ])
     })

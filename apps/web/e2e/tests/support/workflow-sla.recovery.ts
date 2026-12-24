@@ -1076,7 +1076,14 @@ for (const [clock, target, deadline, markerField] of [
   ],
   ['resolution', 'timeToCloseTargetSecs', 'timeToCloseDueAt', 'resolutionWarningFiredAt'],
 ] as const) {
-  for (const mode of ['pending', 'delivered', 'lost marker', 'replaced', 'settled'] as const) {
+  for (const mode of [
+    'pending',
+    'delivered',
+    'lost marker',
+    'replaced',
+    'settled',
+    'snoozed',
+  ] as const) {
     outsideHours(
       'reapplying one policy outside hours (' + clock + ', ' + mode + ')',
       async ({ request, playwright, marker, hoursAdmin: admin }) => {
@@ -1103,7 +1110,7 @@ for (const [clock, target, deadline, markerField] of [
         })
         try {
           const opening = await openSoon(admin)
-          const due = opening.getTime() + 600000
+          let due = opening.getTime() + 600000
           await withWorkflows(
             [
               rule(customer.email, 'conversation.created', apply(same.id)),
@@ -1162,6 +1169,13 @@ for (const [clock, target, deadline, markerField] of [
                 await app.crash()
                 await app.start(request)
               }
+              if (mode === 'snoozed') {
+                await fnOk(admin, 'snoozeConversationFn', {
+                  conversationId: chat,
+                  until: minutesFromNow(60).toISOString(),
+                })
+                await waitForStamp(uuid, 'the clock to pause', (s) => !!s.pausedAt)
+              }
               if (mode === 'settled') {
                 if (clock === 'first_response') {
                   await fnOk(admin, 'sendAgentMessageFn', {
@@ -1192,6 +1206,23 @@ for (const [clock, target, deadline, markerField] of [
                 const stamp = await slaStampOf(uuid)
                 expect(stamp?.[deadline]).toBe(initial?.[deadline])
                 expect(stamp?.appliedAt).not.toBe(initial?.appliedAt)
+                if (mode === 'snoozed') {
+                  expect(stamp?.pausedAt).toBeTruthy()
+                  await fnOk(admin, 'setConversationStatusFn', {
+                    conversationId: chat,
+                    status: 'open',
+                  })
+                  const resumed = await waitForStamp(
+                    uuid,
+                    'the clock to resume',
+                    (s) => !s.pausedAt
+                  )
+                  const shifted = Date.parse(String(resumed[deadline]))
+                  expect(shifted).toBeGreaterThan(due)
+                  due = shifted
+                  const timer = await warningTimer(chat, 'pending')
+                  expect(new Date(timer.run_at).getTime()).toBe(due - 5 * 60000)
+                }
                 await scan()
                 expect((await slaStampOf(uuid))?.[markerField]).toBeTruthy()
               }
