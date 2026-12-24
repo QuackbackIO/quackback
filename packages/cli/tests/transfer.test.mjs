@@ -58,6 +58,7 @@ async function setup(t) {
   const state = { mode: 'ok', writes: 0, summary: null, selected: null }
   const api = await mock(t, ({ method, url, body }, send, res) => {
     const route = url.pathname.slice('/api/v1/'.length)
+    if (state.disconnect === route) return res.destroy()
     if (state.mode === 'noRoute' && route.startsWith('imports/'))
       return send({ error: { message: 'private response' } }, 404)
     if (state.mode === 'noRun' && route.startsWith('imports/'))
@@ -981,6 +982,69 @@ for (const visibility of ['private', 'public']) {
       assert.equal(state.writes, 0)
     }
   )
+}
+
+// Expire one request budget before fetch without waiting 15 seconds in the test.
+function expireRequest(env, request) {
+  const hook = `
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    let count = 0
+    AbortSignal.timeout = ms => ++count === ${request} ? AbortSignal.abort() : timeout(ms)
+  `
+  return { ...env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook) }
+}
+
+for (const command of ['import', 'docs']) {
+  test(`${command} apply distinguishes a read failure before submission from a lost receipt`, async (t) => {
+    const { cli, env, state, calls, cwd } = await manual(t, 1)
+    if (command === 'docs') state.mode = 'draftUpdate'
+    await cli(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan, { env })
+    const args = [command, 'apply', 'plan.json', '--yes']
+    const saved = await readFile(join(cwd, 'plan.json'))
+    for (const request of [1, 2]) {
+      const before = calls.length
+      const options = { env: expireRequest(env, request), code: 1 }
+      const result = await cli(args, options)
+      assert.equal(result.error.code, 'timeout')
+      assert.equal(result.error.retryable, true)
+      assert.match(result.error.hint, /did not send.*apply request/)
+      assert.ok(result.error.hint.includes('quackback import status ' + planId + ' before'))
+      assert.match(result.error.hint, /same plan file/)
+      const { stdout, stderr } = await cli([...args, '--human'], options)
+      assert.equal(stdout, '')
+      assert.ok(stderr.includes(result.error.hint))
+      assert.equal(calls.length - before, (request - 1) * 2)
+      assert.ok(calls.slice(before).every((call) => call.method === 'GET'))
+      assert.equal(state.writes, 0)
+      assert.deepEqual(await readFile(join(cwd, 'plan.json')), saved)
+    }
+    if (command === 'docs') {
+      const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1'], {
+        env: expireRequest(env, 2),
+        code: 1,
+      })
+      assert.equal(diff.error.code, 'timeout')
+      assert.doesNotMatch(diff.error.hint ?? '', /apply request|import status/)
+    }
+    for (const route of ['me', 'imports/plans/' + planId]) {
+      state.disconnect = route
+      const offline = await cli(args, { env, code: 1 })
+      assert.equal(offline.error.code, 'connection_failed')
+      assert.equal(offline.error.retryable, true)
+      assert.match(offline.error.hint, /did not send.*apply request/)
+      assert.match(offline.error.hint, /workspace URL.*TLS certificate/)
+      assert.match(offline.error.hint, /original workspace and key/)
+      assert.ok(offline.error.hint.includes('quackback import status ' + planId))
+      assert.equal(state.writes, 0)
+    }
+    delete state.disconnect
+    state.mode = 'lost'
+    const lost = await cli(args, { env, code: 12 })
+    assert.equal(lost.error.code, 'outcome_unknown')
+    assert.equal(lost.error.retryable, false)
+    assert.doesNotMatch(lost.error.hint, /did not send/)
+    assert.equal(state.writes, 1)
+  })
 }
 
 test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {

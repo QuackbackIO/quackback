@@ -413,14 +413,34 @@ function runResult(data: unknown, expectedId: string, destination: Target): Resu
   throw protocolError()
 }
 
-async function loadPlan(file: string, opts: Options, syncOnly = false) {
+async function loadPlan(
+  file: string,
+  opts: Options,
+  syncOnly: boolean,
+  action: 'apply' | 'diff' = 'diff'
+) {
   const artifact = await readArtifact(file, kind)
   const expected = artifact.destination as Target
   const saved = review(artifact.review, expected.workspaceId)
   if (syncOnly && (saved.kind !== 'article' || !saved.updates))
     usage('Use a draft sync review from quackback docs plan.')
-  const { client, destination } = await target(opts, expected)
-  const { data } = await client.request(plans + '/' + saved.planId)
+  // For apply, these reads happen before approval. A lost write response needs reconciliation.
+  function readError(error: unknown): never {
+    if (
+      action === 'apply' &&
+      error instanceof Problem &&
+      (error.code === 'timeout' || error.code === 'connection_failed')
+    ) {
+      const check = error.details.hint ?? 'Wait a moment and check your connection.'
+      error.details.hint =
+        `This attempt did not send an apply request. ${check} ` +
+        'If you tried this plan earlier, use the original workspace and key to run ' +
+        `quackback import status ${saved.planId} before you retry. Keep the same plan file.`
+    }
+    throw error
+  }
+  const { client, destination } = await target(opts, expected).catch(readError)
+  const { data } = await client.request(plans + '/' + saved.planId).catch(readError)
   const current = review(data, destination.workspaceId)
   if (!isDeepStrictEqual(current, saved))
     throw new Problem(
@@ -430,7 +450,7 @@ async function loadPlan(file: string, opts: Options, syncOnly = false) {
   return { current, client, destination }
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
-  const { current, client, destination } = await loadPlan(file, opts, syncOnly)
+  const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
   await confirm(summary(client.origin, current, []), opts, client, approvalWarnings(current))
   try {
     const result = await client.request(runs, {
