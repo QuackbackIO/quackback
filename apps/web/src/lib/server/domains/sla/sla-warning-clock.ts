@@ -13,7 +13,7 @@ import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { SlaApplied } from './sla.service'
 import type { TicketSlaApplied } from './ticket-sla.service'
 import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
-import { dueAsOf, firstStatusSince } from './sla.pause-history'
+import { dueAsOf, firstStatusSince, overlapMs } from './sla.pause-history'
 import { earliestHumanReplyAfter, latestOpenersBetween } from './sla.messages'
 
 /** The SLA reaction has its own queue. The authoritative reply or close
@@ -123,6 +123,34 @@ export async function slaWarningSkipReason(tx: Transaction, event: SlaApproachin
   return changeSinceApplication(tx, event, current.stamp)
 }
 
+// Status changes and clock updates run on different queues. Even a
+// complete snooze and resume can still be queued when the scanner reads
+// the clock. Undo only whole shifts, in reverse order of application.
+function matchesBeforePauses(
+  stamp: Pick<SlaApplied, 'appliedAt' | 'nextResponseCycleAt' | 'pausedSpans'>,
+  deadline: string,
+  clock: SlaApproachingBreachEvent['data']['clock'],
+  scanned: number,
+  original: number
+) {
+  const start = Date.parse(
+    clock === 'next_response' ? (stamp.nextResponseCycleAt ?? stamp.appliedAt) : stamp.appliedAt
+  )
+  const spans = stamp.pausedSpans ?? []
+  let due = Date.parse(deadline)
+  let startedBeforeScan = false
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const from = Date.parse(spans[i].from)
+    const until = Date.parse(spans[i].until)
+    const shift = overlapMs(from, until, start, until)
+    if (!shift) continue
+    if (from <= scanned) startedBeforeScan = true
+    due -= shift
+    if (due <= original) return startedBeforeScan && due === original
+  }
+  return false
+}
+
 /** A timer already leased when the pause ledger changes is invisible to
  * the pending-row update. Only a provable pause on this same clock can
  * move it. Reapplication, a new reply cycle and an arbitrary edit cannot. */
@@ -141,15 +169,17 @@ export async function postponedWarning(
     const matches = (at: Date) =>
       dueAsOf(deadline, stamp, null, at).getTime() === Date.parse(originalDueAt)
     if (!matches(scanned)) {
-      // The scanner can see an unpaused clock after Snooze commits and
-      // before its reaction records the pause. In that case it saw the
-      // deadline at the start of the pause, with none of the span added.
       if (event.data.ticketId || event.data.clock === 'time_to_resolve') return null
-      const span = stamp.pausedSpans?.find(
-        ({ from, until }) =>
-          Date.parse(from) <= scanned.getTime() && scanned.getTime() <= Date.parse(until)
+      if (
+        !matchesBeforePauses(
+          stamp,
+          deadline,
+          event.data.clock,
+          scanned.getTime(),
+          Date.parse(originalDueAt)
+        )
       )
-      if (!span || !matches(new Date(span.from))) return null
+        return null
     }
   }
   if (!moved && !paused) return null
