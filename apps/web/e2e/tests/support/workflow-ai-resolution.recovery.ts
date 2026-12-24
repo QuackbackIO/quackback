@@ -346,6 +346,16 @@ for (const order of [
           expectSigned(sent, hook.secret)
           const { data } = bodyOf(sent)
           expect(Object.keys(data).sort()).toEqual(['conversation', 'newStatus', 'previousStatus'])
+          // A relay from the previous release can still read this outbox row.
+          // The public payload itself must be safe before any worker filters it.
+          const [close] = await sql`SELECT e.payload, e.context,
+            j.payload#>>'{event,data,message,id}' AS handled
+            FROM events e JOIN job_queue j ON j.job_id=${visitorJob.job_id}
+            WHERE e.type='conversation.status_changed' AND e.entity_id=${chat}
+            AND e.payload->>'newStatus'='closed' ORDER BY e.id DESC LIMIT 1`
+          expect.soft(close.handled).toBeTruthy()
+          expect.soft(close.payload).not.toHaveProperty('assistantConfirmationMessageId')
+          expect.soft(close.context).toHaveProperty('assistantConfirmationMessageId', close.handled)
           const [first, second] = firstMessage ? [visitorJob, closeJob] : [closeJob, visitorJob]
           const block = async (jid: string, delayed: boolean) => {
             const [row] =
@@ -415,7 +425,19 @@ for (const order of [
               enabled: false,
               respond: false,
             })
-            await customerSays(visitor, 'INV-25', chat)
+            // Messenger attaches the pending question to a free-text answer.
+            // A plain visitor message would interrupt the run instead.
+            const { messages } = await fnOk<{
+              messages: { id: string; block?: { kind: string } }[]
+            }>(visitor, 'listConversationMessagesFn', { conversationId: chat }, { method: 'GET' })
+            const ask = messages.find((m) => m.block?.kind === 'collectReply')
+            if (!ask) throw new Error('The visitor did not receive the invoice question')
+            expect(ask.id).toBe(after.cursor.blockMessageId)
+            await fnOk(visitor, 'sendConversationMessageFn', {
+              conversationId: chat,
+              content: 'INV-25',
+              blockReply: { kind: 'collectReply', inReplyToMessageId: ask.id, value: 'INV-25' },
+            })
             await waitForRun(chat, id, 'done')
             expect(await attributeOf(chat, key)).toMatchObject({ v: 'INV-25' })
             return
