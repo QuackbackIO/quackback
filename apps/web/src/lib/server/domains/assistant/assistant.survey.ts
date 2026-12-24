@@ -52,13 +52,29 @@ async function countSurveyMessages(
   return row.total
 }
 
+// Match only the one-node document written by postEmbedDoc. The inbox
+// stores no separate share flag. A caption, file or second node is a reply.
+function notStandalonePostShare() {
+  const { content, contentJson, attachments } = conversationMessages
+  const postId = sql`${contentJson} #>> '{content,0,attrs,id}'`
+  return sql`(
+    btrim(${content}) = ''
+    AND (${attachments} IS NULL OR ${attachments} = '[]'::jsonb)
+    AND starts_with(${postId}, 'post_')
+    AND ${contentJson} = jsonb_build_object('type','doc','content',jsonb_build_array(
+      jsonb_build_object('type','quackbackEmbed','attrs',jsonb_build_object('kind','post','id',${postId}))
+    ))
+  ) IS NOT TRUE`
+}
+
 async function lastResponder(
   tx: Transaction,
   conversationId: ConversationId,
   assistantId: PrincipalId | undefined,
-  at?: Date
+  source: 'submission' | Date | undefined
 ): Promise<EventContext['surveyLastResponder']> {
   if (!assistantId) return undefined
+  const at = source === 'submission' ? undefined : source
   // A teammate message removed after submission was still visible at the time.
   const [last] = await tx
     .select({ principalId: conversationMessages.principalId })
@@ -74,6 +90,9 @@ async function lastResponder(
         // reply from a teammate, including via a linked ticket, still counts.
         sql`${conversationMessages.metadata}->>'statusIncidentLinkId' IS NULL`,
         sql`${conversationMessages.metadata}->>'repliedAllFromTicketId' IS NULL`,
+        // Corrections use the recorded responder. Preserve the transcript
+        // fallback for surveys that predate that evidence.
+        source === 'submission' ? notStandalonePostShare() : undefined,
         at ? lte(conversationMessages.createdAt, at) : undefined,
         at
           ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
@@ -91,7 +110,7 @@ async function lastResponder(
  * not establish which messages the customer could see when they rated. */
 export async function captureSurvey(tx: Transaction, conversationId: ConversationId) {
   const assistant = await getAssistantPrincipal(tx)
-  const responder = await lastResponder(tx, conversationId, assistant?.id)
+  const responder = await lastResponder(tx, conversationId, assistant?.id, 'submission')
   return {
     surveyMessageCount: await countSurveyMessages(tx, conversationId, assistant?.id),
     ...(responder ? { surveyLastResponder: responder } : {}),
