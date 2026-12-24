@@ -199,6 +199,32 @@ describe('markdownToTiptapJson', () => {
     expect(items(doc.content![0])).toEqual(expected)
   })
 
+  describe('a numbered list that does not line up reads as if it did', () => {
+    const code = (fence: string, indent: string) =>
+      [fence, 'code', '  two', '', '2. run', 'a) x', fence].map((line) => indent + line).join('\n')
+
+    test.each([
+      ['backticks later', `9. A\n 10. B\n${code('```', '     ')}\n 11. C`],
+      ['tildes later', `9. A\n 10. B\n${code('~~~', '     ')}\n 11. C`],
+      ['indented code later', '9. A\n 10. B\n\n         code\n           two\n\n 11. C'],
+      ['a fence closed at the margin', '9. A\n 10. B\n     ```\n     code\n```\n 11. C'],
+      ['text at the margin', '9. A\n 10. B\ntext\n 11. C'],
+      ['text that starts like a marker', '9. A\n 10. B\n     Total. text\nSum. text\n 11. C'],
+      ['tabs', '9. A\n 10. B\n\ttext\n\t- Inner\n 11. C'],
+    ])('%s', (_name, rest) => {
+      const doc = markdownToTiptapJson(`   ${rest}`)
+      expect(doc).toEqual(markdownToTiptapJson(` ${rest}`))
+      expect(doc.content![0].content!.length).toBeGreaterThan(1)
+    })
+
+    test.each(['```', '~~~'])('%s under the item that sets the indent', (fence) => {
+      const list = (indent: string) =>
+        markdownToTiptapJson(`${indent}9. A\n${code(fence, `${indent}   `)}\n 10. B\n 11. C`)
+      expect(list('   ')).toEqual(list(' '))
+      expect(list('   ').content![0].content).toHaveLength(3)
+    })
+  })
+
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
     const blockquote = result.content!.find((n) => n.type === 'blockquote')
