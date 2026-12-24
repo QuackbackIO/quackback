@@ -23,6 +23,7 @@ import {
   gt,
   gte,
   isNull,
+  notInArray,
   lt,
   lte,
   or,
@@ -104,6 +105,9 @@ export function earliestHumanReplyAfter(
 export interface ResponseMessage {
   at: Date
   kind: 'reply' | 'opener'
+  // Only needed while taking a handoff snapshot. The database can give
+  // two messages the same time, or stamp an insert before it commits.
+  automaticId?: ConversationMessageId
 }
 
 /** The conversation's human replies and cycle openers written from `since` on, oldest first. */
@@ -111,10 +115,16 @@ export async function responseMessagesSince(
   conversationId: ConversationId,
   since: Date,
   executor: Pick<typeof db, 'select'> = db,
-  handoffAppliedAt?: string
+  handoffAppliedAt?: string,
+  excluded?: ConversationMessageId[]
 ): Promise<ResponseMessage[]> {
+  const capture = handoffAppliedAt && !excluded
   const rows = await executor
-    .select({ at: conversationMessages.createdAt, reply: sql<boolean>`${humanReply}` })
+    .select({
+      at: conversationMessages.createdAt,
+      reply: sql<boolean>`${humanReply}`,
+      ...(capture ? { id: conversationMessages.id, sender: conversationMessages.senderType } : {}),
+    })
     .from(conversationMessages)
     .where(
       and(
@@ -122,11 +132,16 @@ export async function responseMessagesSince(
         eq(conversationMessages.isInternal, false),
         gte(conversationMessages.createdAt, since),
         visibleAtHandoff(handoffAppliedAt),
-        or(humanReply, cycleOpener)
+        or(humanReply, cycleOpener),
+        excluded?.length ? notInArray(conversationMessages.id, excluded) : undefined
       )
     )
     .orderBy(asc(conversationMessages.createdAt))
-  return rows.map((row) => ({ at: row.at, kind: row.reply ? 'reply' : 'opener' }))
+  return rows.map((row) => ({
+    at: row.at,
+    kind: row.reply ? 'reply' : 'opener',
+    ...(!row.reply && row.sender === 'agent' ? { automaticId: row.id } : {}),
+  }))
 }
 
 /**
@@ -140,7 +155,8 @@ export async function latestOpenersBetween(
   before: Date,
   limit: number,
   executor: Pick<typeof db, 'select'> = db,
-  handoffAppliedAt?: string
+  handoffAppliedAt?: string,
+  excluded?: ConversationMessageId[]
 ): Promise<Date[]> {
   const rows = await executor
     .select({ at: conversationMessages.createdAt })
@@ -152,6 +168,7 @@ export async function latestOpenersBetween(
         gt(conversationMessages.createdAt, after),
         lt(conversationMessages.createdAt, before),
         visibleAtHandoff(handoffAppliedAt),
+        excluded?.length ? notInArray(conversationMessages.id, excluded) : undefined,
         cycleOpener
       )
     )

@@ -54,8 +54,17 @@ export async function handoffResponses(
     previous.nextResponseTargetSecs === stamp.nextResponseTargetSecs &&
     previous.pauseOnSnooze === stamp.pauseOnSnooze &&
     isDeepStrictEqual(previous.scheduleSnapshot, stamp.scheduleSnapshot)
-  const messages = await responseMessagesSince(conversationId, since, tx, stamp.appliedAt)
-  if (samePolicy && previous.responsesSince === patch.responsesSince) {
+  const repeated = samePolicy && previous.responsesSince === patch.responsesSince
+  // Capture only the automated replies this read can see, using the same
+  // snapshot as the first deadline. A later commit can have an earlier
+  // timestamp. Keep the original list across repeats, including an empty
+  // list or a continuing policy from before this field was recorded.
+  const excluded = repeated ? (previous.handoffExcludedMessageIds ?? []) : undefined
+  const history = await responseMessagesSince(conversationId, since, tx, stamp.appliedAt, excluded)
+  patch.handoffExcludedMessageIds =
+    excluded ?? history.flatMap((m) => (m.automaticId ? [m.automaticId] : []))
+  const messages = excluded ? history : history.filter((m) => !m.automaticId)
+  if (repeated) {
     // Reapplying the policy moves the visibility cutoff. A reply withdrawn
     // since it settled a deadline still answers the earlier question.
     const visibleCount = messages.length
