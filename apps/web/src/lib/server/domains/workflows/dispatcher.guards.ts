@@ -260,12 +260,12 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
   return Boolean(row)
 }
 
-// A prior close can both answer an AI wait and interrupt other waits.
-// Check the same cutoff at both points. A missing event or an older
-// cursor keeps the normal behaviour.
+// A prior handoff or close cannot answer a newer manual AI wait. Check
+// the same boundary on interruption. With no event or cutoff, keep the
+// usual behaviour for older jobs and runs.
 export function unseenByManualRun(
   conversationId: ConversationId,
-  type: 'message.created' | 'conversation.status_changed',
+  type: 'message.created' | 'conversation.status_changed' | 'assistant.handed_off',
   eventId: string
 ) {
   return sql`NOT EXISTS (
@@ -297,7 +297,7 @@ export function unseenByManualRun(
  */
 export async function findWaitingCustomerFacingRun(
   conversationId: ConversationId,
-  closeEventId?: string
+  cause?: { id: string; type: 'conversation.status_changed' | 'assistant.handed_off' }
 ): Promise<Pick<WorkflowRun, 'id' | 'cursor'> | null> {
   const [row] = await db
     .select({ id: workflowRuns.id, cursor: workflowRuns.cursor })
@@ -307,9 +307,7 @@ export async function findWaitingCustomerFacingRun(
         eq(workflowRuns.conversationId, conversationId),
         eq(workflowRuns.state, 'waiting'),
         eq(workflowRuns.customerFacing, true),
-        closeEventId
-          ? unseenByManualRun(conversationId, 'conversation.status_changed', closeEventId)
-          : undefined
+        cause ? unseenByManualRun(conversationId, cause.type, cause.id) : undefined
       )
     )
     .limit(1)

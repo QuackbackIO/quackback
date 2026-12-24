@@ -154,7 +154,10 @@ describe('dispatchWorkflowsForEvent', () => {
       type: 'conversation.status_changed',
       data: { conversation: { id: 'conversation_2' }, newStatus: 'closed' },
     } as unknown as EventData)
-    expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_2', base.id)
+    expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_2', {
+      type: 'conversation.status_changed',
+      id: base.id,
+    })
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_2', {
       closeEventId: base.id,
       excludeWaitKind: undefined,
@@ -609,7 +612,10 @@ describe('dispatchWorkflowsForEvent', () => {
         data: { conversationId: 'conversation_1', reason: 'frustration' },
       } as unknown as EventData)
 
-      expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1')
+      expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1', {
+        type: 'assistant.handed_off',
+        id: base.id,
+      })
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_assistant', {
         assistantOutcome: 'escalated',
         claimEvent: 'block_engaged',
