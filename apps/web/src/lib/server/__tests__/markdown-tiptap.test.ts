@@ -148,10 +148,15 @@ describe('markdownToTiptapJson', () => {
       ['a task list', '  - [ ] Inner\n\n'],
       ['a heading', '  ## Inner\n\n'],
       ['a code block', '  ```\n  code\n  ```\n'],
+      ['a table', '  | a | b |\n  |---|---|\n  | 1 | 2 |\n\n'],
     ])('after %s', (_name, before) => {
       const start = `- Save\n${before}  `
       expect(outline(outer(start + text).content!.at(-1)!)).toEqual(formatted)
       expect(outline(outer(`${start}![](${src})`).content!.at(-1)!)).toEqual(['paragraph', src])
+    })
+
+    test('an image alone in an item is one paragraph', () => {
+      expect(outer(`- ![](${src})`).content!.map(outline)).toEqual([['paragraph', src]])
     })
 
     test('at the start of an item, with a nested list and more text after it', () => {
@@ -175,6 +180,36 @@ describe('markdownToTiptapJson', () => {
       ])
     })
   })
+
+  test.each([
+    ['one space', ' ```\n code\n ```'],
+    ['three spaces', '   ```\n   code\n   ```'],
+    ['tildes', '  ~~~\n  code\n  ~~~'],
+    ['a quote', '>  ```\n>  code\n>  ```'],
+    ['a bullet item', '- Save\n\n   ```\n   code\n   ```'],
+    ['a task item', '- [ ] Save\n   ```\n   code\n   ```'],
+    ['a bullet in a numbered item', '1. Save\n   - Inner\n     ```\n     code\n     ```'],
+  ])('keeps a code block whose fence is indented: %s', (_name, markdown) => {
+    const blocks: JSONContent[] = []
+    const collect = (node: JSONContent) => {
+      if (node.type === 'codeBlock') blocks.push(node)
+      node.content?.forEach(collect)
+    }
+    collect(markdownToTiptapJson(markdown) as JSONContent)
+    expect(blocks.map((block) => block.content)).toEqual([[{ type: 'text', text: 'code' }]])
+  })
+
+  test.each(['```', '~~~'])(
+    'takes only its own indent off the code in an indented %s fence',
+    (fence) => {
+      const lines = ['  key:', '    child: 1', '', ' less', '\tif a:', '\t\tb', '  \tc']
+      const doc = markdownToTiptapJson([`  ${fence}`, ...lines, `  ${fence}`].join('\n'))
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toEqual([
+        { type: 'text', text: 'key:\n  child: 1\n\nless\n\tif a:\n\t\tb\n\tc' },
+      ])
+    }
+  )
 
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
