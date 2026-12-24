@@ -136,12 +136,22 @@ export async function postponedWarning(
   if (typeof current === 'string') return null
   const { stamp, deadline, paused } = current
   const moved = deadline !== event.data.dueAt
-  if (
-    moved &&
-    dueAsOf(deadline, stamp, null, new Date(event.timestamp)).getTime() !==
-      Date.parse(originalDueAt)
-  )
-    return null
+  if (moved) {
+    const scanned = new Date(event.timestamp)
+    const matches = (at: Date) =>
+      dueAsOf(deadline, stamp, null, at).getTime() === Date.parse(originalDueAt)
+    if (!matches(scanned)) {
+      // The scanner can see an unpaused clock after Snooze commits and
+      // before its reaction records the pause. In that case it saw the
+      // deadline at the start of the pause, with none of the span added.
+      if (event.data.ticketId || event.data.clock === 'time_to_resolve') return null
+      const span = stamp.pausedSpans?.find(
+        ({ from, until }) =>
+          Date.parse(from) <= scanned.getTime() && scanned.getTime() <= Date.parse(until)
+      )
+      if (!span || !matches(new Date(span.from))) return null
+    }
+  }
   if (!moved && !paused) return null
   // Resume will move this pending row in the same transaction as the
   // revised deadline. Check once daily to retire an abandoned clock.

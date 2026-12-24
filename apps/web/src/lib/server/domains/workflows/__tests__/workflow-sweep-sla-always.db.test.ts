@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
-import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
+import { postponedWarning, slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import { planWarnings, dueWarnings } from '../workflow-sla-warning'
 import { claimedDispatch } from './dispatch-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -315,6 +315,42 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
       ])
     }
   )
+
+  it('requires the exact deadline before a snooze that contains the warning scan', async () => {
+    const id = await seedConversation()
+    const event = warningEvent(id)
+    const now = Date.now()
+    const iso = (offset: number) => new Date(now + offset * 60_000).toISOString()
+    event.data.clock = 'next_response'
+    event.timestamp = iso(-30)
+    event.data.dueAt = iso(5)
+    const revised = iso(35)
+    const stamp = {
+      appliedAt: iso(-55),
+      nextResponseCycleAt: iso(-50),
+      nextResponseDueAt: revised,
+      pausedSpans: [
+        { from: iso(-40), until: iso(-20) },
+        { from: iso(-15), until: iso(-5) },
+      ],
+    }
+    const set = (fields: Record<string, string>) =>
+      testDb
+        .update(conversations)
+        .set({ slaApplied: { ...stamp, ...fields } })
+        .where(eq(conversations.id, id))
+    const move = (original = event.data.dueAt) =>
+      testDb.transaction((tx) => postponedWarning(tx, event, 45, original))
+    await set({})
+    expect(await move()).toMatchObject({ deadline: revised, paused: false })
+    expect(await move(iso(6))).toBeNull()
+    await set({ nextResponseCycleAt: iso(-25) })
+    expect(await move()).toBeNull()
+    await set({ nextResponseAt: iso(-3) })
+    expect(await move()).toBeNull()
+    await set({ appliedAt: iso(-25) })
+    expect(await move()).toBeNull()
+  })
 
   it.each([
     ['first_response', 'firstResponseDueAt', 'firstResponseAt', 'firstResponseBreachedAt'],
