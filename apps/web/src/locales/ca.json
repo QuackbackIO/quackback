@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "D’aquí a {days} dies",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Suprimit per sempre",
   "admin.settings.workspace.workspaceDangerCard.restore": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament. Si el restaures abans que acabi el teu pla, el pla es tornarà a renovar.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "El teu pla no es renovarà. La teva factura pendent encara s’ha de pagar."
 }

@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Sa loob ng {days} araw",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Permanenteng na-delete",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hanggang doon, puwede mo itong ibalik mula sa dashboard mo.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Hanggang doon, puwede mo itong ibalik mula sa dashboard mo. Kung ibabalik mo ito bago matapos ang plan mo, magre-renew ulit ang plan.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Hindi na magre-renew ang plan mo. Ang hindi pa nababayarang invoice mo ay kailangan pa ring bayaran."
 }

@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Over {days} dagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Definitief verwijderd",
   "admin.settings.workspace.workspaceDangerCard.restore": "Tot die tijd kun je hem herstellen via je Quackback-dashboard.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Tot die tijd kun je hem herstellen via je Quackback-dashboard. Herstel je hem voordat je abonnement eindigt, dan wordt je abonnement weer verlengd.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Je abonnement wordt niet verlengd. Je onbetaalde factuur moet nog steeds worden betaald."
 }

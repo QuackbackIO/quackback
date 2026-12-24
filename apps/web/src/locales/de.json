@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "In {days} Tagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Endgültig gelöscht",
   "admin.settings.workspace.workspaceDangerCard.restore": "Bis dahin kannst du den Workspace über dein Dashboard wiederherstellen.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Bis dahin kannst du den Workspace über dein Dashboard wiederherstellen. Stellst du ihn wieder her, bevor dein Tarif endet, verlängert sich der Tarif wieder.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Dein Tarif verlängert sich nicht. Deine offene Rechnung ist noch fällig."
 }

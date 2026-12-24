@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Удаляется навсегда",
   "admin.settings.workspace.workspaceDangerCard.restore": "До этого его можно восстановить из панели.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "До этого его можно восстановить из панели. Если восстановить его до окончания тарифа, тариф снова будет продлеваться.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш тариф не продлится. Ваш неоплаченный счёт всё ещё нужно оплатить."
 }

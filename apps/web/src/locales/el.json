@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Σε {days} ημέρες",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Διαγράφεται οριστικά",
   "admin.settings.workspace.workspaceDangerCard.restore": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας. Αν τον επαναφέρετε πριν λήξει το πρόγραμμά σας, το πρόγραμμα θα ανανεώνεται ξανά.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Το πρόγραμμά σας δεν θα ανανεωθεί. Το ανεξόφλητο τιμολόγιό σας πρέπει ακόμη να εξοφληθεί."
 }

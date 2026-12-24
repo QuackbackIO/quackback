@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} روز دیگر",
   "admin.settings.workspace.workspaceDangerCard.permanent": "برای همیشه حذف می‌شود",
   "admin.settings.workspace.workspaceDangerCard.restore": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید. اگر پیش از پایان پلن آن را بازیابی کنید، پلن شما دوباره تمدید می‌شود.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "پلن شما تمدید نمی‌شود. فاکتور پرداخت‌نشده شما هنوز باید پرداخت شود."
 }

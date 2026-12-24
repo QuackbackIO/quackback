@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Tra {days} giorni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminato definitivamente",
   "admin.settings.workspace.workspaceDangerCard.restore": "Fino ad allora puoi ripristinarlo dalla dashboard.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Fino ad allora puoi ripristinarlo dalla dashboard. Se lo ripristini prima che il piano termini, il piano si rinnoverà di nuovo.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Il tuo piano non si rinnoverà. La tua fattura non pagata deve ancora essere saldata."
 }

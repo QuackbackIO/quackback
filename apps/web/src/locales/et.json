@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päeva pärast",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kustutatakse jäädavalt",
   "admin.settings.workspace.workspaceDangerCard.restore": "Seni saad selle taastada Quackbacki töölaualt.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Seni saad selle taastada Quackbacki töölaualt. Kui taastad selle enne paketi lõppu, uueneb pakett jälle.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Sinu pakett ei uuene. Sinu tasumata arve tuleb endiselt tasuda."
 }

@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Dentro de {days} dias",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminado permanentemente",
   "admin.settings.workspace.workspaceDangerCard.restore": "Até lá, pode restaurá-lo a partir do seu painel do Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Até lá, pode restaurá-lo a partir do seu painel do Quackback. Se o restaurar antes de o plano terminar, o plano volta a ser renovado.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "O seu plano não será renovado. A sua fatura em aberto ainda tem de ser paga."
 }

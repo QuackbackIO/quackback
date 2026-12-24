@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "בעוד {days} ימים",
   "admin.settings.workspace.workspaceDangerCard.permanent": "נמחקת לצמיתות",
   "admin.settings.workspace.workspaceDangerCard.restore": "עד אז אפשר לשחזר אותה מלוח הבקרה שלכם.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "עד אז אפשר לשחזר אותה מלוח הבקרה שלכם. אם תשחזרו אותה לפני שהתוכנית מסתיימת, התוכנית תתחדש שוב.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "התוכנית שלכם לא תתחדש. החשבונית שלכם שטרם שולמה עדיין ממתינה לתשלום."
 }

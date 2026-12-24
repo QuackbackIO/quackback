@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} दिन में",
   "admin.settings.workspace.workspaceDangerCard.permanent": "हमेशा के लिए मिटा दिया जाएगा",
   "admin.settings.workspace.workspaceDangerCard.restore": "तब तक आप इसे अपने डैशबोर्ड से वापस ला सकते हैं।",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "तब तक आप इसे अपने डैशबोर्ड से वापस ला सकते हैं। प्लान खत्म होने से पहले वापस लाने पर आपका प्लान फिर से रिन्यू होगा।",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "आपका प्लान रिन्यू नहीं होगा। आपका बकाया इनवॉइस अभी भी चुकाना बाकी है।"
 }

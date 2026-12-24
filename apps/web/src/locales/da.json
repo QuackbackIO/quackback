@@ -11957,5 +11957,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dage",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Slettes permanent",
   "admin.settings.workspace.workspaceDangerCard.restore": "Indtil da kan du gendanne arbejdsområdet fra dit dashboard.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Indtil da kan du gendanne arbejdsområdet fra dit dashboard. Hvis du gendanner det, før din plan slutter, fornyes planen igen.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Din plan fornyes ikke. Din ubetalte faktura skal stadig betales."
 }
