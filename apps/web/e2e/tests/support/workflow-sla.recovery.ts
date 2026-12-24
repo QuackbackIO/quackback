@@ -16,6 +16,7 @@ import {
   setStampFields,
   slaStampOf,
   startPortalConversation,
+  sweepingSinceAtMost,
   ticketConversationUuid,
   ticketSlaStampOf,
   ticketStatusId,
@@ -842,6 +843,9 @@ for (const write of ['commit', 'marker', 'event'] as const) {
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
       const customer = await seedPerson(marker, 'customer')
       try {
+        // A previous test may have run this workspace's first sweep in the future.
+        // This clock must start after the real-time breach cutoff.
+        await sweepingSinceAtMost(new Date().toISOString())
         await runSweep(request, 'workflow-sweep')
         await withClock(
           admin,
@@ -864,16 +868,20 @@ for (const write of ['commit', 'marker', 'event'] as const) {
             )
             await runSweep(request, 'sla-breach-sweep')
             expect(await events()).toHaveLength(0)
-            if (write === 'commit') {
-              await runSweep(request, 'workflow-sweep')
-              await app.crash()
-            } else await stopDuringTimerWrite(request, uuid, write)
-            const saved = write === 'commit'
-            expect(!!(await slaStampOf(uuid))?.firstResponseBreachTriggerFiredAt).toBe(saved)
-            expect
-              .soft(await events(), 'a public breach without its marker')
-              .toHaveLength(saved ? 1 : 0)
-            await app.start(request, paused)
+            try {
+              if (write === 'commit') {
+                await runSweep(request, 'workflow-sweep')
+                await app.crash()
+              } else await stopDuringTimerWrite(request, uuid, write)
+              const saved = write === 'commit'
+              expect(!!(await slaStampOf(uuid))?.firstResponseBreachTriggerFiredAt).toBe(saved)
+              expect
+                .soft(await events(), 'a public breach without its marker')
+                .toHaveLength(saved ? 1 : 0)
+            } finally {
+              // Cleanup needs a running server even when a crash assertion fails.
+              await app.start(request, paused)
+            }
             await fnOk(admin, 'snoozeConversationFn', {
               conversationId: chat,
               until: minutesFromNow(60).toISOString(),

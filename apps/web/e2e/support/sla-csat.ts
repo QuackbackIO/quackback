@@ -676,7 +676,7 @@ export async function waitForSlaEvent(
  * that deadline, would otherwise never see the breach. Single-workspace jobs
  * run with no workspace scope, so the key lives in the `_` namespace.
  */
-async function sweepingSinceAtMost(iso: string): Promise<void> {
+export async function sweepingSinceAtMost(iso: string): Promise<void> {
   await supportDb()`
     INSERT INTO kv_store (workspace_key, key, value, expires_at)
     VALUES ('_', 'sla:breach-events-since', to_jsonb(${iso}::text), now() + interval '10 years')
