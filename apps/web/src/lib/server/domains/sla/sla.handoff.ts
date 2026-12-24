@@ -6,6 +6,18 @@ import { responseCycles, responseMessagesSince } from './sla.messages'
 import { snoozedSpans, withExcludedSpans } from './sla.pause-history'
 import type { SlaApplied } from './sla.service'
 
+// The same original deadline is needed for both the markers and
+// shifting any pending reminder through a snooze.
+export function priorResponseClock(
+  stamp: SlaApplied,
+  cycleAt: string | null | undefined
+): SlaApplied {
+  const prior = stamp.displacedNextResponse
+  return prior && !stamp.nextResponseAt && prior.nextResponseCycleAt === cycleAt
+    ? { ...stamp, ...prior }
+    : stamp
+}
+
 /**
  * A handoff can wait in the queue or park on a timer while a teammate helps
  * the visitor. Read the messages after locking the conversation. Earlier
@@ -105,15 +117,16 @@ export async function handoffResponses(
     patch,
     opener
   ).toISOString()
-  if (samePolicy && previous.nextResponseCycleAt === patch.nextResponseCycleAt) {
-    // Compare the policy inputs. The same question can have two stored
-    // deadlines while a snooze is still shifting one of them.
-    patch.nextResponseBreachedAt = previous.nextResponseBreachedAt
-    // Dispatch enqueues the warning before it marks the clock. Preserve
-    // the origin even when the marker hasn't been written yet.
-    patch.nextResponseWarningOrigin = previous.nextResponseWarningOrigin ?? previous.appliedAt
-    patch.nextResponseWarningFiredAt = previous.nextResponseWarningFiredAt
-    patch.nextResponseBreachTriggerFiredAt = previous.nextResponseBreachTriggerFiredAt
+  if (samePolicy) {
+    const original = priorResponseClock(previous, patch.nextResponseCycleAt)
+    if (original.nextResponseCycleAt !== patch.nextResponseCycleAt) return patch
+    // Compare the policy inputs. A snooze can move a deadline without
+    // starting a new question. Reporting a breach and notifying workflows
+    // are independent, so neither marker implies the other.
+    patch.nextResponseBreachedAt = original.nextResponseBreachedAt
+    patch.nextResponseWarningOrigin = original.nextResponseWarningOrigin ?? original.appliedAt
+    patch.nextResponseWarningFiredAt = original.nextResponseWarningFiredAt
+    patch.nextResponseBreachTriggerFiredAt = original.nextResponseBreachTriggerFiredAt
   }
   return patch
 }

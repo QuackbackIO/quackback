@@ -105,7 +105,8 @@ export function earliestHumanReplyAfter(
 export interface ResponseMessage {
   at: Date
   kind: 'reply' | 'opener'
-  // Only needed while taking a handoff snapshot. The database can give
+  // An update can displace an open customer question before a handoff.
+  // Identify it from the stored row. The database can give
   // two messages the same time, or stamp an insert before it commits.
   automaticId?: ConversationMessageId
 }
@@ -118,12 +119,12 @@ export async function responseMessagesSince(
   handoffAppliedAt?: string,
   excluded?: ConversationMessageId[]
 ): Promise<ResponseMessage[]> {
-  const capture = handoffAppliedAt && !excluded
   const rows = await executor
     .select({
       at: conversationMessages.createdAt,
       reply: sql<boolean>`${humanReply}`,
-      ...(capture ? { id: conversationMessages.id, sender: conversationMessages.senderType } : {}),
+      id: conversationMessages.id,
+      sender: conversationMessages.senderType,
     })
     .from(conversationMessages)
     .where(

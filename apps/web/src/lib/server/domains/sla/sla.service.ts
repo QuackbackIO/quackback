@@ -25,7 +25,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, SlaPolicyId } from '@quackback/ids'
-import { handoffResponses } from './sla.handoff'
+import { handoffResponses, priorResponseClock } from './sla.handoff'
 import { getSlaPolicy } from './sla-policy.service'
 import {
   addOfficeHoursSeconds,
@@ -148,6 +148,16 @@ export type SlaApplied = {
   // Earliest application of this same follow-up clock across handoffs.
   // Only warning delivery can use this instead of the current appliedAt.
   nextResponseWarningOrigin?: string | null
+  // A public update can start an ordinary clock, then be excluded when
+  // a handoff applies this policy. Keep just the displaced question.
+  displacedNextResponse?: {
+    nextResponseCycleAt: string
+    nextResponseDueAt: string
+    nextResponseWarningOrigin: string
+    nextResponseWarningFiredAt: string | null
+    nextResponseBreachedAt: string | null
+    nextResponseBreachTriggerFiredAt: string | null
+  } | null
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
@@ -268,7 +278,8 @@ export async function applySlaToConversation(
       // A snooze spanning reapplication has already moved the deadline
       // by the elapsed part of the pause. Resume shifts the rest.
       if (previous && responses.nextResponseWarningOrigin) {
-        await shiftWarningTimers(tx, { conversationId }, previous, responses)
+        const original = priorResponseClock(previous, responses.nextResponseCycleAt)
+        await shiftWarningTimers(tx, { conversationId }, original, responses)
       }
       return saveApplication(tx, conversationId, { ...applied, ...responses }, now)
     })
@@ -823,8 +834,9 @@ async function syncNextResponse(
       }
       if (adopted) applied = adopted
     }
+    const messages = await knownResponseMessages(conversationId, applied, own)
     const cycles = responseCycles(
-      await knownResponseMessages(conversationId, applied, own),
+      messages,
       new Date(since),
       applied.firstResponseAt ? new Date(applied.firstResponseAt) : null
     )
@@ -842,7 +854,14 @@ async function syncNextResponse(
       if (armed !== null && armed > latest.opener.getTime()) return
       const schedule = applied.scheduleSnapshot ?? (await legacyScheduleFor(applied.policyId))
       if (!schedule) return
-      committed = await advanceNextResponse(conversationId, applied, schedule, cycles, own.at)
+      committed = await advanceNextResponse(
+        conversationId,
+        applied,
+        schedule,
+        cycles,
+        own.at,
+        messages
+      )
     }
     if (committed) return
     applied = await loadSlaApplied(conversationId)
@@ -973,6 +992,43 @@ function cycleStart(applied: SlaApplied): Date | null {
   return applied.nextResponseCycleAt ? new Date(applied.nextResponseCycleAt) : null
 }
 
+// The ordinary clock still moves to the update. A second automatic
+// message must not replace the saved question with the first update.
+async function displacedQuestion(
+  tx: Transaction,
+  conversationId: ConversationId,
+  applied: SlaApplied,
+  messages: ResponseMessage[],
+  latest: ResponseCycle
+): Promise<SlaApplied['displacedNextResponse']> {
+  const { nextResponseCycleAt, nextResponseDueAt } = applied
+  if (latest.reply || applied.nextResponseAt || !nextResponseCycleAt || !nextResponseDueAt)
+    return null
+  const isAutomatic = (at: number) => messages.some((m) => m.automaticId && m.at.getTime() === at)
+  if (!isAutomatic(latest.opener.getTime())) return null
+  // An older worker can move to a new question without clearing this
+  // field. Only carry it forward across consecutive automated updates.
+  if (isAutomatic(Date.parse(nextResponseCycleAt))) return applied.displacedNextResponse ?? null
+  // A sweep might have reported a breach or sent a notification since
+  // we read the messages. Take its markers under the same lock as the
+  // write. The normal stamp guard still checks the policy and cycle.
+  const [row] = await tx
+    .select({ stamp: conversations.slaApplied })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('no key update')
+  const current = row?.stamp as SlaApplied | null
+  if (current?.nextResponseCycleAt !== nextResponseCycleAt) return null
+  return {
+    nextResponseCycleAt,
+    nextResponseDueAt,
+    nextResponseWarningOrigin: current.nextResponseWarningOrigin ?? current.appliedAt,
+    nextResponseWarningFiredAt: current.nextResponseWarningFiredAt ?? null,
+    nextResponseBreachedAt: current.nextResponseBreachedAt ?? null,
+    nextResponseBreachTriggerFiredAt: current.nextResponseBreachTriggerFiredAt ?? null,
+  }
+}
+
 /**
  * Move the stamp from its armed cycle (or none) to the latest cycle in
  * `cycles`, settled at its reply when one is written, and log the outcome of
@@ -987,7 +1043,8 @@ async function advanceNextResponse(
   applied: SlaApplied,
   schedule: EngineSchedule,
   cycles: ResponseCycle[],
-  at: Date
+  at: Date,
+  messages: ResponseMessage[]
 ): Promise<boolean> {
   const target = applied.nextResponseTargetSecs as number
   const judge = (cycle: ResponseCycle) => {
@@ -1050,6 +1107,8 @@ async function advanceNextResponse(
     },
   }
   return db.transaction(async (tx) => {
+    const displaced = await displacedQuestion(tx, conversationId, applied, messages, latest)
+    if (displaced || applied.displacedNextResponse) patch.displacedNextResponse = displaced
     if (!(await commitStamp(conversationId, patch, at, guard, content, tx))) return false
     for (const cycle of outcomes) {
       const { dueAt, breached } = judge(cycle)
