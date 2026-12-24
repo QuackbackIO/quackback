@@ -20,6 +20,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { expect, test as base } from '../../support/fixtures'
+import { makeBoard, makePost } from '../../product/feedback-admin'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence } from '../../support/routing'
 import {
@@ -1398,4 +1399,52 @@ for (const via of ['incident', 'tracker', 'no copy', 'direct reply'] as const) {
       })
     }
   )
+}
+
+for (const card of ['track', 'share'] as const) {
+  for (const direct of [false, true]) {
+    afterAnswer(
+      'a survey after a feedback card (' + card + (direct ? ', teammate' : ', AI') + ')',
+      async ({ survey, marker }) => {
+        const { chat, admin, involvement, uuid } = survey
+        if (direct) await teammateAnswer(survey)
+        const board = await makeBoard(admin, marker)
+        const post = {
+          boardId: board.id,
+          title: 'Make invoices available for download ' + marker,
+          content: 'A download link would help.',
+        }
+        if (card === 'track') {
+          await fnOk(admin, 'createPostFromConversationFn', { conversationId: chat, ...post })
+        } else {
+          const created = await makePost(admin, post)
+          await fnOk(admin, 'sharePostFn', { conversationId: chat, postId: created.id })
+        }
+        const embed = await supportDb()`SELECT content FROM conversation_messages
+        WHERE conversation_id=${uuid} AND sender_type='agent' AND NOT is_internal
+        AND content_json::text LIKE '%quackbackEmbed%'`
+        expect(embed).toEqual([{ content: '' }])
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        expect((await involvement())?.status).toBe('active')
+        await withWorkflows([onConfirmation(marker)], async ([id]) => {
+          await changeScore(survey, 5)
+          await ratingsSettled(chat)
+          expect((await conversationRow(chat)).csat_rating).toBe(5)
+          const events =
+            await supportDb()`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+          if (events.length) await waitForRun(chat, id, 'done', 20000)
+          expect
+            .soft(await involvement())
+            .toMatchObject({
+              status: direct ? 'active' : 'resolved_confirmed',
+              rating: direct ? null : 5,
+            })
+          expect.soft(events).toHaveLength(direct ? 0 : 1)
+          expect.soft(await runsFor(chat, id)).toHaveLength(direct ? 0 : 1)
+          expect.soft((await conversationRow(chat)).priority).toBe(direct ? 'none' : 'high')
+          await expectSurveyResponder(chat, direct ? 'teammate' : 'assistant')
+        })
+      }
+    )
+  }
 }
