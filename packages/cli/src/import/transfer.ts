@@ -166,6 +166,33 @@ function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
   ].join('\n')
 }
 
+// Switching languages can swap in a translation or relabel an article (a record
+// conflict). A draft can also keep its old language and block the whole update.
+function explainArticleConflict(error: unknown, step: 'plan' | 'review', replacing: boolean) {
+  if (!(error instanceof Problem) || error.code !== 'import_target_changed') return
+
+  const language =
+    'Run quackback settings get languages and check defaultLanguage. If it changed, ask a workspace admin whether to restore the original main language.'
+  if (error.details.record !== undefined) {
+    error.details.hint = [
+      error.details.hint,
+      'A change to the main workspace language can also cause this.',
+      language,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  } else if (replacing) {
+    const mapping =
+      step === 'plan'
+        ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
+        : ''
+    error.details.hint =
+      mapping +
+      'The main workspace language must match each draft you replace. A new plan cannot change the draft language. ' +
+      language
+  }
+}
+
 async function plan(source: string, opts: Options): Promise<Result> {
   if (!opts.map || !opts.out)
     usage('Use --map with a reviewed mapping and --out with a new plan filename.')
@@ -180,7 +207,10 @@ async function plan(source: string, opts: Options): Promise<Result> {
       usage(
         'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
       )
-    const website = await websitePlan(source, map, opts)
+    const website = await websitePlan(source, map, opts).catch((error: unknown) => {
+      explainArticleConflict(error, 'plan', !!opts.updateDrafts)
+      throw error
+    })
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
     const v = review(website.review, destination.workspaceId)
@@ -257,6 +287,8 @@ async function plan(source: string, opts: Options): Promise<Result> {
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
   const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
+    // Add the hint before wrapping a numbered error with its source file.
+    if (inputs.kind === 'article') explainArticleConflict(error, 'plan', !!opts.updateDrafts)
     // The server counts from one within the submitted plan. Use the same
     // source numbers as the offline report. Never send local paths to the server.
     if (
@@ -416,7 +448,11 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
   } catch (e) {
     let problem = failure(e)
     if (problem.code === 'invalid_response') problem = uncertain()
-    if (problem.exit !== 12) throw problem
+    if (problem.exit !== 12) {
+      if (current.kind === 'article')
+        explainArticleConflict(problem, 'review', !!current.updates?.length)
+      throw problem
+    }
     return {
       data: { runId: current.planId },
       meta: { ...destination, complete: false },
@@ -524,16 +560,15 @@ async function verify(id: string, opts: Options): Promise<Result> {
     !urls ||
     (urls.every((row) => row.match === 'matched' && row.targetPath) &&
       urls.filter((row) => !row.redirect).length === v.totals.rows)
-  const complete =
-    data.complete &&
-    urlsVerified &&
-    historicalVotes === (v.historicalVotes ?? 0) &&
+  const recordsVerified =
     data.matched === matched &&
     matched === v.totals.rows &&
     created === v.totals.create &&
     keys.size === matched &&
     ids.size === matched &&
     data.records.length === matched
+  const voteMismatch = recordsVerified && historicalVotes !== (v.historicalVotes ?? 0)
+  const complete = data.complete && urlsVerified && recordsVerified && !voteMismatch
   const meta = {
     ...destination,
     complete,
@@ -541,14 +576,20 @@ async function verify(id: string, opts: Options): Promise<Result> {
     expected: v.totals.rows,
     scope: 'selected records',
   }
-  const fields = urlsVerified ? 'data.records' : 'data.urls and data.records'
+  const fields = voteMismatch
+    ? 'data.summary.historicalVotes and data.records[].historicalVotes'
+    : urlsVerified
+      ? 'data.records'
+      : 'data.urls and data.records'
   const error = complete
     ? undefined
     : {
         code: 'incomplete_transfer',
-        message: urlsVerified
-          ? 'The CLI could not verify all records in this run.'
-          : 'The CLI could not verify all website URLs in this run.',
+        message: voteMismatch
+          ? `The historical vote totals differ. The run summary lists ${v.historicalVotes}. The records add up to ${historicalVotes}.`
+          : urlsVerified
+            ? 'The CLI could not verify all records in this run.'
+            : 'The CLI could not verify all website URLs in this run.',
         hint:
           (opts.report
             ? `Check ${fields} in the saved report.`
@@ -556,7 +597,9 @@ async function verify(id: string, opts: Options): Promise<Result> {
           (v.kind === 'article' && data.records.some((row) => row.match === 'changed')
             ? ' A later sync can change a draft. Someone may also have edited or published it.'
             : '') +
-          ' Check the workspace before you retry.',
+          (voteMismatch
+            ? ' Keep this output private. Ask a workspace admin to check the totals before you retry.'
+            : ' Check the workspace before you retry.'),
       }
   if (opts.report)
     await writeJson(opts.report, { schemaVersion: 1, data: report, meta, error: error ?? null })
@@ -566,7 +609,7 @@ async function verify(id: string, opts: Options): Promise<Result> {
     error,
     exit: complete ? 0 : 11,
     human:
-      `Verified ${matched} of ${v.totals.rows} selected records for ${id}.` +
+      `${complete ? 'Verified' : 'Matched'} ${matched} of ${v.totals.rows} selected records for ${id}.` +
       (Object.values(v.excluded).some((n) => n > 0)
         ? '\nThe review excluded some source data. Check the report before cutover.'
         : '') +
@@ -625,7 +668,10 @@ export function transferCommands(): Spec[] {
       example: 'quackback docs diff sync.json --record 1',
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
-        return diffDraft(client, current, opts)
+        return diffDraft(client, current, opts).catch((error: unknown) => {
+          explainArticleConflict(error, 'review', true)
+          throw error
+        })
       },
     },
     {
