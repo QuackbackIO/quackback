@@ -879,7 +879,7 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
     const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
     if (mode === 'draftUpdate') {
       assert.deepEqual(meta.warnings, error.warnings)
-      assert.match(meta.warnings.join(' '), /quackback docs diff <plan> --record 2\b/)
+      assert.match(meta.warnings.join(' '), /quackback docs diff "\$PLAN_FILE" --record 2\b/)
     } else {
       assert.equal(meta.warnings, undefined)
       assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
@@ -1080,8 +1080,68 @@ test('an interrupted import check preserves the server advice and does not send 
   }
 })
 
+test('a rate limit on the import write preserves the retry delay and never resends the request', async (t) => {
+  const { cli, calls, env, state } = await setup(t)
+  await cli(plan, { env })
+  state.interrupt = 'imports/runs'
+  state.status = 429
+  const before = calls.length
+  const { error } = await cli([...apply, '--yes'], { env, code: 1 })
+  assert.equal(error.code, 'rate_limited')
+  assert.equal(error.retryAfterSeconds, 30)
+  assert.match(error.hint, /30 seconds/)
+  assert.doesNotMatch(error.hint, /did not send|do not show|qb_TEST/)
+  assert.deepEqual(
+    calls.slice(before).map((c) => [c.method, c.url.pathname]),
+    [
+      ['GET', '/api/v1/me'],
+      ['GET', '/api/v1/imports/plans/' + planId],
+      ['POST', '/api/v1/imports/runs'],
+    ]
+  )
+})
+
 if (process.platform === 'linux') {
   const store = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+  test('permission hints for an unavailable import name the selected profile', async (t) => {
+    const { cli, origin, state, calls } = await manual(t, 1)
+    await cli(['auth', 'login', '--profile', 'work', '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    state.mode = 'limited'
+    for (const [command, capability] of [
+      [plan, 'importPosts'],
+      [planArticles, 'importDrafts'],
+    ]) {
+      const { error } = await cli(command, { env: store, code: 1 })
+      assert.equal(error.code, 'import_unavailable')
+      assert.match(error.hint, /quackback auth status --profile work /)
+      assert.ok(error.hint.includes(capability))
+    }
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 0)
+  })
+
+  test('recovery hints replace a profile name containing the active key', async (t) => {
+    const { cli, origin, state } = await setup(t)
+    const name = 'work.qb_SYNTHETIC_LOGIN.team'
+    await cli(['auth', 'login', '--profile', name, '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    await cli(plan, { env: store })
+    state.interrupt = 'imports/plans/' + planId
+    for (const http of [429, 403]) {
+      state.status = http
+      const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+      assert.match(error.hint, /--profile "<name>"/)
+      assert.doesNotMatch(JSON.stringify(error), /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
+      const human = await cli([...apply, '--yes', '--human'], { env: store, code: 1 })
+      assert.doesNotMatch(human.stdout + human.stderr, /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
+    }
+    assert.equal(state.writes, 0)
+  })
+
   test('import recovery never copies a key-like profile name into a command', async (t) => {
     const { cli, origin, state } = await setup(t)
     await cli(['auth', 'login', '--profile', 'qb_PRIVATE', '--url', origin, '--with-token'], {
@@ -1116,9 +1176,29 @@ if (process.platform === 'linux') {
       const args = [command, 'apply', 'plan.json', '--yes', ...profile]
       const check = 'quackback import status ' + planId + ' --profile ' + name
       if (command === 'docs') state.mode = 'draftUpdate'
-      await cli([...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile], {
-        env,
-      })
+      const review = await cli(
+        [...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile],
+        {
+          env,
+        }
+      )
+      if (command === 'docs') {
+        assert.ok(
+          review.meta.warnings.some((warning) =>
+            warning.endsWith('quackback docs diff "$PLAN_FILE" --record 1 --profile ' + name)
+          )
+        )
+        state.reviewIssue = { code: 'IMPORT_TARGET_CHANGED', details: { record: 1 } }
+        const changed = await cli(['docs', 'diff', 'plan.json', '--record', '1', ...profile], {
+          env,
+          code: 1,
+        })
+        assert.ok(
+          changed.error.hint.includes('quackback settings get languages --profile ' + name + ' ')
+        )
+        assert.ok(changed.error.hint.includes('quackback import verify --profile ' + name + ' '))
+        delete state.reviewIssue
+      }
 
       state.mode = 'lost'
       const lost = await cli(args, { env, code: 12 })
