@@ -1020,7 +1020,13 @@ test('handoff checks the reply visible while its withdrawal waits', async ({
 
 // The same handoff can reach Apply SLA again. Withdrawing an answer after
 // it counted must not turn a settled question into an overdue one.
-for (const remove of ['first reply', 'follow-up reply', 'neither'] as const) {
+for (const remove of [
+  'first reply',
+  'follow-up reply',
+  'neither',
+  'latest question',
+  'reply and latest question',
+] as const) {
   test(
     'repeating the same handoff SLA after withdrawing ' + remove,
     async ({ request, playwright, marker, newTeammate }) => {
@@ -1055,6 +1061,9 @@ for (const remove of ['first reply', 'follow-up reply', 'neither'] as const) {
             await customerSays(visitor, 'Can you correct the tax number?', chat)
             await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: follow })
           }
+          const second = remove === 'latest question' || remove === 'reply and latest question'
+          const later = 'When will my refund arrive?'
+          if (second) await customerSays(visitor, later, chat)
           // Drain the message dispatches before parking the workflow. A genuine
           // message delivered during its wait can interrupt the timer.
           await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${job}`
@@ -1066,7 +1075,7 @@ for (const remove of ['first reply', 'follow-up reply', 'neither'] as const) {
               const rows = await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
         AND payload#>>'{event,type}'='message.created'
         AND payload#>>'{event,data,message,conversationId}'=${chat}`
-              return rows.length >= (remove === 'first reply' ? 2 : 4) &&
+              return rows.length >= (remove === 'first reply' ? 2 : second ? 5 : 4) &&
                 rows.every((j) => j.status === 'succeeded')
                 ? true
                 : null
@@ -1082,8 +1091,9 @@ for (const remove of ['first reply', 'follow-up reply', 'neither'] as const) {
           const initial = await slaStampOf(uuid)
           expect(initial?.responsesSince).toBeTruthy()
           expect(initial?.firstResponseAt).toBeTruthy()
-          expect(!initial?.nextResponseDueAt || !!initial.nextResponseAt).toBe(true)
-          if (remove !== 'neither')
+          expect(!!initial?.nextResponseDueAt && !initial.nextResponseAt).toBe(second)
+          if (second) await withdraw(admin, uuid, later)
+          if (remove !== 'neither' && remove !== 'latest question')
             await withdraw(admin, uuid, remove === 'first reply' ? answer : follow)
           let last = initial!.appliedAt
           for (const final of [false, true]) {
@@ -1461,6 +1471,118 @@ for (const order of ['before', 'overlap', 'after'] as const) {
         })
       } finally {
         await Promise.all([visitor.dispose(), admin.dispose()])
+      }
+    }
+  )
+}
+
+// Park the message dispatch separately. The policy timer must run before
+// that dispatch can interrupt it. Only the reaction order varies here.
+for (const order of [
+  'reply processed',
+  'reply pending',
+  'visible reply pending',
+  'follow-up settled',
+] as const) {
+  test(
+    'a repeated handoff policy credits the reply (' + order + ')',
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(145_000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      const sql = supportDb()
+      try {
+        const policy = await setUp(admin, marker)
+        const rule = policyRule(policy.id)
+        rule.graph.nodes.push(
+          { id: 'later', type: 'wait', seconds: 7200 },
+          { id: 'again', type: 'action', action: { type: 'apply_sla', policyId: policy.id } }
+        )
+        rule.graph.edges.push({ from: 'clock', to: 'later' }, { from: 'later', to: 'again' })
+        await withWorkflows([rule], async ([flow]) => {
+          const { conversationId: chat } = await customerSays(
+            visitor,
+            'Where is my receipt? ' + marker
+          )
+          const uuid = uuidOf(chat)
+          const subject = { conversationUuid: uuid }
+          const job = await handoff(chat, 'pending')
+          await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id=${job}`
+          await drainBeforeStop(false)
+          await app.start(request)
+          await pollFor('the opening message to dispatch', async () => {
+            const [row] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+            AND payload#>>'{event,type}'='message.created'
+            AND payload#>>'{event,data,message,conversationId}'=${chat}
+            AND status='succeeded'`
+            return row
+          })
+          expect(
+            await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending' RETURNING job_id`
+          ).toHaveLength(1)
+          expect(await handoff(chat, 'succeeded')).toBe(job)
+          const run = await waitForRun(chat, flow, 'waiting')
+          await settleMessages(chat)
+          const first = await slaStampOf(uuid)
+          expect(first?.responsesSince).toBeTruthy()
+          expect(!first?.firstResponseAt).toBe(true)
+          const delayed = order === 'reply pending' || order === 'visible reply pending'
+          await drainBeforeStop(false, true)
+          await app.start(request, { pauseDispatch: true, pauseReactions: delayed })
+          await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+          const [reply] = await sql`SELECT created_at FROM conversation_messages
+          WHERE conversation_id=${uuid} AND content=${answer}`
+          const replyAt = new Date(reply.created_at).toISOString()
+          if (order === 'follow-up settled') {
+            await waitForStamp(uuid, 'first reply', (s) => !!s.firstResponseAt)
+            await customerSays(visitor, 'Is the tax number correct?', chat)
+            await waitForStamp(uuid, 'first follow-up', (s) => !!s.nextResponseDueAt)
+            const tax = 'The tax number is correct.'
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: tax })
+            await waitForStamp(uuid, 'first follow-up settled', (s) => !!s.nextResponseAt)
+            expect(await slaEventsFor(subject, 'next_response_met')).toHaveLength(1)
+            const later = 'When is the next invoice?'
+            await customerSays(visitor, later, chat)
+            await waitForStamp(
+              uuid,
+              'second follow-up',
+              (s) => !!s.nextResponseDueAt && !s.nextResponseAt
+            )
+            await withdraw(admin, uuid, later)
+            await withdraw(admin, uuid, tax)
+          } else {
+            if (order !== 'visible reply pending') await withdraw(admin, uuid, answer)
+            if (delayed) {
+              await pollFor('held reply reaction', async () => {
+                const [job] = await sql`SELECT j.status FROM job_queue j JOIN events e
+                ON e.event_id=coalesce(j.payload->>'eventId',j.payload#>>'{event,id}')
+                WHERE j.queue='event-reactions' AND e.entity_id=${chat}
+                  AND e.type='message.created' AND j.status='pending'`
+                return job
+              })
+              expect(!(await slaStampOf(uuid))?.firstResponseAt).toBe(true)
+            } else await waitForStamp(uuid, 'first reply', (s) => !!s.firstResponseAt)
+          }
+          expect(await fireWaitJobsNow(run.id)).toBe(1)
+          await waitForRun(chat, flow, 'done')
+          const repeated = await slaStampOf(uuid)
+          expect(repeated?.responsesSince).toBe(first?.responsesSince)
+          expect(Date.parse(repeated!.appliedAt)).toBeGreaterThan(Date.parse(first!.appliedAt))
+          await drainBeforeStop(delayed)
+          await app.start(request)
+          await settleMessages(chat)
+          const current = await slaStampOf(uuid)
+          expect.soft(current?.firstResponseAt).toBe(replyAt)
+          expect.soft(!current?.nextResponseDueAt || !!current.nextResponseAt).toBe(true)
+          await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(125) })
+          expect.soft(await slaEventsFor(subject, 'first_response_breached')).toHaveLength(0)
+          expect.soft(await slaEventsFor(subject, 'next_response_breached')).toHaveLength(0)
+          if (order === 'follow-up settled')
+            expect(await slaEventsFor(subject, 'next_response_met')).toHaveLength(1)
+        })
+      } finally {
+        await visitor.dispose()
+        await admin.dispose()
       }
     }
   )
