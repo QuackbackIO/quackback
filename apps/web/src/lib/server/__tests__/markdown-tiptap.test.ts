@@ -154,6 +154,15 @@ describe('markdownToTiptapJson', () => {
       expect(outline(outer(`${start}![](${src})`).content!.at(-1)!)).toEqual(['paragraph', src])
     })
 
+    test('at the start of an item, with a nested list and more text after it', () => {
+      const item = outer(`- ${text}\n  - ## Inner\n  ${text}`)
+      expect(item.content!.map(outline)).toEqual([
+        formatted,
+        ['bulletList', ['listItem', ['paragraph', ['Inner']]]],
+        formatted,
+      ])
+    })
+
     test.each([
       ['a numbered item', '- Save\n  1. Inner\n    ## Heading\n    '],
       ['a task item', '- - [ ] Inner\n    ## Heading\n    '],

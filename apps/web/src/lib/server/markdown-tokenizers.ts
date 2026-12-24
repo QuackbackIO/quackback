@@ -383,11 +383,11 @@ export const LocalStarterKit = StarterKit.extend({
         return extension.extend({
           parseMarkdown: (token, helpers) => {
             const [first, ...rest] = token.tokens ?? []
-            if (!rest.some(isBlockText)) return parse(token, helpers)
-            if (!isBlockText(first)) {
-              return parse({ ...token, tokens: textAsParagraphs(token.tokens!) }, helpers)
+            if (!first || !isBlockText(first)) {
+              return parse({ ...token, tokens: textAsParagraphs(token.tokens ?? []) }, helpers)
             }
-            // The stock item reads the text it starts with, on its own.
+            // The stock item keeps the formatting of the text it starts with only
+            // when no paragraph follows, so it is given that text on its own.
             const item = parse({ ...token, tokens: [first] }, helpers) as JSONContent
             const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
             return { ...item, content: [...item.content!, ...parseBlocks(textAsParagraphs(rest))] }
