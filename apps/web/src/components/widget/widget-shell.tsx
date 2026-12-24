@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { EASE, usePresence } from './widget-presence'
 import {
   ArrowLeftIcon,
@@ -298,7 +298,10 @@ export function WidgetShell({
     // env(safe-area-inset-*) as zero; the host page's side insets arrive as
     // --qb-safe-left and --qb-safe-right, so the header, content and tab bar
     // stay clear of it. Loaded as the top page, env() applies directly.
-    <div className="relative flex flex-col h-full bg-background text-foreground overflow-x-hidden pl-[max(env(safe-area-inset-left,0px),var(--qb-safe-left,0px))] pr-[max(env(safe-area-inset-right,0px),var(--qb-safe-right,0px))]">
+    <div
+      data-visitor=""
+      className="relative flex flex-col h-full bg-background text-foreground overflow-x-hidden pl-[max(env(safe-area-inset-left,0px),var(--qb-safe-left,0px))] pr-[max(env(safe-area-inset-right,0px),var(--qb-safe-right,0px))]"
+    >
       {/* The Home hero backdrop fills the panel behind the header row and
           body; the header/content render transparently over it. */}
       {backdrop}
@@ -329,7 +332,7 @@ export function WidgetShell({
                 defaultMessage: 'Go back',
               })}
             >
-              <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
+              <ArrowLeftIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
           {headerContent}
@@ -560,6 +563,8 @@ function UserAvatarPopover({
   const intl = useIntl()
   const [open, setOpen] = useState(false)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -568,15 +573,41 @@ function UserAvatarPopover({
         setOpen(false)
       }
     }
+    // Escape closes just the menu: preventDefault tells the shell's Escape
+    // handler the key was spent, so the panel stays open. The shell checks
+    // that flag in a microtask, which a real key press runs right after its
+    // capture listener, so this must claim the key earlier in the dispatch:
+    // on window, in the capture phase.
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
+    // Like any disclosure, the menu closes when focus lands on something
+    // outside it, so a later Escape belongs to whatever holds focus. focusin
+    // names the new element even where a blur has no relatedTarget (an editor).
+    function handleFocusIn(e: FocusEvent) {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) setOpen(false)
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('focusin', handleFocusIn)
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('focusin', handleFocusIn)
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [open])
 
   return (
     <div className="relative" ref={popoverRef}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         className="flex h-8 w-8 items-center justify-center rounded-full hover:ring-2 hover:ring-primary/20 transition-all"
         aria-label={intl.formatMessage({
           id: 'widget.shell.aria.userMenu',
@@ -587,7 +618,10 @@ function UserAvatarPopover({
       </button>
 
       {open && (
-        <div className="absolute end-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-lg">
+        <div
+          id={panelId}
+          className="absolute end-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-lg"
+        >
           <div className="px-3 py-3">
             <div className="flex items-center gap-2.5">
               <Avatar src={user.avatarUrl} name={user.name} className="size-9 text-sm" />

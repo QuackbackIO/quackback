@@ -5,7 +5,8 @@
  * update ready, or has one that needs a person.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { UseFormReturn } from 'react-hook-form'
 
@@ -59,7 +60,7 @@ const row = {
 }
 
 function renderPane(e: ArticleLanguageEntry, aiAvailable = true) {
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={new QueryClient()}>
       <ArticleTranslationPane
         articleId="article_1"
@@ -73,7 +74,6 @@ function renderPane(e: ArticleLanguageEntry, aiAvailable = true) {
           contentJson: null,
         }}
         shared={{ categoryName: 'Getting started', authorName: null, audience: 'Everyone' }}
-        header={null}
         onClose={() => {}}
       />
     </QueryClientProvider>

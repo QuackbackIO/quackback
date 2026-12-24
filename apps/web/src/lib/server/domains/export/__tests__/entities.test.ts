@@ -225,6 +225,14 @@ describe('users exporter paging (users -> leads)', () => {
     expect(exporter.serialize(user('a@example.com') as never).endsWith(',0,pl,')).toBe(true)
   })
 
+  it('stops if a directory page says more rows exist without returning any', async () => {
+    hoisted.listPortalUsers.mockResolvedValueOnce({ items: [], total: 1, hasMore: true })
+    await expect(createUsersExporter().fetchPage(0, 4)).rejects.toThrow(
+      'People export could not advance'
+    )
+    expect(hoisted.listPortalUsers).toHaveBeenCalledTimes(1)
+  })
+
   it('fills pages across the users/leads boundary and stops when exhausted', async () => {
     const exporter = createUsersExporter()
     // 3 users then 2 leads with a page size of 4: the first page crosses the
@@ -240,18 +248,35 @@ describe('users exporter paging (users -> leads)', () => {
 
     const page1 = await exporter.fetchPage(0, 4)
     expect(page1.map((u) => u.email)).toEqual(['u1', 'u2', 'u3', 'l1'])
-    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(1, {
-      lifecycle: 'users',
-      page: 1,
-      limit: 4,
-    })
-    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(2, {
-      lifecycle: 'leads',
-      page: 1,
-      limit: 1,
-    })
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      1,
+      {
+        lifecycle: 'users',
+        offset: 0,
+        limit: 4,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      2,
+      {
+        lifecycle: 'leads',
+        offset: 0,
+        limit: 1,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
 
     const page2 = await exporter.fetchPage(4, 4)
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      3,
+      {
+        lifecycle: 'leads',
+        offset: 1,
+        limit: 4,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
     expect(page2.map((u) => u.email)).toEqual(['l2'])
     // Short page = entity exhausted; orchestrator stops here.
     expect(page2.length).toBeLessThan(4)

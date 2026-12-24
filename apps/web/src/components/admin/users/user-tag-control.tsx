@@ -5,6 +5,7 @@
  * badges plus a picker that assigns an existing tag or mints one inline by
  * name (get-or-create server-side). Read-only without people.manage.
  */
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { XMarkIcon, PlusIcon } from '@heroicons/react/24/solid'
@@ -27,6 +28,7 @@ interface UserTagControlProps {
 }
 
 export function UserTagControl({ principalId, canManage = false }: UserTagControlProps) {
+  const intl = useIntl()
   const { data: assigned } = useUserTagsForPrincipal(principalId)
   const { data: allTags } = useUserTags()
   const assignTag = useAssignUserTag()
@@ -44,9 +46,20 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
       {
         onSuccess: () => {
           setPopoverOpen(false)
-          toast.success(`Tagged ${name}`)
+          toast.success(
+            intl.formatMessage(
+              { id: 'admin.people.userTags.tagged', defaultMessage: 'Tagged {name}' },
+              { name }
+            )
+          )
         },
-        onError: () => toast.error(`Failed to add tag ${name}`),
+        onError: () =>
+          toast.error(
+            intl.formatMessage(
+              { id: 'admin.people.userTags.addFailed', defaultMessage: 'Failed to add tag {name}' },
+              { name }
+            )
+          ),
       }
     )
   }
@@ -60,9 +73,20 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
         onSuccess: () => {
           setNewName('')
           setPopoverOpen(false)
-          toast.success(`Tagged ${name}`)
+          toast.success(
+            intl.formatMessage(
+              { id: 'admin.people.userTags.tagged', defaultMessage: 'Tagged {name}' },
+              { name }
+            )
+          )
         },
-        onError: () => toast.error(`Failed to add tag ${name}`),
+        onError: () =>
+          toast.error(
+            intl.formatMessage(
+              { id: 'admin.people.userTags.addFailed', defaultMessage: 'Failed to add tag {name}' },
+              { name }
+            )
+          ),
       }
     )
   }
@@ -70,14 +94,27 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
   const handleRemove = (tagId: UserTagId, name: string) => {
     removeTag.mutate(
       { principalId, tagId },
-      { onError: () => toast.error(`Failed to remove tag ${name}`) }
+      {
+        onError: () =>
+          toast.error(
+            intl.formatMessage(
+              {
+                id: 'admin.people.userTags.removeFailed',
+                defaultMessage: 'Failed to remove tag {name}',
+              },
+              { name }
+            )
+          ),
+      }
     )
   }
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {tags.length === 0 && !canManage && (
-        <p className="text-sm text-muted-foreground/50 italic">No tags</p>
+        <p className="text-sm text-muted-foreground/50 italic">
+          <FormattedMessage id="admin.people.userTags.none" defaultMessage="No tags" />
+        </p>
       )}
       {tags.map((tag) => (
         <span
@@ -89,13 +126,16 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
             color: tag.color,
           }}
         >
-          <span>{tag.name}</span>
+          <span dir="auto">{tag.name}</span>
           {canManage && (
             <button
               type="button"
               onClick={() => handleRemove(tag.id, tag.name)}
-              className="ml-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
-              aria-label={`Remove tag ${tag.name}`}
+              className="ms-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+              aria-label={intl.formatMessage(
+                { id: 'admin.people.userTags.removeLabel', defaultMessage: 'Remove tag {name}' },
+                { name: tag.name }
+              )}
             >
               <XMarkIcon className="h-3 w-3" />
             </button>
@@ -107,7 +147,7 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
           <PopoverTrigger asChild>
             <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1">
               <PlusIcon className="h-3 w-3" />
-              Add tag
+              <FormattedMessage id="admin.people.userTags.addTag" defaultMessage="Add tag" />
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-2">
@@ -115,7 +155,10 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
               <Input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="New tag name"
+                placeholder={intl.formatMessage({
+                  id: 'admin.people.userTags.newName',
+                  defaultMessage: 'New tag name',
+                })}
                 className="h-8 text-sm"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -130,7 +173,7 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
                 onClick={handleCreate}
                 disabled={!newName.trim() || assignTag.isPending}
               >
-                Add
+                <FormattedMessage id="admin.people.userTags.add" defaultMessage="Add" />
               </Button>
             </div>
             {available.length > 0 && (
@@ -146,7 +189,9 @@ export function UserTagControl({ principalId, canManage = false }: UserTagContro
                       className="size-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: tag.color }}
                     />
-                    <span className="truncate">{tag.name}</span>
+                    <span className="truncate" dir="auto">
+                      {tag.name}
+                    </span>
                   </button>
                 ))}
               </div>

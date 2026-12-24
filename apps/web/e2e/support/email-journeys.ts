@@ -8,14 +8,14 @@
  * subject or body, a fresh customer address). Nothing clears Mailpit or counts
  * all rows.
  */
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import {
   expect,
   type APIRequestContext,
   type APIResponse,
   type FrameLocator,
   type Page,
-  type Playwright,
+  type PlaywrightWorkerArgs,
 } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { pollFor, supportDb } from './db'
@@ -57,13 +57,18 @@ export function personalKeyFor(email: string, kind: 'personal' | 'workspace' = '
 
 /** An API request context authenticated with `key`. Dispose it when done. */
 export async function apiAs(
-  playwright: Playwright,
+  playwright: PlaywrightWorkerArgs['playwright'],
   baseURL: string,
   key: string
 ): Promise<APIRequestContext> {
   return playwright.request.newContext({
     baseURL,
-    extraHTTPHeaders: { authorization: `Bearer ${key}` },
+    extraHTTPHeaders: {
+      authorization: `Bearer ${key}`,
+      // Its own REST rate-limit bucket (TRUSTED_CLIENT_IP_HEADER in
+      // support.env), so parallel tests never share loopback's 100 a minute.
+      'x-e2e-client-ip': `10.${randomBytes(3).join('.')}`,
+    },
   })
 }
 

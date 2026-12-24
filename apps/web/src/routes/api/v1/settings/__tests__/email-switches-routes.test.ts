@@ -91,6 +91,31 @@ beforeEach(() => {
 })
 
 describe('GET /settings/email/switches', () => {
+  // Exercise each module and the moderation exception independently of the shared permission map.
+  const owners = [
+    ['feedback.new_comment', 'board.manage'],
+    ['feedback.moderation_decision', 'settings.moderation'],
+    ['support.new_message', 'channel_account.manage'],
+    ['tickets.resolved', 'channel_account.manage'],
+    ['changelog.new_entry', 'changelog.manage'],
+    ['status.incident_or_maintenance', 'status_page.manage'],
+  ] as const
+
+  it.each(['settings.manage', ...new Set(owners.map(([, owner]) => owner))])(
+    'reports which switches %s may change',
+    async (permission) => {
+      state.permissions = [permission]
+      const response = await get()
+      expect(response.status).toBe(200)
+      const rows = (await response.json()).data as Array<{ id: string; canChange: boolean }>
+      for (const [id, owner] of owners) {
+        expect(rows.find((row) => row.id === id)?.canChange, id).toBe(
+          permission === owner || permission === 'settings.manage'
+        )
+      }
+    }
+  )
+
   it('lists every email with whether the key may change it', async () => {
     state.permissions = ['changelog.manage']
     const response = await get()

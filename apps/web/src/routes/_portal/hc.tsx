@@ -1,6 +1,11 @@
 import { createFileRoute, notFound, Outlet, useRouterState } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
 import { HelpCenterLocaleSwitcher } from '@/components/help-center/help-center-locale-switcher'
-import { hcPathLocale, parseHcLocalePath } from '@/lib/shared/help-center-url'
+import {
+  hcPathLocale,
+  openHelpCenterLocales,
+  parseHcLocalePath,
+} from '@/lib/shared/help-center-url'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { DEFAULT_LOCALE, isRtlLocale, seedAreaMessages } from '@/lib/shared/i18n'
 import type { FeatureFlags, HelpCenterConfig } from '@/lib/shared/types/settings'
@@ -42,8 +47,12 @@ export const Route = createFileRoute('/_portal/hc')({
 function HelpCenterLayoutRoute() {
   const { helpCenterConfig, messages } = Route.useLoaderData()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const additionalLocales = helpCenterConfig?.locales?.additional ?? []
+  const additionalLocales = openHelpCenterLocales(helpCenterConfig?.locales)
   const defaultLocale = helpCenterConfig?.locales?.default ?? 'en'
+  // The page's own words are in the interface language (the visitor's on the
+  // home, whose address names no language); the help center's text marks its
+  // own language where it differs.
+  const interfaceLocale = useIntl().locale
   const { locale, canonicalPath } = parseHcLocalePath(
     pathname,
     [defaultLocale, ...additionalLocales],
@@ -52,7 +61,10 @@ function HelpCenterLayoutRoute() {
 
   return (
     <AreaMessages area="helpCenter" messages={messages}>
-      <div className="flex flex-1 min-h-0 flex-col" dir={isRtlLocale(locale) ? 'rtl' : 'ltr'}>
+      <div
+        className="flex flex-1 min-h-0 flex-col"
+        dir={isRtlLocale(interfaceLocale) ? 'rtl' : 'ltr'}
+      >
         {additionalLocales.length > 0 && (
           <div className="flex justify-end px-4 py-2 sm:px-6">
             <HelpCenterLocaleSwitcher

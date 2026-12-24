@@ -10,6 +10,7 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { withSettings } from '../../support/isolated-settings'
+import { hcLanguages, pickLanguage } from '../../support/languages'
 import { waitForHydration } from '../../utils/helpers'
 import {
   articlePath,
@@ -34,7 +35,7 @@ const FRENCH = {
 /** What a signed-out visitor gets (a cookie skips the shared cache). */
 async function visit(page: Page, path: string) {
   const res = await page.request.get(path, { maxRedirects: 0, headers: { cookie: 'e2e=1' } })
-  return { status: res.status(), text: await res.text() }
+  return { status: res.status(), location: res.headers()['location'], text: await res.text() }
 }
 
 async function translationRow(article: HcArticle, locale: string) {
@@ -67,19 +68,22 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
   })
 
   test(
-    'HC-A-48 adding a language stores it with default texts and opens /hc/<locale>',
+    'HC-A-48 adding a language stores it, and its first published article opens /hc/<locale>',
     { tag: '@core' },
-    async ({ asPerson, page }) => {
-      await withSettings({ help_center_config: { 'locales.additional': [] } }, async () => {
-        expect((await visit(page, '/hc/de')).status).toBe(404)
+    async ({ asPerson, marker, page, playwright }) => {
+      const hc = await hcApi(playwright)
+      const category = await hcCategory(hc, `Added ${marker}`)
+      const article = await hcArticle(hc, {
+        categoryId: category.id,
+        title: `Added ${marker}`,
+        publish: true,
+      })
+      await withSettings(hcLanguages({ main: 'en' }), async () => {
+        // Not offered yet: the address opens the main language's home.
+        expect(await visit(page, '/hc/de')).toMatchObject({ status: 301, location: '/hc' })
         const admin = await asPerson('admin')
-        await admin.goto('/admin/settings/help-center?tab=domains-languages')
-        const add = admin.getByRole('combobox').filter({ hasText: 'Add a language…' })
-        await waitForHydration(add)
-        await add.click()
-        await admin.getByRole('option', { name: 'Deutsch' }).click()
-        await admin.getByRole('button', { name: 'Add', exact: true }).click()
-        await expect(admin.getByRole('button', { name: 'Remove Deutsch' })).toBeVisible()
+        await pickLanguage(admin, 'Add language', /German/)
+        await expect(admin.getByRole('button', { name: 'Remove German' })).toBeVisible()
 
         const [row] = await supportDb()`SELECT help_center_config FROM settings LIMIT 1`
         const locales = (
@@ -88,14 +92,19 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
           }
         ).locales
         expect(locales.additional).toEqual(['de'])
-        expect(locales.chrome.de).toMatchObject({ homepageTitle: 'How can we help?' })
+
+        const published = await hc.put(
+          `/api/v1/help-center/articles/${article.id}/translations/de`,
+          { data: { title: `Neu ${marker}`, content: 'Text.', status: 'published' } }
+        )
+        expect(published.ok(), await published.text()).toBe(true)
         expect((await visit(page, '/hc/de')).status).toBe(200)
       })
     }
   )
 
   test(
-    'HC-A-49 removing a language takes its pages offline but keeps its translations',
+    'HC-A-49 removing a language sends its pages to the main language but keeps its translations',
     { tag: '@core' },
     async ({ asPerson, marker, page, playwright }) => {
       const hc = await hcApi(playwright)
@@ -114,14 +123,19 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         expect((await visit(page, fr)).status).toBe(200)
 
         const admin = await asPerson('admin')
-        await admin.goto('/admin/settings/help-center?tab=domains-languages')
-        const remove = admin.getByRole('button', { name: 'Remove Français' })
+        await admin.goto('/admin/settings/languages')
+        const remove = admin.getByRole('button', { name: 'Remove French' })
         await waitForHydration(remove)
         await remove.click()
+        await admin.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+        // The dialog hides the rest of the page while the removal is saved.
+        await expect(admin.getByRole('alertdialog')).toBeHidden()
         await expect(remove).toBeHidden()
 
-        expect((await visit(page, fr)).status).toBe(404)
-        expect((await visit(page, '/hc/fr')).status).toBe(404)
+        await expect
+          .poll(() => visit(page, fr))
+          .toMatchObject({ status: 301, location: articlePath(article) })
+        expect(await visit(page, '/hc/fr')).toMatchObject({ status: 301, location: '/hc' })
         expect((await translationRow(article, 'fr'))?.title).toBe(`Langue ${marker}`)
       })
     }

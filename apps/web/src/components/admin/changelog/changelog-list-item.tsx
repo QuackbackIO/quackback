@@ -1,3 +1,5 @@
+import { CHANGELOG_NOTIFICATION_LABELS, CHANGELOG_STATUS_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { TimeAgo } from '@/components/ui/time-ago'
@@ -24,6 +26,8 @@ interface ChangelogListItemProps {
   title: string
   content: string
   status: 'draft' | 'scheduled' | 'published'
+  notifyOnPublish?: boolean | null
+  notificationClaimed?: boolean
   publishedAt: string | null
   displayDate?: string | null
   createdAt: string
@@ -41,10 +45,10 @@ interface ChangelogListItemProps {
   onDelete?: (id: ChangelogId) => void
 }
 
-const STATUS_CONFIG = {
-  draft: { label: 'Draft', color: 'var(--muted-foreground)' },
-  scheduled: { label: 'Scheduled', color: '#3b82f6' }, // blue-500 (no semantic blue token)
-  published: { label: 'Published', color: 'var(--success)' },
+const STATUS_COLORS = {
+  draft: 'var(--muted-foreground)',
+  scheduled: '#3b82f6', // blue-500 (no semantic blue token)
+  published: 'var(--success)',
 } as const
 
 export function ChangelogListItem({
@@ -52,6 +56,8 @@ export function ChangelogListItem({
   title,
   content,
   status,
+  notifyOnPublish,
+  notificationClaimed,
   publishedAt,
   displayDate,
   createdAt,
@@ -60,7 +66,7 @@ export function ChangelogListItem({
   onEdit,
   onDelete,
 }: ChangelogListItemProps) {
-  const config = STATUS_CONFIG[status]
+  const intl = useIntl()
   const contentPreview = stripMarkdownPreview(content, 150)
   const portalDisplayDate =
     status === 'published' &&
@@ -80,39 +86,76 @@ export function ChangelogListItem({
       {/* Content */}
       <div className="flex-1 min-w-0">
         {/* Status badge */}
-        <StatusBadge name={config.label} color={config.color} className="mb-1" />
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <StatusBadge
+            name={intl.formatMessage(
+              status === 'published' && notificationClaimed && notifyOnPublish === false
+                ? CHANGELOG_NOTIFICATION_LABELS.quiet
+                : CHANGELOG_STATUS_LABELS[status]
+            )}
+            color={STATUS_COLORS[status]}
+          />
+          {status !== 'draft' && !notificationClaimed && notifyOnPublish === null && (
+            <span className="text-xs text-warning">
+              <FormattedMessage {...CHANGELOG_NOTIFICATION_LABELS.held} />
+            </span>
+          )}
+        </div>
 
         {/* Title */}
-        <h3 className="font-semibold text-base text-foreground line-clamp-1">{title}</h3>
+        <h3 dir="auto" className="font-semibold text-base text-foreground line-clamp-1">
+          {title}
+        </h3>
 
         {/* Content preview */}
-        <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">{contentPreview}</p>
+        <p dir="auto" className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">
+          {contentPreview}
+        </p>
 
         {/* Meta row */}
         <div className="flex items-center text-muted-foreground gap-2 text-xs mt-2.5">
           {author && (
             <>
-              <span className="text-foreground/80">{author.name}</span>
+              <span dir="auto" className="text-foreground/80">
+                {author.name}
+              </span>
               <span className="text-muted-foreground/40">·</span>
             </>
           )}
           <span className="text-muted-foreground/70">
             {status === 'published' && publishedAt ? (
               <>
-                Published <TimeAgo date={publishedAt} locale="en" />
-              </>
-            ) : status === 'scheduled' && publishedAt ? (
-              <>
-                Scheduled for{' '}
-                <LocalDate
-                  date={publishedAt}
-                  options={{ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }}
-                  locale="en-US"
+                <FormattedMessage
+                  id="admin.changelog.listItem.publishedAgo"
+                  defaultMessage="Published {time}"
+                  values={{ time: <TimeAgo date={publishedAt} /> }}
                 />
               </>
+            ) : status === 'scheduled' && publishedAt ? (
+              <FormattedMessage
+                id="admin.changelog.listItem.scheduledFor"
+                defaultMessage="Scheduled for {date}"
+                values={{
+                  date: (
+                    <LocalDate
+                      date={publishedAt}
+                      options={{
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      }}
+                    />
+                  ),
+                }}
+              />
             ) : (
               <>
-                Created <TimeAgo date={createdAt} locale="en" />
+                <FormattedMessage
+                  id="admin.changelog.listItem.createdAgo"
+                  defaultMessage="Created {time}"
+                  values={{ time: <TimeAgo date={createdAt} /> }}
+                />
               </>
             )}
           </span>
@@ -120,17 +163,28 @@ export function ChangelogListItem({
             <>
               <span className="text-muted-foreground/40">·</span>
               <span className="text-muted-foreground/70">
-                Showing as{' '}
-                <LocalDate
-                  date={portalDisplayDate}
-                  options={{ month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }}
-                  locale="en-US"
+                <FormattedMessage
+                  id="admin.changelog.listItem.showingAs"
+                  defaultMessage="Showing as {date}"
+                  values={{
+                    date: (
+                      <LocalDate
+                        date={portalDisplayDate}
+                        options={{
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          timeZone: 'UTC',
+                        }}
+                      />
+                    ),
+                  }}
                 />
               </span>
             </>
           )}
           {linkedPosts.length > 0 && (
-            <span className="flex items-center gap-1 text-muted-foreground/50 ml-auto">
+            <span className="flex items-center gap-1 text-muted-foreground/50 ms-auto">
               <LinkIcon className="h-3.5 w-3.5" />
               {linkedPosts.length}
             </span>
@@ -140,7 +194,7 @@ export function ChangelogListItem({
 
       {/* Actions dropdown */}
       <div
-        className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="absolute end-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity"
         onClick={(e) => e.stopPropagation()}
       >
         <DropdownMenu>
@@ -151,16 +205,16 @@ export function ChangelogListItem({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => onEdit?.(id)}>
-              <PencilIcon className="mr-2 h-4 w-4" />
-              Edit
+              <PencilIcon className="me-2 h-4 w-4" />
+              <FormattedMessage id="admin.changelog.listItem.edit" defaultMessage="Edit" />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => onDelete?.(id)}
               className="text-destructive focus:text-destructive"
             >
-              <TrashIcon className="mr-2 h-4 w-4" />
-              Delete
+              <TrashIcon className="me-2 h-4 w-4" />
+              <FormattedMessage id="admin.changelog.listItem.delete" defaultMessage="Delete" />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

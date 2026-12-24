@@ -46,7 +46,7 @@ import { isWithinOfficeHours } from '@/lib/shared/office-hours'
 import { parseUserAttributes } from '@/lib/server/domains/users/user.attributes'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { SENDER_AUTH_FAILED_ATTRIBUTE } from '@/lib/server/domains/conversation/conversation.spam-signals'
-import type { ConditionContext } from './condition.evaluator'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 
 /**
  * The visitor principal's own attributes/email plus their company's
@@ -215,12 +215,14 @@ export async function resolveConditionContext(
     .select({
       status: conversations.status,
       channel: conversations.channel,
+      inboundAddress: conversations.inboundAddress,
       priority: conversations.priority,
       waitingSince: conversations.waitingSince,
       csatRating: conversations.csatRating,
       visitorPrincipalId: conversations.visitorPrincipalId,
       customAttributes: conversations.customAttributes,
       assignedTeamId: conversations.assignedTeamId,
+      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
       spamReason: conversations.spamReason,
     })
     .from(conversations)
@@ -252,10 +254,12 @@ export async function resolveConditionContext(
     conversation: {
       status: conv.status,
       channel: conv.channel,
+      inboundAddress: conv.inboundAddress ?? null,
       priority: conv.priority,
       waitingMinutes,
       tagIds: tags.map((t) => t.id),
       assignedTeamId: conv.assignedTeamId,
+      assignedAgentPrincipalId: conv.assignedAgentPrincipalId,
       // Raw envelopes; conversation.attr.<key> predicates unwrap on read.
       attributes: conv.customAttributes ?? {},
       visitorPrincipalId: conv.visitorPrincipalId,

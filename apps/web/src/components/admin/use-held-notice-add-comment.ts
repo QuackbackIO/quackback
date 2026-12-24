@@ -10,16 +10,22 @@
  *   Closed without confirming: also released now.
  */
 import { useRef, useState } from 'react'
+import { defineMessages, useIntl } from 'react-intl'
 import { toast } from 'sonner'
 import type { PostId, PostStatusId } from '@quackback/ids'
 import { toastError } from '@/lib/client/error-notice'
 import type { ChangeStatusDialogPost } from '@/components/admin/feedback/change-status-dialog'
 
-/** The words this part shows in English only (no admin catalogue yet). */
-const messages = {
-  alreadySent: 'Followers have already been notified. Add your comment on the post.',
-  pauseFailed: "Couldn't hold the notification. Try again.",
-} as const
+const messages = defineMessages({
+  alreadySent: {
+    id: 'admin.roadmap.heldStatus.alreadySent',
+    defaultMessage: 'Followers have already been notified. Add your comment on the post.',
+  },
+  pauseFailed: {
+    id: 'admin.roadmap.heldStatus.pauseFailed',
+    defaultMessage: "Couldn't hold the notification. Try again.",
+  },
+})
 
 interface AddCommentState {
   open: boolean
@@ -36,13 +42,14 @@ async function pause(data: { id: PostId; token: string; paused: boolean }) {
 }
 
 export function useHeldNoticeAddComment() {
+  const intl = useIntl()
   const [state, setState] = useState<AddCommentState | null>(null)
   // Read synchronously by the close that follows a confirm in the same tick.
   const confirmed = useRef(false)
 
   function release(postId: PostId, token: string) {
     void pause({ id: postId, token, paused: false }).catch((err: unknown) =>
-      toastError(err, messages.pauseFailed)
+      toastError(err, intl.formatMessage(messages.pauseFailed))
     )
   }
 
@@ -55,11 +62,11 @@ export function useHeldNoticeAddComment() {
       try {
         const { waiting } = await pause({ id: post.id, token, paused: true })
         if (!waiting) {
-          toast(messages.alreadySent)
+          toast(intl.formatMessage(messages.alreadySent))
           return false
         }
       } catch (err) {
-        toastError(err, messages.pauseFailed)
+        toastError(err, intl.formatMessage(messages.pauseFailed))
         return false
       }
     }

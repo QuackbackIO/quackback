@@ -7,6 +7,7 @@
  */
 import { db, eq, conversations, tickets } from '@/lib/server/db'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import { conversationScopeOf, ticketScopeOf } from './inbox-envelope'
 import type { InboxItemRef } from '@/lib/shared/inbox/items'
 
@@ -14,7 +15,7 @@ export async function readInboxItemScope(ref: InboxItemRef): Promise<ScopedRow |
   if (ref.kind === 'conversation') {
     const [row] = await db
       .select({
-        assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+        assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
         assignedTeamId: conversations.assignedTeamId,
       })
       .from(conversations)

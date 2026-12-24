@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { copyWithFallback } from '@/components/admin/activation-action-button'
@@ -13,6 +14,7 @@ export function CopyAgentPromptButton({
   className?: string
   disabled?: boolean
 }) {
+  const intl = useIntl()
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -45,10 +47,17 @@ export function CopyAgentPromptButton({
       onClick={() => void handleClick()}
       disabled={disabled}
       className={className}
-      aria-label={copied ? 'Prompt copied' : 'Copy install prompt'}
     >
       {copied ? <CheckIcon className="size-4" /> : <ClipboardDocumentIcon className="size-4" />}
-      {copied ? 'Prompt copied' : 'Copy install prompt'}
+      {copied
+        ? intl.formatMessage({
+            id: 'admin.settings.widget.copyPrompt.copied',
+            defaultMessage: 'Prompt copied',
+          })
+        : intl.formatMessage({
+            id: 'admin.settings.widget.copyPrompt.copy',
+            defaultMessage: 'Copy install prompt',
+          })}
     </Button>
   )
 }

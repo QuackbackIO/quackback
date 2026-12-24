@@ -5,8 +5,8 @@
  * changes live text; a person reviews and publishes.
  *
  * Before the model sees the body, code, link and image targets, placeholders
- * and rich nodes are swapped for tokens (help-center-translation-text.ts);
- * after it answers, the result is checked (help-center-translation-checks.ts)
+ * and rich nodes are swapped for tokens (lib/server/translation/translation-text.ts);
+ * after it answers, the result is checked (lib/server/translation/translation-checks.ts)
  * and the outcome stored with it. Queueing lives in
  * help-center-translation-upkeep.ts.
  */
@@ -23,7 +23,6 @@ import { getAiBudgetStatus } from '@/lib/server/domains/ai/ai-budget'
 import { getChatModel } from '@/lib/server/domains/ai/models'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
-import type { GlossaryTranslation } from '@/lib/server/domains/settings/settings.types'
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import type { TiptapContent, TranslationCheckResult } from '@/lib/server/db'
 import {
@@ -36,8 +35,15 @@ import {
   getArticleSourceForTranslation,
   writePendingTranslationUpdate,
 } from './help-center-translation-versions.service'
-import { prepareTranslationText, restoreTranslationText } from './help-center-translation-text'
-import { checkTranslation } from './help-center-translation-checks'
+import {
+  prepareTranslationText,
+  restoreTranslationText,
+} from '@/lib/server/translation/translation-text'
+import {
+  checkTranslation,
+  cutRunOnLinks,
+  inexactLinkTargets,
+} from '@/lib/server/translation/translation-checks'
 import {
   clearTranslationFailure,
   recordTranslationFailure,
@@ -46,6 +52,12 @@ import {
   announceTranslationUpdated,
   announceTranslationUpdateReady,
 } from './help-center-translation-events'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
@@ -68,25 +80,14 @@ export function buildTranslationPrompt(input: {
   description: string | null
   content: string
   locale: string
-  protectedTerms: string[]
-  fixedTranslations?: readonly GlossaryTranslation[]
+  glossary?: TranslationGlossary
 }): { system: string; user: string } {
-  const glossaryLine =
-    input.protectedTerms.length > 0
-      ? `\n\nNever translate these terms; keep them exactly as written: ${input.protectedTerms.join(', ')}.`
-      : ''
-  const fixed = (input.fixedTranslations ?? []).filter((t) => t.term && t.translation)
-  const fixedLine =
-    fixed.length > 0
-      ? `\n\nAlways translate these terms exactly this way:\n${fixed.map((t) => `- ${t.term} -> ${t.translation}`).join('\n')}`
-      : ''
-
   const system = `You are a professional technical translator localizing help-center articles.
 Translate the given title, description, and Markdown content into the locale "${input.locale}".
 Preserve all Markdown formatting (headings, lists, links, code blocks) exactly -- translate
 only the human-readable text, never code, URLs, or Markdown syntax. Translate link text and
 image alt text. Keep every token written like ⟦C0⟧, ⟦I0⟧, ⟦U0⟧, ⟦P0⟧ or ⟦N0⟧ exactly as it
-is, once, in the matching place.${glossaryLine}${fixedLine}
+is, once, in the matching place.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {
@@ -158,7 +159,7 @@ export type ArticleTranslationOutcome =
 export interface TranslateArticleOptions {
   guard?: ParkedTranslationGuard
   /**
-   * 'auto' (the queue) makes nothing while "Translate automatically" is off,
+   * 'auto' (the queue) makes nothing while the articles switch is off,
    * leaves any update already waiting for the current
    * version, and makes none for a version whose update a person discarded.
    * 'request' (a person's "Update with AI") replaces one that failed its
@@ -262,8 +263,7 @@ export async function runArticleTranslation(
     log.info({ article_id: articleId, locale }, 'auto-translate skipped: language held by the plan')
     return { kind: 'skipped', reason: 'held' }
   }
-  const protectedTerms = helpCenterConfig.autoTranslate?.protectedTerms ?? []
-  const fixedTranslations = helpCenterConfig.autoTranslate?.fixedTranslations?.[locale] ?? []
+  const glossary = await glossaryFor(locale)
 
   const sourceBody: TiptapContent = source.contentJson ?? markdownToTiptapJson(source.text.content)
   const prepared = prepareTranslationText(sourceBody)
@@ -272,8 +272,7 @@ export async function runArticleTranslation(
     description: source.text.description,
     content: prepared.markdown,
     locale,
-    protectedTerms,
-    fixedTranslations,
+    glossary,
   })
 
   // A failed automatic run waits longer before the catch-up tries it again;
@@ -316,19 +315,30 @@ export async function runArticleTranslation(
   }
 
   const restored = restoreTranslationText(parsed.content, prepared)
-  const check = checkTranslation({
+  // A written address followed by Chinese, Japanese or Thai words comes back
+  // linked together with them; the link is cut back to the source's address.
+  const body = cutRunOnLinks(sourceBody, restored.contentJson)
+  const checked = checkTranslation({
     source: { title: source.text.title, body: sourceBody },
-    result: { title: parsed.title, body: restored.contentJson },
-    protectedTerms,
+    result: { title: parsed.title, body },
+    protectedTerms: glossary.protectedTerms,
   })
+  // A link that still goes somewhere the source's links and addresses do not
+  // (one that ran on into words with nothing to cut it at) fails the check,
+  // named as the link the translation is missing.
+  const inexact = inexactLinkTargets(sourceBody, body).map((href) => ({
+    code: 'link_missing' as const,
+    detail: href,
+  }))
+  const check = {
+    ok: checked.ok && inexact.length === 0,
+    problems: [...checked.problems, ...inexact],
+  }
   const result = {
     title: parsed.title,
     description: parsed.description || null,
-    content: projectContentJsonToMarkdown(
-      restored.contentJson,
-      restored.markdown.replace(/⟦\s*N\s*\d+\s*⟧/g, '')
-    ),
-    contentJson: restored.contentJson,
+    content: projectContentJsonToMarkdown(body, restored.markdown.replace(/⟦\s*N\s*\d+\s*⟧/g, '')),
+    contentJson: body,
   }
 
   if (existing) {

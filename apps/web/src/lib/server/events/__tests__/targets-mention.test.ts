@@ -59,6 +59,13 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 // --- Other mocks ---
 // No mentioner here is an API key (the API key case runs on Postgres in
 // api-key-feedback-author.db.test.ts), so its lookup reads nothing.
+// The mentioned post or comment carries no files here; the files a mention
+// email lists are read on Postgres in feedback-email-file-links.db.test.ts.
+vi.mock('@/lib/server/events/email-file-links', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/events/email-file-links')>()),
+  commentFileLinksForEmail: vi.fn(async () => []),
+  postFileLinksForEmail: vi.fn(async () => []),
+}))
 vi.mock('@/lib/server/domains/principals/principal-display', () => ({
   loadApiKeyFeedbackAuthors: vi.fn(async () => new Map()),
 }))
@@ -134,9 +141,8 @@ beforeEach(() => {
   mockCacheGet.mockResolvedValue(null)
   mockCacheSet.mockResolvedValue(undefined)
   // Default: no integration mappings, no webhooks
-  mockCacheGet
-    .mockResolvedValueOnce([]) // INTEGRATION_MAPPINGS
-    .mockResolvedValueOnce([]) // ACTIVE_WEBHOOKS
+  mockCacheGet.mockResolvedValueOnce([]) // INTEGRATION_MAPPINGS
+  mockFindMany.mockResolvedValue([])
 })
 
 /**

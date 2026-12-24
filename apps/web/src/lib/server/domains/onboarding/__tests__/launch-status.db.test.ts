@@ -6,7 +6,15 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import type { BoardAccess } from '@/lib/shared/db-types'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, integrations, principal, settings, user, type SetupState } from '@/lib/server/db'
+import {
+  boards,
+  integrations,
+  posts,
+  principal,
+  settings,
+  user,
+  type SetupState,
+} from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
 vi.mock('@/lib/server/db', async (original) => ({
@@ -232,4 +240,51 @@ it('lets the brand step act only for someone who may open Customise', async () =
   const owner = await person((id) => `${id}@acme.example`)
   expect((await load(owner, [])).permissions.brandingManage).toBe(false)
   expect((await load(owner, [PERMISSIONS.SETTINGS_BRANDING])).permissions.brandingManage).toBe(true)
+})
+
+it('reads the primary goal’s win from its module’s first customer, in the win window or after it', async () => {
+  const [board] = await testDb
+    .insert(boards)
+    .values({ name: 'Feedback', slug: `feedback-${createId('board').slice(-6)}` })
+    .returning()
+  const userId = createId('user') as UserId
+  const customer = createId('principal') as PrincipalId
+  await testDb.insert(user).values({ id: userId, name: 'Kai', email: `${userId}@example.com` })
+  await testDb
+    .insert(principal)
+    .values({ id: customer, userId, role: 'user', type: 'user', createdAt: new Date() })
+  await testDb.insert(posts).values({
+    boardId: board!.id,
+    principalId: customer,
+    title: 'Dark mode',
+    content: 'x',
+    createdAt: new Date('2026-03-01T00:00:00.000Z'),
+  })
+  const load = async (createdAt: Date) => {
+    await testDb.delete(settings)
+    await testDb.insert(settings).values({
+      name: 'Acme',
+      slug: `acme-${createId('workspace')}`,
+      createdAt,
+      setupState: JSON.stringify({
+        version: 2,
+        goals: ['product_feedback'],
+        steps: { core: true, workspace: true, startingPoint: null },
+        completedAt: createdAt.toISOString(),
+      }),
+    })
+    return loadLaunchStatus({
+      principalId: createId('principal') as PrincipalId,
+      email: null,
+      role: 'admin',
+      permissions: [],
+    })
+  }
+  // A new workspace: the module's win, found and stamped, is the primary win.
+  const fresh = await load(new Date())
+  expect(fresh.firstWins).toEqual({ feedback: '2026-03-01T00:00:00.000Z' })
+  expect(fresh).toMatchObject({ hasFirstWin: true, firstWinAt: '2026-03-01T00:00:00.000Z' })
+  // An established workspace no longer looks modules up, but still has its win.
+  const settled = await load(new Date('2025-01-01'))
+  expect(settled).toMatchObject({ hasFirstWin: true, firstWinAt: '2026-03-01T00:00:00.000Z' })
 })

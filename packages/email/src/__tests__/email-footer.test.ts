@@ -21,7 +21,7 @@ import { ModerationDecisionEmail } from '../templates/moderation-decision'
 
 /**
  * The workspace footer text reaches every email through the branding the send
- * point resolves: the layout and the plain conversation templates draw it above
+ * point resolves: the layout draws it above
  * their unsubscribe and preference lines, escaped, and an empty footer leaves
  * the email exactly as it was.
  */
@@ -171,18 +171,18 @@ describe('workspace footer text in emails', () => {
     expect(preview.text).toMatch(/Line one\s*\n\s*Line two\s*\n\s*Line three/)
   })
 
-  it('reaches the plain conversation templates without a Powered by line', async () => {
+  it('reaches the conversation reply and closing emails, which use the branded layout', async () => {
     setFooter(FOOTER)
-    const plain = cases.filter((c) =>
+    const conversation = cases.filter((c) =>
       ['ConversationReplyEmail', 'ConversationClosedEmail'].includes(
         templateOf(c.id, c.index).emailType
       )
     )
-    expect(plain.length).toBeGreaterThan(0)
-    for (const c of plain) {
+    expect(conversation.length).toBeGreaterThan(0)
+    for (const c of conversation) {
       const preview = await render(c.id, c.index)
       expect(preview.html).toContain(FOOTER)
-      expect(preview.html).not.toContain('Powered by')
+      expect(preview.html).toContain('Powered by')
     }
   })
 })

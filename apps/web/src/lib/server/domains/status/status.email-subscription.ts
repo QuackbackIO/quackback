@@ -13,6 +13,7 @@
  * request gets the same answer, and an address asked for too often is
  * skipped silently.
  */
+import { earlierRows } from '@/lib/server/pagination'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   db,
@@ -105,7 +106,6 @@ export async function requestEmailSubscription(input: {
   email: string
   target: EmailSubscriptionTarget
   ip: string
-  acceptLanguage?: string | null
 }): Promise<void> {
   const email = normalizeSubscriberEmail(input.email)
   if (!realEmail(email)) {
@@ -169,7 +169,7 @@ export async function requestEmailSubscription(input: {
   })
 
   try {
-    await sendConfirmEmail(email, token, input.target, input.acceptLanguage ?? null)
+    await sendConfirmEmail(email, token, input.target)
   } catch (err) {
     // The answer must not depend on the send: an address that bounces would
     // otherwise read differently from one that does not.
@@ -180,8 +180,7 @@ export async function requestEmailSubscription(input: {
 async function sendConfirmEmail(
   email: string,
   token: string,
-  target: EmailSubscriptionTarget,
-  acceptLanguage: string | null
+  target: EmailSubscriptionTarget
 ): Promise<void> {
   const [{ sendStatusSubscribeConfirmEmail }, { buildHookContext }, { sectionUrl }] =
     await Promise.all([
@@ -201,7 +200,7 @@ async function sendConfirmEmail(
   )
   const [scope, i18n, sender] = await Promise.all([
     describeTarget(target),
-    recipientEmailLocale({ email }, { acceptLanguage }),
+    recipientEmailLocale({ email }),
     resolveSender({ surface: 'status' }),
   ])
   await sendStatusSubscribeConfirmEmail({
@@ -437,7 +436,8 @@ async function contactPrincipalFor(tx: StatusSubscriptionTx, email: string): Pro
 
 /** Email subscriptions still waiting to be confirmed, newest first, for the admin. */
 export async function listPendingSubscriptionRequests(
-  limit = 200
+  limit = 200,
+  cursor?: StatusSubscriptionRequestId
 ): Promise<StatusSubscriptionRequestAdminRow[]> {
   const rows = await db
     .select({
@@ -451,8 +451,8 @@ export async function listPendingSubscriptionRequests(
     })
     .from(statusSubscriptionRequests)
     .leftJoin(statusIncidents, eq(statusSubscriptionRequests.incidentId, statusIncidents.id))
-    .where(pendingRequest())
-    .orderBy(desc(statusSubscriptionRequests.createdAt))
+    .where(and(pendingRequest(), await earlierRows(statusSubscriptionRequests, cursor)))
+    .orderBy(desc(statusSubscriptionRequests.createdAt), desc(statusSubscriptionRequests.id))
     .limit(limit)
   return rows.map((r) => ({
     id: r.id,

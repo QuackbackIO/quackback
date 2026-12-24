@@ -129,6 +129,11 @@ export const conversations = pgTable(
     // messenger; set to the workspace's inbound channel_account for
     // email. `set null` so a removed inbox leaves history rather than orphaning it.
     channelAccountId: typeIdColumnNullable('channel_account')('channel_account_id'),
+    // Original configured recipient (To before Cc). Never inferred from the
+    // current assignee, rewritten by a reply, or exposed to other customers.
+    inboundAddress: text('inbound_address'),
+    // Only mail quarantined on arrival needs its first team assignment on release.
+    inboundRoutingHeld: boolean('inbound_routing_held').notNull().default(false),
     // The bare address this thread's customer email first went out from (0312).
     // Every later email on the thread sends from it again while the send guard
     // still permits it, so reassigning the conversation never changes its From.
@@ -152,6 +157,12 @@ export const conversations = pgTable(
     // writes in French. Translate this conversation?") so it never resurfaces
     // for this conversation. Null = never dismissed (or translation already on).
     translationDismissedAt: timestamp('translation_dismissed_at', { withTimezone: true }),
+    // The interface language of the Messenger or portal the visitor wrote the
+    // first message from (a supported locale), set when the conversation is
+    // created. One step of the order a workflow's translated messages follow
+    // (workflow-translation-language.ts); null for conversations from email
+    // or before the visitor's language was recorded.
+    visitorLocale: text('visitor_locale'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }),
   },

@@ -47,7 +47,7 @@ import {
   type ViewerEngineProps,
   type ViewerFile,
 } from './types'
-import { ENGINES, engineFor, fetchModeFor, TEXT_HEAD_BYTES, type EngineKind } from './viewers'
+import { createEngines, engineFor, fetchModeFor, TEXT_HEAD_BYTES, type EngineKind } from './viewers'
 
 export interface FileViewerProps {
   files: ViewerFile[]
@@ -243,8 +243,9 @@ export default function FileViewer({
   onJumpToMessage,
   onClose,
   onClosed,
-  engines = ENGINES,
+  engines,
 }: FileViewerProps) {
+  const [defaultEngines] = useState(createEngines)
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
   const [current, setCurrent] = useState(() =>
@@ -362,7 +363,7 @@ export default function FileViewer({
     .filter(Boolean)
     .join(' · ')
 
-  const Engine = kind ? engines[kind] : undefined
+  const Engine = kind ? (engines ?? defaultEngines)[kind] : undefined
   const downloadLabel = intl.formatMessage({
     id: 'files.download',
     defaultMessage: 'Download',
@@ -386,7 +387,7 @@ export default function FileViewer({
         })}
         onClick={() => go(-1)}
       >
-        <ChevronLeftIcon className="size-[17px]" />
+        <ChevronLeftIcon className="rtl:-scale-x-100 size-[17px]" />
       </ToolButton>
       <span
         className={cn(
@@ -406,7 +407,7 @@ export default function FileViewer({
         })}
         onClick={() => go(1)}
       >
-        <ChevronRightIcon className="size-[17px]" />
+        <ChevronRightIcon className="rtl:-scale-x-100 size-[17px]" />
       </ToolButton>
     </>
   )
@@ -455,7 +456,7 @@ export default function FileViewer({
               label={intl.formatMessage({ id: 'files.viewer.back', defaultMessage: 'Back' })}
               onClick={onClose}
             >
-              <ArrowLeftIcon className="size-[17px]" />
+              <ArrowLeftIcon className="rtl:-scale-x-100 size-[17px]" />
             </ToolButton>
           ) : (
             <FileBadge name={file.name} family={file.family} />
@@ -472,7 +473,7 @@ export default function FileViewer({
                     onClose()
                     onJumpToMessage?.(file.messageId!)
                   }}
-                  className="truncate text-left text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  className="truncate text-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                 >
                   {subLine}
                 </button>
@@ -566,7 +567,7 @@ export default function FileViewer({
               disabled={toolbar.page.current <= 1}
               onClick={() => toolbar.page?.go(toolbar.page.current - 1)}
             >
-              <ChevronLeftIcon className="size-[17px]" />
+              <ChevronLeftIcon className="rtl:-scale-x-100 size-[17px]" />
             </ToolButton>
             {intl.formatMessage(
               { id: 'files.viewer.page', defaultMessage: 'Page {current} of {total}' },
@@ -580,7 +581,7 @@ export default function FileViewer({
               disabled={toolbar.page.current >= toolbar.page.total}
               onClick={() => toolbar.page?.go(toolbar.page.current + 1)}
             >
-              <ChevronRightIcon className="size-[17px]" />
+              <ChevronRightIcon className="rtl:-scale-x-100 size-[17px]" />
             </ToolButton>
           </div>
         )}

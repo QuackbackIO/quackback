@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '@/lib/shared/errors'
 import { generateId } from '@quackback/ids'
-import { parseCursor, parseLimit, parseOffset, readJsonBody } from '../request'
+import { parseCursor, parseListCursor, parseLimit, parseOffset, readJsonBody } from '../request'
 
 const post = (body: BodyInit | null) => new Request('http://t/', { method: 'POST', body })
 
@@ -21,6 +21,21 @@ describe('readJsonBody', () => {
       await expect(attempt).rejects.toBeInstanceOf(ValidationError)
       await expect(attempt).rejects.toThrow('Request body must be valid JSON')
     }
+  })
+})
+
+describe('readJsonBody with deeply nested input', () => {
+  it('parses nesting far past any real payload without throwing', async () => {
+    for (const depth of [1_000, 100_000]) {
+      const arrays = await readJsonBody(post('['.repeat(depth) + ']'.repeat(depth)))
+      expect(Array.isArray(arrays)).toBe(true)
+      const objects = await readJsonBody(post('{"a":'.repeat(depth) + '1' + '}'.repeat(depth)))
+      expect(objects).toHaveProperty('a')
+    }
+  })
+
+  it('refuses unbalanced deep nesting as a ValidationError', async () => {
+    await expect(readJsonBody(post('['.repeat(100_000)))).rejects.toBeInstanceOf(ValidationError)
   })
 })
 
@@ -71,5 +86,35 @@ describe('parseCursor', () => {
 
   it.each(['garbage', 'not-an-id', 'post_123'])('refuses cursor=%s', (cursor) => {
     expect(() => parseCursor(url(`cursor=${cursor}`))).toThrow('Invalid cursor format')
+  })
+
+  it('only requires a cursor of the correct resource type in strict mode', () => {
+    const other = generateId('board')
+    expect(parseListCursor(url(`cursor=${other}`), 'post')).toEqual({
+      cursor: undefined,
+      strictCursor: false,
+    })
+    expect(() => parseListCursor(url(`cursor=${other}&strictCursor=true`), 'post')).toThrow(
+      'Invalid cursor'
+    )
+    expect(() => parseListCursor(url('strictCursor=maybe'), 'post')).toThrow('strictCursor must be')
+  })
+
+  it('accepts both article spellings in strict continuations', () => {
+    const cursor = 'article_01h455vb4pex5vsknk084sn02q'
+    for (const id of [cursor, 'kb_' + cursor]) {
+      expect(parseListCursor(url(`cursor=${id}&strictCursor=true`), 'article')).toEqual({
+        cursor,
+        strictCursor: true,
+      })
+    }
+  })
+
+  it('reads another id parameter by name and names it when refusing', () => {
+    const id = generateId('conversation_msg')
+    expect(parseCursor(url(`before=${id}`), 'before')).toBe(id)
+    expect(parseCursor(url(''), 'before')).toBeUndefined()
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow('Invalid before format')
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow(ValidationError)
   })
 })

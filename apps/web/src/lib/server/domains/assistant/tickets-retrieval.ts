@@ -1,5 +1,5 @@
 /**
- * Closed-ticket grounding source for Quinn (Quinn Phase 4).
+ * Closed-ticket grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `ticket_summaries`
  * rows (see `./ticket-summary.service`), one AI resolution summary per closed
@@ -22,7 +22,7 @@
  * viewer-scoped: every query joins the parent ticket through
  * `ticketFilter(viewer)`, so a teammate only ever retrieves summaries of
  * tickets they could open themselves. The viewer is the asking teammate, never
- * Quinn's own service actor (which `ticketFilter` treats as workspace-wide), so
+ * Quackback AI's own service actor (which `ticketFilter` treats as workspace-wide), so
  * a missing or unscoped-service viewer returns nothing.
  */
 import { db, ticketSummaries, tickets, and, desc, eq, ilike, sql } from '@/lib/server/db'
@@ -155,7 +155,7 @@ async function keywordQuery(
  * Retrieve the top-k most relevant closed-ticket resolution summaries the
  * viewer can see. Team knowledge only: a `public` turn returns nothing,
  * unconditionally, and so does a turn with no viewer or a viewer that is an
- * unscoped service principal (Quinn's own actor must never stand in for the
+ * unscoped service principal (Quackback AI's own actor must never stand in for the
  * teammate).
  */
 export async function retrieveTicketSummaries(

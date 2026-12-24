@@ -58,7 +58,7 @@ describe('PlanLimitsEmail', () => {
     expect(text.match(/Nothing is deleted\./g)).toHaveLength(1)
     expect(text).toContain('Review issues')
     expect(text).toContain('Upgrade to Pro')
-    expect(text).toContain("You're getting this because you manage billing for Acme Support.")
+    expect(text).toContain("You're receiving this because you manage billing for Acme Support.")
     expect(text).not.toMatch(BANNED)
     expect(html).toContain('href="https://app.example.com/admin/settings/billing/limits"')
     expect(html).toContain('href="https://app.example.com/admin/settings/billing"')

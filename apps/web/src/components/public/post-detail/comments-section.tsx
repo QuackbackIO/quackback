@@ -206,6 +206,7 @@ export function CommentsSection({
         restoringCommentId={restoringCommentId}
         hideCommentForm={disableCommenting && !!adminUser}
         onImageUpload={onImageUpload}
+        attachFrom={adminUser ? 'agent' : 'portal'}
         canModerate={canModerate}
       />
 

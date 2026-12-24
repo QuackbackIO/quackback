@@ -128,6 +128,24 @@ describe('durable sync ledger (PostgreSQL)', () => {
     expect(current?.state).toBe('running')
     expect(await claimSyncOperation(op.id)).toBeNull()
   })
+  it('commits a superseded alert and its skip record once, under the current delivery lease', async () => {
+    const op = await enqueue()
+    const claim = (await claimSyncOperation(op.id))!
+    const skipped = vi.fn().mockRejectedValueOnce(new Error('history unavailable'))
+    const outcome = { state: 'superseded' as const, onSuperseded: skipped }
+
+    await expect(finishSyncOperation(claim, outcome)).rejects.toThrow('history unavailable')
+    const current = await db.query.integrationSyncOperations.findFirst({
+      where: eq(operations.id, op.id),
+    })
+    expect(current?.state).toBe('running')
+    expect(current?.dispatchedAt).toBeNull()
+
+    expect(await finishSyncOperation(claim, outcome)).toBe(true)
+    expect(await finishSyncOperation(claim, outcome)).toBe(false)
+    expect(skipped).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the remote write barrier while reconciliation is queued', async () => {
     const first = intent()
     first.remoteId = 'shared-remote'

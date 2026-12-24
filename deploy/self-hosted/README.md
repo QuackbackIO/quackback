@@ -84,11 +84,11 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 
 ### Required
 
-| Variable       | Description                     | Example                                           |
-| -------------- | ------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL connection string    | `postgresql://user:pass@localhost:5432/quackback` |
-| `SECRET_KEY`   | Auth encryption key (32+ chars) | `your-very-long-random-secret-key`                |
-| `BASE_URL`     | Public URL of your instance     | `https://feedback.yourcompany.com`                |
+| Variable       | Description                                                                              | Example                                           |
+| -------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string                                                             | `postgresql://user:pass@localhost:5432/quackback` |
+| `SECRET_KEY`   | Encryption key (32+ chars). Permanent: never change it, and back it up with the database | `your-very-long-random-secret-key`                |
+| `BASE_URL`     | Public URL of your instance                                                              | `https://feedback.yourcompany.com`                |
 
 ### Optional
 
@@ -99,7 +99,7 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 | `QUACKBACK_ROLE`                   | Process role: `all`, `web`, `worker`, or `prober` (see [Scaling Out](#scaling-out))                                                                                                                                                                                                                     | `all`        |
 | `QUACKBACK_PROBER`                 | Which processes run uptime checks: `auto` (the `prober` and `all` roles), `on` (a `worker` too) or `off` (none). See [Uptime checks](#uptime-checks)                                                                                                                                                    | `auto`       |
 | `QUACKBACK_MONITOR_CANARY_URLS`    | 3 or more URLs on unrelated providers; when most fail, uptime checks stop marking monitors Down. See [Uptime checks](#uptime-checks)                                                                                                                                                                    | none         |
-| `SKIP_MIGRATIONS`                  | Skip the startup migration step (run migrations out-of-band instead)                                                                                                                                                                                                                                    | `false`      |
+| `SKIP_MIGRATIONS`                  | Skip the startup migration step (run migrations out-of-band instead). A `prober` with `QUACKBACK_PROBER_API_URL` always skips it                                                                                                                                                                        | `false`      |
 | `QUACKBACK_DISABLED_JOBS`          | Comma list of job names to pause, such as `spam-retention,file-retention`. A paused job writes and runs nothing and its queued jobs wait; each start logs one `job paused` line per name. Remove the name and restart to resume                                                                         | unset        |
 | `SETUP_OWNER_EMAIL`                | Hands an unfinished setup to this address. Use it when the first account created is not yours or you can't sign in to it, then restart; that address can create its account and finish setup. No effect once setup is finished                                                                          | -            |
 | `EMAIL_SMTP_HOST`                  | SMTP server for outbound email; with `EMAIL_SMTP_PORT`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASS`                                                                                                                                                                                                            | -            |
@@ -169,6 +169,8 @@ pg_dump -Fc quackback > quackback_backup.dump
 pg_restore -d quackback quackback_backup.dump
 ```
 
+Keep a copy of `SECRET_KEY` with every backup. Stored secrets are sealed under it, so a restore needs the same key the backup was made with. See [SECRET_KEY is permanent](../../docs/configuration.md#secret_key-is-permanent).
+
 ---
 
 ## Building from Source
@@ -218,6 +220,12 @@ bun run dev
 ---
 
 ## Reverse Proxy
+
+`docker-compose.prod.yml` publishes the app's plain-http port on every host interface, and Docker publishes ports past host firewalls such as ufw. Close it to everything but your proxy:
+
+- **Proxy on the same host** (the Nginx and Caddy examples below): set `APP_BIND=127.0.0.1` in `.env` and restart. The app then answers only on `localhost:3000`.
+- **Proxy in another container**: `127.0.0.1` on the host is not reachable from a container, so do not rely on `APP_BIND`. Put the proxy on the app's Compose network, point it at `app:3000`, and remove the `ports:` entry from the `app` service so nothing is published.
+- **Proxy on another machine**: keep the default and restrict the port with your network's own firewall or security group.
 
 ### Nginx
 
@@ -303,18 +311,20 @@ If you can, serve the status page from its own domain (for example `status.yourc
 
 For deployments with higher load or stricter uptime requirements, run multiple instances:
 
-| Role     | Purpose                                              | Replicas | Notes                                    |
-| -------- | ---------------------------------------------------- | -------- | ---------------------------------------- |
-| `all`    | HTTP, background workers, sweepers and uptime checks | 1        | Default; suitable for single-node setups |
-| `web`    | HTTP only, enqueues but does not consume             | 1+       | Safe to scale horizontally               |
-| `worker` | Background workers and sweepers                      | 1+       | Required for background jobs to run      |
-| `prober` | Uptime checks only                                   | 0+       | See [Uptime checks](#uptime-checks)      |
+| Role     | Purpose                                                                    | Replicas | Notes                                    |
+| -------- | -------------------------------------------------------------------------- | -------- | ---------------------------------------- |
+| `all`    | HTTP, background workers, sweepers and uptime checks                       | 1        | Default; suitable for single-node setups |
+| `web`    | HTTP only, enqueues but does not consume                                   | 1+       | Safe to scale horizontally               |
+| `worker` | Background workers, sweepers, and uptime checks with `QUACKBACK_PROBER=on` | 1+       | Required for background jobs to run      |
+| `prober` | Uptime checks only                                                         | 0+       | See [Uptime checks](#uptime-checks)      |
 
 All replicas must share the same PostgreSQL and S3-compatible storage.
 
 Sticky sessions are not required. Realtime features use PostgreSQL `LISTEN`/`NOTIFY`.
 
 Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Multiple worker replicas are safe; jobs are processed exactly once via the shared queue tables in PostgreSQL.
+
+Give every replica a health check on `/api/health/ready`, as in the example below. A process starts its background work and uptime checks on its first request, and a `worker` or `prober` gets no other traffic, so without a health check it never starts them.
 
 With Amazon SES, each replica paces its own sends (`EMAIL_SES_MAX_SEND_RATE`, default 10 per second), but the sending quota belongs to the AWS account. With several replicas sending, set `EMAIL_SES_MAX_SEND_RATE` on each to roughly the account quota divided by the number of replicas.
 
@@ -339,6 +349,19 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 3
 
@@ -346,6 +369,8 @@ services:
     image: ghcr.io/quackbackio/quackback:latest
     environment:
       QUACKBACK_ROLE: worker
+      # Runs uptime checks. Leave it out if you run a `prober` replica.
+      QUACKBACK_PROBER: 'on'
       SKIP_MIGRATIONS: 'true'
       DATABASE_URL: postgresql://postgres:password@postgres:5432/quackback
       SECRET_KEY: ${SECRET_KEY}
@@ -355,6 +380,19 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 1
 
@@ -369,7 +407,7 @@ Which processes run checks:
 
 - `QUACKBACK_ROLE=all` runs them, so a single container needs nothing more.
 - `QUACKBACK_ROLE=prober` runs only checks: no background workers or sweepers. A check that finds an outage still sends its alerts through a `worker` (or `all`) replica, so keep one running.
-- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run one worker and web replicas and want no separate prober.
+- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run web and worker replicas and no separate prober, as in the example above. Without it, and with no `prober` replica, nothing checks your monitors: they stay Pending, and a worker on `auto` logs a warning about every hour while that lasts (once its health check has started it).
 - `QUACKBACK_ROLE=web` never runs them.
 - `QUACKBACK_PROBER=off` stops checks in every process.
 
@@ -405,6 +443,86 @@ docker run --rm \
 
 ## Upgrading
 
+### Check timer claims on December 19 development builds
+
+No tagged release or `latest` image shipped the ambiguous Pause decision.
+This only applies if your last worker was a `main` image or source build
+from [e32f0e1c5e](https://github.com/QuackbackIO/quackback/commit/e32f0e1c5e)
+(19 December 2026, 00:14 UTC) up to but excluding
+[c2e8989dbd](https://github.com/QuackbackIO/quackback/commit/c2e8989dbd)
+(20 December, 00:00 UTC). These are commit times. A pull or deploy
+time cannot identify the build. Use your deployment record or the source
+commit that built the worker. The `main` tag moves and the revision
+label on those images belongs to the Bun base image.
+
+If you cannot rule out an affected build, run the read-only `list`
+in steps 1 to 3 below before restarting. If it shows only
+`{"held":[]}` with no candidate rows, continue the normal upgrade.
+Otherwise review the listed claims. Resolve any listing error before restarting.
+
+A crash in that window could leave an identical job for a timer that was
+allowed to run and one that was refused during Pause. Unheld jobs retry
+automatically. For affected builds, **complete the review before the
+normal upgrade or restart**.
+
+**Scaled deployments.** Use a maintenance window and suspend automatic
+restarts. Avoid a rolling upgrade. Stop every web, worker and combined
+(`all`) replica before backup. For the [split services](#docker-compose-example)
+use your Compose file with `stop web worker` in step 1 and
+`--entrypoint bun worker` in step 3. Keep the replicas stopped through
+review, then [run migrations once](#database-migrations-at-scale) before
+starting the new replicas.
+
+1. Drain requests and stop all web and worker processes. Leave PostgreSQL
+   running. Back up the database and record the cutover time in UTC.
+   Keep the same shell for steps 1, 3, 4 and 5 so the original cutover
+   time and function remain available. For the bundled stack, from the
+   directory with your Compose file and `.env`, run
+
+   ```sh
+   docker compose -f docker-compose.prod.yml stop app
+   docker compose -f docker-compose.prod.yml exec -T postgres \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-timer-review.dump
+   cutover=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+   ```
+
+2. From a separate checkout of the new source with Bun and dependencies
+   installed, build the review command. Copy the resulting file into your
+   Compose directory.
+
+   ```sh
+   bun build apps/web/scripts/review-workflow-timers.ts --target=bun --outfile review-timers.mjs
+   ```
+
+3. Back in the Compose directory, run the bundle on the private database
+   network. This overrides the app entrypoint, so no migrations, web server
+   or workers start. For an external database, set `DATABASE_URL` for one
+   workspace and use `bun --no-env-file review-timers.mjs list` instead.
+   Repeat for each workspace.
+
+   ```sh
+   review_workflow_timers() {
+     docker compose -f docker-compose.prod.yml run --rm --no-deps -T \
+       --entrypoint bun app --no-env-file run - "$@" < review-timers.mjs
+   }
+   review_workflow_timers list
+   ```
+
+4. Compare each workflow ID, last edit, claim and conversation against
+   your Pause and incident records. An edit time alone cannot establish
+   permission. If a claim might have overlapped Pause, wait until its
+   `locked_until` passes. The lease lasts 60 seconds from the last renewal.
+   Run `review_workflow_timers hold <claim-token> "$cutover"` with the
+   original cutover, then `review_workflow_timers list` again.
+5. Resolve holds **while workers remain stopped**. Record job IDs and your
+   decisions separately. A hold has no expiry or run history entry and
+   can occupy the chat. Run `review_workflow_timers stop <job-ID>` if
+   permission is unclear, the chat changed, or an interruption already
+   ended the run. Only use `review_workflow_timers release <job-ID>` for
+   a verified, still wanted plan. Check that `list` shows no held jobs.
+   Continue with the normal upgrade below, then check the conversations
+   and run history. The stale run sweep settles abandoned claims.
+
 ### Docker Compose
 
 For the first upgrade from upstream MinIO to Silo, complete the [storage migration steps](#migrating-the-bundled-minio-to-silo) before pulling new source or restarting the stack.
@@ -423,6 +541,13 @@ docker compose -f docker-compose.prod.yml up -d
 ```
 
 **There is no downgrade.** Migrations are not reversible, so the way back is the dump from step 1: keep it until the upgrade work below is done and you have checked the new version (an upgrade that changes existing data logs a summary line; read it first), and restore it to go back. Never start an older image on an upgraded database: it starts without an error and reads data the new version has already changed.
+
+**Workflow ratings.** Stop all old workers before starting the new version.
+New workers can finish pending ratings on the original timer queue. A rating
+saved while its workflow is entering a wait now uses `workflow-rating`.
+Older workers leave this queue pending, but can still consume jobs already on
+the original queue. An upgrade cannot recover follow-ups that an older worker
+never saved or already acknowledged.
 
 **What happens on the first start.** Migrations run before the server listens. A migration waits at most 30 seconds for a table lock; if a long query or an open transaction holds one, the start stops with a lock timeout error and changes nothing, so stop that query and start again. Once the server listens, data changes on large tables and indexes nothing needs at boot run in the background, and some pages can be slower until they finish. The worker logs one `upgrade work done` line when they have.
 

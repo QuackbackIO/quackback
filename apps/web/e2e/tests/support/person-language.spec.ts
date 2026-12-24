@@ -16,6 +16,7 @@ import type { Page } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { clickUntilVisible } from '../../support/tickets'
 import {
   mintCustomer,
   openWidget,
@@ -65,10 +66,11 @@ test.describe('a person chooses their own language', () => {
         const select = page.getByRole('button', { name: 'Language' })
         await expect(select).toHaveText(/Automatic \(English\)/)
 
-        await select.click()
-        await expect(
+        // The page is server-rendered: a click before hydration opens nothing.
+        await clickUntilVisible(
+          select,
           page.getByRole('menuitemradio', { name: /Automatic.*English, from your browser/ })
-        ).toBeVisible()
+        )
         await expect(page.getByRole('menuitemradio', { name: /Deutsch\s*German/ })).toBeVisible()
         await snap(page, '01-language-list')
         // The page changes in place: the Appearance card is the same element
@@ -104,11 +106,10 @@ test.describe('a person chooses their own language', () => {
           name: de['portal.settings.preferences.appearance.languageLabel'],
         })
         await expect(german).toHaveText('Deutsch')
-        await german.click()
         const automatic = page.getByRole('menuitemradio', {
           name: new RegExp(de['portal.settings.preferences.appearance.languageAutomatic']),
         })
-        await expect(automatic).toBeVisible()
+        await clickUntilVisible(german, automatic)
         await snap(page, '02b-german-menu')
         await automatic.click()
         await expect(

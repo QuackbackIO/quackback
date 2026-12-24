@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
 import {
@@ -41,20 +42,31 @@ export function ArticleFeedbackReasonsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Unhelpful feedback</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.helpCenter.articleFeedbackReasonsDialog.unhelpfulFeedback"
+              defaultMessage="Unhelpful feedback"
+            />
+          </DialogTitle>
           <DialogDescription>
-            What readers said was missing when they voted this article unhelpful.
+            <FormattedMessage
+              id="admin.helpCenter.articleFeedbackReasonsDialog.whatReadersSaidWas"
+              defaultMessage="What readers said was missing when they voted this article unhelpful."
+            />
           </DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
             <InlineSpinner visible />
-            Loading feedback…
+            <FormattedMessage
+              id="admin.helpCenter.articleFeedbackReasonsDialog.loadingFeedback"
+              defaultMessage="Loading feedback…"
+            />
           </div>
         ) : reasons && reasons.length > 0 ? (
           <ScrollArea className="max-h-[60vh]">
-            <ul className="flex flex-col gap-2 pr-3">
+            <ul className="flex flex-col gap-2 pe-3">
               {reasons.map((entry) => (
                 <li
                   key={entry.id}
@@ -73,7 +85,10 @@ export function ArticleFeedbackReasonsDialog({
           </ScrollArea>
         ) : (
           <p className="py-6 text-sm text-muted-foreground">
-            No one has explained an unhelpful vote on this article yet.
+            <FormattedMessage
+              id="admin.helpCenter.articleFeedbackReasonsDialog.noOneHasExplained"
+              defaultMessage="No one has explained an unhelpful vote on this article yet."
+            />
           </p>
         )}
       </DialogContent>

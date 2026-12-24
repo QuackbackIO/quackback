@@ -77,8 +77,8 @@ const COPY: Record<
     after: 'Conversations go to your team.',
   },
   aiArticleTranslation: {
-    pausing: 'AI article translation pauses',
-    paused: 'AI article translation is paused',
+    pausing: 'AI translation pauses',
+    paused: 'AI translation is paused',
     back: IT_COMES_BACK,
     after: 'Published translations stay.',
   },

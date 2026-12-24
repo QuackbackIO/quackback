@@ -85,7 +85,7 @@ Use all of it or only the parts you need. Setup asks which, and you can switch m
 - **[Single sign-on and roles](https://quackback.io/features/sso?utm_source=github&utm_medium=readme).** Your own OIDC provider, custom roles and an audit log. Free when you self-host, Enterprise on Cloud.
 - **Your data.** Self-hosted, it stays in your own database. Export it through the API at any time.
 
-**Your brand, their language.** Your own domain and branding, in 13 languages.
+**Your brand, their language.** Your own domain and branding, in 23 languages.
 
 ## Get started
 

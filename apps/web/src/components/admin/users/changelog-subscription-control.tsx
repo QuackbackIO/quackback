@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -18,6 +19,7 @@ function statusKey(principalId: PrincipalId) {
  * whether a person receives changelog emails.
  */
 export function ChangelogSubscriptionControl({ principalId }: { principalId: PrincipalId }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: statusKey(principalId),
@@ -31,7 +33,14 @@ export function ChangelogSubscriptionControl({ principalId }: { principalId: Pri
     onSuccess: (saved) => {
       queryClient.setQueryData(statusKey(principalId), saved)
     },
-    onError: (err) => toastError(err, 'Failed to update'),
+    onError: (err) =>
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.people.changelogEmails.failed',
+          defaultMessage: 'Failed to update',
+        })
+      ),
   })
 
   if (isLoading) return null
@@ -41,7 +50,10 @@ export function ChangelogSubscriptionControl({ principalId }: { principalId: Pri
   return (
     <div className="flex items-center justify-between py-1">
       <Label htmlFor="changelog-subscription-toggle" className="text-sm cursor-pointer">
-        Changelog emails
+        <FormattedMessage
+          id="admin.people.changelogEmails.label"
+          defaultMessage="Changelog emails"
+        />
       </Label>
       <Switch
         id="changelog-subscription-toggle"

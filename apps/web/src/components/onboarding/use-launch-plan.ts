@@ -4,12 +4,13 @@ import { toastError } from '@/lib/client/error-notice'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { setLaunchTaskResolutionFn } from '@/lib/server/functions/admin'
 import { getOnboardingProgressFn } from '@/lib/server/functions/onboarding-progress'
-import { isLaunchPlanActive, type LaunchStatus } from '@/lib/shared/launch-checklist'
+import type { LaunchStatus } from '@/lib/shared/launch-checklist'
+import { launchPlanWaiting } from '@/lib/shared/launch-tabs'
 
-/** Poll only while the plan is open: a resolved plan has nothing left to watch for. */
+/** Poll only in the launch window while a module waits on its first customer. */
 export function launchStatusRefetchInterval(data: LaunchStatus | undefined): number | false {
   if (!data) return false
-  return isLaunchPlanActive(data) ? 15_000 : false
+  return data.inLaunchWindow === true && launchPlanWaiting(data) ? 15_000 : false
 }
 
 /**

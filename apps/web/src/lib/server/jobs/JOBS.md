@@ -317,6 +317,12 @@ path takes them (the poll or start-by-id), and they never fail because of the
 pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
+Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
+while a workflow is saving its wait, the new rating job carries on from the
+saved score. Workers that predate this queue leave those jobs pending. New
+workers also read pending scores on `workflow-wait`. Pausing just
+`workflow-rating` leaves timers and older jobs on `workflow-wait` running.
+
 Each worker start logs one `job paused` line per paused job, and a warning for
 a name that matches no job (which is ignored), so a forgotten pause shows up in
 the boot log.
@@ -338,6 +344,8 @@ only (`job_id`, `dedupe_key`, `attempt`, `max_attempts`, `duration_ms`).
 | `job.finished`       | info         | `job finished`           | handler succeeded and the lease completed         |
 | `job.retrying`       | warn         | `job retrying`           | handler threw, attempts remain                    |
 | `job.failed`         | error        | `job failed`             | terminal failure, no handler, or lost lease       |
+| `job.waiting`        | debug        | `job waiting`            | what the job needs is busy, attempts remain       |
+| `job.gave_up`        | warn         | `job gave up waiting`    | it was still busy on the last attempt             |
 | `job.loop_started`   | info         | `job loop started`       | a workspace's poll loop armed                     |
 | `job.loop_stopped`   | info         | `job loop stopped`       | that loop drained (workspace left, or shutdown)   |
 | `job.worker_started` | info         | `job worker started (…)` | worker process has loops running                  |
@@ -345,8 +353,18 @@ only (`job_id`, `dedupe_key`, `attempt`, `max_attempts`, `duration_ms`).
 | `job.lease_expired`  | warn / error | `expired lease …`        | reaper requeued or terminally failed a dead lease |
 
 `outcome` on a finish/fail line is `succeeded`, `failed`, `retrying`, or
-`lease_lost`. A Railway search on `event:"job.failed"` is the pageable set;
-retries are `job.retrying` so they do not sit in the same bucket.
+`lease_lost`. A Railway search on `event:"job.failed" OR event:"job.gave_up"`
+is the set to alert on; retries are `job.retrying` so they do not sit in the
+same bucket.
+
+A job that throws `WaitingRetryError` is waiting for something busy, not
+failing. Each such attempt is `job.waiting` (no stack), and running out of
+attempts is one `job.gave_up` line with the `reason`, **not** `job.failed`:
+the work was not done, so it belongs in the alertable set, at a lower
+severity. Today only `segment-person-evaluation` does this. When it gives
+up, that person's membership of the named segments stays as it was until the
+segment is next evaluated in full, which for a segment with no schedule is
+only when someone runs it.
 
 ## 9. Workspace scope, and the shape this must not reproduce
 
@@ -460,32 +478,42 @@ went stale the moment a queue moved.
 | `startup-backfill`                | `15 * * * *`   | 1           | 20       | 60s   |
 | `ticket-frt-reconcile`            | —              | 1           | 20       | 60s   |
 | `deferred-index-build`            | `35 * * * *`   | 1           | 5        | 60s   |
-| `events`                          | —              | 5           | 6        | 60s   |
+| `events`                          | —              | 6           | 6        | 60s   |
 | `integration-sync`                | —              | 5           | 6        | 90s   |
 | `integration-sync-sweep`          | `* * * * *`    | 1           | 1        | 60s   |
 | `integration-sync-retention`      | `45 2 * * *`   | 1           | 3        | 60s   |
+| `customer-field-sync`             | `* * * * *`    | 1           | 3        | 60s   |
 | `jira-webhook-refresh`            | `* * * * *`    | 1           | 3        | 60s   |
 | `event-dispatch`                  | —              | 5           | 10       | 60s   |
 | `event-reactions`                 | —              | 1           | 3        | 60s   |
 | `event-summaries`                 | —              | 2           | 3        | 60s   |
 | `segment-evaluation`              | dynamic        | 2           | 3        | 60s   |
+| `segment-person-evaluation`       | —              | 2           | 60       | 60s   |
 | `file-preview`                    | —              | 2           | 2        | 120s  |
 | `file-retention`                  | `40 4 * * *`   | 1           | 3        | 60s   |
 | `staged-upload-sweep`             | `50 4 * * *`   | 1           | 3        | 60s   |
 | `help-center-translate`           | —              | 1           | 3        | 120s  |
 | `help-center-translate-resume`    | `25 * * * *`   | 1           | 1        | 60s   |
 | `help-center-translate-catch-up`  | `40 3 * * *`   | 1           | 1        | 60s   |
+| `post-language-backfill`          | —              | 1           | 3        | 60s   |
+| `post-language-name`              | —              | 1           | 3        | 60s   |
 | `assistant-document-ingest`       | —              | 1           | 3        | 300s  |
 | `assistant-document-upload-sweep` | `35 * * * *`   | 1           | 1        | 60s   |
+| `assistant-native-split`          | `* * * * *`    | 1           | 3        | 60s   |
+| `assistant-native-embed`          | —              | 1           | 3        | 120s  |
 | `assistant-knowledge-embed`       | —              | 1           | 3        | 120s  |
 | `assistant-website-sync`          | —              | 1           | 2        | 120s  |
 | `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
+| `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
+| `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
+| `workflow-rating`                 | —              | 1           | 3        | 60s   |
 | `import`                          | —              | 2           | 1        | 60s   |
 | `export`                          | —              | 1           | 1        | 60s   |
 | `membership-sync`                 | `*/15 * * * *` | 1           | 10       | 60s   |
+| `portal-invite-release`           | `*/15 * * * *` | 1           | 3        | 60s   |
 | `usage-report`                    | `10 * * * *`   | 1           | 10       | 60s   |
 
 <!-- QUEUE-TABLE:END -->
@@ -549,6 +577,15 @@ to the **sum of every definition's `concurrency`**, which is exactly what the
 reference allowed (one `Worker` per queue at its own concurrency), so the
 default binds nothing. It exists because a pooled process runs one loop per
 workspace, and an operator sizing connections cares about the product.
+
+**The events queue has five general slots and one for workflow hooks.**
+The five general slots keep their existing order. When all five are occupied,
+the next poll can use the extra slot to forward a workflow hook to
+`workflow-dispatch`. Other deliveries and immediate starts by job ID use
+only general slots. This leaves webhook throughput capped at five even
+when the workflow slot is idle. The extra slot counts towards the workspace
+and fleet limits. An explicit `JOB_MAX_CONCURRENCY` can leave no room for it.
+Pausing `events` also pauses workflow hooks.
 
 **`fleetConcurrency` is the cap across workspaces.** Every other cap here binds
 one workspace's loop, so a pooled process can run a queue's `concurrency` times

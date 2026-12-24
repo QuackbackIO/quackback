@@ -1,0 +1,133 @@
+import { object, Problem } from '../result'
+
+// Tier limits use a flat response instead of the usual nested API error.
+// Render locally known labels and bounded counts. Never echo server prose.
+const counters: Readonly<Record<string, string>> = {
+  maxBoards: 'board',
+  maxPosts: 'post',
+  maxTeamSeats: 'team seat',
+  maxStatusComponents: 'status component',
+  maxCustomRoles: 'custom role',
+  maxSendingDomains: 'sending domain',
+  aiTokensPerMonth: 'monthly AI token',
+  emailsPerMonth: 'monthly email',
+  maxInboundEmailAddresses: 'inbound address',
+  maxHelpCenterLocales: 'Help Center language',
+  maxStatusSubscribers: 'status subscriber',
+  maxStatusMonitors: 'status monitor',
+  maxStatusMonitorLocations: 'monitor location',
+  portalInvitesPerDay: 'daily portal invitation',
+  teamInvitesPerDay: 'daily team invitation',
+  apiRequestsPerMonth: 'monthly API request',
+  apiRequestsPerMinute: 'per-minute API request',
+}
+
+function count(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
+// The server also uses 402 for features that are disabled on a particular
+// workspace. Plan names and feature identifiers below are display vocabulary,
+// never a source of authority. Explicit overrides can deny a bundled feature.
+const features: Readonly<Record<string, string>> = {
+  customDomain: 'custom domains',
+  sso: 'single sign-on',
+  aiAssistant: 'the AI assistant',
+  aiInsights: 'AI insights',
+  aiDrafts: 'AI drafts and the macro library',
+  aiArticleTranslation: 'AI translation',
+  workflows: 'workflows',
+  apiAccess: 'API access',
+  mcpServer: 'the MCP server',
+  webhooks: 'webhooks',
+  auditLog: 'the audit log',
+  hideBranding: 'branding removal',
+}
+const plans = new Map([
+  ['free', 'Free'],
+  ['pro', 'Pro'],
+  ['business', 'Business'],
+  ['enterprise', 'Enterprise'],
+])
+
+function plan(value: unknown) {
+  return typeof value === 'string' && plans.has(value) ? value : undefined
+}
+
+function entitlementProblem(body: Record<string, unknown>, requestId?: string) {
+  const entitlement =
+    typeof body.entitlement === 'string' && Object.hasOwn(features, body.entitlement)
+      ? body.entitlement
+      : undefined
+  const currentPlan = plan(body.currentPlan)
+  const minimum = plan(body.requiredPlan)
+  const order = [...plans.keys()]
+  const requiredPlan =
+    minimum && (!currentPlan || order.indexOf(minimum) > order.indexOf(currentPlan))
+      ? minimum
+      : undefined
+  const feature = entitlement ? features[entitlement] : 'this feature'
+  let message = `The workspace plan does not enable ${feature}.`
+  if (currentPlan) message += ` This workspace is on ${plans.get(currentPlan)}.`
+  if (requiredPlan) message += ` The server lists ${plans.get(requiredPlan)} as the minimum plan.`
+  return new Problem(
+    'entitlement_required',
+    message,
+    1,
+    {
+      serverCode: 'entitlement_required',
+      requestId,
+      entitlement,
+      currentPlan,
+      requiredPlan,
+      retryable: false,
+      hint: 'Ask a billing administrator to check quackback billing status and review feature access.',
+    },
+    402
+  )
+}
+
+function limitHint(limit: string | undefined, max: number | undefined) {
+  // Billing usage does not list the rolling limits for invitation emails.
+  if (limit === 'teamInvitesPerDay' || limit === 'portalInvitesPerDay') {
+    if (max === 0 || max === undefined) {
+      return 'Ask a workspace administrator to check the daily invitation limit.'
+    }
+    return 'Each invitation email counts for 24 hours. Canceling an invitation does not lower the count. Try again when the count is below the limit.'
+  }
+  if (!limit || limit === 'maxStatusMonitorLocations' || limit === 'apiRequestsPerMinute') {
+    return 'Ask a workspace administrator to check this limit before trying again.'
+  }
+  return 'Check quackback billing usage or ask a billing administrator to review the plan.'
+}
+
+export function planLimitProblem(body: unknown, requestId?: string) {
+  if (!object(body)) return
+  if (body.error === 'entitlement_required') return entitlementProblem(body, requestId)
+  if (body.error !== 'tier_limit_exceeded') return
+  const limit =
+    typeof body.limit === 'string' && Object.hasOwn(counters, body.limit) ? body.limit : undefined
+  const max = limit ? count(body.max) : undefined
+  const current = limit ? count(body.current) : undefined
+  let message = 'The workspace plan does not allow this action.'
+  if (limit) {
+    message = `This action exceeds the workspace’s ${counters[limit]} limit`
+    message += max === undefined ? '.' : ` of ${max}.`
+    if (current !== undefined) message += ` Current usage is ${current}.`
+  }
+  return new Problem(
+    'tier_limit_exceeded',
+    message,
+    1,
+    {
+      serverCode: body.error,
+      requestId,
+      limit,
+      max,
+      current,
+      retryable: false,
+      hint: limitHint(limit, max),
+    },
+    402
+  )
+}

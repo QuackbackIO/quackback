@@ -72,13 +72,43 @@ const tiptapNodeSchema: z.ZodType<DbTiptapContent> = z.lazy(() =>
 )
 
 /**
- * TipTap JSON content schema - validates the top-level document structure
- * and recursively validates all child nodes.
+ * The deepest nesting a document may arrive with. The editor produces a
+ * fraction of this, and the sanitizer keeps less; the bound exists so the
+ * recursive node schema below never descends far enough to exhaust the stack.
  */
-export const tiptapContentSchema: z.ZodType<DbTiptapContent> = z.object({
-  type: z.literal('doc'),
-  content: z.array(tiptapNodeSchema).optional(),
-})
+export const TIPTAP_MAX_DEPTH = 100
+
+/** True when no chain of `content` arrays in `value` is deeper than `maxDepth`. */
+function isWithinContentDepth(value: unknown, maxDepth: number): boolean {
+  let level: unknown[] = [value]
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > maxDepth) return false
+    const next: unknown[] = []
+    for (const node of level) {
+      const children = (node as { content?: unknown } | null)?.content
+      if (Array.isArray(children)) for (const child of children) next.push(child)
+    }
+    level = next
+  }
+  return true
+}
+
+/**
+ * TipTap JSON content schema - validates the top-level document structure
+ * and recursively validates all child nodes. The depth check runs first, and
+ * a document that fails it is refused without the recursive pass.
+ */
+export const tiptapContentSchema: z.ZodType<DbTiptapContent> = z
+  .unknown()
+  .refine((value) => isWithinContentDepth(value, TIPTAP_MAX_DEPTH), {
+    message: 'Content is nested too deeply',
+  })
+  .pipe(
+    z.object({
+      type: z.literal('doc'),
+      content: z.array(tiptapNodeSchema).optional(),
+    })
+  )
 
 /**
  * Schema for admin creating a post
@@ -164,12 +194,21 @@ export const createPublicPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   contentJson: tiptapContentSchema.optional(),
   metadata: postMetadataSchema.optional(),
+  /** One logical draft, including retries after a lost response. */
+  attemptId: z.uuid().optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
+  /** Files to attach, by id. The service enforces the cap and who may attach. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 export type CreatePublicPostInput = z.infer<typeof createPublicPostSchema>
 
 export const toggleVoteSchema = z.object({
   postId: z.string(),
+  // The widget sends the choice the visitor made. Existing clients still toggle.
+  desiredVoted: z.boolean().optional(),
 })
 export type ToggleVoteInput = z.infer<typeof toggleVoteSchema>
 

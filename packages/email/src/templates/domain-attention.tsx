@@ -1,8 +1,8 @@
-import { Heading, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
 import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
-import { BrandLink } from './brand'
+import { BrandButton } from './brand'
 
 export const DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
   title: { id: 'email.domainAttention.title', defaultMessage: '{domain} needs attention' },
@@ -33,7 +33,6 @@ export const DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
     id: 'email.domainAttention.openSettings',
     defaultMessage: 'Open domain settings',
   },
-  checkAgain: { id: 'email.domainAttention.checkAgain', defaultMessage: 'to check again.' },
   footer: {
     id: 'email.domainAttention.footer',
     defaultMessage: "You're receiving this because you manage domains.",
@@ -122,9 +121,9 @@ export function DomainAttentionEmail({
       </Text>
       <Text style={typography.text}>{t(M.value, { value: record.value })}</Text>
       {settingsUrl ? (
-        <Text style={typography.text}>
-          <BrandLink href={settingsUrl}>{t(M.openSettings)}</BrandLink> {t(M.checkAgain)}
-        </Text>
+        <Section style={{ textAlign: 'center', marginTop: '24px', marginBottom: '24px' }}>
+          <BrandButton href={settingsUrl}>{t(M.openSettings)}</BrandButton>
+        </Section>
       ) : null}
       <TransactionalFooter>
         {workspaceName ? t(M.footerNamed, { workspace: workspaceName }) : t(M.footer)}

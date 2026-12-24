@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/solid'
@@ -14,8 +15,13 @@ import { githubChannelStatusQuery } from '@/integrations/github/ui/github-channe
 import { useSetGitHubInbox } from '@/integrations/github/ui/use-github-inbox'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { settingsPageTitle } from '@/lib/shared/settings-pages'
+
+/** The Support module's crumb, named as the settings nav names it. */
+const supportCrumb = moduleCrumb('/admin/settings/support')
 
 export function GitHubChannelPage() {
+  const intl = useIntl()
   const query = useQuery(githubChannelStatusQuery())
   const setInbox = useSetGitHubInbox()
   // Connecting GitHub and its integration page need integration.manage.
@@ -32,10 +38,19 @@ export function GitHubChannelPage() {
   return (
     <SettingsPage
       page="/admin/settings/channels/github"
-      description="Issues as conversations."
+      description={intl.formatMessage({
+        id: 'admin.settings.channelPages.github.issuesAsConversations',
+        defaultMessage: 'Issues as conversations.',
+      })}
       crumbs={[
-        moduleCrumb('/admin/settings/support'),
-        { label: 'Channels', to: '/admin/settings/channels' },
+        {
+          ...supportCrumb,
+          label: settingsPageTitle(intl, supportCrumb.to, supportCrumb.label),
+        },
+        {
+          label: settingsPageTitle(intl, '/admin/settings/channels', 'Channels'),
+          to: '/admin/settings/channels',
+        },
       ]}
     >
       {attention && status?.lastError && (
@@ -43,10 +58,14 @@ export function GitHubChannelPage() {
           <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
           <div className="min-w-0">
             <p className="text-xs font-medium text-destructive">
-              Comments may not be reaching the inbox
+              <FormattedMessage
+                id="admin.settings.channelPages.github.commentsMayNotBe"
+                defaultMessage="Comments may not be reaching the inbox"
+              />
             </p>
             <p className="mt-0.5 text-xs text-destructive/90">
-              {status.lastError}
+              {/* The last error as the sync recorded it. */}
+              <span dir="auto">{status.lastError}</span>
               {canManageIntegration && (
                 <>
                   {' '}
@@ -55,7 +74,10 @@ export function GitHubChannelPage() {
                     params={{ type: 'github' }}
                     className="font-medium underline"
                   >
-                    Manage integration
+                    <FormattedMessage
+                      id="admin.settings.channelPages.github.manageIntegration"
+                      defaultMessage="Manage integration"
+                    />
                   </Link>
                 </>
               )}
@@ -68,35 +90,69 @@ export function GitHubChannelPage() {
         <SettingsCard>
           <div className="flex flex-col items-start gap-4">
             <p className="text-sm">
-              Connect a GitHub account to bring issues and comments into the inbox as conversations.
+              <FormattedMessage
+                id="admin.settings.channelPages.github.connectAGithubAccount"
+                defaultMessage="Connect a GitHub account to bring issues and comments into the inbox as conversations."
+              />
             </p>
             {canManageIntegration && (
               <GitHubConnectionActions
                 isConnected={false}
+                connectLabel={intl.formatMessage({
+                  id: 'admin.settings.channelPages.github.connect',
+                  defaultMessage: 'Connect GitHub',
+                })}
                 returnPath="/admin/settings/channels/github"
               />
             )}
             <p className="text-xs text-muted-foreground">
-              One connection per workspace, shared with the Feedback tracker integration.
+              <FormattedMessage
+                id="admin.settings.channelPages.github.oneConnectionPerWorkspace"
+                defaultMessage="One connection per workspace, shared with the Feedback tracker integration."
+              />
             </p>
           </div>
         </SettingsCard>
       ) : (
         <>
-          <SettingsCard title="Connection">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channelPages.github.connection',
+              defaultMessage: 'Connection',
+            })}
+          >
             <SettingRows>
               <SettingRow
-                label={status?.repo ?? 'No repository'}
+                label={
+                  status?.repo ??
+                  intl.formatMessage({
+                    id: 'admin.settings.channelPages.github.noRepository',
+                    defaultMessage: 'No repository',
+                  })
+                }
                 description={
                   status?.username
-                    ? `Connected as @${status.username}, shared with the Feedback tracker`
-                    : 'Shared with the Feedback tracker'
+                    ? intl.formatMessage(
+                        {
+                          id: 'admin.settings.channelPages.github.connectedAs',
+                          defaultMessage:
+                            'Connected as @{username}, shared with the Feedback tracker',
+                        },
+                        { username: status.username }
+                      )
+                    : intl.formatMessage({
+                        id: 'admin.settings.channelPages.github.sharedWithTracker',
+                        defaultMessage: 'Shared with the Feedback tracker',
+                      })
                 }
                 control={
                   canManageIntegration ? (
                     <Button variant="ghost" size="sm" asChild>
                       <Link to="/admin/settings/integrations/$type" params={{ type: 'github' }}>
-                        Manage integration
+                        <FormattedMessage
+                          id="admin.settings.channelPages.github.manageIntegration"
+                          defaultMessage="Manage integration"
+                        />
                         <ArrowTopRightOnSquareIcon className="size-3.5" />
                       </Link>
                     </Button>
@@ -106,11 +162,23 @@ export function GitHubChannelPage() {
             </SettingRows>
           </SettingsCard>
 
-          <SettingsCard title="Inbox">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channelPages.github.inbox',
+              defaultMessage: 'Inbox',
+            })}
+          >
             <SettingRows>
               <SettingRow
-                label="Open issues and comments in the inbox"
-                description="New issues start conversations. Replies post as public comments on the issue."
+                label={intl.formatMessage({
+                  id: 'admin.settings.channelPages.github.openIssuesAndComments',
+                  defaultMessage: 'Open issues and comments in the inbox',
+                })}
+                description={intl.formatMessage({
+                  id: 'admin.settings.channelPages.github.newIssuesStartConversations',
+                  defaultMessage:
+                    'New issues start conversations. Replies post as public comments on the issue.',
+                })}
                 htmlFor="github-inbox"
                 control={
                   <Switch
@@ -124,15 +192,42 @@ export function GitHubChannelPage() {
             </SettingRows>
           </SettingsCard>
 
-          <SettingsCard title="Sync">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channelPages.github.sync',
+              defaultMessage: 'Sync',
+            })}
+          >
             <SettingRows>
               <SettingRow
-                label="Last sent"
-                control={<SyncTime at={status?.lastOutboundAt} emptyLabel="No deliveries yet" />}
+                label={intl.formatMessage({
+                  id: 'admin.settings.channelPages.github.lastSent',
+                  defaultMessage: 'Last sent',
+                })}
+                control={
+                  <SyncTime
+                    at={status?.lastOutboundAt}
+                    emptyLabel={intl.formatMessage({
+                      id: 'admin.settings.channelPages.github.noDeliveriesYet',
+                      defaultMessage: 'No deliveries yet',
+                    })}
+                  />
+                }
               />
               <SettingRow
-                label="Last received"
-                control={<SyncTime at={status?.lastInboundAt} emptyLabel="None received" />}
+                label={intl.formatMessage({
+                  id: 'admin.settings.channelPages.github.lastReceived',
+                  defaultMessage: 'Last received',
+                })}
+                control={
+                  <SyncTime
+                    at={status?.lastInboundAt}
+                    emptyLabel={intl.formatMessage({
+                      id: 'admin.settings.channelPages.github.noneReceived',
+                      defaultMessage: 'None received',
+                    })}
+                  />
+                }
               />
             </SettingRows>
           </SettingsCard>

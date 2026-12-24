@@ -18,6 +18,7 @@
  * already live sends at once, one not set up brings DNS records next. Under
  * the name it shows the sender line a recipient will see.
  */
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useState, type ReactNode } from 'react'
 import { CheckCircleIcon } from '@heroicons/react/24/solid'
 import { toast } from 'sonner'
@@ -45,7 +46,7 @@ import {
   useCreateSendingAddress,
   useUpdateSendingAddressName,
 } from '@/lib/client/mutations/channel-accounts'
-import { errorText } from '@/lib/client/error-text'
+import { domainNotVerifiedText, sendingErrorText } from './sending-error-text'
 import { addressDomainStanding } from './sending-domain-view'
 import type { DomainContext, SendingAddressDialogTarget } from './sending-address-dialog'
 
@@ -57,8 +58,6 @@ const storedName = (typed: string, workspaceName: string): string | null => {
 
 /** The choice that reveals the free field, where the server takes any address. */
 const TYPED = 'typed'
-const TYPE_AN_ADDRESS = 'Type an address'
-const ASK_AN_ADMIN = 'Ask an admin to verify your domain.'
 const ADDRESS_HEADING = 'sending-address-heading'
 
 /** The local part as typed: anything from an @ on is the picked domain's to say. */
@@ -66,24 +65,57 @@ const localPart = (typed: string): string => typed.trim().split('@')[0] ?? ''
 
 /** The line under the address: what its domain means for sending from it. */
 function domainNote(
+  intl: IntlShape,
   standing: ReturnType<typeof addressDomainStanding>,
   setsUpDomains: boolean
 ): { text: string; verified?: boolean } | null {
   if (!standing) return null
   const { kind, domain } = standing
   if (kind === 'verified') {
-    return { text: `${domain} is verified, so it can send right away.`, verified: true }
+    return {
+      text: intl.formatMessage(
+        {
+          id: 'admin.settings.domains.sending.sendingAddressForm.noteVerified',
+          defaultMessage: '{domain} is verified, so it can send right away.',
+        },
+        { domain }
+      ),
+      verified: true,
+    }
   }
   // Only a shared server holds an address back until its domain is verified.
   if (!setsUpDomains) return null
   if (kind === 'pending') {
-    return { text: `${domain} is still being verified. This address can send once it is.` }
+    return {
+      text: intl.formatMessage(
+        {
+          id: 'admin.settings.domains.sending.sendingAddressForm.notePending',
+          defaultMessage: '{domain} is still being verified. This address can send once it is.',
+        },
+        { domain }
+      ),
+    }
   }
   if (kind === 'attention') {
-    return { text: `${domain} needs attention. This address can send once it's fixed.` }
+    return {
+      text: intl.formatMessage(
+        {
+          id: 'admin.settings.domains.sending.sendingAddressForm.noteAttention',
+          defaultMessage: "{domain} needs attention. This address can send once it's fixed.",
+        },
+        { domain }
+      ),
+    }
   }
   return {
-    text: `Next you'll add DNS records so email can send from ${domain}. Until they're found, it comes from your current address.`,
+    text: intl.formatMessage(
+      {
+        id: 'admin.settings.domains.sending.sendingAddressForm.noteNew',
+        defaultMessage:
+          "Next you'll add DNS records so email can send from {domain}. Until they're found, it comes from your current address.",
+      },
+      { domain }
+    ),
   }
 }
 
@@ -103,6 +135,7 @@ export function SendingAddressForm({
   onClose: () => void
   onAdded?: () => void
 } & DomainContext) {
+  const intl = useIntl()
   const create = useCreateSendingAddress()
   const rename = useUpdateSendingAddressName()
   const adding = target.kind === 'add'
@@ -149,7 +182,11 @@ export function SendingAddressForm({
   const found = adding ? addressDomainStanding(typed, domains) : null
   // The platform's own domain is neither new nor set up: nothing to say.
   const standing = found && !ownDomains.includes(found.domain) ? found : null
-  const note = domainNote(standing, setsUpDomains)
+  const note = domainNote(intl, standing, setsUpDomains)
+  const typeAnAddress = intl.formatMessage({
+    id: 'admin.settings.domains.sending.sendingAddressForm.typeAnAddress',
+    defaultMessage: 'Type an address',
+  })
   const bringsRecords = setsUpDomains && standing?.kind === 'new'
   const name = senderName.trim() || workspaceName
   // Shown once there is an address to show: the sender line as an inbox has it.
@@ -163,26 +200,63 @@ export function SendingAddressForm({
         { address: typed, senderName: name },
         {
           onSuccess: (added) => {
-            // Refused as a value, worded by the server for this dialog: on
-            // Cloud, a domain that is not Verified (any more). Not an error.
+            // Refused as a value: on Cloud, a domain that is not Verified
+            // (any more). Not an error. The page words it from its code and
+            // domain; any other refusal reads as the server wrote it.
             if (!added.ok) {
               const { message: refusal } = added
-              setError(refusal)
+              setError(
+                added.code === 'DOMAIN_NOT_VERIFIED' && added.domain
+                  ? domainNotVerifiedText(intl, added.domain)
+                  : refusal
+              )
               return
             }
             // The one time adding an address changes what email sends from, so
             // it is said rather than left to be noticed.
-            if (added.madeDefault) toast.success(`${added.address} is now your default address.`)
+            if (added.madeDefault)
+              toast.success(
+                intl.formatMessage(
+                  {
+                    id: 'admin.settings.domains.sending.sendingAddressForm.madeDefault',
+                    defaultMessage: '{address} is now your default address.',
+                  },
+                  { address: added.address }
+                )
+              )
             onAdded?.()
             onClose()
           },
-          onError: (e) => setError(errorText(e, "Couldn't add the address.")),
+          onError: (e) =>
+            setError(
+              sendingErrorText(
+                intl,
+                e,
+                intl.formatMessage({
+                  id: 'admin.settings.domains.sending.sendingAddressForm.addFailed',
+                  defaultMessage: "Couldn't add the address.",
+                })
+              )
+            ),
         }
       )
     } else {
       rename.mutate(
         { id: target.id, senderName: name },
-        { onSuccess: onClose, onError: (e) => setError(errorText(e, "Couldn't save the name.")) }
+        {
+          onSuccess: onClose,
+          onError: (e) =>
+            setError(
+              sendingErrorText(
+                intl,
+                e,
+                intl.formatMessage({
+                  id: 'admin.settings.domains.sending.sendingAddressForm.renameFailed',
+                  defaultMessage: "Couldn't save the name.",
+                })
+              )
+            ),
+        }
       )
     }
   }
@@ -205,8 +279,18 @@ export function SendingAddressForm({
         setAddress(e.target.value)
         setError(null)
       }}
-      placeholder="help@yourcompany.com"
-      aria-label={labelled ? undefined : 'Email address'}
+      placeholder={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingAddressForm.helpYourcompanyCom',
+        defaultMessage: 'help@yourcompany.com',
+      })}
+      aria-label={
+        labelled
+          ? undefined
+          : intl.formatMessage({
+              id: 'admin.settings.domains.sending.sendingAddressForm.emailAddress',
+              defaultMessage: 'Email address',
+            })
+      }
       aria-describedby={note ? 'sending-address-domain' : undefined}
       autoFocus
     />
@@ -216,8 +300,14 @@ export function SendingAddressForm({
       id="sending-address-local"
       value={local}
       suffix={`@${domain}`}
-      label="Email address"
-      placeholder="help"
+      label={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingAddressForm.emailAddress',
+        defaultMessage: 'Email address',
+      })}
+      placeholder={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingAddressForm.help',
+        defaultMessage: 'help',
+      })}
       disabled={pending}
       autoFocus={autoFocus}
       onChange={(value) => {
@@ -250,10 +340,17 @@ export function SendingAddressForm({
                   }
                 : undefined
             }
-            note={setsUpDomains ? ASK_AN_ADMIN : undefined}
+            note={
+              setsUpDomains
+                ? intl.formatMessage({
+                    id: 'admin.settings.domains.sending.sendingAddressForm.askAnAdmin',
+                    defaultMessage: 'Ask an admin to verify your domain.',
+                  })
+                : undefined
+            }
           />
         )}
-        {offersTyped && choice !== TYPED && textLink(TYPE_AN_ADDRESS, () => pick(TYPED))}
+        {offersTyped && choice !== TYPED && textLink(typeAnAddress, () => pick(TYPED))}
       </div>
     )
   } else if (offered.length === 1) {
@@ -262,18 +359,27 @@ export function SendingAddressForm({
       choice === TYPED ? (
         <div className="space-y-2">
           {freeField(false)}
-          {textLink(`Use ${offered[0]}`, () => pick(offered[0]))}
+          {textLink(
+            intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sending.sendingAddressForm.useDomain',
+                defaultMessage: 'Use {domain}',
+              },
+              { domain: offered[0] }
+            ),
+            () => pick(offered[0])
+          )}
         </div>
       ) : (
         <div className="space-y-2">
           {localField(offered[0], true)}
-          {offersTyped && textLink(TYPE_AN_ADDRESS, () => pick(TYPED))}
+          {offersTyped && textLink(typeAnAddress, () => pick(TYPED))}
         </div>
       )
   } else {
     const items = [
       ...offered.map((name) => ({ value: name, title: name })),
-      ...(offersTyped ? [{ value: TYPED, title: TYPE_AN_ADDRESS }] : []),
+      ...(offersTyped ? [{ value: TYPED, title: typeAnAddress }] : []),
     ]
     const fieldFor = (value: string) =>
       value !== choice ? null : (
@@ -284,7 +390,12 @@ export function SendingAddressForm({
         <div className="space-y-2">
           <Select value={choice || null} onValueChange={(next) => pick(String(next))}>
             <SelectTrigger aria-labelledby={ADDRESS_HEADING} className="w-full" disabled={pending}>
-              <SelectValue placeholder="Choose a domain" />
+              <SelectValue
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.domains.sending.sendingAddressForm.chooseADomain',
+                  defaultMessage: 'Choose a domain',
+                })}
+              />
             </SelectTrigger>
             <SelectContent>
               {items.map((item) => (
@@ -319,10 +430,24 @@ export function SendingAddressForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>{adding ? 'Add address' : 'Edit name'}</DialogTitle>
+        <DialogTitle>
+          {adding
+            ? intl.formatMessage({
+                id: 'admin.settings.domains.sending.sendingAddressForm.addTitle',
+                defaultMessage: 'Add address',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.domains.sending.sendingAddressForm.editTitle',
+                defaultMessage: 'Edit name',
+              })}
+        </DialogTitle>
         {!adding && (
           <DialogDescription>
-            The name recipients see on email from {target.address}.
+            <FormattedMessage
+              id="admin.settings.domains.sending.sendingAddressForm.editDescription"
+              defaultMessage="The name recipients see on email from {address}."
+              values={{ address: target.address }}
+            />
           </DialogDescription>
         )}
       </DialogHeader>
@@ -330,10 +455,18 @@ export function SendingAddressForm({
         {adding && (
           <div className="space-y-1.5">
             {freeOnly || (choice === TYPED && offered.length === 0) ? (
-              <Label htmlFor="sending-address">Email address</Label>
+              <Label htmlFor="sending-address">
+                <FormattedMessage
+                  id="admin.settings.domains.sending.sendingAddressForm.emailAddress"
+                  defaultMessage="Email address"
+                />
+              </Label>
             ) : (
               <p id={ADDRESS_HEADING} className="text-sm font-medium">
-                Email address
+                <FormattedMessage
+                  id="admin.settings.domains.sending.sendingAddressForm.emailAddress"
+                  defaultMessage="Email address"
+                />
               </p>
             )}
             {addressField}
@@ -354,7 +487,12 @@ export function SendingAddressForm({
           </div>
         )}
         <div className="space-y-1.5">
-          <Label htmlFor="sender-name">Sender name</Label>
+          <Label htmlFor="sender-name">
+            <FormattedMessage
+              id="admin.settings.domains.sending.sendingAddressForm.senderName"
+              defaultMessage="Sender name"
+            />
+          </Label>
           <Input
             id="sender-name"
             value={senderName}
@@ -365,7 +503,18 @@ export function SendingAddressForm({
           />
           {preview && (
             <p id="sender-name-preview" className="text-[13px] text-muted-foreground">
-              Recipients see <span className="text-foreground">{preview}</span>
+              <FormattedMessage
+                id="admin.settings.domains.sending.sendingAddressForm.recipientsSee"
+                defaultMessage="Recipients see <b>{sender}</b>"
+                values={{
+                  sender: preview,
+                  b: (chunks: ReactNode) => (
+                    <span className="text-foreground" dir="ltr">
+                      {chunks}
+                    </span>
+                  ),
+                }}
+              />
             </p>
           )}
         </div>
@@ -377,12 +526,28 @@ export function SendingAddressForm({
       </div>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.domains.sending.sendingAddressForm.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         {/* Nothing to add while the empty state asks for a domain first. */}
         {!noneYet && (
           <Button type="submit" disabled={pending || (adding && !typed)}>
-            {!adding ? 'Save' : bringsRecords ? 'Add and show records' : 'Add address'}
+            {!adding
+              ? intl.formatMessage({
+                  id: 'admin.settings.domains.sending.sendingAddressForm.save',
+                  defaultMessage: 'Save',
+                })
+              : bringsRecords
+                ? intl.formatMessage({
+                    id: 'admin.settings.domains.sending.sendingAddressForm.addAndShowRecords',
+                    defaultMessage: 'Add and show records',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.domains.sending.sendingAddressForm.addTitle',
+                    defaultMessage: 'Add address',
+                  })}
           </Button>
         )}
       </DialogFooter>

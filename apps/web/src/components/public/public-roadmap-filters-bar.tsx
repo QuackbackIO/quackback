@@ -227,7 +227,7 @@ function AddFilterButton({
                   onClick={() => setActiveCategory(category.key)}
                   className={cn(
                     'w-full flex items-center justify-between gap-2 px-2.5 py-1.5',
-                    'text-xs text-left',
+                    'text-xs text-start',
                     'hover:bg-muted/50 transition-colors'
                   )}
                   aria-label={category.label}
@@ -236,7 +236,7 @@ function AddFilterButton({
                     <Icon className="h-3.5 w-3.5 text-muted-foreground" />
                     {category.label}
                   </span>
-                  <ChevronRightIcon className="h-3 w-3 text-muted-foreground" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 h-3 w-3 text-muted-foreground" />
                 </button>
               )
             })}
@@ -248,7 +248,7 @@ function AddFilterButton({
               onClick={() => setActiveCategory(null)}
               className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
               <FormattedMessage id="portal.feedback.filter.back" defaultMessage="Back" />
             </button>
             <Command>
@@ -277,7 +277,7 @@ function AddFilterButton({
                           closePopover()
                         }}
                       >
-                        {board.name}
+                        <span>{board.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>
@@ -294,7 +294,7 @@ function AddFilterButton({
                           closePopover()
                         }}
                       >
-                        {tag.name}
+                        <span>{tag.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>
@@ -315,7 +315,7 @@ function AddFilterButton({
                           className="h-2 w-2 rounded-full shrink-0"
                           style={{ backgroundColor: segment.color }}
                         />
-                        {segment.name}
+                        <span>{segment.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>

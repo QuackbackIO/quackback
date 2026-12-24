@@ -173,7 +173,9 @@ export function TicketHeaderCard({
         />
         <FormattedMessage id="portal.tickets.details.toggle" defaultMessage="Details" />
         {ticket.ticketType && (
-          <span className="text-muted-foreground/60">· {ticket.ticketType.name}</span>
+          <span className="text-muted-foreground/60">
+            · <span>{ticket.ticketType.name}</span>
+          </span>
         )}
       </button>
 

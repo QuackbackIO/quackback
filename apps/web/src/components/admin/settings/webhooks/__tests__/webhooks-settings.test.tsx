@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import type { Webhook } from '@/lib/shared/types'
 
@@ -39,14 +40,14 @@ const hook = {
 
 describe('WebhooksSettings create lock', () => {
   it('opens the upgrade modal instead of the create form when locked', () => {
-    render(<WebhooksSettings webhooks={[]} entitled={false} />)
+    renderInEnglish(<WebhooksSettings webhooks={[]} entitled={false} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'New webhook' })[0])
     expect(screen.getByText(/Webhooks are a Pro feature/)).toBeTruthy()
     expect(screen.queryByText('Create webhook form')).toBeNull()
   })
 
   it('opens the create form when the plan includes webhooks', () => {
-    render(<WebhooksSettings webhooks={[]} entitled />)
+    renderInEnglish(<WebhooksSettings webhooks={[]} entitled />)
     fireEvent.click(screen.getAllByRole('button', { name: 'New webhook' })[0])
     expect(screen.getByText('Create webhook form')).toBeTruthy()
     expect(screen.queryByText(/Webhooks are a Pro feature/)).toBeNull()
@@ -66,7 +67,7 @@ describe('WebhooksSettings create lock', () => {
       updatedAt: new Date(),
       createdById: 'principal_1',
     } as unknown as Webhook
-    render(<WebhooksSettings webhooks={[webhook]} entitled={false} />)
+    renderInEnglish(<WebhooksSettings webhooks={[webhook]} entitled={false} />)
     expect(screen.getByText('https://example.com/hook')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'New webhook' }))
     expect(screen.getByText(/Webhooks are a Pro feature/)).toBeTruthy()
@@ -74,7 +75,7 @@ describe('WebhooksSettings create lock', () => {
 
   it('titles the card "Webhooks" and keeps Edit and Delete in the row menu', async () => {
     const user = userEvent.setup()
-    render(<WebhooksSettings webhooks={[hook]} entitled />)
+    renderInEnglish(<WebhooksSettings webhooks={[hook]} entitled />)
     expect(screen.getByRole('heading', { name: 'Webhooks' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Delete webhook https/ })).toBeNull()
     await user.click(
@@ -86,7 +87,7 @@ describe('WebhooksSettings create lock', () => {
 
   it('opens the delete confirmation from the row menu', async () => {
     const user = userEvent.setup()
-    render(<WebhooksSettings webhooks={[hook]} entitled />)
+    renderInEnglish(<WebhooksSettings webhooks={[hook]} entitled />)
     await user.click(
       screen.getByRole('button', { name: /Actions for https:\/\/example.com\/hook/ })
     )
@@ -95,7 +96,7 @@ describe('WebhooksSettings create lock', () => {
   })
 
   it('shows a status badge only for a non-default state', () => {
-    const { rerender } = render(<WebhooksSettings webhooks={[hook]} entitled />)
+    const { rerender } = renderInEnglish(<WebhooksSettings webhooks={[hook]} entitled />)
     expect(screen.queryByText('Active')).toBeNull()
     rerender(
       <WebhooksSettings
@@ -107,7 +108,7 @@ describe('WebhooksSettings create lock', () => {
   })
 
   it('shows the failure count as visible text, not only a tooltip', () => {
-    render(
+    renderInEnglish(
       <WebhooksSettings
         webhooks={[{ ...hook, failureCount: 3, lastError: 'HTTP 500' } as Webhook]}
         entitled
@@ -118,7 +119,7 @@ describe('WebhooksSettings create lock', () => {
   })
 
   it('says why a webhook was auto-disabled in visible text', () => {
-    render(
+    renderInEnglish(
       <WebhooksSettings
         webhooks={[{ ...hook, status: 'disabled', failureCount: 50 } as Webhook]}
         entitled
@@ -133,7 +134,7 @@ describe('WebhooksSettings create lock', () => {
       id: `w${i}`,
       url: `https://e.test/${i}`,
     }))
-    const { rerender } = render(<WebhooksSettings webhooks={many as Webhook[]} entitled />)
+    const { rerender } = renderInEnglish(<WebhooksSettings webhooks={many as Webhook[]} entitled />)
     expect(screen.getByRole('button', { name: 'New webhook' })).toBeDisabled()
     expect(screen.getByText(/25 webhooks/)).toBeInTheDocument()
     rerender(<WebhooksSettings webhooks={[hook]} entitled />)

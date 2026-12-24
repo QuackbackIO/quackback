@@ -1,11 +1,12 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { isProductEnabled, type FeatureFlags } from '@/lib/shared/types/settings'
 import { analyticsQueries, periodRange, type AnalyticsPeriod } from '@/lib/client/queries/analytics'
-import { formatDistanceToNow } from 'date-fns'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useHydrated } from '@/components/ui/use-hydrated'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -19,7 +20,12 @@ import { PageHeader } from '@/components/shared/page-header'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { FunnelIcon, CalendarDaysIcon } from '@heroicons/react/24/solid'
-import { CHART_HEIGHT_CLASS, channelLabel, formatResponseTime } from './analytics-constants'
+import {
+  CHART_HEIGHT_CLASS,
+  channelLabel,
+  formatResolveTime,
+  formatResponseTime,
+} from './analytics-constants'
 import { SECTION_NAV_ITEMS, parseSection, type Section } from './analytics-sections'
 import { AnalyticsSectionSelect } from './analytics-section-select'
 import { AnalyticsSummaryCards, type MetricKey } from './analytics-summary-cards'
@@ -40,34 +46,43 @@ import { AnalyticsTeammatePerformance } from './analytics-teammate-performance'
 import { ChartSkeleton, StatusChartSkeleton, SectionSkeleton } from './analytics-skeletons'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { useFormatNumber, type NumberFormatter } from '@/components/ui/format-number'
+import { usePageLocale } from '@/components/ui/local-date'
+import { TimeAgo } from '@/components/ui/time-ago'
 
-// Defer recharts (~580KB minified, including victory-vendor) and the chart
-// primitives that wrap it. Analytics is admin-gated and rarely the first
-// page hit, so SSR doesn't need recharts in the server bundle.
-const AnalyticsActivityChart = lazy(() =>
-  import('./analytics-activity-chart').then((m) => ({ default: m.AnalyticsActivityChart }))
-)
-const AnalyticsStatusChart = lazy(() =>
-  import('./analytics-status-chart').then((m) => ({ default: m.AnalyticsStatusChart }))
-)
-const AnalyticsVisitorChart = lazy(() =>
-  import('./analytics-visitor-chart').then((m) => ({ default: m.AnalyticsVisitorChart }))
-)
-const AnalyticsConversationVolumeChart = lazy(() =>
-  import('./analytics-conversation-volume-chart').then((m) => ({
-    default: m.AnalyticsConversationVolumeChart,
-  }))
-)
-const AnalyticsFirstResponseChart = lazy(() =>
-  import('./analytics-first-response-chart').then((m) => ({
-    default: m.AnalyticsFirstResponseChart,
-  }))
-)
-const AnalyticsTimeToCloseChart = lazy(() =>
-  import('./analytics-time-to-close-chart').then((m) => ({
-    default: m.AnalyticsTimeToCloseChart,
-  }))
-)
+// React.lazy caches a rejected import. Scope these handles to a page mount
+// so resetting the route can request a failed module again. Each Suspense
+// boundary is inside the page, keeping its handles stable while it loads.
+function createCharts() {
+  return {
+    // Defer recharts (~580KB minified, including victory-vendor) and the chart
+    // primitives that wrap it. Analytics is admin-gated and rarely the first
+    // page hit, so SSR doesn't need recharts in the server bundle.
+    AnalyticsActivityChart: lazy(() =>
+      import('./analytics-activity-chart').then((m) => ({ default: m.AnalyticsActivityChart }))
+    ),
+    AnalyticsStatusChart: lazy(() =>
+      import('./analytics-status-chart').then((m) => ({ default: m.AnalyticsStatusChart }))
+    ),
+    AnalyticsVisitorChart: lazy(() =>
+      import('./analytics-visitor-chart').then((m) => ({ default: m.AnalyticsVisitorChart }))
+    ),
+    AnalyticsConversationVolumeChart: lazy(() =>
+      import('./analytics-conversation-volume-chart').then((m) => ({
+        default: m.AnalyticsConversationVolumeChart,
+      }))
+    ),
+    AnalyticsFirstResponseChart: lazy(() =>
+      import('./analytics-first-response-chart').then((m) => ({
+        default: m.AnalyticsFirstResponseChart,
+      }))
+    ),
+    AnalyticsTimeToCloseChart: lazy(() =>
+      import('./analytics-time-to-close-chart').then((m) => ({
+        default: m.AnalyticsTimeToCloseChart,
+      }))
+    ),
+  }
+}
 
 /** A section card matching the Overview: a divided headline stat row, then the
  *  section's visual beneath a hairline divider. */
@@ -96,23 +111,61 @@ function channelTotals(volume: {
   }))
 }
 
-/** Format a median resolution time (in days) as a stat value + unit suffix.
- *  null (nothing resolved in the period) renders as a hyphen. */
-function formatResolveTime(days: number | null): { value: string; suffix?: string } {
-  if (days == null) return { value: '-' }
-  if (days < 1) return { value: '<1', suffix: 'day' }
-  return { value: days < 10 ? days.toFixed(1) : Math.round(days).toString(), suffix: 'days' }
+/** A whole percent ("67%") in the page language. */
+function percent(formatNumber: NumberFormatter, value: number): string {
+  return formatNumber(value / 100, { style: 'percent' })
 }
 
-const periods: Array<{ value: AnalyticsPeriod; label: string }> = [
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: '90d', label: 'Last 90 days' },
-  { value: '12m', label: 'Last 12 months' },
+const periods: Array<{ value: AnalyticsPeriod; label: MessageDescriptor }> = [
+  { value: '7d', label: { id: 'admin.analytics.page.period.7d', defaultMessage: 'Last 7 days' } },
+  {
+    value: '30d',
+    label: { id: 'admin.analytics.page.period.30d', defaultMessage: 'Last 30 days' },
+  },
+  {
+    value: '90d',
+    label: { id: 'admin.analytics.page.period.90d', defaultMessage: 'Last 90 days' },
+  },
+  {
+    value: '12m',
+    label: { id: 'admin.analytics.page.period.12m', defaultMessage: 'Last 12 months' },
+  },
 ]
 
+/** The scope notes a stat shows when it ignores the period selector. */
+const CAPTIONS = {
+  current: { id: 'admin.analytics.page.caption.current', defaultMessage: 'current' },
+  allTime: { id: 'admin.analytics.page.caption.allTime', defaultMessage: 'all time' },
+  conversations: {
+    id: 'admin.analytics.page.caption.conversations',
+    defaultMessage: 'conversations',
+  },
+} satisfies Record<string, MessageDescriptor>
+
+// Only the fieldset has to render again when the server-rendered controls
+// become interactive. Keep the charts, menus and data subscriptions stable.
+function AnalyticsControls({ children }: { children: ReactNode }) {
+  return (
+    <fieldset className="contents" disabled={!useHydrated()}>
+      <div className="flex h-full bg-background">{children}</div>
+    </fieldset>
+  )
+}
+
 export function AnalyticsPage() {
+  const [
+    {
+      AnalyticsActivityChart,
+      AnalyticsStatusChart,
+      AnalyticsVisitorChart,
+      AnalyticsConversationVolumeChart,
+      AnalyticsFirstResponseChart,
+      AnalyticsTimeToCloseChart,
+    },
+  ] = useState(createCharts)
   const settings = useWorkspaceSettings()
+  const intl = useIntl()
+  const locale = usePageLocale()
   const formatNumber = useFormatNumber()
   const flags = settings?.featureFlags as FeatureFlags | undefined
   // Product reports follow product availability. Visitor reporting is always on.
@@ -134,7 +187,10 @@ export function AnalyticsPage() {
       to: '/admin/analytics',
       search: (prev: Record<string, unknown>) => ({ ...prev, section: next }),
     })
-  // The windows the Quinn and SLA cards read: fixed per period so their query keys stay stable.
+  const periodLabel = intl.formatMessage(
+    periods.find((p) => p.value === period)?.label ?? periods[1].label
+  )
+  // The windows the Quackback AI and SLA cards read: fixed per period so their query keys stay stable.
   const range = useMemo(() => periodRange(period), [period])
   const [activeMetric, setActiveMetric] = useState<MetricKey>('posts')
   const [visitorMetric, setVisitorMetric] = useState<VisitorMetricKey>('visitors')
@@ -151,14 +207,20 @@ export function AnalyticsPage() {
   })
 
   return (
-    <div className="flex h-full bg-background">
+    <AnalyticsControls>
       {/* Left sidebar */}
       <aside
         data-side-pane=""
         className="hidden lg:flex w-64 xl:w-72 shrink-0 flex-col border-e border-chrome-hairline bg-background overflow-hidden"
       >
         <div className="shrink-0 px-5 py-3.5">
-          <PageHeader as="h2" title="Analytics" />
+          <PageHeader
+            as="h2"
+            title={intl.formatMessage({
+              id: 'admin.analytics.page.analytics',
+              defaultMessage: 'Analytics',
+            })}
+          />
         </div>
         <ScrollArea className="min-h-0 flex-1">
           <div className="px-2.5 pb-5">
@@ -169,6 +231,8 @@ export function AnalyticsPage() {
                   <button
                     key={key}
                     type="button"
+
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setSection(key)}
                     data-active={active || undefined}
                     className={cn(
@@ -180,7 +244,9 @@ export function AnalyticsPage() {
                     )}
                   >
                     <Icon className={cn(MENU_ICON, active && 'text-primary')} />
-                    <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+                    <span className="min-w-0 flex-1 truncate text-start">
+                      {intl.formatMessage(label)}
+                    </span>
                   </button>
                 )
               })}
@@ -196,13 +262,22 @@ export function AnalyticsPage() {
             {/* Header: mobile title + section switcher (left) · updated + period (right) */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 lg:hidden">
-                <h1 className="text-base font-semibold">Analytics</h1>
+                <h1 className="text-base font-semibold">
+                  <FormattedMessage
+                    id="admin.analytics.page.analytics"
+                    defaultMessage="Analytics"
+                  />
+                </h1>
                 <AnalyticsSectionSelect items={sections} value={section} onChange={setSection} />
               </div>
-              <div className="ml-auto flex items-center gap-3">
+              <div className="ms-auto flex items-center gap-3">
                 {data?.computedAt && (
                   <p className="hidden text-sm text-muted-foreground sm:block">
-                    Updated {formatDistanceToNow(new Date(data.computedAt), { addSuffix: true })}
+                    <FormattedMessage
+                      id="admin.analytics.page.updated"
+                      defaultMessage="Updated {time}"
+                      values={{ time: <TimeAgo date={data.computedAt} /> }}
+                    />
                   </p>
                 )}
                 {/* Available filters for the active section (surface, today);
@@ -213,20 +288,45 @@ export function AnalyticsPage() {
                       <Button variant="outline" size="sm" className="relative px-2.5">
                         <FunnelIcon className="h-4 w-4" />
                         {surface !== 'all' && (
-                          <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary" />
+                          <span className="absolute -top-0.5 -end-0.5 h-2 w-2 rounded-full bg-primary" />
                         )}
-                        <span className="sr-only">Filters</span>
+                        <span className="sr-only">
+                          <FormattedMessage
+                            id="admin.analytics.page.filters"
+                            defaultMessage="Filters"
+                          />
+                        </span>
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuLabel>Surface</DropdownMenuLabel>
+                      <DropdownMenuLabel>
+                        <FormattedMessage
+                          id="admin.analytics.page.surface"
+                          defaultMessage="Surface"
+                        />
+                      </DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={surface}
                         onValueChange={(value) => setSurface(value as typeof surface)}
                       >
-                        <DropdownMenuRadioItem value="all">All surfaces</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="portal">Portal</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="widget">Widget</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="all">
+                          <FormattedMessage
+                            id="admin.analytics.page.allSurfaces"
+                            defaultMessage="All surfaces"
+                          />
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="portal">
+                          <FormattedMessage
+                            id="admin.analytics.page.portal"
+                            defaultMessage="Portal"
+                          />
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="widget">
+                          <FormattedMessage
+                            id="admin.analytics.page.widget"
+                            defaultMessage="Widget"
+                          />
+                        </DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -235,7 +335,7 @@ export function AnalyticsPage() {
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm" className="gap-1.5">
                       <CalendarDaysIcon className="h-4 w-4" />
-                      {periods.find((p) => p.value === period)?.label}
+                      {periodLabel}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">
@@ -245,7 +345,7 @@ export function AnalyticsPage() {
                     >
                       {periods.map(({ value, label }) => (
                         <DropdownMenuRadioItem key={value} value={value}>
-                          {label}
+                          {intl.formatMessage(label)}
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
@@ -255,10 +355,7 @@ export function AnalyticsPage() {
             </div>
 
             {section === 'ai' ? (
-              <AnalyticsQuinnSection
-                range={range}
-                periodLabel={periods.find((p) => p.value === period)?.label ?? ''}
-              />
+              <AnalyticsQuinnSection range={range} periodLabel={periodLabel} />
             ) : isLoading ? (
               <SectionSkeleton section={section} />
             ) : !data ? null : (
@@ -286,7 +383,12 @@ export function AnalyticsPage() {
                     <SectionSkeleton section="overview" />
                   ) : !visitorData.enabled ? (
                     <Card className="overflow-hidden">
-                      <AnalyticsEmpty message="Visitor analytics is turned off" />
+                      <AnalyticsEmpty
+                        message={intl.formatMessage({
+                          id: 'admin.analytics.page.visitorsOff',
+                          defaultMessage: 'Visitor analytics is turned off',
+                        })}
+                      />
                     </Card>
                   ) : (
                     <div className="flex flex-col gap-6">
@@ -318,23 +420,35 @@ export function AnalyticsPage() {
                     <StatSection
                       stats={[
                         {
-                          label: 'Posts',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.posts',
+                            defaultMessage: 'Posts',
+                          }),
                           value: formatNumber(data.summary.posts.total),
                           delta: data.summary.posts.delta,
                         },
                         {
-                          label: 'Resolved',
-                          value: `${data.resolutionRate}%`,
-                          caption: 'current',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.resolved',
+                            defaultMessage: 'Resolved',
+                          }),
+                          value: percent(formatNumber, data.resolutionRate),
+                          caption: intl.formatMessage(CAPTIONS.current),
                         },
                         {
-                          label: 'Median resolve',
-                          ...formatResolveTime(data.medianResolutionDays),
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.medianResolve',
+                            defaultMessage: 'Median resolve',
+                          }),
+                          ...formatResolveTime(data.medianResolutionDays, locale, formatNumber),
                         },
                         {
-                          label: 'Followers',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.followers',
+                            defaultMessage: 'Followers',
+                          }),
                           value: formatNumber(data.followers),
-                          caption: 'current',
+                          caption: intl.formatMessage(CAPTIONS.current),
                         },
                       ]}
                     >
@@ -345,7 +459,12 @@ export function AnalyticsPage() {
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
                       <Card>
                         <CardHeader>
-                          <CardTitle>Boards</CardTitle>
+                          <CardTitle>
+                            <FormattedMessage
+                              id="admin.analytics.page.boards"
+                              defaultMessage="Boards"
+                            />
+                          </CardTitle>
                         </CardHeader>
                         <CardContent className="max-h-[320px] overflow-y-auto scrollbar-thin">
                           <AnalyticsBoardChart data={data.boardBreakdown} />
@@ -353,10 +472,18 @@ export function AnalyticsPage() {
                       </Card>
                       <Card>
                         <CardHeader>
-                          <CardTitle>Top posts</CardTitle>
+                          <CardTitle>
+                            <FormattedMessage
+                              id="admin.analytics.page.topPosts"
+                              defaultMessage="Top posts"
+                            />
+                          </CardTitle>
                         </CardHeader>
                         <CardContent className="max-h-[320px] overflow-y-auto scrollbar-thin">
-                          <AnalyticsTopPosts posts={data.topPosts} />
+                          <AnalyticsTopPosts
+                            posts={data.topPosts}
+                            redacted={data.redacted?.includes('topPosts')}
+                          />
                         </CardContent>
                       </Card>
                     </div>
@@ -368,7 +495,10 @@ export function AnalyticsPage() {
                     <StatSection
                       stats={[
                         {
-                          label: 'New conversations',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.newConversations',
+                            defaultMessage: 'New conversations',
+                          }),
                           value: formatNumber(data.conversationVolume.total),
                           delta: data.conversationVolume.delta,
                         },
@@ -377,7 +507,7 @@ export function AnalyticsPage() {
                         ...channelTotals(data.conversationVolume)
                           .slice(0, 3)
                           .map((c) => ({
-                            label: channelLabel(c.channel),
+                            label: channelLabel(c.channel, intl),
                             value: formatNumber(c.total),
                           })),
                       ]}
@@ -389,13 +519,19 @@ export function AnalyticsPage() {
                     <StatSection
                       stats={[
                         {
-                          label: 'Median first response',
-                          value: formatResponseTime(data.firstResponse.medianMinutes),
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.medianFirstResponse',
+                            defaultMessage: 'Median first response',
+                          }),
+                          value: formatResponseTime(data.firstResponse.medianMinutes, locale),
                         },
                         {
-                          label: 'Answered',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.answered',
+                            defaultMessage: 'Answered',
+                          }),
                           value: formatNumber(data.firstResponse.responded),
-                          caption: 'conversations',
+                          caption: intl.formatMessage(CAPTIONS.conversations),
                         },
                       ]}
                     >
@@ -405,7 +541,12 @@ export function AnalyticsPage() {
                     </StatSection>
                     <Card>
                       <CardHeader>
-                        <CardTitle>First response distribution</CardTitle>
+                        <CardTitle>
+                          <FormattedMessage
+                            id="admin.analytics.page.firstResponseDistribution"
+                            defaultMessage="First response distribution"
+                          />
+                        </CardTitle>
                       </CardHeader>
                       <CardContent>
                         <AnalyticsResponseDistribution distribution={data.responseDistribution} />
@@ -414,13 +555,19 @@ export function AnalyticsPage() {
                     <StatSection
                       stats={[
                         {
-                          label: 'Median time to close',
-                          value: formatResponseTime(data.timeToClose.medianMinutes),
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.medianTimeToClose',
+                            defaultMessage: 'Median time to close',
+                          }),
+                          value: formatResponseTime(data.timeToClose.medianMinutes, locale),
                         },
                         {
-                          label: 'Closed',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.closed',
+                            defaultMessage: 'Closed',
+                          }),
                           value: formatNumber(data.timeToClose.closed),
-                          caption: 'conversations',
+                          caption: intl.formatMessage(CAPTIONS.conversations),
                         },
                       ]}
                     >
@@ -430,7 +577,12 @@ export function AnalyticsPage() {
                     </StatSection>
                     <Card>
                       <CardHeader>
-                        <CardTitle>Teammate performance</CardTitle>
+                        <CardTitle>
+                          <FormattedMessage
+                            id="admin.analytics.page.teammatePerformance"
+                            defaultMessage="Teammate performance"
+                          />
+                        </CardTitle>
                       </CardHeader>
                       <CardContent>
                         <AnalyticsTeammatePerformance teammates={data.teammatePerformance} />
@@ -438,19 +590,42 @@ export function AnalyticsPage() {
                     </Card>
                     {data.csat.responseCount === 0 ? (
                       <Card className="overflow-hidden">
-                        <AnalyticsEmpty message="No CSAT responses for this period" />
+                        <AnalyticsEmpty
+                          message={intl.formatMessage({
+                            id: 'admin.analytics.page.noCsat',
+                            defaultMessage: 'No CSAT responses for this period',
+                          })}
+                        />
                       </Card>
                     ) : (
                       <StatSection
                         stats={[
                           {
-                            label: 'Avg rating',
-                            value: data.csat.avgRating.toFixed(1),
+                            label: intl.formatMessage({
+                              id: 'admin.analytics.page.stat.avgRating',
+                              defaultMessage: 'Avg rating',
+                            }),
+                            value: formatNumber(data.csat.avgRating, {
+                              minimumFractionDigits: 1,
+                              maximumFractionDigits: 1,
+                            }),
                             suffix: '/ 5',
                             delta: data.csat.avgRatingDelta,
                           },
-                          { label: 'Responses', value: formatNumber(data.csat.responseCount) },
-                          { label: 'Response rate', value: `${data.csat.responseRate}%` },
+                          {
+                            label: intl.formatMessage({
+                              id: 'admin.analytics.page.stat.responses',
+                              defaultMessage: 'Responses',
+                            }),
+                            value: formatNumber(data.csat.responseCount),
+                          },
+                          {
+                            label: intl.formatMessage({
+                              id: 'admin.analytics.page.stat.responseRate',
+                              defaultMessage: 'Response rate',
+                            }),
+                            value: percent(formatNumber, data.csat.responseRate),
+                          },
                         ]}
                       >
                         <AnalyticsCsatDistribution distribution={data.csat.distribution} />
@@ -464,22 +639,31 @@ export function AnalyticsPage() {
                   <StatSection
                     stats={[
                       {
-                        label: 'Published',
+                        label: intl.formatMessage({
+                          id: 'admin.analytics.page.stat.published',
+                          defaultMessage: 'Published',
+                        }),
                         value: formatNumber(data.changelog.publishedInPeriod),
                       },
                       {
-                        label: 'Total views',
+                        label: intl.formatMessage({
+                          id: 'admin.analytics.page.stat.totalViews',
+                          defaultMessage: 'Total views',
+                        }),
                         value: formatNumber(data.changelog.totalViews),
-                        caption: 'all time',
+                        caption: intl.formatMessage(CAPTIONS.allTime),
                       },
                       {
-                        label: 'Avg / entry',
+                        label: intl.formatMessage({
+                          id: 'admin.analytics.page.stat.avgPerEntry',
+                          defaultMessage: 'Avg / entry',
+                        }),
                         value: avgPerItem(
                           formatNumber,
                           data.changelog.totalViews,
                           data.changelog.publishedCount
                         ),
-                        caption: 'all time',
+                        caption: intl.formatMessage(CAPTIONS.allTime),
                       },
                     ]}
                   >
@@ -492,25 +676,58 @@ export function AnalyticsPage() {
                     <StatSection
                       stats={[
                         {
-                          label: 'Signups',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.signups',
+                            defaultMessage: 'Signups',
+                          }),
                           value: formatNumber(data.summary.users.total),
                           delta: data.summary.users.delta,
                         },
                         {
-                          label: 'New leads',
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.newLeads',
+                            defaultMessage: 'New leads',
+                          }),
                           value: formatNumber(data.newLeads.total),
                           delta: data.newLeads.delta,
                         },
-                        { label: 'Active users', value: formatNumber(data.activeUsers) },
-                        { label: 'Verified', value: `${data.verifiedRate}%`, caption: 'all time' },
-                        { label: 'Contributors', value: formatNumber(data.contributorCount) },
+                        {
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.activeUsers',
+                            defaultMessage: 'Active users',
+                          }),
+                          value: formatNumber(data.activeUsers),
+                        },
+                        {
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.verified',
+                            defaultMessage: 'Verified',
+                          }),
+                          value: percent(formatNumber, data.verifiedRate),
+                          caption: intl.formatMessage(CAPTIONS.allTime),
+                        },
+                        {
+                          label: intl.formatMessage({
+                            id: 'admin.analytics.page.stat.contributors',
+                            defaultMessage: 'Contributors',
+                          }),
+                          value: formatNumber(data.contributorCount),
+                        },
                       ]}
                     >
-                      <AnalyticsTopContributors contributors={data.topContributors} />
+                      <AnalyticsTopContributors
+                        contributors={data.topContributors}
+                        redacted={data.redacted?.includes('topContributors')}
+                      />
                     </StatSection>
                     <Card>
                       <CardHeader>
-                        <CardTitle>Signups by source</CardTitle>
+                        <CardTitle>
+                          <FormattedMessage
+                            id="admin.analytics.page.signupsBySource"
+                            defaultMessage="Signups by source"
+                          />
+                        </CardTitle>
                       </CardHeader>
                       <CardContent>
                         <AnalyticsSignupSources sources={data.signupsBySource} />
@@ -523,6 +740,6 @@ export function AnalyticsPage() {
           </div>
         </ScrollArea>
       </div>
-    </div>
+    </AnalyticsControls>
   )
 }

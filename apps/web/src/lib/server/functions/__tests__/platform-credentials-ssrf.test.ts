@@ -62,7 +62,10 @@ describe('savePlatformCredentialsFn — SSRF URL guard', () => {
           },
         },
       })
-    ).rejects.toThrow(/valid public URL/i)
+    ).rejects.toMatchObject({
+      code: 'CREDENTIAL_URL_NOT_PUBLIC',
+      message: expect.stringMatching(/valid public URL/i),
+    })
 
     expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith('http://169.254.169.254')
     expect(hoisted.mockSavePlatformCredentials).not.toHaveBeenCalled()

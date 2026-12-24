@@ -113,6 +113,7 @@ describe('askPortalCustomise: unavailable', () => {
     expect(answer).toEqual({
       outcome: 'unavailable',
       handled: 'refused',
+      code: 'allowanceUsed',
       reply: expect.stringMatching(/allowance/),
     })
     expect(mockStructuredChat).not.toHaveBeenCalled()
@@ -344,6 +345,7 @@ describe('askPortalCustomise: the model', () => {
     expect(answer).toEqual({
       outcome: 'refused',
       handled: 'refused',
+      code: 'feedbackAlwaysOn',
       reply: 'Feedback is always on.',
     })
   })
@@ -389,6 +391,7 @@ describe('askPortalCustomise: the model', () => {
     expect(await askPortalCustomise({ request, draft: draft() })).toEqual({
       outcome: 'refused',
       handled: 'refused',
+      code: 'noLogo',
       reply: 'Upload a logo first, then the header can show it.',
     })
     const withLogo = await askPortalCustomise({ request, draft: draft({ hasLogo: true }) })
@@ -422,6 +425,7 @@ describe('askPortalCustomise: the model', () => {
     expect(layout).toMatchObject({
       outcome: 'refused',
       handled: 'refused',
+      code: 'layout',
       reply: "That isn't a setting. Your own CSS rules can do it, on the Business plan.",
     })
     mockStructuredChat.mockImplementation(async () => ({ refusal: 'out_of_reach' }))
@@ -454,6 +458,7 @@ describe('rate limit', () => {
     expect(await askPortalCustomise({ request: OPEN_REQUEST, draft: draft() })).toEqual({
       outcome: 'unavailable',
       handled: 'refused',
+      code: 'tryInMinute',
       reply: 'Try again in a minute.',
     })
     buckets.counts = [1, 101]

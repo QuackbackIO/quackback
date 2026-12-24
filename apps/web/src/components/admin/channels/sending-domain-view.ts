@@ -3,6 +3,7 @@
  * server's DTO in one place so the rows, the setup panel and the record table
  * agree.
  */
+import type { IntlShape } from 'react-intl'
 import type { DnsRecordDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
 import { nameInZone, recordZone } from '@/lib/shared/record-zone'
 
@@ -39,16 +40,22 @@ export function lastCheckedAt(domain: SendingDomainDTO): Date | null {
   return latest === null ? null : new Date(latest)
 }
 
-const PURPOSE_NAME: Record<string, string> = {
-  ownership: 'verification record',
-  dkim: 'DKIM record',
-  'mail-from': 'return path record',
-}
+/** A record's purpose inside a sentence ("the DKIM record"), or "DNS record" for one the page does not know. */
+const PURPOSE_NAME = (intl: IntlShape, purpose: string): string =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.domains.sending.domainView.purposeName',
+      defaultMessage:
+        '{purpose, select, ownership {verification record} dkim {DKIM record} mail_from {return path record} other {DNS record}}',
+    },
+    // Select keys are words, so `mail-from` is passed as `mail_from`.
+    { purpose: purpose.replace('-', '_') }
+  )
 
 /** The kind of record a failing check is, in words, or null when all are found. */
-export function failingRecordName(domain: SendingDomainDTO): string | null {
+export function failingRecordName(intl: IntlShape, domain: SendingDomainDTO): string | null {
   const failing = domain.dnsRecords.find((r) => r.check && r.check.state !== 'found')
-  return failing ? (PURPOSE_NAME[failing.purpose] ?? 'DNS record') : null
+  return failing ? PURPOSE_NAME(intl, failing.purpose) : null
 }
 
 /**
@@ -67,16 +74,25 @@ export function provesOwnership(
 
 /**
  * The line for a live domain whose ownership record has gone missing: the
- * date it has to be back by. Null when the record is in place.
+ * date it has to be back by, in `locale` (the page's language) and UTC, so
+ * the server and the browser word it alike. Null when the record is in place.
  */
 export function ownershipWarning(
-  domain: Pick<SendingDomainDTO, 'domain' | 'ownershipDeadline'>
+  intl: IntlShape,
+  domain: Pick<SendingDomainDTO, 'domain' | 'ownershipDeadline'>,
+  locale: string
 ): string | null {
   if (!domain.ownershipDeadline) return null
-  const by = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(
+  const by = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
     new Date(domain.ownershipDeadline)
   )
-  return `Add this record back by ${by} to keep sending from ${domain.domain}.`
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.domains.sending.domainView.ownershipWarning',
+      defaultMessage: 'Add this record back by {date} to keep sending from {domain}.',
+    },
+    { date: by, domain: domain.domain }
+  )
 }
 
 /** The display line for a record's type: an MX carries its priority. */
@@ -86,11 +102,17 @@ export function recordTypeLabel(record: Pick<DnsRecordDTO, 'type' | 'priority'>)
     : record.type
 }
 
-const RECORD_LABEL: Record<string, string> = {
-  ownership: 'Verification',
-  dkim: 'DKIM',
-  'mail-from': 'Return path',
-}
+const RECORD_LABEL = (intl: IntlShape, purpose: string): string =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.domains.sending.domainView.recordLabel',
+      defaultMessage:
+        '{purpose, select, ownership {Verification} dkim {DKIM} mail_from {Return path} dmarc {DMARC} other {{name}}}',
+    },
+    // Select keys are words, so `mail-from` is passed as `mail_from`; an
+    // unknown purpose shows as stored.
+    { purpose: purpose.replace('-', '_'), name: purpose }
+  )
 
 /**
  * How a domain's records sign: a `shared` domain waiting to re-key its
@@ -108,13 +130,14 @@ export function signingMode(
  * key TXT signs nothing (the identity keeps its key) and only proves ownership.
  */
 export function recordLabel(
+  intl: IntlShape,
   record: Pick<DnsRecordDTO, 'purpose' | 'type'>,
   dkimMode?: SendingDomainDTO['dkimMode']
 ): string {
   if (dkimMode === 'shared' && record.purpose === 'dkim' && record.type === 'TXT') {
-    return 'Verification'
+    return RECORD_LABEL(intl, 'ownership')
   }
-  return RECORD_LABEL[record.purpose] ?? record.purpose
+  return RECORD_LABEL(intl, record.purpose)
 }
 
 /** Whether a shared domain signs with a key none of its listed records carry. */
@@ -136,7 +159,14 @@ export function signingKeyFailing(domain: SendingDomainDTO, phase: DomainPhase):
 }
 
 /** The sentence for a signing key that is not working. */
-export const signingKeyProblem = (domain: string) => `The signing key for ${domain} isn't working.`
+export const signingKeyProblem = (intl: IntlShape, domain: string) =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.domains.sending.domainView.signingKeyProblem',
+      defaultMessage: "The signing key for {domain} isn't working.",
+    },
+    { domain }
+  )
 
 /** The zone a domain's records are typed into: the domain, or the parent that holds it. */
 export const zoneOf = (domain: Pick<SendingDomainDTO, 'domain' | 'preflight'>): string =>
@@ -183,6 +213,7 @@ const DNS_HOSTS: Record<KnownDnsHost, { name: string; url?: string }> = {
  * not recognise: nothing is better than a guess.
  */
 export function dnsHostGuide(
+  intl: IntlShape,
   domain: Pick<SendingDomainDTO, 'domain' | 'dnsRecords' | 'preflight'>
 ): { name: string; tip: string | null; url: string | null } | null {
   const host = domain.preflight.dnsHost
@@ -190,7 +221,12 @@ export function dnsHostGuide(
   const { name, url } = DNS_HOSTS[host]
   // The one host with a setting that breaks these records when left on.
   const proxies = host === 'cloudflare' && domain.dnsRecords.some((r) => r.type === 'CNAME')
-  const tip = proxies ? 'Add each CNAME as DNS only, not proxied.' : null
+  const tip = proxies
+    ? intl.formatMessage({
+        id: 'admin.settings.domains.sending.domainView.cnameTip',
+        defaultMessage: 'Add each CNAME as DNS only, not proxied.',
+      })
+    : null
   return { name, tip, url: url ?? null }
 }
 
@@ -208,17 +244,35 @@ export const SUGGESTED_DMARC = { name: '_dmarc', type: 'TXT', value: 'v=DMARC1; 
  * The records to publish, as plain text a person can paste into a ticket or
  * a message to whoever manages their DNS.
  */
-export function instructionsText(domain: SendingDomainDTO): string {
+export function instructionsText(intl: IntlShape, domain: SendingDomainDTO): string {
   const zone = zoneOf(domain)
   const lines = domain.dnsRecords.map(
     (r) => `${recordTypeLabel(r)}  ${recordName(r, domain)}  ${r.value}`
   )
   const where =
     zone === domain.domain
-      ? `Add these DNS records to ${domain.domain} so email can be sent from it.`
-      : `Add these DNS records to ${zone} so email can be sent from ${domain.domain}.`
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.domains.sending.domainView.instructionsSameZone',
+            defaultMessage: 'Add these DNS records to {domain} so email can be sent from it.',
+          },
+          { domain: domain.domain }
+        )
+      : intl.formatMessage(
+          {
+            id: 'admin.settings.domains.sending.domainView.instructionsZone',
+            defaultMessage: 'Add these DNS records to {zone} so email can be sent from {domain}.',
+          },
+          { zone, domain: domain.domain }
+        )
   return [
-    `${where} Enter each name as shown; most DNS hosts add .${zone} themselves.`,
+    intl.formatMessage(
+      {
+        id: 'admin.settings.domains.sending.domainView.instructionsNames',
+        defaultMessage: '{where} Enter each name as shown; most DNS hosts add .{zone} themselves.',
+      },
+      { where, zone }
+    ),
     '',
     ...lines,
   ].join('\n')

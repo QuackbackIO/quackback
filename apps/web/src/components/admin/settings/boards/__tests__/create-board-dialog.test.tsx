@@ -14,7 +14,8 @@
  * query client or a router.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { screen, fireEvent, act } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 // ---- Mocks -----------------------------------------------------------
 
@@ -47,7 +48,7 @@ beforeEach(() => {
 })
 
 function renderModal() {
-  return render(<CreateBoardDialog open={true} onOpenChange={() => {}} />)
+  return renderInEnglish(<CreateBoardDialog open={true} onOpenChange={() => {}} />)
 }
 
 function getPublicTile() {

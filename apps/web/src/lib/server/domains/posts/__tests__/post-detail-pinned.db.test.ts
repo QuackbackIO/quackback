@@ -5,6 +5,7 @@
  * updates patch. A later page that holds it again is de-duplicated when the
  * client appends it. Real Postgres in a rolled-back transaction.
  */
+import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createId,
@@ -15,6 +16,7 @@ import {
 } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { boards, postCommentReactions, postComments, posts, principal } from '@/lib/server/db'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy'
 import { addReplyToTree } from '@/lib/client/utils/comment-tree-helpers'
@@ -94,6 +96,115 @@ describe.skipIf(!fixture.available)('the pinned comment on the post detail (real
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('uses independent private and moderation grants for roots, counts and replies in both reads', async () => {
+    const { getCommentsWithReplies, getPaginatedCommentsWithReplies } =
+      await import('../post.query')
+    await testDb.update(postComments).set({ isPrivate: true }).where(eq(postComments.id, pinned))
+    await testDb
+      .update(postComments)
+      .set({ isPrivate: true, moderationState: 'pending' })
+      .where(eq(postComments.id, reply))
+    const other = await seedPrincipal('user')
+    const waiting = await comment(postId, other, 'Pending', 5)
+    const spam = await comment(postId, other, 'Spam', 6)
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'pending' })
+      .where(eq(postComments.id, waiting))
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'spam' })
+      .where(eq(postComments.id, spam))
+    for (const seePrivate of [false, true]) {
+      for (const moderate of [false, true]) {
+        const permissions = [
+          ...(seePrivate ? [PERMISSIONS.COMMENT_VIEW_PRIVATE] : []),
+          ...(moderate ? [PERMISSIONS.COMMENT_MODERATE] : []),
+        ]
+        const full = await getCommentsWithReplies(postId, undefined, permissions)
+        const page = await getPaginatedCommentsWithReplies(postId, { permissions, limit: 100 })
+        const count = 32 + Number(seePrivate) + (moderate ? 2 : 0)
+        expect(page.totalRootCount).toBe(count)
+        for (const roots of [full, page.comments]) {
+          expect(roots).toHaveLength(count)
+          expect(roots.some((c) => c.id === waiting)).toBe(moderate)
+          expect(roots.some((c) => c.id === spam)).toBe(moderate)
+          const parent = roots.find((c) => c.id === pinned)
+          expect(Boolean(parent)).toBe(seePrivate)
+          expect(parent?.replies.map((c) => c.id) ?? []).toEqual(
+            seePrivate && moderate ? [reply] : []
+          )
+        }
+      }
+    }
+  })
+
+  it('keeps replies to a removed parent without returning its former body or reactions', async () => {
+    const { getCommentsWithReplies, getPaginatedCommentsWithReplies } =
+      await import('../post.query')
+    const rich = {
+      type: 'doc' as const,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original text' }] }],
+    }
+    const fileId = createId('file')
+    await testDb
+      .update(postComments)
+      .set({
+        deletedAt: new Date(),
+        contentJson: rich,
+        attachments: [
+          {
+            fileId,
+            url: '',
+            name: 'note.txt',
+            family: 'document',
+            size: 18,
+            contentType: 'text/plain',
+          },
+        ],
+      })
+      .where(eq(postComments.id, pinned))
+    for (const roots of [
+      await getCommentsWithReplies(postId),
+      (await getPaginatedCommentsWithReplies(postId, { limit: 100 })).comments,
+    ]) {
+      const parent = roots.find((c) => c.id === pinned)
+      expect(parent).toMatchObject({
+        content: '',
+        contentJson: null,
+        reactions: [],
+        attachments: [],
+        authorName: null,
+      })
+      expect(parent?.replies[0]?.id).toBe(reply)
+    }
+    const moderator = await getCommentsWithReplies(postId, undefined, [
+      PERMISSIONS.COMMENT_MODERATE,
+    ])
+    expect(moderator.find((c) => c.id === pinned)).toMatchObject({
+      content: 'The answer',
+      contentJson: rich,
+      attachments: [{ fileId }],
+    })
+  })
+
+  it('only exposes an active, published public pin in the shared post summary', async () => {
+    const { getPostWithDetails } = await import('../post.query')
+    expect((await getPostWithDetails(postId)).pinnedComment?.id).toBe(pinned)
+    for (const patch of [
+      { isPrivate: true },
+      { isPrivate: false, moderationState: 'pending' },
+      { moderationState: 'spam' },
+      { moderationState: 'deleted' },
+      { moderationState: 'published', deletedAt: new Date() },
+    ] as const) {
+      await testDb.update(postComments).set(patch).where(eq(postComments.id, pinned))
+      const details = await getPostWithDetails(postId)
+      expect(details.pinnedComment).toBeNull()
+      expect(details.pinnedCommentId).toBeNull()
+    }
+  })
 
   it('carries the pinned comment on the first page, with its replies and reactions', async () => {
     const detail = await getPublicPostDetail(postId, ANONYMOUS_ACTOR, { limit: 30 })

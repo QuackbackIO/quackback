@@ -98,6 +98,18 @@ describe('getNotificationTarget', () => {
     })
   })
 
+  it('routes chat_mention on a ticket note to the ticket in the inbox', () => {
+    const notification = buildNotification({
+      type: 'chat_mention',
+      conversationId: null,
+      ticketId: 'ticket_1',
+    })
+    expect(getNotificationTarget(notification)).toEqual({
+      to: '/admin/inbox',
+      search: { i: 'ticket_1' },
+    })
+  })
+
   it('routes chat_message with a conversationId to the inbox', () => {
     const notification = buildNotification({
       type: 'chat_message',

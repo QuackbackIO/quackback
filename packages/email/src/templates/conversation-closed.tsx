@@ -1,5 +1,5 @@
-import { Body, Html, Preview, Section, Text } from '@react-email/components'
-import { EmailHead } from './email-head'
+import { Section, Text } from '@react-email/components'
+import { EmailLayout } from './email-layout'
 import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CSAT_MESSAGES as M, RatingLinks } from './rating-links'
@@ -11,18 +11,9 @@ export interface ConversationClosedEmailProps {
   viewUrl?: string
   csatPrompt?: string
   ratingUrls?: readonly [string, string, string, string, string]
+  /** Workspace logo; absent = the branding the send point provides. */
+  logoUrl?: string
   i18n?: EmailLocale
-}
-
-const page: React.CSSProperties = {
-  backgroundColor: '#ffffff',
-  color: '#1d2939',
-  fontFamily:
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  fontSize: '15px',
-  lineHeight: '1.65',
-  margin: 0,
-  padding: '24px 8px 32px',
 }
 
 const muted: React.CSSProperties = {
@@ -37,6 +28,7 @@ export function ConversationClosedEmail({
   viewUrl,
   csatPrompt,
   ratingUrls,
+  logoUrl,
   i18n = ENGLISH_EMAIL,
 }: ConversationClosedEmailProps) {
   const { t } = i18n
@@ -45,37 +37,31 @@ export function ConversationClosedEmail({
   const followUp = t(variant === 'auto_closed' ? M.followUpAutoClosed : M.followUpClosed)
 
   return (
-    <Html lang={i18n.lang} dir={i18n.dir}>
-      <EmailHead />
-      <Preview>{intro}</Preview>
-      <Body style={page}>
-        <Text
-          style={{ margin: '0 0 13px', color: '#1d2939', fontSize: '15px', lineHeight: '1.65' }}
-        >
-          {intro}
-        </Text>
-        {ratingUrls ? (
-          <>
-            <Text style={{ margin: '20px 0 8px', color: '#1d2939', fontSize: '15px' }}>
-              {csatPrompt || t(M.heading)}
-            </Text>
-            <Section style={{ margin: '0 0 16px' }}>
-              <RatingLinks ratingUrls={ratingUrls} i18n={i18n} />
-            </Section>
-          </>
-        ) : null}
-        <WorkspaceFooterText
-          style={{ ...muted, marginTop: '16px', marginBottom: '0', textAlign: 'start' }}
-        />
-        <Text style={muted}>{followUp}</Text>
-        {viewUrl ? (
-          <Text style={muted}>
-            <BrandLink as="a" href={viewUrl} style={{ color: '#667085' }}>
-              {t(M.viewOnline)}
-            </BrandLink>
+    <EmailLayout preview={intro} logoUrl={logoUrl} logoAlt={workspaceName} i18n={i18n}>
+      <Text style={{ margin: '0 0 13px', color: '#1d2939', fontSize: '15px', lineHeight: '1.65' }}>
+        {intro}
+      </Text>
+      {ratingUrls ? (
+        <>
+          <Text style={{ margin: '20px 0 8px', color: '#1d2939', fontSize: '15px' }}>
+            {csatPrompt || t(M.heading)}
           </Text>
-        ) : null}
-      </Body>
-    </Html>
+          <Section style={{ margin: '0 0 16px' }}>
+            <RatingLinks ratingUrls={ratingUrls} i18n={i18n} />
+          </Section>
+        </>
+      ) : null}
+      <WorkspaceFooterText
+        style={{ ...muted, marginTop: '16px', marginBottom: '0', textAlign: 'start' }}
+      />
+      <Text style={muted}>{followUp}</Text>
+      {viewUrl ? (
+        <Text style={muted}>
+          <BrandLink as="a" href={viewUrl} style={{ color: '#667085' }}>
+            {t(M.viewOnline)}
+          </BrandLink>
+        </Text>
+      ) : null}
+    </EmailLayout>
   )
 }

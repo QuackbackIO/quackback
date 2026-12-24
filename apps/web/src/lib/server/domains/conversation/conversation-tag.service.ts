@@ -23,7 +23,7 @@ import {
   type ConversationTag,
 } from '@/lib/server/db'
 import type { ConversationTagId, ConversationId } from '@quackback/ids'
-import { ValidationError, NotFoundError } from '@/lib/shared/errors'
+import { ValidationError, NotFoundError, withRefusalValues } from '@/lib/shared/errors'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import { TAXONOMY_DEFAULT_COLOR } from '@/lib/shared/schemas/taxonomy'
 import { assertHexColor, assertTrimmedName } from '@/lib/server/utils'
@@ -183,7 +183,7 @@ export async function updateConversationTag(
       columns: { id: true, name: true },
     })
     if (hasNameConflict(id, name, live)) {
-      throw new ValidationError('VALIDATION_ERROR', 'A tag with that name already exists')
+      throw new ValidationError('TAG_NAME_TAKEN', 'A tag with that name already exists')
     }
     patch.name = name
   }
@@ -213,7 +213,7 @@ export async function updateConversationTag(
     // the pre-check throws (mirrors createConversationTag absorbing the constraint)
     // rather than surfacing a 500.
     if (isUniqueViolation(err)) {
-      throw new ValidationError('VALIDATION_ERROR', 'A tag with that name already exists')
+      throw new ValidationError('TAG_NAME_TAKEN', 'A tag with that name already exists')
     }
     throw err
   }
@@ -292,9 +292,14 @@ async function assertTagUnreferenced(id: ConversationTagId): Promise<void> {
     ...refs.macros.map((n) => `macro "${n}"`),
   ]
   if (names.length > 0) {
-    throw new ValidationError(
-      'TAG_IN_USE',
-      `This tag is used by ${names.join(', ')}. Update those automations first.`
+    // The page words the refusal with the automations' own names.
+    const automations = [...refs.workflows, ...refs.macros].map((n) => `"${n}"`).join(', ')
+    throw withRefusalValues(
+      new ValidationError(
+        'TAG_IN_USE',
+        `This tag is used by ${names.join(', ')}. Update those automations first.`
+      ),
+      { names: automations }
     )
   }
 }

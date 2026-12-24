@@ -5,8 +5,13 @@ import { useIntl, FormattedMessage } from 'react-intl'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { PostContent } from '@/components/public/post-content'
-import { widgetFetchPublicPostDetailFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetFetchPublicPostDetailFn,
+  widgetGetPostAttachmentLinksFn,
+} from '@/lib/server/functions/widget/posts'
 import { widgetCreateCommentFn } from '@/lib/server/functions/widget/comments'
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { getWidgetAuthHeaders, generateOneTimeToken } from '@/lib/client/widget-auth'
 import { buildPortalUrl } from './build-portal-url'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
@@ -18,6 +23,7 @@ import { useLoadMoreWidgetComments } from '@/lib/client/mutations/load-more-comm
 /** First-page root-comment count for the constrained widget viewport. */
 const WIDGET_COMMENT_PAGE_SIZE = 15
 import { useWidgetAuth } from './widget-auth-provider'
+import { WidgetPostAttachments } from './widget-post-attachments'
 import { sendToHost } from '@/lib/client/widget-bridge'
 import { WidgetCommentForm } from './widget-comment-form'
 import { WidgetPortalTitle } from './widget-portal-title'
@@ -25,6 +31,9 @@ import { WidgetPostDetailSkeleton } from './widget-skeletons'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { PostId } from '@quackback/ids'
 import { useWidgetMediaUpload } from './use-widget-image-upload'
+import { PostTranslationLine } from '@/components/shared/post-translation-line'
+import { useTranslatedPost } from '@/lib/client/hooks/use-translated-post'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
 
 interface StatusInfo {
   id: string
@@ -42,9 +51,9 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   const { upload: uploadMedia } = useWidgetMediaUpload()
   const {
     isIdentified,
-    hmacRequired,
     user,
     canPortalHandoff,
+    ensureSession,
     ensureSessionThen,
     emitEvent,
     sessionVersion,
@@ -108,26 +117,61 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
 
   /** Submit a comment (root or reply). */
   const submitComment = useCallback(
-    async (content: string, contentJson: TiptapContent | null, parentId?: string) => {
-      await ensureSessionThen(async () => {
-        const result = await widgetCreateCommentFn({
-          data: { postId, content, contentJson: contentJson ?? undefined, parentId },
-          headers: getWidgetAuthHeaders(),
-        })
-        emitEvent('comment:created', {
-          postId,
-          commentId: result.comment.id,
-          parentId: parentId ?? null,
-        })
-        queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+    async (
+      content: string,
+      contentJson: TiptapContent | null,
+      attemptId: string,
+      parentId?: string,
+      attachments?: Array<{ fileId: string }>
+    ) => {
+      // A missing session must leave the draft available for retry.
+      if (!(await ensureSession()))
+        throw new Error(
+          intl.formatMessage({
+            id: 'widget.home.form.errorSession',
+            defaultMessage: 'Could not create session. Please try again.',
+          })
+        )
+      const result = throwIfAttachmentRefusal(
+        throwIfPortalAccessRefusal(
+          await widgetCreateCommentFn({
+            data: {
+              attemptId,
+              postId,
+              content,
+              contentJson: contentJson ?? undefined,
+              parentId,
+              ...(attachments ? { attachments } : {}),
+            },
+            headers: getWidgetAuthHeaders(),
+          })
+        )
+      )
+      emitEvent('comment:created', {
+        postId,
+        commentId: result.comment.id,
+        parentId: parentId ?? null,
       })
+      // A visitor's first write starts a new detail read with placeholder
+      // data. Invalidation alone would reuse that pending read even if it
+      // fetched the post before this comment was saved.
+      await queryClient.cancelQueries({
+        queryKey: [...widgetQueryKeys.postDetail.all, postId],
+        predicate: (query) => query.state.data === undefined,
+      })
+      void queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
     },
-    [ensureSessionThen, emitEvent, postId, queryClient]
+    [ensureSession, emitEvent, postId, queryClient, intl]
   )
 
   const handleSubmitReply = useCallback(
-    async (content: string, contentJson: TiptapContent | null, parentId: string) => {
-      await submitComment(content, contentJson, parentId)
+    async (
+      content: string,
+      contentJson: TiptapContent | null,
+      parentId: string,
+      attemptId: string
+    ) => {
+      await submitComment(content, contentJson, attemptId, parentId)
     },
     [submitComment]
   )
@@ -160,6 +204,12 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   }, [postId])
 
   const liveCommentCount = post?.comments ? countLiveComments(post.comments) : 0
+  // In the widget's language, which the host page's SDK locale decides.
+  const reading = useTranslatedPost(
+    'widget',
+    post ?? { id: postId, title: '', content: '' },
+    usePostTranslationOn() && !!post
+  )
 
   if (isLoading) {
     return <WidgetPostDetailSkeleton />
@@ -232,11 +282,16 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                     className="size-2 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span>{status.name}</span>
                 </span>
               )}
             </div>
-            <WidgetPortalTitle title={post.title} onClick={handleViewOnPortal} />
+            <WidgetPortalTitle
+              title={reading.title}
+              onClick={handleViewOnPortal}
+              {...reading.langProps}
+            />
+            <PostTranslationLine {...reading.line} className="mt-0.5" />
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/60 mt-1">
               <span>
                 {post.authorName ||
@@ -250,7 +305,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
               <span className="text-muted-foreground/30">&middot;</span>
               <span className="inline-flex items-center gap-0.5">
                 <Squares2X2Icon className="h-3 w-3 text-muted-foreground/40" />
-                {post.board.name}
+                <span>{post.board.name}</span>
               </span>
             </div>
           </div>
@@ -258,12 +313,26 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
 
         {/* Post body */}
         {post.content && (
-          <PostContent
-            content={post.content}
-            contentJson={post.contentJson}
-            className="text-[13px] text-foreground/80 leading-relaxed"
-          />
+          <div {...reading.langProps}>
+            <PostContent
+              content={reading.content}
+              contentJson={reading.contentJson}
+              className="written text-[13px] text-foreground/80 leading-relaxed"
+            />
+          </div>
         )}
+
+        {post.attachments?.length ? (
+          <WidgetPostAttachments
+            attachments={post.attachments}
+            loadLinks={() =>
+              widgetGetPostAttachmentLinksFn({
+                data: { postId },
+                headers: getWidgetAuthHeaders(),
+              })
+            }
+          />
+        ) : null}
 
         {/* Pinned comment / official response */}
         {post.pinnedComment && (
@@ -321,33 +390,31 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             </p>
           )}
 
-          {/* Root comment form — unified: textarea + email (when anonymous) + single Post.
-              For an anonymous viewer the email field escalates them to a real user. */}
-          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !hmacRequired && (
+          {/* Verified identity and board permissions are separate. The
+              server decides who can start a comment, just as for replies. */}
+          {!post.isCommentsLocked && !boardReadOnly && canComment && (
             <WidgetCommentForm
               isIdentified={isIdentified}
               user={user}
-              onSubmit={submitComment}
+              onSubmit={(content, contentJson, attachments, attemptId) =>
+                submitComment(content, contentJson, attemptId, undefined, attachments)
+              }
               onImageUpload={uploadMedia}
             />
           )}
 
-          {!post.isCommentsLocked &&
-            !boardReadOnly &&
-            !commentNoAccess &&
-            hmacRequired &&
-            !canComment && (
-              <button
-                type="button"
-                onClick={handleViewOnPortal}
-                className="text-xs text-primary-ink hover:underline transition-colors mb-3"
-              >
-                <FormattedMessage
-                  id="widget.postDetail.loginToComment"
-                  defaultMessage="Log in to join the conversation"
-                />
-              </button>
-            )}
+          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !canComment && (
+            <button
+              type="button"
+              onClick={handleViewOnPortal}
+              className="text-xs text-primary-ink hover:underline transition-colors mb-3"
+            >
+              <FormattedMessage
+                id="widget.postDetail.loginToComment"
+                defaultMessage="Log in to join the conversation"
+              />
+            </button>
+          )}
 
           {boardReadOnly && !post.isCommentsLocked && (
             <p className="text-xs text-muted-foreground/50 mb-3">
@@ -368,9 +435,10 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           )}
 
           <WidgetCommentList
+            postId={postId}
             comments={post.comments}
             pinnedCommentId={post.pinnedCommentId}
-            canComment={canComment && !post.isCommentsLocked}
+            canComment={canComment && !post.isCommentsLocked && !boardReadOnly}
             onSubmitComment={handleSubmitReply}
             onImageUpload={uploadMedia}
           />

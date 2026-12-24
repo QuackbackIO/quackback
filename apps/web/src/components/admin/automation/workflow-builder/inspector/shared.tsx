@@ -2,6 +2,7 @@
  *  wrapper, an id/name entity select, a clamped-int number input, and the
  *  amount+unit duration input, all lifted from the old popover editors
  *  verbatim (ClampedIntInput is new; see its own doc comment). */
+import { useIntl } from 'react-intl'
 import { useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
 import { Input } from '@/components/ui/input'
@@ -17,6 +18,7 @@ import {
   countSteps,
   isNeedsSetupRef,
   WAIT_UNITS,
+  WAIT_UNIT_NAME_MESSAGES,
   secondsToWaitParts,
   type TreeStep,
   type WaitUnit,
@@ -36,11 +38,13 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export function EntitySelect({
   value,
+  label,
   placeholder,
   items,
   onChange,
 }: {
   value: string
+  label?: string
   placeholder: string
   items: EntityOption[]
   onChange: (id: string) => void
@@ -50,7 +54,7 @@ export function EntitySelect({
   const selected = isNeedsSetupRef(value) ? '' : value
   return (
     <Select value={selected} onValueChange={onChange}>
-      <SelectTrigger size="sm" className="w-full">
+      <SelectTrigger size="sm" aria-label={label ?? placeholder} className="w-full">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
@@ -203,6 +207,7 @@ export function usePathRemovalConfirm<T extends { key: string; steps: TreeStep[]
   onRemove: (key: string) => void,
   labelOf: (path: T) => string
 ) {
+  const intl = useIntl()
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const confirmPath = paths.find((p) => p.key === confirmKey) ?? null
 
@@ -215,9 +220,25 @@ export function usePathRemovalConfirm<T extends { key: string; steps: TreeStep[]
     <ConfirmDeleteDialog
       open={confirmKey !== null}
       onOpenChange={(open) => !open && setConfirmKey(null)}
-      title={confirmPath ? `Remove "${labelOf(confirmPath)}"?` : ''}
+      title={
+        confirmPath
+          ? intl.formatMessage(
+              { id: 'admin.automation.steps.removePathTitle', defaultMessage: 'Remove “{name}”?' },
+              { name: labelOf(confirmPath) }
+            )
+          : ''
+      }
       description={
-        confirmPath ? `Its ${countSteps(confirmPath.steps)} step(s) will be removed with it.` : ''
+        confirmPath
+          ? intl.formatMessage(
+              {
+                id: 'admin.automation.steps.removePathDescription',
+                defaultMessage:
+                  '{count, plural, one {Its # step will be removed with it.} other {Its # steps will be removed with it.}}',
+              },
+              { count: countSteps(confirmPath.steps) }
+            )
+          : ''
       }
       onConfirm={() => {
         if (confirmKey !== null) onRemove(confirmKey)
@@ -256,6 +277,7 @@ export function DurationInput({
   seconds: number
   onChange: (seconds: number) => void
 }) {
+  const intl = useIntl()
   const { amount, unit } = secondsToWaitParts(seconds)
   const unitSeconds = (u: WaitUnit) => WAIT_UNITS.find((w) => w.value === u)!.seconds
 
@@ -275,7 +297,7 @@ export function DurationInput({
         <SelectContent>
           {WAIT_UNITS.map((u) => (
             <SelectItem key={u.value} value={u.value}>
-              {u.plural}
+              {intl.formatMessage(WAIT_UNIT_NAME_MESSAGES[u.value])}
             </SelectItem>
           ))}
         </SelectContent>

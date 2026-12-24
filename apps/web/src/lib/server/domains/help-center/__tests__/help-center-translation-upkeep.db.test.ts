@@ -200,7 +200,7 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
     expect(await queuedFor(id)).toHaveLength(2)
   })
 
-  it('queues nothing while "Translate automatically" is off', async () => {
+  it('queues nothing while the articles switch is off', async () => {
     state.enabled = false
     const id = await seedArticle()
     await queueTranslationUpkeep({ id, locale: 'en', textRevision: 2, publishedAt: new Date() })
@@ -330,7 +330,7 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
   })
 
   describe('a job that runs after the setup changed', () => {
-    it('makes no draft once "Translate automatically" is off, but a person can still ask', async () => {
+    it('makes no draft once the articles switch is off, but a person can still ask', async () => {
       const id = await seedArticle()
       state.enabled = false
       await runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale: 'fr' }))

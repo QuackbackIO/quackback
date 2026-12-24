@@ -44,7 +44,7 @@ const {
   previewAssistantTurnForConversation,
 } = vi.hoisted(() => ({
   assignConversation: vi.fn(),
-  assignTeam: vi.fn(),
+  assignTeam: vi.fn(async (_id: unknown, teamId: unknown) => ({ assignedTeamId: teamId })),
   setConversationPriority: vi.fn(),
   snoozeConversation: vi.fn(),
   setConversationStatus: vi.fn(),
@@ -177,6 +177,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
 // in this module, so it's mocked at that seam instead of at the db chain.
 const { logRunEvent } = vi.hoisted(() => ({ logRunEvent: vi.fn() }))
 vi.mock('../workflow-run-events', () => ({ logRunEvent }))
+
+// The model call and its cache are covered by workflow-translation's own
+// suites; here only what sendBlock does with a translation, or with none.
+const { translateBlockForSend } = vi.hoisted(() => ({ translateBlockForSend: vi.fn() }))
+vi.mock('../workflow-translation', () => ({ translateBlockForSend }))
 
 import { applyAction, type WorkflowContext } from '../action.executor'
 
@@ -364,7 +369,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      undefined,
+      { workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
@@ -387,7 +392,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      { workflowName: 'Auto-close after CSAT' },
+      { workflowName: 'Auto-close after CSAT', workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
@@ -412,6 +417,31 @@ describe('applyAction', () => {
       { workflowName: 'Auto-close after CSAT' },
       WORKFLOW_WRITE
     )
+  })
+
+  it('does not report a first team assignment that found the conversation already owned', async () => {
+    const first = { ...ctx, initialTeamAssignment: true }
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: null })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: null,
+    })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfUnassigned: true,
+    })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: 'assigned to team',
+    })
+  })
+
+  it('keeps a team chosen while a resumed route waited', async () => {
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: 'team_2' })
+    const route = { type: 'assign_team', teamId: 'team_1' as TeamId } as const
+    expect(await applyAction(route, { ...ctx, keepTeam: true })).toEqual({ label: null })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfNoTeam: true,
+    })
   })
 
   describe('reopen (SF4)', () => {
@@ -1099,7 +1129,7 @@ describe('applyAction', () => {
       expect(actorArg).toBe(actor)
     })
 
-    it('throws when the conversation has no linked ticket (the engine logs action_failed and continues)', async () => {
+    it('throws when the conversation has no linked ticket', async () => {
       getLinkedCustomerTicket.mockResolvedValue(null)
       await expect(
         applyAction({ type: 'set_ticket_status', statusId: 'ticket_status_1' as never }, ctx)
@@ -1144,6 +1174,7 @@ describe('applyAction', () => {
       // existing graphs convert exactly as before.
       expect(createTicketCore).toHaveBeenCalledWith(
         {
+          type: 'customer',
           ticketTypeId: 'ticket_type_cust_default',
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
@@ -1169,7 +1200,7 @@ describe('applyAction', () => {
         category: 'customer',
       })
       expect(createTicketCore).toHaveBeenCalledWith(
-        expect.objectContaining({ ticketTypeId: 'ticket_type_bug' }),
+        expect.objectContaining({ type: 'customer', ticketTypeId: 'ticket_type_bug' }),
         expect.anything()
       )
     })
@@ -1216,5 +1247,90 @@ describe('applyAction', () => {
         expect.anything()
       )
     })
+  })
+})
+
+describe("send_block in the customer's language", () => {
+  const body = { type: 'doc', content: [{ type: 'text', text: 'Hi {first_name}! Pick one' }] }
+  const block = {
+    kind: 'buttons' as const,
+    body,
+    options: [
+      { key: 'billing', label: 'Billing' },
+      { key: 'bug', label: 'Bug' },
+    ],
+    allowTyping: false,
+  }
+  const translating: WorkflowContext = {
+    ...ctx,
+    resolvedBlockDeps: {
+      variables: { first_name: 'Jane', name: 'Jane Doe', email: '', workspace_name: 'Acme' },
+      assistant: { id: 'principal_quinn' } as never,
+      translation: { workflowId: 'workflow_abc' as never, sourceLocale: 'en', targetLocale: 'fr' },
+    },
+  }
+
+  it('sends the translated words with the same option keys, and keeps the original for teammates', async () => {
+    translateBlockForSend.mockResolvedValueOnce({
+      ...block,
+      body: { type: 'doc', content: [{ type: 'text', text: 'Bonjour {first_name} ! Choisissez' }] },
+      options: [
+        { key: 'billing', label: 'Facturation' },
+        { key: 'bug', label: 'Panne' },
+      ],
+    })
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+
+    expect(translateBlockForSend).toHaveBeenCalledWith({
+      workflowId: 'workflow_abc',
+      nodeId: 'n1',
+      block,
+      sourceLocale: 'en',
+      targetLocale: 'fr',
+    })
+    expect(appendAssistantReply).toHaveBeenCalledWith(
+      conversationId,
+      'Bonjour Jane ! Choisissez\n[Facturation] [Panne]',
+      expect.anything(),
+      expect.objectContaining({
+        contentJson: {
+          type: 'doc',
+          content: [{ type: 'text', text: 'Bonjour Jane ! Choisissez' }],
+        },
+        metadata: {
+          block: expect.objectContaining({
+            kind: 'buttons',
+            options: [
+              { key: 'billing', label: 'Facturation' },
+              { key: 'bug', label: 'Panne' },
+            ],
+          }),
+          translatedFrom: {
+            originalContent: 'Hi Jane! Pick one\n[Billing] [Bug]',
+            sourceLocale: 'en',
+            targetLocale: 'fr',
+          },
+        },
+      })
+    )
+  })
+
+  it('sends the original, unmarked, when no translation comes back', async () => {
+    translateBlockForSend.mockResolvedValueOnce(null)
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+    const opts = appendAssistantReply.mock.calls[0][3] as { metadata: Record<string, unknown> }
+    expect(appendAssistantReply.mock.calls[0][1]).toBe('Hi Jane! Pick one\n[Billing] [Bug]')
+    expect(opts.metadata).not.toHaveProperty('translatedFrom')
+  })
+
+  it('does not translate a run with no translation target', async () => {
+    await applyAction(
+      { type: 'send_block', nodeId: 'n1', block },
+      {
+        ...translating,
+        resolvedBlockDeps: { ...translating.resolvedBlockDeps!, translation: null },
+      }
+    )
+    expect(translateBlockForSend).not.toHaveBeenCalled()
   })
 })

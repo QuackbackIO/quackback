@@ -12,6 +12,7 @@
  * things that stop sign-in working, and hiding them behind Edit would hide the
  * reason.
  */
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
@@ -50,13 +51,20 @@ import { useBaseUrl } from '@/lib/client/hooks/use-root-context'
 import { toastError } from '@/lib/client/error-notice'
 
 export function ConnectionCard({ provider }: { provider: IdentityProvider }) {
+  const intl = useIntl()
   // A provider with no saved secret cannot be tested, so there is nothing to
   // summarise: open straight on the form.
   const [editing, setEditing] = useState(!provider.configured)
 
   return (
     <div id="connection" className="scroll-mt-6">
-      <SettingsCard title="Connection" contentClassName="space-y-5">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.connection',
+          defaultMessage: 'Connection',
+        })}
+        contentClassName="space-y-5"
+      >
         {editing ? (
           <ConnectionEditor provider={provider} onDone={() => setEditing(false)} />
         ) : (
@@ -74,6 +82,7 @@ function ConnectionSummary({
   provider: IdentityProvider
   onEdit: () => void
 }) {
+  const intl = useIntl()
   const { openTest } = useConnectionTest(provider)
   const capture = useProviderCapture(provider)
   const state = getConnectionTestState(provider)
@@ -103,15 +112,25 @@ function ConnectionSummary({
           {failure !== undefined ? (
             <p className="flex items-start gap-1.5 font-medium text-warning">
               <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              {failureSummary(failure)}
+              {failureSummary(intl, failure)}
             </p>
           ) : state.kind === 'verified' && who ? (
             <>
               <p className="flex flex-wrap items-center gap-x-1.5 font-medium">
                 <CheckCircleIcon className="size-4 shrink-0 text-success" />
-                <span>Connected as {who}</span>
+                <span>
+                  <FormattedMessage
+                    id="admin.settings.workspace.connectionCard.connectedAs"
+                    defaultMessage={'Connected as {who}'}
+                    values={{ who }}
+                  />
+                </span>
                 <span className="font-normal text-muted-foreground">
-                  · Tested <TimeAgo date={state.testedAt} locale="en" />
+                  <FormattedMessage
+                    id="admin.settings.workspace.connectionCard.testedAgo"
+                    defaultMessage="· Tested {time}"
+                    values={{ time: <TimeAgo date={state.testedAt} /> }}
+                  />
                 </span>
               </p>
               {capture?.identity?.email && who !== capture.identity.email && (
@@ -121,25 +140,49 @@ function ConnectionSummary({
           ) : state.kind === 'verified' ? (
             <p className="flex items-center gap-1.5 font-medium">
               <CheckCircleIcon className="size-4 shrink-0 text-success" />
-              Connected · Tested <TimeAgo date={state.testedAt} locale="en" />
+              {/* One flex item, so the gap does not double the space before the time. */}
+              <span>
+                <FormattedMessage
+                  id="admin.settings.workspace.connectionCard.connectedTestedAgo"
+                  defaultMessage="Connected · Tested {time}"
+                  values={{ time: <TimeAgo date={state.testedAt} /> }}
+                />
+              </span>
             </p>
           ) : state.kind === 'stale' ? (
             <p className="flex items-center gap-1.5 font-medium text-warning">
               <ClockIcon className="size-4 shrink-0" />
-              Connection changed since the last test. Test again before requiring SSO.
+              <FormattedMessage
+                id="admin.settings.workspace.connectionCard.connectionChangedSinceThe"
+                defaultMessage="Connection changed since the last test. Test again before requiring SSO."
+              />
             </p>
           ) : (
             <p className="text-muted-foreground">
-              Not tested yet. Sign in through this provider to confirm the connection.
+              <FormattedMessage
+                id="admin.settings.workspace.connectionCard.notTestedYetSign"
+                defaultMessage="Not tested yet. Sign in through this provider to confirm the connection."
+              />
             </p>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={openTest}>
-            {capture ? 'Test again' : 'Test sign-in'}
+            {capture
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.connectionCard.testAgain',
+                  defaultMessage: 'Test again',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.connectionCard.testSignIn',
+                  defaultMessage: 'Test sign-in',
+                })}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={onEdit}>
-            Edit
+            <FormattedMessage
+              id="admin.settings.workspace.connectionCard.edit"
+              defaultMessage="Edit"
+            />
           </Button>
         </div>
       </div>
@@ -154,14 +197,25 @@ function ConnectionSummary({
 /** One line on why the newest test failed, replayed against the saved
  *  settings: the same account would now resolve (settings were fixed since),
  *  has no email, or cannot be identified at all. */
-function failureSummary(identity: ProfileOutcome | null): string {
+function failureSummary(intl: IntlShape, identity: ProfileOutcome | null): string {
   if (identity?.kind === 'missing_email') {
-    return 'The test account has no email address, so it could not sign in.'
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.connectionCard.noEmail',
+      defaultMessage: 'The test account has no email address, so it could not sign in.',
+    })
   }
   if (identity?.kind === 'identity' || identity?.kind === 'placeholder_required') {
-    return 'The last test failed with the previous settings. Test again to confirm the fix.'
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.connectionCard.previousFailed',
+      defaultMessage:
+        'The last test failed with the previous settings. Test again to confirm the fix.',
+    })
   }
-  return 'The last test could not identify the account. Check the fields under Profile, then test again.'
+  return intl.formatMessage({
+    id: 'admin.settings.workspace.connectionCard.couldNotIdentify',
+    defaultMessage:
+      'The last test could not identify the account. Check the fields under Profile, then test again.',
+  })
 }
 
 /**
@@ -170,6 +224,7 @@ function failureSummary(identity: ProfileOutcome | null): string {
  * missing identifier) is a Profile problem and is explained there.
  */
 function AllowMissingEmailOffer({ provider }: { provider: IdentityProvider }) {
+  const intl = useIntl()
   const { saving, saveClaimMapping } = useProviderSave(provider)
 
   const allow = async () => {
@@ -183,18 +238,26 @@ function AllowMissingEmailOffer({ provider }: { provider: IdentityProvider }) {
         operations: diffClaimMappingOperations(provider.claimMapping, proposed),
         acknowledgeAdminRules: mappingSaveRisks(provider.claimMapping, proposed).hasAdminRules,
       },
-      'Users can now sign in without an email address.'
+      intl.formatMessage({
+        id: 'admin.settings.workspace.connectionCard.withoutEmail',
+        defaultMessage: 'Users can now sign in without an email address.',
+      })
     )
   }
 
   return (
     <div className="space-y-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2.5 text-sm">
       <p>
-        If your provider does not release email addresses, you can let users sign in without one.
-        They get a permanent placeholder address and are asked for a real one afterwards.
+        <FormattedMessage
+          id="admin.settings.workspace.connectionCard.ifYourProviderDoes"
+          defaultMessage="If your provider does not release email addresses, you can let users sign in without one. They get a permanent placeholder address and are asked for a real one afterwards."
+        />
       </p>
       <Button type="button" size="sm" variant="outline" disabled={saving} onClick={allow}>
-        Let users sign in without an email address
+        <FormattedMessage
+          id="admin.settings.workspace.connectionCard.letUsersSignIn"
+          defaultMessage="Let users sign in without an email address"
+        />
       </Button>
     </div>
   )
@@ -207,6 +270,7 @@ function ConnectionEditor({
   provider: IdentityProvider
   onDone: () => void
 }) {
+  const intl = useIntl()
   const baseUrl = useBaseUrl()
   const setCreds = useServerFn(setProviderCredentialsFn)
   const { saving, save } = useProviderSave(provider)
@@ -216,8 +280,14 @@ function ConnectionEditor({
   const busy = saving || savingSecret
 
   const persist = async (): Promise<boolean> => {
-    if (reportMissingIdpFields({ clientId: draft.clientId })) return false
-    const ok = await save(connectionPatchFrom(draft), 'Connection saved.')
+    if (reportMissingIdpFields({ clientId: draft.clientId }, intl)) return false
+    const ok = await save(
+      connectionPatchFrom(draft),
+      intl.formatMessage({
+        id: 'admin.settings.workspace.connectionCard.connectionSaved',
+        defaultMessage: 'Connection saved.',
+      })
+    )
     if (!ok) return false
     const secret = draft.secret.trim()
     if (!secret) return true
@@ -226,7 +296,13 @@ function ConnectionEditor({
       await setCreds({ data: { id: provider.id, clientSecret: secret } })
       return true
     } catch (err) {
-      toastError(err, 'Could not save the client secret.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.secretFailed',
+          defaultMessage: 'Could not save the client secret.',
+        })
+      )
       return false
     } finally {
       setSavingSecret(false)
@@ -262,14 +338,28 @@ function ConnectionEditor({
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/40 pt-5">
         {provider.configured && (
           <Button type="button" variant="outline" size="sm" onClick={onDone} disabled={busy}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.workspace.connectionCard.cancel"
+              defaultMessage="Cancel"
+            />
           </Button>
         )}
         <Button type="button" variant="outline" size="sm" onClick={handleSave} disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
+          {busy
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.connectionCard.saving',
+                defaultMessage: 'Saving…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.connectionCard.save',
+                defaultMessage: 'Save',
+              })}
         </Button>
         <Button type="button" size="sm" onClick={handleSaveAndTest} disabled={busy}>
-          Save and test
+          <FormattedMessage
+            id="admin.settings.workspace.connectionCard.saveAndTest"
+            defaultMessage="Save and test"
+          />
         </Button>
       </div>
     </div>
@@ -290,6 +380,7 @@ function SwitchRedirectUri({
   baseUrl: string | undefined
   disabled: boolean
 }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const setStyle = useServerFn(setIdentityProviderRedirectStyleFn)
   const [confirming, setConfirming] = useState(false)
@@ -302,9 +393,20 @@ function SwitchRedirectUri({
       await setStyle({ data: { id: provider.id, style: 'current' } })
       await queryClient.invalidateQueries({ queryKey: IDENTITY_PROVIDERS_KEY })
       setConfirming(false)
-      toast.success('Redirect URI switched. Test the connection again.')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.redirectUriSwitchedTest',
+          defaultMessage: 'Redirect URI switched. Test the connection again.',
+        })
+      )
     } catch (err) {
-      toastError(err, 'Could not switch the redirect URI.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.redirectFailed',
+          defaultMessage: 'Could not switch the redirect URI.',
+        })
+      )
     } finally {
       setSwitching(false)
     }
@@ -312,7 +414,12 @@ function SwitchRedirectUri({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-      <p>This is the older redirect URI. Switch once the new one is added at your provider.</p>
+      <p>
+        <FormattedMessage
+          id="admin.settings.workspace.connectionCard.thisIsTheOlder"
+          defaultMessage="This is the older redirect URI. Switch once the new one is added at your provider."
+        />
+      </p>
       <Button
         type="button"
         variant="outline"
@@ -320,22 +427,41 @@ function SwitchRedirectUri({
         disabled={disabled || switching}
         onClick={() => setConfirming(true)}
       >
-        Switch to new URI
+        <FormattedMessage
+          id="admin.settings.workspace.connectionCard.switchToNewUri"
+          defaultMessage="Switch to new URI"
+        />
       </Button>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Switch redirect URI?"
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.switchRedirectUri',
+          defaultMessage: 'Switch redirect URI?',
+        })}
         description={
           <>
-            <p>Sign-in will send this redirect URI:</p>
+            <p>
+              <FormattedMessage
+                id="admin.settings.workspace.connectionCard.signInWillSend"
+                defaultMessage="Sign-in will send this redirect URI:"
+              />
+            </p>
             <code className="mt-2 block rounded-md border border-border/50 bg-muted/30 px-3 py-2 font-mono text-xs break-all">
               {nextUri}
             </code>
-            <p className="mt-2">Add it at your provider first, or sign-in will fail.</p>
+            <p className="mt-2">
+              <FormattedMessage
+                id="admin.settings.workspace.connectionCard.addItAtYour"
+                defaultMessage="Add it at your provider first, or sign-in will fail."
+              />
+            </p>
           </>
         }
-        confirmLabel="Switch"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.workspace.connectionCard.switch',
+          defaultMessage: 'Switch',
+        })}
         isPending={switching}
         onConfirm={handleSwitch}
       />

@@ -161,7 +161,11 @@ describe('AuthDialog: team sign-in', () => {
     await screen.findByText('FORM_BODY')
 
     expect(screen.getByRole('heading', { name: 'Sign in to Acme admin' })).toBeTruthy()
-    expect(screen.getByText(/For the Acme team/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        (_, el) => el?.tagName === 'P' && /For the Acme team/.test(el.textContent ?? '')
+      )
+    ).toBeTruthy()
     expect(screen.queryByText(/vote and comment/)).toBeNull()
     expect(screen.getByRole('link', { name: /Go to the Acme portal/ }).getAttribute('href')).toBe(
       '/'

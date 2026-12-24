@@ -113,11 +113,11 @@ afterEach(() => {
   dnd.onDragEnd = null
 })
 
-function renderCard(held: string[] = BOTH_PERMISSIONS) {
+function renderCard(held: string[] = BOTH_PERMISSIONS, locale = 'en') {
   permissions.held = new Set(held)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <IntlProvider locale="en" messages={{}} onError={() => {}}>
+    <IntlProvider locale={locale} messages={{}} onError={() => {}}>
       <QueryClientProvider client={queryClient}>
         <GuidanceRulesCard />
       </QueryClientProvider>
@@ -286,6 +286,15 @@ describe('GuidanceRulesCard', () => {
     expect(screen.getByText('Applied 1 time')).toBeInTheDocument()
     // Per assistant, as at runtime: Copilot carries 26 + 27 enabled characters.
     expect(screen.getByText('53 of 4,000 characters across enabled guidance')).toBeInTheDocument()
+  })
+
+  it('writes the dialog counters and budget in the page language', async () => {
+    renderCard(BOTH_PERMISSIONS, 'de')
+    fireEvent.click(await screen.findByRole('button', { name: 'New guidance' }))
+    expect(document.getElementById('guidance-instruction-count')).toHaveTextContent('0 / 1.000')
+    // The card footer and the dialog both show the budget line.
+    expect(screen.getAllByText(/of 4\.000 characters/)).toHaveLength(2)
+    expect(screen.queryByText(/4000/)).not.toBeInTheDocument()
   })
 
   it('new guidance goes to both assistants for a holder of both, and can be limited', async () => {

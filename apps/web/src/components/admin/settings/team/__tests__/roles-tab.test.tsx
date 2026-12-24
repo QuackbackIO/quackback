@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RolesTab } from '../roles-tab'
 
@@ -59,7 +60,7 @@ const ROLES = {
 function renderTab(data: object = ROLES) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['settings', 'roles'], data)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <RolesTab />
     </QueryClientProvider>

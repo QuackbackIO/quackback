@@ -1,16 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
+import { safeStorageKey } from '@/lib/server/storage/asset-url'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
-  cleanDownloadName,
-  downloadFileName,
   downloadHeaders,
+  downloadNameFor,
   forcesProxy,
   redirectPolicy,
   servedFileHeaders,
-  SVG_LOGO_PREFIX,
-  SVG_TYPE,
 } from '@/lib/server/storage/serve-policy'
 
 const log = logger.child({ component: 'storage' })
@@ -117,9 +115,6 @@ function isRangeNotSatisfiable(error: unknown): boolean {
 
 const KEY_PREFIX = '/api/storage/'
 
-/** A wide logo SVG's cap. A wordmark from a design tool is rarely past 100 KB. */
-const MAX_SVG_UPLOAD_BYTES = 512 * 1024
-
 /**
  * The stored key this request is asking for, or null if it is not one.
  *
@@ -141,7 +136,7 @@ function extractKey(url: URL): string | null {
   } catch {
     return null
   }
-  return key && !key.includes('..') ? key : null
+  return safeStorageKey(key)
 }
 
 /** How long a browser may keep a proxied private file. */
@@ -186,19 +181,14 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
     getStorageSigningSecret,
     uploadObject,
     verifyProxyUploadToken,
-    isAllowedImageType,
     MAX_FILE_SIZE,
   } = await import('@/lib/server/storage/s3')
-  const { sniffImageMime, sniffFontFormat } = await import('@/lib/server/content/magic-bytes')
   const {
     KNOWLEDGE_DOCUMENT_MAX_BYTES,
     KNOWLEDGE_DOCUMENT_STORAGE_PREFIX,
     isKnowledgeDocumentMimeType,
     sniffDocumentType,
   } = await import('@/lib/shared/assistant/knowledge-documents')
-  const { sanitizeSvg } = await import('@/lib/server/content/svg-sanitize')
-  const { FONT_FORMATS, FONT_UPLOADS, fontExtension, fontTypeExtension } =
-    await import('@/lib/shared/theme/font-uploads')
 
   // Browser uploads always come through this route. A 403 "proxy off" used
   // to send the client to a presigned object-store URL, which CORS-fails on
@@ -234,53 +224,31 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
   const body = knowledgeDocument
     ? await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
     : await readBodyWithLimit(request, MAX_FILE_SIZE)
-  if (!body) return Response.json({ error: 'File too large' }, { status: 413 })
+  if (!body) {
+    // A knowledge document's refusal carries its code, which the admin words.
+    return Response.json(
+      knowledgeDocument
+        ? { error: 'File too large', code: 'too_large' }
+        : { error: 'File too large' },
+      { status: 413 }
+    )
+  }
   if (knowledgeDocument) {
     if (sniffDocumentType(body) !== ct) {
-      return Response.json({ error: 'File content does not match its type' }, { status: 400 })
+      return Response.json(
+        { error: 'File content does not match its type', code: 'unsupported_type' },
+        { status: 400 }
+      )
     }
     await uploadObject(key, body, ct)
     return new Response(null, { status: 200 })
   }
 
-  // The token authenticates which (key, ct) may be written, not that the bytes
-  // are that type — apply the same magic-byte check as the multipart path.
-  // Every presigned flow signs an allowed image type or, for a portal font, a
-  // font file under `fonts/` whose name, type and signature agree, so any
-  // other ct is rejected outright.
-  // The one image exception is a wide logo, which may be an SVG: only under
-  // header-logos/, and what is stored is the sanitiser's rebuild of it, never
-  // the bytes sent.
-  const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength)
-  let stored: Uint8Array = body
-  const fontType = fontTypeExtension(ct)
-  if (fontType) {
-    if (
-      !key.startsWith(`${FONT_UPLOADS.prefix}/`) ||
-      fontExtension(key) !== fontType ||
-      sniffFontFormat(bytes) !== fontType
-    ) {
-      return Response.json({ error: 'File content does not match its type' }, { status: 400 })
-    }
-    if (bytes.byteLength > FONT_FORMATS[fontType].maxBytes) {
-      return Response.json({ error: 'File too large' }, { status: 413 })
-    }
-  } else if (ct === SVG_TYPE) {
-    const clean = key.startsWith(SVG_LOGO_PREFIX)
-      ? sanitizeSvg(bytes.toString('utf8'), { maxBytes: MAX_SVG_UPLOAD_BYTES })
-      : null
-    if (!clean) {
-      // Said in words for the person uploading: the editor shows `error` as is.
-      return Response.json(
-        { code: 'SVG_NOT_SAFE', error: "This SVG can't be used. Try a PNG or a simpler SVG." },
-        { status: 400 }
-      )
-    }
-    stored = new TextEncoder().encode(clean)
-  } else if (!isAllowedImageType(ct) || sniffImageMime(bytes) !== ct) {
-    return Response.json({ error: 'File content does not match its type' }, { status: 400 })
-  }
-
+  const { validateMedia } = await import('@/lib/server/storage/validate-media')
+  const result = validateMedia(key, ct, body)
+  if (!result.ok)
+    return Response.json({ error: result.error, code: result.code }, { status: result.status })
+  const stored = result.bytes
   await uploadObject(key, stored, ct)
   proxyCache.delete(proxyCacheKey(key))
   return new Response(null, { status: 200 })
@@ -361,8 +329,9 @@ export async function handleStorageOptions({ request }: { request: Request }): P
  *
  * Download mode (`?download=1`, optionally `&filename=<name>`) answers as an
  * attachment whatever the type, under the name asked for (made safe for a
- * header) or the key's own. It rides on a read capability and never stands
- * in for one, so a public key, which needs none, ignores it.
+ * header) or the key's own. The name never changes the extension the file was
+ * stored with (`downloadNameFor`). It rides on a read capability and never
+ * stands in for one, so a public key, which needs none, ignores it.
  */
 export async function handleStorageGet({ request }: { request: Request }): Promise<Response> {
   const { config } = await import('@/lib/server/config')
@@ -429,7 +398,7 @@ async function serveStorageGet(request: Request): Promise<Response> {
 
   const downloadName =
     url.searchParams.get('download') === '1' && !isPublicStorageKey(key)
-      ? (cleanDownloadName(url.searchParams.get('filename')) ?? downloadFileName(key))
+      ? downloadNameFor(key, url.searchParams.get('filename'))
       : null
   const fileHeaders = (contentType: string) =>
     downloadName ? downloadHeaders(downloadName) : servedFileHeaders(key, contentType)

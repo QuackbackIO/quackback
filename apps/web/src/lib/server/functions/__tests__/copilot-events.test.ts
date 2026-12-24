@@ -1,5 +1,5 @@
 /**
- * `recordCopilotEventFn` (Quinn Copilot outcome loop): the panel's
+ * `recordCopilotEventFn` (Copilot outcome loop): the panel's
  * fire-and-forget usage-event writer. Covers the gate order (copilot.use ->
  * assistant configured -> item viewable, via the
  * shared `gateCopilotFn` — exercised for real over these mocked seams, not

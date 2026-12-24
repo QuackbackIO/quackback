@@ -1,3 +1,5 @@
+import { entryExtras } from '@/lib/server/domains/api/publishing-contract'
+import { releaseTargeting } from '@/lib/server/domains/api/content-targets'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -11,17 +13,26 @@ import { createChangelog } from '@/lib/server/domains/changelog/changelog.servic
 import { listChangelogs } from '@/lib/server/domains/changelog/changelog.query'
 import { publishedAtToPublishState } from '@/lib/shared/schemas/changelog'
 import { parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { db, principal, eq } from '@/lib/server/db'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PostId } from '@quackback/ids'
 import { formatChangelogResponse } from './-serialize'
-import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/request'
+import {
+  changelogEntriesInLanguage,
+  changelogTranslationSummariesFor,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
+import { parseLimit, parseListCursor, readJsonBody } from '@/lib/server/domains/api/request'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 // Input validation schema
 const createChangelogSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
-  content: z.string().min(1, 'Content is required'),
-  publishedAt: z.string().datetime().optional(),
+  content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
+  publishedAt: apiDateTime().optional(),
+  ...entryExtras,
+  displayDate: apiDateTime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })
@@ -40,7 +51,7 @@ export const Route = createFileRoute('/api/v1/changelog/')({
           // Parse query params
           const url = new URL(request.url)
           const published = url.searchParams.get('published')
-          const cursor = parseCursor(url)
+          const { cursor, strictCursor } = parseListCursor(url, 'changelog')
           const limit = parseLimit(url)
 
           // Map published filter to service status param
@@ -51,10 +62,23 @@ export const Route = createFileRoute('/api/v1/changelog/')({
             status = 'draft'
           }
 
-          const result = await listChangelogs({ status, cursor, limit })
+          const localeParam = url.searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
+
+          const result = await listChangelogs({ status, cursor, limit, strictCursor })
+          const ids = result.items.map((entry) => entry.id)
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage(result.items, locale),
+            changelogTranslationSummariesFor(ids),
+          ])
 
           return successResponse(
-            result.items.map((entry) => formatChangelogResponse(entry)),
+            result.items.map((entry) =>
+              formatChangelogResponse(entry, {
+                text: texts.get(entry.id),
+                translations: translations.get(entry.id),
+              })
+            ),
             {
               pagination: {
                 cursor: result.nextCursor,
@@ -98,6 +122,13 @@ export const Route = createFileRoute('/api/v1/changelog/')({
 
           const entry = await createChangelog(
             {
+              ...(await releaseTargeting(parsed.data)),
+              ...(parsed.data.displayDate !== undefined
+                ? {
+                    displayDate:
+                      parsed.data.displayDate === null ? null : new Date(parsed.data.displayDate),
+                  }
+                : {}),
               title: parsed.data.title,
               content: parsed.data.content,
               publishState,

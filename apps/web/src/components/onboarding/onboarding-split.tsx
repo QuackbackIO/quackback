@@ -21,7 +21,7 @@ export function OnboardingSplit({
   // as the steps change.
   return (
     <div className="min-h-dvh bg-background text-foreground lg:grid lg:grid-cols-[600px_minmax(0,1fr)]">
-      <div className="flex min-h-dvh flex-col px-5 pt-8 pb-8 sm:px-10 lg:pt-14 lg:pr-16 lg:pb-12 lg:pl-20 xl:pl-28">
+      <div className="flex min-h-dvh flex-col px-5 pt-8 pb-8 sm:px-10 lg:pt-14 lg:pe-16 lg:pb-12 lg:ps-20 xl:ps-28">
         <div className="inline-flex items-center gap-2.5 self-start">
           <img src="/logo.png" alt="" width={30} height={30} className="size-[30px]" />
           <span className="text-lg font-bold tracking-[-0.01em]">Quackback</span>
@@ -31,7 +31,7 @@ export function OnboardingSplit({
         </main>
         {footer ? <div className="pt-8">{footer}</div> : null}
       </div>
-      <aside className="hidden min-h-dvh border-l bg-muted/40 lg:flex lg:flex-col">{panel}</aside>
+      <aside className="hidden min-h-dvh border-s bg-muted/40 lg:flex lg:flex-col">{panel}</aside>
     </div>
   )
 }

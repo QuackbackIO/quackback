@@ -32,7 +32,7 @@ import {
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
 import { useWorkflowEntities } from '../entities'
 import { ClampedIntInput, Field } from './shared'
-import { ACTION_LABELS, type ActionType, type GraphAction } from '../../workflow-graph'
+import { ACTION_MESSAGES, type ActionType, type GraphAction } from '../../workflow-graph'
 
 type StatusAction = Extract<
   GraphAction,
@@ -139,7 +139,7 @@ export function actionLabel(intl: IntlShape, type: ActionType): string {
         defaultMessage: 'Add an incident update',
       })
     default:
-      return ACTION_LABELS[type]
+      return intl.formatMessage(ACTION_MESSAGES[type])
   }
 }
 

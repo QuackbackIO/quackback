@@ -2,6 +2,8 @@
  * Unit tests for POST /api/export/workspace: starts the async workspace
  * export. Admin-only, never plan-gated, one active run per deployment.
  */
+import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({
@@ -82,7 +84,33 @@ beforeEach(() => {
 })
 
 describe('POST /api/export/workspace', () => {
-  it('rejects non-admins', async () => {
+  it.each(WORKSPACE_EXPORT_PERMISSIONS)(
+    'denies a role missing %s before accessing export data',
+    async (missing) => {
+      vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(
+        new Set(WORKSPACE_EXPORT_PERMISSIONS.filter((key) => key !== missing))
+      )
+      const response = await handleStartWorkspaceExport(makeRequest())
+      expect(response.status).toBe(403)
+      expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
+    }
+  )
+
+  it('allows a custom member role with the entire workspace export permission set', async () => {
+    hoisted.mockValidateAccess.mockResolvedValue({
+      success: true,
+      principal: { id: 'principal_member', role: 'member', type: 'user' },
+      user: { id: 'user_member', email: 'member@example.com' },
+      settings: { slug: 'acme' },
+    })
+    vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(new Set(WORKSPACE_EXPORT_PERMISSIONS))
+
+    const response = await handleStartWorkspaceExport(makeRequest())
+    expect(response.status).toBe(202)
+    expect(hoisted.mockCreateExportRun).toHaveBeenCalledOnce()
+  })
+
+  it('rejects the default member role', async () => {
     hoisted.mockValidateAccess.mockResolvedValue({
       success: true,
       principal: { id: 'principal_member', role: 'member', type: 'user' },

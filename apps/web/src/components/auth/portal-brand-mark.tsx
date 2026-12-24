@@ -59,7 +59,7 @@ export function PortalBrandMark({ variant = 'stack' }: PortalBrandMarkProps) {
     return (
       <Link to="/" className="inline-flex items-center gap-2.5 group">
         <BrandIcon logo={logo} name={name} initial={initial} size="sm" />
-        <span className="font-semibold max-w-[20ch] line-clamp-1 group-hover:underline underline-offset-4">
+        <span className="written font-semibold max-w-[20ch] line-clamp-1 group-hover:underline underline-offset-4">
           {name}
         </span>
       </Link>
@@ -69,7 +69,7 @@ export function PortalBrandMark({ variant = 'stack' }: PortalBrandMarkProps) {
   return (
     <Link to="/" className="inline-flex flex-col items-center gap-3 group">
       <BrandIcon logo={logo} name={name} initial={initial} size="lg" />
-      <span className="text-sm font-medium text-muted-foreground max-w-[28ch] text-center line-clamp-2 group-hover:text-foreground transition-colors">
+      <span className="written text-sm font-medium text-muted-foreground max-w-[28ch] text-center line-clamp-2 group-hover:text-foreground transition-colors">
         {name}
       </span>
     </Link>

@@ -27,6 +27,22 @@ import {
 import { inboundReplyToAddress, isOwnInboundAddress } from '../conversation.email-channel'
 
 describe('parseInboundEmail', () => {
+  it('preserves recipient order and quoted commas in webhook and MIME address lists', () => {
+    const to = '"Docs, studio@example.com, team" <docs@example.com>, Help <help@example.com>'
+    const cc = 'copy@example.com, billing@example.com'
+    for (const parsed of [
+      parseInboundEmail({ to, cc }),
+      parseInboundEmail({ headers: { To: to, Cc: cc } }),
+      parseRawEmail('To: ' + to + '\r\nCc: ' + cc + '\r\n\r\nbody'),
+    ]) {
+      expect(parsed.toAddresses.map(extractEmailAddress)).toEqual([
+        'docs@example.com',
+        'help@example.com',
+      ])
+      expect(parsed.ccAddresses).toEqual(['copy@example.com', 'billing@example.com'])
+    }
+  })
+
   it('normalizes an array `to`, reads `from`/`subject`/`text`, and the Message-ID header', () => {
     const parsed = parseInboundEmail({
       to: ['reply+conversation_abc@tenaevexeo.resend.app'],
@@ -411,6 +427,112 @@ describe('parseRawEmail', () => {
     }
     // The assertion is simply that this returns rather than throwing RangeError.
     expect(() => parseRawEmail(raw)).not.toThrow()
+  })
+})
+
+describe('parseRawEmail: multipart boundary', () => {
+  const alternative = (boundary: string) =>
+    [
+      'From: jane@example.com',
+      'To: reply+x@d',
+      'Message-ID: <m@x>',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain',
+      '',
+      'plain words',
+      `--${boundary}`,
+      'Content-Type: text/html',
+      '',
+      '<p>html words</p>',
+      `--${boundary}--`,
+      '',
+    ].join('\r\n')
+
+  it('splits on an ordinary boundary, taken literally', () => {
+    // Every character here means something in a regular expression.
+    const parsed = parseRawEmail(alternative('=_Part_1.2+(3)?[x]^$|{4}*\\'))
+    expect(parsed.text?.trim()).toBe('plain words')
+    expect(parsed.html?.trim()).toBe('<p>html words</p>')
+  })
+
+  it('does not split on text that only matches the boundary as a pattern', () => {
+    const raw = [
+      'Content-Type: multipart/mixed; boundary="a.c"',
+      '',
+      '--a.c',
+      'Content-Type: text/plain',
+      '',
+      'before --abc after',
+      '--a.c--',
+      '',
+    ].join('\r\n')
+    expect(parseRawEmail(raw).text?.trim()).toBe('before --abc after')
+  })
+
+  it.each([70, 71, 100])('splits on a boundary of %i characters', (length) => {
+    const parsed = parseRawEmail(alternative('b'.repeat(length)))
+    expect(parsed.text?.trim()).toBe('plain words')
+    expect(parsed.html?.trim()).toBe('<p>html words</p>')
+  })
+
+  it('reads a message whose boundary is over the limit as one text part', () => {
+    const boundary = 'b'.repeat(101)
+    const parsed = parseRawEmail(alternative(boundary))
+    // Nothing is split, and nothing is lost: the whole body is the text.
+    expect(parsed.html).toBeUndefined()
+    expect(parsed.text).toContain('plain words')
+    expect(parsed.text).toContain('<p>html words</p>')
+    expect(parsed.text).toContain(`--${boundary}--`)
+    expect(parsed.from).toBe('jane@example.com')
+  })
+
+  it.each([
+    ['letters', 'b'],
+    ['characters that need escaping in a pattern', '.'],
+  ])('parses a message with a 1 MB boundary of %s', (_label, char) => {
+    const raw = alternative(char.repeat(1024 * 1024))
+    let parsed: ParsedInboundEmail | undefined
+    expect(() => {
+      parsed = parseRawEmail(raw)
+    }).not.toThrow()
+    expect(parsed?.text).toContain('plain words')
+    expect(parsed?.html).toBeUndefined()
+    expect(parsed?.messageId).toBe('<m@x>')
+  })
+
+  it('keeps the other parts when a nested boundary is over the limit', () => {
+    const inner = 'i'.repeat(1024 * 1024)
+    const raw = [
+      'Content-Type: multipart/mixed; boundary="OUT"',
+      '',
+      '--OUT',
+      `Content-Type: multipart/alternative; boundary="${inner}"`,
+      '',
+      `--${inner}`,
+      'Content-Type: text/plain',
+      '',
+      'inner words',
+      `--${inner}--`,
+      '--OUT',
+      'Content-Type: application/pdf',
+      'Content-Transfer-Encoding: base64',
+      'Content-Disposition: attachment; filename="invoice.pdf"',
+      '',
+      Buffer.from('%PDF-1.4').toString('base64'),
+      '--OUT--',
+      '',
+    ].join('\r\n')
+    const parsed = parseRawEmail(raw)
+    expect(parsed.text).toContain('inner words')
+    expect(parsed.attachments).toHaveLength(1)
+    expect(parsed.attachments?.[0]?.filename).toBe('invoice.pdf')
+  })
+
+  it('reads a multipart message that names no boundary as one text part', () => {
+    const raw = ['Content-Type: multipart/mixed', '', 'words with no parts'].join('\r\n')
+    expect(parseRawEmail(raw).text).toBe('words with no parts')
   })
 })
 

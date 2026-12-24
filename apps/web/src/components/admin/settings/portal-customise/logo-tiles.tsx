@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useRef, useState } from 'react'
 import { TrashIcon } from '@heroicons/react/20/solid'
 import { Button } from '@/components/ui/button'
@@ -81,6 +82,23 @@ export function LogoTiles({
   onShowIconAndName,
   onRemoveLogo,
 }: LogoTilesProps) {
+  const intl = useIntl()
+  const logoFailed = intl.formatMessage({
+    id: 'admin.settings.portal.logoTiles.logoFailed',
+    defaultMessage: "Couldn't upload the logo. Try again.",
+  })
+  const iconFailed = intl.formatMessage({
+    id: 'admin.settings.portal.logoTiles.iconFailed',
+    defaultMessage: "Couldn't upload the icon. Try again.",
+  })
+  const uploadingWord = intl.formatMessage({
+    id: 'admin.settings.portal.logoTiles.uploading',
+    defaultMessage: 'Uploading…',
+  })
+  const replaceWord = intl.formatMessage({
+    id: 'admin.settings.portal.logoTiles.replace',
+    defaultMessage: 'Replace',
+  })
   const logoInput = useRef<HTMLInputElement>(null)
   const darkInput = useRef<HTMLInputElement>(null)
   const iconInput = useRef<HTMLInputElement>(null)
@@ -98,11 +116,21 @@ export function LogoTiles({
   async function uploadLogo(file: File, slot: 'logo' | 'dark' = 'logo') {
     setRefusal(null)
     if (!LOGO_TYPES.includes(file.type)) {
-      setRefusal('Choose an SVG, PNG or WebP file.')
+      setRefusal(
+        intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.logoType',
+          defaultMessage: 'Choose an SVG, PNG or WebP file.',
+        })
+      )
       return
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setRefusal('Choose a file under 5 MB.')
+      setRefusal(
+        intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.logoSize',
+          defaultMessage: 'Choose a file under 5 MB.',
+        })
+      )
       return
     }
     setUploading(slot)
@@ -111,11 +139,11 @@ export function LogoTiles({
       const { uploadUrl, key } = await getHeaderLogoUploadUrlFn({
         data: { filename: file.name || 'logo', contentType: file.type, fileSize: file.size },
       })
-      await putStorageUpload(uploadUrl, file, "Couldn't upload the logo. Try again.")
+      await putStorageUpload(uploadUrl, file, logoFailed)
       if (slot === 'dark') onDarkUploaded(key)
       else onLogoUploaded(key)
     } catch (error) {
-      setRefusal(errorText(error, "Couldn't upload the logo. Try again."))
+      setRefusal(errorText(error, logoFailed))
     } finally {
       setUploading(null)
     }
@@ -124,11 +152,21 @@ export function LogoTiles({
   function pickIcon(file: File) {
     setRefusal(null)
     if (!ICON_TYPES.includes(file.type)) {
-      setRefusal('Choose a PNG, WebP or JPEG file for the icon.')
+      setRefusal(
+        intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.iconType',
+          defaultMessage: 'Choose a PNG, WebP or JPEG file for the icon.',
+        })
+      )
       return
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setRefusal('Choose a file under 5 MB.')
+      setRefusal(
+        intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.logoSize',
+          defaultMessage: 'Choose a file under 5 MB.',
+        })
+      )
       return
     }
     setCropSrc(URL.createObjectURL(file))
@@ -153,15 +191,11 @@ export function LogoTiles({
           favicon: { filename: 'favicon.png', contentType: 'image/png', fileSize: favicon.size },
         },
       })
-      await putStorageUpload(urls.icon.uploadUrl, icon, "Couldn't upload the icon. Try again.")
-      await putStorageUpload(
-        urls.favicon.uploadUrl,
-        favicon,
-        "Couldn't upload the icon. Try again."
-      )
+      await putStorageUpload(urls.icon.uploadUrl, icon, iconFailed)
+      await putStorageUpload(urls.favicon.uploadUrl, favicon, iconFailed)
       onIconUploaded({ key: urls.icon.key, faviconKey: urls.favicon.key })
     } catch (error) {
-      setRefusal(errorText(error, "Couldn't upload the icon. Try again."))
+      setRefusal(errorText(error, iconFailed))
     } finally {
       setUploading(null)
     }
@@ -178,12 +212,26 @@ export function LogoTiles({
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
-        <Artwork label="Logo" hint="Your full logo">
+        <Artwork
+          label={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.logo',
+            defaultMessage: 'Logo',
+          })}
+          hint={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.yourFullLogo',
+            defaultMessage: 'Your full logo',
+          })}
+        >
           <ArtworkFrame>
             {logoSrc ? (
               <img src={logoSrc} alt="" className={cn(WIDE_LOGO_CLASS, 'h-6 max-w-full')} />
             ) : (
-              <span className="text-xs text-muted-foreground">None yet</span>
+              <span className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.portal.logoTiles.noneYet"
+                  defaultMessage="None yet"
+                />
+              </span>
             )}
           </ArtworkFrame>
           <div className="flex items-center gap-1">
@@ -194,14 +242,24 @@ export function LogoTiles({
               disabled={uploading === 'logo'}
               onClick={() => logoInput.current?.click()}
             >
-              {uploading === 'logo' ? 'Uploading…' : logo.wideKey ? 'Replace' : 'Upload logo'}
+              {uploading === 'logo'
+                ? uploadingWord
+                : logo.wideKey
+                  ? replaceWord
+                  : intl.formatMessage({
+                      id: 'admin.settings.portal.logoTiles.uploadLogo',
+                      defaultMessage: 'Upload logo',
+                    })}
             </Button>
             {logo.wideKey ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Remove logo"
+                aria-label={intl.formatMessage({
+                  id: 'admin.settings.portal.logoTiles.removeLogo',
+                  defaultMessage: 'Remove logo',
+                })}
                 onClick={onRemoveLogo}
               >
                 <TrashIcon className="size-4" aria-hidden="true" />
@@ -210,7 +268,16 @@ export function LogoTiles({
           </div>
         </Artwork>
 
-        <Artwork label="Icon" hint="Square, for small places">
+        <Artwork
+          label={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.icon',
+            defaultMessage: 'Icon',
+          })}
+          hint={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.squareForSmallPlaces',
+            defaultMessage: 'Square, for small places',
+          })}
+        >
           <ArtworkFrame>{iconMark}</ArtworkFrame>
           {canChangeIcon ? (
             <div className="flex items-center gap-1">
@@ -221,21 +288,47 @@ export function LogoTiles({
                 disabled={uploading === 'icon'}
                 onClick={() => iconInput.current?.click()}
               >
-                {uploading === 'icon' ? 'Uploading…' : logo.icon ? 'Replace' : 'Upload icon'}
+                {uploading === 'icon'
+                  ? uploadingWord
+                  : logo.icon
+                    ? replaceWord
+                    : intl.formatMessage({
+                        id: 'admin.settings.portal.logoTiles.uploadIcon',
+                        defaultMessage: 'Upload icon',
+                      })}
               </Button>
             </div>
           ) : (
             <p className="text-[11px] leading-tight text-muted-foreground">
-              Only an owner can change the icon.
+              <FormattedMessage
+                id="admin.settings.portal.logoTiles.onlyAnOwnerCan"
+                defaultMessage="Only an owner can change the icon."
+              />
             </p>
           )}
         </Artwork>
       </div>
 
       {logo.wideKey ? (
-        <div role="group" aria-label="Dark mode version" className="space-y-1.5">
+        <div
+          role="group"
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.darkModeVersion',
+            defaultMessage: 'Dark mode version',
+          })}
+          className="space-y-1.5"
+        >
           <span className="text-[13px] font-medium">
-            Dark mode version <span className="font-normal text-muted-foreground">Optional</span>
+            <FormattedMessage
+              id="admin.settings.portal.logoTiles.darkModeVersion2"
+              defaultMessage="Dark mode version"
+            />{' '}
+            <span className="font-normal text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.portal.logoTiles.optional"
+                defaultMessage="Optional"
+              />
+            </span>
           </span>
           {darkSrc ? (
             <div
@@ -250,12 +343,20 @@ export function LogoTiles({
                 className="ms-auto h-7"
                 onClick={onRemoveDark}
               >
-                Remove
+                <FormattedMessage
+                  id="admin.settings.portal.logoTiles.remove"
+                  defaultMessage="Remove"
+                />
               </Button>
             </div>
           ) : (
             <div className="flex items-center gap-2 rounded-md border border-dashed border-border px-2.5 py-1.5 text-xs text-muted-foreground">
-              <span className="min-w-0 flex-1">Uses the logo above until you add one</span>
+              <span className="min-w-0 flex-1">
+                <FormattedMessage
+                  id="admin.settings.portal.logoTiles.usesTheLogoAbove"
+                  defaultMessage="Uses the logo above until you add one"
+                />
+              </span>
               <Button
                 type="button"
                 variant="ghost"
@@ -264,33 +365,68 @@ export function LogoTiles({
                 disabled={uploading === 'dark'}
                 onClick={() => darkInput.current?.click()}
               >
-                {uploading === 'dark' ? 'Uploading…' : 'Upload'}
+                {uploading === 'dark'
+                  ? uploadingWord
+                  : intl.formatMessage({
+                      id: 'admin.settings.portal.logoTiles.upload',
+                      defaultMessage: 'Upload',
+                    })}
               </Button>
             </div>
           )}
           {hardToSee ? (
             <p role="status" className="text-xs text-warning">
-              Your logo is hard to see in dark mode. Add a dark mode version.
+              <FormattedMessage
+                id="admin.settings.portal.logoTiles.yourLogoIsHard"
+                defaultMessage="Your logo is hard to see in dark mode. Add a dark mode version."
+              />
             </p>
           ) : null}
         </div>
       ) : null}
 
-      <div role="group" aria-label="In the header" className="space-y-1.5">
-        <span className="text-[13px] font-medium">In the header</span>
+      <div
+        role="group"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.inTheHeader',
+          defaultMessage: 'In the header',
+        })}
+        className="space-y-1.5"
+      >
+        <span className="text-[13px] font-medium">
+          <FormattedMessage
+            id="admin.settings.portal.logoTiles.inTheHeader2"
+            defaultMessage="In the header"
+          />
+        </span>
         <div className="grid grid-cols-2 gap-2">
           <Tile
-            title="Logo"
+            title={intl.formatMessage({
+              id: 'admin.settings.portal.logoTiles.logo',
+              defaultMessage: 'Logo',
+            })}
             pressed={showsLogo}
             onClick={() => (logo.wideKey ? onShowLogo() : logoInput.current?.click())}
           >
             {logoSrc ? (
               <img src={logoSrc} alt="" className={cn(WIDE_LOGO_CLASS, 'h-5 max-w-full')} />
             ) : (
-              <span className="text-xs text-muted-foreground">Your logo</span>
+              <span className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.portal.logoTiles.yourLogo"
+                  defaultMessage="Your logo"
+                />
+              </span>
             )}
           </Tile>
-          <Tile title="Icon and name" pressed={!showsLogo} onClick={onShowIconAndName}>
+          <Tile
+            title={intl.formatMessage({
+              id: 'admin.settings.portal.logoTiles.iconAndName',
+              defaultMessage: 'Icon and name',
+            })}
+            pressed={!showsLogo}
+            onClick={onShowIconAndName}
+          >
             {iconMark}
             <span className="truncate text-xs font-semibold">{workspaceName}</span>
           </Tile>
@@ -302,13 +438,21 @@ export function LogoTiles({
           {refusal}
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground">Both go live when you publish.</p>
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.portal.logoTiles.bothGoLiveWhen"
+          defaultMessage="Both go live when you publish."
+        />
+      </p>
 
       <input
         ref={logoInput}
         type="file"
         accept={LOGO_TYPES.join(',')}
-        aria-label="Logo file"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.logoFile',
+          defaultMessage: 'Logo file',
+        })}
         className="hidden"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]
@@ -320,7 +464,10 @@ export function LogoTiles({
         ref={darkInput}
         type="file"
         accept={LOGO_TYPES.join(',')}
-        aria-label="Dark mode version file"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.portal.logoTiles.darkModeVersionFile',
+          defaultMessage: 'Dark mode version file',
+        })}
         className="hidden"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]
@@ -333,7 +480,10 @@ export function LogoTiles({
           ref={iconInput}
           type="file"
           accept={ICON_TYPES.join(',')}
-          aria-label="Icon file"
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.iconFile',
+            defaultMessage: 'Icon file',
+          })}
           className="hidden"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0]
@@ -355,7 +505,10 @@ export function LogoTiles({
           }}
           aspectRatio={1}
           maxOutputSize={512}
-          title="Crop your icon"
+          title={intl.formatMessage({
+            id: 'admin.settings.portal.logoTiles.cropYourIcon',
+            defaultMessage: 'Crop your icon',
+          })}
         />
       ) : null}
     </div>

@@ -24,7 +24,7 @@ import {
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
   CONDITION_FIELDS,
   type WorkflowCondition,
-} from './condition.evaluator'
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   AUTHORABLE_TRIGGER_TYPES,
   MAX_NOTIFY_TEAM_PRINCIPALS,
@@ -243,7 +243,15 @@ const blockBodySchema: z.ZodType<{
  *  MAX_WAIT_SECONDS/MAX_FREQUENCY_CAP_COUNT above. */
 export const MAX_ASSISTANT_STEP_INSTRUCTIONS = 2000
 
-const buttonOptionSchema = z.object({ key: z.string().min(1), label: z.string().min(1).max(80) })
+/** The longest reply button label, authored or translated. */
+export const MAX_BUTTON_LABEL = 80
+/** The longest rating comment prompt, authored or translated. */
+export const MAX_CSAT_COMMENT_PROMPT = 200
+
+const buttonOptionSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1).max(MAX_BUTTON_LABEL),
+})
 const attributeOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1) })
 
 // Builder-authored graphs are trees. Forks exist only at branch,
@@ -258,7 +266,25 @@ const nodeSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1),
     type: z.literal('branch'),
-    branches: z.array(z.object({ key: z.string().min(1), condition: conditionSchema })),
+    // The engine matches {} unconditionally. An editor must distinguish a
+    // deliberately added fallback from a condition still being filled out.
+    branches: z
+      .array(
+        z.object({
+          key: z.string().min(1),
+          condition: conditionSchema,
+          otherwise: z.literal(true).optional(),
+        })
+      )
+      .refine(
+        (paths) =>
+          paths.every(
+            (path, index) =>
+              !path.otherwise ||
+              (index === paths.length - 1 && Object.keys(path.condition).length === 0)
+          ),
+        'An Otherwise path must be last and have no conditions'
+      ),
   }),
   z.object({
     id: z.string().min(1),
@@ -311,7 +337,7 @@ const nodeSchema = z.discriminatedUnion('type', [
     type: z.literal('request_csat'),
     body: blockBodySchema,
     allowTypingInterrupt: z.boolean(),
-    commentPrompt: z.string().max(200).optional(),
+    commentPrompt: z.string().max(MAX_CSAT_COMMENT_PROMPT).optional(),
   }),
 ])
 
@@ -423,7 +449,7 @@ export const workflowGraphSchema = z
  * (Phase C, slices C-1/C-6): reply_buttons / collect_data / collect_reply /
  * request_csat wait for a customer's matching structured reply
  * (event-trigger.ts's tryResumeInputWait); let_assistant_answer waits for
- * Quinn's own hand-off/close signal (tryResumeAssistantWait).
+ * Quackback AI's own hand-off/close signal (tryResumeAssistantWait).
  * disable_composer never parks on its own, but it only ever makes sense
  * adjacent to one of the above (it's builder sugar forcing allowTyping:false
  * on its neighbor), so it's restricted the same way — an admin who wants it
@@ -545,11 +571,8 @@ export const MAX_BREACH_LEAD_MINUTES = 24 * 60
 export const DEFAULT_BREACH_LEAD_MINUTES = 15
 
 /** Trigger settings stay an open bag (channels, and whatever else the
- *  authoring surface adds later) — only `frequencyCap`/`audience`/
- *  `sendWindow`/`inactivityMinutes`/`breachLeadMinutes` get a validated shape
- *  when present, via `.catchall(z.unknown())` rather than `.strict()` or a
- *  plain `z.record`, so an unrecognized key still round-trips instead of
- *  being rejected or silently dropped. */
+ *  authoring surface adds later). Validate known fields when present and
+ *  preserve extension keys through a version restore. */
 /** `triggerSettings.ticketStatusCategory` (ticket triggers extension):
  *  `ticket.status_changed` only — restricts the trigger to firing when the
  *  ticket ENTERS this category (a genuine crossing, not same-category churn;
@@ -573,6 +596,7 @@ export type StatusTriggerFilter = z.infer<typeof statusTriggerFilterSchema>
 
 export const triggerSettingsSchema = z
   .object({
+    onActionFailure: z.enum(['stop', 'continue']).optional(),
     frequencyCap: frequencyCapSchema.optional(),
     audience: audienceConditionSchema.optional(),
     sendWindow: sendWindowSchema.optional(),

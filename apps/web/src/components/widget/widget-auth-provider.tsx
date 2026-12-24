@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import {
   setWidgetToken,
   clearWidgetToken,
@@ -31,6 +32,7 @@ import type { WidgetMetadata, WidgetEventName, WidgetEventMap } from '@/lib/shar
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { htmlLangDir } from '@/lib/shared/document-locale'
 import { useIntlSetup } from '@/lib/client/hooks/use-intl-setup'
+import { useFormatDataLocale } from '@/lib/client/hooks/use-format-data-locale'
 import { onIntlError } from '@/lib/client/intl-error'
 
 interface WidgetUser {
@@ -210,6 +212,7 @@ export function WidgetAuthProvider({
     chosenLocale ? normalizeLocale(chosenLocale) : null
   )
   const messages = useIntlSetup(locale, initialMessages)
+  const formatLocale = useFormatDataLocale(locale)
 
   // The widget is its own iframe document, and its locale can change at runtime
   // (the `quackback:locale` postMessage below). Unlike the portal, the root
@@ -658,12 +661,16 @@ export function WidgetAuthProvider({
 
   return (
     <IntlProvider
-      locale={locale}
+      locale={formatLocale}
       messages={messages}
       defaultLocale={DEFAULT_LOCALE}
       onError={onIntlError}
     >
-      <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      {/* Menus, selects and scroll areas read the widget's own direction,
+          which follows its locale after the document has loaded. */}
+      <DirectionProvider direction={htmlLangDir(locale).dir}>
+        <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      </DirectionProvider>
     </IntlProvider>
   )
 }

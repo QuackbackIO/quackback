@@ -36,9 +36,17 @@ vi.mock('../widget-auth', () => ({
   getWidgetSession: vi.fn(),
 }))
 
+vi.mock('../auth-helpers', () => ({
+  requireAuth: vi.fn(async () => ({ user: { id: 'user_test1' } })),
+}))
+
 import { getWidgetSession } from '../widget-auth'
 import type { WidgetAuthContext } from '../widget-auth'
-import { getWidgetImageUploadUrlFn } from '../uploads'
+import {
+  getAvatarUploadUrlFn,
+  getPresignedUploadUrlFn,
+  getWidgetImageUploadUrlFn,
+} from '../uploads'
 
 const mockSession: WidgetAuthContext = {
   settings: { id: 'workspace_test1' as WorkspaceId, slug: 'test', name: 'Test' },
@@ -90,5 +98,29 @@ describe('getWidgetImageUploadUrlFn', () => {
     })
     expect(result.uploadUrl).toContain('widget-images/screenshot.png')
     expect(result.publicUrl).toContain('widget-images/screenshot.png')
+  })
+
+  it('names the stored image by its type whatever extension is asked for', async () => {
+    vi.mocked(getWidgetSession).mockResolvedValueOnce(mockSession)
+    const result = await getWidgetImageUploadUrlFn({
+      data: { filename: 'invoice.hta', contentType: 'image/png', fileSize: 5000 },
+    })
+    expect(result.uploadUrl).toContain('widget-images/invoice.hta.png')
+  })
+})
+
+describe('a signed-in upload names the stored file by the type its bytes are checked against', () => {
+  it('an avatar asked for as invoice.hta is stored as a png', async () => {
+    const result = await getAvatarUploadUrlFn({
+      data: { filename: 'invoice.hta', contentType: 'image/png', fileSize: 5000 },
+    })
+    expect(result.key).toBe('avatars/user_test1/invoice.hta.png')
+  })
+
+  it('a presigned image upload asked for as invoice.hta is stored as a png', async () => {
+    const result = await getPresignedUploadUrlFn({
+      data: { filename: 'invoice.hta', contentType: 'image/png', fileSize: 5000 },
+    })
+    expect(result.key).toBe('uploads/invoice.hta.png')
   })
 })

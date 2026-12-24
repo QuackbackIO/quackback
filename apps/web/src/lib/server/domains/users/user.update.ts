@@ -20,6 +20,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/erro
 import { acceptableContactEmail } from '@/lib/server/domains/principals/contact-email'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { syncPrincipalProfileById } from '@/lib/server/domains/principals/principal.factory'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import type { PersonField } from '@/lib/server/domains/segments/segment-person-fields'
 
 export interface UpdatePortalUserProfileInput {
   principalId: PrincipalId
@@ -123,6 +125,12 @@ export async function updatePortalUserProfile(
     await syncPrincipalProfileById(input.principalId, { displayName: name })
     updated = true
   }
+
+  // A lead's contact email lives on the principal, which no segment reads.
+  const fields: PersonField[] = []
+  if (input.email !== undefined && !isLead) fields.push('email', 'email_verified')
+  if (input.name !== undefined) fields.push('name')
+  await reevaluateSegmentsForPerson({ principalId: input.principalId }, fields, 'admin_update')
 
   return { updated }
 }

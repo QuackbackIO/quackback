@@ -1,0 +1,659 @@
+[
+  {
+    "en": "post (noun)",
+    "ja": "投稿",
+    "note": "Feedback post. Counter 件: 3件の投稿. 'Posts' tab = 投稿."
+  },
+  {
+    "en": "post (verb)",
+    "ja": "投稿する",
+    "note": "Button 'Post' = 投稿. Portal activity 'Posted' = 投稿しました. Status page 'Posted' (incident published) = 公開済み; 'Not posted' = 未公開."
+  },
+  {
+    "en": "board",
+    "ja": "ボード",
+    "note": "Feedback board. 'All boards' = すべてのボード."
+  },
+  {
+    "en": "roadmap",
+    "ja": "ロードマップ"
+  },
+  {
+    "en": "changelog",
+    "ja": "更新情報",
+    "note": "Product updates page and an entry in it. 'Changelog entry' = 更新情報 (counter 件). Not 変更履歴."
+  },
+  {
+    "en": "feedback",
+    "ja": "フィードバック",
+    "note": "'Feedback & Roadmaps' = フィードバックとロードマップ."
+  },
+  {
+    "en": "portal",
+    "ja": "ポータル",
+    "note": "The customer-facing feedback/help site."
+  },
+  {
+    "en": "upvote / vote",
+    "ja": "投票",
+    "note": "One word for both. 'Upvoted' = 投票しました / 投票済み. Vote count unit 票: 12票."
+  },
+  {
+    "en": "voter",
+    "ja": "投票者"
+  },
+  {
+    "en": "proxy vote / vote on behalf",
+    "ja": "代理投票",
+    "note": "'{actor} voted on behalf of {voter}' = {actor}が{voter}の代わりに投票しました."
+  },
+  {
+    "en": "follow / following (a post)",
+    "ja": "フォロー / フォロー中"
+  },
+  {
+    "en": "comment",
+    "ja": "コメント"
+  },
+  {
+    "en": "reply",
+    "ja": "返信",
+    "note": "Noun and button. Verb: 返信する."
+  },
+  {
+    "en": "merge",
+    "ja": "統合",
+    "note": "Merge posts/people. 'Merge into this' = この投稿に統合."
+  },
+  {
+    "en": "unmerge",
+    "ja": "統合を解除"
+  },
+  {
+    "en": "moderation",
+    "ja": "モデレーション"
+  },
+  {
+    "en": "approve",
+    "ja": "承認"
+  },
+  {
+    "en": "reject",
+    "ja": "却下"
+  },
+  {
+    "en": "status (post/conversation)",
+    "ja": "ステータス",
+    "note": "Field label. Status page is separate (ステータスページ)."
+  },
+  {
+    "en": "planned (post status example)",
+    "ja": "予定"
+  },
+  {
+    "en": "under review / in review",
+    "ja": "検討中"
+  },
+  {
+    "en": "in progress",
+    "ja": "進行中"
+  },
+  {
+    "en": "complete / completed",
+    "ja": "完了"
+  },
+  {
+    "en": "category",
+    "ja": "カテゴリー",
+    "note": "Changelog, template and help center categories alike."
+  },
+  {
+    "en": "owner (of a post, assignee)",
+    "ja": "担当者",
+    "note": "Post owner = person responsible."
+  },
+  {
+    "en": "owner (workspace role)",
+    "ja": "オーナー",
+    "note": "Role names: Owner オーナー, Admin 管理者, Member メンバー."
+  },
+  {
+    "en": "anonymous",
+    "ja": "匿名",
+    "note": "'Posting anonymously' = 匿名で投稿."
+  },
+  {
+    "en": "sort: newest / oldest / top (most votes)",
+    "ja": "新しい順 / 古い順 / 投票数順"
+  },
+  {
+    "en": "help center",
+    "ja": "ヘルプセンター",
+    "note": "Both 'Help center' and 'Help Center'."
+  },
+  {
+    "en": "article",
+    "ja": "記事",
+    "note": "Counter 件 or 本; use 件 everywhere for consistency."
+  },
+  {
+    "en": "collection / category (help center)",
+    "ja": "カテゴリー",
+    "note": "In the help center (admin.helpCenter.*, portal.hc.*, widget.help*) 'collection' and 'category' are the same thing: always カテゴリー. 'Sub-category' = サブカテゴリー."
+  },
+  {
+    "en": "knowledge",
+    "ja": "ナレッジ",
+    "note": "AI knowledge. 'Knowledge sources' = ナレッジソース."
+  },
+  {
+    "en": "snippet",
+    "ja": "スニペット"
+  },
+  {
+    "en": "source(s)",
+    "ja": "ソース",
+    "note": "AI answer sources. Traffic/data source = 参照元 only when it means referrer."
+  },
+  {
+    "en": "suggested articles",
+    "ja": "おすすめの記事"
+  },
+  {
+    "en": "inbox",
+    "ja": "受信トレイ"
+  },
+  {
+    "en": "message",
+    "ja": "メッセージ"
+  },
+  {
+    "en": "conversation",
+    "ja": "会話",
+    "note": "Counter 件. 'New conversation' = 新しい会話."
+  },
+  {
+    "en": "ticket",
+    "ja": "チケット",
+    "note": "Counter 件."
+  },
+  {
+    "en": "ticket type",
+    "ja": "チケットタイプ"
+  },
+  {
+    "en": "requester",
+    "ja": "依頼者"
+  },
+  {
+    "en": "assignee",
+    "ja": "担当者"
+  },
+  {
+    "en": "assign",
+    "ja": "割り当て",
+    "note": "Button 割り当て; sentence 割り当てる. 'Assign to me' = 自分に割り当て."
+  },
+  {
+    "en": "unassigned",
+    "ja": "未割り当て"
+  },
+  {
+    "en": "watcher",
+    "ja": "ウォッチャー"
+  },
+  {
+    "en": "internal note",
+    "ja": "社内メモ"
+  },
+  {
+    "en": "note",
+    "ja": "メモ"
+  },
+  {
+    "en": "mention",
+    "ja": "メンション"
+  },
+  {
+    "en": "snooze",
+    "ja": "スヌーズ",
+    "note": "'Snoozed' = スヌーズ中; 'Snooze until' = スヌーズ期限."
+  },
+  {
+    "en": "open (conversation/ticket status)",
+    "ja": "オープン",
+    "note": "Status label only. Verb 'Open {name}' = 開く. 'Open incidents' = 未解決のインシデント."
+  },
+  {
+    "en": "closed (conversation/ticket status)",
+    "ja": "クローズ",
+    "note": "'Close conversation' = 会話をクローズ. Office hours 'Closed' = 営業時間外."
+  },
+  {
+    "en": "reopen",
+    "ja": "再オープン"
+  },
+  {
+    "en": "resolved",
+    "ja": "解決済み",
+    "note": "Also incidents."
+  },
+  {
+    "en": "pending",
+    "ja": "保留中",
+    "note": "Pending approval = 承認待ち; pending invite = 招待中."
+  },
+  {
+    "en": "waiting",
+    "ja": "待機中"
+  },
+  {
+    "en": "escalate / escalated",
+    "ja": "エスカレーション / エスカレーション済み"
+  },
+  {
+    "en": "handoff / hand off",
+    "ja": "引き継ぎ / 引き継ぐ",
+    "note": "AI to human handoff: 担当者に引き継ぐ."
+  },
+  {
+    "en": "priority",
+    "ja": "優先度",
+    "note": "Urgent 緊急, High 高, Medium 中, Low 低."
+  },
+  {
+    "en": "SLA",
+    "ja": "SLA",
+    "note": "Keep. 'breach' = 違反, 'at risk' = 違反の恐れ, 'due' = 期限."
+  },
+  {
+    "en": "first response",
+    "ja": "初回応答"
+  },
+  {
+    "en": "time to close",
+    "ja": "クローズまでの時間"
+  },
+  {
+    "en": "office hours",
+    "ja": "営業時間"
+  },
+  {
+    "en": "channel (support channel)",
+    "ja": "チャネル",
+    "note": "Email, Messenger, help center as channels (admin.settings.channels, automation, inbox)."
+  },
+  {
+    "en": "channel (Slack, Discord, Teams)",
+    "ja": "チャンネル",
+    "note": "Chat-app channels in admin.settings.integrations and admin.integrationProviders."
+  },
+  {
+    "en": "macro",
+    "ja": "マクロ",
+    "note": "Saved reply template."
+  },
+  {
+    "en": "saved view",
+    "ja": "保存済みビュー"
+  },
+  {
+    "en": "CSAT",
+    "ja": "CSAT",
+    "note": "Keep. 'rating' = 評価, 'satisfaction rating' = 満足度評価."
+  },
+  {
+    "en": "customer",
+    "ja": "顧客",
+    "note": "Admin side. When text speaks to the customer, avoid the word or use お客様."
+  },
+  {
+    "en": "visitor",
+    "ja": "訪問者"
+  },
+  {
+    "en": "Messenger",
+    "ja": "Messenger",
+    "note": "Product name, keep in Latin letters everywhere, including the bare nav label."
+  },
+  {
+    "en": "online / away",
+    "ja": "オンライン / 離席中"
+  },
+  {
+    "en": "people / contacts",
+    "ja": "連絡先",
+    "note": "Name of the People area and a person record ('contact'). 'People' meaning humans in a sentence = ユーザー or 人. 'Contact us' = お問い合わせ."
+  },
+  {
+    "en": "user",
+    "ja": "ユーザー"
+  },
+  {
+    "en": "lead (person)",
+    "ja": "リード",
+    "note": "'Lead time' (workflow trigger) = 事前通知時間, not リード."
+  },
+  {
+    "en": "company",
+    "ja": "企業",
+    "note": "Company 'Size' = 規模 (file size = サイズ)."
+  },
+  {
+    "en": "segment",
+    "ja": "セグメント"
+  },
+  {
+    "en": "audience",
+    "ja": "対象"
+  },
+  {
+    "en": "attribute",
+    "ja": "属性",
+    "note": "'Custom attributes' = カスタム属性."
+  },
+  {
+    "en": "tag",
+    "ja": "タグ"
+  },
+  {
+    "en": "properties / field",
+    "ja": "プロパティ / 項目",
+    "note": "Form field = 項目; 'This field is required' = この項目は必須です。"
+  },
+  {
+    "en": "blocked / block",
+    "ja": "ブロック済み / ブロック"
+  },
+  {
+    "en": "name (person)",
+    "ja": "氏名",
+    "note": "Thing/record name = 名前."
+  },
+  {
+    "en": "teammate / team member",
+    "ja": "チームメンバー",
+    "note": "One word for both."
+  },
+  {
+    "en": "admin (role)",
+    "ja": "管理者",
+    "note": "'Admin' meaning the admin app = 管理画面."
+  },
+  {
+    "en": "seat",
+    "ja": "シート",
+    "note": "Noun シート ('Manage seats' = シートを管理); counter 席 ('# seats left' = 残り#席)."
+  },
+  {
+    "en": "workspace",
+    "ja": "ワークスペース"
+  },
+  {
+    "en": "Quackback AI",
+    "ja": "Quackback AI",
+    "note": "Keep."
+  },
+  {
+    "en": "agent (AI)",
+    "ja": "エージェント",
+    "note": "automation.* and AI contexts: the AI that answers customers. 'AI agent' = AIエージェント."
+  },
+  {
+    "en": "agent (human, message sender)",
+    "ja": "サポート担当者",
+    "note": "files.sender and similar: a human support rep."
+  },
+  {
+    "en": "assistant",
+    "ja": "アシスタント",
+    "note": "'AI assistant' = AIアシスタント."
+  },
+  {
+    "en": "Copilot",
+    "ja": "Copilot",
+    "note": "Keep in Latin letters."
+  },
+  {
+    "en": "skill",
+    "ja": "スキル"
+  },
+  {
+    "en": "procedure",
+    "ja": "手順"
+  },
+  {
+    "en": "connector",
+    "ja": "コネクター"
+  },
+  {
+    "en": "guidance",
+    "ja": "ガイダンス"
+  },
+  {
+    "en": "suggestion",
+    "ja": "提案",
+    "note": "'suggested' badge = 提案."
+  },
+  {
+    "en": "trigger / condition / rule",
+    "ja": "トリガー / 条件 / ルール"
+  },
+  {
+    "en": "AI & Automation",
+    "ja": "AIと自動化",
+    "note": "Settings section name."
+  },
+  {
+    "en": "automation",
+    "ja": "自動化"
+  },
+  {
+    "en": "workflow",
+    "ja": "ワークフロー"
+  },
+  {
+    "en": "action",
+    "ja": "アクション",
+    "note": "'Actions' menu header = 操作."
+  },
+  {
+    "en": "run (a workflow run)",
+    "ja": "実行",
+    "note": "Counter 回: 12回実行."
+  },
+  {
+    "en": "status page",
+    "ja": "ステータスページ"
+  },
+  {
+    "en": "incident",
+    "ja": "インシデント"
+  },
+  {
+    "en": "maintenance",
+    "ja": "メンテナンス",
+    "note": "'Scheduled maintenance' = 計画メンテナンス."
+  },
+  {
+    "en": "scheduled (publish)",
+    "ja": "予約済み",
+    "note": "'Schedule' publish = 予約. Maintenance 'Scheduled' = 予定."
+  },
+  {
+    "en": "monitor",
+    "ja": "モニター",
+    "note": "'Monitoring' (incident lifecycle) = 監視中."
+  },
+  {
+    "en": "uptime",
+    "ja": "稼働率"
+  },
+  {
+    "en": "service / component",
+    "ja": "サービス",
+    "note": "Status components are called services in the UI. 'Status components' = ステータスのサービス."
+  },
+  {
+    "en": "operational",
+    "ja": "正常稼働"
+  },
+  {
+    "en": "degraded performance",
+    "ja": "パフォーマンス低下"
+  },
+  {
+    "en": "partial / major outage",
+    "ja": "一部停止 / 大規模停止"
+  },
+  {
+    "en": "up / down (monitor)",
+    "ja": "稼働中 / 停止中",
+    "note": "'{name} is down' = {name}が停止しています."
+  },
+  {
+    "en": "affected services",
+    "ja": "影響を受けるサービス"
+  },
+  {
+    "en": "subscriber",
+    "ja": "購読者",
+    "note": "Status page and changelog subscribers."
+  },
+  {
+    "en": "subscribe / unsubscribe",
+    "ja": "購読 / 購読を解除",
+    "note": "Email footer 'Unsubscribe' = 配信停止."
+  },
+  {
+    "en": "settings",
+    "ja": "設定"
+  },
+  {
+    "en": "preferences",
+    "ja": "個人設定"
+  },
+  {
+    "en": "sign in / log in",
+    "ja": "ログイン",
+    "note": "One word for both."
+  },
+  {
+    "en": "sign up",
+    "ja": "新規登録"
+  },
+  {
+    "en": "sign out",
+    "ja": "ログアウト"
+  },
+  {
+    "en": "magic link",
+    "ja": "マジックリンク"
+  },
+  {
+    "en": "SSO",
+    "ja": "SSO",
+    "note": "Keep. 'Continue with SSO' = SSOで続行."
+  },
+  {
+    "en": "two-factor authentication",
+    "ja": "2段階認証"
+  },
+  {
+    "en": "email (message)",
+    "ja": "メール"
+  },
+  {
+    "en": "email address",
+    "ja": "メールアドレス",
+    "note": "Field label 'Email' = メールアドレス."
+  },
+  {
+    "en": "domain",
+    "ja": "ドメイン",
+    "note": "'Custom domain' = カスタムドメイン; 'sending domain' = 送信ドメイン."
+  },
+  {
+    "en": "verify / verified",
+    "ja": "確認 / 確認済み"
+  },
+  {
+    "en": "integration",
+    "ja": "連携",
+    "note": "'Integrations' page = 連携."
+  },
+  {
+    "en": "webhook",
+    "ja": "Webhook",
+    "note": "Keep."
+  },
+  {
+    "en": "API key",
+    "ja": "APIキー",
+    "note": "Personal keys = 個人キー; workspace keys = ワークスペースキー."
+  },
+  {
+    "en": "import / export",
+    "ja": "インポート / エクスポート"
+  },
+  {
+    "en": "plan",
+    "ja": "プラン"
+  },
+  {
+    "en": "public / private",
+    "ja": "公開 / 非公開"
+  },
+  {
+    "en": "team only",
+    "ja": "チームのみ"
+  },
+  {
+    "en": "visibility",
+    "ja": "公開範囲"
+  },
+  {
+    "en": "draft",
+    "ja": "下書き"
+  },
+  {
+    "en": "publish / published",
+    "ja": "公開 / 公開済み"
+  },
+  {
+    "en": "archive / archived",
+    "ja": "アーカイブ / アーカイブ済み"
+  },
+  {
+    "en": "save / save changes",
+    "ja": "保存 / 変更を保存"
+  },
+  {
+    "en": "delete / remove",
+    "ja": "削除",
+    "note": "'Remove' from a list or member = 削除; remove a tag = 外す."
+  },
+  {
+    "en": "try again / retry",
+    "ja": "再試行",
+    "note": "In a sentence: もう一度お試しください。"
+  },
+  {
+    "en": "filter",
+    "ja": "フィルター"
+  },
+  {
+    "en": "new (create button)",
+    "ja": "新規作成",
+    "note": "'New post' button = 新規投稿; adjective 'New' badge = 新着."
+  },
+  {
+    "en": "next / previous (page)",
+    "ja": "次へ / 前へ"
+  },
+  {
+    "en": "loading… / saving…",
+    "ja": "読み込み中… / 保存中…",
+    "note": "All '…ing' progress strings: <noun>中…"
+  }
+]

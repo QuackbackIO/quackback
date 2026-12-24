@@ -6,6 +6,7 @@
  * revives an old key. Moving between team roles keeps the keys, capped at the
  * lower role.
  */
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -55,13 +56,16 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-/** A teammate who has signed in, so they can be added back to the team later. */
+/** A teammate who has signed in with a verified email, so they can be added back to the team later. */
 async function seedTeammate(role: 'admin' | 'member') {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
-  await testDb
-    .insert(user)
-    .values({ id: userId, name: `Teammate ${role}`, email: `departure-${suffix()}@example.com` })
+  await testDb.insert(user).values({
+    id: userId,
+    name: `Teammate ${role}`,
+    email: `departure-${suffix()}@example.com`,
+    emailVerified: true,
+  })
   await testDb
     .insert(principal)
     .values({ id: principalId, userId, role, type: 'user', createdAt: new Date() })
@@ -94,7 +98,10 @@ async function keyRow(apiKey: ApiKey) {
 }
 
 async function readd(principalId: PrincipalId, manager: PrincipalId) {
-  await updateMemberRole(principalId, 'member', manager, null, undefined, { granterRole: 'admin' })
+  await updateMemberRole(principalId, 'member', manager, null, undefined, {
+    granterPermissions: ALL_PERMISSIONS,
+    granterRole: 'admin',
+  })
 }
 
 /** Adding someone to the team reads the workspace settings row; make sure one exists. */
@@ -170,6 +177,7 @@ describe.skipIf(!fixture.available)('API keys end with team membership (real Pos
     const { creator, manager, apiKey, token } = await seedAdminKey()
 
     await updateMemberRole(creator.principalId, 'member', manager.principalId, null, undefined, {
+      granterPermissions: ALL_PERMISSIONS,
       granterRole: 'admin',
     })
 

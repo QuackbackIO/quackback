@@ -4,7 +4,7 @@
  * Handles status change operations for posts.
  */
 
-import { db, posts, boards, postStatuses, eq } from '@/lib/server/db'
+import { db, posts, boards, postStatuses, eq, type Transaction } from '@/lib/server/db'
 import { type PostId, type PostStatusId, type UserId, type PrincipalId } from '@quackback/ids'
 import { dispatchPostStatusChanged, buildEventActor } from '@/lib/server/events/dispatch'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
@@ -27,6 +27,8 @@ import {
  * own comment, and the status email and bell carry it.
  */
 export interface StatusChangeCommentInput {
+  /** Apply accompanying edits inside the comment transaction and return the new title. */
+  writeFields?: (tx: Transaction) => Promise<string>
   /** Markdown, as a comment's content is. */
   content: string
   contentJson?: TiptapContent | null
@@ -130,13 +132,25 @@ export async function changeStatus(
   const previousStatusName = prevStatus?.name ?? 'Open'
 
   if (options.comment) {
-    return changeStatusWithComment(postId, statusId, options.comment, notifySubscribers, {
-      boardSlug: board.slug,
-      changed: existingPost.statusId !== statusId,
-      previousStatus: previousStatusName,
-      previousCategory: prevStatus?.category ?? null,
-      newStatus,
-    })
+    const result = await changeStatusWithComment(
+      postId,
+      statusId,
+      options.comment,
+      notifySubscribers,
+      {
+        boardSlug: board.slug,
+        changed: existingPost.statusId !== statusId,
+        previousStatus: previousStatusName,
+        previousCategory: prevStatus?.category ?? null,
+        newStatus,
+      }
+    )
+    if (existingPost.statusId !== statusId) {
+      void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+        m.markTriedForTestPost(postId)
+      )
+    }
+    return result
   }
 
   const eventActor = buildEventActor(actor)
@@ -231,6 +245,9 @@ export async function changeStatus(
     ? { ...outcome.opened, followers: await heldNoticeFollowers(postId, actor.principalId) }
     : null
 
+  // A test idea given a status finishes the launch plan's feedback try-out.
+  void import('@/lib/server/domains/onboarding/try-it').then((m) => m.markTriedForTestPost(postId))
+
   createActivity({
     postId,
     principalId: actor.principalId,
@@ -288,7 +305,7 @@ async function changeStatusWithComment(
     { postId, content: comment.content, contentJson: comment.contentJson, statusId },
     comment.author,
     comment.actor,
-    { statusChange: { notifySubscribers } }
+    { statusChange: { notifySubscribers }, writeFields: comment.writeFields }
   )
   const updatedPost = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
   if (!updatedPost) {

@@ -17,6 +17,7 @@ import {
 import { readJsonBody } from '@/lib/server/domains/api/request'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { Int4Schema } from '@/lib/shared/schemas/taxonomy'
 import type { MaintenanceWindowView } from '@/lib/server/domains/status'
 
 const iso = (value: Date | null) => value?.toISOString() ?? null
@@ -53,7 +54,7 @@ const fields = {
   startsOn: z.string(),
   startTime: z.string(),
   timezone: z.string(),
-  durationMinutes: z.number().int(),
+  durationMinutes: Int4Schema,
   repeat: z.enum(['none', 'daily', 'weekly', 'monthly']),
   repeatDays: z.array(z.number().int()).max(7),
 }
@@ -137,16 +138,16 @@ export async function updateMaintenanceWindowHandler(request: Request, id: strin
     if (body instanceof Response) return body
     const status = await import('@/lib/server/domains/status')
     const { paused, monitorIds: ids, ...rest } = body
-    let view = await status.getMaintenanceWindow(target)
-    if (Object.keys(rest).length > 0 || ids) {
-      view = await status.updateMaintenanceWindow(target, {
-        ...rest,
-        ...(ids ? { componentIds: monitorIds(ids) } : {}),
-      })
-    }
-    if (paused !== undefined && paused !== (view.pausedAt !== null)) {
-      view = await status.setMaintenanceWindowPaused(target, paused)
-    }
+    const view =
+      Object.keys(rest).length > 0 || ids
+        ? await status.updateMaintenanceWindow(target, {
+            ...rest,
+            paused,
+            ...(ids ? { componentIds: monitorIds(ids) } : {}),
+          })
+        : paused !== undefined
+          ? await status.setMaintenanceWindowPaused(target, paused)
+          : await status.getMaintenanceWindow(target)
     return successResponse(serializeMaintenanceWindow(view))
   } catch (error) {
     return handleDomainError(error)

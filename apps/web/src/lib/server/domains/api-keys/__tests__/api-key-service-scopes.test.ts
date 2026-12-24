@@ -1,11 +1,12 @@
 /**
  * createApiKey scope handling: validates the requested scopes against the
  * vocabulary, stores them as a JSON array, and returns the parsed scopes on
- * the created key. Omitted scopes store NULL (legacy full-authority key).
+ * the created key. A personal key without scopes stores NULL (full authority);
+ * a workspace key without scopes is refused.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { PrincipalId } from '@quackback/ids'
+import type { PrincipalId, RoleId } from '@quackback/ids'
 
 const mockInsertValues = vi.fn()
 const mockFindFirst = vi.fn()
@@ -61,6 +62,11 @@ vi.mock('@/lib/server/domains/principals/principal.factory', () => ({
   syncPrincipalProfileById: vi.fn(),
 }))
 
+vi.mock('@/lib/server/policy/permissions', async () => ({
+  permissionsForPrincipal: async () =>
+    new Set((await import('@/lib/shared/permissions')).ALL_PERMISSIONS),
+}))
+
 const { createApiKey } = await import('../api-key.service')
 const { ValidationError } = await import('@/lib/shared/errors')
 
@@ -68,7 +74,7 @@ const CREATOR = 'principal_creator' as PrincipalId
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockFindFirst.mockResolvedValue({ role: 'admin' })
+  mockFindFirst.mockResolvedValue({ role: 'admin', type: 'user', blockedAt: null })
 })
 
 describe('createApiKey scopes', () => {
@@ -119,6 +125,41 @@ describe('createApiKey scopes', () => {
     await expect(
       createApiKey({ name: 'k', scopes: ['read:everything' as never, 'read:feedback'] }, CREATOR)
     ).rejects.toThrow(ValidationError)
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('refuses personal scopes on workspace keys before creating a principal', async () => {
+    for (const scope of [
+      'read:billing',
+      'write:billing',
+      'read:access',
+      'write:access',
+      'read:account',
+      'write:account',
+      'read:exports',
+      'write:exports',
+    ] as const) {
+      await expect(
+        createApiKey(
+          { name: 'integration', kind: 'workspace', roleId: 'role_any' as RoleId, scopes: [scope] },
+          CREATOR
+        )
+      ).rejects.toThrow('Unknown API key scope')
+    }
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('refuses a workspace key without scopes, before anything is written', async () => {
+    const granter = { permissions: [], role: 'admin' as const }
+    for (const scopes of [undefined, null]) {
+      await expect(
+        createApiKey(
+          { name: 'k', kind: 'workspace', roleId: 'role_any' as RoleId, scopes },
+          CREATOR,
+          granter
+        )
+      ).rejects.toThrow('Select at least one scope')
+    }
     expect(mockInsertValues).not.toHaveBeenCalled()
   })
 

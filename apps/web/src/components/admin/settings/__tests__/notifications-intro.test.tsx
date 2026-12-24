@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -41,7 +42,7 @@ const preferences = {
 
 describe('NotificationsIntro', () => {
   it('says these are the teammate own notifications', () => {
-    render(<NotificationsIntro />)
+    renderInEnglish(<NotificationsIntro />)
     expect(screen.getByTestId('notifications-intro').textContent).toContain(
       'These are your own notifications.'
     )
@@ -49,7 +50,7 @@ describe('NotificationsIntro', () => {
 
   it('points a teammate who can open Settings › Email at the Emails tab', () => {
     permissions = ['settings.manage']
-    render(<NotificationsIntro />)
+    renderInEnglish(<NotificationsIntro />)
     const link = screen.getByRole('link', { name: 'Settings › Email' })
     expect(link.getAttribute('href')).toBe('/admin/settings/email?tab=emails')
     expect(screen.getByTestId('notifications-intro').textContent).toContain(
@@ -59,13 +60,13 @@ describe('NotificationsIntro', () => {
 
   it('opens to a module owner too', () => {
     permissions = ['changelog.manage']
-    render(<NotificationsIntro />)
+    renderInEnglish(<NotificationsIntro />)
     expect(screen.getByRole('link', { name: 'Settings › Email' })).toBeTruthy()
   })
 
   it('shows no link to a teammate who cannot open the Email page', () => {
     permissions = ['feedback.view']
-    render(<NotificationsIntro />)
+    renderInEnglish(<NotificationsIntro />)
     expect(screen.queryByRole('link')).toBeNull()
   })
 })
@@ -73,7 +74,7 @@ describe('NotificationsIntro', () => {
 describe('the portal preferences form', () => {
   it('shows neither the admin intro nor the Settings › Email link', () => {
     permissions = ['settings.manage']
-    render(
+    renderInEnglish(
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="en" defaultLocale="en">
           <NotificationMatrixForm surface="portal" initialPreferences={preferences} />

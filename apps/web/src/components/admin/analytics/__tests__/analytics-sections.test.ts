@@ -16,7 +16,7 @@ describe('SECTION_NAV_ITEMS', () => {
   })
 
   it('names the assistant section Quackback AI', () => {
-    expect(item('ai').label).toBe('Quackback AI')
+    expect(item('ai').label.defaultMessage).toBe('Quackback AI')
   })
 })
 

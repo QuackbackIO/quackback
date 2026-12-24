@@ -164,6 +164,17 @@ describe('autosave error ownership', () => {
     expect(toastError).toHaveBeenCalledWith("Couldn't save. Resume the channel before enabling it.")
   })
 
+  it('prints a server reason holding a replacement pattern as it was written', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: { ...AUTOSAVE, showServerMessage: true },
+      mutationFn: async () => Promise.reject(new Error('The name "$&$\'" is taken.')),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith('Couldn\'t save. The name "$&$\'" is taken.')
+  })
+
   it('never prints a failure nobody worded, even when the mutation shows server reasons', async () => {
     const client = clientWithHandler()
     const mutation = client.getMutationCache().build(client, {
@@ -203,5 +214,131 @@ describe('autosave error ownership', () => {
     })
     await expect(other.execute(undefined)).rejects.toThrow()
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+  })
+})
+
+const { setErrorNoticeWords } = await import('../error-notice-words')
+const { ENGLISH_NOTICE_WORDS } = await import('@/lib/shared/describe-error')
+
+describe('autosave toasts in the page language', () => {
+  const german = {
+    ...ENGLISH_NOTICE_WORDS,
+    saveFailed: 'Speichern fehlgeschlagen',
+    saveTryAgain: 'Speichern fehlgeschlagen. Versuch es noch einmal.',
+    saveFailedReason: 'Speichern fehlgeschlagen. {reason}',
+    codes: { MANAGED_SETTING: 'Diese Einstellung wird von der Bereitstellung verwaltet.' },
+  }
+
+  it('asks to try again in the page language', async () => {
+    const restore = setErrorNoticeWords(german)
+    try {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () => Promise.reject(new Error('internal detail')),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith(german.saveTryAgain)
+    } finally {
+      restore()
+    }
+  })
+
+  it('names a refusal worded by code, even when the mutation does not ask for server reasons', async () => {
+    const restore = setErrorNoticeWords(german)
+    try {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () =>
+          Promise.reject(
+            Object.assign(
+              new Error('This AI agent setting is managed by your deployment configuration.'),
+              {
+                code: 'MANAGED_SETTING',
+              }
+            )
+          ),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith(
+        'Speichern fehlgeschlagen. Diese Einstellung wird von der Bereitstellung verwaltet.'
+      )
+    } finally {
+      restore()
+    }
+  })
+
+  it('names a refusal worded by code in English with the server sentence', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: AUTOSAVE,
+      mutationFn: async () =>
+        Promise.reject(
+          Object.assign(
+            new Error('This AI agent setting is managed by your deployment configuration.'),
+            {
+              code: 'MANAGED_SETTING',
+            }
+          )
+        ),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith(
+      "Couldn't save. This AI agent setting is managed by your deployment configuration."
+    )
+  })
+})
+
+describe('autosave toasts for plan refusals', () => {
+  // A plan refusal reaches the client as a plain Error carrying the server's
+  // sentence and its code. Its code is worded, so the toast names the reason
+  // instead of asking to try again; a page with its own upgrade prompt owns it.
+  const planRefusal = () =>
+    Object.assign(new Error('Help center languages are limited to 2 on your plan.'), {
+      code: 'TIER_LIMIT_EXCEEDED',
+    })
+
+  it('names the plan refusal in English, even when the mutation does not ask for server reasons', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: AUTOSAVE,
+      mutationFn: async () => Promise.reject(planRefusal()),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith(
+      "Couldn't save. Help center languages are limited to 2 on your plan."
+    )
+  })
+
+  it.each(['CUSTOM_ROLES_LOCKED', 'INTEGRATIONS_PAUSED', 'HC_LOCALE_LIMIT'])(
+    'names the %s refusal instead of asking to try again',
+    async (code) => {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () => Promise.reject(Object.assign(new Error('Plan says no.'), { code })),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith("Couldn't save. Plan says no.")
+    }
+  )
+
+  it('stays silent when the page shows its own upgrade prompt for the refusal', async () => {
+    // The portal publish owns plan refusals this way and opens its upgrade prompt.
+    const { isPlanRefusal } = await import('@/lib/shared/describe-upgrade')
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: { ...AUTOSAVE, showServerMessage: true, ownsError: isPlanRefusal },
+      mutationFn: async () => Promise.reject(Object.assign(planRefusal(), { statusCode: 402 })),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(toastError).not.toHaveBeenCalled()
   })
 })

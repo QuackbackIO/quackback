@@ -8,7 +8,7 @@
  *
  * Runs inside the test-DB fixture's always-rolled-back transaction.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -36,7 +36,9 @@ import { getUptimeSeries } from '../status.public'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-const now = new Date()
+// A fixed midday, so today always has twelve checked hours behind it and no
+// seed lands across UTC midnight. Only Date is faked: the driver's timers run.
+const now = new Date(Date.UTC(2026, 5, 15, 12))
 const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
 const yesterday = todayStart - DAY
 const YESTERDAY = new Date(yesterday).toISOString().slice(0, 10)
@@ -55,6 +57,12 @@ const fixture = await createDbTestFixture({
 })
 
 describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now })
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
   beforeEach(async () => {
     await fixture.begin()
     const created = new Date(todayStart - 10 * DAY)
@@ -190,7 +198,7 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
         firstUpAt: created,
         createdAt: created,
       })
-      const hours = Math.max(1, Math.floor((now.getTime() - todayStart) / HOUR))
+      const hours = (now.getTime() - todayStart) / HOUR
       await testDb.insert(statusMonitorRollups).values(
         Array.from({ length: hours }, (_, hour) => ({
           componentId: TODAY_MONITOR,
@@ -203,8 +211,7 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
       )
       await testDb.insert(statusMonitorDowntimes).values({
         componentId: TODAY_MONITOR,
-        // Inside today, however early the test runs.
-        startedAt: new Date(Math.max(todayStart, now.getTime() - 30 * 60_000)),
+        startedAt: new Date(now.getTime() - 30 * 60_000),
         endedAt,
         endReason: endedAt ? endReason : null,
         state,

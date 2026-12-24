@@ -52,6 +52,21 @@ describe('normalizeDomain', () => {
     expect(normalizeDomain('   ')).toBeNull()
   })
 
+  it.each([
+    'acme.com/path',
+    'acme.com#fragment',
+    'acme.com?x',
+    'acme.com\\path',
+    'acme..com',
+    '-bad.acme.com',
+    'a'.repeat(64) + '.com',
+    '127.1',
+    '%61cme.com',
+  ])('refuses malformed input before matching a trusted domain %s', (value) => {
+    expect(normalizeDomain(value)).toBeNull()
+    expect(emailDomain('member@' + value)).toBeNull()
+  })
+
   it('accepts a valid public FQDN', () => {
     expect(normalizeDomain('acme.com')).toBe('acme.com')
     expect(normalizeDomain('mail.acme.co.uk')).toBe('mail.acme.co.uk')

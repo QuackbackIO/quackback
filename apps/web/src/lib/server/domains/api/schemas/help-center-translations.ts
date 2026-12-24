@@ -10,13 +10,19 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
-import { TimestampSchema } from './common'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { MarkdownBodySchema, NotFoundErrorSchema, TimestampSchema } from './common'
 import { errorResponses } from './errors'
 import { ArticleTranslationSummarySchema } from './help-center'
 
 const MANAGE = 'Requires the help_center.manage permission.'
-const featureOff = { 404: { description: 'Not found, or the help center feature is disabled' } }
-const LANGUAGES = 'en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk'
+const featureOff = {
+  404: {
+    description: 'Not found, or the help center feature is disabled',
+    content: { 'application/json': { schema: NotFoundErrorSchema } },
+  },
+}
+const LANGUAGES = SUPPORTED_LOCALES.join(', ')
 
 const articleIdParam = {
   name: 'articleId',
@@ -43,7 +49,7 @@ const localeParam = {
 const PutArticleTranslationBody = createRequestBodySchema({
   title: z.string().min(1).max(200),
   description: z.string().max(300).nullable().optional(),
-  content: z.string().min(1).meta({
+  content: MarkdownBodySchema.meta({
     description: 'The body as Markdown; the formatted body readers see is built from it',
   }),
   status: z.enum(['draft', 'published']).optional().meta({

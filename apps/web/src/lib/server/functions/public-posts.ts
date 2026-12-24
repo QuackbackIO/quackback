@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod'
+import { withFeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import {
   type PostId,
@@ -46,10 +47,9 @@ import {
   withVisitorPostCapCopy,
 } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 import {
-  anonPostRetryAfter,
   anonVoteRetryAfter,
   checkAnonVoteRateLimit,
-  reserveAnonPostSlot,
+  prepareAnonPostCharge,
 } from '@/lib/server/utils/anon-rate-limit'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { getPostPermissions } from '@/lib/server/domains/posts/post.permissions'
@@ -67,6 +67,11 @@ import { logger } from '@/lib/server/logger'
 import { toIsoStringOrNull } from '@/lib/shared/utils'
 import { roadmapIdSchema, postStatusIdSchema } from '@quackback/ids/zod'
 import { ForbiddenError, NotFoundError, RateLimitError } from '@/lib/shared/errors'
+import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import {
+  signInToAttachRefusal,
+  withAttachmentRefusals,
+} from '@/lib/server/domains/files/files.refusal'
 
 const log = logger.child({ component: 'public-posts' })
 
@@ -79,6 +84,11 @@ const userEditPostSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   content: z.string().max(10000),
   contentJson: tiptapContentSchema.optional(),
+  /** The post's whole set of files. Omitted leaves them alone; [] clears. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const userDeletePostSchema = z.object({
@@ -271,40 +281,53 @@ export const userEditPostFn = createServerFn({ method: 'POST' })
     if (!access.granted) {
       throw new ForbiddenError('PORTAL_ACCESS_REQUIRED', 'Portal access required')
     }
-    const ctx = await requireAuth()
-    const { postId: postIdRaw, title, content, contentJson } = data
-    const postId = postIdRaw as PostId
-
-    // Per-post audience gate — see assertPostViewable. The author-check
-    // inside userEditPost is sufficient for "only the author edits",
-    // but we still need to refuse to confirm existence to callers who
-    // can't see the post under its board's audience.
-    const { assertPostViewable } = await import('@/lib/server/domains/posts/post.access')
-    const policyActor = await policyActorFromAuth(ctx)
-    await assertPostViewable(postId, policyActor)
-
-    // Build actor info for permission check
-    const actor = {
-      principalId: ctx.principal.id,
-      role: ctx.principal.role,
-    }
-
-    const sanitizedContentJson = contentJson ? sanitizeTiptapContent(contentJson) : undefined
-    const result = await userEditPost(
-      postId,
-      { title, content, contentJson: sanitizedContentJson },
-      actor
-    )
-
-    log.info({ post_id: result.id }, 'user edited post')
-    // Serialize Date fields
-    return {
-      ...result,
-      createdAt: result.createdAt.toISOString(),
-      updatedAt: result.updatedAt.toISOString(),
-      deletedAt: result.deletedAt?.toISOString() || null,
-    }
+    return runUserEditPost(await requireAuth(), data)
   })
+
+/** The author edits their post, and its files when `attachments` is sent. */
+export const runUserEditPost = createServerOnlyFn(async function runUserEditPost(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: UserEditPostInput
+) {
+  const signIn = signInToAttachRefusal(ctx.principal.type, data.attachments)
+  if (signIn) return signIn
+  const { postId: postIdRaw, title, content, contentJson, attachments } = data
+  const postId = postIdRaw as PostId
+
+  // Per-post audience gate — see assertPostViewable. The author-check
+  // inside userEditPost is sufficient for "only the author edits",
+  // but we still need to refuse to confirm existence to callers who
+  // can't see the post under its board's audience.
+  const { assertPostViewable } = await import('@/lib/server/domains/posts/post.access')
+  const policyActor = await policyActorFromAuth(ctx)
+  await assertPostViewable(postId, policyActor)
+
+  // Build actor info for permission check
+  const actor = {
+    principalId: ctx.principal.id,
+    role: ctx.principal.role,
+  }
+
+  const sanitizedContentJson = contentJson
+    ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+    : undefined
+  const result = await withAttachmentRefusals(() =>
+    userEditPost(postId, { title, content, contentJson: sanitizedContentJson, attachments }, actor)
+  )
+  if (isAttachmentRefusal(result)) return result
+
+  log.info({ post_id: result.id }, 'user edited post')
+  const { ownerAttachmentsForClient } = await import('@/lib/server/domains/files/files.links')
+  // Serialize Date fields
+  return {
+    ...result,
+    // The row names stored objects: a client gets the stable links instead.
+    attachments: ownerAttachmentsForClient({ postId: result.id }, result.attachments),
+    createdAt: result.createdAt.toISOString(),
+    updatedAt: result.updatedAt.toISOString(),
+    deletedAt: result.deletedAt?.toISOString() || null,
+  }
+})
 
 /**
  * User soft-deletes their own post.
@@ -356,7 +379,11 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
 ): Promise<{ voted: boolean; voteCount: number }> {
   log.debug({ post_id: data.postId }, 'toggle vote')
   // A blocked person may only take back a vote they gave.
-  const blockedAnswer = await blockedVoteToggle(data.postId as PostId, ctx.principal.id)
+  const blockedAnswer = await blockedVoteToggle(
+    data.postId as PostId,
+    ctx.principal.id,
+    data.desiredVoted
+  )
   if (blockedAnswer) return blockedAnswer
   // Per-post audience gate: portal-access alone is not enough — an
   // authenticated caller could still vote on a team-only / segment-
@@ -393,7 +420,7 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
     }
   }
 
-  const result = await voteOnPost(data.postId as PostId, ctx.principal.id)
+  const result = await voteOnPost(data.postId as PostId, ctx.principal.id, data.desiredVoted)
   log.debug(
     { voted: result.voted, count: result.voteCount, principal_type: ctx.principal.type },
     'toggle vote results'
@@ -422,7 +449,18 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
 ) {
   log.debug({ board_id: data.boardId }, 'create public post')
   await assertNotBlocked(ctx.principal.id)
-  const { boardId: boardIdRaw, title, content, contentJson, metadata, customFields } = data
+  // Only a signed-in person attaches files; an anonymous visitor is told so.
+  const signIn = signInToAttachRefusal(ctx.principal.type, data.attachments)
+  if (signIn) return signIn
+  const {
+    boardId: boardIdRaw,
+    title,
+    content,
+    contentJson,
+    metadata,
+    customFields,
+    attachments,
+  } = data
   const boardId = boardIdRaw as BoardId
 
   // Resolve the actor first so getPublicBoardById can apply
@@ -451,6 +489,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     throw new Error('insufficient_permission:post.create')
   }
 
+  let anonymousAddress: string | undefined
   // Block anonymous users unless the workspace master switch allows
   // anonymous interaction. Per-board submit tiers are checked
   // downstream inside createPost via canCreatePost; this is the
@@ -464,13 +503,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     }
     // Boards can take ideas without an account, so cap how many one address
     // can post in an hour, across every anonymous identity it mints.
-    const ip = clientIp()
-    if (!actor.testFeedback?.canSubmit && !(await reserveAnonPostSlot(ip))) {
-      throw new RateLimitError(
-        await anonPostRetryAfter(ip),
-        'Too many posts, please try again later'
-      )
-    }
+    if (!actor.testFeedback?.canSubmit) anonymousAddress = clientIp()
   } else if (!principalRecord) {
     throw new ForbiddenError('POST_CREATE_DENIED', 'You must be a member to submit feedback.')
   }
@@ -484,23 +517,49 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     actor,
   }
 
+  const createOnce: typeof createPost = (input, writer, options) =>
+    withFeedbackReceipt('post', writer.principalId, data, async (receipt) => {
+      const request = receipt ? { ...options, receipt } : options
+      if (anonymousAddress === undefined || receipt?.savedId) {
+        return createPost(input, writer, request)
+      }
+
+      const charge = await prepareAnonPostCharge(anonymousAddress)
+      return createPost(input, writer, {
+        ...request,
+        async afterInsert(tx, id) {
+          // The receipt race has been decided. The charge rolls back with the post.
+          await charge(tx)
+          await options?.afterInsert?.(tx, id)
+        },
+      })
+    })
+
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
-  const post = await withVisitorPostCapCopy(() =>
-    createPost(
-      {
-        boardId,
-        title,
-        content,
-        contentJson: contentJson ? sanitizeTiptapContent(contentJson) : undefined,
-        statusId: defaultStatus?.id,
-        widgetMetadata: metadata,
-        customFields,
-      },
-      author,
-      { headers: getRequestHeaders() }
+  const created = await withAttachmentRefusals(() =>
+    withVisitorPostCapCopy(() =>
+      createOnce(
+        {
+          boardId,
+          title,
+          content,
+          contentJson: contentJson
+            ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+            : undefined,
+          statusId: defaultStatus?.id,
+          widgetMetadata: metadata,
+          customFields,
+          attachments,
+        },
+        author,
+        { headers: getRequestHeaders() }
+      )
     )
   )
+  if (isAttachmentRefusal(created)) return created
+  const post = created
+  const { ownerAttachmentsForClient } = await import('@/lib/server/domains/files/files.links')
 
   log.info({ post_id: post.id }, 'created public post')
   return {
@@ -512,6 +571,8 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     createdAt: post.createdAt.toISOString(),
     // Held for review: only the author sees it until the team approves it.
     pendingReview: post.moderationState === 'pending',
+    // The row names stored objects: a client gets the stable links instead.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: {
       id: board.id,
       name: board.name,

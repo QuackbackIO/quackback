@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest'
+import type { MessageDescriptor } from 'react-intl'
 import { EMAIL_PURPOSES, type EmailPurposeId } from '@quackback/email/purposes'
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/shared/types/settings'
+import { englishIntl } from '@/test/english-intl'
 import { senderSurfacesFor } from '../sender-tab'
 import {
   EMAIL_ROWS,
-  SECURITY_EMAILS,
+  SECURITY_ROWS,
+  alwaysSentRows,
   buildEmailGroups,
+  rowAudience,
   rowMode,
   rowNeedsConfirm,
-  rowSentTo,
-  securityMatches,
   turnOffCopy,
+  type EmailGroupView,
+  type EmailRowDef,
   type SwitchState,
 } from '../email-rows'
 
+const intl = englishIntl
+const say = (descriptor: MessageDescriptor) => intl.formatMessage(descriptor)
+const groupNames = (groups: readonly EmailGroupView[]) => groups.map((g) => say(g.name))
+const build = buildEmailGroups
+const turnOff = (r: EmailRowDef, stopping?: readonly EmailPurposeId[]) =>
+  turnOffCopy(intl, r, stopping)
 const ALL_ON = {
   feedback: true,
   supportInbox: true,
@@ -48,11 +58,34 @@ describe('Emails tab rows', () => {
   })
 
   it('lists every sign-in and security email, all always sent', () => {
-    expect(SECURITY_EMAILS.map((e) => e.id)).toEqual(
+    expect(SECURITY_ROWS.map((r) => r.key)).toEqual(
       EMAIL_PURPOSES.filter((p) => p.module === 'security').map((p) => p.id)
     )
-    expect(SECURITY_EMAILS).toHaveLength(8)
-    for (const e of SECURITY_EMAILS) expect(e.name).not.toContain('.')
+    for (const r of SECURITY_ROWS) {
+      expect(rowMode(r), r.key).toBe('always')
+      expect(say(rowAudience(r))).toBe('Account holders')
+    }
+  })
+
+  it('lists what nobody can turn off apart from the groups, for the modules that are on', () => {
+    const names = (flags: typeof ALL_ON) => alwaysSentRows(flags).map((r) => say(r.name))
+    expect(names(ALL_ON)).toEqual([
+      'Reply from your team',
+      'Subscription confirmation',
+      ...SECURITY_ROWS.map((r) => say(r.name)),
+    ])
+    expect(
+      names({ ...ALL_ON, supportInbox: false, supportTickets: false, statusPage: false })
+    ).toEqual(SECURITY_ROWS.map((r) => say(r.name)))
+    const grouped = build({ switches: switches(), flags: ALL_ON }).flatMap((g) => [
+      ...g.rows,
+      ...g.ticketRows,
+    ])
+    expect(grouped.map(rowMode)).not.toContain('always')
+    // Between them, every email once.
+    expect([...grouped, ...alwaysSentRows(ALL_ON)].map((r) => r.key).sort()).toEqual(
+      [...EMAIL_ROWS, ...SECURITY_ROWS].map((r) => r.key).sort()
+    )
   })
 
   it('puts switch rows first in each group', () => {
@@ -68,33 +101,29 @@ describe('Emails tab rows', () => {
   })
 
   it('names who gets each row in plain words', () => {
-    expect(rowSentTo(row('status-update'))).toBe('Customers and team')
-    expect(rowSentTo(row('new-message'))).toBe('Your team')
-    expect(rowSentTo(row('closing-message'))).toBe('Customers')
-    expect(rowSentTo(row('ticket-resolved'))).toBe('Customers and team')
-    expect(rowSentTo(row('changelog-entry'))).toBe('Subscribers')
+    const sentTo = (key: string) => say(rowAudience(row(key)))
+    expect(sentTo('status-update')).toBe('Customers and team')
+    expect(sentTo('new-message')).toBe('Your team')
+    expect(sentTo('closing-message')).toBe('Customers')
+    expect(sentTo('ticket-resolved')).toBe('Customers and team')
+    expect(sentTo('changelog-entry')).toBe('Subscribers')
   })
 
   it('groups in settings-menu order with Tickets under Support', () => {
-    const groups = buildEmailGroups({ switches: switches(), flags: ALL_ON })
-    expect(groups.map((g) => g.name)).toEqual([
-      'Feedback & Roadmaps',
-      'Support',
-      'Changelog',
-      'Status',
-    ])
+    const groups = build({ switches: switches(), flags: ALL_ON })
+    expect(groupNames(groups)).toEqual(['Feedback & Roadmaps', 'Support', 'Changelog', 'Status'])
     const support = groups.find((g) => g.key === 'support')!
-    expect(support.ticketRows.map((r) => r.name)).toEqual([
+    expect(support.ticketRows.map((r) => say(r.name))).toEqual([
       'Ticket received',
       'Ticket resolved',
       'Ticket reply',
       'Assigned ticket',
     ])
-    expect(support.rows.map((r) => r.name)).toContain('Reply while offline')
+    expect(support.rows.map((r) => say(r.name))).toContain('Reply while offline')
   })
 
   it('hides the groups of modules that are off, Feedback included', () => {
-    const groups = buildEmailGroups({
+    const groups = build({
       switches: switches(),
       flags: {
         feedback: true,
@@ -105,7 +134,7 @@ describe('Emails tab rows', () => {
       },
     })
     expect(groups.map((g) => g.key)).toEqual(['feedback'])
-    const none = buildEmailGroups({
+    const none = build({
       switches: switches(),
       flags: {
         ...ALL_ON,
@@ -120,82 +149,26 @@ describe('Emails tab rows', () => {
   })
 
   it('shows the Tickets sub-group only with tickets on, and Support with tickets alone', () => {
-    const inboxOnly = buildEmailGroups({
+    const inboxOnly = build({
       switches: switches(),
       flags: { ...ALL_ON, supportTickets: false },
     }).find((g) => g.key === 'support')!
     expect(inboxOnly.ticketRows).toEqual([])
-    const ticketsOnly = buildEmailGroups({
+    const ticketsOnly = build({
       switches: switches(),
       flags: { ...ALL_ON, supportInbox: false },
     }).find((g) => g.key === 'support')!
     expect(ticketsOnly.ticketRows).toHaveLength(4)
   })
 
-  it('filters rows by name and drops groups left empty', () => {
-    const groups = buildEmailGroups({ switches: switches(), flags: ALL_ON, query: ' ticket R' })
-    expect(groups.map((g) => g.key)).toEqual(['support'])
-    expect(groups[0].rows).toEqual([])
-    expect(groups[0].ticketRows.map((r) => r.name)).toEqual([
-      'Ticket received',
-      'Ticket resolved',
-      'Ticket reply',
-    ])
-    expect(securityMatches('ticket r')).toEqual([])
-    expect(securityMatches('password').map((e) => e.name)).toEqual(['Password reset'])
-    expect(securityMatches('sign-in and')).toHaveLength(8)
-  })
-
-  it('finds a module by its heading: every email of that module', () => {
-    const keysFor = (query: string, flags: typeof ALL_ON = ALL_ON) =>
-      buildEmailGroups({ switches: switches(), flags, query }).map((g) => ({
-        key: g.key,
-        rows: g.rows.map((r) => r.key),
-        ticketRows: g.ticketRows.map((r) => r.key),
-      }))
-    const all = (group: string) => EMAIL_ROWS.filter((r) => r.group === group)
-
-    expect(keysFor('changelog')).toEqual([
-      { key: 'changelog', rows: ['changelog-entry'], ticketRows: [] },
-    ])
-    expect(keysFor(' Feedback')).toEqual([
-      {
-        key: 'feedback',
-        rows: all('feedback').map((r) => r.key),
-        ticketRows: [],
-      },
-    ])
-    expect(keysFor('roadmaps')[0]?.key).toBe('feedback')
-    // The Tickets sub-heading finds the ticket emails, not the rest of Support.
-    expect(keysFor('Tickets')).toEqual([
-      {
-        key: 'support',
-        rows: [],
-        ticketRows: all('support')
-          .filter((r) => r.tickets)
-          .map((r) => r.key),
-      },
-    ])
-    // The Support heading finds the ticket emails too: they sit under it.
-    const support = keysFor('support')
-    expect(support.map((g) => g.key)).toEqual(['support'])
-    expect([...support[0].rows, ...support[0].ticketRows].sort()).toEqual(
-      all('support')
-        .map((r) => r.key)
-        .sort()
-    )
-    // A module that is off stays hidden, even searched for by name.
-    expect(keysFor('changelog', { ...ALL_ON, changelog: false })).toEqual([])
-    expect(keysFor('tickets', { ...ALL_ON, supportTickets: false })).toEqual([])
-  })
-
   it('gives a switch the viewer cannot change its reason', () => {
-    const feedback = buildEmailGroups({
+    const feedback = build({
       switches: switches({ 'feedback.moderation_decision': { canChange: false } }),
       flags: ALL_ON,
     })[0]
     const moderation = feedback.rows.find((r) => r.key === 'moderation-decision')!
-    expect(moderation).toMatchObject({ canChange: false, lockedReason: 'Needs Moderation access' })
+    expect(moderation.canChange).toBe(false)
+    expect(say(moderation.lockedReason!)).toBe('Needs Moderation access')
     expect(feedback.rows.find((r) => r.key === 'new-comment')).toMatchObject({
       canChange: true,
       lockedReason: null,
@@ -203,16 +176,16 @@ describe('Emails tab rows', () => {
   })
 
   it('shows a half-off combined row as off, saying who still gets it', () => {
-    const support = buildEmailGroups({
+    const support = build({
       switches: switches({ 'tickets.resolved': { on: false } }),
       flags: ALL_ON,
     }).find((g) => g.key === 'support')!
     expect(support.ticketRows.find((r) => r.key === 'ticket-resolved')).toMatchObject({
       on: false,
-      onlyTo: 'Your team',
+      onlyTo: 'team',
       onPurposes: ['tickets.resolved_watching'],
     })
-    const bothOff = buildEmailGroups({
+    const bothOff = build({
       switches: switches({
         'tickets.resolved': { on: false },
         'tickets.resolved_watching': { on: false },
@@ -238,7 +211,7 @@ describe('Emails tab rows', () => {
     const resolved = row('ticket-resolved')
     expect(rowNeedsConfirm(resolved, ['tickets.resolved_watching'])).toBe(false)
     expect(rowNeedsConfirm(resolved, ['tickets.resolved'])).toBe(true)
-    expect(turnOffCopy(resolved, ['tickets.resolved']).body).toMatch(
+    expect(turnOff(resolved, ['tickets.resolved']).body).toMatch(
       /^Customers stop getting this email\./
     )
   })
@@ -252,23 +225,23 @@ describe('Emails tab rows', () => {
       null,
     ]
     for (const flags of cases) {
-      const groups = buildEmailGroups({ switches: switches(), flags }).map((g) => g.key)
+      const groups = build({ switches: switches(), flags }).map((g) => g.key)
       expect(groups.sort(), JSON.stringify(flags)).toEqual([...senderSurfacesFor(flags)].sort())
     }
     // With no stored flags, tickets follow the defaults like every other module.
-    const noFlags = buildEmailGroups({ switches: switches(), flags: null })
+    const noFlags = build({ switches: switches(), flags: null })
     expect(noFlags.some((g) => g.ticketRows.length > 0)).toBe(DEFAULT_FEATURE_FLAGS.supportTickets)
   })
 
   it('words the confirm for who stops getting it', () => {
-    expect(turnOffCopy(row('closing-message'))).toEqual({
+    expect(turnOff(row('closing-message'))).toEqual({
       title: 'Turn off Closing message?',
       body: 'Customers stop getting this email, and the rating links it carries stop too. New emails stop now; any already on their way may still arrive.',
       note: 'You can turn it back on any time.',
     })
-    expect(turnOffCopy(row('ticket-resolved')).body).toMatch(
+    expect(turnOff(row('ticket-resolved')).body).toMatch(
       /^Customers and your team both stop getting this email\. New emails stop now/
     )
-    expect(turnOffCopy(row('changelog-entry')).body).toMatch(/^Subscribers stop getting/)
+    expect(turnOff(row('changelog-entry')).body).toMatch(/^Subscribers stop getting/)
   })
 })

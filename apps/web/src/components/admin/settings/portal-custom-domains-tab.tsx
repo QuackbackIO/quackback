@@ -6,6 +6,7 @@
  * save bar. Loaded only when the tab opens, with its data.
  */
 import { useCallback, useState } from 'react'
+import { useIntl } from 'react-intl'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -41,6 +42,7 @@ import {
 import { useHasPermission, useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import { usePlanFeatureNoticeShown } from '@/components/admin/settings/plan-feature-notice'
+import { usedForName } from '@/components/admin/settings/domain-words'
 
 /** Go to the Domain verification card and its Domain field, where a Cloud custom domain is added. */
 function goToAddDomain() {
@@ -74,6 +76,7 @@ function useCloudDomains(
   onChanged: () => Promise<void>,
   onLeave?: () => void
 ) {
+  const intl = useIntl()
   const mutation = useMutation({
     mutationFn: (input: {
       action: 'add' | 'refresh' | 'makePrimary' | 'remove'
@@ -82,18 +85,37 @@ function useCloudDomains(
     onSuccess: async (result) => {
       // A refusal comes back as a value whose words are written for this page.
       if (result.ok === false) {
-        toastErrorLine(result.message)
+        toastErrorLine(
+          intl.formatMessage(
+            {
+              id: 'admin.settings.portal.customDomainsTab.usedBySection',
+              defaultMessage: '{section} uses this domain. Remove it there first.',
+            },
+            { section: usedForName(intl, result.section) }
+          )
+        )
         return
       }
       if (result.transferToken) {
         transferTo(result.projection.canonicalOrigin, result.transferToken, onLeave)
         return
       }
-      toast.success('Domain updated')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.portal.customDomainsTab.domainUpdated',
+          defaultMessage: 'Domain updated',
+        })
+      )
       await onChanged()
     },
     onError: (error) => {
-      toastError(error, 'Could not update that domain.')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.portal.customDomainsTab.updateFailed',
+          defaultMessage: 'Could not update that domain.',
+        })
+      )
     },
   })
   return { domains, mutation }
@@ -207,6 +229,7 @@ function OperatorHostnames({
   onChanged: () => Promise<void>
   onLeave?: () => void
 }) {
+  const intl = useIntl()
   const [hostname, setHostname] = useState('')
   const [cloudIdentity, setCloudIdentity] = useState(initialCloudIdentity)
   const [platformLabel, setPlatformLabel] = useState(
@@ -235,7 +258,12 @@ function OperatorHostnames({
         transferTo(result.projection.canonicalOrigin, result.transferToken, onLeave)
         return
       }
-      toast.success('Workspace URL saved')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.portal.customDomainsTab.workspaceUrlSaved',
+          defaultMessage: 'Workspace URL saved',
+        })
+      )
       await onChanged()
     },
   })

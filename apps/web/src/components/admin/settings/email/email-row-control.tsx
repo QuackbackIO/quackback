@@ -1,19 +1,39 @@
 /**
- * The control of one email on the Emails tab, in its row and in its sheet:
- * a switch, "Always sent", or a link to Workflows for an email a workflow
- * sends. A switch the viewer cannot change is disabled, with the reason
- * beside it and read with it.
+ * The control of one email in its row on the Emails tab: a switch, or a link
+ * to Workflows for an email a workflow sends. A switch the viewer cannot
+ * change is disabled; the row says why.
  */
-import { useId } from 'react'
+import { defineMessages, useIntl, type MessageDescriptor } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { Switch } from '@/components/ui/switch'
-import type { EmailRowView } from './email-rows'
+import type { EmailRowView, SentTo } from './email-rows'
 
-const messages = {
-  always: 'Always sent',
-  workflows: 'Set in Workflows',
-  onlyTo: (who: string) => `Now only to ${who.toLowerCase()}`,
-}
+const messages = defineMessages({
+  workflows: {
+    id: 'admin.settings.workspace.email.control.workflows',
+    defaultMessage: 'Set in Workflows',
+  },
+})
+
+/** Who a half-off row still reaches. */
+const ONLY_TO: Record<SentTo, MessageDescriptor> = defineMessages({
+  customers: {
+    id: 'admin.settings.workspace.email.control.onlyToCustomers',
+    defaultMessage: 'Now only to customers',
+  },
+  team: {
+    id: 'admin.settings.workspace.email.control.onlyToTeam',
+    defaultMessage: 'Now only to your team',
+  },
+  both: {
+    id: 'admin.settings.workspace.email.control.onlyToBoth',
+    defaultMessage: 'Now only to customers and team',
+  },
+  subscribers: {
+    id: 'admin.settings.workspace.email.control.onlyToSubscribers',
+    defaultMessage: 'Now only to subscribers',
+  },
+})
 
 export function EmailRowControl({
   row,
@@ -26,47 +46,40 @@ export function EmailRowControl({
   onToggle: (on: boolean) => void
   /** The row is saving: the switch is locked until it lands. */
   pending?: boolean
-  /** The element saying who a half-off row still reaches. */
+  /** The row's grey lines: who a half-off row still reaches, why a switch is locked. */
   describedBy?: string
   canOpenWorkflows: boolean
 }) {
-  const reasonId = useId()
-  if (row.mode === 'always') {
-    return <span className="text-right text-[13px] text-muted-foreground">{messages.always}</span>
-  }
+  const intl = useIntl()
+  const name = intl.formatMessage(row.name)
   if (row.mode === 'workflow') {
     return canOpenWorkflows ? (
       <Link
         to="/admin/settings/workflows"
-        className="relative z-10 text-right text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        className="text-end text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
       >
-        {messages.workflows} ›
+        {intl.formatMessage(messages.workflows)} ›
       </Link>
     ) : (
-      <span className="text-right text-[13px] text-muted-foreground">{messages.workflows}</span>
+      <span className="text-end text-[13px] text-muted-foreground">
+        {intl.formatMessage(messages.workflows)}
+      </span>
     )
   }
   return (
     <span className="email-row-control">
-      {row.lockedReason && (
-        <span id={reasonId} className="text-xs text-muted-foreground">
-          {row.lockedReason}
-        </span>
-      )}
       <Switch
         checked={row.on}
         disabled={!row.canChange || pending}
         onCheckedChange={(checked) => onToggle(checked)}
-        aria-label={row.name}
-        aria-describedby={
-          [row.lockedReason ? reasonId : null, describedBy].filter(Boolean).join(' ') || undefined
-        }
+        aria-label={name}
+        aria-describedby={describedBy}
       />
     </span>
   )
 }
 
-/** The grey line under a row's name: who still gets a half-off row, else its when line. */
-export function rowSubline(row: EmailRowView): string | undefined {
-  return row.onlyTo ? messages.onlyTo(row.onlyTo) : row.when
+/** The grey lines under a row's name: who still gets a half-off row or when it goes, and why its switch is locked. */
+export function rowSublines(row: EmailRowView): MessageDescriptor[] {
+  return [row.onlyTo ? ONLY_TO[row.onlyTo] : row.when, row.lockedReason].filter((line) => !!line)
 }

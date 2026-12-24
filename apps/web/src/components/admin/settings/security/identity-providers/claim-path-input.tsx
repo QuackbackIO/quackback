@@ -4,6 +4,7 @@
  * test sign-in; free text is always allowed.
  */
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Autocomplete } from '@/components/ui/autocomplete'
 import { cn } from '@/lib/shared/utils'
 import {
@@ -55,6 +56,7 @@ export function ClaimPathInput({
   /** Extra classes for the trigger. */
   className?: string
 }) {
+  const intl = useIntl()
   const { lastSuccess, lastCapture } = useSsoTestSignIn()
   const fixture =
     fixtureFor(registrationId, capture) ??
@@ -69,7 +71,15 @@ export function ClaimPathInput({
       }).map((s) => ({
         value: s.path,
         description: s.unsuitable
-          ? [s.description, 'Not a scalar identity claim'].filter(Boolean).join(' · ')
+          ? [
+              s.description,
+              intl.formatMessage({
+                id: 'admin.settings.workspace.claimPathInput.notScalar',
+                defaultMessage: 'Not a scalar identity claim',
+              }),
+            ]
+              .filter(Boolean)
+              .join(' · ')
           : s.description,
         disabled: s.unsuitable === true,
       }))
@@ -96,10 +106,16 @@ export function ClaimPathInput({
       emptyHint={
         <div className="space-y-2 px-1 py-3 text-center">
           <p className="text-xs text-muted-foreground">
-            Run a test sign-in to discover your IdP&apos;s claims.
+            <FormattedMessage
+              id="admin.settings.workspace.claimPathInput.runTest"
+              defaultMessage="Run a test sign-in to discover your IdP's claims."
+            />
           </p>
           <p className="text-[11px] text-muted-foreground">
-            Or type a path like groups, realm_access.roles, or a namespaced claim.
+            <FormattedMessage
+              id="admin.settings.workspace.claimPathInput.orTypeAPath"
+              defaultMessage="Or type a path like groups, realm_access.roles, or a namespaced claim."
+            />
           </p>
           <TestSignInButton registrationId={registrationId} disabled={disabled || !canTest} />
         </div>

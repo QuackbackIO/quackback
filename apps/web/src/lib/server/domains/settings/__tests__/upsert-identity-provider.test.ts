@@ -87,8 +87,11 @@ vi.mock('@/lib/server/db', () => ({
       const tx = {
         select: () => ({
           from: () => ({
-            // Returns whatever txSelectResult holds at call time.
-            where: () => Promise.resolve(hoisted.txSelectResult),
+            // Returns whatever txSelectResult holds at call time, locked or not.
+            where: () =>
+              Object.assign(Promise.resolve(hoisted.txSelectResult), {
+                for: () => Promise.resolve(hoisted.txSelectResult),
+              }),
             // The redirect-style write locks `settings`: no settings row.
             limit: () => ({ for: () => Promise.resolve([]) }),
           }),
@@ -147,6 +150,8 @@ const IDP_GUARD = { allowE2eOidcFake: true }
 // ---------------------------------------------------------------------------
 
 const BASE_INPUT = {
+  // Grant policy is covered by identity-provider-role-grants.db.test.ts
+  checkRoleGrants: async () => ({ adminTierRoleIds: new Set<string>() }),
   registrationId: 'oidc_x',
   label: 'Acme IdP',
   clientId: 'client-abc',
@@ -550,6 +555,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('allows enabling a manual-endpoint provider (authorization + token, no discovery)', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',
@@ -569,6 +575,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('does not gate a disabled provider with no endpoints', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',

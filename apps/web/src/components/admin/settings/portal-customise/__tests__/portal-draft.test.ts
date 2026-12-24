@@ -33,6 +33,7 @@ import {
   undoHistory,
   type LoadedPortal,
   type PortalDraft,
+  SAME_AS_TEXT,
 } from '../portal-draft'
 
 const loaded: LoadedPortal = {
@@ -164,11 +165,11 @@ describe('draftChanges', () => {
     draft = { ...draft, buttonShape: 'corners', themeMode: 'light' }
     draft = { ...draft, nav: draft.nav.slice().reverse() }
     expect(draftChanges(base, draft)).toEqual([
-      'Light and dark',
-      'Colours',
-      'Corners',
-      'Buttons',
-      'Tabs',
+      'themeMode',
+      'colours',
+      'corners',
+      'buttons',
+      'tabs',
     ])
   })
 })
@@ -396,7 +397,7 @@ describe('the logo part', () => {
     const next = editLogo.setUploadedWide(base, WIDE)
     expect(next.logo).toEqual({ wideKey: WIDE, mode: 'custom_logo', icon: null })
     expect(wideLogoUrl(WIDE)).toBe(`/api/storage/${WIDE}`)
-    expect(draftChanges(base, next)).toEqual(['Logo'])
+    expect(draftChanges(base, next)).toEqual(['logo'])
   })
 
   it('switches between the square icon and a wide logo it holds', () => {
@@ -456,7 +457,7 @@ describe('the logo part', () => {
       const next = editLogo.setUploadedIcon(withIcon, fresh)
       expect(next.logo.icon).toEqual(fresh)
       expect(iconUrl(fresh.key)).toBe(`/api/storage/${fresh.key}`)
-      expect(draftChanges(withIcon, next)).toEqual(['Icon'])
+      expect(draftChanges(withIcon, next)).toEqual(['icon'])
     })
 
     it('publishes a new icon with its favicon, with the live pair as before', () => {
@@ -519,7 +520,7 @@ describe('an uploaded font', () => {
     const next = editTheme.setUploadedFont(base, brand, lora)
     expect(next.customFont).toEqual(brand)
     expect(draftFont(next)).toBe(lora)
-    expect(draftChanges(base, next)).toEqual(['Font'])
+    expect(draftChanges(base, next)).toEqual(['font'])
     const input = publishInput(base, next, published)!
     expect(input.theme?.customFont).toEqual(brand)
     expect(input.theme?.light?.fontSans).toBe(lora)
@@ -531,7 +532,7 @@ describe('an uploaded font', () => {
     expect(next.customFont).toBeUndefined()
     expect(next.cssText).toBe(withFont.cssText)
     expect(themeChanged(withFont, next)).toBe(true)
-    expect(draftChanges(withFont, next)).toEqual(['Font'])
+    expect(draftChanges(withFont, next)).toEqual(['font'])
     const input = publishInput(withFont, next, published)!
     expect(input.theme).not.toHaveProperty('customFont')
   })
@@ -553,7 +554,7 @@ describe('the headings font', () => {
 
   it('is the text font until one is chosen', () => {
     expect(draftHeadingFont(base)).toBeNull()
-    expect(draftHeadingName(base)).toBe('Same as text')
+    expect(draftHeadingName(base)).toBe(SAME_AS_TEXT)
     expect(base.cssText).not.toContain('--font-heading')
   })
 
@@ -564,7 +565,7 @@ describe('the headings font', () => {
     expect(draftPalette(next, 'light').fontHeading).toBe(manrope)
     expect(draftPalette(next, 'dark').fontHeading).toBe(manrope)
     expect(advancedCssRemainder(next.cssText)).toBe('')
-    expect(draftChanges(base, next)).toEqual(['Headings'])
+    expect(draftChanges(base, next)).toEqual(['headings'])
     const input = publishInput(base, next, published)!
     expect(input.theme?.light?.fontHeading).toBe(manrope)
     expect(input.theme?.dark?.fontHeading).toBe(manrope)
@@ -616,7 +617,7 @@ describe('the headings font', () => {
     expect(draftHeadingFont(next)).toBeNull()
     expect(draftHeadingName(next)).toBe('Northwind Display')
     expect(themeChanged(base, next)).toBe(true)
-    expect(draftChanges(base, next)).toEqual(['Headings'])
+    expect(draftChanges(base, next)).toEqual(['headings'])
     const input = publishInput(base, next, published)!
     expect(input.theme?.customHeadingFont).toEqual(display)
     expect(() => publishPortalCustomisationSchema.parse(input)).not.toThrow()
@@ -648,7 +649,7 @@ describe('the card style', () => {
     const next = editTheme.setCardStyle(base, 'shadow')
     expect(next.cssText).toBe(base.cssText)
     expect(themeChanged(base, next)).toBe(true)
-    expect(draftChanges(base, next)).toEqual(['Cards'])
+    expect(draftChanges(base, next)).toEqual(['cards'])
     const input = publishInput(base, next, published)!
     expect(input.theme?.cardStyle).toBe('shadow')
     expect(() => publishPortalCustomisationSchema.parse(input)).not.toThrow()
@@ -688,7 +689,7 @@ describe('the logo’s dark mode version', () => {
   it('an upload is one change to the logo, and publishes as the dark version alone', () => {
     const next = editLogo.setUploadedDark(draft, DARK)
     expect(next.logo).toMatchObject({ wideKey: WIDE, mode: 'custom_logo', darkKey: DARK })
-    expect(draftChanges(draft, next)).toEqual(['Logo'])
+    expect(draftChanges(draft, next)).toEqual(['logo'])
     const input = publishInput(draft, next, publishedFromLoaded(withWide))!
     expect(input).toEqual({ before: { logo: { darkKey: null } }, logo: { darkKey: DARK } })
     expect(() => publishPortalCustomisationSchema.parse(input)).not.toThrow()
@@ -764,7 +765,7 @@ describe('the name', () => {
     expect(shownName(next)).toBe('Northwind')
     // The workspace's own name is never part of the draft's changes.
     expect(next.workspaceName).toBe('Acme Corp')
-    expect(draftChanges(draft, next)).toEqual(['Portal name'])
+    expect(draftChanges(draft, next)).toEqual(['portalName'])
     const input = publishInput(draft, next, published)!
     expect(input).toEqual({ before: { headerName: '' }, headerName: 'Northwind' })
     expect(() => publishPortalCustomisationSchema.parse(input)).not.toThrow()

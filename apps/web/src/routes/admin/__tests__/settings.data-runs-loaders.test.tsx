@@ -10,15 +10,27 @@
  * process, as a server-side caller would), behind a stand-in for the auth gate
  * that admits only the permission and role it is given.
  */
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 
 const { caller, served } = vi.hoisted(() => ({
   caller: { permissions: [] as string[], role: 'admin' },
   served: [] as string[],
 }))
+
+vi.mock('@/lib/client/hooks/use-root-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/client/hooks/use-root-context')>()),
+  usePermissions: () => new Set(caller.permissions),
+  useUserRole: () => caller.role,
+}))
+vi.mock('@/components/admin/settings/settings-page', () => ({
+  SettingsPage: ({ children }: { children: React.ReactNode }) => children,
+}))
+vi.mock('@/components/admin/settings/imports/import-csv', () => ({ ImportCsv: () => null }))
 
 vi.mock('@tanstack/react-start', async (importOriginal) => {
   const { withServerFnsInProcess } = await import('@/test/server-fns-in-process')
@@ -103,6 +115,7 @@ const { ExportWorkspaceAction } =
   await import('@/components/admin/settings/imports/export-workspace-action')
 const { ImportHistoryList } =
   await import('@/components/admin/settings/imports/import-history-list')
+const { ImportsHubPage } = await import('@/components/admin/settings/imports/imports-hub-page')
 
 type Loader = (ctx: { context: Record<string, unknown> }) => Promise<unknown>
 async function loaderOf(path: string): Promise<Loader> {
@@ -114,7 +127,7 @@ let client: QueryClient
 const fetchSpy = vi.fn()
 beforeEach(() => {
   served.length = 0
-  caller.permissions = [PERMISSIONS.SETTINGS_MANAGE]
+  caller.permissions = [...WORKSPACE_EXPORT_PERMISSIONS]
   caller.role = 'admin'
   client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } })
   fetchSpy.mockReset()
@@ -137,7 +150,7 @@ async function load(path: string) {
 }
 
 function mount(ui: React.ReactElement) {
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
 describe('data history warmed by the settings loaders', () => {
@@ -171,9 +184,27 @@ describe('data history warmed by the settings loaders', () => {
     served.length = 0
     await load('@/routes/admin/settings.imports')
     expect(served).toEqual(['export runs'])
+    mount(<ImportsHubPage />)
+    expect(screen.getByText('Export workspace data')).toBeInTheDocument()
+    expect(screen.queryByText('Import history')).not.toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('keeps both histories to holders of settings.manage', async () => {
+  it('does not request or return exports when a grant is missing', async () => {
+    caller.permissions = caller.permissions.filter((p) => p !== PERMISSIONS.COMMENT_VIEW_PRIVATE)
+    const { listExportRunsFn } = await import('@/lib/server/functions/data-runs')
+    await expect(listExportRunsFn()).rejects.toThrow('Access to all exported data is required')
+    expect(served).toEqual([])
+    await load('@/routes/admin/settings.imports')
+    expect(served).toEqual(['import runs'])
+    mount(<ImportsHubPage />)
+    expect(screen.getByText('Import history')).toBeInTheDocument()
+    expect(screen.queryByText('Export workspace data')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /ZIP/ })).not.toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('requires settings.manage for both histories', async () => {
     caller.permissions = [PERMISSIONS.MEMBER_VIEW]
     const { listImportRunsFn, listExportRunsFn } = await import('@/lib/server/functions/data-runs')
     await expect(listExportRunsFn()).rejects.toThrow("'settings.manage'")

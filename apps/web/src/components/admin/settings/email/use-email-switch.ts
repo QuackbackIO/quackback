@@ -8,10 +8,22 @@
  * their own copy of a switch are read again after every change.
  */
 import { useCallback, useRef, useState } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { useQueryClient } from '@tanstack/react-query'
 import { emailSwitchQueries, setEmailPurposeOn } from '@/lib/client/queries/email-switches'
 import { toastError } from '@/lib/client/error-notice'
 import type { EmailRowDef } from './email-rows'
+
+const messages = {
+  turnOnFailed: {
+    id: 'admin.settings.workspace.email.switch.turnOnFailed',
+    defaultMessage: 'Could not turn on {name}',
+  },
+  turnOffFailed: {
+    id: 'admin.settings.workspace.email.switch.turnOffFailed',
+    defaultMessage: 'Could not turn off {name}',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 /** The module pages that keep their own copy of a switch (the four adapted ones). */
 const MODULE_KEYS: readonly (readonly unknown[])[] = [
@@ -29,6 +41,7 @@ export interface EmailSwitchControl {
 
 export function useEmailSwitch(): EmailSwitchControl {
   const queryClient = useQueryClient()
+  const intl = useIntl()
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const saving = useRef(new Set<string>())
 
@@ -62,7 +75,14 @@ export function useEmailSwitch(): EmailSwitchControl {
           setOne(id, { on: !on })
         }
       }
-      if (error) toastError(error, `Could not turn ${on ? 'on' : 'off'} ${row.name}`)
+      if (error) {
+        toastError(
+          error,
+          intl.formatMessage(on ? messages.turnOnFailed : messages.turnOffFailed, {
+            name: intl.formatMessage(row.name),
+          })
+        )
+      }
 
       saving.current.delete(row.key)
       setPending(new Set(saving.current))
@@ -70,7 +90,7 @@ export function useEmailSwitch(): EmailSwitchControl {
       for (const key of MODULE_KEYS) void queryClient.invalidateQueries({ queryKey: key })
       return error === null
     },
-    [queryClient]
+    [queryClient, intl]
   )
 
   return { toggle, pending }

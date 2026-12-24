@@ -1,7 +1,7 @@
 /**
  * Inbound email HTML -> contentJson conversion. Exercises the full pipeline
- * (quote-trim -> line-boundary pre-pass -> sanitize -> turndown ->
- * markdownToTiptapJson -> sanitizeTiptapContent) end to end: trailing quoted
+ * (quote-trim -> line-boundary pre-pass -> sanitize -> emailHtmlToDoc ->
+ * sanitizeTiptapContent) end to end: trailing quoted
  * history is dropped while a sender's own mid-reply quote survives, line
  * structure survives sanitization, benign formatting maps onto the right nodes,
  * and hostile markup is neutralized.
@@ -84,6 +84,54 @@ describe('emailHtmlToContent', () => {
         (m: { type: string; attrs?: { href?: string } }) => m.type === 'link'
       )?.attrs?.href
       expect(href).toBe('https://example.com/x')
+    })
+  })
+
+  describe('reply written between or below the quotes', () => {
+    const inline =
+      '<div dir="ltr"><div>Answers inline.</div><br><div class="gmail_quote">' +
+      '<div dir="ltr" class="gmail_attr">On Mon, Jan 1, 2026 at 1:00 PM John wrote:<br></div>' +
+      '<blockquote class="gmail_quote"><div>Which plan are you on?</div></blockquote>' +
+      '<div><br></div><div>The yearly one.</div><div><br></div>' +
+      '<blockquote class="gmail_quote"><div>How many seats?</div></blockquote>' +
+      '<div><br></div><div>Twelve.</div></div></div>'
+
+    it('keeps every answer of an inline reply, with the questions as quotes', () => {
+      const { text, contentJson } = emailHtmlToContent(inline)
+      for (const own of ['Answers inline.', 'The yearly one.', 'Twelve.']) {
+        expect(text).toContain(own)
+      }
+      const quotes = nodesOfType(contentJson, 'blockquote')
+      expect(quotes.map((quote) => allText(quote).trim())).toEqual([
+        'Which plan are you on?',
+        'How many seats?',
+      ])
+      // The plain text marks the quoted lines, so a reader of the text alone
+      // does not take the questions for the sender's words.
+      expect(text).toContain('> Which plan are you on?')
+      expect(text).toContain('> How many seats?')
+      expect(text).not.toContain('> The yearly one.')
+    })
+
+    it('keeps a reply written below the quote', () => {
+      const bottom =
+        '<html><body><div class="moz-cite-prefix">On 01/01/2026 13:00, John wrote:<br></div>' +
+        '<blockquote type="cite">Which region are you in?</blockquote>' +
+        '<p>We are in <b>eu-west</b>.</p></body></html>'
+      const { text, contentJson } = emailHtmlToContent(bottom)
+      expect(text).toContain('We are in eu-west.')
+      expect(hasMark(contentJson, 'bold')).toBe(true)
+      expect(nodesOfType(contentJson, 'blockquote').map((quote) => allText(quote))).toEqual([
+        'Which region are you in?',
+      ])
+      expect(text).toContain('> Which region are you in?')
+    })
+
+    it('keeps the text after separator words used in a sentence', () => {
+      const prose =
+        '<p>-----Original Message----- is what the old client wrote above a reply.</p>' +
+        '<p>Ours does not. Thanks.</p>'
+      expect(emailHtmlToContent(prose).text).toContain('Ours does not. Thanks.')
     })
   })
 
@@ -206,7 +254,9 @@ describe('emailHtmlToContent', () => {
     })
 
     it('preserves a cid image NODE but clears its unfetchable src (rewrite belongs to the attachment task)', () => {
-      const { contentJson } = emailHtmlToContent('<p>see logo</p><img src="cid:logo.png" alt="logo">')
+      const { contentJson } = emailHtmlToContent(
+        '<p>see logo</p><img src="cid:logo.png" alt="logo">'
+      )
       const imgs = nodesOfType(contentJson, 'image')
       expect(imgs).toHaveLength(1)
       // cid: is not an http(s)/data scheme, so the tiptap sanitize clears it to ''.
@@ -222,5 +272,27 @@ describe('emailHtmlToContent', () => {
       expect(text).toContain('First paragraph of a fresh email.')
       expect(text).toContain('Second paragraph, still mine.')
     })
+  })
+})
+
+describe('emailHtmlToContent conversion time on long bodies', () => {
+  // A body arrives as one string of any length, so the time to convert it has
+  // to stay proportional to that length whatever the markup is made of.
+  const BUDGET_MS = 5_000
+  const repeatTo = (unit: string, length: number) => unit.repeat(Math.floor(length / unit.length))
+
+  it.each([
+    ['unclosed gmail quote tags', '<div class="gmail_quote', 36_000],
+    ['unclosed yahoo quote tags', '<div class="yahoo_quoted', 36_000],
+    ['unclosed reply header tags', '<div id=divRplyFwdMsg', 24_000],
+    ['unclosed tags with an empty id', '< id=', 12_000],
+    ['unclosed divider tags', '<div style="border-top:solid', 48_000],
+    ['a run of dashes', '-', 80_000],
+  ])('converts %s within the budget', (_name, unit, length) => {
+    const html = `<p>Hello</p>${repeatTo(unit, length)}`
+    const started = performance.now()
+    const { text } = emailHtmlToContent(html)
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS)
+    expect(text).toContain('Hello')
   })
 })

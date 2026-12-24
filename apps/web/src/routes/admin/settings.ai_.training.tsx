@@ -14,6 +14,7 @@ import { assistantKnowledgeQueries } from '@/lib/client/queries/assistant-knowle
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // The three libraries come as one lazy chunk, loaded once for the page, so
 // the other settings pages do not carry them.
@@ -41,6 +42,7 @@ export const Route = createFileRoute('/admin/settings/ai_/training')({
       warmQuery(queryClient, assistantKnowledgeQueries.websites()),
       warmQuery(queryClient, assistantKnowledgeQueries.snippets()),
     ])
+    return seedAdminAreas(context.personLocale, 'adminAutomation')
   },
   errorComponent: ({ error, reset }) => (
     <DefaultErrorPage error={error} reset={reset} fullPage={false} />

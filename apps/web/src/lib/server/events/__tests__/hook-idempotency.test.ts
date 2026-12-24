@@ -61,7 +61,7 @@ describe('claimHookDelivery', () => {
     const claimed = await claimHookDelivery('job_1', 'webhook')
     expect(claimed).toBe(true)
     expect(m.execute).toHaveBeenCalledOnce()
-    expect(m.execute.mock.calls[0][0].values).toEqual(['job_1', 'webhook'])
+    expect(m.execute.mock.calls[0][0].values).toEqual(['job_1', 'webhook', 300])
   })
 
   it('returns false on second claim (conflict, no row returned)', async () => {
@@ -82,21 +82,21 @@ describe('claimHookDelivery', () => {
     const m = getMocks()
     m.execute.mockResolvedValueOnce([{ job_id: 'job_2' }])
     await claimHookDelivery('job_2', 'ai')
-    expect(m.execute.mock.calls[0][0].values).toEqual(['job_2', 'ai'])
+    expect(m.execute.mock.calls[0][0].values).toEqual(['job_2', 'ai', 300])
   })
 
-  // The stale-lease reclaim itself is a Postgres WHERE-clause behavior (a
-  // real 'processing' row older than 5 minutes gets overwritten by the
-  // ON CONFLICT ... DO UPDATE), which a mocked db.execute can't exercise
-  // end-to-end. What's practical to lock in here is that the query text
-  // still carries the reclaim window, so a refactor can't silently drop it.
-  it('gates the ON CONFLICT reclaim on a 5-minute stale "processing" lease', async () => {
+  // The reclaim itself runs against real Postgres in
+  // hook-idempotency.db.test.ts. This locks in the window parameter.
+  it('gates the ON CONFLICT reclaim on a stale "processing" lease, 5 minutes by default', async () => {
     const m = getMocks()
-    m.execute.mockResolvedValueOnce([{ job_id: 'job_3' }])
-    await claimHookDelivery('job_3', 'webhook')
+    m.execute.mockResolvedValue([{ job_id: 'job_3' }])
+    await claimHookDelivery('job_3', 'ai')
     const queryText = (m.execute.mock.calls[0][0].strings as string[]).join('')
     expect(queryText).toContain("outcome = 'processing'")
-    expect(queryText).toContain("interval '5 minutes'")
+    expect(queryText).toContain('make_interval(secs => ')
+    expect(m.execute.mock.calls[0][0].values).toEqual(['job_3', 'ai', 300])
+    await claimHookDelivery('job_3', 'webhook', 60_000)
+    expect(m.execute.mock.calls[1][0].values).toEqual(['job_3', 'webhook', 60])
   })
 })
 

@@ -5,6 +5,7 @@
  * domains card. Rows are status only. Each opens the domain's own page; a row
  * only a use holds is linked for a viewer who can open one of its uses.
  */
+import { type IntlShape, useIntl } from 'react-intl'
 import { Fragment } from 'react'
 import { DOMAIN_USE_ORDER, DOMAIN_VIEW_ROUTE } from '@/lib/shared/domain-uses'
 import type { DomainUse, DomainUseLinks } from '@/lib/shared/domains-permissions'
@@ -15,8 +16,9 @@ import { StateBadge, type BadgeState } from '@/components/shared/state-badge'
 import { Badge } from '@/components/ui/badge'
 import { AddDomainButton } from '@/components/admin/settings/add-domain-dialog'
 import { domainPhase, type DomainPhase } from '@/components/admin/channels/sending-domain-view'
-import { verifiedThroughLabel } from '@/lib/shared/domain-proof'
-import { coveringName, usedForLabel, type CustomDomainUsedFor } from '@/lib/shared/custom-domains'
+import { coveringName, type CustomDomainUsedFor } from '@/lib/shared/custom-domains'
+import { usedForName, verifiedThroughText } from '@/components/admin/settings/domain-words'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import type { AddedDomainSummary } from '@/lib/server/functions/domains'
 import type {
   SendingDomainSummary,
@@ -25,26 +27,63 @@ import type {
 import { PORTAL_SECTIONS, sectionOfHost, type SectionDomainMap } from '@/lib/shared/section-domains'
 import { sectionDomainState, type SectionDomainState } from '@/lib/shared/section-domains'
 
-export const VERIFIED_DOMAINS_TITLE = 'Verified domains'
-export const EMPTY_DESCRIPTION = 'Verify a domain you own to send email from it or set up sign-in.'
+export const VERIFIED_DOMAINS_TITLE = {
+  id: 'admin.settings.domains.overview.verifiedDomains',
+  defaultMessage: 'Verified domains',
+}
+export const EMPTY_DESCRIPTION = {
+  id: 'admin.settings.domains.overview.emptyDescription',
+  defaultMessage: 'Verify a domain you own to send email from it or set up sign-in.',
+}
 
 /** Each use's words: its chip on the list, its row title and what it is for on a domain's page. */
-export const USE_COPY: Record<DomainUse, { chip: string; title: string; description: string }> = {
-  email: {
-    chip: 'Email',
-    title: 'Email sending',
-    description: 'Send replies and announcements from your own address.',
-  },
-  customDomain: {
-    chip: 'Custom domain',
-    title: 'Custom domains',
-    description: 'Use this domain for your portal.',
-  },
-  signIn: {
-    chip: 'Sign-in',
-    title: 'Sign-in',
-    description: 'Let everyone with an address at your domain sign in with SSO.',
-  },
+export function domainUseCopy(
+  intl: IntlShape
+): Record<DomainUse, { chip: string; title: string; description: string }> {
+  return {
+    email: {
+      chip: intl.formatMessage({
+        id: 'admin.settings.domains.use.emailChip',
+        defaultMessage: 'Email',
+      }),
+      title: intl.formatMessage({
+        id: 'admin.settings.domains.use.emailTitle',
+        defaultMessage: 'Email sending',
+      }),
+      description: intl.formatMessage({
+        id: 'admin.settings.domains.use.emailDescription',
+        defaultMessage: 'Send replies and announcements from your own address.',
+      }),
+    },
+    customDomain: {
+      chip: intl.formatMessage({
+        id: 'admin.settings.domains.use.customDomainChip',
+        defaultMessage: 'Custom domain',
+      }),
+      title: intl.formatMessage({
+        id: 'admin.settings.domains.use.customDomainTitle',
+        defaultMessage: 'Custom domains',
+      }),
+      description: intl.formatMessage({
+        id: 'admin.settings.domains.use.customDomainDescription',
+        defaultMessage: 'Use this domain for your portal.',
+      }),
+    },
+    signIn: {
+      chip: intl.formatMessage({
+        id: 'admin.settings.domains.use.signInChip',
+        defaultMessage: 'Sign-in',
+      }),
+      title: intl.formatMessage({
+        id: 'admin.settings.domains.use.signInTitle',
+        defaultMessage: 'Sign-in',
+      }),
+      description: intl.formatMessage({
+        id: 'admin.settings.domains.use.signInDescription',
+        defaultMessage: 'Let everyone with an address at your domain sign in with SSO.',
+      }),
+    },
+  }
 }
 
 /** A custom domain on or under a domain, and what it is used for. */
@@ -83,14 +122,34 @@ export const PHASE_STATE = {
 } as const satisfies Record<DomainPhase, BadgeState | null>
 
 /** The quiet line a sending domain held back by the plan carries, naming the plan. */
-export function sendingPausedDetail(planName: string | null | undefined): string {
-  return `Paused${planName ? ` on the ${planName} plan` : ''}. Email goes from your default address.`
+export function sendingPausedDetail(
+  planName: string | null | undefined,
+  intl: IntlShape = ENGLISH_INTL
+): string {
+  return planName
+    ? intl.formatMessage(
+        {
+          id: 'admin.settings.domains.overview.pausedOnPlan',
+          defaultMessage: 'Paused on the {plan} plan. Email goes from your default address.',
+        },
+        { plan: planName }
+      )
+    : intl.formatMessage({
+        id: 'admin.settings.domains.overview.paused',
+        defaultMessage: 'Paused. Email goes from your default address.',
+      })
 }
 
-function sendingDetail(domain: SendingDomainSummary): string | undefined {
-  if (domain.paused) return sendingPausedDetail(domain.pausedPlanName)
+function sendingDetail(domain: SendingDomainSummary, intl: IntlShape): string | undefined {
+  if (domain.paused) return sendingPausedDetail(domain.pausedPlanName, intl)
   const parts = [domain.localParts.join(', ')]
-  if (domain.ownershipProven) parts.push('Domain verified')
+  if (domain.ownershipProven)
+    parts.push(
+      intl.formatMessage({
+        id: 'admin.settings.domains.overview.domainVerified',
+        defaultMessage: 'Domain verified',
+      })
+    )
   return parts.filter(Boolean).join(' · ') || undefined
 }
 
@@ -119,14 +178,23 @@ function worstState(entries: CustomDomainEntry[]): BadgeState | null {
 }
 
 /** A custom domain as a row reads it: what it is used for, named when it is not the row's own name. */
-export function customDomainLine(entry: CustomDomainEntry, rowName: string): string {
-  const label = usedForLabel(entry.usedFor)
+export function customDomainLine(
+  entry: CustomDomainEntry,
+  rowName: string,
+  intl: IntlShape = ENGLISH_INTL
+): string {
+  const label = usedForName(intl, entry.usedFor)
   return entry.hostname === rowName ? label : `${entry.hostname} · ${label}`
 }
 
-function signInDetail(d: SignInDomainSummary): string | undefined {
-  if (d.verified) return d.provenBy ? verifiedThroughLabel(d.provenBy) : undefined
-  return d.provenBy ? 'Already verified. Click Verify to use it.' : undefined
+function signInDetail(d: SignInDomainSummary, intl: IntlShape): string | undefined {
+  if (d.verified) return d.provenBy ? verifiedThroughText(d.provenBy, intl) : undefined
+  return d.provenBy
+    ? intl.formatMessage({
+        id: 'admin.settings.domains.overview.alreadyVerified',
+        defaultMessage: 'Already verified. Click Verify to use it.',
+      })
+    : undefined
 }
 
 /** One row per domain name, its uses in a fixed order, the rows by name. */
@@ -137,6 +205,7 @@ export function domainRows({
   webAddresses = [],
   added = [],
   now = new Date(),
+  intl = ENGLISH_INTL,
 }: {
   sending: SendingDomainSummary[]
   signIn: SignInDomainSummary[]
@@ -146,6 +215,8 @@ export function domainRows({
   webAddresses?: WebAddressSummary[]
   added?: AddedDomainSummary[]
   now?: Date
+  /** The page's words; English by default. */
+  intl?: IntlShape
 }): DomainRow[] {
   const byName = new Map<string, DomainUseStatus[]>()
   const keyOf = (name: string) => name.trim().toLowerCase()
@@ -159,7 +230,7 @@ export function domainRows({
     add(d.domain, {
       use: 'email',
       state: PHASE_STATE[domainPhase(d, now)],
-      detail: sendingDetail(d),
+      detail: sendingDetail(d, intl),
     })
   }
   // A web address under a domain added by name is listed on that domain.
@@ -193,7 +264,7 @@ export function domainRows({
     add(name, {
       use: 'customDomain',
       state: worstState(addresses),
-      detail: addresses.map((a) => customDomainLine(a, name)).join(', '),
+      detail: addresses.map((a) => customDomainLine(a, name, intl)).join(', '),
       addresses,
     })
   }
@@ -202,7 +273,7 @@ export function domainRows({
       use: 'signIn',
       id: d.id,
       state: d.verified ? null : 'pending',
-      detail: signInDetail(d),
+      detail: signInDetail(d, intl),
     })
   }
   return [...byName.entries()]
@@ -231,6 +302,7 @@ export function VerifiedDomainsCard({
   /** Open Add domain on arrival: a link asked for it (`addDomainLink`). */
   openAdd?: boolean
 }) {
+  const intl = useIntl()
   // A custom domain is listed on the Custom domains card, not here.
   const listed = rows.flatMap((row) => {
     const uses = row.uses.filter((u) => u.use !== 'customDomain')
@@ -238,12 +310,14 @@ export function VerifiedDomainsCard({
   })
   return (
     <SettingsCard
-      title={VERIFIED_DOMAINS_TITLE}
+      title={intl.formatMessage(VERIFIED_DOMAINS_TITLE)}
       action={canAdd ? <AddDomainButton defaultOpen={openAdd} /> : undefined}
       flush
     >
       {listed.length === 0 ? (
-        <p className="px-4 py-3 text-[13px] text-muted-foreground sm:px-6">{EMPTY_DESCRIPTION}</p>
+        <p className="px-4 py-3 text-[13px] text-muted-foreground sm:px-6">
+          {intl.formatMessage(EMPTY_DESCRIPTION)}
+        </p>
       ) : (
         <SettingsList>
           {listed.map((row) => {
@@ -263,7 +337,7 @@ export function VerifiedDomainsCard({
                     row.uses.map((u) => (
                       <Fragment key={u.use}>
                         <Badge variant="outline" size="sm">
-                          {USE_COPY[u.use].chip}
+                          {domainUseCopy(intl)[u.use].chip}
                         </Badge>
                         {u.state && <StateBadge state={u.state} />}
                       </Fragment>

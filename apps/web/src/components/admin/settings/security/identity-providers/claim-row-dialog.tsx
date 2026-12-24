@@ -7,6 +7,7 @@
  * lists that test's claims to choose from (see `AvatarClaimPicker`); the
  * other fields use the claim path field.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -82,6 +83,7 @@ export function ClaimRowDialog({
   onOpenChange: (open: boolean) => void
   onCommit: (commit: ClaimRowDialogCommit) => void
 }) {
+  const intl = useIntl()
   const [target, setTarget] = useState<ClaimRowDialogTarget | null>(lockedTarget ?? null)
   const [path, setPath] = useState(initialPath ?? '')
   const descriptionId = useId()
@@ -123,14 +125,37 @@ export function ClaimRowDialog({
   )
   const avatarCheck = isAvatar ? checkAvatarClaim(draft, capture, path) : null
 
-  const helper = mode === 'edit' && profileField ? PROFILE_FIELD_SPECS[profileField].helper : null
+  const helper =
+    mode === 'edit' && profileField
+      ? intl.formatMessage(PROFILE_FIELD_SPECS[profileField].helper)
+      : null
 
   const title =
     mode === 'add'
-      ? 'Add mapping'
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.claimRowDialog.addMapping',
+          defaultMessage: 'Add mapping',
+        })
       : profileField
-        ? `Edit ${PROFILE_FIELD_SPECS[profileField].label} mapping`
-        : `Edit ${peopleDef?.label ?? 'attribute'} mapping`
+        ? intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.claimRowDialog.editMapping',
+              defaultMessage: 'Edit {field} mapping',
+            },
+            { field: intl.formatMessage(PROFILE_FIELD_SPECS[profileField].label) }
+          )
+        : peopleDef?.label
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.claimRowDialog.editMapping',
+                defaultMessage: 'Edit {field} mapping',
+              },
+              { field: peopleDef.label }
+            )
+          : intl.formatMessage({
+              id: 'admin.settings.workspace.claimRowDialog.editAttributeMapping',
+              defaultMessage: 'Edit attribute mapping',
+            })
 
   const canSubmit = (() => {
     if (!resolvedTarget) return false
@@ -184,14 +209,25 @@ export function ClaimRowDialog({
               the picker. */}
           {!lockedTarget && (
             <div className="space-y-1.5">
-              <Label>Set from this provider</Label>
+              <Label>
+                <FormattedMessage
+                  id="admin.settings.workspace.claimRowDialog.setFromThisProvider"
+                  defaultMessage="Set from this provider"
+                />
+              </Label>
               {availableTargets.length === 0 ? (
                 <div className="space-y-2 text-sm">
                   <p className="text-muted-foreground">
-                    Define an attribute under Users to map another claim.
+                    <FormattedMessage
+                      id="admin.settings.workspace.claimRowDialog.defineAnAttributeUnder"
+                      defaultMessage="Define an attribute under Users to map another claim."
+                    />
                   </p>
                   <Link to="/admin/settings/people" className={INLINE_LINK}>
-                    Open Users settings
+                    <FormattedMessage
+                      id="admin.settings.workspace.claimRowDialog.openUsersSettings"
+                      defaultMessage="Open Users settings"
+                    />
                   </Link>
                 </div>
               ) : (
@@ -204,16 +240,29 @@ export function ClaimRowDialog({
                     setTarget({ type: 'people', attributeKey: key })
                   }}
                 >
-                  <SelectTrigger aria-label="Set from this provider">
-                    <SelectValue placeholder="Choose what to set" />
+                  <SelectTrigger
+                    aria-label={intl.formatMessage({
+                      id: 'admin.settings.workspace.claimRowDialog.setFromThisProvider2',
+                      defaultMessage: 'Set from this provider',
+                    })}
+                  >
+                    <SelectValue
+                      placeholder={intl.formatMessage({
+                        id: 'admin.settings.workspace.claimRowDialog.chooseWhatToSet',
+                        defaultMessage: 'Choose what to set',
+                      })}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {availableTargets.map((item) => (
                       <SelectItem key={item.key} value={`people:${item.key}`}>
-                        <span className="flex flex-col text-left">
+                        <span className="flex flex-col text-start">
                           <span>{item.label}</span>
                           <span className="text-xs font-normal text-muted-foreground">
-                            {item.key}, {PEOPLE_TYPE_LABEL[item.attrType] ?? item.attrType}
+                            {item.key},{' '}
+                            {PEOPLE_TYPE_LABEL[item.attrType]
+                              ? intl.formatMessage(PEOPLE_TYPE_LABEL[item.attrType]!)
+                              : item.attrType}
                           </span>
                         </span>
                       </SelectItem>
@@ -235,7 +284,12 @@ export function ClaimRowDialog({
             />
           ) : resolvedTarget ? (
             <div className="space-y-1.5">
-              <Label>Provider claim</Label>
+              <Label>
+                <FormattedMessage
+                  id="admin.settings.workspace.claimRowDialog.providerClaim"
+                  defaultMessage="Provider claim"
+                />
+              </Label>
               <ClaimPathInput
                 value={path}
                 onChange={setPath}
@@ -246,7 +300,10 @@ export function ClaimRowDialog({
                     ? OIDC_PROFILE_DEFAULTS[resolvedTarget.field]
                     : 'org.department'
                 }
-                ariaLabel="Provider claim"
+                ariaLabel={intl.formatMessage({
+                  id: 'admin.settings.workspace.claimRowDialog.providerClaim2',
+                  defaultMessage: 'Provider claim',
+                })}
                 capture={capture}
                 suggestionsFor={identityField ? 'identity' : 'attribute'}
                 providerKind={providerKind}
@@ -258,17 +315,37 @@ export function ClaimRowDialog({
 
         <DialogFooter>
           {mode === 'edit' && profileField && (
-            <Button type="button" variant="outline" className="mr-auto" onClick={resetProfile}>
+            <Button type="button" variant="outline" className="me-auto" onClick={resetProfile}>
               {profileField === 'username'
-                ? 'Use standard claims'
-                : `Use ${OIDC_PROFILE_DEFAULTS[profileField]}`}
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.claimRowDialog.useStandard',
+                    defaultMessage: 'Use standard claims',
+                  })
+                : intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.claimRowDialog.useClaim',
+                      defaultMessage: 'Use {claim}',
+                    },
+                    { claim: OIDC_PROFILE_DEFAULTS[profileField] }
+                  )}
             </Button>
           )}
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.workspace.claimRowDialog.cancel"
+              defaultMessage="Cancel"
+            />
           </Button>
           <Button type="button" onClick={apply} disabled={!canSubmit}>
-            {mode === 'add' ? 'Add' : 'Apply'}
+            {mode === 'add'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.claimRowDialog.add',
+                  defaultMessage: 'Add',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.claimRowDialog.apply',
+                  defaultMessage: 'Apply',
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>

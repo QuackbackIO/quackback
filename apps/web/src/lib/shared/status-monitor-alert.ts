@@ -4,14 +4,15 @@
  * fills one in lives in the status domain (status.monitor-alert.ts).
  *
  * - **One name per stage**: before Post every surface uses the monitor's
- *   Friendly name; once posted, the incident's public title.
+ *   Friendly name; once posted, the incident's public title. An Up alert
+ *   always names the monitor.
  * - **One deadline line**: "Posts in 5 min, at 09:51, unless someone acts",
  *   shown only while a Not posted incident will post with no person.
  * - **Links, never actions**: every action is a link to the incident page in
  *   the admin. A link opens the page and posts nothing, since mail scanners
  *   and chat previews follow links.
  */
-import type { StatusComponentStatus } from '@/lib/server/db'
+import type { StatusComponentStatus, StatusPostBlockedReason } from '@/lib/server/db'
 
 /** The team events a monitor alert is told for. */
 export const MONITOR_ALERT_EVENT_TYPES = [
@@ -65,11 +66,41 @@ export function monitorAlertAudience(kind: MonitorAlertKind): 'down' | 'up' {
 /** Why the unattended post guard held an incident back for good, until a person acts. */
 export const LASTING_HOLD_REASONS = ['never_up', 'not_verifiable'] as const
 
+/**
+ * Whether a Not posted incident held back for this reason can still post by
+ * itself while the monitor stays down: the sweep tries it again each minute
+ * and it posts once the checks pass. Only then does Snooze mean anything, so
+ * it is offered and accepted only then.
+ *
+ * The others wait for a person: never Up or no fresh check (the sweep stops
+ * trying), and a monitor that was paused, deleted, hidden, made manual or
+ * given another check since it went down.
+ */
+const HOLD_CLEARS_BY_ITSELF: Record<StatusPostBlockedReason, boolean> = {
+  maintenance: true,
+  source_unavailable: true,
+  check_passed: true,
+  not_checked: true,
+  alert_stale: true,
+  never_up: false,
+  not_verifiable: false,
+  paused: false,
+  deleted: false,
+  hidden: false,
+  not_monitored: false,
+  config_changed: false,
+}
+
+/** Whether Snooze applies to a Not posted incident with this hold, or none. */
+export function canSnoozeHold(reason: StatusPostBlockedReason | null): boolean {
+  return reason === null || HOLD_CLEARS_BY_ITSELF[reason]
+}
+
 export interface MonitorAlert {
   kind: MonitorAlertKind
   componentId: string
   downtimeId: string | null
-  /** The name this stage uses: the Friendly name, or the public title once posted. */
+  /** The name this stage uses: the Friendly name, or the public title once posted (never for Up). */
   name: string
   friendlyName: string
   /** The posted incident's public title; null while Not posted. */
@@ -205,7 +236,7 @@ export function monitorAlertStatusLine(
     case 'down': {
       if (alert.hidden) return 'Hidden: alerts only, never on the status page'
       if (alert.posted && alert.postedAt) return `Posted at ${clock(alert.postedAt)}`
-      if (alert.neverUp) return 'Not posted. Down since it was set up; check the URL'
+      if (alert.neverUp) return 'Not posted. Down since it was set up; check its settings'
       if (deadlineAhead(alert.postAt, now)) {
         return `Not posted. ${deadlineLine(alert.postAt, now, clock)}`
       }

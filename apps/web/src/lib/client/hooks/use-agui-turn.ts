@@ -5,7 +5,7 @@
  * the old hand-built `history[]` request field is gone — surfaced through the
  * turn-shaped callbacks those panels' per-turn state models are built around.
  * (Distinct from `use-assistant-turn.ts`, the widget's transient stream state
- * for Quinn replies arriving over the conversation pubsub relay.)
+ * for Quackback AI replies arriving over the conversation pubsub relay.)
  *
  * What each callback maps FROM on the wire:
  * - `onTextDelta`: TEXT_MESSAGE_CONTENT deltas are the RAW structured JSON;

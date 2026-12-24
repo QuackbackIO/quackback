@@ -22,6 +22,7 @@ import type { PublicPostListItem } from '@/lib/shared/types'
 import type { PublicFeedbackFilters } from '@/lib/shared/types/filters'
 import type { JSONContent } from '@tiptap/react'
 import type { PostId, BoardId, PostStatusId } from '@quackback/ids'
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 
 // ============================================================================
 // Types
@@ -48,11 +49,14 @@ interface VoteMutationContext {
 interface CreatePostInput {
   boardId: BoardId
   title: string
+  attemptId?: string
   content: string
   /** The details as a document; left out when there are none. */
   contentJson?: JSONContent
   /** Answers to the board's configured custom fields, keyed by field key. */
   customFields?: Record<string, unknown>
+  /** Files to attach, by id. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UserEditPostInput {
@@ -60,6 +64,8 @@ interface UserEditPostInput {
   title: string
   content: string
   contentJson?: { type: 'doc'; content?: unknown[] }
+  /** The post's whole set of files; left out leaves them alone. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UseUserEditPostOptions {
@@ -145,21 +151,45 @@ export function useVoteMutation(options?: { getAuthHeaders?: () => Record<string
       return { previousLists, previousVotedPosts, previousDetail, postId }
     },
     onError: (_err, _postId, context) => {
-      // Rollback all caches on error
-      if (context?.previousLists) {
-        for (const [queryKey, data] of context.previousLists) {
-          if (data) {
-            queryClient.setQueryData(queryKey, data)
-          }
-        }
+      if (!context) return
+      const { postId, previousLists, previousDetail } = context
+      const wasVoted = context.previousVotedPosts?.has(postId) ?? false
+      const delta = wasVoted ? -1 : 1
+
+      // Roll back only this vote. Other posts, edits and refetched counts
+      // may have changed while the request was in flight.
+      function restore<T extends { voteCount: number }>(current: T, before: number): T {
+        return current.voteCount === before + delta ? { ...current, voteCount: before } : current
       }
-      if (context?.previousVotedPosts !== undefined) {
-        queryClient.setQueryData(votedPostsKeys.byWorkspace(), context.previousVotedPosts)
+
+      for (const [key, list] of previousLists) {
+        const before = list?.pages.flatMap((page) => page.items).find((item) => item.id === postId)
+        if (!before) continue
+        queryClient.setQueryData<InfiniteData<PublicPostListResult>>(
+          key,
+          (old) =>
+            old && {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === postId ? restore(item, before.voteCount) : item
+                ),
+              })),
+            }
+        )
       }
-      if (context?.previousDetail && context?.postId) {
-        queryClient.setQueryData(
-          portalDetailQueries.postDetail(context.postId).queryKey,
-          context.previousDetail
+      queryClient.setQueryData<Set<string>>(votedPostsKeys.byWorkspace(), (current) => {
+        if (!current || current.has(postId) === wasVoted) return current
+        const next = new Set(current)
+        if (wasVoted) next.add(postId)
+        else next.delete(postId)
+        return next
+      })
+      if (previousDetail) {
+        queryClient.setQueryData<PublicPostDetailView>(
+          portalDetailQueries.postDetail(postId).queryKey,
+          (old) => old && restore(old, previousDetail.voteCount)
         )
       }
     },
@@ -217,16 +247,28 @@ export function useCreatePublicPost() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ boardId, title, content, contentJson, customFields }: CreatePostInput) =>
-      createPublicPostFn({
-        data: {
-          boardId,
-          title,
-          content,
-          contentJson: contentJson as { type: 'doc'; content?: unknown[] } | undefined,
-          customFields,
-        },
-      }),
+    mutationFn: async ({
+      attemptId,
+      boardId,
+      title,
+      content,
+      contentJson,
+      customFields,
+      attachments,
+    }: CreatePostInput) =>
+      throwIfAttachmentRefusal(
+        await createPublicPostFn({
+          data: {
+            boardId,
+            title,
+            attemptId,
+            content,
+            contentJson: contentJson as { type: 'doc'; content?: unknown[] } | undefined,
+            customFields,
+            ...(attachments?.length ? { attachments } : {}),
+          },
+        })
+      ),
     onSuccess: (newPost) => {
       // Add new post to the beginning of all list queries
       queryClient.setQueriesData<InfiniteData<PublicPostListResult>>(
@@ -292,7 +334,8 @@ export function useUserEditPost({ onSuccess, onError }: UseUserEditPostOptions =
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: UserEditPostInput) => userEditPostFn({ data: input }),
+    mutationFn: async (input: UserEditPostInput) =>
+      throwIfAttachmentRefusal(await userEditPostFn({ data: input })),
     onSuccess: (data, variables) => {
       // Update post in all list queries
       queryClient.setQueriesData<InfiniteData<PublicPostListResult>>(
@@ -322,6 +365,7 @@ export function useUserEditPost({ onSuccess, onError }: UseUserEditPostOptions =
             title: variables.title,
             content: variables.content,
             contentJson: variables.contentJson ?? old.contentJson,
+            attachments: data.attachments,
           }
         }
       )

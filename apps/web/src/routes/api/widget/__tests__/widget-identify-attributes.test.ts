@@ -42,7 +42,7 @@ vi.mock('@/lib/server/domains/users/user.attributes', () => ({
   EXTERNAL_ID_KEY: '_externalUserId',
 }))
 vi.mock('@/lib/server/widget/identity-token', () => ({
-  verifyHS256JWT: vi.fn(),
+  verifyWidgetIdentityToken: vi.fn(),
 }))
 
 import { extractCustomClaims, RESERVED_JWT_CLAIMS } from '../identify'

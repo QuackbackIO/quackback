@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { useIntl, type IntlShape } from 'react-intl'
 import { useBlocker } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { track } from '@/lib/client/analytics'
@@ -59,25 +60,34 @@ export interface PlanRefusal {
   customCss: boolean
 }
 
-/** The parts of a conflict, in the words the conflict dialog lists them with. */
-const PART_NAMES: Record<PortalCustomisePart, string> = {
-  headerName: 'Name in the header',
-  theme: 'Colours, font and shape',
-  customCss: 'Advanced CSS',
-  'portal.nav': 'Tabs',
-  'portal.welcomeCard': 'Welcome message',
-  'helpCenter.homepageTitle': 'Help Center title',
-  'helpCenter.homepageDescription': 'Help Center description',
-  'helpCenter.headerLinks': 'Help Center links',
-  'logo.wideKey': 'Logo',
-  'logo.darkKey': 'Logo',
-  'logo.headerDisplayMode': 'Logo',
-  'logo.icon': 'Icon',
+/** The parts of a conflict, grouped as the conflict dialog lists them. */
+const PART_GROUPS: Record<PortalCustomisePart, string> = {
+  headerName: 'headerName',
+  theme: 'theme',
+  customCss: 'customCss',
+  'portal.nav': 'tabs',
+  'portal.welcomeCard': 'welcome',
+  'helpCenter.homepageTitle': 'hcTitle',
+  'helpCenter.homepageDescription': 'hcDescription',
+  'helpCenter.headerLinks': 'hcLinks',
+  'logo.wideKey': 'logo',
+  'logo.darkKey': 'logo',
+  'logo.headerDisplayMode': 'logo',
+  'logo.icon': 'icon',
 }
 
-export const conflictPartNames = (parts: PortalCustomisePart[]) => [
-  ...new Set(parts.map((part) => PART_NAMES[part])),
-]
+/** The parts of a conflict in the words the conflict dialog lists them with, each once. */
+export const conflictPartNames = (intl: IntlShape, parts: PortalCustomisePart[]) =>
+  [...new Set(parts.map((part) => PART_GROUPS[part]))].map((part) =>
+    intl.formatMessage(
+      {
+        id: 'admin.settings.portal.editor.conflictPart',
+        defaultMessage:
+          '{part, select, headerName {Name in the header} theme {Colours, font and shape} customCss {Advanced CSS} tabs {Tabs} welcome {Welcome message} hcTitle {Help Center title} hcDescription {Help Center description} hcLinks {Help Center links} logo {Logo} other {Icon}}',
+      },
+      { part }
+    )
+  )
 
 /** `base` with the parts in `values` replaced (portal and Help Center field by field). */
 function mergeValues(
@@ -158,6 +168,7 @@ function loadedFromValues(values: PortalCustomiseValues, hasHelpCenter: boolean)
  * lacks a part, someone else's change) answered in place.
  */
 export function usePortalEditor(loaded: LoadedPortal) {
+  const intl = useIntl()
   const publishMutation = usePublishPortalCustomisation()
   const [history, setHistory] = useState(() => startHistory(draftFromLoaded(loaded)))
   const [baseline, setBaseline] = useState(history.present)
@@ -186,7 +197,7 @@ export function usePortalEditor(loaded: LoadedPortal) {
   const parked = parkedCss !== null && parkedCss === remainder && remainder !== ''
   const changes = useMemo(() => {
     const all = draftChanges(baseline, draft)
-    return parked ? all.filter((change) => change !== 'Advanced CSS') : all
+    return parked ? all.filter((change) => change !== 'advancedCss') : all
   }, [baseline, draft, parked])
   const dirty = changes.length > 0
 
@@ -232,7 +243,13 @@ export function usePortalEditor(loaded: LoadedPortal) {
     ): Promise<boolean> => {
       const sent = options.draft ?? draft
       if (brokenNavLink(sent)) {
-        toast.error('Fix the tab link before publishing. Links need a full https:// address.')
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.settings.portal.usePortalEditor.fixTheTabLink',
+            defaultMessage:
+              'Fix the tab link before publishing. Links need a full https:// address.',
+          })
+        )
         return false
       }
       const parkCss = options.parkCss || (parkedCss !== null && parkedCss === remainder)
@@ -275,7 +292,15 @@ export function usePortalEditor(loaded: LoadedPortal) {
         if (parkCss) setParkedCss(draftRemainder(sent) || null)
         else if (input.customCss !== undefined) setParkedCss(null)
         void track('portal_customise_published', { parts: result.parts })
-        toast.success(`Published. Live on ${window.location.host}.`)
+        toast.success(
+          intl.formatMessage(
+            {
+              id: 'admin.settings.portal.usePortalEditor.published',
+              defaultMessage: 'Published. Live on {host}.',
+            },
+            { host: window.location.host }
+          )
+        )
         return true
       } catch (error) {
         const refusal = (error as { conflict?: Refusal }).conflict
@@ -287,7 +312,13 @@ export function usePortalEditor(loaded: LoadedPortal) {
             refusedKeys.current.add(key)
           }
           if (brand) setAssetCheck({ brand, assets: refusal.assets, parkCss })
-          else toast.error('Confirm the imported logo, icon or fonts, then publish.')
+          else
+            toast.error(
+              intl.formatMessage({
+                id: 'admin.settings.portal.usePortalEditor.confirmTheImportedLogo',
+                defaultMessage: 'Confirm the imported logo, icon or fonts, then publish.',
+              })
+            )
         } else if (refusal) {
           setConflict(refusal)
         } else if (isPlanRefusal(error)) {
@@ -302,7 +333,7 @@ export function usePortalEditor(loaded: LoadedPortal) {
         setPublishing(false)
       }
     },
-    [draft, baseline, parkedCss, remainder, publishMutation]
+    [intl, draft, baseline, parkedCss, remainder, publishMutation]
   )
 
   /** After a plan refusal of the Advanced CSS: publish everything else, rules parked. */

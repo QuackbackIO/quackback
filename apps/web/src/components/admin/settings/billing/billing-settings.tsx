@@ -1,5 +1,6 @@
-import { useIntl } from 'react-intl'
-import { lazy, Suspense, useState } from 'react'
+import { errorText } from '@/lib/client/error-text'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useLoaderData } from '@tanstack/react-router'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/solid'
@@ -10,11 +11,21 @@ import { Badge } from '@/components/ui/badge'
 import { Button, NewTabHint } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useFormatNumber } from '@/components/ui/format-number'
-import { useLocalDateFormatter, type LocalDateFormatter } from '@/components/ui/local-date'
+import {
+  DAY_WITH_YEAR,
+  useLocalDateFormatter,
+  type LocalDateFormatter,
+} from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { cn } from '@/lib/shared/utils'
 import { formatUsd } from '@/lib/shared/format-usd'
-import { annualSavingsLabel } from '@/lib/shared/billing/checkout-path'
+import { annualSavingsCents } from '@/lib/shared/billing/checkout-path'
+import {
+  annualSavingsText,
+  postsStopAt,
+  subscriptionStatusText,
+  usageLineLabel,
+} from '@/components/admin/settings/billing/billing-words'
 import {
   billingPlanAction,
   catalogueTrialDays,
@@ -22,13 +33,19 @@ import {
   type BillingPlanAction,
   type PaidPlanId,
   isPlanDowngrade,
+  resumePeriod,
 } from '@/lib/shared/billing/plan-action'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { daysUntil } from '@/lib/shared/billing/trial-state'
 import { planLimitsDateOptions, planLimitsDay } from '@/lib/shared/billing/plan-limits-copy'
 import { checkoutPath } from '@/lib/shared/billing/checkout-path'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
 import { SubscribeDialog } from './subscribe-dialog'
 import { UsageMeter } from './usage-meter'
+import { resumeState, useResumeSettling } from './use-resume-settling'
+import { ScheduledDowngradeNotice } from './scheduled-downgrade'
+
+const RESUME_REFETCH_MS = 3_000
 import { TrialExpiredBilling } from './trial-expired-billing'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
@@ -62,32 +79,48 @@ function usePlanLimits(): PlanLimitsPage | null {
 }
 
 /** Workspace-local presentation of the control-plane billing projection. */
-export function BillingSettings() {
-  const { data: overview } = useSuspenseQuery(billingQueries.overview())
+export function BillingSettings(
+  props: {
+    justResumed?: boolean
+    /** The resume did not reach the billing state in time; the page stops saying it did. */
+    onResumeUnconfirmed?: () => void
+  } = {}
+) {
+  const [settlingRefetch, setSettlingRefetch] = useState(props.justResumed === true)
+  const { data: overview, refetch } = useSuspenseQuery({
+    ...billingQueries.overview(),
+    // After a resume, poll until the plan's end clears or the wait runs out.
+    refetchInterval: settlingRefetch ? RESUME_REFETCH_MS : false,
+  })
+  const { settling, unconfirmed } = useResumeSettling(
+    props.justResumed === true,
+    resumeState(overview),
+    refetch
+  )
+  if (settlingRefetch !== settling) setSettlingRefetch(settling)
+  const { onResumeUnconfirmed } = props
+  useEffect(() => {
+    if (unconfirmed) onResumeUnconfirmed?.()
+  }, [unconfirmed, onResumeUnconfirmed])
   const catalogue = useQuery(billingQueries.catalogue())
   const invoices = useQuery(billingQueries.invoices())
   const usage = useQuery(billingQueries.usage())
   const limits = usePlanLimits()
+  const canChangePlan = useCanChangePlan()
   if (!overview) return null
   return (
     <BillingPlansView
       overview={overview}
       catalogue={catalogue.data ?? null}
-      catalogueError={catalogue.error instanceof Error ? catalogue.error.message : null}
+      catalogueError={catalogue.error ? errorText(catalogue.error, '') : null}
       invoices={invoices.data ?? []}
-      invoicesError={invoices.error instanceof Error ? invoices.error.message : null}
+      invoicesError={invoices.error ? errorText(invoices.error, '') : null}
       usage={usage.data ?? []}
       limits={limits}
+      canChangePlan={canChangePlan}
+      justResumed={settling}
     />
   )
-}
-
-const STATUS_LABELS: Record<string, string> = {
-  trialing: 'Trial',
-  active: 'Active',
-  past_due: 'Payment overdue',
-  canceled: 'Cancelled',
-  paused: 'Paused',
 }
 
 export function BillingPlansView(props: {
@@ -99,7 +132,12 @@ export function BillingPlansView(props: {
   usage?: Array<{ key: string; label: string; used: number; limit: number | null }>
   /** The plan limits state; rows over a cap link to the Plan limits page. */
   limits?: PlanLimitsPage | null
+  /** Whether the viewer can change the plan; a plan set to end offers Resume only then. */
+  canChangePlan?: boolean
+  /** A resume just returned; the plan shows as current until the new billing state arrives. */
+  justResumed?: boolean
 }) {
+  const intl = useIntl()
   const [period, setPeriod] = useState<'monthly' | 'annual'>('annual')
   const [subscribePlanId, setSubscribePlanId] = useState<PaidPlanId | null>(null)
   const { overview, catalogue } = props
@@ -107,6 +145,9 @@ export function BillingPlansView(props: {
   const subscribePlan = catalogue?.plans.find((plan) => plan.id === subscribePlanId)
   const trialDays = catalogueTrialDays(catalogue)
   const trialedPlanIds = catalogueTrialedPlanIds(catalogue)
+  const currentPeriod = props.justResumed
+    ? null
+    : resumePeriod(catalogue, props.canChangePlan === true)
   const savingsPlan =
     catalogue?.plans.find((plan) => plan.recommended) ??
     catalogue?.plans.find((plan) => plan.id !== 'free') ??
@@ -130,6 +171,7 @@ export function BillingPlansView(props: {
         catalogue={catalogue}
         onSubscribe={setSubscribePlanId}
         overLimits={isOver(props.limits)}
+        canChangePlan={props.canChangePlan === true}
       />
 
       <UsageCard overview={overview} usage={props.usage ?? []} limits={props.limits} />
@@ -137,22 +179,38 @@ export function BillingPlansView(props: {
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">Plans</h2>
+            <h2 className="text-base font-semibold">
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.plans"
+                defaultMessage="Plans"
+              />
+            </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Moving up applies now, billed pro-rata. Moving to a lower plan waits until the end of
-              the current period. You can try each paid plan once for {trialDays} days.
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.movingUp"
+                defaultMessage={
+                  'Moving up applies now, billed pro-rata. Moving to a lower plan waits until the end of the current period. You can try each paid plan once for {days} days.'
+                }
+                values={{ days: trialDays }}
+              />
             </p>
           </div>
           <PeriodToggle
             value={period}
-            savingsLabel={annualSavingsLabel(savingsPlan)}
+            savingsLabel={
+              savingsPlan ? annualSavingsText(intl, annualSavingsCents(savingsPlan)) : null
+            }
             onChange={setPeriod}
           />
         </div>
 
         {props.catalogueError && (
           <p role="alert" className="text-[13px] text-destructive">
-            Couldn’t load plans. {props.catalogueError}
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.couldNotLoadPlans"
+              defaultMessage={'Couldn’t load plans. {error}'}
+              values={{ error: props.catalogueError }}
+            />
           </p>
         )}
 
@@ -167,7 +225,13 @@ export function BillingPlansView(props: {
                 plan={plan}
                 period={period}
                 trialDays={trialDays}
-                action={billingPlanAction(plan.id, overview, trialedPlanIds)}
+                action={billingPlanAction(
+                  plan.id,
+                  overview,
+                  trialedPlanIds,
+                  currentPeriod,
+                  Boolean(catalogue.scheduledDowngrade)
+                )}
                 trialActive={overview.trialActive && overview.plan === plan.id}
                 index={index}
                 subscribeIsContinuation={Boolean(overview.trialActive || overview.trialEnded)}
@@ -183,19 +247,32 @@ export function BillingPlansView(props: {
         catalogue={catalogue}
         period={period}
         hideBranding={overview.hideBranding}
-        canPurchase={overview.canUpgrade || overview.canManageBilling}
+        canPurchase={
+          !catalogue?.scheduledDowngrade && (overview.canUpgrade || overview.canManageBilling)
+        }
       />
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold">Previous invoices</h2>
+        <h2 className="text-base font-semibold">
+          <FormattedMessage
+            id="admin.settings.workspace.billingSettings.previousInvoices"
+            defaultMessage="Previous invoices"
+          />
+        </h2>
         {props.invoicesError ? (
           <p role="alert" className="text-[13px] text-destructive">
-            Couldn’t load invoices. {props.invoicesError}
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.couldNotLoadInvoices"
+              defaultMessage={'Couldn’t load invoices. {error}'}
+              values={{ error: props.invoicesError }}
+            />
           </p>
         ) : props.invoices.length === 0 ? (
           <p className="text-[13px] text-muted-foreground">
-            No invoices yet.
-            {overview.canManageBilling ? ' Past invoices also appear in Manage billing.' : null}
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.noInvoices"
+              defaultMessage="No invoices yet."
+            />
           </p>
         ) : (
           <InvoiceList invoices={props.invoices} />
@@ -222,11 +299,11 @@ function CurrentPlanCard(props: {
   catalogue: BillingCatalogue | null
   onSubscribe: (planId: PaidPlanId) => void
   overLimits?: boolean
+  canChangePlan?: boolean
 }) {
+  const intl = useIntl()
   const { overview, catalogue } = props
   const format = useLocalDateFormatter()
-  const purchased = overview.seats?.purchased ?? null
-  const showSeats = purchased != null
   const trialPlanName =
     overview.trialPlanName && overview.trialPlanName !== 'Free' ? overview.trialPlanName : null
   const subscribePlanId = overview.trialPlanId ?? (overview.plan !== 'free' ? overview.plan : null)
@@ -242,35 +319,59 @@ function CurrentPlanCard(props: {
   const daysLeft =
     overview.trialActive && overview.trialExpiresAt ? daysUntil(overview.trialExpiresAt) : null
   const statusLabel = overview.trialActive
-    ? 'Trial'
+    ? subscriptionStatusText(intl, 'trialing')
     : overview.trialEnded
-      ? 'Trial ended'
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.billingSettings.trialEnded',
+          defaultMessage: 'Trial ended',
+        })
       : overview.status
-        ? (STATUS_LABELS[overview.status] ?? overview.status)
+        ? subscriptionStatusText(intl, overview.status)
         : null
-  const renewalBits: string[] = []
+  let renewal: string | null = null
   if (overview.trialActive && overview.trialExpiresAt) {
-    const left =
-      daysLeft === null
-        ? ''
-        : daysLeft === 0
-          ? ' (ends today)'
-          : ` (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left)`
-    renewalBits.push(`Trial ends ${formatDate(format, overview.trialExpiresAt)}${left}`)
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.trialEnds',
+        defaultMessage:
+          '{left, select, today {Trial ends {date} (ends today)} unknown {Trial ends {date}} other {Trial ends {date} ({days, plural, one {# day} other {# days}} left)}}',
+      },
+      {
+        date: formatDate(format, overview.trialExpiresAt),
+        left: daysLeft === null ? 'unknown' : daysLeft === 0 ? 'today' : 'some',
+        days: daysLeft ?? 0,
+      }
+    )
   } else if (overview.trialEnded && overview.trialExpiresAt) {
-    renewalBits.push(
-      trialPlanName
-        ? `Your ${trialPlanName} trial ended ${formatDate(format, overview.trialExpiresAt)}. Everything you built is still here.`
-        : `Your trial ended ${formatDate(format, overview.trialExpiresAt)}. Everything you built is still here.`
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.trialEndedOn',
+        defaultMessage:
+          '{named, select, yes {Your {plan} trial ended {date}.} other {Your trial ended {date}.}} Everything you built is still here.',
+      },
+      {
+        named: trialPlanName ? 'yes' : 'no',
+        plan: trialPlanName ?? '',
+        date: formatDate(format, overview.trialExpiresAt),
+      }
     )
   } else if (overview.cancellationAt) {
-    renewalBits.push(`Paid through ${formatDate(format, overview.cancellationAt)}`)
-  } else if (overview.renewalAt) {
-    renewalBits.push(`Renews ${formatDate(format, overview.renewalAt)}`)
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.paidThrough',
+        defaultMessage: 'Paid through {date}',
+      },
+      { date: formatDate(format, overview.cancellationAt) }
+    )
+  } else if (overview.renewalAt && !catalogue?.scheduledDowngrade) {
+    renewal = intl.formatMessage(
+      { id: 'admin.settings.workspace.billingSettings.renews', defaultMessage: 'Renews {date}' },
+      { date: formatDate(format, overview.renewalAt) }
+    )
   }
   return (
     <section data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-start justify-between gap-3 px-6 py-5">
+      <div className="flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">{overview.planName}</h2>
@@ -281,50 +382,91 @@ function CurrentPlanCard(props: {
             ) : null}
             {props.overLimits ? (
               <Badge size="sm" variant="destructive">
-                Over limits
+                <FormattedMessage
+                  id="admin.settings.workspace.billingSettings.overLimits"
+                  defaultMessage="Over limits"
+                />
               </Badge>
             ) : null}
           </div>
-          {renewalBits.length > 0 ? (
-            <p className="text-[13px] text-muted-foreground">{renewalBits.join(' · ')}</p>
-          ) : null}
+          {renewal ? <p className="text-[13px] text-muted-foreground">{renewal}</p> : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
           {props.overLimits ? (
             <Button size="sm" variant="outline" asChild>
-              <a href={PLAN_LIMITS_PATH}>See plan limits</a>
+              <a href={PLAN_LIMITS_PATH}>
+                <FormattedMessage
+                  id="admin.settings.workspace.billingSettings.seePlanLimits"
+                  defaultMessage="See plan limits"
+                />
+              </a>
             </Button>
           ) : null}
           {canSubscribe && subscribePlanId ? (
             <Button size="sm" type="button" onClick={() => props.onSubscribe(subscribePlanId)}>
-              Upgrade to {subscribePlanName}
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.upgradeTo"
+                defaultMessage={'Upgrade to {plan}'}
+                values={{ plan: subscribePlanName }}
+              />
             </Button>
           ) : null}
-          {overview.canManageBilling ? <PortalButton label="Manage billing" /> : null}
+          {overview.canManageBilling && props.canChangePlan ? (
+            <>
+              <PortalButton
+                flow="card"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updatePaymentMethod',
+                  defaultMessage: 'Update payment method',
+                })}
+              />
+              <PortalButton
+                flow="details"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updateBillingDetails',
+                  defaultMessage: 'Update billing details',
+                })}
+              />
+            </>
+          ) : null}
         </div>
       </div>
+      {catalogue?.scheduledDowngrade ? (
+        <ScheduledDowngradeNotice
+          key={catalogue.scheduledDowngrade.revision}
+          catalogue={catalogue}
+          currentName={overview.planName}
+          canManage={overview.canManageBilling && props.canChangePlan === true}
+        />
+      ) : null}
       {overview.trialActive ? (
         <TrialSeatsRow overview={overview} />
       ) : overview.trialEnded ? (
         <EndedSeatsRow overview={overview} />
-      ) : showSeats ? (
-        <SeatsBlock overview={overview} purchased={purchased} />
       ) : null}
     </section>
   )
 }
 
 function TrialSeatsRow(props: { overview: BillingProjectionOverview }) {
+  const intl = useIntl()
   const seats = props.overview.seats
   const used = seats?.used ?? 0
   const cap = seats?.limit
   const planName = props.overview.planName
-  const included =
-    cap === null
-      ? `Unlimited seats included with ${planName}`
-      : typeof cap === 'number'
-        ? `${used} of ${cap} seats included with ${planName}`
-        : `${used} ${used === 1 ? 'seat' : 'seats'} included with ${planName}`
+  const included = intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.billingSettings.trialSeatsIncluded',
+      defaultMessage:
+        '{kind, select, unlimited {Unlimited seats included with {plan}} capped {{used} of {cap} seats included with {plan}} other {{used, plural, one {# seat} other {# seats}} included with {plan}}}',
+    },
+    {
+      kind: cap === null ? 'unlimited' : typeof cap === 'number' ? 'capped' : 'counted',
+      used,
+      cap: cap ?? 0,
+      plan: planName,
+    }
+  )
   return (
     <div className="border-t border-border/50 px-6 py-5">
       <p className="text-[13px] text-muted-foreground">{included}</p>
@@ -339,73 +481,76 @@ function EndedSeatsRow(props: { overview: BillingProjectionOverview }) {
   return (
     <div className="flex flex-col gap-2.5 border-t border-border/50 px-6 py-5">
       <div className="flex items-baseline justify-between gap-3">
-        <div className="text-[13px] font-medium">Team seats</div>
+        <div className="text-[13px] font-medium">
+          <FormattedMessage
+            id="admin.settings.workspace.billingSettings.teamSeats"
+            defaultMessage="Team seats"
+          />
+        </div>
         <div className="font-mono text-[12px] text-muted-foreground tabular-nums">
-          {used} of {cap} used
+          <FormattedMessage
+            id="admin.settings.workspace.billingSettings.seatsUsed"
+            defaultMessage={'{used} of {cap} used'}
+            values={{ used, cap }}
+          />
         </div>
       </div>
       <Progress value={used} max={cap} />
       <p className="text-[12px] text-muted-foreground">
-        Everyone keeps access. New invites pause until you continue with a paid plan.
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.everyoneKeepsAccessNew"
+          defaultMessage="Everyone keeps access. New invites pause until you continue with a paid plan."
+        />
       </p>
     </div>
   )
 }
 
-function SeatsBlock(props: { overview: BillingProjectionOverview; purchased: number }) {
-  const seats = props.overview.seats
-  const used = seats?.used ?? 0
-  const members = seats?.members ?? used
-  const pending = seats?.pending ?? 0
-  const available = Math.max(0, props.purchased - used)
-  return (
-    <div className="flex flex-col gap-2.5 border-t border-border/50 px-6 py-5">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-[13px] font-medium">Team seats</div>
-        <div className="font-mono text-[12px] text-muted-foreground tabular-nums">
-          {used} of {props.purchased} used
-        </div>
-      </div>
-      <Progress value={used} max={Math.max(props.purchased, 1)} />
-      <div className="text-[12px] text-muted-foreground">
-        {members} {members === 1 ? 'member' : 'members'} · {pending} pending{' '}
-        {pending === 1 ? 'invite' : 'invites'} · {available} {available === 1 ? 'seat' : 'seats'}{' '}
-        available
-      </div>
-      <p className="text-[12px] text-muted-foreground">
-        Each member or pending invite uses a seat.
-      </p>
-    </div>
-  )
-}
-
-/** Seats live on the current-plan card; Quinn tokens are the usage meter. */
+/** Not generic usage rows: the seat cap is a plan limit, and AI tokens have their own meter. */
 const USAGE_CARD_SKIP = new Set(['maxTeamSeats', 'aiTokensPerMonth'])
 
-function usageMeterLabel(line: { key: string; label: string }): string {
-  if (line.key === 'emailsPerMonth') return 'Emails'
-  if (line.key === 'apiRequestsPerMonth') return 'API requests'
-  return line.label.charAt(0).toUpperCase() + line.label.slice(1)
-}
-
-function usageMeterDescription(key: string): string | undefined {
+function usageMeterDescription(intl: IntlShape, key: string): string | undefined {
   switch (key) {
     case 'emailsPerMonth':
-      return 'Changelog and status-page mail this month.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descEmails',
+        defaultMessage: 'Changelog and status-page mail this month.',
+      })
     case 'apiRequestsPerMonth':
-      return 'REST API calls this month.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descApi',
+        defaultMessage: 'REST API calls this month.',
+      })
     case 'maxStatusComponents':
-      return 'Active components on the status page.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descComponents',
+        defaultMessage: 'Active components on the status page.',
+      })
     case 'maxStatusMonitors':
-      return 'Monitors checked automatically, hidden ones included.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descMonitors',
+        defaultMessage: 'Monitors checked automatically, hidden ones included.',
+      })
     case 'maxCustomRoles':
-      return 'Roles beyond Owner, Admin, and Member.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descRoles',
+        defaultMessage: 'Roles beyond Owner, Admin, and Member.',
+      })
     case 'maxSendingDomains':
-      return 'Configured sending domains, including pending ones.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descDomains',
+        defaultMessage: 'Configured sending domains, including pending ones.',
+      })
     case 'maxBoards':
-      return 'Public and private boards.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descBoards',
+        defaultMessage: 'Public and private boards.',
+      })
     case 'maxPosts':
-      return 'Feedback posts across all boards.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descPosts',
+        defaultMessage: 'Feedback posts across all boards.',
+      })
     default:
       return undefined
   }
@@ -444,7 +589,7 @@ function UsageCard(props: {
   )
   const formatNumber = useFormatNumber()
   const ai = props.overview.ai
-  const hasAi = ai != null && (ai.includedCents > 0 || ai.extraCents > 0)
+  const hasAi = ai != null && ai.includedCents > 0
   const hasEmails = emails != null && emails.limit != null
   const hasApi = api != null && api.limit != null
   if (!hasAi && !hasEmails && !hasApi && inventory.length === 0) return null
@@ -457,7 +602,7 @@ function UsageCard(props: {
         { date: format(new Date(ai.resetsAt), { month: 'short', day: 'numeric' }) }
       )
     : null
-  const aiCap = ai ? (ai.includedCents > 0 ? ai.includedCents : ai.extraCents) : 0
+  const aiCap = ai ? ai.includedCents : 0
   const aiUsed = ai ? Math.min(ai.usedCents, aiCap) : 0
   const aiPercent = aiCap > 0 ? Math.min(100, Math.round((aiUsed / aiCap) * 100)) : 0
   const hasMonthly = (hasAi && !aiReset) || hasEmails || hasApi
@@ -465,25 +610,46 @@ function UsageCard(props: {
   return (
     <section data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
       <div className="flex items-center justify-between border-b border-border/50 px-6 py-4">
-        <h2 className="text-base font-semibold">Usage</h2>
+        <h2 className="text-base font-semibold">
+          <FormattedMessage
+            id="admin.settings.workspace.billingSettings.usage"
+            defaultMessage="Usage"
+          />
+        </h2>
         {hasMonthly ? (
-          <div className="text-[12px] text-muted-foreground">Monthly meters reset {reset}</div>
+          <div className="text-[12px] text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.metersReset"
+              defaultMessage={'Monthly meters reset {date}'}
+              values={{ date: reset }}
+            />
+          </div>
         ) : null}
       </div>
       <div className="divide-y divide-border/50">
         {hasAi && ai ? (
           <div className="px-6 py-4">
             <UsageMeter
-              label="AI usage"
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.aiUsage',
+                defaultMessage: 'AI usage',
+              })}
               description={[
-                ai.extraCents > 0
-                  ? 'Included usage is used first, then extra credit.'
-                  : 'Included usage this period.',
+                intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.aiIncluded',
+                  defaultMessage: 'Included usage this period.',
+                }),
                 aiReset,
               ]
                 .filter(Boolean)
                 .join(' ')}
-              valueText={`${aiPercent}% used this period`}
+              valueText={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.billingSettings.aiPercent',
+                  defaultMessage: '{percent}% used this period',
+                },
+                { percent: aiPercent }
+              )}
               used={aiUsed}
               limit={aiCap}
             />
@@ -492,9 +658,21 @@ function UsageCard(props: {
         {hasEmails && emails && emails.limit != null ? (
           <div className="px-6 py-4">
             <UsageMeter
-              label="Emails"
-              description={usageMeterDescription('emailsPerMonth')}
-              valueText={`${formatNumber(emails.used)} of ${formatNumber(emails.limit)}`}
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.emails',
+                defaultMessage: 'Emails',
+              })}
+              description={usageMeterDescription(intl, 'emailsPerMonth')}
+              valueText={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.billingSettings.usedOf',
+                  defaultMessage: '{used} of {limit}',
+                },
+                {
+                  used: formatNumber(emails.used),
+                  limit: formatNumber(emails.limit),
+                }
+              )}
               used={emails.used}
               limit={emails.limit}
               note={emails.used >= emails.limit ? <EmailsPausedNotice resetsOn={reset} /> : null}
@@ -504,9 +682,21 @@ function UsageCard(props: {
         {hasApi && api && api.limit != null ? (
           <div className="px-6 py-4">
             <UsageMeter
-              label="API requests"
-              description={usageMeterDescription('apiRequestsPerMonth')}
-              valueText={`${formatNumber(api.used)} of ${formatNumber(api.limit)}`}
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.apiRequests',
+                defaultMessage: 'API requests',
+              })}
+              description={usageMeterDescription(intl, 'apiRequestsPerMonth')}
+              valueText={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.billingSettings.usedOf',
+                  defaultMessage: '{used} of {limit}',
+                },
+                {
+                  used: formatNumber(api.used),
+                  limit: formatNumber(api.limit),
+                }
+              )}
               used={api.used}
               limit={api.limit}
             />
@@ -516,16 +706,35 @@ function UsageCard(props: {
           line.limit != null ? (
             <div key={line.key} className="px-6 py-4">
               <UsageMeter
-                label={usageMeterLabel(line)}
+                label={usageLineLabel(intl, line)}
                 description={
                   infoKeys.has(line.key) && line.key === 'maxPosts'
-                    ? `New posts stop at ${formatNumber(line.limit)}. Existing posts stay.`
-                    : usageMeterDescription(line.key)
+                    ? postsStopAt(intl, line.limit)
+                    : usageMeterDescription(intl, line.key)
                 }
                 valueText={
                   overKeys.has(line.key) && fixBy
-                    ? `${formatNumber(line.used)} of ${formatNumber(line.limit)} · fix by ${fixBy}`
-                    : `${formatNumber(line.used)} of ${formatNumber(line.limit)}`
+                    ? intl.formatMessage(
+                        {
+                          id: 'admin.settings.workspace.billingSettings.usedOfFixBy',
+                          defaultMessage: '{used} of {limit} · fix by {date}',
+                        },
+                        {
+                          used: formatNumber(line.used),
+                          limit: formatNumber(line.limit),
+                          date: fixBy,
+                        }
+                      )
+                    : intl.formatMessage(
+                        {
+                          id: 'admin.settings.workspace.billingSettings.usedOf',
+                          defaultMessage: '{used} of {limit}',
+                        },
+                        {
+                          used: formatNumber(line.used),
+                          limit: formatNumber(line.limit),
+                        }
+                      )
                 }
                 used={line.used}
                 limit={line.limit}
@@ -540,7 +749,10 @@ function UsageCard(props: {
                 badge={
                   overKeys.has(line.key) ? (
                     <Badge size="sm" variant="destructive">
-                      Over limit
+                      <FormattedMessage
+                        id="admin.settings.workspace.billingSettings.overLimit"
+                        defaultMessage="Over limit"
+                      />
                     </Badge>
                   ) : null
                 }
@@ -587,20 +799,44 @@ function AddOnsCard(props: {
       : `${formatUsd(branding.monthlyCents, 0)}/mo`
   return (
     <section className="space-y-3">
-      <h2 className="text-base font-semibold">Add-ons</h2>
+      <h2 className="text-base font-semibold">
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.addOns"
+          defaultMessage="Add-ons"
+        />
+      </h2>
       <div data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
-            <div className="text-[13px] font-medium">Remove Quackback branding</div>
+            <div className="text-[13px] font-medium">
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.removeQuackbackBranding"
+                defaultMessage="Remove Quackback branding"
+              />
+            </div>
             <div className="text-[12px] text-muted-foreground">
-              Hide &quot;Powered by Quackback&quot; on the portal, widget, and emails. {price}.
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.hideBranding"
+                defaultMessage={
+                  'Hide "Powered by Quackback" and the Quackback logo on the portal, widget, and emails. {price}.'
+                }
+                values={{ price }}
+              />
             </div>
           </div>
           {props.hideBranding ? (
             <form method="post" action="/api/billing/session">
               <input type="hidden" name="action" value="branding-remove" />
-              <Button type="submit" size="sm" variant="outline">
-                Remove
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={Boolean(props.catalogue?.scheduledDowngrade)}
+              >
+                <FormattedMessage
+                  id="admin.settings.workspace.billingSettings.remove"
+                  defaultMessage="Remove"
+                />
               </Button>
             </form>
           ) : props.canPurchase ? (
@@ -608,12 +844,18 @@ function AddOnsCard(props: {
               <input type="hidden" name="action" value="branding" />
               <input type="hidden" name="billingPeriod" value={props.period} />
               <Button type="submit" size="sm" variant="outline">
-                Add
+                <FormattedMessage
+                  id="admin.settings.workspace.billingSettings.add"
+                  defaultMessage="Add"
+                />
               </Button>
             </form>
           ) : (
             <Button type="button" size="sm" variant="outline" disabled>
-              Add
+              <FormattedMessage
+                id="admin.settings.workspace.billingSettings.add2"
+                defaultMessage="Add"
+              />
             </Button>
           )}
         </div>
@@ -640,19 +882,22 @@ function PlanCard(props: {
   onSubscribe: (planId: PaidPlanId) => void
   currentPlanId?: string | null
 }) {
-  const { plan, period, action } = props
+  const intl = useIntl()
+  const { plan, action } = props
+  // A plan being resumed shows what it renews at, not the comparison toggle.
+  const period = action.kind === 'resume' ? action.period : props.period
   const isAnnual = period === 'annual'
   const monthlyCents = isAnnual ? Math.round(plan.priceYearlyCents / 12) : plan.priceMonthlyCents
   const unit = '/mo'
-  const current = action.kind === 'current'
+  const current = action.kind === 'current' || action.kind === 'resume'
 
   return (
     <article
       className={cn(
         'flex flex-col p-5',
         props.index > 0 && 'border-t border-border/50 sm:border-t-0',
-        props.index % 2 === 1 && 'sm:border-l sm:border-border/50',
-        props.index > 0 && 'xl:border-l xl:border-border/50',
+        props.index % 2 === 1 && 'sm:border-s sm:border-border/50',
+        props.index > 0 && 'xl:border-s xl:border-border/50',
         current && 'bg-muted/30 ring-1 ring-inset ring-foreground/15',
         plan.recommended && !current && 'bg-primary/5'
       )}
@@ -663,7 +908,10 @@ function PlanCard(props: {
             <h3 className="text-sm font-semibold">{plan.name}</h3>
             {props.trialActive ? (
               <Badge size="sm" variant="secondary">
-                Trial
+                <FormattedMessage
+                  id="admin.settings.workspace.billingSettings.trial"
+                  defaultMessage="Trial"
+                />
               </Badge>
             ) : null}
           </div>
@@ -674,11 +922,14 @@ function PlanCard(props: {
             rel="noreferrer"
             className={`${INLINE_LINK} mt-1 inline-flex items-center gap-1 text-[13px]`}
           >
-            View & compare features
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.viewCompareFeatures"
+              defaultMessage="View & compare features"
+            />
             <NewTabHint />
           </a>
         </div>
-        <p className="shrink-0 text-right">
+        <p className="shrink-0 text-end">
           <span className="text-lg font-semibold tracking-tight tabular-nums">
             {formatUsd(monthlyCents, 0)}
           </span>
@@ -687,7 +938,18 @@ function PlanCard(props: {
       </div>
       {plan.id !== 'free' && (
         <p className="mt-1 text-[12px] text-muted-foreground">
-          {isAnnual ? `${formatUsd(plan.priceYearlyCents, 0)} billed yearly` : 'billed monthly'}
+          {isAnnual
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.billingSettings.billedYearly',
+                  defaultMessage: '{price} billed yearly',
+                },
+                { price: formatUsd(plan.priceYearlyCents, 0) }
+              )
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.billedMonthly',
+                defaultMessage: 'billed monthly',
+              })}
         </p>
       )}
       <div className="mt-5">
@@ -714,18 +976,36 @@ function PlanActionButton(props: {
   onSubscribe: (planId: PaidPlanId) => void
   currentPlanId?: string | null
 }) {
+  const intl = useIntl()
   const { action } = props
+  if (action.kind === 'resume') {
+    return <ResumeButton planId={action.planId} period={action.period} endsAt={action.endsAt} />
+  }
   if (action.kind === 'current') {
     return (
       <Button size="sm" variant="outline" className="w-full" disabled>
-        Current plan
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.currentPlan"
+          defaultMessage="Current plan"
+        />
       </Button>
     )
   }
   if (action.kind === 'unavailable') {
     return (
       <Button size="sm" variant="outline" className="w-full" disabled>
-        {props.planName === 'Free' ? 'Downgrade to Free' : `Upgrade to ${props.planName}`}
+        {props.planName === 'Free'
+          ? intl.formatMessage({
+              id: 'admin.settings.workspace.billingSettings.downgradeToFree',
+              defaultMessage: 'Downgrade to Free',
+            })
+          : intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.billingSettings.upgradeTo',
+                defaultMessage: 'Upgrade to {plan}',
+              },
+              { plan: props.planName }
+            )}
       </Button>
     )
   }
@@ -750,8 +1030,20 @@ function PlanActionButton(props: {
         {!props.subscribeIsContinuation &&
         props.currentPlanId &&
         isPlanDowngrade(props.currentPlanId, action.planId)
-          ? `Downgrade to ${props.planName}`
-          : `Upgrade to ${props.planName}`}
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.billingSettings.downgradeTo',
+                defaultMessage: 'Downgrade to {plan}',
+              },
+              { plan: props.planName }
+            )
+          : intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.billingSettings.upgradeTo',
+                defaultMessage: 'Upgrade to {plan}',
+              },
+              { plan: props.planName }
+            )}
       </Button>
     )
   }
@@ -763,13 +1055,45 @@ function PlanActionButton(props: {
           period: props.period,
         })}
       >
-        Upgrade to {props.planName}
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.upgradeTo"
+          defaultMessage={'Upgrade to {plan}'}
+          values={{ plan: props.planName }}
+        />
       </a>
     </Button>
   )
 }
 
+/** Choosing the current plan again on its own period keeps a plan that is set to end. */
+function ResumeButton(props: { planId: PaidPlanId; period: 'monthly' | 'annual'; endsAt: string }) {
+  const format = useLocalDateFormatter()
+  return (
+    <form method="post" action="/api/billing/session" className="space-y-1.5">
+      <input type="hidden" name="action" value="checkout" />
+      <input type="hidden" name="planId" value={props.planId} />
+      <input type="hidden" name="billingPeriod" value={props.period} />
+      <input type="hidden" name="intent" value="resume" />
+      <input type="hidden" name="endsAt" value={props.endsAt} />
+      <Button size="sm" type="submit" className="w-full">
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.resumePlan"
+          defaultMessage="Resume plan"
+        />
+      </Button>
+      <p className="text-center text-[12px] text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.endsOn"
+          defaultMessage="Ends {date}"
+          values={{ date: formatDate(format, props.endsAt) }}
+        />
+      </p>
+    </form>
+  )
+}
+
 function TrialButton(props: { planId: PaidPlanId; planName: string; trialDays: number }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -780,14 +1104,40 @@ function TrialButton(props: { planId: PaidPlanId; planName: string; trialDays: n
         className="w-full"
         onClick={() => setOpen(true)}
       >
-        Start {props.trialDays}-day trial
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.startTrial"
+          defaultMessage={'Start {days}-day trial'}
+          values={{ days: props.trialDays }}
+        />
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={`Try ${props.planName} for ${props.trialDays} days?`}
-        description={`You’ll have ${props.planName} for ${props.trialDays} days. When it ends you continue on Free with everything you have built. Each paid plan can be tried once.`}
-        confirmLabel={`Start ${props.planName} trial`}
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.billingSettings.tryTitle',
+            defaultMessage: 'Try {plan} for {days} days?',
+          },
+          { plan: props.planName, days: props.trialDays }
+        )}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.billingSettings.tryDescription',
+            defaultMessage:
+              'You’ll have {plan} for {days} days. When it ends you continue on Free with everything you have built. Each paid plan can be tried once.',
+          },
+          {
+            plan: props.planName,
+            days: props.trialDays,
+          }
+        )}
+        confirmLabel={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.billingSettings.startPlanTrial',
+            defaultMessage: 'Start {plan} trial',
+          },
+          { plan: props.planName }
+        )}
         onConfirm={() => {
           const form = document.getElementById(`trial-${props.planId}`) as HTMLFormElement | null
           form?.requestSubmit()
@@ -816,7 +1166,11 @@ function DowngradeButton(props: { planId: string; planName: string }) {
         className="w-full"
         onClick={() => setOpen(true)}
       >
-        Downgrade to {props.planName}
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.downgradeTo"
+          defaultMessage={'Downgrade to {plan}'}
+          values={{ plan: props.planName }}
+        />
       </Button>
       {open ? (
         <Suspense fallback={null}>
@@ -837,10 +1191,14 @@ function PeriodToggle(props: {
   savingsLabel: string | null
   onChange: (next: 'monthly' | 'annual') => void
 }) {
+  const intl = useIntl()
   return (
     <div
       role="radiogroup"
-      aria-label="Billing period"
+      aria-label={intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.billingPeriod',
+        defaultMessage: 'Billing period',
+      })}
       className="inline-flex items-center rounded-full border border-border/50 bg-muted/30 p-0.5"
     >
       {(['annual', 'monthly'] as const).map((option) => (
@@ -857,7 +1215,15 @@ function PeriodToggle(props: {
               : 'text-muted-foreground hover:text-foreground'
           )}
         >
-          {option === 'annual' ? 'Annual' : 'Monthly'}
+          {option === 'annual'
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.annual',
+                defaultMessage: 'Annual',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.monthly',
+                defaultMessage: 'Monthly',
+              })}
           {option === 'annual' && props.savingsLabel ? (
             <span className="ms-1.5 text-[11px] font-semibold text-primary">
               {props.savingsLabel}
@@ -870,6 +1236,7 @@ function PeriodToggle(props: {
 }
 
 function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
+  const intl = useIntl()
   const format = useLocalDateFormatter()
   return (
     <ul
@@ -878,7 +1245,13 @@ function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
     >
       {invoices.map((invoice) => (
         <li key={invoice.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-          <span className="min-w-0 flex-1 truncate font-medium">{invoice.number ?? 'Invoice'}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {invoice.number ??
+              intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.invoice',
+                defaultMessage: 'Invoice',
+              })}
+          </span>
           <span className="hidden text-muted-foreground sm:inline">
             {formatDate(format, invoice.createdAt)}
           </span>
@@ -892,7 +1265,10 @@ function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
               target="_blank"
               rel="noreferrer"
               className="inline-flex text-muted-foreground hover:text-foreground"
-              aria-label="View invoice"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.billingSettings.viewInvoice',
+                defaultMessage: 'View invoice',
+              })}
             >
               <ArrowTopRightOnSquareIcon className="size-3.5" />
             </a>
@@ -905,10 +1281,11 @@ function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
   )
 }
 
-function PortalButton(props: { label: string }) {
+function PortalButton(props: { label: string; flow: 'card' | 'details' }) {
   return (
     <form method="post" action="/api/billing/session">
       <input type="hidden" name="action" value="portal" />
+      <input type="hidden" name="flow" value={props.flow} />
       <Button size="sm" type="submit" variant="outline">
         {props.label}
         <ArrowTopRightOnSquareIcon className="size-3.5" />
@@ -919,5 +1296,5 @@ function PortalButton(props: { label: string }) {
 
 /** e.g. "Oct 1, 2026"; a value that is not a date reads as given. */
 function formatDate(format: LocalDateFormatter, iso: string): string {
-  return format(iso, { year: 'numeric', month: 'short', day: 'numeric' }) || iso
+  return format(iso, DAY_WITH_YEAR) || iso
 }

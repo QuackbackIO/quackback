@@ -54,6 +54,14 @@
  * migrated with `psql -f` — is healed by replaying the SQL, not by asserting
  * that it ran. A wrong ledger row is worse than a missing one.
  *
+ * ## One routine
+ *
+ * The run itself is `upgradeDatabase()` in `packages/db`, the same routine the
+ * self-hosted boot runs. What this module adds is the fleet's policy on a
+ * ledger that is not an unbroken prefix, decided before the routine is called
+ * because it needs the migration-contract scanner: the replay gate and the gap
+ * heal below. (It was `runMigrations()` when the passages above were written.)
+ *
  * ## Gaps, and the division of labour that used to leave them stuck
  *
  * Drizzle applies every bundled entry above `max(created_at)` and never looks
@@ -79,7 +87,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
-  runMigrations,
+  upgradeDatabase,
   PooledDsnRefused,
   type MigrationStep,
 } from '@quackback/db/migrate'
@@ -90,8 +98,10 @@ import {
   latestBundledVersion,
   readAppliedLedger,
   tagForVersion,
+  ledgerGapFor,
   truncateAppliedLedger,
   type AppliedLedger,
+  type LedgerGap,
 } from '@quackback/db/schema-version'
 import { verifySchemaPostconditions, type PostconditionReport } from '@quackback/db'
 import { logger } from '@/lib/server/logger'
@@ -99,11 +109,9 @@ import {
   assessReplaySafety,
   type ReplaySafetyReport,
 } from '@/lib/server/policy/migration-contract/replay-safety'
-import {
-  listActiveWorkspaces,
-  resolveWorkspaceById,
-  type WorkspaceDescriptor,
-} from '@/lib/server/workspaces/registry'
+import { type ActiveWorkspaces, type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
+import { listServedWorkspaces, readWorkspaceById } from '@/lib/server/workspaces/resolver'
 import { resolveWorkspacePassword } from '@/lib/server/workspaces/pool-cache'
 import { withPassword } from '@/lib/server/workspaces/vendor/secret-ref'
 import {
@@ -115,6 +123,10 @@ import {
   reapExpiredWorkspaceLeases,
   type ClaimedWorkspace,
 } from './schema-state'
+
+// The gap finder lives beside the ledger reader so the self-hosted boot can
+// report a hole too. Re-exported: this module is where its callers look.
+export { ledgerGapFor, type LedgerGap }
 
 const log = logger.child({ component: 'fleet-migrator' })
 
@@ -188,67 +200,6 @@ export interface MigrateWorkspaceOptions {
  */
 export function replaySetFor(applied: AppliedLedger): string[] {
   return BUNDLED_MIGRATIONS.filter((e) => e.when > applied.max).map((e) => e.tag)
-}
-
-export interface LedgerGap {
-  /** Bundled tags at or below the ledger's high-water mark that it does not record. */
-  missing: string[]
-  /**
-   * Journal `when` of the earliest missing entry — the truncation point.
-   *
-   * Deleting every row at or above this value is the *minimal* truncation that
-   * puts the whole gap back inside drizzle's replay window, so it withdraws the
-   * fewest claims that can work.
-   */
-  from: number
-  /**
-   * Bundled tags whose ledger rows the truncation deletes, and which drizzle
-   * therefore replays and rewrites.
-   *
-   * These are the migrations we **know** ran, because their row was there. That
-   * knowledge is what makes them stricter than the rest of the replay set: see
-   * {@link gapHealVerdict}.
-   */
-  rewrites: string[]
-  /**
-   * Rows the truncation would delete that this build does not bundle, so nothing
-   * can rewrite them. Non-empty means healing would permanently forget a
-   * migration that ran — the one case where a truncation stops being recoverable.
-   */
-  unrewritable: number[]
-}
-
-/**
- * The hole in a ledger, if it has one.
- *
- * A ledger is a set, not a counter. `applied.max` says how far the workspace got;
- * it says nothing about what it skipped on the way, and drizzle only ever looks
- * at the maximum. So this asks the question the maximum cannot: *is every
- * bundled migration at or below this ledger's own high-water mark recorded in
- * it?*
- *
- * **An empty ledger is never a gap.** A database that has never been migrated
- * has nothing missing from a prefix it does not have, and treating it as gapped
- * would put provisioning through the heal path — which is the condition most
- * likely to be dropped by someone tightening this later, exactly as it is in
- * {@link replayGateVerdict}.
- */
-export function ledgerGapFor(applied: AppliedLedger): LedgerGap | null {
-  if (applied.count === 0) return null
-  const missing = BUNDLED_MIGRATIONS.filter(
-    (e) => e.when <= applied.max && !applied.versions.has(e.when)
-  )
-  if (missing.length === 0) return null
-
-  const from = missing[0]!.when
-  const bundled = new Set(BUNDLED_MIGRATIONS.map((e) => e.when))
-  const discards = [...applied.versions].filter((v) => v >= from).sort((a, b) => a - b)
-  return {
-    missing: missing.map((e) => e.tag),
-    from,
-    rewrites: discards.filter((v) => bundled.has(v)).map((v) => tagForVersion(v)),
-    unrewritable: discards.filter((v) => !bundled.has(v)),
-  }
 }
 
 export interface MigrationPlan {
@@ -535,7 +486,7 @@ export async function migrateDirect(
   //
   // But a complete ledger is NOT on its own a reason to stop. A run killed in
   // the tail leaves exactly that state with an invalid or absent index, so when
-  // the post-conditions fail the executor runs anyway: `runMigrations` will
+  // the post-conditions fail the executor runs anyway: `upgradeDatabase` will
   // drop the invalid indexes, apply nothing (the ledger is complete), rebuild,
   // and verify. An earlier version of this function returned the violation
   // without healing it, which reported the defect and left it in place.
@@ -553,7 +504,11 @@ export async function migrateDirect(
         postconditions: early,
         ok: true,
         code: 'already_current',
-        detail: `ledger complete at ${before.count} migrations; post-conditions verified`,
+        detail: `ledger complete at ${before.count} migrations; post-conditions verified${
+          early.observed.buildingIndexes.length > 0
+            ? ` (still being built by another session: ${early.observed.buildingIndexes.join(', ')})`
+            : ''
+        }`,
         durationMs: Date.now() - started,
       }
     }
@@ -601,7 +556,7 @@ export async function migrateDirect(
       )
     }
 
-    const result = await runMigrations(dsn, {
+    const result = await upgradeDatabase(dsn, {
       concurrentIndexes: !options.skipConcurrentIndexes,
       lockTimeoutMs: options.lockTimeoutMs ?? DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
       onStep: (step) => {
@@ -760,13 +715,17 @@ export async function runReconcilePass(
   const leaseMs = options.leaseMs ?? 15 * 60_000
   const heartbeatMs = options.heartbeatMs ?? Math.floor(leaseMs / 3)
 
+  // Listed first: a withheld listing stops the pass before it touches any row.
+  const { workspaces, refused } = await listMigratableWorkspaces()
   const reaped = await reapExpiredWorkspaceLeases()
 
-  const { workspaces, refused } = await listActiveWorkspaces()
   if (refused.length > 0) {
     log.error({ refused }, 'migrator skipping workspaces with invalid registry records')
   }
   const byId = new Map(workspaces.map((t) => [t.workspaceKey, t]))
+  // With a fleet id, claim only this fleet's rows. Another fleet's row would
+  // otherwise be claimed here, found missing from byId, and failed.
+  const workspaceKeys = fleetId() === null ? undefined : [...byId.keys()]
 
   const result: ReconcilePassResult = {
     claimed: 0,
@@ -790,6 +749,7 @@ export async function runReconcilePass(
       workerId: options.workerId,
       cohort: options.cohort,
       workspaceKey: options.workspaceKey,
+      workspaceKeys,
     })
     if (batch.length === 0) break
     result.claimed += batch.length
@@ -906,6 +866,27 @@ async function reconcileClaimed(
 }
 
 /**
+ * The served listing was withheld: no fleet id, and the registry spans more
+ * than one database cluster. Not "nothing to do": the operator must set
+ * QUACKBACK_FLEET_ID, so the pass stops loudly instead of reporting zero.
+ */
+export class WorkspaceListingWithheld extends Error {
+  readonly code = 'workspace_listing_withheld'
+  constructor() {
+    super(
+      'refusing to migrate: the registry spans more than one database cluster and ' +
+        'QUACKBACK_FLEET_ID is unset. Set it to the cluster this migrator serves.'
+    )
+  }
+}
+
+async function listMigratableWorkspaces(): Promise<ActiveWorkspaces> {
+  const listed = await listServedWorkspaces()
+  if (listed.withheld) throw new WorkspaceListingWithheld()
+  return listed
+}
+
+/**
  * Seed intent rows for every active workspace that has none, at the version this
  * build ships.
  *
@@ -917,7 +898,7 @@ async function reconcileClaimed(
  */
 export async function enrolActiveWorkspaces(cohort = 'default'): Promise<number> {
   const target = latestBundledVersion()
-  const { workspaces } = await listActiveWorkspaces()
+  const { workspaces } = await listMigratableWorkspaces()
   let created = 0
   for (const t of workspaces) {
     if (
@@ -964,7 +945,7 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
 
 /** Resolve one workspace for the CLI's single-workspace modes. */
 export async function requireWorkspace(workspaceKey: string): Promise<WorkspaceDescriptor> {
-  const lookup = await resolveWorkspaceById(workspaceKey)
+  const lookup = await readWorkspaceById(workspaceKey)
   if (lookup.kind !== 'ok') {
     throw new Error(
       `workspace ${workspaceKey} is not servable: ${lookup.kind}` +

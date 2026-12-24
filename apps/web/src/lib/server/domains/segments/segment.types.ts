@@ -42,6 +42,8 @@ export interface SegmentSummary {
 
 export interface CreateSegmentInput {
   name: string
+  /** Derived from the name, with a numeric suffix when taken, when omitted. */
+  slug?: string
   description?: string
   type: 'manual' | 'dynamic'
   color?: string
@@ -52,6 +54,8 @@ export interface CreateSegmentInput {
 
 export interface UpdateSegmentInput {
   name?: string
+  /** The slug changes only when this is given; a rename keeps it. */
+  slug?: string
   description?: string | null
   color?: string
   rules?: SegmentRules | null

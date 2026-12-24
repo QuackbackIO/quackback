@@ -20,6 +20,7 @@ import {
   syncHistoryAvailable,
   writesLedger,
 } from './availability'
+import { customerFieldPermissions } from '@/lib/shared/customer-fields'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -31,7 +32,7 @@ import {
   type SyncState,
   type SyncErrorCode,
 } from '@/lib/shared/integration-sync'
-import { syncSourceForActor, currentSyncIntegration } from './eligibility'
+import { syncSourceForActor, syncSourcesForActor, currentSyncIntegration } from './eligibility'
 import { enqueueSyncJob, readSyncPayload } from './ledger'
 import { encrypt } from '@/lib/server/encryption'
 import type { SyncOperation } from './types'
@@ -89,8 +90,19 @@ function destinationLabel(op: SyncOperation): string | null {
   return safeDestinationLabel(value)
 }
 
-async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem> {
-  const source = await syncSourceForActor(op, actor)
+function canRecover(op: SyncOperation, actor: Actor) {
+  return (
+    can(actor, PERMISSIONS.INTEGRATION_MANAGE) &&
+    (op.kind !== 'customer-fields' ||
+      customerFieldPermissions.every((permission) => can(actor, permission)))
+  )
+}
+
+async function present(
+  op: SyncOperation,
+  actor: Actor,
+  source: { id: string; title: string } | null
+): Promise<SyncHistoryItem> {
   let remote = op.result
   // Soft-deleted feedback retains its explicit archive selection, not its old content.
   if (source && op.kind === 'archive' && op.payload) {
@@ -113,6 +125,11 @@ async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem
     provider: op.provider,
     direction: op.direction as 'inbound' | 'outbound',
     kind: op.kind,
+    ...(op.kind === 'customer-fields' &&
+    typeof op.result?.synced === 'number' &&
+    typeof op.result?.skipped === 'number'
+      ? { fieldCounts: { synced: op.result.synced, skipped: op.result.skipped } }
+      : {}),
     state: op.state as SyncState,
     version: op.version,
     sourceType: op.sourceType,
@@ -129,7 +146,7 @@ async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem
     cancelRequested: op.cancelRequested,
     createdAt: op.createdAt.toISOString(),
     updatedAt: op.updatedAt.toISOString(),
-    actions: syncActions(op, !!source && can(actor, PERMISSIONS.INTEGRATION_MANAGE)),
+    actions: syncActions(op, !!source && canRecover(op, actor)),
   }
 }
 
@@ -165,8 +182,13 @@ export async function listSyncHistory(
         : input.filter === 'successful'
           ? eq(operations.state, 'succeeded')
           : undefined
+  // PostgreSQL records microseconds. JS Dates would skip the rest of a
+  // millisecond when a burst crosses a page boundary.
   const rows = await db
-    .select()
+    .select({
+      op: operations,
+      at: sql<string>`to_char(${operations.createdAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(operations)
     .where(
       and(
@@ -183,21 +205,32 @@ export async function listSyncHistory(
     .orderBy(desc(operations.createdAt), desc(operations.id))
     .limit(26)
   const page = rows.slice(0, 25)
+  // Resolve one page for this viewer only. Keep the original page order
+  // and cursor even when some operations have no visible source.
+  const sources = await syncSourcesForActor(
+    page.map(({ op }) => op),
+    actor
+  )
   const items: SyncHistoryItem[] = []
-  for (let start = 0; start < page.length; start += 5)
-    items.push(...(await Promise.all(page.slice(start, start + 5).map((op) => present(op, actor)))))
+  for (let start = 0; start < page.length; start += 5) {
+    const chunk = page.slice(start, start + 5)
+    const details = await Promise.all(
+      chunk.map(({ op }, index) => present(op, actor, sources[start + index]))
+    )
+    items.push(...details)
+  }
   const last = page.at(-1)
   return {
     available: true as const,
     items,
-    nextCursor: rows.length > 25 && last ? { at: last.createdAt.toISOString(), id: last.id } : null,
+    nextCursor: rows.length > 25 && last ? { at: last.at, id: last.op.id } : null,
   }
 }
 
 async function authorizedOperation(id: string, actor: Actor) {
   const op = await db.query.integrationSyncOperations.findFirst({ where: eq(operations.id, id) })
   if (!op || !(await syncSourceForActor(op, actor)))
-    throw new SyncRequestError('Sync item unavailable')
+    throw new SyncRequestError('SYNC_ITEM_UNAVAILABLE', 'Sync item unavailable')
   return op
 }
 
@@ -250,7 +283,7 @@ export async function inspectSyncOperation(id: string, actor: Actor) {
     }
   }
   return {
-    item: await present(op, actor),
+    item: await present(op, actor, await syncSourceForActor(op, actor)),
     preview,
     remote,
     attempts: history.map((a) => ({
@@ -263,10 +296,11 @@ export async function inspectSyncOperation(id: string, actor: Actor) {
 }
 
 export async function verifySyncReference(id: string, reference: string, actor: Actor) {
-  if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE)) throw new SyncRequestError('Not permitted')
+  if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE))
+    throw new SyncRequestError('SYNC_NOT_PERMITTED', 'Not permitted')
   const op = await authorizedOperation(id, actor)
   if (!syncActions(op, true).includes('link_existing'))
-    throw new SyncRequestError('This action is no longer available')
+    throw new SyncRequestError('SYNC_ACTION_UNAVAILABLE', 'This action is no longer available')
   const remote = await inspectSyncRemote(op, reference)
   return {
     title: remote.title,
@@ -288,13 +322,14 @@ export async function actOnSync(
   actor: Actor
 ) {
   if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE) || !actor.principalId)
-    throw new SyncRequestError('Not permitted')
+    throw new SyncRequestError('SYNC_NOT_PERMITTED', 'Not permitted')
   const op = await authorizedOperation(input.id, actor)
   if (
     ['retry', 'reconcile', 'link_existing'].includes(input.action) &&
     !(await currentSyncIntegration(op))
   )
     throw new SyncRequestError(
+      'SYNC_CONNECTION_UNAVAILABLE',
       'The original connection is unavailable. Review the remote item directly; this request cannot run on a replacement connection.'
     )
   const verified =
@@ -305,7 +340,10 @@ export async function actOnSync(
     input.action === 'link_existing' &&
     (!verified || verified.externalId !== input.expectedRemoteId)
   )
-    throw new SyncRequestError('Inspect and confirm the remote item first')
+    throw new SyncRequestError(
+      'SYNC_REMOTE_UNCONFIRMED',
+      'Inspect and confirm the remote item first'
+    )
   const result = await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT id FROM integration_sync_operations WHERE id = ${input.id}::uuid FOR UPDATE`
@@ -319,16 +357,16 @@ export async function actOnSync(
         prior.principalId !== actor.principalId ||
         prior.action !== input.action
       )
-        throw new SyncRequestError('Invalid recovery request')
+        throw new SyncRequestError('SYNC_INVALID_REQUEST', 'Invalid recovery request')
       return { success: true }
     }
     const current = await tx.query.integrationSyncOperations.findFirst({
       where: eq(operations.id, input.id),
     })
     if (!current || current.version !== input.version)
-      throw new SyncRequestError('This sync changed. Refresh and try again.')
-    if (!syncActions(current, true).includes(input.action))
-      throw new SyncRequestError('This action is no longer available')
+      throw new SyncRequestError('SYNC_CHANGED', 'This sync changed. Refresh and try again.')
+    if (!syncActions(current, canRecover(current, actor)).includes(input.action))
+      throw new SyncRequestError('SYNC_ACTION_UNAVAILABLE', 'This action is no longer available')
     await tx.insert(actions).values({
       id: input.actionId,
       operationId: input.id,
@@ -341,7 +379,11 @@ export async function actOnSync(
         externalUrl: verified.externalUrl,
         externalDisplayId: verified.externalDisplayId,
       }
-      await persistSyncLink(tx, { operation: current, token: randomUUID() }, result)
+      await persistSyncLink(
+        tx,
+        { operation: current, token: randomUUID() },
+        { ...result, title: verified.title, state: verified.state, assignee: verified.assignee }
+      )
       await tx.insert(attempts).values({
         operationId: current.id,
         number: current.attempts + 1,
@@ -382,7 +424,11 @@ export async function actOnSync(
         })
         .where(eq(operations.id, input.id))
     } else {
-      if (!current.payload) throw new SyncRequestError('The original data is no longer available')
+      if (!current.payload)
+        throw new SyncRequestError(
+          'SYNC_ORIGINAL_DATA_UNAVAILABLE',
+          'The original data is no longer available'
+        )
       const payload = readSyncPayload(current)
       payload.reconcileOnly = input.action === 'reconcile'
       await tx

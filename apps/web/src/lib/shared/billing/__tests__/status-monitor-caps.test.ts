@@ -16,7 +16,6 @@ import {
   capConsequence,
   infoRowNote,
   keepEverythingLines,
-  pausedSummary,
 } from '../plan-limits-copy'
 import { planUsageLines } from '../plan-usage'
 
@@ -34,8 +33,8 @@ describe('status monitor plan values', () => {
     expect(PLAN_STATUS_MONITOR_LIMITS).toEqual({
       free: { minStatusMonitorIntervalSeconds: null, maxStatusMonitorLocations: 0 },
       pro: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
-      business: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
-      enterprise: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
+      business: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
+      enterprise: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
     })
   })
 })
@@ -90,15 +89,6 @@ describe('checked monitor copy', () => {
     expect(infoRowNote({ key: 'maxStatusMonitors', message: '', cap: 10 })).toBe(
       'Checks on monitors over 10 pause after 7 days. Monitors and their history stay.'
     )
-  })
-
-  it('summarises paused monitors on the banner', () => {
-    expect(
-      pausedSummary({
-        issues: [{ key: 'maxStatusMonitors', used: 13, cap: 10 }],
-        featureIssues: [],
-      })
-    ).toBe('3 checked monitors are paused.')
   })
 
   it('names what a higher plan keeps', () => {

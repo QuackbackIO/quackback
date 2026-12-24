@@ -4,6 +4,8 @@
  * Handles the admin inbox listing with advanced filtering and cursor-based pagination.
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   db,
   posts,
@@ -151,10 +153,14 @@ export function inboxFilterConditions(params: InboxPostListParams, omit?: InboxF
   }
 
   if (dateFrom) {
-    conditions.push(sql`${posts.createdAt} >= ${dateFrom.toISOString()}`)
+    conditions.push(
+      sql`${posts.createdAt} >= ${typeof dateFrom === 'string' ? dateFrom : dateFrom.toISOString()}`
+    )
   }
   if (dateTo) {
-    conditions.push(sql`${posts.createdAt} <= ${dateTo.toISOString()}`)
+    conditions.push(
+      sql`${posts.createdAt} <= ${typeof dateTo === 'string' ? dateTo : dateTo.toISOString()}`
+    )
   }
 
   if (minVotes !== undefined && minVotes > 0) {
@@ -221,7 +227,7 @@ const priorityScoreSql = sql<number>`
  * @returns Result containing inbox post list or an error
  */
 export async function listInboxPosts(
-  params: InboxPostListParams,
+  params: InboxPostListParams & CursorPolicy,
   actor?: Actor
 ): Promise<InboxPostListResult> {
   const { search, searchMode = 'all', cursor, limit = 20 } = params
@@ -235,10 +241,14 @@ export async function listInboxPosts(
   if (cursor) {
     const cursorPost = await db.query.posts.findFirst({
       where: eq(posts.id, cursor as PostId),
-      columns: { id: true, createdAt: true, voteCount: true },
+      columns: { id: true, voteCount: true },
+      // The order is on the database instant. A JavaScript Date drops the last
+      // three fractional digits and can skip rows or include the anchor again.
+      extras: { cursorTime: sql<string>`${posts.createdAt}::text`.as('cursor_time') },
     })
+    checkCursorAnchor(cursorPost, params)
     if (cursorPost) {
-      const cursorDate = cursorPost.createdAt.toISOString()
+      const cursorDate = cursorPost.cursorTime
       const cursorUuid = toUuid(cursorPost.id)
       if (sort === 'relevance' && search) {
         // Keyset on the rank: read the cursor post's rank with the same
@@ -258,17 +268,15 @@ export async function listInboxPosts(
           )
         }
       } else if (sort === 'priority') {
-        // Keyset on the computed score: look up the cursor post's score with
-        // the same expression the ORDER BY uses.
-        const [scoreRow] = await db
-          .select({ score: priorityScoreSql })
+        // The score of a recent post falls with time. Compare the cursor
+        // and the page in one statement so both use the same now().
+        const priorityCursor = db
+          .select({ score: priorityScoreSql, createdAt: posts.createdAt, id: posts.id })
           .from(posts)
           .where(eq(posts.id, cursor as PostId))
-        if (scoreRow) {
-          conditions.push(
-            sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < (${scoreRow.score}, ${cursorDate}, ${cursorUuid}::uuid)`
-          )
-        }
+        conditions.push(
+          sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < ${priorityCursor}`
+        )
       } else if (sort === 'votes') {
         conditions.push(
           sql`(${posts.voteCount}, ${posts.createdAt}, ${posts.id}) < (${cursorPost.voteCount}, ${cursorDate}, ${cursorUuid}::uuid)`
@@ -297,6 +305,23 @@ export async function listInboxPosts(
     relevance: search ? postSearchOrder(search, searchMode) : [],
   }
 
+  // Ranking needs every match. Pick the page before loading boards, tags
+  // and authors, then restore its order in the same statement. Date and vote
+  // sorts can stop early on an index, so leave those queries unchanged.
+  const orderBy = orderByMap[sort]
+  const pageFilter =
+    search && (sort === 'priority' || sort === 'relevance')
+      ? inArray(
+          posts.id,
+          db
+            .select({ id: posts.id })
+            .from(posts)
+            .where(whereClause)
+            .orderBy(...orderBy)
+            .limit(limit + 1)
+        )
+      : whereClause
+
   // Fetch limit+1 to determine hasMore without a COUNT query
   const rawPosts = await db.query.posts.findMany({
     columns: {
@@ -320,9 +345,10 @@ export async function listInboxPosts(
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
-    where: whereClause,
-    orderBy: orderByMap[sort],
+    where: pageFilter,
+    orderBy,
     limit: limit + 1,
     with: {
       board: {
@@ -350,6 +376,8 @@ export async function listInboxPosts(
   // that no caller reads from list items, but PostListItem extends the full Post type.
   const items = sliced.map((post) => ({
     ...post,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: post.board,
     tags: post.tags.map((pt) => ({ ...pt.tag, autoTagged: pt.autoTagged })),
     commentCount: post.commentCount,

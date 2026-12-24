@@ -12,7 +12,7 @@ function isPrivateIpv4(host: string): boolean {
   return false
 }
 
-function isLocalWidgetOrigin(host: string): boolean {
+export function isLocalWidgetOrigin(host: string): boolean {
   const hostname = host.toLowerCase().replace(/\.$/, '')
   return (
     LOOPBACK.has(hostname) ||

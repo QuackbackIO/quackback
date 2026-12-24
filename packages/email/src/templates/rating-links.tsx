@@ -23,7 +23,7 @@ export const CSAT_MESSAGES = defineEmailMessages({
   },
   reason: {
     id: 'email.csat.reason',
-    defaultMessage: 'You received this email because you had a conversation with {workspace}.',
+    defaultMessage: "You're receiving this because you had a conversation with {workspace}.",
   },
   closed: {
     id: 'email.csat.closed',

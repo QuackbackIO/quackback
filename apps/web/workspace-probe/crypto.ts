@@ -76,3 +76,18 @@ export function mintWidgetIdentityToken(
   const signature = base64url(createHmac('sha256', secret).update(signingInput).digest())
   return `${signingInput}.${signature}`
 }
+
+/**
+ * The signing secret a stored `settings.widget_secret` value gives the harness,
+ * or null when the stored value cannot be used as one.
+ *
+ * Mirrors `isPlainWidgetSecret` in `lib/shared/widget/stored-secret.ts`: a plain
+ * secret is `wgt_` followed by characters with no dot. Any other stored value
+ * is sealed under the app's key, which the harness does not hold. Signing with
+ * the sealed bytes would mint tokens nothing accepts, so the caller has to be
+ * given the secret instead.
+ */
+export function usableStoredWidgetSecret(stored: string | null | undefined): string | null {
+  if (!stored) return null
+  return stored.startsWith('wgt_') && !stored.includes('.') ? stored : null
+}

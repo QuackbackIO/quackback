@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { FormattedMessage } from 'react-intl'
+import { useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { PortalNavEditor } from '@/components/admin/settings/branding/portal-nav-editor'
@@ -57,7 +58,10 @@ export function HeaderTabsSection({
       <LogoTiles workspaceName={headerName.trim() || workspaceName} {...logo} />
       <div className="space-y-1.5">
         <label htmlFor={nameId} className="text-[13px] font-medium">
-          Name in the header
+          <FormattedMessage
+            id="admin.settings.portal.headerTabsSection.nameInTheHeader"
+            defaultMessage="Name in the header"
+          />
         </label>
         <Input
           id={nameId}
@@ -68,17 +72,29 @@ export function HeaderTabsSection({
           className="h-8"
         />
         <p className="text-xs text-muted-foreground">
-          Emails and sign-in use the workspace name, {workspaceName}. Change it in{' '}
-          <Link to="/admin/settings/general" className="underline underline-offset-2">
-            General
-          </Link>
-          .
+          <FormattedMessage
+            id="admin.settings.portal.headerTabsSection.workspaceName"
+            defaultMessage="Emails and sign-in use the workspace name, {name}. Change it in <link>General</link>."
+            values={{
+              name: workspaceName,
+              link: (chunks: ReactNode) => (
+                <Link to="/admin/settings/general" className="underline underline-offset-2">
+                  {chunks}
+                </Link>
+              ),
+            }}
+          />
         </p>
       </div>
 
       <div className="space-y-1.5">
         <div className="flex items-baseline justify-between">
-          <span className="text-[13px] font-medium">Tabs</span>
+          <span className="text-[13px] font-medium">
+            <FormattedMessage
+              id="admin.settings.portal.headerTabsSection.tabs"
+              defaultMessage="Tabs"
+            />
+          </span>
         </div>
         <PortalNavEditor
           items={nav}
@@ -89,8 +105,10 @@ export function HeaderTabsSection({
           linkSectionHosts={linkSectionHosts}
         />
         <p className="text-xs text-muted-foreground">
-          A new link shows once it has an address. Renamed tabs show your text in every language.
-          The Help Center adds its own links on its pages.
+          <FormattedMessage
+            id="admin.settings.portal.headerTabsSection.aNewLinkShows"
+            defaultMessage="A new link shows once it has an address. Renamed tabs show your text in every language. The Help Center adds its own links on its pages."
+          />
         </p>
       </div>
     </div>

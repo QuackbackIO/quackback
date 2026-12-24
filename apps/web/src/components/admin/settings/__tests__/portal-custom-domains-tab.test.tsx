@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +13,7 @@ const calls = vi.hoisted(() => ({
   order: [] as string[],
   mutateResult: { projection: { canonicalOrigin: 'https://help.acme.com' } } as
     | { projection: { canonicalOrigin: string }; transferToken?: string }
-    | { ok: false; code: string; message: string },
+    | { ok: false; code: string; section: string; message: string },
   domains: [] as { hostname: string; readiness: string; isPrimary: boolean }[],
   permissions: [] as string[],
   navigate: vi.fn(),
@@ -133,7 +134,7 @@ const READY = { ...PENDING, readiness: 'ready' }
 let queryClient: QueryClient
 
 function renderTab(onLeave?: () => void) {
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <Suspense fallback={null}>
         <PortalCustomDomainsTab cloud onLeave={onLeave} />
@@ -252,6 +253,7 @@ describe('the Custom domains tab on Cloud', () => {
     calls.mutateResult = {
       ok: false,
       code: 'CUSTOM_DOMAIN_USED_BY_SECTION',
+      section: 'help',
       message: 'Help center uses this domain. Remove it there first.',
     }
     const assign = vi.fn()

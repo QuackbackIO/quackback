@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IdentitySourcesEditor, ClaimsTable } from '../claims-table'
 import { buildClaimsTableModel } from '../provider-shared'
@@ -26,7 +27,7 @@ function renderTable(
   const onEdit = vi.fn()
   const onRemove = vi.fn()
   const onFlags = vi.fn()
-  render(
+  renderInEnglish(
     <ClaimsTable
       profileRows={model.profile}
       additionalRows={model.additional}
@@ -180,7 +181,7 @@ describe('ClaimsTable profile rows', () => {
 
 describe('ClaimsTable test sign-in column', () => {
   it('shows what each profile field takes from the test sign-in, only when there is one', () => {
-    const untested = render(
+    const untested = renderInEnglish(
       <ClaimsTable
         profileRows={buildClaimsTableModel({ mapping: null, definitions: DEFS }).profile}
         additionalRows={[]}
@@ -253,7 +254,7 @@ describe('ClaimsTable test sign-in column', () => {
 describe('IdentitySourcesEditor', () => {
   it('shows the standard sources checked and the access token off with its caveat', () => {
     const onChange = vi.fn()
-    render(<IdentitySourcesEditor sources={['idToken', 'userinfo']} onChange={onChange} />)
+    renderInEnglish(<IdentitySourcesEditor sources={['idToken', 'userinfo']} onChange={onChange} />)
     expect(screen.getByLabelText('ID token')).toBeChecked()
     expect(screen.getByLabelText('Userinfo')).toBeChecked()
     expect(screen.getByLabelText('Access-token JWT')).not.toBeChecked()
@@ -263,7 +264,7 @@ describe('IdentitySourcesEditor', () => {
 
   it('offers to return to the standard sources only when they differ', async () => {
     const onChange = vi.fn()
-    render(<IdentitySourcesEditor sources={['userinfo', 'idToken']} onChange={onChange} />)
+    renderInEnglish(<IdentitySourcesEditor sources={['userinfo', 'idToken']} onChange={onChange} />)
     await userEvent.click(screen.getByRole('button', { name: 'Use standard sources' }))
     expect(onChange).toHaveBeenCalledWith(['idToken', 'userinfo'])
   })

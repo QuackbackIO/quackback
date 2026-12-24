@@ -1,5 +1,7 @@
+import { FormattedMessage } from 'react-intl'
 import { Avatar } from '@/components/ui/avatar'
 import { useFormatNumber } from '@/components/ui/format-number'
+import { usePageLocale } from '@/components/ui/local-date'
 import {
   Table,
   TableHeader,
@@ -16,18 +18,48 @@ import type { TeammatePerformance } from '@/lib/server/domains/analytics/teammat
  *  response and median time to close. Rows arrive sorted by handled desc. */
 export function AnalyticsTeammatePerformance({ teammates }: { teammates: TeammatePerformance[] }) {
   const formatNumber = useFormatNumber()
+  const locale = usePageLocale()
   if (teammates.length === 0) {
-    return <AnalyticsEmpty message="No assigned conversations in this period" />
+    return (
+      <AnalyticsEmpty
+        message={
+          <FormattedMessage
+            id="admin.analytics.teammatePerformance.empty"
+            defaultMessage="No assigned conversations in this period"
+          />
+        }
+      />
+    )
   }
 
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Teammate</TableHead>
-          <TableHead className="text-right">Conversations</TableHead>
-          <TableHead className="text-right">Median first response</TableHead>
-          <TableHead className="text-right">Median time to close</TableHead>
+          <TableHead>
+            <FormattedMessage
+              id="admin.analytics.teammatePerformance.teammate"
+              defaultMessage="Teammate"
+            />
+          </TableHead>
+          <TableHead className="text-end">
+            <FormattedMessage
+              id="admin.analytics.teammatePerformance.conversations"
+              defaultMessage="Conversations"
+            />
+          </TableHead>
+          <TableHead className="text-end">
+            <FormattedMessage
+              id="admin.analytics.teammatePerformance.medianFirstResponse"
+              defaultMessage="Median first response"
+            />
+          </TableHead>
+          <TableHead className="text-end">
+            <FormattedMessage
+              id="admin.analytics.teammatePerformance.medianTimeToClose"
+              defaultMessage="Median time to close"
+            />
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -40,15 +72,17 @@ export function AnalyticsTeammatePerformance({ teammates }: { teammates: Teammat
                   name={t.displayName}
                   className="size-5 shrink-0 text-xs"
                 />
-                <span className="truncate font-medium">{t.displayName}</span>
+                <span dir="auto" className="truncate font-medium">
+                  {t.displayName}
+                </span>
               </div>
             </TableCell>
-            <TableCell className="text-right tabular-nums">{formatNumber(t.handled)}</TableCell>
-            <TableCell className="text-right tabular-nums">
-              {formatResponseTime(t.medianFirstResponseMinutes)}
+            <TableCell className="text-end tabular-nums">{formatNumber(t.handled)}</TableCell>
+            <TableCell className="text-end tabular-nums">
+              {formatResponseTime(t.medianFirstResponseMinutes, locale)}
             </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {formatResponseTime(t.medianCloseMinutes)}
+            <TableCell className="text-end tabular-nums">
+              {formatResponseTime(t.medianCloseMinutes, locale)}
             </TableCell>
           </TableRow>
         ))}

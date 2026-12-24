@@ -1,19 +1,14 @@
-import { useState, type ReactNode } from 'react'
-import { FormattedMessage, useIntl } from 'react-intl'
+import type { ReactNode } from 'react'
+import { FormattedMessage } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
-import {
-  ActivationActionButton,
-  copyWithFallback,
-} from '@/components/admin/activation-action-button'
-import { useBaseUrl } from '@/lib/client/hooks/use-root-context'
+import { ActivationActionButton } from '@/components/admin/activation-action-button'
 import { copyBoardLinkAction } from '@/lib/shared/activation-action'
 import { buildLaunchTasks, launchOutcome, type LaunchStatus } from '@/lib/shared/launch-checklist'
 import type { OnboardingOutcome } from '@/lib/shared/db-types'
 import { launchStatusQuery } from './use-launch-plan'
+import { CopyPageLinkButton } from './launch-step-action'
 
 /** Where Messenger's install snippet and steps live. */
 export const MESSENGER_INSTALL_PATH = '/admin/settings/widget/install'
@@ -101,70 +96,6 @@ export function TourEndGoalAction({
   )
 }
 
-const PORTAL_LINKS = {
-  helpCenter: {
-    path: '/hc',
-    label: {
-      id: 'onboarding.launch.copyHelpCenterLink',
-      defaultMessage: 'Copy help center link',
-    },
-    copied: {
-      id: 'onboarding.launch.helpCenterLinkCopied',
-      defaultMessage: 'Help center link copied',
-    },
-  },
-  status: {
-    path: '/status',
-    label: { id: 'onboarding.launch.copyStatusLink', defaultMessage: 'Copy status link' },
-    copied: {
-      id: 'onboarding.launch.statusLinkCopied',
-      defaultMessage: 'Status page link copied',
-    },
-  },
-} as const
-
-/** Copies a public page's link, as often as it is wanted: sharing it is how customers arrive. */
-function CopyPortalLinkButton({
-  page,
-  variant,
-}: {
-  page: keyof typeof PORTAL_LINKS
-  variant: 'default' | 'outline'
-}) {
-  const intl = useIntl()
-  const baseUrl = useBaseUrl()
-  const [copying, setCopying] = useState(false)
-  if (!baseUrl) return null
-  const link = PORTAL_LINKS[page]
-  return (
-    <Button
-      type="button"
-      variant={variant}
-      className="h-8"
-      disabled={copying}
-      onClick={async () => {
-        setCopying(true)
-        try {
-          await copyWithFallback(new URL(link.path, baseUrl).toString())
-          toast.success(intl.formatMessage(link.copied))
-        } catch {
-          toast.error(
-            intl.formatMessage({
-              id: 'onboarding.launch.copyFailed',
-              defaultMessage: 'Could not copy the link. Try again.',
-            })
-          )
-        } finally {
-          setCopying(false)
-        }
-      }}
-    >
-      <ClipboardDocumentIcon aria-hidden="true" />
-      <FormattedMessage {...link.label} />
-    </Button>
-  )
-}
-
 /**
  * The action beside the automatic first-win step, which ticks itself when a
  * customer acts: the way to reach one, again. Sharing the board for feedback,
@@ -174,23 +105,21 @@ function CopyPortalLinkButton({
 export function FirstWinShareAction({
   status,
   primary = false,
+  variant: forVariant,
 }: {
   status: LaunchStatus
   primary?: boolean
+  /** The first-customer step's wording, which names its module; the primary goal's by default. */
+  variant?: string
 }): ReactNode {
-  const variant = buildLaunchTasks(status).find((task) => task.id === 'first-win')?.variant
+  const variant =
+    forVariant ?? buildLaunchTasks(status).find((task) => task.id === 'first-win')?.variant
   const style = primary ? 'default' : 'outline'
   if (variant === 'feedback' || variant === 'private') {
     return <ShareBoardButton status={status} variant={style} />
   }
   if (variant === 'support') return <InstallMessengerLink variant={style} />
-  if (variant === 'helpCenter') return <CopyPortalLinkButton page="helpCenter" variant={style} />
-  if (variant === 'status') return <CopyPortalLinkButton page="status" variant={style} />
+  if (variant === 'helpCenter') return <CopyPageLinkButton page="helpCenter" variant={style} />
+  if (variant === 'status') return <CopyPageLinkButton page="status" variant={style} />
   return null
-}
-
-/** The launch plan page's first-win action, from the cached launch status. */
-export function LaunchPlanFirstWinAction(): ReactNode {
-  const { data: status } = useQuery(launchStatusQuery())
-  return status ? <FirstWinShareAction status={status} /> : null
 }

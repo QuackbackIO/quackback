@@ -2,6 +2,7 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react'
 import type { Role } from '@/lib/shared/roles'
 import type { QueryClient } from '@tanstack/react-query'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import {
   Outlet,
   createRootRouteWithContext,
@@ -29,6 +30,7 @@ import { OttHandler } from '@/components/shared/ott-handler'
 import { VisitorBeacon } from '@/components/shared/visitor-beacon'
 import { ProductAnalytics } from '@/components/shared/product-analytics'
 import { documentLocale, htmlLangDir } from '@/lib/shared/document-locale'
+import { ErrorPageBrandContext } from '@/components/shared/error-page-brand-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { hcPathLocale } from '@/lib/shared/help-center-url'
@@ -59,8 +61,11 @@ export interface RouterContext {
   updateBannerDismissedVersion?: BootstrapData['updateBannerDismissedVersion']
   billingEnabled?: boolean
   cloudEnabled?: boolean
+  brandingRemoved?: boolean
   sectionDomainsCloud?: boolean
   githubStarPrompt?: boolean
+  updateCheck?: boolean
+  postTranslationLanguages?: string[]
   productAnalytics?: BootstrapData['productAnalytics']
 }
 
@@ -98,6 +103,15 @@ type RootContext = Awaited<ReturnType<typeof loadRootContext>>
  */
 const rootContext = createRouteContextMemo<RootContext>()
 
+/** The title and description of a page that sets none of its own. */
+function documentMeta(context: RootContext | undefined) {
+  if (context?.brandingRemoved) return [{ title: context.settings?.name ?? '' }]
+  return [
+    { title: 'Quackback' },
+    { name: 'description', content: 'Open-source customer feedback platform' },
+  ]
+}
+
 export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: async ({ location }) => {
     const context = await rootContext.get(loadRootContext)
@@ -119,19 +133,13 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   },
   head: ({ matches }) => ({
     meta: [
+      ...documentMeta(matches[0]?.context as RootContext | undefined),
       {
         charSet: 'utf-8',
       },
       {
         name: 'viewport',
         content: 'width=device-width, initial-scale=1, viewport-fit=cover',
-      },
-      {
-        title: 'Quackback',
-      },
-      {
-        name: 'description',
-        content: 'Open-source customer feedback platform',
       },
       {
         property: 'og:type',
@@ -151,7 +159,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         rel: 'icon',
         href: pageIconHref(
           matches[matches.length - 1]?.pathname ?? '/',
-          (matches[0]?.context as RootContext | undefined)?.settings
+          (matches[0]?.context as RootContext | undefined)?.settings,
+          (matches[0]?.context as RootContext | undefined)?.brandingRemoved
         ),
       },
       rssAlternateLink(
@@ -248,6 +257,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const isPortalRoute = useRouterState({
     select: (s) => !NON_PORTAL_PREFIXES.some((prefix) => s.location.pathname.startsWith(prefix)),
   })
+  const errorPageBrand = Route.useRouteContext({
+    select: (context) =>
+      (isPortalRoute || context.brandingRemoved ? context.settings?.brandingData : undefined) ??
+      // With no brand to show, an unreadable workspace (the bootstrap failed)
+      // counts as having bought branding removal.
+      (context.brandingRemoved === true || context.cloudEnabled === undefined),
+  })
   const isWidgetRoute = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === '/widget'),
   })
@@ -335,7 +351,16 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           // otherwise flip the admin's own theme.
           syncCookie={!isWidgetRoute && !searchForcedTheme}
         >
-          <DocumentLocaleContext.Provider value={locale}>{children}</DocumentLocaleContext.Provider>
+          {/* Menus, tabs, sliders and popovers read the page's direction from
+              here: their arrow keys and logical sides follow what the reader
+              sees, not the DOM order. */}
+          <DirectionProvider direction={dir}>
+            <DocumentLocaleContext.Provider value={locale}>
+              <ErrorPageBrandContext.Provider value={errorPageBrand}>
+                {children}
+              </ErrorPageBrandContext.Provider>
+            </DocumentLocaleContext.Provider>
+          </DirectionProvider>
           <Suspense fallback={null}>
             <Toaster locale={locale} />
           </Suspense>

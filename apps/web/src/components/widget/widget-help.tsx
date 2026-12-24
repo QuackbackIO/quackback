@@ -26,6 +26,7 @@ import { useKbSearch } from '@/components/help-center/use-kb-search'
 import { useDebouncedValue } from '@/lib/client/hooks/use-debounced-value'
 import { cn } from '@/lib/shared/utils'
 import { WidgetHelpCollectionsSkeleton, WidgetHelpSearchSkeleton } from './widget-skeletons'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 interface WidgetHelpProps {
   onArticleSelect?: (articleSlug: string) => void
@@ -214,11 +215,17 @@ export function WidgetHelp({
                         >
                           <CategoryIcon icon={cat.icon} className="w-6 h-6 shrink-0" />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-semibold text-foreground line-clamp-1">
+                            <span
+                              {...contentLangProps(cat.locale)}
+                              className="block text-sm font-semibold text-foreground line-clamp-1"
+                            >
                               {cat.name}
                             </span>
                             {cat.description && (
-                              <span className="block text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
+                              <span
+                                {...contentLangProps(cat.locale)}
+                                className="block text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed"
+                              >
                                 {cat.description}
                               </span>
                             )}

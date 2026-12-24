@@ -4,6 +4,7 @@
  * timeline, and how History groups and folds its rows.
  */
 import { useEffect, useState } from 'react'
+import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import type {
   StatusDowntimeIncident,
   StatusHistoryItem,
@@ -156,6 +157,7 @@ type ActivitySource = Pick<
   | 'endReason'
   | 'state'
   | 'postAt'
+  | 'postBlockedReason'
 > & {
   postedAt: string | null
   postedByName: string | null
@@ -166,7 +168,8 @@ type ActivitySource = Pick<
 /**
  * What happened to a monitor incident, in order: went Down, confirmed, each
  * alert sent, who snoozed it, dismissed or posted, how it ended, and, while
- * it is Not posted and ongoing, when it will post.
+ * it is Not posted and ongoing, when it will post, unless it waits for a
+ * person.
  */
 export function downtimeActivity(d: ActivitySource, links?: LinkActivity | null): ActivityEntry[] {
   const timed: Array<Exclude<ActivityEntry, { kind: 'snoozed' }>> = [
@@ -190,7 +193,7 @@ export function downtimeActivity(d: ActivitySource, links?: LinkActivity | null)
     const after = out.findIndex((e) => e.kind === 'confirmed') + 1 || 1
     out.splice(after, 0, { kind: 'snoozed', at: null, by: d.snoozedByName, until: d.snoozedUntil })
   }
-  if (d.state === 'not_posted' && !d.endedAt && d.postAt) {
+  if (d.state === 'not_posted' && !d.endedAt && d.postAt && canSnoozeHold(d.postBlockedReason)) {
     out.push({ kind: 'will_post', at: d.postAt })
   }
   return out
@@ -206,16 +209,26 @@ export type ReportEntry =
       authorName: string | null
       /** Written by the monitor (auto-post, auto-resolve, reopen), not a person. */
       auto: boolean
-      emailed: boolean
+      /** What became of the email: the publishing update says how it was
+       *  published, a later one only whether it was emailed. */
+      email: UpdateEmail | null
+      /** How many subscribers the send emailed, as it recorded the number;
+       *  null when it has not (an older send, or one still to run). */
+      recipients: number | null
     }
+
+export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'backfilled'
 
 /**
  * A posted incident's timeline: public updates with the monitor's internal
- * events between them, oldest first. At the same moment an internal event
- * reads before the update it led to.
+ * events between them, newest first. At the same moment an update reads above
+ * the internal event that led to it.
  */
 export function reportTimeline(
-  incident: Pick<StatusIncidentAdmin, 'updates'>,
+  incident: Pick<
+    StatusIncidentAdmin,
+    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt' | 'notifiedRecipientCount'
+  >,
   downtimes: StatusReportDowntime[],
   authorNames: Record<string, string>,
   links?: LinkActivity | null
@@ -228,6 +241,16 @@ export function reportTimeline(
     ),
     ...linkEntries(links).map((entry) => ({ type: 'internal' as const, at: entry.at, entry })),
   ]
+  const publishing = incident.updates.reduce<(typeof incident.updates)[number] | null>(
+    (first, u) => (!first || Date.parse(u.createdAt) < Date.parse(first.createdAt) ? u : first),
+    null
+  )
+  // The publishing row reads as the publish, unless it was emailed as an
+  // update itself: a monitor incident posted after recovery goes out quietly,
+  // and its one update, the resolution, is the email.
+  const asPublish = (u: (typeof incident.updates)[number]) =>
+    u === publishing &&
+    !(!incident.notifySubscribers && u.notifiedAt && u.notifiedRecipientCount != null)
   const updates: ReportEntry[] = incident.updates.map((u) => ({
     type: 'public' as const,
     at: u.createdAt,
@@ -236,13 +259,25 @@ export function reportTimeline(
     authorName: u.createdBy ? (authorNames[u.createdBy] ?? null) : null,
     // A monitor incident's update with no author was written by the monitor.
     auto: u.createdBy === null && downtimes.length > 0,
-    emailed: u.notifiedAt !== null,
+    email: asPublish(u) ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
+    recipients: (asPublish(u) ? incident.notifiedRecipientCount : u.notifiedRecipientCount) ?? null,
   }))
   return [...internal, ...updates].sort((a, b) => {
-    const diff = Date.parse(a.at) - Date.parse(b.at)
+    const diff = Date.parse(b.at) - Date.parse(a.at)
     if (diff !== 0) return diff
-    return a.type === b.type ? 0 : a.type === 'internal' ? -1 : 1
+    return a.type === b.type ? 0 : a.type === 'public' ? -1 : 1
   })
+}
+
+/** How the incident was published. A row published with "Email subscribers"
+ *  off is stamped notified_at too, without a send: the publisher's choice,
+ *  not the stamp, says whether it was emailed. */
+function publishEmail(
+  incident: Pick<StatusIncidentAdmin, 'backfilled' | 'notifySubscribers' | 'notifiedAt'>
+): UpdateEmail | null {
+  if (incident.backfilled) return 'backfilled'
+  if (!incident.notifySubscribers) return 'published_not_emailed'
+  return incident.notifiedAt ? 'published' : null
 }
 
 // ============================================================================

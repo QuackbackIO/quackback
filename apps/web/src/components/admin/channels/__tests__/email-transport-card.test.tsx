@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('@/lib/server/functions/settings', () => ({
@@ -23,7 +24,7 @@ function renderCard(customDomains: 'available' | 'unavailable', ownServer = true
     customDomains,
     ownServer,
   } as never)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <EmailTransportCard />
     </QueryClientProvider>

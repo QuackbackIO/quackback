@@ -138,11 +138,21 @@ export function AssistantIdentityCard() {
     const file = event.target.files?.[0]
     if (!file) return
     if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
-      toast.error('Invalid file type. Allowed: JPEG, PNG, GIF, WebP')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.automation.identity.invalidFileType',
+          defaultMessage: 'Invalid file type. Allowed: JPEG, PNG, GIF, WebP',
+        })
+      )
       return
     }
     if (file.size > MAX_AVATAR_BYTES) {
-      toast.error('File too large. Maximum size is 5MB')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.automation.identity.fileTooLarge',
+          defaultMessage: 'File too large. Maximum size is 5MB',
+        })
+      )
       return
     }
     setCropImageSrc(URL.createObjectURL(file))
@@ -156,6 +166,10 @@ export function AssistantIdentityCard() {
       setCropImageSrc(null)
     }
     const contentType = croppedBlob.type || 'image/png'
+    const uploadFailed = intl.formatMessage({
+      id: 'admin.automation.identity.uploadFailed',
+      defaultMessage: 'Failed to upload image',
+    })
     setUploading(true)
     try {
       const { uploadUrl, publicUrl } = await getAssistantAvatarUploadUrlFn({
@@ -170,11 +184,14 @@ export function AssistantIdentityCard() {
         body: croppedBlob,
         headers: { 'Content-Type': contentType },
       })
-      if (!response.ok) throw new Error('Failed to upload image to storage')
+      if (!response.ok) {
+        toast.error(uploadFailed)
+        return
+      }
       editKind.current = 'avatar'
       setDraft((current) => (current ? { ...current, avatarUrl: publicUrl } : current))
     } catch (error) {
-      toastError(error, 'Failed to upload image')
+      toastError(error, uploadFailed)
     } finally {
       setUploading(false)
     }

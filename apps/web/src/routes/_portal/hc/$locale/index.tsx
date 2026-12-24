@@ -11,14 +11,14 @@ import {
 import { listPublicCategoriesFn } from '@/lib/server/functions/help-center'
 import { localizedHcPath } from '@/lib/shared/help-center-url'
 import { DEFAULT_HELP_CENTER_CONFIG, type HelpCenterConfig } from '@/lib/shared/types/settings'
-import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
 
 type Copy = { id: string; defaultMessage: string }
 
 /**
  * The landing title and description for a language: its own wording, or the
- * defaults in the page's language. Enabling a language stores the English
- * default title, so a stored default is worded like a missing one. `word` turns
+ * defaults in the page's language. Settings can hold the English
+ * defaults, so a stored default is worded like a missing one. `word` turns
  * a message into the page's language (react-intl in the page, the help
  * center's loaded strings in `head`).
  */
@@ -60,10 +60,10 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
     return {
       categories,
       mainLanguage: helpCenterConfig?.locales?.default ?? 'en',
-      // Unset chrome falls back to the default copy in the app's language,
-      // on the page and in its metadata.
-      title: chrome?.homepageTitle || null,
-      description: chrome?.homepageDescription || null,
+      // A language without its own words shows the main language's homepage
+      // words, on the page and in its metadata.
+      title: chrome?.homepageTitle || helpCenterConfig?.homepageTitle || null,
+      description: chrome?.homepageDescription || helpCenterConfig?.homepageDescription || null,
       searchPlaceholder: chrome?.searchPlaceholder || undefined,
       workspaceName: settings?.name ?? 'Help Center',
       logoUrl: resolvePortalOgImageUrl(
@@ -90,7 +90,7 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
         { name: 'description', content: description },
         { property: 'og:title', content: pageTitle },
         { property: 'og:description', content: description },
-        { property: 'og:image', content: logoUrl },
+        ...portalOgImageMeta(logoUrl, matches),
       ],
       links: canonicalUrl ? [{ rel: 'canonical', href: canonicalUrl }] : [],
     }

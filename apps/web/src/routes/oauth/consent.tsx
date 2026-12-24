@@ -355,7 +355,10 @@ function ConsentPage() {
             className="inline-flex items-center gap-1.5 rounded-sm px-1 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             <ChevronRight
-              className={cn('h-3.5 w-3.5 transition-transform', showDetail && 'rotate-90')}
+              className={cn(
+                'rtl:-scale-x-100 h-3.5 w-3.5 transition-transform',
+                showDetail && 'rotate-90 rtl:-rotate-90'
+              )}
               aria-hidden
             />
             Choose what {clientName} can access
@@ -373,7 +376,7 @@ function ConsentPage() {
                 flagHighImpact
               />
               <div className="flex items-center justify-between px-4 py-3 border-t border-border/30">
-                <div className="min-w-0 pr-4">
+                <div className="min-w-0 pe-4">
                   <p className="text-sm font-medium">Stay signed in</p>
                   <p className="text-xs text-muted-foreground">
                     Let {clientName} refresh access without asking again

@@ -8,8 +8,13 @@
 
 import { useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { widgetToggleVoteFn, widgetGetVotedPostsFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetToggleVoteFn,
+  widgetGetVotedPostsFn,
+  widgetFetchPublicPostDetailFn,
+} from '@/lib/server/functions/widget/posts'
 import { getWidgetAuthHeaders, hasWidgetToken } from '@/lib/client/widget-auth'
+import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { sendToHost } from '@/lib/client/widget-bridge'
 import { voteCountKeys } from './use-post-vote'
 import type { PostId } from '@quackback/ids'
@@ -28,6 +33,10 @@ export function startingSessionVersion(portalSessionAdopted: boolean): number {
 
 // Query keys for widget queries
 export const widgetQueryKeys = {
+  // An optimistic count belongs to the visitor who made that choice.
+  voteCount: {
+    byId: (postId: PostId, version: number) => [...voteCountKeys.byPost(postId), version] as const,
+  },
   votedPosts: {
     all: ['widget', 'votedPosts'] as const,
     bySession: (version: number) => ['widget', 'votedPosts', version] as const,
@@ -43,11 +52,13 @@ export const widgetQueryKeys = {
   },
   changelogDetail: {
     all: ['widget', 'changelog'] as const,
-    byId: (entryId: string, version: number) => ['widget', 'changelog', entryId, version] as const,
+    byId: (entryId: string, version: number, locale: string) =>
+      ['widget', 'changelog', entryId, locale, version] as const,
   },
   changelogList: {
     all: ['widget', 'changelogs'] as const,
-    bySession: (version: number) => ['widget', 'changelogs', version] as const,
+    bySession: (version: number, locale: string) =>
+      ['widget', 'changelogs', locale, version] as const,
   },
   changelogLabels: {
     bySession: (version: number) => ['widget', 'changelogLabels', version] as const,
@@ -120,7 +131,7 @@ export function useWidgetVote({
   sessionVersionRef.current = sessionVersion
 
   const { data: cachedVoteCount } = useQuery({
-    queryKey: voteCountKeys.byPost(postId),
+    queryKey: widgetQueryKeys.voteCount.byId(postId, sessionVersion),
     queryFn: () => voteCount,
     ...(enabled && { initialData: voteCount }),
     staleTime: Infinity,
@@ -144,41 +155,62 @@ export function useWidgetVote({
 
   const hasVoted = votedPosts?.has(postId) ?? false
 
+  function setVote(id: PostId, voted: boolean, count: number) {
+    const key = widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current)
+    queryClient.setQueryData<number>(
+      widgetQueryKeys.voteCount.byId(id, sessionVersionRef.current),
+      count
+    )
+    queryClient.setQueryData<Set<string>>(key, (old) => {
+      const next = new Set(old)
+      if (voted) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
   const voteMutation = useMutation({
-    mutationFn: (id: PostId) =>
-      widgetToggleVoteFn({ data: { postId: id }, headers: getWidgetAuthHeaders() }),
-    onMutate: async (id) => {
-      const previouslyVoted = votedPosts?.has(id) ?? false
-      const key = widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current)
-
-      // Optimistic: update votedPosts
-      queryClient.setQueryData<Set<string>>(key, (old) => {
-        const next = new Set(old || [])
-        if (!previouslyVoted) next.add(id)
-        else next.delete(id)
-        return next
-      })
-
-      return { previouslyVoted }
+    mutationFn: async ({
+      id,
+      desiredVoted,
+    }: {
+      id: PostId
+      desiredVoted: boolean
+      previousCount: number
+    }) =>
+      throwIfPortalAccessRefusal(
+        await widgetToggleVoteFn({
+          data: { postId: id, desiredVoted },
+          headers: getWidgetAuthHeaders(),
+        })
+      ),
+    onMutate: ({ id, desiredVoted, previousCount }) => {
+      // An anonymous first vote can mint a session just before this click.
+      const voter = getWidgetAuthHeaders().Authorization
+      setVote(id, desiredVoted, Math.max(0, previousCount + (desiredVoted ? 1 : -1)))
+      return { sameVoter: () => getWidgetAuthHeaders().Authorization === voter }
     },
-    onError: (_err, id, context) => {
-      const key = widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current)
-      queryClient.setQueryData<Set<string>>(key, (old) => {
-        const next = new Set(old || [])
-        if (context?.previouslyVoted) next.add(id)
-        else next.delete(id)
-        return next
-      })
+    onError: async (error, { id, desiredVoted, previousCount }, context) => {
+      if (!context?.sameVoter()) return
+      // A block can land between clicks in two tabs. The refusal still stands.
+      // Read the visible post and the viewer's votes to reconcile stale buttons.
+      if ((error as { code?: unknown } | null)?.code === 'BLOCKED') {
+        const headers = getWidgetAuthHeaders()
+        const snapshot = await Promise.all([
+          widgetGetVotedPostsFn({ headers }),
+          widgetFetchPublicPostDetailFn({ data: { postId: id, commentsLimit: 1 }, headers }),
+        ]).catch(() => null)
+        if (!context.sameVoter()) return
+        if (snapshot?.[1]) {
+          setVote(id, snapshot[0].votedPostIds.includes(id), snapshot[1].voteCount)
+          return
+        }
+      }
+      setVote(id, !desiredVoted, previousCount)
     },
-    onSuccess: (data, id) => {
-      const key = widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current)
-      queryClient.setQueryData<number>(voteCountKeys.byPost(id), data.voteCount)
-      queryClient.setQueryData<Set<string>>(key, (old) => {
-        const next = new Set(old || [])
-        if (data.voted) next.add(id)
-        else next.delete(id)
-        return next
-      })
+    onSuccess: (data, { id }, context) => {
+      if (!context?.sameVoter()) return
+      setVote(id, data.voted, data.voteCount)
       sendToHost({
         type: 'quackback:event',
         name: 'vote',
@@ -193,24 +225,10 @@ export function useWidgetVote({
       e.stopPropagation()
     }
 
-    const newVoted = !hasVoted
-
-    // Optimistic update for vote count
-    queryClient.setQueryData<number>(
-      voteCountKeys.byPost(postId),
-      (old) => (old ?? voteCount) + (newVoted ? 1 : -1)
-    )
-
-    voteMutation.mutate(postId, {
-      onError: () => {
-        queryClient.setQueryData<number>(
-          voteCountKeys.byPost(postId),
-          (old) => (old ?? voteCount) + (newVoted ? -1 : 1)
-        )
-      },
-      onSuccess: (data) => {
-        queryClient.setQueryData<number>(voteCountKeys.byPost(postId), data.voteCount)
-      },
+    voteMutation.mutate({
+      id: postId,
+      desiredVoted: !hasVoted,
+      previousCount: cachedVoteCount ?? voteCount,
     })
   }
 

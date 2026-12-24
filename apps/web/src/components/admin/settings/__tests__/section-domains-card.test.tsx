@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PortalSection } from '@/lib/shared/custom-domains'
@@ -50,7 +51,7 @@ function renderCard({
   refreshCloudDomain?: (hostname: string) => Promise<unknown>
   cloudDomainsUnavailable?: boolean
 } = {}) {
-  return render(
+  return renderInEnglish(
     <SectionDomainsCard
       view={{ sectionDomains: map, primaryHost: 'acme.com' }}
       sections={sections}

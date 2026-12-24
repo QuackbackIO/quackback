@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getGitLabConnectUrl } from '@/integrations/gitlab/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface GitLabConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function GitLabConnectionActions({
   integrationId,
   isConnected,
 }: GitLabConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function GitLabConnectionActions({
       searchParamKey="gitlab"
       getConnectUrl={getGitLabConnectUrl}
       displayName="GitLab"
-      disconnectDescription="This will remove the GitLab integration and stop all synchronization. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'synchronization', 'GitLab')}
     />
   )
 }

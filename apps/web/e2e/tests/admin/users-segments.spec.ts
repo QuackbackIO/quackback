@@ -45,9 +45,9 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    // Type selector buttons (manual / dynamic) — text is lowercase in the DOM (CSS capitalize)
-    await expect(dialog.getByText('manual', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('dynamic', { exact: true })).toBeVisible()
+    // Type selector buttons, worded by the catalogue
+    await expect(dialog.getByText('Manual', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Dynamic', { exact: true })).toBeVisible()
   })
 
   test('create dialog has name and description fields', async ({ page }) => {
@@ -111,8 +111,8 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    // Click the "dynamic" type option (text is lowercase in DOM; CSS capitalize makes it visually "Dynamic")
-    await dialog.getByText('dynamic', { exact: true }).click()
+    // Pick the Dynamic type option
+    await dialog.getByText('Dynamic', { exact: true }).click()
 
     // Rule builder should appear
     await expect(dialog.getByText('Rules', { exact: true })).toBeVisible({ timeout: 3000 })
@@ -125,7 +125,7 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    await dialog.getByText('dynamic', { exact: true }).click()
+    await dialog.getByText('Dynamic', { exact: true }).click()
 
     const addConditionButton = dialog.getByRole('button', { name: /add condition/i })
     await expect(addConditionButton).toBeVisible({ timeout: 3000 })
@@ -144,7 +144,7 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    await dialog.getByText('dynamic', { exact: true }).click()
+    await dialog.getByText('Dynamic', { exact: true }).click()
     await dialog.getByRole('button', { name: /add condition/i }).click()
 
     // At least 2 comboboxes: attribute + operator
@@ -158,7 +158,7 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    await dialog.getByText('dynamic', { exact: true }).click()
+    await dialog.getByText('Dynamic', { exact: true }).click()
     await dialog.getByRole('button', { name: /add condition/i }).click()
 
     // Click the attribute combobox (second combobox — first is match all/any)
@@ -185,7 +185,7 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    await dialog.getByText('dynamic', { exact: true }).click()
+    await dialog.getByText('Dynamic', { exact: true }).click()
     await dialog.locator('#seg-name').fill(segmentName)
 
     // Add a condition
@@ -248,7 +248,7 @@ test.describe('Admin Users Segments', () => {
     await expect(editDialog.getByRole('button', { name: /save changes/i })).toBeVisible()
 
     // Type selector should NOT be shown when editing
-    await expect(editDialog.getByText('manual', { exact: true })).not.toBeVisible()
+    await expect(editDialog.getByText('Manual', { exact: true })).not.toBeVisible()
 
     await editDialog.getByRole('button', { name: /cancel/i }).click()
     await expect(editDialog).toBeHidden({ timeout: 5000 })
@@ -316,7 +316,7 @@ test.describe('Admin Users Segments', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 5000 })
 
-    await dialog.getByText('dynamic', { exact: true }).click()
+    await dialog.getByText('Dynamic', { exact: true }).click()
     await dialog.getByRole('button', { name: /add condition/i }).click()
 
     // The match selector is the first combobox (renders "ALL" / "ANY")

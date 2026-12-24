@@ -12,13 +12,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { defineMessages, useIntl } from 'react-intl'
 import type { EmailPurposeId } from '@quackback/email/purposes'
 import { turnOffCopy, type EmailRowDef } from './email-rows'
 
-const messages = {
-  cancel: 'Cancel',
-  confirm: 'Turn off',
-}
+const messages = defineMessages({
+  cancel: { id: 'admin.settings.workspace.email.turnOff.cancel', defaultMessage: 'Cancel' },
+  confirm: { id: 'admin.settings.workspace.email.turnOff.confirm', defaultMessage: 'Turn off' },
+})
 
 export function TurnOffDialog({
   confirming,
@@ -30,8 +31,9 @@ export function TurnOffDialog({
   onConfirm: (row: EmailRowDef) => void
   onClose: () => void
 }) {
+  const intl = useIntl()
   const row = confirming?.row ?? null
-  const copy = confirming ? turnOffCopy(confirming.row, confirming.stopping) : null
+  const copy = confirming ? turnOffCopy(intl, confirming.row, confirming.stopping) : null
   return (
     <AlertDialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
@@ -43,9 +45,9 @@ export function TurnOffDialog({
             </AlertDialogHeader>
             <p className="rounded-md bg-muted px-3 py-2.5 text-sm text-foreground">{copy.note}</p>
             <AlertDialogFooter>
-              <AlertDialogCancel>{messages.cancel}</AlertDialogCancel>
+              <AlertDialogCancel>{intl.formatMessage(messages.cancel)}</AlertDialogCancel>
               <AlertDialogAction onClick={() => onConfirm(row)}>
-                {messages.confirm}
+                {intl.formatMessage(messages.confirm)}
               </AlertDialogAction>
             </AlertDialogFooter>
           </>

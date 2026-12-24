@@ -89,7 +89,7 @@ const comment = (isPostAuthor?: boolean) =>
 describe('status change email', () => {
   it('tells the author about their feedback', async () => {
     await status(true)
-    expect(sent().subject).toBe('Your feedback is now planned!')
+    expect(sent().subject).toBe('Your feedback is now planned')
     const text = textOf(sent().html)
     expect(text).toContain('The status of your feedback has been updated')
     expect(text).toContain('because you submitted this feedback')

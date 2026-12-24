@@ -2,6 +2,7 @@
  * Real-Postgres proof that the app's database handle counts into the active
  * request: the counter is only useful if every statement reaches it.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { describe, expect, it } from 'vitest'
 
 if (!process.env.BASE_URL?.startsWith('http')) process.env.BASE_URL = 'http://localhost:3000'
@@ -15,8 +16,9 @@ let available = false
 try {
   await db.execute(sql`select 1`)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 describe.skipIf(!available)('request metrics against Postgres', () => {

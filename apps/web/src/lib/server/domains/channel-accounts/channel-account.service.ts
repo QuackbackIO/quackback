@@ -21,6 +21,8 @@ import {
   isNotNull,
   inArray,
   desc,
+  asc,
+  emailInboundAddresses,
   sql,
   channelAccounts,
   emailSendingDomains,
@@ -42,7 +44,11 @@ import {
 import { currentMailSlug } from '@/lib/server/domains/conversation/conversation.mail-slug'
 import { logger } from '@/lib/server/logger'
 import { NotFoundError, ConflictError } from '@/lib/shared/errors'
+import { changeForwarding, ChannelAddressInUseError } from './inbound-forwarding'
+import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
 import { chooseInboxForSupportIfUnset } from './email-senders'
+
+export { ChannelAddressInUseError }
 
 const log = logger.child({ component: 'channel-accounts' })
 
@@ -341,44 +347,21 @@ export async function ensurePlatformInboundRoute(
   return raced
 }
 
-/**
- * Point the workspace's inbound route at the address a customer forwards mail
- * from, creating the route when it has none.
- *
- * An update rather than a second insert because a workspace has ONE front door
- * (the partial unique index says so), and by the time a person configures
- * forwarding the platform default may already have materialised. Forwarding
- * narrows nothing: the platform address is derived rather than stored, so it
- * keeps being recognised, and the address a person typed here is the one a reply
- * then leaves as.
- *
- * Stored folded, in the one spelling {@link resolveChannelAccountByRecipient}
- * looks it up by. That resolver folds the recipients it is handed and compares
- * them in SQL against this value as it stands, so a target saved the way a
- * person's mail client displays it (`Support@Acme.com`) would be a front door
- * that matches nothing.
- */
 export async function setInboundForwardingTarget(input: {
   owningTeamId: TeamId
   forwardingTarget: string
+  /** Null adds a row. A named address replaces only that row. */
+  previous?: string | null
 }): Promise<ChannelAccount> {
-  const provider = await inboundProvider()
-  const forwardingTarget = input.forwardingTarget.trim().toLowerCase()
-  const existing = await getInboundRoute(input.owningTeamId)
-  if (!existing) {
-    return createInboundRoute({
-      owningTeamId: input.owningTeamId,
-      config: { forwardingTarget, provider },
-    })
-  }
-  const [row] = await db
-    .update(channelAccounts)
-    .set({
-      config: { ...existing.config, forwardingTarget, provider },
-      updatedAt: new Date(),
-    })
-    .where(eq(channelAccounts.id, existing.id))
-    .returning()
+  const address = input.forwardingTarget.trim().toLowerCase()
+  if (addressesPlatformInbox([address])) throw new ChannelAddressInUseError(address)
+  const row = await changeForwarding(
+    input.owningTeamId,
+    input.previous,
+    address,
+    await inboundProvider()
+  )
+  if (!row) throw new NotFoundError('NOT_FOUND', 'The inbox no longer exists.')
   return row
 }
 
@@ -403,26 +386,12 @@ export async function updateInboundTrust(input: {
   return row
 }
 
-/** Drop the opt-in forwarding target; the platform inbox stays. */
-export async function clearInboundForwarding(owningTeamId: TeamId): Promise<ChannelAccount | null> {
-  const existing = await getInboundRoute(owningTeamId)
-  if (!existing) return null
-  const { forwardingTarget: _dropped, ...rest } = existing.config
-  const [row] = await db
-    .update(channelAccounts)
-    .set({ config: rest, updatedAt: new Date() })
-    .where(eq(channelAccounts.id, existing.id))
-    .returning()
-  return row
-}
-
-/** Thrown when an address a workspace already uses for something else is added
- *  as a sending identity. Readable, because the only caller is a person who
- *  typed it into a settings form. */
-export class ChannelAddressInUseError extends ConflictError {
-  constructor(readonly address: string) {
-    super('ADDRESS_IN_USE', `${address} is already used by your support inbox.`)
-  }
+/** Removing forwarding never disconnects the platform inbox. */
+export function clearInboundForwarding(
+  owningTeamId: TeamId,
+  address?: string
+): Promise<ChannelAccount | null> {
+  return changeForwarding(owningTeamId, address, null)
 }
 
 /**
@@ -568,38 +537,47 @@ export async function listChannelAccounts(owningTeamId: TeamId): Promise<Channel
     .orderBy(desc(channelAccounts.createdAt))
 }
 
-/**
- * Match a set of inbound recipient addresses to the channel account they landed
- * on — a `sending` address the mail was to/cc'd, or the `inbound` route's
- * forwarding target. The cold-inbound create path (§4.8) uses this to bind a new
- * email conversation to its inbox + owning team. Caller passes already-extracted,
- * lowercased addr-specs (no display names); returns the first match or null.
- *
- * MATCHES ON ADDRESS ALONE AND SAYS NOTHING ABOUT ROLE. `address` is a column
- * both roles may carry — a person can point an inbound route at an address that
- * is also a From identity — so a caller that treats a match as a front door has
- * to check `role` itself. Cold inbound does exactly that: mail to a `sending`
- * row is mail to an identity we send AS, not to an inbox we receive at.
- */
+/** Match configured recipients in the order given by the transport.
+ * A send-only identity must never mask an inbox, including when both
+ * roles use the same email address. */
 export async function resolveChannelAccountByRecipient(
   addresses: string[]
-): Promise<ChannelAccount | null> {
+): Promise<(ChannelAccount & { receivedAddress?: string }) | null> {
   const addrs = [...new Set(addresses.map((a) => a.trim().toLowerCase()).filter(Boolean))]
-  if (addrs.length === 0) return null
-  const [row] = await db
-    .select()
+  if (!addrs.length) return null
+  const rows = await db
+    .select({ account: channelAccounts, extra: emailInboundAddresses.address })
     .from(channelAccounts)
+    .leftJoin(
+      emailInboundAddresses,
+      and(
+        eq(emailInboundAddresses.channelAccountId, channelAccounts.id),
+        inArray(emailInboundAddresses.address, addrs)
+      )
+    )
     .where(
       and(
+        eq(channelAccounts.channel, 'email'),
         isNull(channelAccounts.deletedAt),
         or(
-          inArray(channelAccounts.address, addrs),
-          inArray(sql`(${channelAccounts.config} ->> 'forwardingTarget')`, addrs)
+          inArray(sql`lower(${channelAccounts.address})`, addrs),
+          inArray(sql`lower(${channelAccounts.config}->>'forwardingTarget')`, addrs),
+          isNotNull(emailInboundAddresses.address)
         )
       )
     )
-    .limit(1)
-  return row ?? null
+    .orderBy(asc(channelAccounts.createdAt), asc(channelAccounts.id))
+  const inboxes = new Map<string, ChannelAccount>()
+  for (const { account, extra } of rows) {
+    if (account.role !== 'inbound') continue
+    for (const raw of [extra, account.address, account.config.forwardingTarget]) {
+      const address = raw?.trim().toLowerCase()
+      if (address && !inboxes.has(address)) inboxes.set(address, account)
+    }
+  }
+  const match = matchInboundAddress(addrs, [], inboxes.keys())
+  if (match) return { ...inboxes.get(match)!, receivedAddress: match }
+  return rows.find(({ account }) => account.role === 'sending')?.account ?? null
 }
 
 export async function getChannelAccount(id: ChannelAccountId): Promise<ChannelAccount | null> {

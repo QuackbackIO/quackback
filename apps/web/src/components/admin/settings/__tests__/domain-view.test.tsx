@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -201,7 +202,7 @@ function renderView(
     sendingPaused: null,
   } as never)
   client.setQueryData(settingsQueries.identityProviders().queryKey, providers as never)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <DomainView
         row={row}

@@ -13,6 +13,7 @@ let permissions: string[] = []
 let search: { view?: string; incident?: string } = {}
 let pathname = '/admin/status'
 let outlet: React.ReactNode = null
+let incidentDetail: { kind: string } | undefined
 const queries: Array<{ queryKey: unknown[]; enabled?: boolean }> = []
 
 vi.mock('@tanstack/react-router', () => ({
@@ -29,7 +30,7 @@ vi.mock('@/routes/admin/status', () => ({
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (opts: { queryKey: unknown[]; enabled?: boolean }) => {
     queries.push(opts)
-    return { data: undefined }
+    return { data: opts.queryKey[1] === 'detail' ? incidentDetail : undefined }
   },
 }))
 vi.mock('@/lib/server/functions/status', () => ({ listStatusIncidentsAdminFn: vi.fn() }))
@@ -38,19 +39,13 @@ vi.mock('@/lib/client/queries/status', () => ({
   statusComponentQueries: { list: () => ({ queryKey: ['status', 'components'] }) },
   statusSubscriberQueries: { counts: () => ({ queryKey: ['status', 'subscribers', 'counts'] }) },
   statusDowntimeQueries: { badge: () => ({ queryKey: ['status', 'incidents', 'badge'] }) },
+  statusIncidentQueries: { detail: (id: string) => ({ queryKey: ['status', 'detail', id] }) },
 }))
 vi.mock('../status-overview-view', () => ({ StatusOverviewView: () => <p>overview view</p> }))
-vi.mock('../status-incident-list', () => ({ StatusIncidentList: () => <p>incident list</p> }))
-vi.mock('../incidents/incidents-open-view', () => ({ IncidentsOpenView: () => <p>open view</p> }))
-vi.mock('../incidents/incidents-history-view', () => ({
-  IncidentsHistoryView: () => <p>history view</p>,
-}))
+vi.mock('../incidents/incidents-view', () => ({ IncidentsView: () => <p>incidents view</p> }))
 vi.mock('../status-templates-view', () => ({ StatusTemplatesView: () => <p>templates view</p> }))
 vi.mock('../status-subscribers-view', () => ({
   StatusSubscribersView: () => <p>subscribers view</p>,
-}))
-vi.mock('../status-incident-editor', () => ({
-  StatusIncidentModal: () => <p>incident editor</p>,
 }))
 
 import { IntlProvider } from 'react-intl'
@@ -76,6 +71,7 @@ beforeEach(() => {
   pathname = '/admin/status'
   outlet = <StatusAdminViews />
   queries.length = 0
+  incidentDetail = undefined
 })
 afterEach(cleanup)
 
@@ -88,7 +84,6 @@ describe('Status admin access', () => {
 
     expect(screen.getByText("You don't have access to the status page")).toBeTruthy()
     expect(screen.queryByText('overview view')).toBeNull()
-    expect(screen.queryByText('incident editor')).toBeNull()
     expect(queries).toEqual([])
   })
 
@@ -109,7 +104,6 @@ describe('Status admin access', () => {
     )
     expect(manageReads.length).toBeGreaterThan(0)
     expect(manageReads.every((q) => q.enabled === false)).toBe(true)
-    expect(screen.getByText('incident editor')).toBeTruthy()
   })
 
   it('shows a publisher a no-access state for a manage-only view, not the view', () => {
@@ -136,7 +130,6 @@ describe('Status admin access', () => {
     expect(items.some((t) => t?.startsWith('Templates'))).toBe(false)
     const incidentReads = queries.filter((q) => String(q.queryKey[1]) === 'incidents')
     expect(incidentReads.every((q) => q.enabled === false)).toBe(true)
-    expect(screen.queryByText('incident editor')).toBeNull()
   })
 
   it('shows everything to a role with both', () => {
@@ -145,6 +138,24 @@ describe('Status admin access', () => {
     renderAdmin()
 
     expect(screen.getByText('subscribers view')).toBeTruthy()
-    expect(queries.every((q) => q.enabled !== false)).toBe(true)
+    // Off the incident pages there is no incident whose kind the nav needs.
+    const reads = queries.filter((q) => q.queryKey[1] !== 'detail')
+    expect(reads.every((q) => q.enabled !== false)).toBe(true)
+  })
+
+  it('marks Maintenance on the page of a maintenance occurrence, else Incidents', () => {
+    const marked = () => document.querySelector('[data-active]')?.textContent?.replace(/\d+$/, '')
+    permissions = [PUBLISH, MANAGE]
+    pathname = '/admin/status/incidents/status_incident_01h455vb4pex5vsknk084sn02q'
+    outlet = <p>incident page</p>
+
+    incidentDetail = { kind: 'maintenance' }
+    renderAdmin()
+    expect(marked()).toBe('Maintenance')
+    cleanup()
+
+    incidentDetail = { kind: 'incident' }
+    renderAdmin()
+    expect(marked()).toBe('Incidents')
   })
 })

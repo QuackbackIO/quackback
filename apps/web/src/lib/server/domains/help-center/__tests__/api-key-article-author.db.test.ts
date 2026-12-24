@@ -11,6 +11,7 @@
  *
  * Keys come from createApiKey; the reads are the real loaders.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import {
   createId,
@@ -130,7 +131,7 @@ async function managerRoleId(): Promise<RoleId> {
 
 async function workspaceKey(creator: PrincipalId): Promise<PrincipalId> {
   const { apiKey } = await createApiKey(
-    { name: KEY_NAME, kind: 'workspace', roleId: await managerRoleId() },
+    { name: KEY_NAME, kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await managerRoleId() },
     creator,
     { permissions: ALL_PERMISSIONS, role: 'admin' }
   )

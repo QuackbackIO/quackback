@@ -1,3 +1,5 @@
+import { FormattedMessage, useIntl } from 'react-intl'
+import { M } from './category-form-dialog-messages'
 import { Suspense, useState, useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -110,6 +112,7 @@ export function CategoryFormDialog({
   defaultParentId,
   onCreated,
 }: CategoryFormDialogProps) {
+  const intl = useIntl()
   const isEdit = !!initialValues
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
@@ -213,15 +216,21 @@ export function CategoryFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit category' : 'New category'}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? intl.formatMessage(M.editCategory) : intl.formatMessage(M.newCategory)}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit ? 'Update category details.' : 'Create a new help center category.'}
+            {isEdit
+              ? intl.formatMessage(M.updateCategoryDetails)
+              : intl.formatMessage(M.createANewHelp)}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="category-name">Name</Label>
+            <Label htmlFor="category-name">
+              <FormattedMessage {...M.name} />
+            </Label>
             <div className="flex items-center gap-2">
               <Popover
                 open={iconPickerOpen}
@@ -240,7 +249,7 @@ export function CategoryFormDialog({
                 </PopoverTrigger>
                 <PopoverContent className="w-72 p-2" align="start">
                   <Input
-                    placeholder="Search icons…"
+                    placeholder={intl.formatMessage(M.searchIcons)}
                     value={iconSearch}
                     onChange={(e) => setIconSearch(e.target.value)}
                     className="mb-2 h-8 text-sm"
@@ -264,7 +273,7 @@ export function CategoryFormDialog({
                 id="category-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Getting Started"
+                placeholder={intl.formatMessage(M.eGGettingStarted)}
                 required
                 className="flex-1"
               />
@@ -272,17 +281,21 @@ export function CategoryFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-description">Description</Label>
+            <Label htmlFor="category-description">
+              <FormattedMessage {...M.description} />
+            </Label>
             <Input
               id="category-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional short description"
+              placeholder={intl.formatMessage(M.optionalShortDescription)}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-parent">Parent category</Label>
+            <Label htmlFor="category-parent">
+              <FormattedMessage {...M.parentCategory} />
+            </Label>
             <Select
               value={parentId ?? '__none__'}
               onValueChange={(value) =>
@@ -290,29 +303,41 @@ export function CategoryFormDialog({
               }
             >
               <SelectTrigger id="category-parent">
-                <SelectValue placeholder="No parent (top-level)" />
+                <SelectValue placeholder={intl.formatMessage(M.noParentTopLevel)} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">No parent (top-level)</SelectItem>
+                <SelectItem value="__none__">
+                  <FormattedMessage {...M.noParentTopLevel2} />
+                </SelectItem>
                 {eligibleParents.map((cat) => (
                   <SelectItem key={cat.id} value={cat.id}>
                     <span className="flex items-center gap-1.5">
                       <CategoryIcon icon={cat.icon} className="w-4 h-4 shrink-0" />
-                      {cat.name}
+                      <span dir="auto">{cat.name}</span>
                     </span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Maximum depth is {MAX_CATEGORY_DEPTH} levels. Parents that would exceed it are hidden.
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.maxDepth"
+                defaultMessage={
+                  'Maximum depth is {levels} levels. Parents that would exceed it are hidden.'
+                }
+                values={{ levels: MAX_CATEGORY_DEPTH }}
+              />
             </p>
           </div>
 
           <div className="flex items-center justify-between">
             <div>
-              <Label>Public</Label>
-              <p className="text-xs text-muted-foreground">Visible on your public help center</p>
+              <Label>
+                <FormattedMessage {...M.public} />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage {...M.visibleOnYourPublic} />
+              </p>
             </div>
             <Switch checked={isPublic} onCheckedChange={setIsPublic} />
           </div>
@@ -320,18 +345,19 @@ export function CategoryFormDialog({
           {isPublic && segments.length > 0 && (
             <div className="space-y-2">
               <Label>
-                Restrict to segments{' '}
-                <span className="text-muted-foreground font-normal">(optional)</span>
+                <FormattedMessage {...M.restrictToSegments} />{' '}
+                <span className="text-muted-foreground font-normal">
+                  <FormattedMessage {...M.optional} />
+                </span>
               </Label>
               <p className="text-xs text-muted-foreground">
-                Leave empty to show this category and its articles to everyone. Selecting segments
-                limits them to signed-in members of those segments.
+                <FormattedMessage {...M.leaveEmptyToShow} />
               </p>
               <SegmentMultiSelect
                 segments={segments}
                 value={segmentIds}
                 onChange={setSegmentIds}
-                ariaLabel="Category segment gate"
+                ariaLabel={intl.formatMessage(M.segmentGate)}
               />
             </div>
           )}
@@ -340,10 +366,16 @@ export function CategoryFormDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage {...M.cancel} />
             </Button>
             <Button type="submit" disabled={isPending || !name.trim()}>
-              {isPending ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save' : 'Create'}
+              {isPending
+                ? isEdit
+                  ? intl.formatMessage(M.saving)
+                  : intl.formatMessage(M.creating)
+                : isEdit
+                  ? intl.formatMessage(M.save)
+                  : intl.formatMessage(M.create)}
             </Button>
           </DialogFooter>
         </form>

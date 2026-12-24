@@ -110,6 +110,8 @@ export async function handleSsoTestCallback(
         ok: false,
         stage: result.stage,
         errorCode: result.errorCode,
+        ...(result.hintCode ? { hintCode: result.hintCode } : {}),
+        ...(result.hintValues ? { hintValues: result.hintValues } : {}),
         hint: result.hint,
         steps: result.steps,
         ...(result.mappingOutcome ? { mappingOutcome: result.mappingOutcome } : {}),
@@ -148,6 +150,7 @@ export async function handleSsoTestCallback(
       if (result.ok && idTokenNonce === 'off' && !stamped) {
         for (const step of result.steps) {
           if (step.label === SSO_TEST_NONCE_NOT_RETURNED_LABEL) {
+            step.code = 'nonceNotSaved'
             step.detail =
               'Not saved, because this provider changed during the test. Test again to apply it.'
           }

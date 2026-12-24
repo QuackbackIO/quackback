@@ -1,0 +1,229 @@
+/** A rating thank-you is part of the closed conversation. Only an explicit
+ * Reopen should trigger another status workflow. */
+import {
+  conversationRow,
+  doc,
+  fireWaitJobsNow,
+  messagesOf,
+  runsFor,
+  waitForRun,
+  withWorkflows,
+  type WorkflowSpec,
+} from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { expect, test } from '../../support/fixtures'
+import { RecoveryApp } from '../../support/recovery-app'
+import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
+
+const app = new RecoveryApp()
+test.beforeAll(() => app.setup())
+test.beforeEach(async ({ request }) => app.start(request))
+test.afterAll(() => app.teardown())
+
+function rule(name: string, rating: number, reply: string | null, reopen: boolean): WorkflowSpec {
+  const w: WorkflowSpec = {
+    name,
+    triggerType: 'conversation.status_changed',
+    class: 'customer_facing',
+    live: true,
+    triggerSettings: { audience: { field: 'conversation.status', op: 'eq', value: 'closed' } },
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'rate',
+          type: 'request_csat',
+          body: doc('How did we do?'),
+          allowTypingInterrupt: false,
+        },
+        { id: 'end', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+      ],
+      edges: [{ from: 'start', to: 'rate' }],
+    },
+  }
+  if (reply) w.graph.nodes.push({ id: 'reply', type: 'message', body: doc(reply) })
+  if (reopen) w.graph.nodes.push({ id: 'open', type: 'action', action: { type: 'reopen' } })
+  const path = ['rate', ...(reply ? ['reply'] : []), ...(reopen ? ['open'] : []), 'end']
+  for (let i = 1; i < path.length; i++)
+    w.graph.edges.push({
+      from: path[i - 1],
+      to: path[i],
+      ...(i === 1 ? { branch: String(rating) } : {}),
+    })
+  return w
+}
+async function openChat(
+  visitor: Awaited<ReturnType<typeof apiAs>>,
+  customer: Awaited<ReturnType<typeof seedPerson>>,
+  marker: string
+) {
+  const result = await startPortalConversation(visitor, customer, marker)
+  const chat = result.id
+  const sql = supportDb()
+  await pollFor('opening message to dispatch', async () => {
+    const [row] = await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
+          AND status='succeeded' AND payload#>>'{event,type}'='message.created'
+          AND payload#>>'{event,data,message,conversationId}'=${chat}`
+    return row
+  })
+  return result
+}
+for (const [rating, reply, reopen] of [
+  [5, 'Thanks for taking the time to rate this conversation.', false],
+  [5, null, false],
+  [2, 'Sorry we missed the mark. We will follow up.', true],
+  [2, null, true],
+] as const) {
+  test(`a ${rating}-star rating ${reply ? 'with' : 'without'} a text reply ${reopen ? 'reopens once' : 'stays closed'}`, async ({
+    marker,
+    playwright,
+    newTeammate,
+  }) => {
+    const customer = await seedPerson(marker, 'customer')
+    const visitor = await apiAs(playwright, customer)
+    const who = await newTeammate({ roleKey: 'admin' })
+    const admin = await who.api(playwright)
+    const sql = supportDb()
+    try {
+      await withWorkflows([rule(marker, rating, reply, reopen)], async ([id]) => {
+        const { id: chat } = await openChat(visitor, customer, marker)
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        const survey = await waitForRun(chat, id, 'waiting', 20000)
+        const closed = await conversationRow(chat)
+        expect(closed.status).toBe('closed')
+        expect(closed.resolved_at).toBeTruthy()
+        await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating })
+        await waitForRun(chat, id, 'done', 20000)
+        expect(await runsFor(chat, id)).toMatchObject([{ id: survey.id, state: 'done' }])
+        const final = await conversationRow(chat)
+        expect(final).toMatchObject({ csat_rating: rating, priority: 'high' })
+        if (reply)
+          expect(
+            (await messagesOf(chat)).filter((m) => m.content.includes(reply) && !m.is_internal)
+          ).toHaveLength(1)
+        const transitions = await sql`SELECT payload->>'newStatus' AS status
+          FROM events WHERE entity_id=${chat} AND type='conversation.status_changed' ORDER BY id`
+        expect.soft(final.status).toBe(reopen ? 'open' : 'closed')
+        expect.soft(final.resolved_at).toEqual(reopen ? null : closed.resolved_at)
+        expect(transitions.map((t) => t.status)).toEqual(reopen ? ['closed', 'open'] : ['closed'])
+      })
+    } finally {
+      await visitor.dispose()
+      await admin.dispose()
+    }
+  })
+}
+test('a score already on file preserves the close for immediate text only', async ({
+  marker,
+  playwright,
+  newTeammate,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const thanks = 'Thanks for your rating.'
+  const later = 'Your replacement has arrived.'
+  try {
+    const follow = rule('Follow-up ' + marker, 5, thanks, false)
+    follow.triggerType = 'assistant.handed_off'
+    delete follow.triggerSettings
+    follow.graph.nodes.push(
+      { id: 'delay', type: 'wait', seconds: 3600 },
+      { id: 'update', type: 'message', body: doc(later) }
+    )
+    follow.graph.edges.push({ from: 'end', to: 'delay' }, { from: 'delay', to: 'update' })
+    await withWorkflows([rule(marker, 5, null, false), follow], async ([ask, watch]) => {
+      const { id: chat } = await openChat(visitor, customer, marker)
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await waitForRun(chat, ask, 'waiting', 20000)
+      const closed = await conversationRow(chat)
+      await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+      await waitForRun(chat, ask, 'done', 20000)
+      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: watch })
+      const parked = await waitForRun(chat, watch, 'waiting')
+      expect(parked.cursor.resumeNodeId).toBe('update')
+      expect((await messagesOf(chat)).filter((m) => m.content.includes(thanks))).toHaveLength(1)
+      expect
+        .soft(await conversationRow(chat))
+        .toMatchObject({ status: 'closed', resolved_at: closed.resolved_at })
+      expect(await fireWaitJobsNow(parked.id)).toBe(1)
+      await waitForRun(chat, watch, 'done', 20000)
+      expect((await messagesOf(chat)).filter((m) => m.content.includes(later))).toHaveLength(1)
+      expect(await conversationRow(chat)).toMatchObject({ status: 'open', resolved_at: null })
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})
+
+test('a retry resumes after recording the rating and preserves the close for both messages', async ({
+  marker,
+  playwright,
+  newTeammate,
+  request,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const sql = supportDb()
+  try {
+    const thanks = 'Thanks for letting us know.'
+    const update = 'Your feedback helps us improve.'
+    const survey = rule(marker, 5, thanks, false)
+    survey.graph.nodes.push({ id: 'follow', type: 'message', body: doc(update) })
+    survey.graph.edges.push({ from: 'end', to: 'follow' })
+    await withWorkflows([survey], async ([id]) => {
+      const { id: chat, uuid } = await openChat(visitor, customer, marker)
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      const parked = await waitForRun(chat, id, 'waiting', 20000)
+      const closed = await conversationRow(chat)
+      await app.crash()
+      await app.start(request, { pauseDispatch: true })
+      await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+      const job = await pollFor('rating dispatch', async () => {
+        const [row] =
+          await sql`SELECT id::text AS id FROM job_queue WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='conversation.csat_submitted'
+          AND payload#>>'{event,data,conversation,id}'=${chat}`
+        return row?.id as string | undefined
+      })
+      await app.crash()
+      // Stop between committing the rating step and saving the next message.
+      await sql.begin(async (tx) => {
+        const [lock] =
+          await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
+        await app.start(request)
+        await pollFor(
+          'first message to reach the locked chat',
+          async () => {
+            const [row] =
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+            AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%conversations%last_message_preview%'`
+            return row
+          },
+          { timeoutMs: 20000 }
+        )
+        await app.crash()
+      })
+      expect(await runsFor(chat, id)).toMatchObject([
+        { id: parked.id, state: 'running', cursor: { checkpoint: { jobId: job, next: 1 } } },
+      ])
+      const expired =
+        await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE id=${job} AND status='running' AND attempts=1 RETURNING id`
+      expect(expired).toHaveLength(1)
+      await app.start(request)
+      await waitForRun(chat, id, 'done', 20000)
+      const posted = await messagesOf(chat)
+      for (const text of [thanks, update])
+        expect(posted.filter((m) => m.content.includes(text))).toHaveLength(1)
+      expect(await conversationRow(chat)).toMatchObject({
+        csat_rating: 5,
+        status: 'closed',
+        resolved_at: closed.resolved_at,
+      })
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})

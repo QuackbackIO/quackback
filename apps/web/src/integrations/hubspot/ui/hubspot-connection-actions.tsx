@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getHubSpotConnectUrl } from '@/integrations/hubspot/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface HubSpotConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function HubSpotConnectionActions({
   integrationId,
   isConnected,
 }: HubSpotConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function HubSpotConnectionActions({
       searchParamKey="hubspot"
       getConnectUrl={getHubSpotConnectUrl}
       displayName="HubSpot"
-      disconnectDescription="This will remove the HubSpot integration and stop syncing CRM data. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'crmData', 'HubSpot')}
     />
   )
 }

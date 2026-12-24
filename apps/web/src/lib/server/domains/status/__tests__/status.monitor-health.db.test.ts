@@ -10,6 +10,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import {
   principal,
   statusComponents,
+  statusGroupDrafts,
   statusMonitorDowntimes,
   statusMonitorRollups,
   statusMonitorSourceState,
@@ -26,6 +27,7 @@ vi.mock('@/lib/server/config', async (importOriginal) => ({
 }))
 
 import { getMonitorDetail, listMonitorHealth } from '../status.monitor-health'
+import { listMonitorDowntimes } from '../status.monitor-downtimes'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -93,10 +95,11 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     await rollup(api, 30, 60, 60, 60 * 100)
     await testDb.insert(statusMonitorDowntimes).values({
       componentId: api,
-      startedAt: ago(5 * MINUTE),
-      confirmedAt: ago(4 * MINUTE),
+      startedAt: ago(7 * MINUTE),
+      confirmedAt: ago(5 * MINUTE),
       state: 'not_posted',
       postAt: ago(-5 * MINUTE),
+      postBlockedReason: 'never_up',
       rootCause: 'HTTP 503',
     })
     const manual = await monitor({ name: 'Desk', checkType: 'manual' })
@@ -110,11 +113,16 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     const health = list.monitors.find((m) => m.componentId === api)!
     expect(health).toMatchObject({
       state: 'down',
-      since: ago(5 * MINUTE).toISOString(),
+      // From the downtime's start, not from when the Down was confirmed.
+      since: ago(7 * MINUTE).toISOString(),
       lastCheckedAt: ago(MINUTE).toISOString(),
       lastLatencyMs: 4800,
       lastError: 'HTTP 503',
-      openDowntime: { state: 'not_posted', postAt: ago(-5 * MINUTE).toISOString() },
+      openDowntime: {
+        state: 'not_posted',
+        postAt: ago(-5 * MINUTE).toISOString(),
+        postBlockedReason: 'never_up',
+      },
     })
     expect(health.uptime24h).toBeCloseTo(85 / 90)
     expect(health.hours24h).toHaveLength(24)
@@ -135,6 +143,144 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     expect(detail.avgLatency24h).toBe(Math.round((30 * 200 + 60 * 100) / 90))
     expect(detail.maskedPingUrl).toBeNull()
     expect(await getMonitorDetail(manual, NOW)).toBeNull()
+  })
+
+  it('reads a group member’s hold from the group draft, which holds it for the whole group', async () => {
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postBlockedReason: 'never_up', postAt: ago(-5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    const members = [await monitor({ name: 'Web' }), await monitor({ name: 'Api' })]
+    for (const id of members) {
+      await testDb
+        .insert(statusMonitorState)
+        .values({ componentId: id, state: 'down', stateChangedAt: ago(5 * MINUTE) })
+      // The member's own row carries neither: the draft holds both.
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: id,
+        groupDraftId: draft.id,
+        startedAt: ago(5 * MINUTE),
+        confirmedAt: ago(4 * MINUTE),
+        state: 'not_posted',
+      })
+    }
+
+    const list = await listMonitorHealth(NOW)
+    for (const id of members) {
+      expect(list.monitors.find((m) => m.componentId === id)?.openDowntime).toMatchObject({
+        postAt: ago(-5 * MINUTE).toISOString(),
+        postBlockedReason: 'never_up',
+      })
+    }
+  })
+
+  it('says an open downtime that can only wait for a person is held, before the sweep stamps it', async () => {
+    const solo = await monitor({ name: 'Solo' })
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postAt: ago(-5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    const members = [await monitor({ name: 'Web' }), await monitor({ name: 'Api' })]
+    await testDb.insert(statusMonitorDowntimes).values([
+      {
+        componentId: solo,
+        startedAt: ago(5 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(-5 * MINUTE),
+      },
+      ...members.map((id) => ({
+        componentId: id,
+        groupDraftId: draft.id,
+        startedAt: ago(5 * MINUTE),
+        state: 'not_posted' as const,
+      })),
+    ])
+
+    const list = await listMonitorHealth(NOW)
+    for (const id of [solo, ...members]) {
+      expect(list.monitors.find((m) => m.componentId === id)?.openDowntime).toMatchObject({
+        postBlockedReason: 'never_up',
+      })
+    }
+    expect((await getMonitorDetail(solo, NOW))!.health.openDowntime?.postBlockedReason).toBe(
+      'never_up'
+    )
+  })
+
+  it('gives a hidden monitor’s open downtime no post deadline, since it never posts', async () => {
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden' })
+    const shown = await monitor({ name: 'Public' })
+    for (const id of [hidden, shown]) {
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: id,
+        startedAt: ago(5 * MINUTE),
+        confirmedAt: ago(4 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(MINUTE),
+      })
+    }
+
+    const list = await listMonitorHealth(NOW)
+    const open = (id: StatusComponentId) =>
+      list.monitors.find((m) => m.componentId === id)?.openDowntime
+    expect(open(hidden)).toMatchObject({ state: 'not_posted', postAt: null })
+    expect(open(shown)).toMatchObject({ postAt: ago(MINUTE).toISOString() })
+    expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postAt).toBeNull()
+  })
+
+  it('gives a hidden monitor’s open downtime no reason it was held back, since it never posts', async () => {
+    // Both were Up before, so neither waits for a person by itself.
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden', firstUpAt: ago(HOUR) })
+    const shown = await monitor({ name: 'Public', firstUpAt: ago(HOUR) })
+    // Both were held back while on the page; one was hidden afterwards.
+    for (const id of [hidden, shown]) {
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: id,
+        startedAt: ago(5 * MINUTE),
+        confirmedAt: ago(4 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(MINUTE),
+        postBlockedReason: 'maintenance',
+      })
+    }
+
+    const list = await listMonitorHealth(NOW)
+    const open = (id: StatusComponentId) =>
+      list.monitors.find((m) => m.componentId === id)?.openDowntime
+    expect(open(hidden)).toMatchObject({ postAt: null, postBlockedReason: null })
+    expect(open(shown)).toMatchObject({ postBlockedReason: 'maintenance' })
+    expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postBlockedReason).toBeNull()
+    // The downtimes list (REST) says the same.
+    const page = { offset: 0, limit: 10 }
+    expect((await listMonitorDowntimes(hidden, page)).items[0]).toMatchObject({
+      postAt: null,
+      postBlockedReason: null,
+    })
+    expect((await listMonitorDowntimes(shown, page)).items[0]).toMatchObject({
+      postAt: ago(MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+  })
+
+  it('keeps the history of a hidden monitor’s ended downtimes', async () => {
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden' })
+    // Held back and ended while the monitor was still on the page.
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: hidden,
+      startedAt: ago(3 * HOUR),
+      confirmedAt: ago(3 * HOUR - MINUTE),
+      endedAt: ago(2 * HOUR),
+      endReason: 'recovered',
+      state: 'not_posted',
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+
+    const { items } = await listMonitorDowntimes(hidden, { offset: 0, limit: 10 })
+    expect(items.find((d) => d.endedAt !== null)).toMatchObject({
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
   })
 
   it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {

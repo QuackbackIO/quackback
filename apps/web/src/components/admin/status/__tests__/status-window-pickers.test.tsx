@@ -6,7 +6,8 @@
  * showed the start's time beside an error about a time nobody chose.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('@/routes/admin/status', () => ({
@@ -51,7 +52,7 @@ function fieldText(label: string) {
 
 describe('past incident pickers', () => {
   it('keep a resolve time before the start as picked, and say it must come after', () => {
-    render(<ReportIncidentDialog />)
+    renderInEnglish(<ReportIncidentDialog />)
     fireEvent.click(screen.getByRole('button', { name: /Report incident/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Log a past incident instead' }))
 

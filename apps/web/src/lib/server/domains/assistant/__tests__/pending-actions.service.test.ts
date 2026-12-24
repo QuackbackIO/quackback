@@ -508,7 +508,7 @@ describe.skipIf(!fixture.available)('pending-actions.service (real DB, rolled ba
     it('propose -> approve -> markPendingActionExecuted round-trip, announcing via a real internal ticket message', async () => {
       const ticketId = await seedTicket()
       const agentId = await seedPrincipal()
-      // Real Quinn principal (not mocked) so surfacePendingActionNote's
+      // Real Quackback AI principal (not mocked) so surfacePendingActionNote's
       // ticket branch actually runs `addTicketNote` for real against the
       // rolled-back tx, landing a genuine conversation_messages row.
       const assistant = await ensureAssistantPrincipal(testDb)

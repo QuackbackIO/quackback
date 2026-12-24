@@ -3,8 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/server/db', async (importOriginal) => {
   // oxlint-disable-next-line no-restricted-imports -- sanctioned test fixture, same as db-test-fixture.ts
   const { createDb } = await import('@quackback/db/client')
-  const url =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: createDb(url, { max: 5, prepare: false }),
@@ -82,6 +81,16 @@ describe('writeEventToOutbox (WO-4 bridge)', () => {
       data: { ticket: { id: tid } },
     } as unknown as EventData
     expect(extractEntityId(tkt)).toBe(tid)
+
+    // A mention in a note on a ticket's own thread names only the ticket.
+    const ticketNote = {
+      id: createId('event'),
+      type: 'conversation.note_mentioned',
+      timestamp: '',
+      actor: { type: 'user' },
+      data: { ticketId: tid, conversationMessageId: 'm', mentionedPrincipalIds: [] },
+    } as unknown as EventData
+    expect(extractEntityId(ticketNote)).toBe(tid)
   })
 
   // Adjacent-systems fix: timer-driven events carry a caller-supplied

@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { useState } from 'react'
@@ -10,6 +11,7 @@ import {
   ticketStageLabelsQuery,
 } from '@/components/admin/settings/tickets/queries'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/ticket-statuses')({
   head: adminPageHead('Ticket statuses settings'),
@@ -24,7 +26,7 @@ export const Route = createFileRoute('/admin/settings/ticket-statuses')({
       context.queryClient.ensureQueryData(ticketStatusesQuery),
       context.queryClient.ensureQueryData(ticketStageLabelsQuery),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminTicketSettings')
   },
   component: TicketStatusesPage,
 })
@@ -34,7 +36,14 @@ function TicketStatusesPage() {
   return (
     <SettingsPage
       page="/admin/settings/ticket-statuses"
-      actions={<NewButton noun="status" onClick={() => setCreating(true)} />}
+      actions={
+        <NewButton noun="status" onClick={() => setCreating(true)}>
+          <FormattedMessage
+            id="admin.settings.tickets.statuses.newStatus"
+            defaultMessage="New status"
+          />
+        </NewButton>
+      }
     >
       <TicketStatusList creating={creating} onCreatingChange={setCreating} />
       <StageLabelsCard />

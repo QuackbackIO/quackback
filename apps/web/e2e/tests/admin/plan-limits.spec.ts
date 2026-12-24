@@ -115,7 +115,8 @@ test('a lapsed trial over its limits: banner, page, chooser, fixes', async ({ pa
   const choose = boardsRow.getByRole('button', { name: 'Choose which board stays open' })
   await waitForHydration(choose)
   await choose.click()
-  const dialog = page.getByRole('dialog')
+  // By name: the in-app Help panel is a dialog too once its widget loads.
+  const dialog = page.getByRole('dialog', { name: 'Choose which board stays open' })
   await dialog.getByRole('radio', { name: kept.name }).click()
   await dialog.getByRole('button', { name: `Keep ${kept.name} open` }).click()
   await expect(dialog).toBeHidden({ timeout: 10000 })
@@ -255,8 +256,10 @@ test('without plan billing, tier limits cap creation only', async ({ page, brows
   planLimits.lapse(caps)
   await openAdmin(page)
   await expect(banner(page)).toHaveAttribute('data-plan-limits-banner', 'grace')
-  const overdue = planLimits.overdue(TEAMMATE)
+  // Disable billing first. An admin read after the deadline would otherwise
+  // freeze the seat order before this test starts checking the stored state.
   planLimits.noPlanBilling(caps)
+  const overdue = planLimits.overdue(TEAMMATE)
 
   // The tier cap is in force: a new board is refused.
   await expect(async () => {

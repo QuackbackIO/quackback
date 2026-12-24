@@ -221,7 +221,11 @@ test.describe('SLA policies', () => {
         const archiveItem = page.getByRole('menuitem', { name: 'Archive' })
         await clickUntil(actions, archiveItem)
         await archiveItem.click()
-        await expect(page.getByText(`In use by live workflow: e2e-4b Uses ${marker}`)).toBeVisible()
+        await expect(
+          page.getByText(
+            `In use by a live workflow: e2e-4b Uses ${marker}. Pause or edit it first.`
+          )
+        ).toBeVisible()
         expect((await policyRow(policy.id)).deleted_at).toBeNull()
 
         await fnOk(admin, 'setWorkflowStatusFn', { id: workflow.id, status: 'paused' })

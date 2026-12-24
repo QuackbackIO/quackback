@@ -13,6 +13,7 @@ import { assistantQueries } from '@/lib/client/queries/assistant'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/ai_/setup')({
   head: adminPageHead('Quackback AI setup'),
@@ -21,6 +22,7 @@ export const Route = createFileRoute('/admin/settings/ai_/setup')({
   },
   loader: async ({ context }) => {
     await context.queryClient.ensureQueryData(assistantQueries.settings())
+    return seedAdminAreas(context.personLocale, 'adminAutomation')
   },
   errorComponent: ({ error, reset }) => (
     <DefaultErrorPage error={error} reset={reset} fullPage={false} />

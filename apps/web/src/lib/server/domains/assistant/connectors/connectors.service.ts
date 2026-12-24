@@ -1,4 +1,5 @@
 /** Agent Connectors CRUD. Secrets never leave this module. */
+import type { ConnectorGuard } from './connector-access'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import {
   db as defaultDb,
@@ -8,7 +9,7 @@ import {
 } from '@/lib/server/db'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
 import type { ConnectorId, PrincipalId } from '@quackback/ids'
-import { encrypt, decrypt } from '@/lib/server/encryption'
+import { encrypt } from '@/lib/server/encryption'
 import { ValidationError } from '@/lib/shared/errors'
 import { validationError } from '@/lib/server/domains/assistant/validation-error'
 import { checkUrlSafety } from '@/lib/server/content/ssrf-guard'
@@ -66,16 +67,6 @@ function encryptSecrets(secrets: ConnectorSecrets): string {
   return encrypt(JSON.stringify(secrets), CONNECTOR_SECRETS_PURPOSE)
 }
 
-function decryptSecrets(ciphertext: string | null): ConnectorSecrets {
-  if (!ciphertext) return {}
-  try {
-    return JSON.parse(decrypt(ciphertext, CONNECTOR_SECRETS_PURPOSE)) as ConnectorSecrets
-  } catch (err) {
-    log.error({ err }, 'connector secrets decryption failed')
-    return {}
-  }
-}
-
 async function assertHttpsPublicUrl(url: string): Promise<void> {
   let parsed: URL
   try {
@@ -83,17 +74,17 @@ async function assertHttpsPublicUrl(url: string): Promise<void> {
   } catch {
     throw new ValidationError('CONNECTOR_URL_INVALID', 'Enter an HTTPS MCP server URL')
   }
-  if (parsed.protocol !== 'https:') {
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash) {
     throw new ValidationError('CONNECTOR_URL_INVALID', 'Enter an HTTPS MCP server URL')
   }
   const safety = await checkUrlSafety(url)
   if (!safety.safe) {
-    throw new ValidationError(
-      'CONNECTOR_URL_REJECTED',
-      safety.reason === 'ssrf-rejected'
-        ? 'That address cannot be reached from this workspace.'
-        : 'The MCP server URL could not be resolved.'
-    )
+    throw safety.reason === 'ssrf-rejected'
+      ? new ValidationError(
+          'CONNECTOR_URL_REJECTED',
+          'That address cannot be reached from this workspace.'
+        )
+      : new ValidationError('CONNECTOR_URL_UNRESOLVED', 'The MCP server URL could not be resolved.')
   }
 }
 
@@ -243,6 +234,12 @@ export async function createConnector(
     throw new ValidationError('CONNECTOR_BEARER_REQUIRED', 'Enter a bearer token for this server.')
   }
 
+  if (parsed.data.bearerToken && parsed.data.authMode !== 'bearer') {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'Use a bearer token only with bearer authentication.'
+    )
+  }
   const secrets = parsed.data.bearerToken
     ? encryptSecrets({ bearerToken: parsed.data.bearerToken })
     : null
@@ -294,10 +291,7 @@ export async function createConnector(
       )
       throw new ConnectorOAuthRequiredError(pending)
     }
-    throw new ValidationError(
-      'CONNECTOR_DISCOVER_FAILED',
-      err instanceof Error ? err.message : 'Could not connect to that MCP server.'
-    )
+    throw new ValidationError('CONNECTOR_DISCOVER_FAILED', 'Could not connect to that MCP server.')
   }
 
   const [row] = await execDb
@@ -324,39 +318,70 @@ export async function createConnector(
 export async function updateConnector(
   id: ConnectorId,
   input: Omit<ConnectorUpdateInput, 'id'>,
+  authorize: ConnectorGuard,
   execDb: Executor = defaultDb
 ): Promise<ConnectorRow | null> {
   const parsed = connectorUpdateInputSchema.safeParse({ ...input, id })
   if (!parsed.success) invalidConnector(parsed.error)
-  const existing = await getConnector(id, execDb)
-  if (!existing) return null
-
-  const nextName = parsed.data.name ?? existing.name
-  const nextSlug = parsed.data.name ? slugifyConnectorName(parsed.data.name) : existing.slug
-  if (nextSlug !== existing.slug) await assertSlugUnique(nextSlug, id, execDb)
-  const nextUrl = parsed.data.url ?? existing.url
-  if (nextUrl !== existing.url) await assertHttpsPublicUrl(nextUrl)
-
-  const currentSecrets = decryptSecrets(existing.secrets)
-  if (parsed.data.clearBearerToken) delete currentSecrets.bearerToken
-  if (parsed.data.bearerToken) currentSecrets.bearerToken = parsed.data.bearerToken
-  const nextSecrets = Object.keys(currentSecrets).length > 0 ? encryptSecrets(currentSecrets) : null
-
-  const [row] = await execDb
-    .update(connectors)
-    .set({
-      name: nextName,
-      slug: nextSlug,
-      url: nextUrl,
-      authMode: parsed.data.authMode ?? existing.authMode,
-      secrets: nextSecrets,
-      assignments: parsed.data.assignments ?? existing.assignments,
-      toolPolicies: parsed.data.toolPolicies ?? existing.toolPolicies,
-      enabled: parsed.data.enabled ?? existing.enabled,
-      updatedAt: new Date(),
-    })
-    .where(eq(connectors.id, id))
-    .returning()
-
-  return row ?? null
+  const patch = parsed.data
+  return execDb.transaction(async (tx) => {
+    const [existing] = await tx.select().from(connectors).where(eq(connectors.id, id)).for('update')
+    if (!existing) return null
+    authorize(existing.assignments, patch.assignments)
+    // A saved credential and the approved tool catalog belong to exactly
+    // this endpoint. Changing servers calls for a new connection.
+    if (patch.url !== undefined && patch.url !== existing.url) {
+      throw new ValidationError(
+        'VALIDATION_ERROR',
+        'Add a separate connector to use a different MCP server.'
+      )
+    }
+    const name = patch.name ?? existing.name
+    const slug = patch.name ? slugifyConnectorName(patch.name) : existing.slug
+    if (slug !== existing.slug) await assertSlugUnique(slug, id, tx)
+    const authMode = patch.authMode ?? existing.authMode
+    if (patch.bearerToken && (patch.clearBearerToken || authMode !== 'bearer'))
+      throw new ValidationError(
+        'VALIDATION_ERROR',
+        'Set a token only for bearer authentication, separately from clearing it.'
+      )
+    if (patch.clearBearerToken && existing.authMode !== 'bearer')
+      throw new ValidationError('VALIDATION_ERROR', 'This connector has no bearer token to clear.')
+    const authChanged = authMode !== existing.authMode
+    const secrets = patch.bearerToken
+      ? encryptSecrets({ bearerToken: patch.bearerToken })
+      : authChanged || patch.clearBearerToken
+        ? null
+        : existing.secrets
+    if (authMode === 'bearer' && !secrets && authChanged)
+      throw new ValidationError(
+        'CONNECTOR_BEARER_REQUIRED',
+        'Enter a bearer token for this server.'
+      )
+    const reset = authChanged || patch.clearBearerToken || !!patch.bearerToken
+    const [updated] = await tx
+      .update(connectors)
+      .set({
+        name,
+        slug,
+        authMode,
+        secrets,
+        ...(reset
+          ? {
+              tools: [],
+              lastSyncedAt: null,
+              status: 'error' as const,
+              lastError: authMode === 'oauth' ? 'Authorization required' : 'Refresh required',
+              lastErrorAt: new Date(),
+            }
+          : {}),
+        assignments: patch.assignments ?? existing.assignments,
+        toolPolicies: patch.toolPolicies ?? existing.toolPolicies,
+        enabled: patch.enabled ?? existing.enabled,
+        updatedAt: new Date(),
+      })
+      .where(eq(connectors.id, id))
+      .returning()
+    return updated ?? null
+  })
 }

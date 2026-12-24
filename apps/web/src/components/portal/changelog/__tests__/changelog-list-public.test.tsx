@@ -18,6 +18,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
+// The reader's language comes from the router context, which this render has none of.
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ useVisitorLocale: () => 'fr' }))
+
 import { ChangelogListPublic } from '../changelog-list-public'
 
 function renderEmpty(messages: Record<string, string>) {

@@ -99,7 +99,7 @@ Before `sdk.js` loads, the install snippet only queues calls, so a state read ma
 
 ### The launcher
 
-The floating button is named "Open help" for screen readers (or your launcher label, when one is set), with the unread count added when there is one: "Open help, 2 unread". While the panel is open it reads "Close help". The panel is a labelled dialog: opening it with a click or key press moves keyboard focus into it, and closing it returns focus to the element that opened it, or to the launcher when that element is gone. An open while the visitor is typing in a field leaves their focus there.
+The floating button is named "Open help" for screen readers (or your launcher label, when one is set), with what its badge shows added: "Open help, 2 unread" for unread replies and ticket updates, or "Open help, new updates" when only changelog entries are unread and the badge is a dot. While the panel is open it reads "Close help". The panel is a labelled dialog: opening it with a click or key press moves keyboard focus into it, and closing it returns focus to the element that opened it, or to the launcher when that element is gone. An open while the visitor is typing in a field leaves their focus there.
 
 When the workspace shows new updates as a Card (Settings, Widget, Launcher, New updates), a visitor with unread changelog entries sees a "What's new" card above the closed launcher with the newest one. Clicking it opens the widget on that entry. Dismissing it hides the card until a newer entry is published; the unread badge stays until the visitor reads the entries in the widget. The card takes the place of the greeting bubble while it shows. The host page remembers dismissed entries per instance and per visitor: each identified user has their own memory, and anonymous visitors share one. The `whats-new` event fires the first time the card shows an entry to a visitor, not on every page load.
 
@@ -110,6 +110,8 @@ Unread changelog entries are those published after a visitor's first visit on a 
 To keep the card off on one page, such as a checkout, pass `init({ whatsNew: false })`, or call `Quackback.whatsNew(false)` and `Quackback.whatsNew(true)` while the page is open. This changes only the page, not the workspace setting, and the badge stays as it is. Like `tracking`, a later `init` without the option keeps the last choice, and a call made before `init` holds.
 
 When a teammate or the AI assistant replies and the widget is closed, a card above the launcher previews the newest unread replies of the visitor's most recent conversation, from its latest author, beside their photo or initials. Clicking a reply or "Reply to ..." opens the widget on that conversation, with the message box focused on larger screens. Dismissing the card hides it until a newer reply arrives; nothing is marked read, so the badge stays. On phones the card shows the newest reply with the number of new replies from that person. The workspace chooses between this preview, the whole reply, or the badge alone under the Launcher card's "Replies", and can also flash "Alex replied" in the page title while the visitor is on another tab. The title flashes once per new reply that the visitor has not seen or dismissed, and stops when they come back to the page. The reply preview goes ahead of the "What's new" card, which goes ahead of the greeting bubble: one card shows at a time.
+
+The greeting bubble waits five seconds before it shows, does not show on phones, and a visitor who dismisses it does not see it again for a week.
 
 `hideLauncher()` hides the button and its greeting bubble together. `showLauncher()` brings them back, and also works after `init({ launcher: false })`, so you can start with your own button and show the default one later.
 
@@ -134,7 +136,42 @@ Quackback.init({
     'nl' |
     'pl' |
     'th' |
-    'uk', // each user's own language in your app; leave out for a fixed one (see Language)
+    'uk' |
+    'it' |
+    'pt-PT' |
+    'sv' |
+    'da' |
+    'nb' |
+    'fi' |
+    'tr' |
+    'id' |
+    'ro' |
+    'hu' |
+    'ja' |
+    'ko' |
+    'vi' |
+    'he' |
+    'fa' |
+    'ur' |
+    'hi' |
+    'bn' |
+    'ms' |
+    'fil' |
+    'cs' |
+    'sk' |
+    'el' |
+    'bg' |
+    'hr' |
+    'sr' |
+    'bs' |
+    'sl' |
+    'lt' |
+    'lv' |
+    'et' |
+    'ca' |
+    'sw' |
+    'mn' |
+    'uz', // each user's own language in your app; leave out for a fixed one (see Language)
   identity: { ssoToken }, // bundle identify into init
   tracking: true, // false = no pageview beacons or new device id until tracking(true)
   whatsNew: true, // false = no "What's new" card on this page; the badge is unchanged
@@ -145,9 +182,9 @@ Theme colors and tab visibility come from your Quackback admin (Admin → Settin
 
 ### Language
 
-The widget picks its language in this order: the language the identified person chose in their Quackback preferences, the `locale` you pass, the visitor's browser language, then the workspace's main language.
+The widget picks its language in this order: the language the identified person chose in their Quackback preferences, the `locale` you pass, the visitor's browser language, then the workspace's default language.
 
-Pass `locale` only when it is each user's own language in your app, for example from their profile or your page's `lang`. Then the widget matches the app around it, and Quackback records it as an identified person's detected language. Emails use it when the person has not chosen a language. If your app has one fixed language for everyone, leave `locale` out: a fixed value would hide each visitor's browser language.
+Pass `locale` only when it is each user's own language in your app, for example from their profile or your page's `lang`. Then the widget matches the app around it, and Quackback records it as an identified person's detected language. Emails use it when the person has not chosen a language. To set a person's language for them, so it wins over the detected one, use the REST API (`PATCH /api/v1/users/{principalId}` with `language`) or the MCP tool `set_person_language`. If your app has one fixed language for everyone, leave `locale` out: a fixed value would hide each visitor's browser language.
 
 ```ts
 Quackback.init({ instanceUrl, locale: currentUser.locale }) // each user's own language, or leave it out

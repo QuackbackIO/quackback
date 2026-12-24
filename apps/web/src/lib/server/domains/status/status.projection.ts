@@ -32,12 +32,31 @@ import { visibleStatusComponentIds } from '@/lib/server/domains/plan-limits/plan
 import type { PublicStatusIncident } from './status.types'
 
 type IncidentRow = typeof statusIncidents.$inferSelect
+type IncidentUpdateRow = typeof statusIncidentUpdates.$inferSelect
 type ComponentLinkRow = {
   incidentId: StatusIncidentId
   componentId: StatusComponentId
   componentStatus: (typeof statusIncidentComponents.$inferSelect)['componentStatus']
   name: string
   segmentIds: string[]
+}
+
+/**
+ * The affected-service links of an incident that `actor` sees on the status
+ * page: those the page lists (see {@link getComponentLinksForIncidents}),
+ * that the plan shows, and that `actor` may view. None means the page does
+ * not show the incident to `actor` at all: its page is not found.
+ */
+export function publicIncidentLinks<T extends Pick<ComponentLinkRow, 'componentId' | 'segmentIds'>>(
+  links: T[],
+  actor: Actor,
+  planVisible: readonly string[] | null
+): T[] {
+  return links.filter(
+    (l) =>
+      canViewStatusComponent(actor, { segmentIds: l.segmentIds }) &&
+      (planVisible === null || planVisible.includes(l.componentId))
+  )
 }
 
 /**
@@ -52,20 +71,20 @@ export async function toPublicIncident(
   links: ComponentLinkRow[],
   actor: Actor,
   /** The plan's visible components (see {@link planVisibleComponentIds}); read when omitted. */
-  planVisible?: readonly string[] | null
+  planVisible?: readonly string[] | null,
+  /** Pre-fetched timeline updates ordered by createdAt; queried when omitted. */
+  prefetchedUpdates?: IncidentUpdateRow[]
 ): Promise<PublicStatusIncident | null> {
   const shown = planVisible === undefined ? await planVisibleComponentIds() : planVisible
-  const visibleLinks = links.filter(
-    (l) =>
-      canViewStatusComponent(actor, { segmentIds: l.segmentIds }) &&
-      (shown === null || shown.includes(l.componentId))
-  )
+  const visibleLinks = publicIncidentLinks(links, actor, shown)
   if (visibleLinks.length === 0) return null
 
-  const updates = await db.query.statusIncidentUpdates.findMany({
-    where: eq(statusIncidentUpdates.incidentId, incident.id),
-    orderBy: [asc(statusIncidentUpdates.createdAt)],
-  })
+  const updates =
+    prefetchedUpdates ??
+    (await db.query.statusIncidentUpdates.findMany({
+      where: eq(statusIncidentUpdates.incidentId, incident.id),
+      orderBy: [asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id)],
+    }))
 
   return {
     id: incident.id,
@@ -184,14 +203,31 @@ export async function projectIncidents(
   linksByIncident: Map<StatusIncidentId, ComponentLinkRow[]>,
   actor: Actor
 ): Promise<PublicStatusIncident[]> {
+  if (rows.length === 0) return []
+  const [planVisible, allUpdates] = await Promise.all([
+    planVisibleComponentIds(),
+    db.query.statusIncidentUpdates.findMany({
+      where: inArray(
+        statusIncidentUpdates.incidentId,
+        rows.map((r) => r.id)
+      ),
+      orderBy: [asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id)],
+    }),
+  ])
+  const updatesByIncident = new Map<StatusIncidentId, IncidentUpdateRow[]>()
+  for (const update of allUpdates) {
+    const existing = updatesByIncident.get(update.incidentId)
+    if (existing) existing.push(update)
+    else updatesByIncident.set(update.incidentId, [update])
+  }
   const results: PublicStatusIncident[] = []
-  const planVisible = rows.length > 0 ? await planVisibleComponentIds() : null
   for (const row of rows) {
     const projected = await toPublicIncident(
       row,
       linksByIncident.get(row.id) ?? [],
       actor,
-      planVisible
+      planVisible,
+      updatesByIncident.get(row.id) ?? []
     )
     if (projected) results.push(projected)
   }

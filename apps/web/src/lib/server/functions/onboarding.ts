@@ -261,13 +261,11 @@ export const ensureOnboardingHomeReadyFn = createServerFn({ method: 'POST' }).ha
     }
     return { state: next, value: { modulesChanged, firstLanding } }
   })
-  // The owner's first landing queues the welcome and the day-two nudge, in
-  // the language their browser asked for unless they choose one later.
+  // The owner's first landing queues the welcome and the day-two nudge.
   if (value.firstLanding) {
     const { scheduleOnboardingEmails } =
       await import('@/lib/server/domains/onboarding/onboarding-emails')
-    const locale = await requestLocale()
-    await scheduleOnboardingEmails(caller.id as PrincipalId, new Date(), locale).catch((error) =>
+    await scheduleOnboardingEmails(caller.id as PrincipalId, new Date()).catch((error) =>
       log.warn({ err: error }, 'onboarding emails not scheduled')
     )
   }

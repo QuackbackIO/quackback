@@ -1,0 +1,888 @@
+[
+  {
+    "en": "post (noun)",
+    "bg": "публикация",
+    "note": "A feedback post. Never 'пост'. (g: f; pl: публикации; def: публикацията; key: portal.profile.stats.posts)"
+  },
+  {
+    "en": "post (verb), submit a post",
+    "bg": "публикуване / публикувам",
+    "note": "Button 'Post' = 'Публикуване'. For a comment 'Post' = 'Изпращане'. 'Sign in to post' = 'Влезте, за да публикувате'."
+  },
+  {
+    "en": "board",
+    "bg": "табло",
+    "note": "Feedback boards only. Never 'категория' (help center) and never use 'табло' for dashboard. (g: n; pl: табла; def: таблото; key: portal.feedback.sidebar.boards)"
+  },
+  {
+    "en": "feedback",
+    "bg": "обратна връзка",
+    "note": "Uncountable. 'a piece of feedback' = 'отзив' (m, pl отзиви) or 'мнение'. (g: f; def: обратната връзка; key: portal.header.nav.feedback)"
+  },
+  {
+    "en": "idea",
+    "bg": "идея",
+    "note": "(g: f; pl: идеи; def: идеята)"
+  },
+  {
+    "en": "feature request",
+    "bg": "заявка за функция",
+    "note": "(g: f; pl: заявки за функции)"
+  },
+  {
+    "en": "roadmap",
+    "bg": "пътна карта",
+    "note": "(g: f; pl: пътни карти; def: пътната карта; key: portal.header.nav.roadmap)"
+  },
+  {
+    "en": "changelog (the module, nav label)",
+    "bg": "Новости",
+    "note": "In sentences: 'новостите', 'страницата с новости'. Heading 'What's new' = 'Какво ново'. (g: f (pl only); def: новостите; key: widget.shell.tab.changelog)"
+  },
+  {
+    "en": "changelog entry",
+    "bg": "запис",
+    "note": "Full form 'запис в новостите' when context is unclear. Never 'новина' or 'актуализация' (that is a status/incident update). (g: m; pl: записи; def: записът / записа; count: записа)"
+  },
+  {
+    "en": "help center",
+    "bg": "помощен център",
+    "note": "Nav label 'Help' = 'Помощ'. (g: m; pl: помощни центрове; def: помощният център / помощния център)"
+  },
+  {
+    "en": "article",
+    "bg": "статия",
+    "note": "(g: f; pl: статии; def: статията)"
+  },
+  {
+    "en": "collection (help center)",
+    "bg": "колекция",
+    "note": "(g: f; pl: колекции; def: колекцията)"
+  },
+  {
+    "en": "category (help center)",
+    "bg": "категория",
+    "note": "(g: f; pl: категории; def: категорията)"
+  },
+  {
+    "en": "inbox",
+    "bg": "Входящи",
+    "note": "The admin inbox module. In sentences: 'във входящите', 'кутията за входящи' when a single noun is needed. 'Team inbox' = 'входящи на екипа'. (g: pl; def: входящите)"
+  },
+  {
+    "en": "conversation",
+    "bg": "разговор",
+    "note": "(g: m; pl: разговори; def: разговорът / разговора; count: разговора; key: ask.results.kind.conversation)"
+  },
+  {
+    "en": "ticket",
+    "bg": "тикет",
+    "note": "(g: m; pl: тикети; def: тикетът / тикета; count: тикета; key: ask.results.kind.ticket)"
+  },
+  {
+    "en": "message",
+    "bg": "съобщение",
+    "note": "(g: n; pl: съобщения; def: съобщението)"
+  },
+  {
+    "en": "reply (noun)",
+    "bg": "отговор",
+    "note": "(g: m; pl: отговори; def: отговорът / отговора; count: отговора)"
+  },
+  {
+    "en": "reply (verb)",
+    "bg": "отговарям",
+    "note": "Button 'Reply' = 'Отговор'. 'Reply to {name}' = 'Отговор на {name}'. (g: v)"
+  },
+  {
+    "en": "comment (noun)",
+    "bg": "коментар",
+    "note": "(g: m; pl: коментари; def: коментарът / коментара; count: коментара)"
+  },
+  {
+    "en": "comment (verb)",
+    "bg": "коментирам",
+    "note": "Button 'Comment' = 'Коментиране'. (g: v)"
+  },
+  {
+    "en": "note, internal note",
+    "bg": "бележка / вътрешна бележка",
+    "note": "(g: f; pl: бележки; def: бележката)"
+  },
+  {
+    "en": "mention",
+    "bg": "споменаване",
+    "note": "(g: n; pl: споменавания; def: споменаването)"
+  },
+  {
+    "en": "reaction",
+    "bg": "реакция",
+    "note": "(g: f; pl: реакции; def: реакцията)"
+  },
+  {
+    "en": "attachment",
+    "bg": "прикачен файл",
+    "note": "(g: m; pl: прикачени файлове; def: прикаченият файл; count: прикачени файла)"
+  },
+  {
+    "en": "teammate",
+    "bg": "колега",
+    "note": "Workspace staff. Never 'агент' (that is the AI agent). (g: m (also f: колежка, but use колега for both); pl: колеги; def: колегата; key: ask.results.kind.teammate)"
+  },
+  {
+    "en": "team",
+    "bg": "екип",
+    "note": "(g: m; pl: екипи; def: екипът / екипа; count: екипа)"
+  },
+  {
+    "en": "member",
+    "bg": "член",
+    "note": "(g: m; pl: членове; def: членът / члена; count: члена)"
+  },
+  {
+    "en": "role",
+    "bg": "роля",
+    "note": "(g: f; pl: роли; def: ролята)"
+  },
+  {
+    "en": "owner (workspace owner, role)",
+    "bg": "собственик",
+    "note": "(g: m; pl: собственици; def: собственикът / собственика; count: собственика)"
+  },
+  {
+    "en": "owner (of a post), assignee",
+    "bg": "отговорник",
+    "note": "(g: m; pl: отговорници; def: отговорникът / отговорника; key: portal.postDetail.metadata.owner)"
+  },
+  {
+    "en": "admin (the admin app, nav)",
+    "bg": "администрация",
+    "note": "'Admin' as a link to the app = 'Администрация'. 'Go to admin' = 'Към администрацията'. (g: f; def: администрацията)"
+  },
+  {
+    "en": "administrator, admin (person or role)",
+    "bg": "администратор",
+    "note": "(g: m; pl: администратори; def: администраторът / администратора; count: администратора)"
+  },
+  {
+    "en": "workspace",
+    "bg": "работно пространство",
+    "note": "Short form 'пространство' only in tight labels. (g: n; pl: работни пространства; def: работното пространство)"
+  },
+  {
+    "en": "seat (billing)",
+    "bg": "място",
+    "note": "'Seats' = 'Места'; in text 'платени места', '3 места'. (g: n; pl: места; def: мястото)"
+  },
+  {
+    "en": "contact (person record)",
+    "bg": "контакт",
+    "note": "(g: m; pl: контакти; def: контактът / контакта; count: контакта)"
+  },
+  {
+    "en": "contact (verb)",
+    "bg": "свързвам се",
+    "note": "'Contact us' = 'Свържете се с нас'. (g: v)"
+  },
+  {
+    "en": "person, people",
+    "bg": "човек / хора",
+    "note": "Nav 'People' = 'Хора'. Count: '1 човек', '5 души' (5 човека is colloquial; use 'души' after numbers). (g: m; pl: хора)"
+  },
+  {
+    "en": "customer",
+    "bg": "клиент",
+    "note": "(g: m; pl: клиенти; def: клиентът / клиента; count: клиента)"
+  },
+  {
+    "en": "user",
+    "bg": "потребител",
+    "note": "(g: m; pl: потребители; def: потребителят / потребителя; count: потребителя)"
+  },
+  {
+    "en": "visitor",
+    "bg": "посетител",
+    "note": "(g: m; pl: посетители; def: посетителят / посетителя; count: посетителя)"
+  },
+  {
+    "en": "lead (unidentified contact)",
+    "bg": "потенциален клиент",
+    "note": "Short label 'Lead' = 'Потенциален клиент'; never 'лийд'. (g: m; pl: потенциални клиенти; def: потенциалният клиент; key: admin.people.new.matchLead)"
+  },
+  {
+    "en": "company",
+    "bg": "компания",
+    "note": "(g: f; pl: компании; def: компанията)"
+  },
+  {
+    "en": "segment",
+    "bg": "сегмент",
+    "note": "(g: m; pl: сегменти; def: сегментът / сегмента; count: сегмента)"
+  },
+  {
+    "en": "audience",
+    "bg": "аудитория",
+    "note": "(g: f; pl: аудитории; def: аудиторията)"
+  },
+  {
+    "en": "tag, label (classifies posts, conversations, entries)",
+    "bg": "етикет",
+    "note": "Never 'таг'. (g: m; pl: етикети; def: етикетът / етикета; count: етикета)"
+  },
+  {
+    "en": "status (of a post, conversation, ticket)",
+    "bg": "статус",
+    "note": "Portal nav 'Status' (the status page) = 'Статус'. (g: m; pl: статуси; def: статусът / статуса; count: статуса)"
+  },
+  {
+    "en": "status page",
+    "bg": "страница за състоянието",
+    "note": "The public page of service health. 'Status' alone as its nav label = 'Статус'. (g: f; pl: страници за състоянието; def: страницата за състоянието)"
+  },
+  {
+    "en": "priority",
+    "bg": "приоритет",
+    "note": "(g: m; pl: приоритети; def: приоритетът / приоритета)"
+  },
+  {
+    "en": "attribute, custom attribute",
+    "bg": "атрибут / персонализиран атрибут",
+    "note": "(g: m; pl: атрибути; def: атрибутът / атрибута; count: атрибута)"
+  },
+  {
+    "en": "field, custom field",
+    "bg": "поле / персонализирано поле",
+    "note": "(g: n; pl: полета; def: полето)"
+  },
+  {
+    "en": "property",
+    "bg": "свойство",
+    "note": "(g: n; pl: свойства; def: свойството)"
+  },
+  {
+    "en": "workflow",
+    "bg": "работен поток",
+    "note": "(g: m; pl: работни потоци; def: работният поток / работния поток; count: работни потока)"
+  },
+  {
+    "en": "trigger",
+    "bg": "тригер",
+    "note": "(g: m; pl: тригери; def: тригерът / тригера; count: тригера)"
+  },
+  {
+    "en": "action",
+    "bg": "действие",
+    "note": "(g: n; pl: действия; def: действието)"
+  },
+  {
+    "en": "condition",
+    "bg": "условие",
+    "note": "(g: n; pl: условия; def: условието)"
+  },
+  {
+    "en": "rule",
+    "bg": "правило",
+    "note": "(g: n; pl: правила; def: правилото)"
+  },
+  {
+    "en": "routing",
+    "bg": "маршрутизиране",
+    "note": "(g: n; def: маршрутизирането)"
+  },
+  {
+    "en": "assignment",
+    "bg": "разпределяне",
+    "note": "'Assignment rules' = 'Правила за разпределяне'. (g: n; def: разпределянето)"
+  },
+  {
+    "en": "assign / unassigned",
+    "bg": "възлагам / Без отговорник",
+    "note": "Button 'Assign' = 'Възлагане'. 'Assign to me' = 'Възлагане на мен'. 'Unassigned' = 'Без отговорник' (no gender agreement needed). 'Assigned to {name}' = 'Възложен на {name}' agreeing with the noun."
+  },
+  {
+    "en": "macro",
+    "bg": "макрос",
+    "note": "(g: m; pl: макроси; def: макросът / макроса; count: макроса)"
+  },
+  {
+    "en": "template",
+    "bg": "шаблон",
+    "note": "(g: m; pl: шаблони; def: шаблонът / шаблона; count: шаблона)"
+  },
+  {
+    "en": "SLA",
+    "bg": "SLA",
+    "note": "Keep 'SLA'. Treat as neuter in agreement: 'SLA е нарушено'. 'SLA policy' = 'SLA политика'. (g: n (споразумение); pl: SLA)"
+  },
+  {
+    "en": "business hours, office hours",
+    "bg": "работно време",
+    "note": "(g: n; def: работното време)"
+  },
+  {
+    "en": "queue",
+    "bg": "опашка",
+    "note": "(g: f; pl: опашки; def: опашката)"
+  },
+  {
+    "en": "handoff (AI to human)",
+    "bg": "предаване към служител",
+    "note": "'Hand off to a teammate' = 'Предаване към колега'. (g: n; def: предаването)"
+  },
+  {
+    "en": "escalate / escalated",
+    "bg": "ескалиране / ескалиран",
+    "note": "Agrees: 'Ескалиран разговор', 'Ескалирана заявка'. Standalone status label: 'Ескалирано'. (g: adj)"
+  },
+  {
+    "en": "triage",
+    "bg": "сортиране",
+    "note": "'Needs triage' = 'Чака сортиране'. (g: n; def: сортирането)"
+  },
+  {
+    "en": "AI",
+    "bg": "AI",
+    "note": "Keep 'AI' everywhere (never 'ИИ'). Neuter in agreement: 'AI отговори'."
+  },
+  {
+    "en": "Quackback AI",
+    "bg": "Quackback AI",
+    "note": "Product name, never inflected or translated. Use as subject or after a preposition: 'Quackback AI отговори', 'от Quackback AI'."
+  },
+  {
+    "en": "agent, AI agent",
+    "bg": "агент / AI агент",
+    "note": "Only the AI. Human staff are 'колеги'. (g: m; pl: агенти; def: агентът / агента; key: automation.nav.agent)"
+  },
+  {
+    "en": "assistant, AI assistant",
+    "bg": "асистент / AI асистент",
+    "note": "(g: m; pl: асистенти; def: асистентът / асистента)"
+  },
+  {
+    "en": "Copilot",
+    "bg": "Copilot",
+    "note": "Product feature name, kept. (key: automation.nav.copilot)"
+  },
+  {
+    "en": "Ask AI",
+    "bg": "Попитайте AI",
+    "note": "Button and feature label."
+  },
+  {
+    "en": "knowledge",
+    "bg": "знания",
+    "note": "(g: pl; def: знанията; key: automation.agent.tabs.knowledge)"
+  },
+  {
+    "en": "knowledge base",
+    "bg": "база от знания",
+    "note": "(g: f; pl: бази от знания; def: базата от знания)"
+  },
+  {
+    "en": "knowledge source",
+    "bg": "източник на знания",
+    "note": "(g: m; pl: източници на знания; def: източникът на знания)"
+  },
+  {
+    "en": "snippet (knowledge snippet, code snippet)",
+    "bg": "фрагмент",
+    "note": "(g: m; pl: фрагменти; def: фрагментът / фрагмента; count: фрагмента)"
+  },
+  {
+    "en": "procedure",
+    "bg": "процедура",
+    "note": "(g: f; pl: процедури; def: процедурата)"
+  },
+  {
+    "en": "guidance",
+    "bg": "насоки",
+    "note": "(g: pl; def: насоките; key: automation.agent.tabs.guidance)"
+  },
+  {
+    "en": "source (cited)",
+    "bg": "източник",
+    "note": "(g: m; pl: източници; def: източникът / източника; count: източника)"
+  },
+  {
+    "en": "suggestion",
+    "bg": "предложение",
+    "note": "(g: n; pl: предложения; def: предложението)"
+  },
+  {
+    "en": "vote, upvote (noun)",
+    "bg": "глас",
+    "note": "'1 глас', '5 гласа'. Label 'Votes' = 'Гласове'. (g: m; pl: гласове; def: гласът / гласа; count: гласа; key: portal.postDetail.metadata.upvotes)"
+  },
+  {
+    "en": "vote, upvote (verb)",
+    "bg": "гласувам",
+    "note": "Button 'Vote' / 'Upvote' = 'Гласуване'. 'Remove vote' = 'Оттегляне на гласа'. 'You voted' = 'Гласувахте'. (g: v)"
+  },
+  {
+    "en": "subscriber",
+    "bg": "абонат",
+    "note": "(g: m; pl: абонати; def: абонатът / абоната; count: абоната)"
+  },
+  {
+    "en": "subscribe / unsubscribe",
+    "bg": "абониране / отписване",
+    "note": "Buttons 'Subscribe' = 'Абониране', 'Unsubscribe' = 'Отписване'. 'Subscribed' = 'Абонирани сте'."
+  },
+  {
+    "en": "follower, watcher",
+    "bg": "последовател",
+    "note": "(g: m; pl: последователи; def: последователят / последователя; count: последователя)"
+  },
+  {
+    "en": "notification",
+    "bg": "известие",
+    "note": "(g: n; pl: известия; def: известието)"
+  },
+  {
+    "en": "incident",
+    "bg": "инцидент",
+    "note": "(g: m; pl: инциденти; def: инцидентът / инцидента; count: инцидента)"
+  },
+  {
+    "en": "incident report (tab 'Report')",
+    "bg": "доклад",
+    "note": "Tab 'Report' = 'Доклад'. 'Postmortem' = 'Анализ след инцидента'. (g: m; pl: доклади; def: докладът / доклада)"
+  },
+  {
+    "en": "monitor (uptime check)",
+    "bg": "монитор",
+    "note": "(g: m; pl: монитори; def: мониторът / монитора; count: монитора; key: admin.status.monitors.title)"
+  },
+  {
+    "en": "maintenance",
+    "bg": "профилактика",
+    "note": "Scheduled maintenance = 'планирана профилактика'. Never 'поддръжка' (that is support). (g: f; pl: профилактики; def: профилактиката)"
+  },
+  {
+    "en": "support",
+    "bg": "поддръжка",
+    "note": "(g: f; def: поддръжката)"
+  },
+  {
+    "en": "service (on a status page)",
+    "bg": "услуга",
+    "note": "(g: f; pl: услуги; def: услугата)"
+  },
+  {
+    "en": "component (status)",
+    "bg": "компонент",
+    "note": "(g: m; pl: компоненти; def: компонентът / компонента; count: компонента)"
+  },
+  {
+    "en": "uptime",
+    "bg": "наличност",
+    "note": "'99,9% наличност'. Column 'Uptime' = 'Наличност'. (g: f; def: наличността)"
+  },
+  {
+    "en": "Operational",
+    "bg": "Работи нормално"
+  },
+  {
+    "en": "Degraded performance",
+    "bg": "Влошена производителност"
+  },
+  {
+    "en": "Partial outage",
+    "bg": "Частичен срив"
+  },
+  {
+    "en": "Major outage",
+    "bg": "Сериозен срив"
+  },
+  {
+    "en": "Investigating / Identified / Monitoring (incident stage)",
+    "bg": "Проучване / Установен проблем / Наблюдение",
+    "note": "Stage labels are nouns, no gender agreement."
+  },
+  {
+    "en": "Scheduled / Upcoming",
+    "bg": "Планирана / Предстояща",
+    "note": "Agree with 'профилактика' (f). Standalone: 'Планирано', 'Предстоящо'."
+  },
+  {
+    "en": "Open (status)",
+    "bg": "Отворен / Отворена / Отворено",
+    "note": "Agree with the noun the key names: разговор, тикет (m) 'Отворен'; публикация (f) 'Отворена'. Unknown noun: 'Отворено'."
+  },
+  {
+    "en": "Closed",
+    "bg": "Затворен / Затворена / Затворено",
+    "note": "Same agreement as Open."
+  },
+  {
+    "en": "Resolved / resolve",
+    "bg": "Решен / Решена / Решено; Решаване",
+    "note": "Button 'Resolve' = 'Решаване'. 'Mark as resolved' = 'Отбелязване като решен'."
+  },
+  {
+    "en": "Snoozed / snooze",
+    "bg": "Отложен / Отлагане",
+    "note": "Button 'Snooze' = 'Отлагане'. Status agrees with the noun."
+  },
+  {
+    "en": "Pending",
+    "bg": "В изчакване"
+  },
+  {
+    "en": "Waiting on customer",
+    "bg": "Чака клиента"
+  },
+  {
+    "en": "Reopen",
+    "bg": "Повторно отваряне"
+  },
+  {
+    "en": "Planned / In progress / Complete / Under review",
+    "bg": "Планирано / В процес / Завършено / Разглежда се",
+    "note": "Default post statuses. Neuter or invariable forms so they fit any noun."
+  },
+  {
+    "en": "draft",
+    "bg": "чернова",
+    "note": "Status label 'Draft' = 'Чернова'. (g: f; pl: чернови; def: черновата)"
+  },
+  {
+    "en": "Published / publish / unpublish",
+    "bg": "Публикувано / Публикуване / Скриване",
+    "note": "Agree when the noun is clear: 'Публикувана статия'. 'Unpublish' = 'Скриване' (or 'Спиране на публикуването' in full sentences)."
+  },
+  {
+    "en": "archive (verb) / Archived",
+    "bg": "Архивиране / Архивиран",
+    "note": "Agree with the noun."
+  },
+  {
+    "en": "merge / merged",
+    "bg": "Обединяване / обединен",
+    "note": "'Merged into {title}' = 'Обединена с „{title}“' for a post. (key: admin.feedback.merge.merge)"
+  },
+  {
+    "en": "duplicate (noun) / duplicate (verb)",
+    "bg": "дубликат / Дублиране",
+    "note": "Noun 'Mark as duplicate' = 'Отбелязване като дубликат'. Verb 'Duplicate' (copy a workflow) = 'Дублиране'. (g: m; pl: дубликати)"
+  },
+  {
+    "en": "view (saved view, noun)",
+    "bg": "изглед",
+    "note": "Count of page views is 'преглед' (m, pl прегледи): 'Views' column = 'Прегледи'. (g: m; pl: изгледи; def: изгледът / изгледа; count: изгледа)"
+  },
+  {
+    "en": "View (button)",
+    "bg": "Преглед"
+  },
+  {
+    "en": "portal",
+    "bg": "портал",
+    "note": "(g: m; pl: портали; def: порталът / портала)"
+  },
+  {
+    "en": "widget",
+    "bg": "уиджет",
+    "note": "(g: m; pl: уиджети; def: уиджетът / уиджета)"
+  },
+  {
+    "en": "Messenger (the chat widget)",
+    "bg": "Messenger",
+    "note": "Product name, kept, not inflected: 'в Messenger', 'чрез Messenger'."
+  },
+  {
+    "en": "channel",
+    "bg": "канал",
+    "note": "(g: m; pl: канали; def: каналът / канала; count: канала)"
+  },
+  {
+    "en": "email",
+    "bg": "имейл",
+    "note": "Also the address: 'имейл адрес'. Never 'е-поща' or 'мейл'. (g: m; pl: имейли; def: имейлът / имейла; count: имейла)"
+  },
+  {
+    "en": "settings",
+    "bg": "Настройки",
+    "note": "(g: pl; def: настройките)"
+  },
+  {
+    "en": "sign in, log in",
+    "bg": "вход / влизане",
+    "note": "Button 'Sign in' = 'Вход'. In sentences 'Влезте, за да ...'. 'Signed in as {email}' = 'Влезли сте като {email}'."
+  },
+  {
+    "en": "sign out",
+    "bg": "Изход",
+    "note": "In sentences 'излизане', 'Излязохте'."
+  },
+  {
+    "en": "sign up",
+    "bg": "Регистрация",
+    "note": "In sentences 'регистрирайте се'."
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "bg": "еднократна идентификация (SSO)",
+    "note": "Usually just 'SSO'."
+  },
+  {
+    "en": "account",
+    "bg": "акаунт",
+    "note": "(g: m; pl: акаунти; def: акаунтът / акаунта)"
+  },
+  {
+    "en": "profile",
+    "bg": "профил",
+    "note": "(g: m; pl: профили; def: профилът / профила)"
+  },
+  {
+    "en": "preferences",
+    "bg": "предпочитания",
+    "note": "(g: pl; def: предпочитанията)"
+  },
+  {
+    "en": "invite, invitation",
+    "bg": "покана / каня",
+    "note": "Noun 'покана' (f, pl покани). Button 'Invite' = 'Поканване'. 'Invite teammates' = 'Поканете колеги'."
+  },
+  {
+    "en": "integration",
+    "bg": "интеграция",
+    "note": "(g: f; pl: интеграции; def: интеграцията)"
+  },
+  {
+    "en": "webhook",
+    "bg": "уебхук",
+    "note": "(g: m; pl: уебхукове; def: уебхукът / уебхука; count: уебхука)"
+  },
+  {
+    "en": "API key",
+    "bg": "API ключ",
+    "note": "(g: m; pl: API ключове; def: API ключът / API ключа; count: API ключа)"
+  },
+  {
+    "en": "billing",
+    "bg": "Фактуриране",
+    "note": "(g: n; def: фактурирането)"
+  },
+  {
+    "en": "plan (pricing)",
+    "bg": "план",
+    "note": "(g: m; pl: планове; def: планът / плана)"
+  },
+  {
+    "en": "trial",
+    "bg": "пробен период",
+    "note": "(g: m; pl: пробни периоди; def: пробният период)"
+  },
+  {
+    "en": "invoice",
+    "bg": "фактура",
+    "note": "(g: f; pl: фактури; def: фактурата)"
+  },
+  {
+    "en": "usage / limit",
+    "bg": "потребление / лимит",
+    "note": "'Usage' = 'Потребление'. 'limit' = 'лимит' (m, pl лимити). 'Over limit' = 'Над лимита'."
+  },
+  {
+    "en": "domain, custom domain",
+    "bg": "домейн / собствен домейн",
+    "note": "(g: m; pl: домейни; def: домейнът / домейна)"
+  },
+  {
+    "en": "sending domain / sender",
+    "bg": "домейн за изпращане / подател",
+    "note": "'Sender name' = 'Име на подателя'. (g: m)"
+  },
+  {
+    "en": "branding",
+    "bg": "брандиране",
+    "note": "(g: n; def: брандирането)"
+  },
+  {
+    "en": "theme / appearance",
+    "bg": "тема / външен вид",
+    "note": "'Appearance' tab = 'Външен вид'. 'Dark' / 'Light' = 'Тъмна' / 'Светла' (agrees with тема)."
+  },
+  {
+    "en": "language",
+    "bg": "език",
+    "note": "Language names lowercase in text: 'английски', 'български'. (g: m; pl: езици; def: езикът / езика)"
+  },
+  {
+    "en": "translation / translate",
+    "bg": "превод / Превеждане",
+    "note": "(g: m; pl: преводи)"
+  },
+  {
+    "en": "analytics",
+    "bg": "Анализи",
+    "note": "(g: pl; def: анализите)"
+  },
+  {
+    "en": "dashboard / overview",
+    "bg": "Обзор",
+    "note": "Never 'табло' (taken by board). (g: m; def: обзорът / обзора)"
+  },
+  {
+    "en": "audit log",
+    "bg": "журнал за одит",
+    "note": "(g: m; def: журналът за одит)"
+  },
+  {
+    "en": "event",
+    "bg": "събитие",
+    "note": "(g: n; pl: събития; def: събитието)"
+  },
+  {
+    "en": "activity / history / timeline",
+    "bg": "активност / история / хронология",
+    "note": "(g: f)"
+  },
+  {
+    "en": "survey / rating",
+    "bg": "анкета / оценка",
+    "note": "(g: f; pl: анкети / оценки)"
+  },
+  {
+    "en": "CSAT",
+    "bg": "CSAT",
+    "note": "Kept. Explain once where needed: 'удовлетвореност на клиентите (CSAT)'."
+  },
+  {
+    "en": "spam",
+    "bg": "спам",
+    "note": "'Mark as spam' = 'Отбелязване като спам'. (g: m; def: спамът / спама)"
+  },
+  {
+    "en": "Online / Away (presence)",
+    "bg": "На линия / Отсъства"
+  },
+  {
+    "en": "Home / Help / Messages (widget tabs)",
+    "bg": "Начало / Помощ / Съобщения",
+    "note": "(key: widget.shell.tab.home)"
+  },
+  {
+    "en": "unread",
+    "bg": "непрочетен / непрочетено",
+    "note": "Agrees with the noun; filter label 'Unread' = 'Непрочетени'."
+  },
+  {
+    "en": "search (button / noun)",
+    "bg": "Търсене",
+    "note": "(g: n)"
+  },
+  {
+    "en": "filter",
+    "bg": "филтър",
+    "note": "Button 'Filter' = 'Филтриране'. (g: m; pl: филтри; def: филтърът / филтъра; count: филтъра)"
+  },
+  {
+    "en": "Save / Cancel / Delete / Edit / Remove / Add",
+    "bg": "Запазване / Отказ / Изтриване / Редактиране / Премахване / Добавяне",
+    "note": "Buttons are verbal nouns. 'Add post' = 'Добавяне на публикация'."
+  },
+  {
+    "en": "Close (dialog) / Back / Next / Done / Continue",
+    "bg": "Затваряне / Назад / Напред / Готово / Продължаване"
+  },
+  {
+    "en": "Send / Share / Copy link / Learn more",
+    "bg": "Изпращане / Споделяне / Копиране на връзката / Научете повече"
+  },
+  {
+    "en": "link",
+    "bg": "връзка",
+    "note": "Never 'линк' in UI. (g: f; pl: връзки; def: връзката)"
+  },
+  {
+    "en": "upload / download",
+    "bg": "Качване / Изтегляне"
+  },
+  {
+    "en": "Preview",
+    "bg": "Визуализация",
+    "note": "Distinct from 'View' = 'Преглед'."
+  },
+  {
+    "en": "Untitled / Optional / Required",
+    "bg": "Без заглавие / По избор / Задължително",
+    "note": "'Required' agrees when attached to a noun: 'Задължително поле'."
+  },
+  {
+    "en": "name / title / description",
+    "bg": "име / заглавие / описание",
+    "note": "(g: n)"
+  },
+  {
+    "en": "request (support request) / requester",
+    "bg": "заявка / заявител",
+    "note": "(g: f / m; pl: заявки / заявители)"
+  },
+  {
+    "en": "Copy / Copied",
+    "bg": "Копиране / Копирано"
+  },
+  {
+    "en": "Loading...",
+    "bg": "Зарежда се..."
+  },
+  {
+    "en": "Something went wrong",
+    "bg": "Нещо се обърка"
+  },
+  {
+    "en": "Try again",
+    "bg": "Опитайте отново"
+  },
+  {
+    "en": "Welcome",
+    "bg": "Добре дошли",
+    "note": "Plural polite form, gender neutral."
+  },
+  {
+    "en": "Powered by Quackback",
+    "bg": "С технологията на Quackback"
+  },
+  {
+    "en": "upgrade (plan)",
+    "bg": "надграждане",
+    "note": "Button 'Upgrade' = 'Надграждане'. 'Upgrade to Pro' = 'Преминете към Pro'."
+  },
+  {
+    "en": "permission",
+    "bg": "разрешение",
+    "note": "'You don't have permission' = 'Нямате разрешение'. (g: n; pl: разрешения; def: разрешението)"
+  },
+  {
+    "en": "onboarding",
+    "bg": "първи стъпки",
+    "note": "Never 'онбординг'."
+  },
+  {
+    "en": "export / import",
+    "bg": "Експортиране / Импортиране"
+  },
+  {
+    "en": "customize",
+    "bg": "Персонализиране"
+  },
+  {
+    "en": "custom domain verification / verify",
+    "bg": "потвърждаване / Потвърждаване",
+    "note": "'Verified' = 'Потвърден'."
+  },
+  {
+    "en": "anonymous",
+    "bg": "анонимен",
+    "note": "'Anonymous user' = 'Анонимен потребител'. (g: adj)"
+  },
+  {
+    "en": "guest",
+    "bg": "гост",
+    "note": "(g: m; pl: гости; def: гостът / госта; count: госта)"
+  }
+]

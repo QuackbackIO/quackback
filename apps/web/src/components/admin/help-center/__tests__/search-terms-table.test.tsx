@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const hoisted = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ const ROWS = [
 
 function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
 describe('SearchTermsTable', () => {

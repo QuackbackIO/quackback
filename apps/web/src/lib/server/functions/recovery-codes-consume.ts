@@ -175,6 +175,9 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
       // `?callbackUrl=` query survives on a failed verify (joined with `&`).
       errorCallbackPath: '/auth/login?callbackUrl=/admin',
       portalUrl: config.baseUrl,
+      // Marked so the link verifies for an address at a domain that requires
+      // SSO, which is the case recovery codes exist for.
+      purpose: 'recovery',
     })
 
     await recordAuditEvent({

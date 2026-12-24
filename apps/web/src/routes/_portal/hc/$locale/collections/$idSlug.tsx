@@ -10,19 +10,20 @@ import { JsonLd } from '@/components/json-ld'
 import { buildCollectionPageJsonLd, buildBreadcrumbJsonLd } from '@/lib/shared/json-ld'
 import { CategoryIcon } from '@/components/help-center/category-icon'
 import { Avatar } from '@/components/ui/avatar'
-import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
+import { hcArticlePath, hcCollectionPath, hcLocationHref } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
 import {
   HelpCenterFallbackNotice,
   HelpCenterLanguageLabel,
-  contentLangProps,
 } from '@/components/help-center/help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 import { HelpCenterArticleRow as ArticleRow } from '@/components/help-center/help-center-article-row'
 import {
   useBaseUrl,
   useSectionLinks,
   useWorkspaceSettings,
 } from '@/lib/client/hooks/use-root-context'
+import { Written } from '@/components/shared/written'
 
 const MAX_ARTICLES_SHOWN = 8
 const AUTHOR_COLORS = [
@@ -47,11 +48,13 @@ export const Route = createFileRoute('/_portal/hc/$locale/collections/$idSlug')(
     }
     if (data.canonicalIdSlug !== params.idSlug) {
       throw redirect({
-        href: hcCollectionPath({
-          locale: params.locale,
-          urlId: data.category.urlId,
-          slug: data.category.slug,
-        }),
+        href: hcLocationHref(
+          hcCollectionPath({
+            locale: params.locale,
+            urlId: data.category.urlId,
+            slug: data.category.slug,
+          })
+        ),
         statusCode: 301,
       })
     }
@@ -191,14 +194,14 @@ function CollectionPage() {
               <CategoryIcon icon={category.icon} className="w-8 h-8 text-primary-foreground" />
             </div>
             <h1
-              {...contentLangProps(category.locale, locale)}
+              {...contentLangProps(category.locale)}
               className="text-3xl font-bold text-foreground tracking-tight"
             >
               {category.name}
             </h1>
             {category.description && (
               <p
-                {...contentLangProps(category.locale, locale)}
+                {...contentLangProps(category.locale)}
                 className="mt-2 text-muted-foreground leading-relaxed"
               >
                 {category.description}
@@ -224,7 +227,9 @@ function CollectionPage() {
                       defaultMessage="By {name} and {count, plural, one {# other} other {# others}}"
                       values={{
                         name: (
-                          <span className="font-semibold text-foreground">{editors[0].name}</span>
+                          <Written className="font-semibold text-foreground">
+                            {editors[0].name}
+                          </Written>
                         ),
                         count: editors.length - 1,
                       }}
@@ -235,7 +240,9 @@ function CollectionPage() {
                       defaultMessage="By {name}"
                       values={{
                         name: (
-                          <span className="font-semibold text-foreground">{editors[0].name}</span>
+                          <Written className="font-semibold text-foreground">
+                            {editors[0].name}
+                          </Written>
                         ),
                       }}
                     />
@@ -264,7 +271,7 @@ function CollectionPage() {
                       <div className="flex items-center gap-2.5 px-5 py-3 bg-muted/40">
                         <CategoryIcon icon={sub.icon} className="w-5 h-5 shrink-0" />
                         <h2
-                          {...contentLangProps(sub.locale, locale)}
+                          {...contentLangProps(sub.locale)}
                           className="text-sm font-semibold text-foreground"
                         >
                           {sub.name}

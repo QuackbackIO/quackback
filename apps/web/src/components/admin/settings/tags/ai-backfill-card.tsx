@@ -5,6 +5,7 @@
  * invites a repeat click rather than failing. Hidden when no tag carries an
  * AI prompt, so there is nothing to apply.
  */
+import { useIntl } from 'react-intl'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { SparklesIcon } from '@heroicons/react/24/solid'
@@ -27,6 +28,7 @@ interface AiBackfillCardProps {
 }
 
 export function AiBackfillCard({ tags, boards }: AiBackfillCardProps) {
+  const intl = useIntl()
   const [boardId, setBoardId] = useState('')
   const [isRunning, setIsRunning] = useState(false)
 
@@ -39,15 +41,32 @@ export function AiBackfillCard({ tags, boards }: AiBackfillCardProps) {
     try {
       const result = await backfillAiTagsFn({ data: { boardId } })
       if (result.scanned === 0) {
-        toast.info('No untagged posts on this board')
+        toast.info(
+          intl.formatMessage({
+            id: 'admin.settings.channels.aiBackfill.none',
+            defaultMessage: 'No untagged posts on this board',
+          })
+        )
       } else {
         toast.success(
-          `Tagged ${result.tagged} of ${result.scanned} untagged posts` +
-            (result.hasMore ? ' (more remain, run again to continue)' : '')
+          intl.formatMessage(
+            {
+              id: 'admin.settings.channels.aiBackfill.tagged',
+              defaultMessage:
+                'Tagged {tagged, number} of {scanned, plural, one {# untagged post} other {# untagged posts}}{more, select, yes { (more remain, run again to continue)} other {}}',
+            },
+            { tagged: result.tagged, scanned: result.scanned, more: result.hasMore ? 'yes' : 'no' }
+          )
         )
       }
     } catch (err) {
-      toastError(err, 'Failed to apply AI tags')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.channels.aiBackfill.failed',
+          defaultMessage: 'Failed to apply AI tags',
+        })
+      )
     } finally {
       setIsRunning(false)
     }
@@ -55,14 +74,36 @@ export function AiBackfillCard({ tags, boards }: AiBackfillCardProps) {
 
   return (
     <SettingsCard
-      title="AI auto-tagging"
-      description={`${promptedCount} ${promptedCount === 1 ? 'tag has' : 'tags have'} an AI rule. New posts are tagged automatically; apply the same rules to existing untagged posts.`}
+      title={intl.formatMessage({
+        id: 'admin.settings.channels.aiBackfill.title',
+        defaultMessage: 'AI auto-tagging',
+      })}
+      description={intl.formatMessage(
+        {
+          id: 'admin.settings.channels.aiBackfill.description',
+          defaultMessage:
+            '{count, plural, one {# tag has} other {# tags have}} an AI rule. New posts are tagged automatically; apply the same rules to existing untagged posts.',
+        },
+        { count: promptedCount }
+      )}
       contentClassName="p-4"
     >
       <div className="flex items-center gap-2">
         <Select value={boardId} onValueChange={setBoardId}>
-          <SelectTrigger size="sm" className="w-56" aria-label="Board">
-            <SelectValue placeholder="Choose a board" />
+          <SelectTrigger
+            size="sm"
+            className="w-56"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.channels.aiBackfill.board',
+              defaultMessage: 'Board',
+            })}
+          >
+            <SelectValue
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channels.aiBackfill.chooseBoard',
+                defaultMessage: 'Choose a board',
+              })}
+            />
           </SelectTrigger>
           <SelectContent>
             {boards.map((board) => (
@@ -74,7 +115,15 @@ export function AiBackfillCard({ tags, boards }: AiBackfillCardProps) {
         </Select>
         <Button size="sm" onClick={handleRun} disabled={!boardId || isRunning}>
           <SparklesIcon className="h-3.5 w-3.5" />
-          {isRunning ? 'Applying…' : 'Apply to untagged posts'}
+          {isRunning
+            ? intl.formatMessage({
+                id: 'admin.settings.channels.aiBackfill.applying',
+                defaultMessage: 'Applying…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.channels.aiBackfill.apply',
+                defaultMessage: 'Apply to untagged posts',
+              })}
         </Button>
       </div>
     </SettingsCard>

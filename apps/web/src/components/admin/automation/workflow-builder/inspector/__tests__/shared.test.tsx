@@ -7,7 +7,8 @@
  * type while focused and only clamp on blur/Enter.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { ClampedIntInput, DurationInput } from '../shared'
 
 afterEach(cleanup)
@@ -15,7 +16,7 @@ afterEach(cleanup)
 describe('ClampedIntInput', () => {
   it('free-types while focused: clearing then typing does not clamp mid-edit', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '' } })
@@ -29,7 +30,7 @@ describe('ClampedIntInput', () => {
 
   it('commits the clamped value on blur', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '999' } })
@@ -41,7 +42,7 @@ describe('ClampedIntInput', () => {
 
   it('commits the clamped value on Enter', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     // Enter commits by blurring the field, which only dispatches a real
@@ -57,7 +58,7 @@ describe('ClampedIntInput', () => {
 
   it('respects the committed-value bounds exactly (min and max inclusive, no clamp needed)', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={1} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={1} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '30' } })
@@ -67,7 +68,7 @@ describe('ClampedIntInput', () => {
 
   it('an empty or non-numeric commit falls back to the min', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '' } })
@@ -77,7 +78,7 @@ describe('ClampedIntInput', () => {
 
   it('does not call onCommit when the clamped result equals the current value', () => {
     const onCommit = vi.fn()
-    render(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
+    renderInEnglish(<ClampedIntInput value={5} min={1} max={30} onCommit={onCommit} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '5' } })
@@ -89,7 +90,7 @@ describe('ClampedIntInput', () => {
 describe('DurationInput', () => {
   it('free-types the amount while focused, without clamping mid-edit', () => {
     const onChange = vi.fn()
-    render(<DurationInput seconds={3600} onChange={onChange} />)
+    renderInEnglish(<DurationInput seconds={3600} onChange={onChange} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
     expect(input.value).toBe('1') // 3600s -> 1 hour
 
@@ -102,7 +103,7 @@ describe('DurationInput', () => {
 
   it('commits on blur, converted back to seconds at the current unit', () => {
     const onChange = vi.fn()
-    render(<DurationInput seconds={3600} onChange={onChange} />) // 1 hour
+    renderInEnglish(<DurationInput seconds={3600} onChange={onChange} />) // 1 hour
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '5' } })
@@ -113,7 +114,7 @@ describe('DurationInput', () => {
 
   it('the floor bound (0) is respected, with no ceiling clamp', () => {
     const onChange = vi.fn()
-    render(<DurationInput seconds={3600} onChange={onChange} />)
+    renderInEnglish(<DurationInput seconds={3600} onChange={onChange} />)
     const input = screen.getByRole('spinbutton') as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '-5' } })

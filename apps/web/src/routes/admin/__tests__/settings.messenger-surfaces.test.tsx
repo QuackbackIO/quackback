@@ -42,6 +42,9 @@ vi.mock('@tanstack/react-query', async () => {
           },
         }
       }
+      if (opts.queryKey.includes('textLanguages')) {
+        return { data: { defaultLanguage: 'en', extra: [], held: [], canTranslate: false } }
+      }
       return { data: { support: { enabled: true } } }
     },
   }
@@ -94,7 +97,7 @@ describe('Messenger Surfaces', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('Widget settings')).not.toBeInTheDocument()
     expect(screen.queryByText('Portal Support')).not.toBeInTheDocument()
-    expect(screen.getByText('Translations')).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: 'Languages' })).toBeInTheDocument()
   })
 
   it('shows the Support / Channels / Messenger breadcrumb', () => {
@@ -167,14 +170,5 @@ describe('AI agent row', () => {
       expect(screen.queryByText('Answering is off.')).toBeNull()
       unmount()
     }
-  })
-})
-
-describe('Translation chips', () => {
-  it('mark the selected locale with the primary style, not green', () => {
-    renderPage()
-    const selected = screen.getByRole('button', { name: 'English' })
-    expect(selected.className.split(' ')).toContain('border-primary')
-    expect(selected.className).not.toMatch(/green|emerald/)
   })
 })

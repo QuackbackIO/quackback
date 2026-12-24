@@ -24,7 +24,6 @@ import {
   postExternalLinks,
   conversationTags,
   conversationTagAssignments,
-  conversationMessageMentions,
   conversationMessageReactions,
   conversationMessageFlags,
   userSegments,
@@ -39,6 +38,8 @@ import {
   type AssistantInvolvementStatus,
   type TranslatedFromMetadata,
 } from '@/lib/server/db'
+import { automaticTranslationLanguages, isTranslated } from './automatic-translation'
+import type { SupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
   isValidTypeId,
   toUuid,
@@ -61,9 +62,25 @@ import {
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
+import {
+  afterMentionCursorSql,
+  conversationMentionTimesSql,
+  conversationsMentioningSql,
+  mentionTimeMicrosSql,
+  mentionTimesJoinOn,
+  type MentionCursor,
+} from '@/lib/server/messages/note-mentions'
+import {
+  currentOwnerJoinedSql,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -79,6 +96,8 @@ import { conversationRelevanceSql } from './conversation-relevance'
 import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
+  loadAuthorsWithRemovedTeammates,
+  type loadReplyProfiles,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -155,12 +174,15 @@ export async function resolveAuthor(input: {
  * The caller's display name is not used: a session name can be the account
  * name, and that must not ride the visitor payload.
  */
-export async function resolveAuthorAudiences(input: {
-  principalId: PrincipalId
-  displayName?: string | null
-  avatarUrl?: string | null
-}): Promise<AuthorAudiences> {
-  const views = await loadAuthorAudiences([input.principalId])
+export async function resolveAuthorAudiences(
+  input: {
+    principalId: PrincipalId
+    displayName?: string | null
+    avatarUrl?: string | null
+  },
+  profiles?: ReadonlyMap<PrincipalId, AuthorAudiences>
+): Promise<AuthorAudiences> {
+  const views = profiles ?? (await loadAuthorAudiences([input.principalId]))
   const view = views.get(input.principalId)
   if (!view) {
     return {
@@ -248,7 +270,7 @@ async function loadFlagsForMessages(
  * `listMessages` from the rows it already loaded) — it is NOT re-read here, so
  * there's no second `SELECT metadata` round-trip. The map is keyed by message id
  * and only ever carries internal-note suggestions. `pendingActionPointers`
- * mirrors it for Quinn's approval-gated proposals: a pointer only, not the
+ * mirrors it for Quackback AI's approval-gated proposals: a pointer only, not the
  * live status — the approval card re-fetches the pending-action row itself.
  */
 export async function enrichMessagesForAgent(
@@ -461,10 +483,12 @@ export function translationStateFrom(
   conversation: Pick<
     Conversation,
     'translationEnabled' | 'detectedCustomerLanguage' | 'translationDismissedAt'
-  >
+  >,
+  /** From `automaticTranslationLanguages`. */
+  automaticLanguages: SupportedLanguages | null
 ): ConversationTranslationStateDTO {
   return {
-    enabled: conversation.translationEnabled ?? false,
+    enabled: isTranslated(conversation, automaticLanguages),
     detectedCustomerLanguage: conversation.detectedCustomerLanguage ?? null,
     suggestionDismissed: conversation.translationDismissedAt != null,
   }
@@ -587,81 +611,104 @@ export async function loadConversationTagsForConversations(
   return map
 }
 
-/** Count messages on the other side that arrived after this side last read. */
-async function unreadCountFor(
-  conversation: Conversation,
-  side: MessageSenderType
-): Promise<number> {
-  const readAt = side === 'agent' ? conversation.agentLastReadAt : conversation.visitorLastReadAt
-  const [row] = await db
-    .select({ c: sql<number>`count(*)::int` })
+/** Count replies in one query, using the read marks from this page's snapshot. */
+async function unreadCountsFor(rows: Conversation[], side: MessageSenderType) {
+  // Keep each timestamp bound through Drizzle's encoder and paired with its
+  // own thread. A thread without a read mark counts every eligible reply.
+  const afterRead = rows.map((conversation) => {
+    const readAt = side === 'agent' ? conversation.agentLastReadAt : conversation.visitorLastReadAt
+    return and(
+      eq(conversationMessages.conversationId, conversation.id),
+      readAt ? gt(conversationMessages.createdAt, readAt) : undefined
+    )
+  })
+  const counts = await db
+    .select({
+      conversationId: conversationMessages.conversationId,
+      c: sql<number>`count(*)::int`,
+    })
     .from(conversationMessages)
     .where(
       and(
-        eq(conversationMessages.conversationId, conversation.id),
-        // The visitor's side counts replies by the one rule the badge and the
-        // reply preview use; the agent's counts the visitor's messages.
+        or(...afterRead),
         side === 'visitor'
           ? visitorReplyMessageSql()
           : and(
               eq(conversationMessages.senderType, 'visitor'),
               isNull(conversationMessages.deletedAt),
               eq(conversationMessages.isInternal, false)
-            ),
-        // Use the gt() operator (not a raw sql template) so the Date watermark
-        // is bound through Drizzle's timestamp encoder — embedding a Date in a
-        // raw sql fragment makes the driver reject it ("expected string, got
-        // Date") and aborts the whole send.
-        readAt ? gt(conversationMessages.createdAt, readAt) : undefined
+            )
       )
     )
-  return row?.c ?? 0
+    .groupBy(conversationMessages.conversationId)
+  return new Map(counts.map((row) => [row.conversationId, row.c]))
 }
 
-/** Build a single conversation DTO with author info + unread count for a side. */
+type ReplyProfiles = Awaited<ReturnType<typeof loadReplyProfiles>>
+
+/** Build a single conversation DTO, including on the message-send path. */
 export async function conversationToDTO(
   conversation: Conversation,
-  side: MessageSenderType
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
 ): Promise<ConversationDTO> {
-  // Independent queries (principal info, message count, labels) run
-  // concurrently; this is on the send hot path for every message. Labels are
-  // agent-only, so the visitor-facing path skips the load entirely.
-  const [authors, unread, tagMap] = await Promise.all([
-    loadAuthors(
-      [conversation.visitorPrincipalId, conversation.assignedAgentPrincipalId],
-      // Visitors keep the public name (an API key shows as the support team).
-      // Agents see the account name.
-      side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
-    ),
-    unreadCountFor(conversation, side),
+  const [dto] = await conversationsForOneVisitor([conversation], side, profiles)
+  return dto
+}
+
+/** Both callers supply one visitor's rows in display order. */
+async function conversationsForOneVisitor(
+  rows: Conversation[],
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
+): Promise<ConversationDTO[]> {
+  if (rows.length === 0) return []
+  const visitorId = rows[0].visitorPrincipalId
+  const [{ authors, removedTeammates }, unread, tagMap, automaticLanguages] = await Promise.all([
+    side === 'agent' && profiles
+      ? profiles
+      : loadAuthorsWithRemovedTeammates(
+          [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
+          // Visitors keep the public name (an API key shows as the support team).
+          side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
+        ),
+    unreadCountsFor(rows, side),
     side === 'agent'
-      ? loadConversationTagsForConversations([conversation.id])
-      : Promise.resolve(new Map<ConversationId, ConversationTagDTO[]>()),
+      ? loadConversationTagsForConversations(rows.map((row) => row.id))
+      : new Map<ConversationId, ConversationTagDTO[]>(),
+    side === 'agent' ? automaticTranslationLanguages() : null,
   ])
-  // The author read above already told the process whether the visitor is a
-  // test customer, so this answers without another query.
-  const testOwner = side === 'agent' ? await testOwnerOf(conversation.visitorPrincipalId) : null
-  return toConversationDTO(
-    conversation,
-    authors.get(conversation.visitorPrincipalId) ?? fallbackAuthor(conversation.visitorPrincipalId),
-    conversation.assignedAgentPrincipalId
-      ? (authors.get(conversation.assignedAgentPrincipalId) ??
-          fallbackAuthor(conversation.assignedAgentPrincipalId))
-      : null,
-    unread,
-    side === 'agent' ? (conversation.visitorEmail ?? null) : null,
-    tagMap.get(conversation.id) ?? [],
-    side === 'agent' ? (conversation.endNote ?? null) : null,
-    side === 'agent' ? (conversation.snoozedUntil?.toISOString() ?? null) : null,
-    side === 'agent' ? (conversation.assignedTeamId ?? null) : null,
-    side === 'agent' ? slaDtoFor(conversation) : null,
-    side === 'agent' ? ((conversation.customAttributes ?? {}) as Record<string, JsonValue>) : {},
-    side === 'agent' ? translationStateFrom(conversation) : null,
-    // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
-    side === 'agent' ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null) : null,
-    testOwner !== null,
-    side === 'agent' ? (conversation.csatComment ?? null) : null
-  )
+  // The author lookup already populated the test-owner cache.
+  const testOwner = side === 'agent' ? await testOwnerOf(visitorId) : null
+  return rows.map((conversation) => {
+    // A removed teammate keeps the stored owner for history, but no longer owns it.
+    const owner =
+      conversation.assignedAgentPrincipalId &&
+      !removedTeammates.has(conversation.assignedAgentPrincipalId)
+        ? conversation.assignedAgentPrincipalId
+        : null
+    return toConversationDTO(
+      conversation,
+      authors.get(conversation.visitorPrincipalId) ??
+        fallbackAuthor(conversation.visitorPrincipalId),
+      owner ? (authors.get(owner) ?? fallbackAuthor(owner)) : null,
+      unread.get(conversation.id) ?? 0,
+      side === 'agent' ? (conversation.visitorEmail ?? null) : null,
+      tagMap.get(conversation.id) ?? [],
+      side === 'agent' ? (conversation.endNote ?? null) : null,
+      side === 'agent' ? (conversation.snoozedUntil?.toISOString() ?? null) : null,
+      side === 'agent' ? (conversation.assignedTeamId ?? null) : null,
+      side === 'agent' ? slaDtoFor(conversation) : null,
+      side === 'agent' ? ((conversation.customAttributes ?? {}) as Record<string, JsonValue>) : {},
+      side === 'agent' ? translationStateFrom(conversation, automaticLanguages) : null,
+      // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
+      side === 'agent'
+        ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null)
+        : null,
+      testOwner !== null,
+      side === 'agent' ? (conversation.csatComment ?? null) : null
+    )
+  })
 }
 
 /** The visitor's most-recent conversation, if any (so the widget can resume). */
@@ -877,13 +924,11 @@ export async function listConversationsForVisitor(
       )
     )
   }
-  // Small N per user, so per-row DTO building is fine.
-  return Promise.all(
-    rows.map(async (r) => ({
-      ...(await conversationToDTO(r.conversation, side)),
-      activityAt: r.activityAt.toISOString(),
-    }))
+  const dtos = await conversationsForOneVisitor(
+    rows.map((row) => row.conversation),
+    side
   )
+  return rows.map((row, i) => ({ ...dtos[i], activityAt: row.activityAt.toISOString() }))
 }
 
 /**
@@ -893,7 +938,7 @@ export async function listConversationsForVisitor(
  * most-recent thread silently misses unread replies in older ones). One query:
  * agent messages newer than each conversation's visitor read watermark, summed.
  * A never-read conversation (null watermark) counts all its agent messages,
- * mirroring `unreadCountFor`; internal notes and deleted rows never count.
+ * mirroring `unreadCountsFor`; internal notes and deleted rows never count.
  */
 export async function countVisitorUnreadMessages(visitorPrincipalId: PrincipalId): Promise<number> {
   return (await summarizeVisitorUnreadReplies(visitorPrincipalId)).count
@@ -1056,9 +1101,12 @@ export interface MessagePage {
 export async function findBackfillCursor(
   conversationId: ConversationId,
   messageId: string
-): Promise<{ createdAt: Date; id: ConversationMessage['id'] } | null> {
+): Promise<{ createdAt: string; id: ConversationMessage['id'] } | null> {
   const [row] = await db
-    .select({ createdAt: conversationMessages.createdAt, id: conversationMessages.id })
+    .select({
+      createdAt: sql<string>`${conversationMessages.createdAt}::text`,
+      id: conversationMessages.id,
+    })
     .from(conversationMessages)
     .where(
       and(
@@ -1093,13 +1141,7 @@ export async function listMissedMessagesForBackfill(
         eq(conversationMessages.conversationId, conversationId),
         isNull(conversationMessages.deletedAt),
         opts.includeInternal ? undefined : customerVisibleMessageSql(),
-        or(
-          gt(conversationMessages.createdAt, cursor.createdAt),
-          and(
-            eq(conversationMessages.createdAt, cursor.createdAt),
-            gt(conversationMessages.id, cursor.id)
-          )
-        )
+        sql`(${conversationMessages.createdAt},${conversationMessages.id}) > (${cursor.createdAt}::timestamptz,${sql.param(cursor.id, conversationMessages.id)})`
       )
     )
     .orderBy(conversationMessages.createdAt, conversationMessages.id)
@@ -1116,12 +1158,8 @@ export async function listMissedMessagesForBackfill(
 }
 
 // ---------------------------------------------------------------------------
-// Convergence Phase 0 — pair thread (scratchpad/convergence-design.md,
-// mechanics appendix "Read (Phase 0)"). pair-thread.service.ts (tickets
-// domain) is the canonical ticket-side union loader; the two helpers below
-// are the conversation-side twins, kept schema-local here (the same
-// cross-table read idiom as inbox.query.ts's loadLinkedCustomerTicketSummaries)
-// so conversation.query keeps no import edge into the tickets domain.
+// A paired thread uses the shared reader only after resolving the linked
+// ticket with the viewer's own policy. Keep the lookup local to this domain.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1153,37 +1191,6 @@ async function resolveVisiblePairTicketId(
 }
 
 /**
- * Resolve a message-id cursor to its (created_at, id) anchor WITHOUT scoping
- * to the conversation: with a linked pair, the oldest row of a merged page
- * (the next `before`) can be a legacy TICKET-parented row, which
- * findBackfillCursor's conversation scope would silently drop (restarting the
- * page at the newest). Either parent's id anchors both — the single-cursor
- * contract pair-thread.service's MERGE CONTRACT note documents.
- */
-async function findPairCursor(
-  messageId: string
-): Promise<{ createdAt: Date; id: ConversationMessage['id'] } | null> {
-  const [row] = await db
-    .select({ createdAt: conversationMessages.createdAt, id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(eq(conversationMessages.id, messageId as ConversationMessage['id']))
-    .limit(1)
-  return row ?? null
-}
-
-/**
- * The pair merge contract's total order, newest-first — (created_at DESC, id
- * DESC), identical to pair-thread.service's comparator. Both parents are
- * conversation_messages rows (one id sequence space), so the JS string
- * tiebreak matches SQL's `id DESC`.
- */
-function compareMessagesNewestFirst(a: ConversationMessage, b: ConversationMessage): number {
-  const t = b.createdAt.getTime() - a.createdAt.getTime()
-  if (t !== 0) return t
-  return a.id > b.id ? -1 : a.id < b.id ? 1 : 0
-}
-
-/**
  * List messages in a conversation, newest-first internally for keyset
  * pagination, returned oldest-first for rendering. `before` is a message id
  * cursor (fetch messages older than it).
@@ -1193,20 +1200,21 @@ function compareMessagesNewestFirst(a: ConversationMessage, b: ConversationMessa
  * viewer may open the ticket — one shared
  * thread per pair (the agent conversation view of a pair; the ticket-side
  * twin is pair-thread.service.ts's loader, and the merge contract is the
- * same). The ticket parent's page is fetched with the same (created_at, id)
- * keyset against its own index and merged in code; the audience rule
+ * same). PostgreSQL orders both parents with the same (created_at, id)
+ * keyset and a separate index for each parent. The audience rule
  * (`includeInternal`) applies to both parents alike. The flag unset (every
  * visitor/grounding/realtime path) or no linked ticket degenerates to the
  * pre-convergence conversation-only read, byte-identical.
  */
 // The assistant's service principal is a workspace singleton; the memoized id
 // resolver lives in messages/assistant-principal (shared with the pair-thread
-// union loader) so message loads can flag Quinn's turns (`isAssistant`)
+// union loader) so message loads can flag Quackback AI's turns (`isAssistant`)
 // without a per-load lookup.
 export async function listMessages(
   conversationId: ConversationId,
   opts?: {
     before?: string
+    strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
@@ -1221,75 +1229,15 @@ export async function listMessages(
     ? await resolveVisiblePairTicketId(conversationId, opts.linkedTicketViewer)
     : null
 
-  // Composite keyset cursor on (created_at, id): two messages can share a
-  // microsecond timestamp (e.g. same-transaction or concurrent sends), so a
-  // strict created_at comparison would silently skip same-timestamp siblings.
-  // With a linked pair the anchor can be a ticket-parented row, so it resolves
-  // unscoped (findPairCursor).
-  const cursor = opts?.before
-    ? linkedTicketId
-      ? await findPairCursor(opts.before)
-      : await findBackfillCursor(conversationId, opts.before)
-    : null
-
-  const rows = await db
-    .select()
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        isNull(conversationMessages.deletedAt),
-        // Visitors never see internal rows or team-only notices; agents pass
-        // includeInternal.
-        opts?.includeInternal ? undefined : customerVisibleMessageSql(),
-        cursor
-          ? or(
-              lt(conversationMessages.createdAt, cursor.createdAt),
-              and(
-                eq(conversationMessages.createdAt, cursor.createdAt),
-                lt(conversationMessages.id, cursor.id)
-              )
-            )
-          : undefined
-      )
-    )
-    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-    .limit(limit + 1)
-
-  // The pair union's second parent: the linked ticket's legacy rows, fetched
-  // with the same keyset/audience against the ticket-parent index, then merged
-  // in code (see the doc comment above).
-  const ticketRows = linkedTicketId
-    ? await db
-        .select()
-        .from(conversationMessages)
-        .where(
-          and(
-            eq(conversationMessages.ticketId, linkedTicketId),
-            isNull(conversationMessages.deletedAt),
-            opts?.includeInternal ? undefined : customerVisibleMessageSql(),
-            cursor
-              ? or(
-                  lt(conversationMessages.createdAt, cursor.createdAt),
-                  and(
-                    eq(conversationMessages.createdAt, cursor.createdAt),
-                    lt(conversationMessages.id, cursor.id)
-                  )
-                )
-              : undefined
-          )
-        )
-        .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-        .limit(limit + 1)
-    : []
-  const merged =
-    ticketRows.length > 0 ? [...rows, ...ticketRows].sort(compareMessagesNewestFirst) : rows
-
-  // Each parent was fetched with limit+1, so merged overflow is exactly "more
-  // rows exist" (the pair merge contract — cut rows re-emerge on the next
-  // page below the cursor anchor).
-  const hasMore = merged.length > limit
-  const page = hasMore ? merged.slice(0, limit) : merged
+  const { page, hasMore } = await readThreadPage(
+    { conversationId, ticketId: linkedTicketId },
+    {
+      before: opts?.before,
+      strictCursor: opts?.strictCursor,
+      includeInternal: opts?.includeInternal ?? false,
+      limit,
+    }
+  )
   const [authors, assistantPrincipalId] = await Promise.all([
     loadAuthors(
       page.map((m) => m.principalId),
@@ -1303,7 +1251,6 @@ export async function listMessages(
     ),
     assistantPrincipalIdOnce(),
   ])
-  const ordered = [...page].reverse() // oldest-first for rendering
   // Stash the agent-only suggestion off each internal note's metadata while we
   // still have the raw rows, so the agent enrichment can attach it without a
   // second `SELECT metadata` round-trip. `toMessageDTO` forwards ordinary
@@ -1325,7 +1272,7 @@ export async function listMessages(
     if (translatedFrom) translatedFromPointers.set(m.id, translatedFrom)
   }
   return {
-    messages: ordered.map((m) =>
+    messages: page.map((m) =>
       // System events have a null principal and therefore no author.
       toMessageDTO(
         m,
@@ -1334,7 +1281,7 @@ export async function listMessages(
       )
     ),
     hasMore,
-    nextCursor: page.length > 0 ? page[page.length - 1].id : null,
+    nextCursor: page[0]?.id ?? null,
     postSuggestions,
     pendingActionPointers,
     translatedFromPointers,
@@ -1385,7 +1332,7 @@ export async function listConversationMessagesForGrounding(
   )
 }
 
-export interface ConversationListFilter {
+export interface ConversationListFilter extends CursorPolicy {
   status?: ConversationStatus
   /** Inbound source discriminator ('widget' today; email/others join later).
    *  Plumbing for channel/source nav scopes — the column is plain text. */
@@ -1424,7 +1371,7 @@ export interface ConversationListFilter {
    *  does not count — the opener owns the thread's origin. Always the
    *  requesting agent, resolved server-side like mentionedPrincipalId. */
   startedByPrincipalId?: PrincipalId
-  /** "Quinn AI" view: only conversations with an `assistant_involvements` row in
+  /** "Quackback AI" view: only conversations with an `assistant_involvements` row in
    *  ANY of these lifecycle statuses (Resolved / Escalated / Pending buckets). */
   assistantStatuses?: AssistantInvolvementStatus[]
   /** Custom-attribute view rules (§C2.7): every entry ANDs an additional
@@ -1450,6 +1397,14 @@ export interface ConversationListFilter {
   sort?: ConversationSort
   /** Cursor: the previous page's last conversation id, re-resolved per sort. */
   before?: string
+  /** The Mentions view's own order: newest mention of `mentionedPrincipalId`
+   *  first (a note does not move lastMessageAt, so activity would bury a
+   *  fresh mention). Asked for by the inbox under its 'recent' sort; without
+   *  it a mentions list keeps the chosen sort. Ignored on a searched list
+   *  ordered by relevance. */
+  mentionOrder?: boolean
+  /** The mention order's cursor, in place of `before`. */
+  afterMention?: MentionCursor<ConversationId>
   limit?: number
 }
 
@@ -1545,20 +1500,30 @@ function relevanceOrderBy(relevance: SQL<number>) {
   return [sql`${relevance} DESC`, desc(conversations.lastMessageAt), desc(conversations.id)]
 }
 
+// The default driver mapping of timestamptz to Date truncates microseconds.
+// Keep the exact PostgreSQL value through the cursor round trip. Do not
+// select a full conversation just to compare a page boundary.
+type ConversationCursor = Pick<Conversation, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  lastMessageAt: string
+  waitingSince: string | null
+}
+const exactTime = (raw: string) => sql`${raw}::timestamptz`
+
 /**
  * Keyset cursor comparison for a relevance-ordered list, mirroring
  * `relevanceOrderBy`. The score is a float8, but both sides are produced by the
  * same expression against the same clock anchor within one request, so the
  * equality arm compares identical doubles rather than merely close ones.
  */
-function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conversation) {
+function relevanceCursorCondition(relevance: SQL<number>, score: number, c: ConversationCursor) {
   const scoreCol: KeysetColumn = {
     equal: sql`${relevance} = ${score}::float8`,
     strict: sql`${relevance} < ${score}::float8`,
   }
   return buildKeysetCondition([
     scoreCol,
-    descColumn(conversations.lastMessageAt, c.lastMessageAt),
+    descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
     descColumn(conversations.id, c.id),
   ])
 }
@@ -1572,7 +1537,7 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
  * a client string) so ties + sub-ms precision are exact. Covers every sort,
  * including the waiting/SLA NULLS-LAST boundary and the priority-rank CASE.
  */
-function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
+function cursorConditionForSort(sort: ConversationSort, c: ConversationCursor) {
   const d = sortDescriptorFor(sort)
   switch (d.primary) {
     case 'priorityRank': {
@@ -1583,7 +1548,7 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
       }
       return buildKeysetCondition([
         rankCol,
-        descColumn(conversations.lastMessageAt, c.lastMessageAt),
+        descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
         descColumn(conversations.id, c.id),
       ])
     }
@@ -1595,9 +1560,9 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
       // after every non-null one), then the id tiebreak.
       const waitingCol: KeysetColumn = c.waitingSince
         ? {
-            equal: eq(conversations.waitingSince, c.waitingSince),
+            equal: eq(conversations.waitingSince, exactTime(c.waitingSince)),
             strict: or(
-              gt(conversations.waitingSince, c.waitingSince),
+              gt(conversations.waitingSince, exactTime(c.waitingSince)),
               isNull(conversations.waitingSince)
             )!,
           }
@@ -1624,8 +1589,8 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
     case 'createdAt': {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.createdAt, c.createdAt)
-          : descColumn(conversations.createdAt, c.createdAt)
+          ? ascColumn(conversations.createdAt, exactTime(c.createdAt))
+          : descColumn(conversations.createdAt, exactTime(c.createdAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1636,8 +1601,8 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
     default: {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.lastMessageAt, c.lastMessageAt)
-          : descColumn(conversations.lastMessageAt, c.lastMessageAt)
+          ? ascColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
+          : descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1762,6 +1727,9 @@ export interface ConversationListPage {
   conversations: ConversationDTO[]
   hasMore: boolean
   nextCursor: string | null
+  /** Mention order only: each row's latest mention time in epoch
+   *  microseconds, keyed by conversation id (the order key, for a cursor). */
+  mentionedAtMicros?: Record<string, number>
 }
 
 /**
@@ -1775,6 +1743,51 @@ export interface ConversationListPage {
 function messageMatchesSearch(term: string): SQL {
   return sql`${conversationMessages.deletedAt} IS NULL
       AND ${conversationMessages.content} ILIKE ${'%' + term + '%'}`
+}
+
+/**
+ * The OR of the two EXISTS checks can scan the whole inbox, even for a
+ * single hit. Use the trigram indexes to narrow the outer query when the
+ * match set is small. Bound the probe so common terms can still stop at
+ * the first relevant message per thread and use the active sort index.
+ * The outer query rechecks the match and applies all visibility rules.
+ */
+async function conversationSearchCondition(search: string, sort: ConversationSort): Promise<SQL> {
+  const matches = sql`(
+    EXISTS (
+      SELECT 1 FROM ${principal} p
+      WHERE p.id = ${conversations.visitorPrincipalId}
+        AND p.display_name ILIKE ${'%' + search + '%'}
+    )
+    OR EXISTS (
+      SELECT 1 FROM ${conversationMessages}
+      WHERE ${conversationMessages.conversationId} = ${conversations.id}
+        AND ${messageMatchesSearch(search)}
+    )
+  )`
+  // A pinned order can use its own index and stop at a page of matches.
+  // Terms like "C++" have no three-letter run. A workspace-wide ILIKE
+  // probe can scan every message even when the inbox is narrowly scoped.
+  if (sort !== 'relevance' || !/[\p{L}\p{N}]{3}/u.test(search)) return matches
+
+  const maxHits = 256
+  const hits = await db
+    .select({ id: conversations.id })
+    .from(principal)
+    .innerJoin(conversations, eq(conversations.visitorPrincipalId, principal.id))
+    .where(sql`${principal.displayName} ILIKE ${'%' + search + '%'}`)
+    .unionAll(
+      db
+        .select({
+          id: sql<ConversationId>`${conversationMessages.conversationId}`.mapWith(conversations.id),
+        })
+        .from(conversationMessages)
+        .where(and(isNotNull(conversationMessages.conversationId), messageMatchesSearch(search)))
+    )
+    .limit(maxHits + 1)
+  if (hits.length > maxHits) return matches
+  const ids = [...new Set(hits.map((row) => row.id))]
+  return and(inArray(conversations.id, ids), matches)!
 }
 
 /**
@@ -1837,28 +1850,18 @@ export async function listConversationsForAgent(
   // for finding a thread, but a pinned sort still wins so the matches can be
   // scanned chronologically.
   const sort = filter.sort ?? defaultConversationSort(!!search)
-  // Match the visitor's name or any non-deleted message content. EXISTS keeps
-  // the select shape (conversations only) — no join row fan-out. The term is
-  // parameter-bound, so `%`/`_` are treated as literals-plus-wildcards, not SQLi.
-  const searchCondition = search
-    ? sql`(
-          EXISTS (
-            SELECT 1 FROM ${principal} p
-            WHERE p.id = ${conversations.visitorPrincipalId}
-              AND p.display_name ILIKE ${'%' + search + '%'}
-          )
-          OR EXISTS (
-            SELECT 1 FROM ${conversationMessages}
-            WHERE ${conversationMessages.conversationId} = ${conversations.id}
-              AND ${messageMatchesSearch(search)}
-          )
-        )`
-    : undefined
+  const searchCondition = search ? await conversationSearchCondition(search, sort) : undefined
   // The relevance score, live only when the list both carries a term and is
   // ordered by it. One clock instant anchors the score's recency term for the
   // whole request, so the cursor row and the page rows are scored alike.
   const relevance =
     search && sort === 'relevance' ? conversationRelevanceSql(search, new Date()) : null
+  // The Mentions view's own order joins one grouped row per mentioned
+  // conversation (its latest mention), which is also the list's filter.
+  const mentionTimes =
+    filter.mentionedPrincipalId && filter.mentionOrder && !relevance
+      ? conversationMentionTimesSql(filter.mentionedPrincipalId, actor)
+      : null
 
   // Keyset cursor = the previous page's last conversation id. Re-read the exact
   // row from the DB rather than trusting a client-supplied string, so the sort's
@@ -1866,23 +1869,35 @@ export async function listConversationsForAgent(
   // (mirrors listMessages). An unknown or hidden id → first page, and a malformed cursor
   // can no longer reach a date parse / 500 the list. Relevance-ordered pages
   // additionally need the cursor row's score, recomputed by the same expression.
-  let cursor: Conversation | null = null
+  let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
-  if (filter.before) {
+  // The mention order's cursor carries its own position (afterMention).
+  if (filter.before && !mentionTimes) {
     const [row] = await db
-      .select({ row: conversations, relevance: relevance ?? sql<number>`0::float8` })
+      .select({
+        row: {
+          id: conversations.id,
+          priority: conversations.priority,
+          slaApplied: conversations.slaApplied,
+          createdAt: sql<string>`${conversations.createdAt}::text`,
+          lastMessageAt: sql<string>`${conversations.lastMessageAt}::text`,
+          waitingSince: sql<string | null>`${conversations.waitingSince}::text`,
+        },
+        relevance: relevance ?? sql<number>`0::float8`,
+      })
       .from(conversations)
       // Scoped like the page: a cursor on a conversation the actor cannot see
       // reads like an unknown one (the first page), and its text is never scored.
       .where(and(eq(conversations.id, filter.before as ConversationId), conversationFilter(actor)))
       .limit(1)
+    checkCursorAnchor(row, filter)
     if (row) {
       cursor = row.row
       cursorRelevance = Number(row.relevance)
     }
   }
 
-  const rows = await db
+  let listQuery = db
     // Explicit projection of only the columns the list DTO consumes
     // (toConversationDTO + slaDtoFor + translationStateFrom + the author/
     // unread/email lookups). Skips the wide/JSONB columns the list never reads
@@ -1899,7 +1914,8 @@ export async function listConversationsForAgent(
       lastMessageAt: conversations.lastMessageAt,
       createdAt: conversations.createdAt,
       visitorPrincipalId: conversations.visitorPrincipalId,
-      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+      // A removed teammate is no owner for current work: the row reads as unassigned.
+      assignedAgentPrincipalId: currentOwnerJoinedSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorLastReadAt: conversations.visitorLastReadAt,
       agentLastReadAt: conversations.agentLastReadAt,
@@ -1915,11 +1931,22 @@ export async function listConversationsForAgent(
       detectedCustomerLanguage: conversations.detectedCustomerLanguage,
       translationDismissedAt: conversations.translationDismissedAt,
       isTest: isTestThreadSql(conversations.visitorPrincipalId).mapWith(Boolean),
+      mentionedAtMicros: mentionTimes
+        ? sql<number>`${mentionTimeMicrosSql}::float8`
+        : sql<number | null>`NULL::float8`,
     })
     .from(conversations)
+    .$dynamic()
+  if (mentionTimes) {
+    listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
+  }
+  const rows = await listQuery
+    // The owner's principal is joined once, so whether it is a removed
+    // teammate is read from the join and never looked up per row.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
     .where(
       and(
-        conversationFilter(actor),
+        conversationFilter(actor, { ownerJoined: true }),
         filter.testOnly ? isTestThreadSql(conversations.visitorPrincipalId) : undefined,
         // Spam lifecycle: a spam-ended thread is out of every triage view.
         // The Spam view (spamOnly) is the single list that surfaces them.
@@ -1936,7 +1963,9 @@ export async function listConversationsForAgent(
         filter.assignedAgentPrincipalId
           ? eq(conversations.assignedAgentPrincipalId, filter.assignedAgentPrincipalId)
           : undefined,
-        filter.unassignedOnly ? isNull(conversations.assignedAgentPrincipalId) : undefined,
+        filter.unassignedOnly
+          ? hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)
+          : undefined,
         // Per-team inbox. A raw predicate on assigned_team_id keeps this read
         // decoupled from the sibling team-assignment schema change; only set
         // once teams exist, so the default inbox never touches the column.
@@ -2001,31 +2030,14 @@ export async function listConversationsForAgent(
                 .where(eq(principal.companyId, filter.companyId))
             )
           : undefined,
-        // Mentions view: conversations carrying an internal note that @-mentions
-        // this principal. A DISTINCT subquery over conversation_message_mentions →
-        // conversation_messages keeps the outer select shape (conversations only). Guard
-        // on deleted_at IS NULL — mention rows outlive a note's soft-delete (the
-        // FK only cascades on hard delete) — and isInternal as defense-in-depth.
-        filter.mentionedPrincipalId
-          ? inArray(
-              conversations.id,
-              db
-                .selectDistinct({ id: conversationMessages.conversationId })
-                .from(conversationMessageMentions)
-                .innerJoin(
-                  conversationMessages,
-                  eq(conversationMessageMentions.conversationMessageId, conversationMessages.id)
-                )
-                .where(
-                  and(
-                    eq(conversationMessageMentions.principalId, filter.mentionedPrincipalId),
-                    isNull(conversationMessages.deletedAt),
-                    eq(conversationMessages.isInternal, true)
-                  )
-                )
-            )
+        // Mentions view: conversations carrying a live internal note that
+        // @-mentions this principal, on the conversation itself or on its
+        // paired customer ticket (one item per pair) when the actor may open
+        // that ticket. In mention order the joined table already is this set.
+        filter.mentionedPrincipalId && !mentionTimes
+          ? conversationsMentioningSql(filter.mentionedPrincipalId, actor)
           : undefined,
-        // Quinn AI view: restrict to conversations Quinn engaged whose involvement
+        // Quackback AI view: restrict to conversations Quackback AI engaged whose involvement
         // is in one of the requested lifecycle buckets. Distinct subquery keeps the
         // outer select shape (conversations only), like the mentions predicate.
         filter.assistantStatuses && filter.assistantStatuses.length > 0
@@ -2066,17 +2078,27 @@ export async function listConversationsForAgent(
         // link pointing at a soft-deleted ticket so a deleted ticket's pair
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
-        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql() : undefined,
+        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
-        cursor
-          ? relevance
-            ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
-            : cursorConditionForSort(sort, cursor)
-          : undefined
+        mentionTimes
+          ? filter.afterMention
+            ? afterMentionCursorSql(conversations.id, filter.afterMention)
+            : undefined
+          : cursor
+            ? relevance
+              ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
+              : cursorConditionForSort(sort, cursor)
+            : undefined
       )
     )
-    .orderBy(...(relevance ? relevanceOrderBy(relevance) : orderByForSort(sort)))
+    .orderBy(
+      ...(relevance
+        ? relevanceOrderBy(relevance)
+        : mentionTimes
+          ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
+          : orderByForSort(sort))
+    )
     .limit(limit + 1)
 
   const hasMore = rows.length > limit
@@ -2107,7 +2129,7 @@ export async function listConversationsForAgent(
         eq(conversationMessages.senderType, 'visitor'),
         isNull(conversationMessages.deletedAt),
         // Internal notes never count toward unread — defense-in-depth mirroring
-        // unreadCountFor (visitor messages are never internal, but keep it explicit).
+        // unreadCountsFor (visitor messages are never internal, but keep it explicit).
         eq(conversationMessages.isInternal, false),
         or(
           isNull(conversations.agentLastReadAt),
@@ -2122,6 +2144,7 @@ export async function listConversationsForAgent(
 
   // Labels for all rows, batched (one query). Inbox is agent-only.
   const tagMap = await loadConversationTagsForConversations(ids)
+  const automaticLanguages = await automaticTranslationLanguages()
 
   return {
     conversations: page.map((c) => ({
@@ -2141,7 +2164,7 @@ export async function listConversationsForAgent(
         // customAttributes intentionally omitted here (unchanged pre-existing
         // behavior for the inbox list) — the caller's default (`{}`) applies.
         undefined,
-        translationStateFrom(c),
+        translationStateFrom(c, automaticLanguages),
         (c.spamReason as ConversationSpamFiledBy | null) ?? null
       ),
       isTest: c.isTest,
@@ -2149,5 +2172,12 @@ export async function listConversationsForAgent(
     hasMore,
     // Opaque keyset cursor: the last conversation id, re-resolved on the next call.
     nextCursor: page[page.length - 1].id,
+    ...(mentionTimes
+      ? {
+          mentionedAtMicros: Object.fromEntries(
+            page.map((c) => [c.id, Number(c.mentionedAtMicros)])
+          ),
+        }
+      : {}),
   }
 }

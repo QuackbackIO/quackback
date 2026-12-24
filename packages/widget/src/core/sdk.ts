@@ -796,7 +796,11 @@ export function createSDK(): SDK {
         // triggers while the visitor types elsewhere leaves their focus alone.
         if (moveFocus) {
           requestAnimationFrame(() => {
-            if (panelOpen && panel === opened) opened.iframe.focus()
+            // Focusing an iframe again can clear the cursor inside it. Check
+            // when the frame runs, since focus may have moved after open.
+            if (panelOpen && panel === opened && document.activeElement !== opened.iframe) {
+              opened.iframe.focus()
+            }
           })
         }
         const ctx = opts as EventMap['open']

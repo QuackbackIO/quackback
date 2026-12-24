@@ -22,6 +22,41 @@ export const WIDGET_LOCALES = [
   'pl',
   'th',
   'uk',
+  'it',
+  'pt-PT',
+  'sv',
+  'da',
+  'nb',
+  'fi',
+  'tr',
+  'id',
+  'ro',
+  'hu',
+  'ja',
+  'ko',
+  'vi',
+  'he',
+  'fa',
+  'ur',
+  'hi',
+  'bn',
+  'ms',
+  'fil',
+  'cs',
+  'sk',
+  'el',
+  'bg',
+  'hr',
+  'sr',
+  'bs',
+  'sl',
+  'lt',
+  'lv',
+  'et',
+  'ca',
+  'sw',
+  'mn',
+  'uz',
 ] as const
 
 /** Passed to `Quackback("init", ...)` or `Quackback.init(...)`. */
@@ -33,11 +68,13 @@ export interface InitOptions {
   /** Set `launcher: false` to hide the default floating button and open programmatically. */
   launcher?: boolean
   /**
-   * The current user's own language in your app, as a BCP-47 tag. It wins
-   * over every other language step (the person's choice in Quackback, the
-   * workspace's visitor setting, the browser) and is recorded as an
-   * identified person's detected language, which emails use when the person
-   * has not chosen one. Pass each user's own language, or leave it out. A fixed value for everyone hides each visitor's own language.
+   * The current user's own language in your app, as a BCP-47 tag. The
+   * language the person chose in Quackback comes first; after that `locale`
+   * wins over the visitor's browser and the workspace's main language. It is
+   * recorded as an identified person's detected language, which emails use
+   * when the person has not chosen one. Pass each user's own language, or
+   * leave it out: a fixed value for everyone hides each visitor's browser
+   * language.
    * A tag Quackback has no catalog for falls through to the next step. The
    * literals are autocomplete hints for the languages Quackback ships today
    * (see WIDGET_LOCALES).

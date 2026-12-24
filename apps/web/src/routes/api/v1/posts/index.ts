@@ -1,6 +1,7 @@
+import { importAuthorship } from '@/lib/server/domains/api/authorship'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { withApiKeyAuth, assertApiPermissions } from '@/lib/server/domains/api/auth'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { InternalError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import {
@@ -14,10 +15,13 @@ import {
   parseOptionalTypeId,
   parseTypeIdArray,
 } from '@/lib/server/domains/api/validation'
+import { apiDateTime, parsePostDateRange } from '@/lib/server/domains/api/date-input'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import type { BoardId, PrincipalId, PostStatusId, PostTagId } from '@quackback/ids'
+import type { BoardId, PostStatusId, PostTagId } from '@quackback/ids'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
-import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/request'
+import { parseLimit, parseListCursor, readJsonBody } from '@/lib/server/domains/api/request'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schemas
 const createPostSchema = z.object({
@@ -26,8 +30,9 @@ const createPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/')({
@@ -43,51 +48,46 @@ export const Route = createFileRoute('/api/v1/posts/')({
 
           const url = new URL(request.url)
 
-          const cursor = parseCursor(url)
+          const { cursor, strictCursor } = parseListCursor(url, 'post')
           const limit = parseLimit(url)
 
-          const boardIdParam = url.searchParams.get('boardId') ?? undefined
+          const boardId = parseOptionalTypeId<BoardId>(
+            url.searchParams.get('boardId'),
+            'board',
+            'boardId'
+          )
           const statusSlug = url.searchParams.get('status') ?? undefined
-          const tagIdsParam = url.searchParams.get('tagIds') ?? undefined
+          const tagIds = parseTypeIdArray<PostTagId>(
+            url.searchParams
+              .get('tagIds')
+              ?.split(',')
+              .map((id) => id.trim()),
+            'post_tag',
+            'tagIds'
+          )
           const search = url.searchParams.get('search') ?? undefined
-          const dateFromParam = url.searchParams.get('dateFrom') ?? undefined
-          const dateToParam = url.searchParams.get('dateTo') ?? undefined
-          const sort = (url.searchParams.get('sort') as 'newest' | 'oldest' | 'votes') ?? 'newest'
+          const { dateFrom, dateTo } = parsePostDateRange(url)
+          const sort = url.searchParams.get('sort') ?? 'newest'
+          if (sort !== 'newest' && sort !== 'oldest' && sort !== 'votes') {
+            return badRequestResponse('Use newest, oldest or votes for sort')
+          }
           const showDeleted = url.searchParams.get('showDeleted') === 'true'
 
-          const { isValidTypeId } = await import('@quackback/ids')
-          const boardId =
-            boardIdParam && isValidTypeId(boardIdParam, 'board')
-              ? (boardIdParam as BoardId)
-              : undefined
-
           const { listInboxPosts } = await import('@/lib/server/domains/posts/post.inbox')
-
-          const tagIdArray = tagIdsParam
-            ? (tagIdsParam
-                .split(',')
-                .filter((id) => id && isValidTypeId(id, 'post_tag')) as PostTagId[])
-            : undefined
-
-          const dateFrom = dateFromParam ? new Date(dateFromParam) : undefined
-          const dateTo = dateToParam ? new Date(dateToParam) : undefined
-          // Treat date-only dateTo (e.g. "2024-06-30") as end-of-day so the full day is included
-          if (dateTo && dateToParam && /^\d{4}-\d{2}-\d{2}$/.test(dateToParam)) {
-            dateTo.setUTCHours(23, 59, 59, 999)
-          }
 
           const result = await listInboxPosts({
             excludeTest: true,
             boardIds: boardId ? [boardId] : undefined,
             statusSlugs: statusSlug ? [statusSlug] : undefined,
-            tagIds: tagIdArray,
+            tagIds,
             search,
-            dateFrom: dateFrom && !isNaN(dateFrom.getTime()) ? dateFrom : undefined,
-            dateTo: dateTo && !isNaN(dateTo.getTime()) ? dateTo : undefined,
+            dateFrom,
+            dateTo,
             sort,
             showDeleted: showDeleted || undefined,
             limit,
             cursor,
+            strictCursor,
           })
 
           return successResponse(
@@ -108,6 +108,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
               canonicalPostId: post.canonicalPostId ?? null,
               mergedAt: post.mergedAt?.toISOString() ?? null,
               isCommentsLocked: post.isCommentsLocked,
+              attachments: ownerAttachmentsForApi({ postId: post.id }, post.attachments),
               createdAt: post.createdAt.toISOString(),
               updatedAt: post.updatedAt.toISOString(),
               deletedAt: post.deletedAt?.toISOString() ?? null,
@@ -149,15 +150,11 @@ export const Route = createFileRoute('/api/v1/posts/')({
           )
           const tagIds = parseTypeIdArray<PostTagId>(parsed.data.tagIds, 'post_tag', 'tag IDs')
 
-          // Admin-only override; mirrors how createdAt is gated below.
-          const overridePrincipalId =
-            auth.role === 'admin'
-              ? parseOptionalTypeId<PrincipalId>(
-                  parsed.data.authorPrincipalId,
-                  'principal',
-                  'authorPrincipalId'
-                )
-              : undefined
+          // Require the live field permissions as well as the existing
+          // admin-only override rule. A custom role can omit these grants.
+          if (statusId) assertApiPermissions(auth, [PERMISSIONS.POST_SET_STATUS])
+          if (tagIds?.length) assertApiPermissions(auth, [PERMISSIONS.POST_SET_TAGS])
+          const { overridePrincipalId, createdAt } = importAuthorship(auth, parsed.data)
           const targetPrincipalId = overridePrincipalId ?? auth.principalId
 
           const { createPost } = await import('@/lib/server/domains/posts/post.service')
@@ -188,12 +185,6 @@ export const Route = createFileRoute('/api/v1/posts/')({
               'authorPrincipalId may not reference a service principal'
             )
           }
-
-          // Only admins can set createdAt (for imports)
-          const createdAt =
-            parsed.data.createdAt && auth.role === 'admin'
-              ? new Date(parsed.data.createdAt)
-              : undefined
 
           // Build a policy actor from the API key's principal so canCreatePost
           // sees the correct team/role. API keys gated by role='team' above
@@ -228,6 +219,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
               statusId,
               tagIds,
               createdAt,
+              attachments: parsed.data.attachments,
             },
             {
               principalId: targetPrincipalId,
@@ -237,7 +229,13 @@ export const Route = createFileRoute('/api/v1/posts/')({
               email: principalRecord.user?.email ?? undefined,
               actor,
             },
-            { skipDispatch: auth.importMode, headers: request.headers }
+            {
+              skipDispatch: auth.importMode,
+              headers: request.headers,
+              // The key attaches, whoever the post is written for. A team key
+              // may attach any stored file, as a teammate's reply may.
+              attachmentSender: { principalId: auth.principalId, canAttachAnyFile: true },
+            }
           )
 
           return createdResponse({
@@ -248,6 +246,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
             boardId: result.boardId,
             statusId: result.statusId,
             authorName: principalRecord.displayName ?? principalRecord.user?.name ?? null,
+            attachments: ownerAttachmentsForApi({ postId: result.id }, result.attachments),
             createdAt: result.createdAt.toISOString(),
             updatedAt: result.updatedAt.toISOString(),
           })

@@ -104,5 +104,16 @@ describe('segmentGateFilter (structural)', () => {
     expect(text).toContain('jsonb_array_elements_text')
     expect(text).toContain('ANY(ARRAY[')
     expect(params).toEqual(['seg_a', 'seg_b'])
+    // One array element per id, comma separated, so the statement parses.
+    expect(text).toMatch(/ANY\(ARRAY\[\$1, \$2\]::text\[\]\)/)
+  })
+
+  it('collapses the membership arm to FALSE for a user in no segment (no empty ANY())', () => {
+    const { sql: text, params } = render(
+      segmentGateFilter(userActor(), statusComponents.segmentIds)
+    )
+    expect(text).toContain('false')
+    expect(text).not.toContain('ANY')
+    expect(params).toEqual([])
   })
 })

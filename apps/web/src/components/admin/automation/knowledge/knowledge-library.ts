@@ -11,6 +11,7 @@ import {
   PDF_MIME_TYPE,
   isKnowledgeDocumentMimeType,
   type KnowledgeDocumentMimeType,
+  type KnowledgeUploadRefusal,
 } from '@/lib/shared/assistant/knowledge-documents'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
@@ -103,34 +104,20 @@ export function precheckFile(file: Pick<File, 'name' | 'type' | 'size'>): FilePr
  * reasons plus the refusals only an upload meets. `upload_incomplete` is the
  * one a Retry can fix.
  */
-export type UploadProblem =
-  | 'unsupported_type'
-  | 'too_large'
-  | 'empty'
-  | 'document_gone'
-  | 'access_denied'
-  | 'upload_incomplete'
+export type UploadProblem = KnowledgeUploadRefusal
 
 /**
- * Read the server's refusal (the English text of a DocumentIngestError, or
- * the direct route's JSON error) as a problem, and whether trying the same
- * file again could work. Anything not known, a dropped connection or an
- * expired upload, is worth a Retry.
+ * Read the server's refusal code as a problem, and whether trying the same
+ * file again could work. No code (a dropped connection, a server error) and
+ * an upload that did not finish (an expired ticket) are worth a Retry.
  */
-export function uploadRefusal(error: string | null): {
+export function uploadRefusal(code: KnowledgeUploadRefusal | null): {
   problem: UploadProblem
   retryable: boolean
 } {
-  const text = (error ?? '').toLowerCase()
-  const permanent = (problem: UploadProblem) => ({ problem, retryable: false })
-  if (text.includes('pdf or word') || text.includes('does not match its type')) {
-    return permanent('unsupported_type')
-  }
-  if (text.includes('too large')) return permanent('too_large')
-  if (text.includes('empty')) return permanent('empty')
-  if (text.includes('document not found')) return permanent('document_gone')
-  if (text.includes('access denied')) return permanent('access_denied')
-  return { problem: 'upload_incomplete', retryable: true }
+  if (!code || code === 'upload_incomplete')
+    return { problem: 'upload_incomplete', retryable: true }
+  return { problem: code, retryable: false }
 }
 
 /** The input `accept` list for the file pickers. */

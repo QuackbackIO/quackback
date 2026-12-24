@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { NUMERIC_DATE_TIME, useLocalDateFormatter } from '@/components/ui/local-date'
 
@@ -10,7 +11,11 @@ export function WidgetLastDetected({ at, inline }: { at?: string | null; inline?
   const title = formatDate(parsed, NUMERIC_DATE_TIME)
   const content = (
     <>
-      Last detected <TimeAgo date={at} locale="en" />
+      <FormattedMessage
+        id="admin.settings.widget.lastDetected.label"
+        defaultMessage="Last detected {time}"
+        values={{ time: <TimeAgo date={at} /> }}
+      />
     </>
   )
   if (inline) return <span title={title}>{content}</span>

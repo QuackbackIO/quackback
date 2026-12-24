@@ -9,10 +9,10 @@
  * still strictly better than fire-and-forget, since the row and its
  * `event-dispatch` job commit together.
  */
-import { db } from '@/lib/server/db'
+import { db, type Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { isUniqueViolation } from '@/lib/server/utils'
-import { emit, type DbOrTx } from './emit'
+import { emit, emitTogether, type DbOrTx } from './emit'
 import { getEventDefinition } from './catalogue'
 import { TIMER_DRIVEN_EVENT_TYPES, type EventData } from './types'
 import type { EventActorType } from './envelope'
@@ -63,10 +63,43 @@ export function extractEntityId(event: EventData): string {
     pick(d.ticket) ??
     pick(d.incident) ??
     (typeof d.conversationId === 'string' ? d.conversationId : undefined) ??
+    (typeof d.ticketId === 'string' ? d.ticketId : undefined) ??
     (typeof d.postId === 'string' ? d.postId : undefined) ??
     (typeof d.incidentId === 'string' ? d.incidentId : undefined) ??
     (typeof d.componentId === 'string' ? d.componentId : undefined) ??
     event.id
+  )
+}
+
+function outboxInput(event: EventData) {
+  return {
+    payload: event.data as unknown as Record<string, unknown>,
+    actor: mapActor(event.actor),
+    entityId: extractEntityId(event),
+    context: { source: event.actor.service, correlationId: event.id },
+    dedupeKey: TIMER_DEDUPED_TYPES.has(event.type) ? event.id : null,
+  }
+}
+
+export type CollectEvent = (event: EventData) => void
+
+/** Collect the events of one mutation, then flush them before returning. */
+export async function writeEventsToOutbox(
+  tx: Transaction,
+  collect: (add: CollectEvent) => Promise<void>
+): Promise<void> {
+  const pending: EventData[] = []
+  await collect((event) => {
+    pending.push(event)
+  })
+  if (!pending.length) return
+  await emitTogether(
+    tx,
+    pending.map((event) => {
+      const def = getEventDefinition(event.type)
+      if (!def) throw new Error(`Missing event definition for ${event.type}`)
+      return { def, input: outboxInput(event) }
+    })
   )
 }
 
@@ -85,15 +118,9 @@ export async function writeEventToOutbox(event: EventData, executor?: DbOrTx): P
     log.warn({ type: event.type }, 'no catalogue definition for event; not written to outbox')
     return false
   }
-  const dedupeKey = TIMER_DEDUPED_TYPES.has(event.type) ? event.id : null
-  const write = (tx: DbOrTx) =>
-    emit(tx, def, {
-      payload: event.data as unknown as Record<string, unknown>,
-      actor: mapActor(event.actor),
-      entityId: extractEntityId(event),
-      context: { source: event.actor.service, correlationId: event.id },
-      dedupeKey,
-    })
+  const input = outboxInput(event)
+  const { dedupeKey } = input
+  const write = (tx: DbOrTx) => emit(tx, def, input)
   if (executor) {
     await write(executor)
     return true

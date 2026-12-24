@@ -46,8 +46,15 @@ set intersected with its stored scopes: MCP resolves a key's scopes from
 storage and every tool asserts its scope, and REST maps each permission gate
 onto the same scope vocabulary (`domains/api-keys/api-key-scopes.ts`) and
 requires the mapped scope. The `scoped_api_key` class models a read-only key
-through that mapping; `full_api_key` models a legacy key with NULL stored
-scopes, which keeps full owner authority (deliberate back-compat).
+through that mapping. `full_api_key` models a legacy key with NULL stored
+scopes. The legacy key has no personal-only grants. Access management, exports,
+own-account operations and billing require the corresponding explicit personal
+scopes. The billing routes also check key kind and the creator's current
+`billing.manage` permission.
+
+The `KEY_IDENTITY` classification covers `GET /me` and `GET /me/permissions`.
+Both require a verified key with a general API grant and report only that
+key’s own authority. They remain separate from workspace data reads.
 
 ## The CI gates
 
@@ -69,6 +76,39 @@ The one thing still done by hand rather than pinned: the 136 ungated entry
 points are listed but not individually attested as safe-to-be-public. Turning
 that inventory into per-endpoint intent (`PUBLIC` / `PRE_AUTH` / `SIGNATURE` /
 `DELEGATED`) is the natural next step.
+
+## Runtime slices
+
+The matrix pins what the source says each gate enforces. It cannot tell
+whether a gate that is present actually runs, or whether a handler that passes
+its gate then reads rows it should not. A runtime slice covers that for one
+part of the app: it calls every entry point of the slice through its real
+gate, against a real database, and expects the outcome the scanned gate
+implies. The suites live in [`__tests__/runtime/`](./__tests__/runtime).
+
+- `tickets-access.db.test.ts` runs one single-workspace install. The allowed
+  caller gets through. A teammate holding every permission but the required
+  one is refused, and so are a signed-out caller and a caller with no key. Each
+  principal class gets the outcome the matrix states, and one requester cannot
+  reach another requester's rows.
+- `tickets-isolation.db.test.ts` runs two workspaces in one process, each with
+  a database of its own. A caller of one is refused by the other. A call made
+  at home with ids of the other's rows is rejected, carries nothing of the
+  other back, and leaves the other's rows unchanged.
+
+A slice is a list of source files and a case table (`tickets.slice.ts`). A case
+holds only an input the handler accepts. The required permission is read from
+the scanned gate, never written in the case.
+
+The entry points of a slice are read from source, from what the modules export
+when imported, and from the case table. The three must match, so **a new
+server function or route in a slice fails the suite until it has a case**. Add
+one to the slice's table: an `input` built from rows of the workspace it is
+given, plus `variants` (one input per permission) when the input decides the
+permission.
+
+On CI a failing check reports how many entry points failed. Run the file
+locally for the list.
 
 ## Adding coverage when you add a surface
 

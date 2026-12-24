@@ -18,10 +18,16 @@ import { transliterate } from 'transliteration'
  * casing/separator handling. Returns '' for input that romanizes to nothing
  * (emoji- or punctuation-only); callers that need a guaranteed-present slug
  * supply their own fallback.
+ *
+ * With `maxLength`, a longer slug is cut to that length, without a trailing
+ * hyphen left by the cut.
  */
-export function slugify(text: string): string {
+export function slugify(text: string, options: { maxLength?: number } = {}): string {
   // Guard nullish input: transliterate() coerces via String(), which would
   // otherwise turn undefined/null into the literal slug "undefined"/"null".
   if (!text) return ''
-  return slugifyLib(transliterate(text), { lower: true, strict: true })
+  const slug = slugifyLib(transliterate(text), { lower: true, strict: true })
+  const { maxLength } = options
+  if (maxLength === undefined || slug.length <= maxLength) return slug
+  return slug.slice(0, maxLength).replace(/-+$/, '')
 }

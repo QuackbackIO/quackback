@@ -1,0 +1,233 @@
+import { strict as assert } from 'node:assert'
+import test from 'node:test'
+import { mock, sandbox } from './helpers.mjs'
+import { id } from './operation-inputs.mjs'
+
+const secret = 'Private sample body'
+const article = id('article')
+const entry = id('changelog')
+const future = '2099-01-01T00:00:00Z'
+const past = '2001-01-01T00:00:00Z'
+const patch = ['articles', 'update', article]
+const raw = ['api', 'patch', '/help-center/articles/' + article, '--data']
+
+async function workspace(t) {
+  const { cli } = await sandbox(t)
+  const { calls, env, origin } = await mock(t, ({ method, url, body }, send) => {
+    if (url.pathname === '/api/v1/me')
+      return send({
+        data: {
+          workspaceId: id('workspace'),
+          principalId: id('principal'),
+          scopePrincipalId: null,
+          scopes: [
+            'read:chat',
+            'write:chat',
+            'write:article',
+            'write:feedback',
+            'write:changelog',
+            'write:access',
+          ],
+          keyKind: 'personal',
+          capabilities: { changelogDelivery: true, articleManage: true },
+        },
+      })
+    if (method === 'PATCH' && url.pathname === '/api/v1/changelog/' + entry)
+      return send({ data: { id: entry, publishedAt: body.publishedAt } })
+    return send({ error: { code: 'UNEXPECTED' } }, 400)
+  })
+  return {
+    calls,
+    json: (args, code = 0) => cli([...args, '--json'], { env, code }),
+    human: (args) => cli([...args, '--human', '--no-input'], { env, code: 3 }),
+    decline: (args) =>
+      cli([...args, '--human'], {
+        code: 3,
+        env: {
+          ...env,
+          NODE_OPTIONS: '--import=' + new URL('./login-terminal.mjs', import.meta.url).href,
+          LOGIN_TEST_ORIGIN: origin,
+          LOGIN_TEST_ANSWERS: '["no"]',
+        },
+      }),
+  }
+}
+
+test('future article timestamps are refused before login for flags, data and raw API', async (t) => {
+  const { calls, json } = await workspace(t)
+  for (const args of [
+    [...patch, '--published-at', future],
+    [...patch, '--data', JSON.stringify({ publishedAt: future, content: secret })],
+    [...raw, JSON.stringify({ publishedAt: future })],
+  ]) {
+    for (const flag of ['--dry-run', '--yes']) {
+      const result = await json([...args, flag], 2)
+      assert.equal(result.error.code, 'invalid_usage')
+      assert.match(result.error.message, /articles cannot be scheduled/i)
+      assert.match(result.error.message, /quackback articles publish/)
+      assert.ok(!JSON.stringify(result).includes(secret))
+    }
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('release dates still schedule changelog entries and survive --yes', async (t) => {
+  const { calls, json } = await workspace(t)
+  const args = ['changelog', 'update', entry, '--published-at', future, '--notify', 'false']
+  const preview = await json([...args, '--dry-run'])
+  assert.match(preview.data.warnings.join(' '), /schedule/i)
+  assert.match(preview.data.warnings.join(' '), /email and in-app notifications are off/)
+  assert.match(preview.data.warnings.join(' '), /webhooks.*changelog\.published.*will not run/i)
+  const notify = await json([...args.slice(0, -1), 'true', '--dry-run'])
+  assert.match(notify.data.warnings.join(' '), /schedule.*may receive email and in-app/)
+  assert.match(notify.data.warnings.join(' '), /webhooks.*changelog\.published.*may run/i)
+  const raw = await json([
+    'api',
+    'patch',
+    '/changelog/' + entry,
+    '--data',
+    JSON.stringify({ publishedAt: future, notify: false }),
+    '--dry-run',
+  ])
+  assert.deepEqual(raw.data.warnings, preview.data.warnings)
+  const now = await json([
+    'changelog',
+    'create',
+    '--title',
+    'Changes',
+    '--content',
+    secret,
+    '--published-at',
+    past,
+    '--notify',
+    'true',
+    '--dry-run',
+  ])
+  assert.match(now.data.warnings.join(' '), /publish.*immediately.*may receive email/i)
+  assert.ok(!JSON.stringify(now).includes(secret))
+  const stop = await json(['changelog', 'unpublish', entry, '--dry-run'])
+  assert.match(stop.data.warnings.join(' '), /unpublish/)
+  assert.equal(calls.length, 0)
+  await json([...args, '--yes'])
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[1].body, { publishedAt: future, notify: false })
+})
+
+test('conversation cards and private suggestions disclose different effects', async (t) => {
+  const { calls, json } = await workspace(t)
+  const review = async (action, ...args) => {
+    const preview = await json(['conversations', action, id('conversation'), ...args, '--dry-run'])
+    assert.ok(!JSON.stringify(preview).includes(secret))
+    return preview.data.warnings.join(' ')
+  }
+  const post = ['--post-id', id('post')]
+  const fields = ['--board', id('board'), '--title', secret]
+  assert.match(await review('share-post', ...post), /card to the customer/)
+  assert.match(await review('track', ...post), /votes.*behalf.*confirmation card/)
+  assert.match(await review('create-post', ...fields), /publishes.*subscribes.*confirmation card/)
+  const suggestion = await review('suggest-post', ...fields)
+  assert.match(suggestion, /private suggestion to the team/)
+  assert.doesNotMatch(suggestion, /customer|publish/)
+  const archive = await json(['labels', 'archive', id('conversation_tag'), '--dry-run'])
+  assert.match(archive.data.warnings.join(' '), /quackback labels restore/)
+  assert.doesNotMatch(archive.data.warnings.join(' '), /irreversible/)
+  assert.equal(calls.length, 0)
+})
+
+test('previews distinguish restorable items, workflow changes and recovery windows', async (t) => {
+  const { calls, json } = await workspace(t)
+  for (const [group, action, prefix, effect] of [
+    ['ticket-types', 'archive', 'ticket_type', /keeps its history.*ticket-types restore/],
+    ['sla', 'archive', 'sla_policy', /live workflows.*sla restore.*reconnect/],
+    ['downtimes', 'restore', 'status_downtime', /reverses the dismissal.*automatically/],
+    ['articles', 'delete', 'article', /recovery window/],
+    ['categories', 'delete', 'kb_category', /recovery window/],
+  ]) {
+    const preview = await json([group, action, id(prefix), '--dry-run'])
+    assert.match(preview.data.warnings.join(' '), effect)
+    assert.doesNotMatch(preview.data.warnings.join(' '), /irreversible/)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('translation updates preserve visibility and website defaults depend on the input', async (t) => {
+  const { calls, json } = await workspace(t)
+  const update = await json(['articles', 'publish-translation', article, 'fr', '--dry-run'])
+  assert.match(
+    update.data.warnings.join(' '),
+    /Published translations stay published.*Drafts stay private/
+  )
+  const site = ['websites', 'add', '--data']
+  const url = 'https://docs.example.org'
+  const defaults = await json([...site, JSON.stringify({ url }), '--dry-run'])
+  assert.match(defaults.data.warnings.join(' '), /every assistant/)
+  const availability = { agent: false, copilot: true }
+  const limited = await json([...site, JSON.stringify({ url, availability }), '--dry-run'])
+  assert.match(limited.data.warnings.join(' '), /recurring knowledge/)
+  assert.doesNotMatch(limited.data.warnings.join(' '), /every assistant|example.org/)
+  assert.equal(calls.length, 0)
+})
+
+test('the preview, terminal and confirmation errors explain the same effects without user text', async (t) => {
+  const { calls, json, decline, human } = await workspace(t)
+  const batch = {
+    conversationIds: [id('conversation')],
+    action: { type: 'macro', macroId: id('macro') },
+  }
+  const examples = [
+    [['conversations', 'bulk', '--data', JSON.stringify(batch)], /reply to each customer/],
+    [
+      ['teams', 'set-members', id('team'), '--members', id('principal')],
+      /replaces every existing membership/,
+    ],
+    [['comments', 'create', id('post'), '--content', secret], /public to people/],
+    [['tickets', 'reply', id('ticket'), '--content', secret], /visible to the customer/],
+    [['labels', 'purge', id('conversation_tag')], /permanently deletes/i],
+    [['articles', 'publish', article], /publish.*immediately/i],
+    [[...patch, '--published-at', past], /publish.*immediately/i],
+    [[...raw, '{"publishedAt":null}'], /unpublish/i],
+    [
+      ['posts', 'update', id('post'), '--status', id('post_status'), '--notify', 'true'],
+      /Followers can receive/,
+    ],
+  ]
+  for (const [args, expected] of examples) {
+    const before = calls.length
+    const preview = await json([...args, '--dry-run'])
+    assert.equal(calls.length, before)
+    assert.equal(preview.meta.sent, false)
+    const warnings = preview.data.warnings
+    assert.ok(Array.isArray(warnings), args[0])
+    assert.match(warnings.join(' '), expected)
+    const pending = await json(args, 3)
+    assert.equal(pending.error.code, 'confirmation_required')
+    assert.deepEqual(pending.error.warnings, warnings)
+    const stopped = await human(args)
+    const terminal = await decline(args)
+    assert.ok(terminal.stderr.includes('Continue? [y/N]'))
+    for (const warning of warnings) {
+      assert.ok(terminal.stderr.includes(warning))
+      assert.ok(stopped.stderr.includes(warning))
+    }
+    assert.ok(!JSON.stringify([preview, pending, stopped, terminal]).includes(secret))
+  }
+  assert.ok(calls.every(({ method }) => method === 'GET'))
+})
+
+test('private comments, ordinary reads and private inputs do not gain misleading warnings', async (t) => {
+  const { calls, json } = await workspace(t)
+  for (const args of [
+    ['comments', 'create', id('post'), '--content', secret, '--is-private', 'true'],
+    ['api', 'get', '/posts'],
+    [...patch, '--title', secret],
+  ]) {
+    const preview = await json([...args, '--dry-run'])
+    assert.equal(preview.data.warnings, undefined)
+    assert.ok(!JSON.stringify(preview).includes(secret))
+  }
+  const email = 'person@example.test'
+  const preview = await json(['widget', 'send-instructions', '--email', email, '--dry-run'])
+  assert.match(preview.data.warnings.join(' '), /email/i)
+  assert.ok(!JSON.stringify(preview).includes(email))
+  assert.equal(calls.length, 0)
+})

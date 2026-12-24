@@ -8,6 +8,7 @@
  * point-in-time transaction. manifest.json is written last because it carries
  * the per-entity counts gathered while streaming.
  */
+import { createHash } from 'node:crypto'
 import type { ExportRunId } from '@quackback/ids'
 import { uploadObject, deleteObject } from '@/lib/server/storage/s3'
 import { logger } from '@/lib/server/logger'
@@ -20,7 +21,7 @@ import { votesExporter } from './entities/votes'
 import { createUsersExporter } from './entities/users'
 import { companiesExporter } from './entities/companies'
 import { conversationsExporter } from './entities/conversations'
-import { changelogExporter } from './entities/changelog'
+import { changelogExporter, changelogTranslationsExporter } from './entities/changelog'
 import { kbArticlesExporter } from './entities/kb'
 import {
   failStaleActiveRuns,
@@ -43,14 +44,13 @@ function buildEntityList(): EntityExporter[] {
     companiesExporter,
     conversationsExporter,
     changelogExporter,
+    changelogTranslationsExporter,
     kbArticlesExporter,
   ]
 }
 
-export async function buildWorkspaceExport(
-  runId: ExportRunId,
-  workspaceSlug: string
-): Promise<WorkspaceExportResult> {
+/** Build the same downloadable archive for a worker or a local compatibility check. */
+export async function buildWorkspaceArchive(workspaceSlug: string) {
   const zip = new ZipBuilder()
   const entityCounts: Record<string, number> = {}
 
@@ -86,12 +86,24 @@ export async function buildWorkspaceExport(
   manifestFile.write(JSON.stringify(manifest, null, 2))
   manifestFile.close()
 
-  const buffer = zip.finish()
+  return { buffer: zip.finish(), entityCounts }
+}
+
+export async function buildWorkspaceExport(
+  runId: ExportRunId,
+  workspaceSlug: string
+): Promise<WorkspaceExportResult> {
+  const { buffer, entityCounts } = await buildWorkspaceArchive(workspaceSlug)
   const s3Key = `exports/${runId}.zip`
   await uploadObject(s3Key, buffer, 'application/zip')
 
   log.info({ run_id: runId, size_bytes: buffer.length, entities: entityCounts }, 'export uploaded')
-  return { s3Key, sizeBytes: buffer.length, entityCounts }
+  return {
+    s3Key,
+    sizeBytes: buffer.length,
+    sha256: createHash('sha256').update(buffer).digest('hex'),
+    entityCounts,
+  }
 }
 
 /**

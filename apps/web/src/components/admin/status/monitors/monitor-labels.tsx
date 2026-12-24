@@ -3,9 +3,40 @@
  * state (Up, Down, Paused, Pending), its type, an interval and a duration.
  */
 import { useIntl, type IntlShape } from 'react-intl'
+import { EyeIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import { COMPONENT_STATUS_COLORS } from '../status-admin-colors'
-import { durationParts, type MonitorState, type MonitorType } from './monitor-model'
+import {
+  durationParts,
+  type MonitorState,
+  type MonitorType,
+  type MonitorVisibility,
+} from './monitor-model'
+
+export function MonitorAudience({ visibility }: { visibility: MonitorVisibility }) {
+  const intl = useIntl()
+  const hidden = visibility === 'hidden'
+  const Icon = hidden ? LockClosedIcon : EyeIcon
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {hidden
+        ? intl.formatMessage({
+            id: 'admin.status.monitors.form.teamOnly',
+            defaultMessage: 'Team only',
+          })
+        : visibility === 'segments'
+          ? intl.formatMessage({
+              id: 'admin.status.monitors.form.segments',
+              defaultMessage: 'Segments',
+            })
+          : intl.formatMessage({
+              id: 'admin.status.monitors.form.statusPage',
+              defaultMessage: 'On the status page',
+            })}
+    </span>
+  )
+}
 
 const STATE_COLOR: Record<MonitorState, string> = {
   up: COMPONENT_STATUS_COLORS.operational,
@@ -57,7 +88,7 @@ export function typeLabel(intl: IntlShape, type: MonitorType): string {
     case 'inbound':
       return intl.formatMessage({
         id: 'admin.status.monitors.type.inbound',
-        defaultMessage: 'Inbound alert',
+        defaultMessage: 'Webhook',
       })
     case 'manual':
       return intl.formatMessage({
@@ -92,6 +123,23 @@ export function durationLabel(intl: IntlShape, ms: number): string {
         { count: value }
       )
   }
+}
+
+/** Configured intervals must be exact. Only elapsed times round down. */
+export function exactDuration(intl: IntlShape, seconds: number): string {
+  if (seconds % 60 || seconds < 60) {
+    return intl.formatMessage(
+      { id: 'admin.status.monitors.duration.seconds', defaultMessage: '{count} s' },
+      { count: intl.formatNumber(seconds) }
+    )
+  }
+  if (seconds % 3600) {
+    return intl.formatMessage(
+      { id: 'admin.status.monitors.duration.minutes', defaultMessage: '{count} min' },
+      { count: intl.formatNumber(seconds / 60) }
+    )
+  }
+  return durationLabel(intl, seconds * 1000)
 }
 
 /** The toast line when a call fails with no message written for people. */

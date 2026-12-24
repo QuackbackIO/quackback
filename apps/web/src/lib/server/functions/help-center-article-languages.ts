@@ -75,8 +75,10 @@ export const getArticleTranslationFn = createServerFn({ method: 'GET' })
   .validator(articleTranslationLocaleSchema)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    const { getArticleTranslation } =
-      await import('@/lib/server/domains/help-center/help-center-translations.service')
+    const [{ getArticleTranslation }, { translationBody }] = await Promise.all([
+      import('@/lib/server/domains/help-center/help-center-translations.service'),
+      import('@/lib/server/domains/help-center/help-center-locale.query'),
+    ])
     const row = await getArticleTranslation(data.articleId as KbArticleId, data.locale)
     if (!row) return null
     return {
@@ -84,7 +86,8 @@ export const getArticleTranslationFn = createServerFn({ method: 'GET' })
       title: row.title,
       description: row.description,
       content: row.content,
-      contentJson: row.contentJson,
+      // A translation saved as Markdown only (0.16.1 saved those) has no rich body.
+      contentJson: translationBody(row),
       status: row.status,
       updatedAt: row.updatedAt.toISOString(),
     }

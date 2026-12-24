@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
+import { IntlProvider } from 'react-intl'
+import ar from '@/locales/ar.json'
 import { StatusVisibilityCard } from '../status-visibility-card'
 import { StatusDangerCard } from '../status-danger-card'
 import { StatusNotificationsCard } from '../status-notifications-card'
 import { StatusMessengerCard } from '../status-messenger-card'
-import { IntlProvider } from 'react-intl'
 import { DEFAULT_STATUS_SETTINGS } from '@/lib/shared/status-settings'
 
 const { clearMutateAsync } = vi.hoisted(() => ({
@@ -56,7 +58,7 @@ afterEach(() => {
 
 describe('StatusVisibilityCard', () => {
   it('uses the shared visibility vocabulary', () => {
-    render(<StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    renderInEnglish(<StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
     expect(screen.getByRole('radio', { name: /Everyone/ }).getAttribute('aria-checked')).toBe(
       'true'
     )
@@ -67,7 +69,7 @@ describe('StatusVisibilityCard', () => {
 
   it('maps tiles to the stored audience values', () => {
     const onChange = vi.fn()
-    render(<StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />)
+    renderInEnglish(<StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />)
     fireEvent.click(screen.getByRole('radio', { name: /Signed-in users/ }))
     expect(onChange).toHaveBeenLastCalledWith({ audience: 'authenticated' })
     fireEvent.click(screen.getByRole('radio', { name: /Specific segments/ }))
@@ -75,7 +77,7 @@ describe('StatusVisibilityCard', () => {
   })
 
   it('shows the segment picker only for the segments audience', () => {
-    const { rerender } = render(
+    const { rerender } = renderInEnglish(
       <StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
     )
     expect(screen.queryByTestId('segment-select')).toBeNull()
@@ -91,7 +93,7 @@ describe('StatusVisibilityCard', () => {
 
 describe('StatusDangerCard', () => {
   it('does not clear until the confirm dialog is accepted', () => {
-    render(<StatusDangerCard />)
+    renderInEnglish(<StatusDangerCard />)
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }))
     expect(clearMutateAsync).not.toHaveBeenCalled()
     expect(screen.getByText('Delete incident history?')).toBeTruthy()
@@ -102,21 +104,31 @@ describe('StatusDangerCard', () => {
 
 describe('StatusNotificationsCard', () => {
   it('shows the address status email comes from', () => {
-    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    renderInEnglish(
+      <StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+    )
     expect(screen.getByText('sender for status')).toBeTruthy()
   })
 })
 
 describe('StatusNotificationsCard emails link', () => {
   it('is titled Emails and keeps its switch', () => {
-    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    renderInEnglish(
+      <StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+    )
     expect(screen.getByRole('heading', { name: 'Emails' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Notifications' })).toBeNull()
-    expect(screen.getByRole('switch', { name: 'Email notifications' })).toBeTruthy()
+    expect(
+      screen.getByRole('switch', {
+        name: 'Email subscribers when an incident is published or maintenance is scheduled',
+      })
+    ).toBeTruthy()
   })
 
   it('links to the Status group of Settings > Email', () => {
-    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    renderInEnglish(
+      <StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+    )
     expect(screen.getByRole('link', { name: /All emails/ }).getAttribute('href')).toBe(
       '/admin/settings/email?tab=emails#group-status'
     )
@@ -124,18 +136,30 @@ describe('StatusNotificationsCard emails link', () => {
 
   it('hides the link from a viewer who cannot open the Email page', () => {
     permissions = ['feedback.view']
-    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    renderInEnglish(
+      <StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+    )
     expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
+
+describe('the status page settings in the teammate language', () => {
+  it('reads the visibility card and the danger zone in Arabic', () => {
+    render(
+      <IntlProvider locale="ar" messages={ar}>
+        <StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+        <StatusDangerCard />
+      </IntlProvider>
+    )
+    expect(screen.getByText('من يمكنه رؤية صفحة الحالة.')).toBeTruthy()
+    expect(screen.getByText('شرائح محددة')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'مسح السجل' })).toBeTruthy()
   })
 })
 
 describe('StatusMessengerCard', () => {
   const renderCard = (onChange = vi.fn()) =>
-    render(
-      <IntlProvider locale="en">
-        <StatusMessengerCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />
-      </IntlProvider>
-    )
+    renderInEnglish(<StatusMessengerCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />)
 
   it('defaults to showing every incident', () => {
     renderCard()

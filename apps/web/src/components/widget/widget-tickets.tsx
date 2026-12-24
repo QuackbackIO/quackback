@@ -20,10 +20,7 @@ import { StageChip } from '@/components/shared/ticket-stage'
 import { cn } from '@/lib/shared/utils'
 import { WidgetTicketListSkeleton } from './widget-skeletons'
 
-/** The own-tickets list query key (shared with the Home recent-tickets card). */
-export function widgetMyTicketsKey(sessionVersion: number) {
-  return ['widget', 'myTickets', sessionVersion] as const
-}
+import { widgetMyTicketsKey } from './widget-tickets-query'
 
 /**
  * The Tickets tab — the signed-in requester's own tickets, newest-activity
@@ -120,7 +117,7 @@ export function WidgetTickets({
                           className="shrink-0 text-[11px] text-muted-foreground/60"
                         />
                       </span>
-                      <span className="mt-1 flex items-center gap-1.5">
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5">
                         {changed && (
                           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
                         )}
@@ -134,7 +131,7 @@ export function WidgetTickets({
                           {t.reference}
                         </span>
                         {changed && (
-                          <span className="sr-only">
+                          <span className="text-[11px] text-muted-foreground">
                             <FormattedMessage
                               id="widget.tickets.stageChanged"
                               defaultMessage="Status changed since your last visit"

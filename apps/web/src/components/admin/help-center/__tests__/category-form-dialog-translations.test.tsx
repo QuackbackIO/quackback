@@ -6,7 +6,8 @@
  * and never its own. Each language shows whether it has a name yet.
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -40,19 +41,21 @@ vi.mock('@/components/ui/select', () => ({
     <option value={value}>{children}</option>
   ),
 }))
+const listTranslations = vi.hoisted(() =>
+  vi.fn(async () => [{ locale: 'fr', name: 'Compte', description: 'Votre profil' }])
+)
 vi.mock('@/lib/server/functions/help-center-translations', () => ({
   getCategoryTranslationStatusesFn: vi.fn(async () => [
     { locale: 'de', status: 'untranslated', updatedAt: null },
     { locale: 'fr', status: 'translated', updatedAt: null },
   ]),
-  listCategoryTranslationsFn: vi.fn(async () => [
-    { locale: 'fr', name: 'Compte', description: null },
-  ]),
+  listCategoryTranslationsFn: listTranslations,
   upsertCategoryTranslationFn: vi.fn(),
   deleteCategoryTranslationFn: vi.fn(),
 }))
 
 import { CategoryFormDialog } from '../category-form-dialog'
+import { CategoryTranslationsSection } from '../category-translations-section'
 
 afterEach(cleanup)
 
@@ -62,7 +65,7 @@ it('offers the main language and not its own to a collection left in an old main
   client.setQueryData(['settings', 'helpCenterConfig'], {
     locales: { default: 'de', additional: ['en', 'fr'] },
   })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={client}>
       <CategoryFormDialog
         open
@@ -90,5 +93,39 @@ it('offers the main language and not its own to a collection left in an old main
   await waitFor(() => expect(tabs[0]).toHaveAttribute('aria-selected', 'true'))
 
   fireEvent.click(tabs[1])
+  await waitFor(() => expect(screen.getByLabelText('Name in Français')).toHaveValue('Compte'))
+})
+
+it('keeps a typed name and loads the untouched description before saving', async () => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  listTranslations.mockImplementationOnce(async () => {
+    await pending
+    return [{ locale: 'de', name: 'Konto', description: 'Dein Profil' }]
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  renderInEnglish(
+    <QueryClientProvider client={client}>
+      <CategoryTranslationsSection categoryId={'kb_category_1' as KbCategoryId} />
+    </QueryClientProvider>
+  )
+
+  const name = await screen.findByLabelText('Name in Deutsch')
+  fireEvent.change(name, { target: { value: 'Neues Konto' } })
+  const save = screen.getByRole('button', { name: 'Save Deutsch name' })
+  const allowedEarly = !save.hasAttribute('disabled')
+  release()
+
+  await waitFor(() =>
+    expect(screen.getByLabelText('Description in Deutsch')).toHaveValue('Dein Profil')
+  )
+  expect(name).toHaveValue('Neues Konto')
+  expect(allowedEarly).toBe(false)
+  expect(save).toBeEnabled()
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Français' }))
+  expect(screen.getByLabelText('Name in Français')).not.toHaveValue('Neues Konto')
   await waitFor(() => expect(screen.getByLabelText('Name in Français')).toHaveValue('Compte'))
 })

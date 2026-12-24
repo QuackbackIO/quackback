@@ -5,7 +5,8 @@
  * of silently leaving the dialog or checkbox where it was.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // Server functions reach the client as a plain Error carrying only the message.
@@ -67,7 +68,7 @@ function renderRouter(channels: Channel[], notificationChannels: NotificationCha
       />
     </QueryClientProvider>
   )
-  const result = render(ui(channels))
+  const result = renderInEnglish(ui(channels))
   return { ...result, refreshChannels: (list: Channel[]) => result.rerender(ui(list)) }
 }
 
@@ -165,7 +166,7 @@ describe('NotificationChannelRouter', () => {
       [{ channelId: 'c1', events: [{ eventType: 'post.created', enabled: true }], boardIds: null }]
     )
 
-    fireEvent.click(screen.getByText('general'))
+    fireEvent.click(screen.getByRole('button', { name: 'general' }))
     fireEvent.click(await screen.findByRole('button', { name: /remove channel/i }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(failure)).toBeTruthy()

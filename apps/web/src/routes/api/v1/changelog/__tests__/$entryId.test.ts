@@ -4,12 +4,21 @@ import type { ChangelogId } from '@quackback/ids'
 const mockWithApiKeyAuth = vi.fn()
 const mockGetChangelogById = vi.fn()
 const mockUpdateChangelog = vi.fn()
+const mockApiKeyHolds = vi.fn()
+const mockTranslationSummaries = vi.fn().mockResolvedValue([])
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
+vi.mock('@/lib/server/domains/changelog/changelog-translation-api', () => ({
+  parseChangelogLocale: (raw: string) => raw.toLowerCase(),
+  changelogEntriesInLanguage: async () => new Map(),
+  changelogTranslationSummariesFor: async () => new Map(),
+  listChangelogTranslationSummaries: (...args: unknown[]) => mockTranslationSummaries(...args),
+}))
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
+  apiKeyHolds: (...args: unknown[]) => mockApiKeyHolds(...args),
 }))
 vi.mock('@/lib/server/domains/changelog/changelog.service', () => ({
   getChangelogById: (...args: unknown[]) => mockGetChangelogById(...args),
@@ -21,6 +30,7 @@ vi.mock('@/lib/server/domains/changelog/changelog.service', () => ({
 // real contentJson -> markdown serialization, including image nodes.
 
 import { Route } from '../$entryId'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 type Handlers = {
   GET: (args: { request: Request; params: { entryId: string } }) => Promise<Response>
@@ -118,6 +128,63 @@ describe('GET /api/v1/changelog/:entryId — markdown image output', () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.data.linkedPosts).toEqual([linkedPost(POST_A, 'Dark mode request')])
+  })
+})
+
+describe('PATCH /api/v1/changelog/:entryId — translations', () => {
+  const auth = { principalId: 'principal_x', role: 'team' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWithApiKeyAuth.mockResolvedValue(auth)
+    mockUpdateChangelog.mockResolvedValue({ ...baseEntry(), title: 'Updated' })
+  })
+
+  it('returns the translation summaries after the source edit', async () => {
+    mockApiKeyHolds.mockReturnValueOnce(true)
+    const translations = [
+      {
+        locale: 'de',
+        status: 'draft',
+        title: 'Entwurf',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        needsUpdate: true,
+      },
+      {
+        locale: 'fr',
+        status: 'published',
+        title: 'Publié',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        needsUpdate: true,
+      },
+    ]
+    mockTranslationSummaries.mockResolvedValueOnce(translations)
+
+    const res = await PATCH({
+      request: patchRequest({ title: 'Updated' }),
+      params: { entryId: ENTRY_ID },
+    })
+
+    expect(res.status).toBe(200)
+    expect((await res.json()).data).toMatchObject({ title: 'Updated', translations })
+    expect(mockApiKeyHolds).toHaveBeenCalledWith(auth, 'changelog.view_draft')
+    expect(mockTranslationSummaries).toHaveBeenCalledWith(ENTRY_ID)
+    expect(mockUpdateChangelog.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTranslationSummaries.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('updates without fetching translations when the key cannot read drafts', async () => {
+    mockApiKeyHolds.mockReturnValueOnce(false)
+
+    const res = await PATCH({
+      request: patchRequest({ title: 'Updated' }),
+      params: { entryId: ENTRY_ID },
+    })
+
+    expect(res.status).toBe(200)
+    expect((await res.json()).data).toMatchObject({ title: 'Updated', translations: [] })
+    expect(mockTranslationSummaries).not.toHaveBeenCalled()
   })
 })
 
@@ -234,5 +301,32 @@ describe('PATCH /api/v1/changelog/:entryId — announceOnLauncher', () => {
     })
     expect(res.status).toBe(400)
     expect(mockUpdateChangelog).not.toHaveBeenCalled()
+  })
+})
+
+describe('PATCH /api/v1/changelog/:entryId: content length', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWithApiKeyAuth.mockResolvedValue({ principalId: 'principal_x', role: 'team' })
+    mockUpdateChangelog.mockResolvedValue(baseEntry())
+  })
+
+  it('refuses content longer than the limit, and says how long it may be', async () => {
+    const res = await PATCH({
+      request: patchRequest({ content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1) }),
+      params: { entryId: ENTRY_ID },
+    })
+
+    expect(res.status).toBe(400)
+    expect(JSON.stringify(await res.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(mockUpdateChangelog).not.toHaveBeenCalled()
+  })
+
+  it('takes content as long as the limit', async () => {
+    const content = 'a'.repeat(MAX_MARKDOWN_LENGTH)
+    const res = await PATCH({ request: patchRequest({ content }), params: { entryId: ENTRY_ID } })
+
+    expect(res.status).toBe(200)
+    expect(mockUpdateChangelog.mock.calls[0][1]).toMatchObject({ content })
   })
 })

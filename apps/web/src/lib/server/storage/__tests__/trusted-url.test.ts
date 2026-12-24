@@ -14,8 +14,12 @@ const mockConfig = {
 
 vi.mock('@/lib/server/config', () => ({ config: mockConfig }))
 
-const { isTrustedAttachmentUrl, namesPipelineFile, PIPELINE_FILES_PREFIX } =
-  await import('@/lib/server/storage/trusted-url')
+const {
+  isTrustedAttachmentUrl,
+  isTrustedInlineMediaUrl,
+  namesPipelineFile,
+  PIPELINE_FILES_PREFIX,
+} = await import('@/lib/server/storage/trusted-url')
 const { withWorkspace } = await import('@/lib/server/__tests__/workspace-scope')
 
 beforeEach(() => {
@@ -103,11 +107,44 @@ describe('namesPipelineFile', () => {
     expect(namesPipelineFile('https://cdn.example.com/files/a.pdf')).toBe(false)
   })
 
+  it('matches a file a post or comment owns, which is no more a bare URL than a staged one', () => {
+    expect(namesPipelineFile('/api/storage/attachments/2026/12/a.txt?read=x&exp=1')).toBe(true)
+    expect(namesPipelineFile('https://old.example.com/api/storage/attachments/a.txt')).toBe(true)
+    expect(namesPipelineFile('/api/storage/attachments-old/a.txt')).toBe(false)
+    expect(namesPipelineFile('/api/storage/post-media/attachments/a.png')).toBe(false)
+  })
+
   it('matches a pipeline key under the public bucket URL', () => {
     mockConfig.s3PublicUrl = 'https://minio.example.com/app-bucket'
     expect(namesPipelineFile('https://minio.example.com/app-bucket/files/2026/10/a.pdf')).toBe(true)
     expect(namesPipelineFile('https://minio.example.com/app-bucket/files%2F2026/a.pdf')).toBe(true)
     expect(namesPipelineFile('https://minio.example.com/app-bucket/chat-images/a.png')).toBe(false)
     expect(namesPipelineFile('https://minio.example.com/other-bucket/files/a.pdf')).toBe(false)
+  })
+})
+
+describe('keys with an empty path segment', () => {
+  // `/api/storage//files/<key>` names the key `/files/<key>`: no prefix, so
+  // neither a pipeline file nor any public prefix, and never inline media.
+  const shapes = [
+    '/api/storage//files/2026/12/a.png',
+    '/api/storage/files//2026/12/a.png',
+    '/api/storage/%2Ffiles/2026/12/a.png',
+    'https://app.example.com/api/storage//files/2026/12/a.png?read=x',
+  ]
+
+  it('are neither trusted attachments nor inline media', () => {
+    for (const url of shapes) {
+      expect(isTrustedAttachmentUrl(url), url).toBe(false)
+      expect(isTrustedInlineMediaUrl(url), url).toBe(false)
+    }
+  })
+
+  it('are refused under the public bucket URL too', () => {
+    mockConfig.s3PublicUrl = 'https://minio.example.com/app-bucket'
+    expect(isTrustedInlineMediaUrl('https://minio.example.com/app-bucket//files/a.png')).toBe(false)
+    expect(isTrustedInlineMediaUrl('https://minio.example.com/app-bucket/post-images/a.png')).toBe(
+      true
+    )
   })
 })

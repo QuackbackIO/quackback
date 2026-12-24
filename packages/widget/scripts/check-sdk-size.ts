@@ -14,7 +14,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib'
  * Gzipped (default level) budget for dist/browser.js. Raise it deliberately,
  * in the PR that needs the extra bytes, with the reason in its description.
  */
-export const BUDGET_GZIP_BYTES = 17 * 1024
+export const BUDGET_GZIP_BYTES = 18 * 1024 + 512
 
 /** Present in every React build (element type symbols); absent from the SDK. */
 const REACT_MARKER = 'Symbol.for("react.'

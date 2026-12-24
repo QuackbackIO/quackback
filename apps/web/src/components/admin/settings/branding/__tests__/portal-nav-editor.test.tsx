@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { seedNavEditorItems } from '@/components/public/portal-header-nav'
@@ -40,7 +41,7 @@ describe('servedSectionHosts', () => {
 afterEach(cleanup)
 
 function renderEditor(sectionHosts?: Record<string, string>, linkSectionHosts = false) {
-  return render(
+  return renderInEnglish(
     <PortalNavEditor
       items={seedNavEditorItems(null)}
       onChange={vi.fn()}

@@ -2,7 +2,6 @@
  * Stripe-specific server functions.
  * Stripe uses an API key (no OAuth) — admin pastes their restricted key.
  */
-import { ValidationError } from '@/lib/shared/errors'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -17,24 +16,12 @@ export const saveStripeKeyFn = createServerFn({ method: 'POST' })
     const { saveIntegration } = await import('@/lib/server/integrations/save')
 
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    // Test the key
-    const response = await fetch('https://api.stripe.com/v1/balance', {
-      headers: { Authorization: `Bearer ${data.apiKey}` },
-    })
-
-    if (!response.ok) {
-      throw new ValidationError(
-        'CONNECTION_TEST_FAILED',
-        `Invalid Stripe API key: HTTP ${response.status}`
-      )
-    }
-
+    const { verifyStripe } = await import('@/lib/server/integrations/direct-connection')
+    const verified = await verifyStripe(data)
     await saveIntegration('stripe', {
       principalId: auth.principal.id,
-      accessToken: data.apiKey,
-      config: { workspaceName: 'Stripe' },
+      ...verified,
+      permissions: auth.permissions,
     })
-
     return { success: true }
   })

@@ -1,5 +1,6 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { ClipboardDocumentIcon } from '@heroicons/react/24/outline'
@@ -12,6 +13,7 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { WidgetConnectionRow } from '@/components/admin/settings/widget/widget-connection-row'
 import { WidgetSigningSecret } from '@/components/admin/settings/widget/widget-signing-secret'
+import { WidgetTokenExpiryNotice } from '@/components/admin/settings/widget/widget-token-expiry-notice'
 import { copyWithFallback } from '@/components/admin/activation-action-button'
 import { CopyAgentPromptButton } from '@/components/admin/settings/widget/copy-agent-prompt-button'
 import {
@@ -26,10 +28,15 @@ import { useMintWidgetInstallCode } from '@/lib/client/mutations/settings'
 import { useBaseUrl } from '@/lib/client/hooks/use-root-context'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { settingsPageTitle } from '@/lib/shared/settings-pages'
 
 export function WidgetInstallPage() {
+  const intl = useIntl()
   const baseUrl = useBaseUrl()
   const secretQuery = useSuspenseQuery(settingsQueries.widgetSecret())
+  // Seeded by the route loader. Read without suspending: the page is complete
+  // without it, and it only decides whether the expiry notice shows.
+  const configQuery = useQuery(settingsQueries.widgetConfig())
   const mintInstallCode = useMintWidgetInstallCode()
   // The install status is served only with member.view, which a custom role
   // may lack: such a viewer gets the install steps without the live status.
@@ -62,7 +69,12 @@ export function WidgetInstallPage() {
       const minted = await mintInstallCode.mutateAsync()
       return buildWidgetInstallPrompt(baseUrl ?? '', minted.code)
     } catch {
-      toast.error('Could not copy the install prompt. Try again.')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.widget.installPage.couldNotCopyThe',
+          defaultMessage: 'Could not copy the install prompt. Try again.',
+        })
+      )
       return ''
     }
   }
@@ -71,9 +83,19 @@ export function WidgetInstallPage() {
     setCopyingSnippet(true)
     try {
       await copyWithFallback(snippet)
-      toast.success('Copied')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.widget.installPage.copied',
+          defaultMessage: 'Copied',
+        })
+      )
     } catch {
-      toast.error('Copy failed. Select the text and copy it manually.')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.widget.installPage.copyFailedSelectThe',
+          defaultMessage: 'Copy failed. Select the text and copy it manually.',
+        })
+      )
     } finally {
       setCopyingSnippet(false)
     }
@@ -83,14 +105,20 @@ export function WidgetInstallPage() {
     <>
       <CopyAgentPromptButton getPrompt={agentPrompt} disabled={mintInstallCode.isPending} />
       <p className="mt-3 text-xs text-muted-foreground">
-        The agent installs the widget and turns it on. You never paste the signing secret.{' '}
+        <FormattedMessage
+          id="admin.settings.widget.installPage.agentHint"
+          defaultMessage="The agent installs the widget and turns it on. You never paste the signing secret."
+        />{' '}
         <a
           href={WIDGET_SKILL_REPO}
           target="_blank"
           rel="noreferrer"
           className={`${INLINE_LINK} text-[13px]`}
         >
-          What the agent does
+          <FormattedMessage
+            id="admin.settings.widget.installPage.whatTheAgentDoes"
+            defaultMessage="What the agent does"
+          />
           <NewTabHint />
         </a>
       </p>
@@ -99,8 +127,14 @@ export function WidgetInstallPage() {
 
   const handInstall = (
     <InstallSection
-      title="Install without an agent"
-      description="Copy the snippet, or add the npm package."
+      title={intl.formatMessage({
+        id: 'admin.settings.widget.installPage.installWithoutAnAgent',
+        defaultMessage: 'Install without an agent',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.widget.installPage.copyTheSnippetOr',
+        defaultMessage: 'Copy the snippet, or add the npm package.',
+      })}
     >
       <pre className="max-h-72 overflow-auto rounded-lg bg-muted p-4 text-xs text-muted-foreground">
         <code>{snippet}</code>
@@ -108,41 +142,81 @@ export function WidgetInstallPage() {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => void copySnippet()} disabled={copyingSnippet}>
           <ClipboardDocumentIcon className="h-4 w-4" />
-          {copyingSnippet ? 'Copying…' : 'Copy snippet'}
+          {copyingSnippet
+            ? intl.formatMessage({
+                id: 'admin.settings.widget.installPage.copying',
+                defaultMessage: 'Copying…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.widget.installPage.copySnippet',
+                defaultMessage: 'Copy snippet',
+              })}
         </Button>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        Or add <code className="rounded bg-muted px-1 py-0.5">@quackback/widget</code> and call{' '}
-        <code className="rounded bg-muted px-1 py-0.5">Quackback.init</code> with this instance URL.
+        <FormattedMessage
+          id="admin.settings.widget.installPage.npmHint"
+          defaultMessage="Or add <code>@quackback/widget</code> and call <code>Quackback.init</code> with this instance URL."
+          values={{
+            code: (chunks: ReactNode) => (
+              <code className="rounded bg-muted px-1 py-0.5" dir="ltr">
+                {chunks}
+              </code>
+            ),
+          }}
+        />
       </p>
     </InstallSection>
   )
 
   const secretBlock = secretQuery.data ? (
-    <WidgetSigningSecret secret={secretQuery.data} />
+    <>
+      <WidgetSigningSecret secret={secretQuery.data} />
+      <WidgetTokenExpiryNotice warning={configQuery.data?.tokenExpiryWarning} />
+    </>
   ) : (
     <p className="text-sm text-muted-foreground">
-      Couldn&apos;t load the signing secret. Refresh this page.
+      <FormattedMessage
+        id="admin.settings.widget.installPage.secretLoadFailed"
+        defaultMessage="Couldn't load the signing secret. Refresh this page."
+      />
     </p>
   )
 
   const connectionRows = (
     <SettingRows>
       <SettingRow
-        label="Show on your website"
+        label={intl.formatMessage({
+          id: 'admin.settings.widget.installPage.showOnYourWebsite',
+          defaultMessage: 'Show on your website',
+        })}
         description={
           status.hasWidgetEnabled
-            ? 'On. Change it in Widget settings.'
-            : 'Off. Change it in Widget settings.'
+            ? intl.formatMessage({
+                id: 'admin.settings.widget.installPage.showOn',
+                defaultMessage: 'On. Change it in Widget settings.',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.widget.installPage.showOff',
+                defaultMessage: 'Off. Change it in Widget settings.',
+              })
         }
         control={
           <Button asChild size="sm" variant="outline">
-            <Link to="/admin/settings/widget">Widget settings</Link>
+            <Link to="/admin/settings/widget">
+              <FormattedMessage
+                id="admin.settings.widget.installPage.widgetSettings"
+                defaultMessage="Widget settings"
+              />
+            </Link>
           </Button>
         }
       />
       <WidgetConnectionRow
-        label="Widget connection"
+        label={intl.formatMessage({
+          id: 'admin.settings.widget.installPage.widgetConnection',
+          defaultMessage: 'Widget connection',
+        })}
         status={status}
         enabled={Boolean(status.hasWidgetEnabled)}
         waiting={!installed}
@@ -153,22 +227,46 @@ export function WidgetInstallPage() {
   return (
     <SettingsPage
       page="/admin/settings/widget/install"
-      crumbs={[{ label: 'Widget', to: '/admin/settings/widget' }]}
+      crumbs={[
+        {
+          label: settingsPageTitle(intl, '/admin/settings/widget', 'Widget'),
+          to: '/admin/settings/widget',
+        },
+      ]}
     >
       {installed ? (
         <>
-          <SettingsCard title="Status">{connectionRows}</SettingsCard>
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.status',
+              defaultMessage: 'Status',
+            })}
+          >
+            {connectionRows}
+          </SettingsCard>
 
           <SettingsCard
-            title="Add to another site"
-            description="Or copy a fresh prompt to update the widget."
+            title={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.addToAnotherSite',
+              defaultMessage: 'Add to another site',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.orCopyAFresh',
+              defaultMessage: 'Or copy a fresh prompt to update the widget.',
+            })}
           >
             {agentCta}
           </SettingsCard>
 
           <SettingsCard
-            title="Signing secret"
-            description="Only if you install by hand or need to rotate it."
+            title={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.signingSecret',
+              defaultMessage: 'Signing secret',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.onlyIfYouInstall',
+              defaultMessage: 'Only if you install by hand or need to rotate it.',
+            })}
           >
             {secretBlock}
           </SettingsCard>
@@ -178,15 +276,27 @@ export function WidgetInstallPage() {
       ) : (
         <>
           <SettingsCard
-            title="1. Copy the prompt for your agent"
-            description="Paste it into the coding agent in your app."
+            title={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.step1Title',
+              defaultMessage: '1. Copy the prompt for your agent',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.step1Description',
+              defaultMessage: 'Paste it into the coding agent in your app.',
+            })}
           >
             {agentCta}
           </SettingsCard>
 
           <SettingsCard
-            title="2. Open a page on your site"
-            description="After the agent finishes. Localhost is fine."
+            title={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.step2Title',
+              defaultMessage: '2. Open a page on your site',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.installPage.step2Description',
+              defaultMessage: 'After the agent finishes. Localhost is fine.',
+            })}
           >
             {canReadStatus ? connectionRows : null}
           </SettingsCard>
@@ -195,8 +305,14 @@ export function WidgetInstallPage() {
             {handInstall}
             <div className="border-t border-border/50">
               <InstallSection
-                title="Signing secret"
-                description="Skip this unless you are installing by hand."
+                title={intl.formatMessage({
+                  id: 'admin.settings.widget.installPage.signingSecret',
+                  defaultMessage: 'Signing secret',
+                })}
+                description={intl.formatMessage({
+                  id: 'admin.settings.widget.installPage.skipThisUnlessYou',
+                  defaultMessage: 'Skip this unless you are installing by hand.',
+                })}
               >
                 {secretBlock}
               </InstallSection>
@@ -220,7 +336,7 @@ function InstallSection({
 }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-6">
+      <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-start sm:px-6">
         <span>
           <span className="block text-sm font-medium">{title}</span>
           {description && (

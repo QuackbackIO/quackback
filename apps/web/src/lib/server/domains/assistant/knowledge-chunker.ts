@@ -40,7 +40,23 @@ interface Piece {
   heading: string | null
 }
 
-const MARKDOWN_HEADING = /^#{1,6}\s+(.+?)\s*#*$/
+const MARKDOWN_HEADING_OPEN = /^#{1,6}\s/
+
+/**
+ * The title of a markdown heading line (`## Title`, `## Title ##`), or null for
+ * any other line. `line` has its whitespace collapsed to single spaces and
+ * trimmed. Closing `#` marks and the space before them are not part of the
+ * title, and a title made only of `#` is its first `#`.
+ */
+function markdownHeadingTitle(line: string): string | null {
+  const open = MARKDOWN_HEADING_OPEN.exec(line)
+  if (!open) return null
+  const rest = line.slice(open[0].length)
+  let end = rest.length
+  while (end > 0 && rest[end - 1] === '#') end--
+  if (end > 0 && rest[end - 1] === ' ') end--
+  return rest.slice(0, Math.max(end, 1))
+}
 
 /** A title-like line: short, few words, starts with a capital or digit, no closing punctuation. */
 function looksLikeHeading(line: string): boolean {
@@ -82,10 +98,10 @@ function toPieces(text: string): Piece[] {
       blockStart = true
       continue
     }
-    const md = MARKDOWN_HEADING.exec(line)
-    if (md) {
+    const title = markdownHeadingTitle(line)
+    if (title !== null) {
       // A markdown heading is context for the passages under it, not passage text.
-      heading = md[1].slice(0, HEADING_MAX_CHARS)
+      heading = title.slice(0, HEADING_MAX_CHARS)
       blankBefore = true
       blockStart = true
       continue

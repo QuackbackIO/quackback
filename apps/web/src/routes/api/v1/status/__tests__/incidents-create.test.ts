@@ -72,3 +72,31 @@ describe('POST /api/v1/status/incidents with a deleted service', () => {
     expect(json.error.message).not.toMatch(/refresh/i)
   })
 })
+
+describe('POST /api/v1/status/incidents naming a service twice', () => {
+  it('refuses the request with a 400 before anything is created', async () => {
+    const componentId = 'status_component_01h455vb4pex5vsknk084sn02q'
+    const res = await POST({
+      request: makeRequest({
+        kind: 'incident',
+        title: 'Errors',
+        status: 'investigating',
+        body: 'Looking into it.',
+        affectedComponents: [
+          { componentId, componentStatus: 'major_outage' },
+          { componentId, componentStatus: 'partial_outage' },
+        ],
+      }),
+    })
+
+    expect(res.status).toBe(400)
+    const json = (await res.json()) as {
+      error: { code: string; details: { errors: Record<string, string[]> } }
+    }
+    expect(json.error.code).toBe('BAD_REQUEST')
+    expect(json.error.details.errors.affectedComponents).toEqual([
+      'Each affected component can be listed only once',
+    ])
+    expect(mockCreateIncident).not.toHaveBeenCalled()
+  })
+})

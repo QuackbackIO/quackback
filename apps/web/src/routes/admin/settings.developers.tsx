@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { useIntl } from 'react-intl'
 import { ClientOnly, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -19,6 +20,7 @@ import { settingsQueries } from '@/lib/client/queries/settings'
 import { readBatch } from '@/lib/client/queries/read-batch'
 import { useBaseUrl, useCloudEnabled } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // The two guides are long and sit on the Webhooks and MCP tabs, so they load
 // with their tab rather than with the Keys tab every visit opens on.
@@ -72,12 +74,17 @@ export const Route = createFileRoute('/admin/settings/developers')({
       ensureBillingCatalogue(queryClient, context.billingEnabled),
     ])
 
-    return { webhooksEntitled: entitlements.webhooks, mcpEntitled: entitlements.mcpServer }
+    return {
+      webhooksEntitled: entitlements.webhooks,
+      mcpEntitled: entitlements.mcpServer,
+      ...(await seedAdminAreas(context.personLocale, 'adminDeveloperSettings')),
+    }
   },
   component: ApiPage,
 })
 
 function ApiPage() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const navigate = useNavigate()
   const canViewWebhooks = usePermission(PERMISSIONS.WEBHOOK_VIEW)
@@ -120,9 +127,28 @@ function ApiPage() {
         className="space-y-6"
       >
         <TabsList>
-          <TabsTrigger value="keys">Keys</TabsTrigger>
-          {canViewWebhooks && <TabsTrigger value="webhooks">Webhooks</TabsTrigger>}
-          {canManageMcp && <TabsTrigger value="mcp">MCP</TabsTrigger>}
+          <TabsTrigger value="keys">
+            {intl.formatMessage({
+              id: 'admin.settings.developers.page.tabKeys',
+              defaultMessage: 'Keys',
+            })}
+          </TabsTrigger>
+          {canViewWebhooks && (
+            <TabsTrigger value="webhooks">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabWebhooks',
+                defaultMessage: 'Webhooks',
+              })}
+            </TabsTrigger>
+          )}
+          {canManageMcp && (
+            <TabsTrigger value="mcp">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabMcp',
+                defaultMessage: 'MCP',
+              })}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="keys" className="space-y-6">

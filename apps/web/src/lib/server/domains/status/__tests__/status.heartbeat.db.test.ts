@@ -50,7 +50,14 @@ import {
   rotateHeartbeatPingUrl,
   runHeartbeatSweep,
 } from '../status.heartbeat'
-import { databaseIngestLiveness, type IngestLivenessStore } from '../status.ingest-liveness'
+import type postgres from 'postgres'
+import {
+  boundByArrival,
+  createRegistryIngestLiveness,
+  databaseIngestLiveness,
+  type IngestLivenessStore,
+} from '../status.ingest-liveness'
+import { clearFleetStateRefusal, fleetStateRefusals } from '../status.fleet-state'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from '../status.monitor-sources'
 import { generateHeartbeatToken } from '../monitor/heartbeat-token'
 import type { MonitorSourceRegistry } from '../status.monitor-sources'
@@ -342,6 +349,42 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(await sweep(6 * MINUTE - 1)).toEqual({ down: 0, held: 1 })
     expect(await sweep(6 * MINUTE)).toEqual({ down: 1, held: 0 })
     expect((await state(id)).state).toBe('down')
+  })
+
+  it('with a fleet id, holds a miss until a whole window has passed since the workspace arrived', async () => {
+    const { id, token } = await heartbeat({ intervalSeconds: 60 })
+    await ping(token, 0)
+    // The fleet's ingest has been alive for an hour, but this workspace only
+    // entered its directory at 4:00: pings sent before then went elsewhere.
+    const arrived = boundByArrival(liveness, () => at(4 * MINUTE))
+    expect(await nextHeartbeatMissAt(at(5 * MINUTE), arrived)).toEqual(at(6 * MINUTE))
+    expect(await runHeartbeatSweep(at(5 * MINUTE), arrived)).toEqual({ down: 0, held: 1 })
+    expect(await runHeartbeatSweep(at(6 * MINUTE - 1), arrived)).toEqual({ down: 0, held: 1 })
+    expect((await state(id)).state).toBe('up')
+    // A workspace the directory does not hold is never judged.
+    const absent = boundByArrival(liveness, () => null)
+    expect(await runHeartbeatSweep(at(6 * MINUTE), absent)).toEqual({ down: 0, held: 1 })
+    expect(await runHeartbeatSweep(at(6 * MINUTE), arrived)).toEqual({ down: 1, held: 0 })
+    expect((await state(id)).state).toBe('down')
+  })
+
+  it('with a fleet id and no per-fleet liveness table, confirms no Down and opens no downtime', async () => {
+    const missing = (() =>
+      Promise.reject(
+        Object.assign(new Error('relation does not exist'), { code: '42P01' })
+      )) as unknown as postgres.Sql
+    const refused = createRegistryIngestLiveness(() => missing, 'fleet-a')
+    try {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      expect(await nextHeartbeatMissAt(at(30 * MINUTE), refused)).toEqual(at(2 * MINUTE))
+      expect(await runHeartbeatSweep(at(30 * MINUTE), refused)).toEqual({ down: 0, held: 1 })
+      expect((await state(id)).state).toBe('up')
+      expect(await openDowntime(id)).toBeUndefined()
+      expect(fleetStateRefusals()).toContain('ingestLiveness')
+    } finally {
+      clearFleetStateRefusal('ingestLiveness')
+    }
   })
 
   it('a Down judged on an older ping is stale once a newer ping is stored', async () => {

@@ -179,7 +179,7 @@ test.describe('trackers', () => {
 
       const admin = await asPerson('admin')
       await openInInbox(admin, tracker.id, tracker.title)
-      await admin.getByRole('button', { name: 'Note', exact: true }).click()
+      await admin.getByRole('button', { name: 'Internal note', exact: true }).click()
       await admin.getByRole('menuitemradio', { name: 'Reply all' }).click()
       const text = `Fix is rolling out ${marker}`
       const composer = admin.locator('.ProseMirror[contenteditable="true"]').first()

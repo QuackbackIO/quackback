@@ -1,3 +1,4 @@
+import { countInboundAddressSlots } from '../channel-accounts/inbound-addresses'
 import { TierLimitError } from '../../errors/tier-limit-error'
 import { getAiBudgetStatus } from '../ai/ai-budget'
 import { aiAllowance, type AiCreditsState } from '@/lib/shared/billing/ai-credits'
@@ -10,16 +11,7 @@ import {
   monitorIntervalWithinPlan,
   statusMonitorLimitError,
 } from './status-monitor-limits'
-import {
-  and,
-  channelAccounts,
-  db,
-  emailSendingDomains,
-  eq,
-  isNull,
-  sql,
-  statusComponents,
-} from '@/lib/server/db'
+import { db, emailSendingDomains, sql, statusComponents } from '@/lib/server/db'
 
 interface EnforceCountLimitArgs {
   /** Null = unlimited. */
@@ -113,7 +105,7 @@ export async function canUseCheckedMonitors(): Promise<boolean> {
   return checkedMonitorsAllowed(await getTierLimits())
 }
 
-/** A monitor interval raised to the plan's floor, never below 30 seconds. */
+/** A monitor interval raised to the plan's floor, never below 60 seconds. */
 export async function clampMonitorInterval(seconds: number): Promise<number> {
   return monitorIntervalWithinPlan(seconds, await getTierLimits())
 }
@@ -182,19 +174,7 @@ export async function enforceInboundEmailAddressLimit(
     limit,
     name: 'maxInboundEmailAddresses',
     friendly: 'inbound email addresses',
-    currentCount: async () => {
-      const [row] = await exec
-        .select({ count: sql<number>`count(*)::int` })
-        .from(channelAccounts)
-        .where(
-          and(
-            eq(channelAccounts.role, 'inbound'),
-            eq(channelAccounts.channel, 'email'),
-            isNull(channelAccounts.deletedAt)
-          )
-        )
-      return row?.count ?? 0
-    },
+    currentCount: () => countInboundAddressSlots(exec),
   })
 }
 

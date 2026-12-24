@@ -59,10 +59,16 @@ vi.mock('@tanstack/react-router', () => ({
     className?: string
     [key: string]: unknown
   }) => {
-    const text = [children]
-      .flat()
-      .filter((part) => typeof part === 'string')
-      .join('')
+    // The label's words, also when they sit in an element of their own.
+    const words = (node: React.ReactNode): string =>
+      typeof node === 'string'
+        ? node
+        : Array.isArray(node)
+          ? node.map(words).join('')
+          : node && typeof node === 'object' && 'props' in node
+            ? words((node.props as { children?: React.ReactNode }).children)
+            : ''
+    const text = words(children)
     linkRenders.push(text || to)
     return (
       <a href={to} className={className} {...(rest as React.HTMLAttributes<HTMLAnchorElement>)}>

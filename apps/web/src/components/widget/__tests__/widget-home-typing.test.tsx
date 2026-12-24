@@ -46,6 +46,7 @@ vi.mock('@/lib/client/widget-auth', () => ({
   getWidgetAuthHeaders: () => ({ Authorization: 'Bearer test' }),
 }))
 vi.mock('@/lib/client/widget-bridge', () => ({ sendToHost: vi.fn() }))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ usePostTranslationOn: () => false }))
 vi.mock('../use-widget-image-upload', () => ({
   useWidgetMediaUpload: () => ({ upload: vi.fn() }),
   WidgetSessionError: class WidgetSessionError extends Error {},
@@ -159,6 +160,8 @@ function similarSearches() {
 describe('widget home title', () => {
   it('does not re-render the composer per keystroke in the title', async () => {
     renderHome()
+    // Let the initial popular posts query finish before measuring typing.
+    await screen.findByText('No posts yet')
     typeTitle('D')
     await screen.findByTestId('editor')
 

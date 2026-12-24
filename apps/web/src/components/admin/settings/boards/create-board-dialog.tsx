@@ -1,3 +1,5 @@
+import { errorText } from '@/lib/client/error-text'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useRouter, useNavigate } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
@@ -50,6 +52,7 @@ export function CreateBoardDialog({
   redirectOnCreate = true,
   onCreated,
 }: CreateBoardDialogProps = {}) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
   const isOpen = controlledOpen ?? internalOpen
@@ -105,21 +108,46 @@ export function CreateBoardDialog({
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       {(!isControlled || trigger) && (
-        <DialogTrigger asChild>{trigger ?? <NewButton noun="board" />}</DialogTrigger>
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <NewButton noun="board">
+              <FormattedMessage
+                id="admin.settings.channels.createBoard.newBoard"
+                defaultMessage="New board"
+              />
+            </NewButton>
+          )}
+        </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-lg">
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
             <DialogHeader>
-              <DialogTitle>New board</DialogTitle>
+              <DialogTitle>
+                <FormattedMessage
+                  id="admin.settings.channels.createBoard.title"
+                  defaultMessage="New board"
+                />
+              </DialogTitle>
               <DialogDescription>
-                Create a new feedback board to collect ideas from your users.
+                <FormattedMessage
+                  id="admin.settings.channels.createBoard.description"
+                  defaultMessage="Create a new feedback board to collect ideas from your users."
+                />
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-4">
               {mutation.isError && (
-                <FormError message={mutation.error?.message ?? 'An error occurred'} />
+                <FormError
+                  message={errorText(
+                    mutation.error,
+                    intl.formatMessage({
+                      id: 'admin.settings.channels.createBoard.createFailed',
+                      defaultMessage: "Couldn't create the board. Try again.",
+                    })
+                  )}
+                />
               )}
 
               <FormField
@@ -127,9 +155,20 @@ export function CreateBoardDialog({
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Board name</FormLabel>
+                    <FormLabel>
+                      <FormattedMessage
+                        id="admin.settings.channels.createBoard.name"
+                        defaultMessage="Board name"
+                      />
+                    </FormLabel>
                     <FormControl>
-                      <Input placeholder="Feature Requests" {...field} />
+                      <Input
+                        placeholder={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.namePlaceholder',
+                          defaultMessage: 'Feature Requests',
+                        })}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -141,10 +180,18 @@ export function CreateBoardDialog({
                 name="description"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Description</FormLabel>
+                    <FormLabel>
+                      <FormattedMessage
+                        id="admin.settings.channels.createBoard.descriptionLabel"
+                        defaultMessage="Description"
+                      />
+                    </FormLabel>
                     <FormControl>
                       <Textarea
-                        placeholder="Share your ideas and vote on features"
+                        placeholder={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.descriptionPlaceholder',
+                          defaultMessage: 'Share your ideas and vote on features',
+                        })}
                         rows={3}
                         {...field}
                       />
@@ -159,19 +206,36 @@ export function CreateBoardDialog({
                 name="preset"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Access</FormLabel>
+                    <FormLabel>
+                      <FormattedMessage
+                        id="admin.settings.channels.createBoard.access"
+                        defaultMessage="Access"
+                      />
+                    </FormLabel>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <PresetTile
                         active={field.value === 'public'}
-                        label="Everyone"
-                        description="Anyone can view. Sign-in for vote, comment, submit."
+                        label={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.everyone',
+                          defaultMessage: 'Everyone',
+                        })}
+                        description={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.everyoneDescription',
+                          defaultMessage: 'Anyone can view. Sign-in for vote, comment, submit.',
+                        })}
                         icon={<GlobeAltIcon className="h-3.5 w-3.5" />}
                         onClick={() => field.onChange('public')}
                       />
                       <PresetTile
                         active={field.value === 'private'}
-                        label="Team only"
-                        description="Workspace members only. Hidden from the portal."
+                        label={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.teamOnly',
+                          defaultMessage: 'Team only',
+                        })}
+                        description={intl.formatMessage({
+                          id: 'admin.settings.channels.createBoard.teamOnlyDescription',
+                          defaultMessage: 'Workspace members only. Hidden from the portal.',
+                        })}
                         icon={<LockClosedIcon className="h-3.5 w-3.5" />}
                         onClick={() => field.onChange('private')}
                       />
@@ -186,24 +250,46 @@ export function CreateBoardDialog({
                   id="customize-access"
                   checked={customize}
                   onCheckedChange={(v) => setCustomize(v === true)}
-                  aria-label="Customize access after create"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.settings.channels.createBoard.customize',
+                    defaultMessage: 'Customize access after create',
+                  })}
                 />
                 <Label
                   htmlFor="customize-access"
                   className="cursor-pointer text-xs font-normal text-muted-foreground"
                 >
-                  Customize access after create
-                  <span className="ml-1">open the Access tab to fine-tune.</span>
+                  <FormattedMessage
+                    id="admin.settings.channels.createBoard.customize"
+                    defaultMessage="Customize access after create"
+                  />
+                  <span className="ms-1">
+                    <FormattedMessage
+                      id="admin.settings.channels.createBoard.customizeHint"
+                      defaultMessage="open the Access tab to fine-tune."
+                    />
+                  </span>
                 </Label>
               </div>
             </div>
 
             <DialogFooter>
               <Button type="button" size="sm" variant="ghost" onClick={() => setIsOpen(false)}>
-                Cancel
+                <FormattedMessage
+                  id="admin.settings.channels.createBoard.cancel"
+                  defaultMessage="Cancel"
+                />
               </Button>
               <Button type="submit" size="sm" disabled={mutation.isPending}>
-                {mutation.isPending ? 'Creating...' : 'Create board'}
+                {mutation.isPending
+                  ? intl.formatMessage({
+                      id: 'admin.settings.channels.createBoard.creating',
+                      defaultMessage: 'Creating…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.channels.createBoard.create',
+                      defaultMessage: 'Create board',
+                    })}
               </Button>
             </DialogFooter>
           </form>
@@ -234,7 +320,7 @@ function PresetTile({ active, label, description, icon, onClick }: PresetTilePro
       aria-label={label}
       aria-pressed={active}
       className={cn(
-        'flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors',
+        'flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-start transition-colors',
         active
           ? 'border-primary bg-primary/10'
           : 'border-border bg-muted/30 hover:bg-muted/60 cursor-pointer'

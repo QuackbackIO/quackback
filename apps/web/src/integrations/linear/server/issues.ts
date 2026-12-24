@@ -1,13 +1,11 @@
+import { trackerSearch } from '@/lib/server/integrations/tracker-items'
 import { integrationFetch } from '@/lib/server/integrations/sync/transport'
-/**
- * Linear issue-tracker capability: issue creation. No `parseRef` on purpose —
- * Linear's inbound webhook identifies issues by internal UUID (`data.id`),
- * which a pasted URL cannot supply, so manual linking is not offered. The
- * create path is fine: the GraphQL response returns the UUID, so a created
- * issue's link row lands in the correct externalId namespace for inbound
- * status sync.
- */
-import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
+// Linear links use the inspected UUID, never a URL slug, for inbound webhook identity.
+import type {
+  IssueTrackerCapability,
+  ParsedIssueRef,
+  TrackerSearch,
+} from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
 import { logger } from '@/lib/server/logger'
 
@@ -56,12 +54,16 @@ async function linearGraphql(
 }
 
 export const linearIssues: IssueTrackerCapability = {
-  async inspect({ auth, reference }) {
+  async inspect({ auth, reference, includeLabels }) {
+    reference =
+      /^https?:\/\/linear\.app\/[^/]+\/issue\/([a-zA-Z][a-zA-Z0-9]*-\d+)(?:[/?#]|$)/i.exec(
+        reference
+      )?.[1] ?? reference
     if (!/^(?:[a-zA-Z][a-zA-Z0-9]*-\d+|[a-fA-F0-9-]{36})$/.test(reference))
       throw new Error('Use the Linear issue identifier or model UUID')
     const result = await linearGraphql(
       String(auth.accessToken),
-      'query SyncIssue($id: String!) { issue(id: $id) { id identifier url title description updatedAt team { id } } }',
+      `query SyncIssue($id: String!) { issue(id: $id) { id identifier url title description updatedAt team { id } assignee { name avatarUrl } state { name } ${includeLabels ? 'labels(first: 250) { nodes { name } }' : ''} } }`,
       { id: reference }
     )
     const issue = result.data?.issue as
@@ -70,9 +72,12 @@ export const linearIssues: IssueTrackerCapability = {
           identifier: string
           url: string
           title: string
+          labels?: { nodes: { name: string }[] }
           description: string | null
           updatedAt: string
           team: { id: string }
+          state?: { name: string }
+          assignee?: { name: string; avatarUrl?: string } | null
         }
       | undefined
     if (result.errors?.length || !issue || issue.team.id !== auth.channelId)
@@ -82,6 +87,9 @@ export const linearIssues: IssueTrackerCapability = {
       externalDisplayId: issue.identifier,
       externalUrl: issue.url,
       title: issue.title,
+      ...(includeLabels ? { labels: issue.labels?.nodes.map((x) => x.name) ?? [] } : {}),
+      state: issue.state?.name,
+      assignee: issue.assignee,
       content: issue.description ?? '',
       version: issue.updatedAt,
     }
@@ -108,3 +116,31 @@ export const linearIssues: IssueTrackerCapability = {
     return { externalId: issue.id, externalDisplayId: issue.identifier, externalUrl: issue.url }
   },
 }
+
+export const searchIssues: TrackerSearch = trackerSearch(
+  linearIssues,
+  /^(?:[\w]+-\d+|[a-fA-F0-9-]{36})$|^https?:\/\//,
+  async ({ accessToken, config, query }) => {
+    const result = await linearGraphql(
+      accessToken,
+      String.raw`query LinkedIssues($filter: IssueFilter!) {
+        issues(first: 10, filter: $filter) {
+          nodes { id identifier title url team { id } }
+        }
+      }`,
+      { filter: { team: { id: { eq: config.channelId } }, title: { containsIgnoreCase: query } } }
+    )
+    if (result.errors?.length) throw issueError('TRACKER_SEARCH_FAILED', {})
+    const issues = result.data?.issues as {
+      nodes: { id: string; identifier: string; title: string; url: string; team: { id: string } }[]
+    }
+    return issues.nodes
+      .filter((item) => item.team.id === config.channelId)
+      .map((item) => ({
+        externalId: item.id,
+        displayId: item.identifier,
+        title: item.title,
+        url: item.url,
+      }))
+  }
+)

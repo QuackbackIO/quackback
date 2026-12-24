@@ -137,7 +137,7 @@ beforeEach(() => {
 })
 
 describe('requestStatusEmailSubscriptionFn', () => {
-  it('asks for a page subscription with the visitor address and language', async () => {
+  it("asks for a page subscription with the visitor address, not the browser's language", async () => {
     await expect(request({ data: { email: 'you@example.com', scope: 'page' } })).resolves.toEqual({
       requested: true,
     })
@@ -145,7 +145,6 @@ describe('requestStatusEmailSubscriptionFn', () => {
       email: 'you@example.com',
       target: { scope: 'page' },
       ip: '203.0.113.9',
-      acceptLanguage: 'de',
     })
   })
 

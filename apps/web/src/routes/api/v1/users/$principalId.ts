@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { directoryPermissionsForKey } from '@/lib/server/domains/api/people-access'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
@@ -12,6 +13,7 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PrincipalId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 
 const updateUserSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -19,6 +21,7 @@ const updateUserSchema = z.object({
   emailVerified: z.boolean().optional(),
   externalId: z.string().max(255).nullable().optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
+  language: z.enum(SUPPORTED_LOCALES).nullable().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/users/$principalId')({
@@ -30,7 +33,7 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_VIEW })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_VIEW })
 
           const principalId = parseTypeId<PrincipalId>(
             params.principalId,
@@ -41,7 +44,9 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
           const { getPortalUserDetail } = await import('@/lib/server/domains/users/user.detail')
           const { parseUserAttributes } = await import('@/lib/server/domains/users/user.attributes')
 
-          const user = await getPortalUserDetail(principalId)
+          const user = await getPortalUserDetail(principalId, {
+            permissions: directoryPermissionsForKey(auth),
+          })
 
           if (!user) {
             return notFoundResponse('User')

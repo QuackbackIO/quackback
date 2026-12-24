@@ -1,0 +1,217 @@
+import { object, Problem, sanitize } from '../result'
+import type { IdentityResponse } from './wire.generated'
+
+// The pinned schema names the current server's flags. Older installations
+// can return a subset. Treat an absent capability as unknown, never granted.
+export type Identity = Omit<IdentityResponse, 'capabilities'> & {
+  capabilities: Partial<IdentityResponse['capabilities']>
+}
+export type Deployment = NonNullable<Identity['deployment']>
+export type Hosting = Deployment['hosting']
+
+export function isHosting(v: unknown): v is Hosting {
+  return v === 'cloud' || v === 'self-hosted'
+}
+export function hostLabel(hosting?: Hosting) {
+  return hosting === 'cloud'
+    ? 'Cloud'
+    : hosting === 'self-hosted'
+      ? 'Self-hosted'
+      : 'Hosting unknown'
+}
+export function workspaceName(v: unknown) {
+  if (typeof v !== 'string') return undefined
+  const name = sanitize(v).replace(/\s+/g, ' ').trim().slice(0, 220)
+  return name || undefined
+}
+export function deployment(v: unknown): Deployment | undefined {
+  if (v == null) return undefined
+  if (
+    !object(v) ||
+    !isHosting(v.hosting) ||
+    !Number.isSafeInteger(v.protocol) ||
+    typeof v.protocol !== 'number' ||
+    v.protocol < 1 ||
+    typeof v.billing !== 'boolean' ||
+    typeof v.browserLogin !== 'boolean' ||
+    typeof v.canUpgrade !== 'boolean' ||
+    typeof v.canManageBilling !== 'boolean' ||
+    !object(v.entitlements) ||
+    Object.values(v.entitlements).some((value) => typeof value !== 'boolean')
+  )
+    throw new Problem('invalid_response', 'The server returned incomplete workspace capabilities.')
+  const entitlements = Object.fromEntries(
+    Object.entries(v.entitlements).filter(([key]) => /^[a-zA-Z][a-zA-Z0-9]{0,63}$/.test(key))
+  ) as Record<string, boolean>
+  return {
+    protocol: v.protocol,
+    hosting: v.hosting,
+    browserLogin: v.browserLogin,
+    billing: v.billing,
+    canUpgrade: v.canUpgrade,
+    canManageBilling: v.canManageBilling,
+    entitlements,
+  }
+}
+
+export function destinationLabel(
+  origin: string,
+  name?: string,
+  id?: string,
+  hosting?: Hosting,
+  profile?: string
+) {
+  return [hostLabel(hosting), name, id, origin, profile && 'profile ' + profile]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+const planRequirements = new Map([
+  ['audit list', 'auditLog'],
+  // The server gates discovery and creation. After a plan change, keep
+  // management of individual macros available for cleanup.
+  ['macros list', 'aiDrafts'],
+  ['macros create', 'aiDrafts'],
+  ['webhooks create', 'webhooks'],
+  ['workflows create', 'workflows'],
+])
+const planLabels: Record<string, string> = {
+  apiAccess: 'API access',
+  webhooks: 'Webhook creation',
+  workflows: 'Workflow creation',
+  aiAssistant: 'AI Assistant',
+  auditLog: 'Audit log',
+  aiDrafts: 'Macro library',
+}
+export function deploymentRestriction(
+  command: string,
+  d: Deployment | undefined,
+  billingManager = false
+): string | undefined {
+  if (!d) return
+  // A managed workspace can temporarily lack its subscription data. Looking
+  // up a receipt only needs the original personal key and billing permission.
+  if (command === 'billing review' && d.hosting === 'cloud') return
+  if (command.startsWith('billing ') && (!d.billing || d.hosting !== 'cloud'))
+    return 'Cloud billing is unavailable on this workspace.'
+  // The provider decides plan-specific eligibility when reviewing a change.
+  // These are the same prerequisites as the server's reviewSelection.
+  // Keep saved reviews accessible for reconciliation after the plan changes.
+  if (billingManager && command.startsWith('billing ')) {
+    if (command === 'billing portal' && !d.canManageBilling)
+      return 'This subscription does not offer the billing portal.'
+    if (command === 'billing trial' && !d.canUpgrade)
+      return 'This subscription does not offer new trials.'
+    if (
+      !d.canManageBilling &&
+      !d.canUpgrade &&
+      /^billing (upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(command)
+    )
+      return 'This subscription does not accept new changes.'
+  }
+  const key = planRequirements.get(command)
+  if (key && d.entitlements[key] === false)
+    return (
+      (planLabels[key] ?? key) +
+      ' is outside this workspace’s plan. A different key cannot enable it.'
+    )
+  return undefined
+}
+
+type Feature = { feature: string; state: 'available' | 'unavailable' | 'unknown'; reason: string }
+export function diagnostics(me: Identity | null) {
+  const d = me?.deployment
+  const rows: Feature[] = []
+  const add = (
+    feature: string,
+    flag: boolean | undefined,
+    ready: string,
+    blocked: string,
+    unknown = 'Server did not report support.'
+  ) => {
+    rows.push({
+      feature,
+      state: flag === undefined ? 'unknown' : flag ? 'available' : 'unavailable',
+      reason: flag === undefined ? unknown : flag ? ready : blocked,
+    })
+  }
+  add(
+    'Profiles and writes',
+    !!me,
+    'Workspace identity verified. Each operation checks its own grants.',
+    'A verified GET /me response is required.'
+  )
+  add(
+    'Browser login',
+    d && d.protocol === 1 ? d.browserLogin : undefined,
+    'Approve scoped personal access in this workspace.',
+    'Personal key creation is disabled.',
+    d ? 'Use a compatible CLI and server version.' : 'Use a scoped key with --url.'
+  )
+  for (const [label, flag, need] of [
+    [
+      'Feedback import',
+      'importPosts',
+      'settings management, private feedback, post creation and author assignment',
+    ],
+    [
+      'Draft import',
+      'importDrafts',
+      'settings management, article read and Help Center management',
+    ],
+    ['Workspace export', 'exportCreate', 'write:exports and access to all included data'],
+  ] as const) {
+    add(
+      label,
+      me?.capabilities[flag],
+      'Authority verified. Resource and quota checks still apply.',
+      'Check key scopes and role permissions for ' + need + '.'
+    )
+  }
+  const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && me.scopes !== null
+  add(
+    'Cloud billing',
+    d
+      ? d.hosting === 'cloud' && d.billing && billingKey && me?.capabilities.billingRead === true
+      : undefined,
+    'Read subscription status. Changes require a billing review.',
+    d?.hosting === 'self-hosted'
+      ? 'Only Cloud workspaces have a subscription.'
+      : !d?.billing
+        ? 'Billing is unavailable on this workspace.'
+        : 'Use a personal key with read:billing and billing.manage.'
+  )
+  if (d?.hosting === 'cloud') {
+    add(
+      'Upgrade',
+      billingKey &&
+        d.billing &&
+        (d.canUpgrade || d.canManageBilling) &&
+        me?.capabilities.billingManage === true,
+      'Request a billing review before confirming.',
+      'Check write:billing, billing.manage and available plan changes.'
+    )
+    add(
+      'Manage subscription',
+      billingKey && d.billing && d.canManageBilling && me?.capabilities.billingManage === true,
+      'Subscription management is enabled.',
+      'Requires a manageable subscription and billing authority.'
+    )
+  }
+  add(
+    'Operator setup',
+    me ? false : undefined,
+    '',
+    'This workspace is already configured. Setup needs an unclaimed self-hosted installation and its operator token.'
+  )
+  for (const [feature, enabled] of Object.entries(d?.entitlements ?? {})) {
+    if (!enabled)
+      add(
+        Object.hasOwn(planLabels, feature) ? planLabels[feature]! : feature,
+        false,
+        '',
+        'Outside the current plan. Local permissions cannot add it.'
+      )
+  }
+  return rows
+}

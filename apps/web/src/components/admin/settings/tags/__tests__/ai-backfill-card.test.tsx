@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { Board, PostTag } from '@/lib/shared/db-types'
 
 const mockBackfill = vi.fn()
@@ -46,12 +47,12 @@ async function pickBoard(optionText: string) {
 
 describe('<AiBackfillCard>', () => {
   it('renders nothing when no tag carries an AI prompt', () => {
-    const { container } = render(<AiBackfillCard tags={[PLAIN_TAG]} boards={BOARDS} />)
+    const { container } = renderInEnglish(<AiBackfillCard tags={[PLAIN_TAG]} boards={BOARDS} />)
     expect(container.firstChild).toBeNull()
   })
 
   it('applies AI tags to the chosen board in one action', async () => {
-    render(<AiBackfillCard tags={[PROMPTED_TAG, PLAIN_TAG]} boards={BOARDS} />)
+    renderInEnglish(<AiBackfillCard tags={[PROMPTED_TAG, PLAIN_TAG]} boards={BOARDS} />)
 
     await pickBoard('Bug Reports')
     fireEvent.click(screen.getByRole('button', { name: /apply to untagged posts/i }))
@@ -64,7 +65,7 @@ describe('<AiBackfillCard>', () => {
 
   it('tells the admin when untagged posts remain after the batch', async () => {
     mockBackfill.mockResolvedValue({ scanned: 50, tagged: 12, hasMore: true })
-    render(<AiBackfillCard tags={[PROMPTED_TAG]} boards={BOARDS} />)
+    renderInEnglish(<AiBackfillCard tags={[PROMPTED_TAG]} boards={BOARDS} />)
 
     await pickBoard('Feature Requests')
     fireEvent.click(screen.getByRole('button', { name: /apply to untagged posts/i }))

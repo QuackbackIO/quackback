@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
+import { updateWidgetConfigSchema } from '@/lib/shared/schemas/widget-settings'
 import type { WidgetHomeCard } from '@/lib/shared/types/settings'
 
 const { HomeCardsList } = await import('../home-cards-list')
@@ -18,7 +20,7 @@ const cards: WidgetHomeCard[] = [
 function setup(overrides: Partial<Parameters<typeof HomeCardsList>[0]> = {}) {
   const onChange = vi.fn()
   const user = userEvent.setup()
-  render(<HomeCardsList cards={cards} onChange={onChange} {...overrides} />)
+  renderInEnglish(<HomeCardsList cards={cards} onChange={onChange} {...overrides} />)
   return { onChange, user }
 }
 
@@ -141,12 +143,81 @@ describe('HomeCardsList', () => {
     expect(screen.queryByRole('menuitem', { name: 'Hide' })).toBeNull()
   })
 
-  it('adds a blank link card', async () => {
+  it('keeps a new link local until the form has a valid destination', async () => {
     const { onChange, user } = setup()
     await user.click(screen.getByRole('button', { name: 'Add link card' }))
+    const dialog = await screen.findByRole('dialog')
+    const url = within(dialog).getByLabelText('URL')
+    const save = within(dialog).getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(onChange).not.toHaveBeenCalled()
+    for (const value of [
+      'mailto:hello@example.test',
+      'https://name@example.test/path',
+      'http:/example.test',
+      'https://example.test/a b',
+    ]) {
+      await user.clear(url)
+      await user.type(url, value)
+      expect(save).toBeDisabled()
+      expect(url).toHaveAttribute('aria-invalid', 'true')
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'Enter a full http:// or https:// URL.'
+      )
+      await user.keyboard('{Enter}')
+      expect(onChange).not.toHaveBeenCalled()
+    }
+    await user.clear(url)
+    await user.type(url, ' https://example.test/new ')
+    await user.click(save)
+    expect(onChange).toHaveBeenCalledOnce()
     const next = onChange.mock.calls[0][0] as WidgetHomeCard[]
-    expect(next).toHaveLength(4)
-    expect(next[3]).toMatchObject({ type: 'link', title: '', url: '' })
+    expect(next.slice(0, 3)).toEqual(cards)
+    expect(next[3]).toMatchObject({ type: 'link', url: 'https://example.test/new' })
+    expect(updateWidgetConfigSchema.safeParse({ home: { cards: next } }).success).toBe(true)
+  })
+
+  it('discards a draft when the dialog closes', async () => {
+    const { onChange, user } = setup()
+    await user.click(screen.getByRole('button', { name: 'Add link card' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('URL'), 'https://example.test/discard')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Add link card' }))
+    expect(within(await screen.findByRole('dialog')).getByLabelText('URL')).toHaveValue('')
+  })
+
+  it('can fix and remove several legacy addresses in one valid save', async () => {
+    const old: WidgetHomeCard[] = [
+      cards[0],
+      {
+        id: 'help',
+        type: 'link',
+        title: 'Help',
+        url: 'mailto:support@example.test',
+        audience: 'identified',
+      },
+      cards[1],
+      { id: 'help', type: 'link', title: 'Contact', url: 'tel:123' },
+      cards[2],
+    ]
+    const { onChange, user } = setup({ cards: old })
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    await user.type(screen.getByRole('textbox', { name: '1. Help' }), 'https://example.test/help')
+    expect(save).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: 'Remove 2. Contact' }))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(save)
+    const next = onChange.mock.calls[0][0]
+    expect(next).toEqual([
+      cards[0],
+      { ...old[1], url: 'https://example.test/help' },
+      cards[1],
+      cards[2],
+    ])
+    expect(updateWidgetConfigSchema.safeParse({ home: { cards: next } }).success).toBe(true)
   })
 
   it('disables adding past eight cards', () => {

@@ -5,6 +5,8 @@
  * stays a portal user). The Roles card, the preview rail and the lockout
  * guard all read the same answer from here.
  */
+import { type IntlShape, type MessageDescriptor } from 'react-intl'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import type { ClaimRoleRule } from '@/lib/shared/oidc-claim-mapping'
 import { SYSTEM_ROLES } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
@@ -14,10 +16,10 @@ import { DEFAULT_PROVISION_ROLE } from '@/lib/shared/sso-mapping-preview'
  *  names its role by id. */
 export type RoleRuleDraft = ClaimRoleRule
 
-export const ROLE_PRESET_LABELS: Record<Role, string> = {
-  admin: 'Admin',
-  member: 'Member',
-  user: 'Portal user',
+export const ROLE_PRESET_LABELS: Record<Role, MessageDescriptor> = {
+  admin: { id: 'admin.settings.workspace.roleOutcome.admin', defaultMessage: 'Admin' },
+  member: { id: 'admin.settings.workspace.roleOutcome.member', defaultMessage: 'Member' },
+  user: { id: 'admin.settings.workspace.roleOutcome.portalUser', defaultMessage: 'Portal user' },
 }
 
 /** The default role sign-in applies: the saved one, else `DEFAULT_PROVISION_ROLE`. */
@@ -47,8 +49,10 @@ export function isEmailAtDomains(
 }
 
 /** What a rule naming a deleted role (or the Owner preset) does: nothing. */
-export const MISSING_ROLE_NOTE =
-  'Role no longer exists. This rule changes nothing until you pick another role.'
+export const MISSING_ROLE_NOTE: MessageDescriptor = {
+  id: 'admin.settings.workspace.roleOutcome.missingRoleNote',
+  defaultMessage: 'Role no longer exists. This rule changes nothing until you pick another role.',
+}
 
 /**
  * The roles a rule may name, as the preview takes them. The Owner preset is
@@ -105,21 +109,49 @@ export function signInRoleOutcome({
  *  `unsaved`, "Admin (rule 1, unsaved)" and so on. */
 export function describeSignInRole(
   outcome: SignInRoleOutcome,
-  { unsaved = false }: { unsaved?: boolean } = {}
+  { unsaved = false, intl = ENGLISH_INTL }: { unsaved?: boolean; intl?: IntlShape } = {}
 ): string {
-  const note = (why: string | null) => {
-    const parts = [why, unsaved ? 'unsaved' : null].filter(Boolean)
-    return parts.length > 0 ? ` (${parts.join(', ')})` : ''
+  const saved = unsaved ? 'no' : 'yes'
+  if (outcome.source === 'none') {
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.roleOutcome.none',
+        defaultMessage: '{role}{saved, select, no { (unsaved)} other {}}',
+      },
+      { role: intl.formatMessage(ROLE_PRESET_LABELS.user), saved }
+    )
   }
-  if (outcome.source === 'none') return `${ROLE_PRESET_LABELS.user}${note(null)}`
   if (outcome.source === 'unchanged') {
-    return `No change${note(`rule ${outcome.ruleIndex + 1} names a role that no longer exists`)}`
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.roleOutcome.unchanged',
+        defaultMessage:
+          'No change (rule {rule} names a role that no longer exists{saved, select, no {, unsaved} other {}})',
+      },
+      { rule: outcome.ruleIndex + 1, saved }
+    )
   }
   const name =
     outcome.source === 'rule' && outcome.roleId
-      ? (outcome.roleName ?? 'Custom role')
-      : ROLE_PRESET_LABELS[outcome.role]
-  return `${name}${note(
-    outcome.source === 'rule' ? `rule ${outcome.ruleIndex + 1}` : 'verified domain'
-  )}`
+      ? (outcome.roleName ??
+        intl.formatMessage({
+          id: 'admin.settings.workspace.roleOutcome.customRole',
+          defaultMessage: 'Custom role',
+        }))
+      : intl.formatMessage(ROLE_PRESET_LABELS[outcome.role])
+  return outcome.source === 'rule'
+    ? intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.roleOutcome.byRule',
+          defaultMessage: '{role} (rule {rule}{saved, select, no {, unsaved} other {}})',
+        },
+        { role: name, rule: outcome.ruleIndex + 1, saved }
+      )
+    : intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.roleOutcome.byDomain',
+          defaultMessage: '{role} (verified domain{saved, select, no {, unsaved} other {}})',
+        },
+        { role: name, saved }
+      )
 }

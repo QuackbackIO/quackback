@@ -109,6 +109,10 @@ export default defineConfig({
     command: 'bun --env-file=../../.env vite dev --host 0.0.0.0 --port 3000',
     url: `${baseURL}/api/health/ready`,
     reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === '1' || !process.env.CI,
+    // The widget specs open the test-only host page (/e2e/widget), which is
+    // served only with this flag on a loopback BASE_URL. A server started by
+    // hand needs it in its own environment.
+    env: { E2E_HARNESS: '1' },
     timeout: 180 * 1000,
   },
 

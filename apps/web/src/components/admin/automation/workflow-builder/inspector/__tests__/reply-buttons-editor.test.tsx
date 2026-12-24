@@ -9,7 +9,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { ReplyButtonsEditor } from '../reply-buttons-editor'
 import { createStep, newTree, type TreeStep } from '../../../workflow-graph'
 
@@ -31,8 +32,8 @@ function StatefulEditor({ initial }: { initial: ReplyButtonsStep }) {
 
 function renderEditor() {
   const tree = newTree()
-  const step = createStep(tree, 'reply_buttons') as ReplyButtonsStep
-  render(<StatefulEditor initial={step} />)
+  const step = createStep(tree, 'reply_buttons', intl) as ReplyButtonsStep
+  renderInEnglish(<StatefulEditor initial={step} />)
   return step
 }
 
@@ -74,13 +75,13 @@ describe('ReplyButtonsEditor', () => {
 
   it('warns past the 8-button soft cap without blocking', () => {
     const tree = newTree()
-    const step = createStep(tree, 'reply_buttons') as ReplyButtonsStep
+    const step = createStep(tree, 'reply_buttons', intl) as ReplyButtonsStep
     const manyPaths = Array.from({ length: 9 }, (_, i) => ({
       key: `option_${i + 1}`,
       label: `Option ${i + 1}`,
       steps: [],
     }))
-    render(<StatefulEditor initial={{ ...step, paths: manyPaths }} />)
+    renderInEnglish(<StatefulEditor initial={{ ...step, paths: manyPaths }} />)
     expect(screen.getByText(/is a lot to scan at once/)).toBeInTheDocument()
   })
 })

@@ -4,6 +4,7 @@
  * Friendly name before Post ("Checkout API health is down"), the public title
  * after.
  */
+import type { ReactNode } from 'react'
 import type { IntlShape } from 'react-intl'
 import type { LocalDateFormatter } from '@/components/ui/local-date'
 import {
@@ -12,6 +13,7 @@ import {
   LIFECYCLE_LABEL,
 } from '@/components/portal/status/status-colors'
 import type { LinkableIncident, LinkTargetSummary } from '@/lib/client/queries/status-links'
+import { writtenName } from '../written-parts'
 
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 const DAY_TIME: Intl.DateTimeFormatOptions = {
@@ -24,16 +26,16 @@ const DAY_TIME: Intl.DateTimeFormatOptions = {
 type Target = Pick<LinkTargetSummary, 'posted' | 'name'> & { end?: LinkTargetSummary['end'] }
 
 /** The incident's name as the team reads it at this stage. */
-export function linkedTargetName(intl: IntlShape, t: Target): string {
-  if (t.posted) return t.name
+export function linkedTargetName(intl: IntlShape, t: Target): ReactNode {
+  if (t.posted) return writtenName(t.name)
   return t.end
     ? intl.formatMessage(
         { id: 'admin.status.incidents.wasDown', defaultMessage: '{name} was down' },
-        { name: t.name }
+        { name: writtenName(t.name) }
       )
     : intl.formatMessage(
         { id: 'admin.status.incidents.isDown', defaultMessage: '{name} is down' },
-        { name: t.name }
+        { name: writtenName(t.name) }
       )
 }
 

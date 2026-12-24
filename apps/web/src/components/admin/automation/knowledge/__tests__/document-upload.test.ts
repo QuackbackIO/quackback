@@ -98,18 +98,30 @@ describe('uploadKnowledgeDocument', () => {
   })
 
   it('stops before any byte moves when the server refuses the start', async () => {
-    start.mockResolvedValue({ ok: false, error: 'The file is too large. The limit is 50 MB.' })
+    start.mockResolvedValue({
+      ok: false,
+      error: 'The file is too large. The limit is 50 MB.',
+      code: 'too_large',
+    })
     const result = await uploadKnowledgeDocument({ file, mimeType: PDF })
-    expect(result).toEqual({ ok: false, error: 'The file is too large. The limit is 50 MB.' })
+    expect(result).toEqual({
+      ok: false,
+      error: 'The file is too large. The limit is 50 MB.',
+      code: 'too_large',
+    })
     expect(send).not.toHaveBeenCalled()
   })
 
   it('reports a refused direct upload, and never confirms a failed PUT', async () => {
     start.mockResolvedValueOnce({ ok: true, mode: 'direct', uploadUrl: '/u' })
-    send.mockResolvedValueOnce({ status: 413, json: { ok: false, error: 'Too big' } })
+    send.mockResolvedValueOnce({
+      status: 413,
+      json: { ok: false, error: 'Too big', code: 'too_large' },
+    })
     expect(await uploadKnowledgeDocument({ file, mimeType: PDF })).toEqual({
       ok: false,
       error: 'Too big',
+      code: 'too_large',
     })
 
     start.mockResolvedValueOnce({
@@ -123,6 +135,7 @@ describe('uploadKnowledgeDocument', () => {
     expect(await uploadKnowledgeDocument({ file, mimeType: PDF })).toEqual({
       ok: false,
       error: null,
+      code: null,
     })
 
     // Local storage reads the bytes and says why it refused them.
@@ -135,11 +148,12 @@ describe('uploadKnowledgeDocument', () => {
     })
     send.mockResolvedValueOnce({
       status: 400,
-      json: { error: 'File content does not match its type' },
+      json: { error: 'File content does not match its type', code: 'unsupported_type' },
     })
     expect(await uploadKnowledgeDocument({ file, mimeType: PDF })).toEqual({
       ok: false,
       error: 'File content does not match its type',
+      code: 'unsupported_type',
     })
     expect(confirm).not.toHaveBeenCalled()
   })

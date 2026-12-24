@@ -78,7 +78,7 @@ export const RoadmapColumn = memo(function RoadmapColumn({
                   {icon}
                 </span>
               )}
-              {title}
+              <span dir="auto">{title}</span>
             </span>
             {subtitle && <p className="text-xs text-muted-foreground/70">{subtitle}</p>}
           </div>

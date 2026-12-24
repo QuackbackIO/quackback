@@ -1,5 +1,6 @@
 import type { StoredBillingProjection } from '@/lib/shared/db-types'
 import {
+  ADD_ON_ENTITLEMENTS,
   BILLING_STATUSES,
   ENTITLEMENT_KEYS,
   PLAN_CATALOGUE,
@@ -28,6 +29,8 @@ export const PROJECTED_LIMIT_KEYS = [
   'maxStatusMonitors',
   'minStatusMonitorIntervalSeconds',
   'maxStatusMonitorLocations',
+  'portalInvitesPerDay',
+  'teamInvitesPerDay',
 ] as const satisfies readonly (keyof TierLimits)[]
 
 /**
@@ -42,6 +45,8 @@ const UNLIMITED_WHEN_ABSENT = new Set<string>([
   'maxStatusMonitors',
   'minStatusMonitorIntervalSeconds',
   'maxStatusMonitorLocations',
+  'portalInvitesPerDay',
+  'teamInvitesPerDay',
 ])
 
 /**
@@ -214,7 +219,8 @@ export function projectionAccessEnded(
 
 /**
  * The entitlements in force at `now`: the projection's own until its access
- * window ends, then the Free plan's grants (`PLAN_CATALOGUE.free`). The
+ * window ends, then the Free plan's grants (`PLAN_CATALOGUE.free`) and any
+ * add-on, which is bought on its own and outlives a trial or grant. The
  * commercial config and the tier features both read a lapse through here, so
  * they agree on every Free grant.
  */
@@ -223,7 +229,8 @@ export function entitlementsAt(
   now: Date
 ): Partial<Record<EntitlementKey, boolean>> {
   if (!projectionAccessEnded(projection, now)) return projection.entitlements
-  return Object.fromEntries(PLAN_CATALOGUE.free.grants.map((grant) => [grant, true]))
+  const addOns = ADD_ON_ENTITLEMENTS.filter((key) => projection.entitlements[key] === true)
+  return Object.fromEntries([...PLAN_CATALOGUE.free.grants, ...addOns].map((key) => [key, true]))
 }
 
 /** Exact-expiry resolution from local state; no control-plane call or sweeper. */

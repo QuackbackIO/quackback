@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
@@ -28,7 +29,7 @@ const roadmapColumnSchema = z.object({
   name: z.string().min(1).max(100),
   icon: z.string().max(50).nullable().optional(),
   color: z.string().min(1).max(50),
-  position: z.number().int().min(0),
+  position: PositionSchema,
 })
 
 // Input validation schema

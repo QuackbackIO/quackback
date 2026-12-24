@@ -47,18 +47,28 @@ vi.mock('@/lib/server/config', () => ({
   getBaseUrl: () => 'http://localhost:3000',
 }))
 
+// Reply authors are preloaded before the write. These translation tests stub
+// both DTOs below and never need a real principal or user table.
+vi.mock('../../principals/principal-display', () => ({
+  loadReplyProfiles: vi.fn(async () => ({
+    audiences: new Map(),
+    authors: new Map(),
+    removedTeammates: new Set(),
+  })),
+}))
+
 vi.mock('../conversation.query', () => ({
   conversationToDTO: vi.fn(async (c: { id: string; status: string }) => ({
     id: c.id,
     status: c.status,
   })),
-  toMessageDTO: vi.fn((m: Record<string, unknown>) => ({
+  toMessageDTO: vi.fn((m: Record<string, unknown>, author: unknown) => ({
     id: m.id,
     conversationId: m.conversationId,
     senderType: m.senderType,
     content: m.content,
     contentJson: m.contentJson ?? null,
-    author: { principalId: m.principalId, displayName: null, avatarUrl: null },
+    author,
   })),
   resolveAuthor: vi.fn(async (a: { principalId: string }) => ({
     principalId: a.principalId,
@@ -73,11 +83,17 @@ vi.mock('../conversation.query', () => ({
     }
     return {
       publicAuthor: author,
-      supportAuthor: author,
-      customerAuthor: author,
+      supportAuthor: { ...author, displayName: 'Private agent' },
+      customerAuthor: { ...author, displayName: 'Support team' },
       shownAsTeam: false,
     }
   }),
+}))
+
+// An agent reply starts the launch plan's try-out bookkeeping in the
+// background; left real, its import reaches the database after the file ends.
+vi.mock('@/lib/server/domains/onboarding/try-it', () => ({
+  markTriedForTestConversation: vi.fn(async () => {}),
 }))
 
 vi.mock('@/lib/server/db', () => {
@@ -139,7 +155,8 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
-import { sendAgentMessage } from '../conversation.service'
+import { conversationToDTO } from '../conversation.query'
+import { appendAssistantReply, sendAgentMessage } from '../conversation.service'
 
 const conversationId = 'conversation_1' as ConversationId
 const agentPrincipalId = 'principal_agent' as PrincipalId
@@ -216,5 +233,99 @@ describe('sendAgentMessage: the inbox list signal', () => {
     expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
     expect(publishConversationMessage).toHaveBeenCalledTimes(1)
     expect(publishConversationMessage.mock.calls[0]![2]).toEqual({ conversationUpdated: true })
+  })
+})
+
+describe('appendAssistantReply: a translated workflow message reaches an open inbox thread', () => {
+  const bot = { principalId: 'principal_bot' as PrincipalId, displayName: 'Bot', avatarUrl: null }
+
+  it.each(['healthy', 'details unavailable', 'update unavailable'])(
+    'keeps translatedFrom on the inbox-only event (%s)',
+    async (state) => {
+      const failure = new Error('Conversation display failed')
+      if (state === 'details unavailable')
+        vi.mocked(conversationToDTO).mockRejectedValueOnce(failure)
+      if (state === 'update unavailable') publishConversationUpdate.mockRejectedValueOnce(failure)
+      await appendAssistantReply(conversationId, 'Bonjour', bot, {
+        waiting: false,
+        metadata: {
+          block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
+          translatedFrom,
+        },
+      })
+      expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+      expect(emit.emitMessageCreated).toHaveBeenCalledWith(
+        expect.anything(),
+        bot,
+        expect.objectContaining({ content: 'Bonjour' }),
+        expect.objectContaining({ id: conversationId }),
+        false,
+        expect.any(Function)
+      )
+
+      expect(publishConversationMessage).toHaveBeenCalledTimes(1)
+      const [, shared, flags] = publishConversationMessage.mock.calls[0] as [
+        unknown,
+        { visitor: Record<string, unknown>; agent: Record<string, unknown> },
+        { conversationUpdated?: boolean } | undefined,
+      ]
+      expect(shared.visitor.author).toMatchObject({ displayName: 'Support team' })
+      expect(shared.agent.author).toMatchObject({ displayName: 'Private agent' })
+      expect(shared.visitor.translatedFrom).toBeUndefined()
+      expect(shared.agent.translatedFrom).toBeUndefined()
+      expect(!!flags?.conversationUpdated).toBe(state === 'healthy')
+
+      expect(publishAgentConversationEvent).toHaveBeenCalledTimes(1)
+      const [inboxEvent] = publishAgentConversationEvent.mock.calls[0] as [
+        { kind: string; message: Record<string, unknown> },
+      ]
+      expect(inboxEvent.kind).toBe('message_updated')
+      expect(inboxEvent.message.id).toBe('conversation_msg_new')
+      expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
+    }
+  )
+
+  it('still surfaces a failed conversation lookup for an ordinary AI reply', async () => {
+    const failure = new Error('Conversation display failed')
+    vi.mocked(conversationToDTO).mockRejectedValueOnce(failure)
+    await expect(appendAssistantReply(conversationId, 'Hi', bot, { waiting: false })).rejects.toBe(
+      failure
+    )
+    expect(publishConversationMessage).not.toHaveBeenCalled()
+    expect(emit.emitMessageCreated).not.toHaveBeenCalled()
+  })
+
+  it('does not advance or broadcast a workflow reply when its event fails', async () => {
+    const checkpoint = vi.fn()
+    const failure = new Error('Could not save message event')
+    emit.emitMessageCreated.mockRejectedValueOnce(failure)
+    await expect(
+      appendAssistantReply(conversationId, 'Bonjour', bot, {
+        waiting: false,
+        metadata: {
+          block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
+          translatedFrom,
+        },
+        onInserted: checkpoint,
+      })
+    ).rejects.toBe(failure)
+
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(publishConversationMessage).not.toHaveBeenCalled()
+    expect(publishConversationUpdate).not.toHaveBeenCalled()
+    expect(publishAgentConversationEvent).not.toHaveBeenCalled()
+  })
+
+  it('sends no extra event for a message that was not translated', async () => {
+    await appendAssistantReply(conversationId, 'Hi', bot, { waiting: false })
+    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(emit.emitMessageCreated).toHaveBeenCalledWith(
+      expect.anything(),
+      bot,
+      expect.objectContaining({ content: 'Hi' }),
+      expect.objectContaining({ id: conversationId }),
+      false
+    )
+    expect(publishAgentConversationEvent).not.toHaveBeenCalled()
   })
 })

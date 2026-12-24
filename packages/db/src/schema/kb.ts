@@ -34,12 +34,22 @@ const vector = customType<{ data: number[] }>({
 // ============================================
 
 /**
- * Locale -> Postgres regconfig for per-locale keyword FTS. Stock Postgres
- * ships no CJK tokenizer, so zh-cn/zh-tw fall back to 'simple' (whitespace/
- * punctuation tokenizing, no stemming) rather than a language-specific
- * config. This is the single source of truth: {@link localeRegconfigCaseSql}
- * generates the migration's GENERATED column expression from it, and the
- * help-center search service imports it to build matching tsquery calls.
+ * Locale -> Postgres regconfig for per-locale keyword FTS: each language with
+ * a stemmer every supported Postgres ships, by product code. Languages
+ * without one (Chinese, Japanese, Korean, Thai, Polish, Ukrainian and the
+ * rest) fall back to 'simple' (whitespace/punctuation tokens, no stemming,
+ * no stopwords), never to English, whose stemming and stopwords mangle
+ * another language's words. Codes the product has no catalogue for yet are
+ * listed so a new language needs no migration. Every config here ships with
+ * PostgreSQL 14, the oldest the product supports (search-regconfig.db.test
+ * holds its list); estonian, added in Postgres 18, is left out until the
+ * oldest supported Postgres has it.
+ *
+ * This is the single source of truth: {@link localeRegconfigCaseSql}
+ * generates the CASE of the database function `kb_search_vector_v2` (0361)
+ * that fills the search columns, and the help-center search service imports
+ * it to build matching tsquery calls. Changing it means a migration that
+ * replaces that function, and a startup backfill that refills the columns.
  */
 export const LOCALE_TO_REGCONFIG: Record<string, string> = {
   en: 'english',
@@ -50,31 +60,49 @@ export const LOCALE_TO_REGCONFIG: Record<string, string> = {
   ru: 'russian',
   nl: 'dutch',
   'pt-br': 'portuguese',
-  'zh-cn': 'simple',
-  'zh-tw': 'simple',
+  'pt-pt': 'portuguese',
+  da: 'danish',
+  el: 'greek',
+  fi: 'finnish',
+  hu: 'hungarian',
+  id: 'indonesian',
+  it: 'italian',
+  lt: 'lithuanian',
+  nb: 'norwegian',
+  ro: 'romanian',
+  sv: 'swedish',
+  tr: 'turkish',
+  ca: 'catalan',
+  hi: 'hindi',
+  sr: 'serbian',
 }
 
+/** The regconfig for a language with no stemmer: words as written. */
+export const FALLBACK_REGCONFIG = 'simple'
+
 export function regconfigForLocale(locale: string): string {
-  return LOCALE_TO_REGCONFIG[locale] ?? 'english'
+  return Object.prototype.hasOwnProperty.call(LOCALE_TO_REGCONFIG, locale)
+    ? LOCALE_TO_REGCONFIG[locale]
+    : FALLBACK_REGCONFIG
 }
 
 /**
  * SQL `CASE <localeExpr> WHEN ... THEN '<regconfig>'::regconfig ... END`,
- * generated from {@link LOCALE_TO_REGCONFIG} so the generated tsvector column
- * and the raw migration SQL can never drift apart. Safe to inline directly
+ * generated from {@link LOCALE_TO_REGCONFIG} so the search columns' fill
+ * function and the raw migration SQL can never drift apart. Safe to inline directly
  * (no interpolated user input -- every value comes from the static map).
  *
  * The cast sits INSIDE each branch: casting a string literal to regconfig is
  * folded to a constant at parse time, which keeps the whole CASE immutable.
  * Casting the CASE RESULT (text -> regconfig at runtime) is only STABLE and
- * Postgres rejects it in GENERATED columns (42P17).
+ * Postgres rejects it in an IMMUTABLE function (42P17).
  */
 export function localeRegconfigCaseSql(localeExpr: string): string {
   const whens = Object.entries(LOCALE_TO_REGCONFIG)
-    .filter(([, cfg]) => cfg !== 'english')
+    .filter(([, cfg]) => cfg !== FALLBACK_REGCONFIG)
     .map(([locale, cfg]) => `WHEN '${locale}' THEN '${cfg}'::regconfig`)
     .join(' ')
-  return `CASE ${localeExpr} ${whens} ELSE 'english'::regconfig END`
+  return `CASE ${localeExpr} ${whens} ELSE '${FALLBACK_REGCONFIG}'::regconfig END`
 }
 
 // ============================================
@@ -160,9 +188,13 @@ export const helpCenterArticles = pgTable(
      * current when the article moves or its audience changes.
      */
     textRevision: integer('text_revision').notNull().default(1),
-    searchVector: tsvector('search_vector').generatedAlwaysAs(
-      sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
-    ),
+    /**
+     * Title (weight A) and body (B) as words, by the row's language. Filled
+     * on every write by a trigger (0361); NULL on a row stored before the
+     * column existed until the search-vector backfill reaches it, so read it
+     * through `help-center-search-vector.ts`, never directly.
+     */
+    searchVector: tsvector('search_vector_v2'),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
     embeddingUpdatedAt: timestamp('embedding_updated_at', { withTimezone: true }),
@@ -178,7 +210,11 @@ export const helpCenterArticles = pgTable(
     index('kb_articles_deleted_at_idx').on(table.deletedAt),
     index('kb_articles_category_published_idx').on(table.categoryId, table.publishedAt),
     index('kb_articles_category_position_idx').on(table.categoryId, table.position),
-    index('kb_articles_search_vector_idx').using('gin', table.searchVector),
+    index('kb_articles_search_vector_v2_idx').using('gin', table.searchVector),
+    // The rows the search-vector backfill has not reached: empty once it is done.
+    index('kb_articles_search_vector_v2_pending_idx')
+      .on(table.id)
+      .where(sql`${table.searchVector} IS NULL`),
     // Workspace search: a title containing the query anywhere inside (0309).
     index('kb_articles_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
     index('kb_articles_embedding_hnsw_idx')
@@ -345,16 +381,23 @@ export const helpCenterArticleTranslations = pgTable(
     pendingAt: timestamp('pending_at', { withTimezone: true }),
     /** Checks on the latest AI text of this row: the pending update, else the AI draft. */
     checkResult: jsonb('check_result').$type<TranslationCheckResult>(),
-    searchVector: tsvector('search_vector').generatedAlwaysAs(
-      sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
-    ),
+    /**
+     * Title (weight A) and body (B) as words, by the row's language. Filled
+     * on every write by a trigger (0361); NULL on a row stored before the
+     * column existed until the search-vector backfill reaches it, so read it
+     * through `help-center-search-vector.ts`, never directly.
+     */
+    searchVector: tsvector('search_vector_v2'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('kb_article_translations_unique_idx').on(table.articleId, table.locale),
     index('kb_article_translations_locale_idx').on(table.locale),
-    index('kb_article_translations_search_vector_idx').using('gin', table.searchVector),
+    index('kb_article_translations_search_vector_v2_idx').using('gin', table.searchVector),
+    index('kb_article_translations_search_vector_v2_pending_idx')
+      .on(table.id)
+      .where(sql`${table.searchVector} IS NULL`),
   ]
 )
 

@@ -3,8 +3,7 @@ import { useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { CopyButton } from '@/components/shared/copy-button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -28,6 +27,7 @@ export function StatusBadgesCard() {
   const links = useSectionLinks()
   const components = useQuery(statusComponentQueries.list())
   const [target, setTarget] = useState(PAGE)
+  const [format, setFormat] = useState('markdown')
   if (!links) return null
 
   const monitors = [
@@ -60,6 +60,7 @@ export function StatusBadgesCard() {
       value: `<a href="${pageUrl}"><img src="${imageUrl}" alt="${alt}"></a>`,
     },
   ]
+  const active = snippets.find((snippet) => snippet.id === format) ?? snippets[0]
   const copyLabel = intl.formatMessage({
     id: 'admin.settings.status.badges.copy',
     defaultMessage: 'Copy',
@@ -70,11 +71,6 @@ export function StatusBadgesCard() {
       title={intl.formatMessage({
         id: 'admin.settings.status.badges.title',
         defaultMessage: 'Badges',
-      })}
-      description={intl.formatMessage({
-        id: 'admin.settings.status.badges.description',
-        defaultMessage:
-          'Show your status on a website or in a README. Add ?uptime=30d to show uptime too.',
       })}
     >
       <div className="space-y-4">
@@ -105,21 +101,47 @@ export function StatusBadgesCard() {
           </Select>
           <img src={imageUrl} alt={alt} height={20} data-badge-preview="" />
         </div>
-        {snippets.map((snippet) => (
-          <div key={snippet.id} className="space-y-1.5">
-            <Label htmlFor={`status-badge-${snippet.id}`}>{snippet.label}</Label>
-            <div className="flex gap-2">
-              <Input
-                id={`status-badge-${snippet.id}`}
-                readOnly
-                value={snippet.value}
-                className="font-mono text-xs"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <CopyButton value={snippet.value} aria-label={`${copyLabel}: ${snippet.label}`} />
-            </div>
+        <div className="space-y-2">
+          <div
+            role="group"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.status.badges.title',
+              defaultMessage: 'Badges',
+            })}
+            className="inline-flex h-9 w-fit items-center rounded-item border border-border/50 p-[3px]"
+          >
+            {snippets.map((snippet) => (
+              <Button
+                key={snippet.id}
+                type="button"
+                size="sm"
+                variant={snippet.id === active.id ? 'default' : 'ghost'}
+                aria-pressed={snippet.id === active.id}
+                onClick={() => setFormat(snippet.id)}
+                className="h-7"
+              >
+                {snippet.label}
+              </Button>
+            ))}
           </div>
-        ))}
+          <div className="flex items-start gap-2">
+            <code
+              data-badge-snippet=""
+              dir="ltr"
+              className="min-w-0 flex-1 rounded-md border bg-muted/30 px-3 py-2 font-mono text-xs break-all"
+            >
+              {active.value}
+            </code>
+            <CopyButton value={active.value} aria-label={`${copyLabel}: ${active.label}`} />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage({
+            id: 'admin.settings.status.badges.description',
+            defaultMessage:
+              'Show your status on a website or in a README. Add ?uptime=30d to show uptime too.',
+          })}
+        </p>
       </div>
     </SettingsCard>
   )

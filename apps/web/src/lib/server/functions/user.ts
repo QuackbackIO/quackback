@@ -17,21 +17,13 @@ import {
   isNull,
   count,
 } from '@/lib/server/db'
-import { syncPrincipalProfile } from '@/lib/server/domains/principals/principal.service'
-import { deleteObject } from '@/lib/server/storage/s3'
-import { isOwnAvatarKey } from '@/lib/server/storage/avatar-keys'
 import {
   getNotificationPreferences,
   updateNotificationPreferences,
 } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { NotificationMatrix } from '@/lib/server/domains/subscriptions/notification-matrix'
 import { logger } from '@/lib/server/logger'
-import {
-  ForbiddenError,
-  NotFoundError,
-  UnauthorizedError,
-  ValidationError,
-} from '@/lib/shared/errors'
+import { NotFoundError, UnauthorizedError, ValidationError } from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'user' })
 
@@ -44,7 +36,7 @@ const log = logger.child({ component: 'user' })
 // ============================================
 
 const updateProfileNameSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters').max(100),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
 })
 
 const saveAvatarKeySchema = z.object({
@@ -109,30 +101,6 @@ export interface NotificationPreferences {
 async function requirePrincipalId(): Promise<PrincipalId> {
   const ctx = await requireAuth()
   return ctx.principal.id
-}
-
-/** The avatar key a person holds now, or null. */
-async function currentAvatarKey(userId: UserId): Promise<string | null> {
-  const currentUser = await db.query.user.findFirst({
-    where: eq(user.id, userId),
-    columns: { imageKey: true },
-  })
-  return currentUser?.imageKey ?? null
-}
-
-/**
- * Delete a person's previous avatar object from storage, but only one they
- * uploaded into their own folder: a key from anywhere else (an avatar saved
- * before per-person folders, or one pointing at someone else's upload) is
- * cleared from their profile and never deleted. Missing files are ignored.
- */
-async function deleteOwnAvatarObject(userId: UserId, key: string | null): Promise<void> {
-  if (!key || !isOwnAvatarKey(key, userId)) return
-  try {
-    await deleteObject(key)
-  } catch {
-    // Ignore deletion errors - old file may not exist
-  }
 }
 
 // ============================================
@@ -211,20 +179,8 @@ export const updateProfileNameFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }: { data: UpdateProfileNameInput }): Promise<UserProfile> => {
     log.debug('update profile name')
     const session = requireNonWidgetSession(await getSession())
-    const { name } = data
-
-    const [updated] = await db
-      .update(user)
-      .set({ name: name.trim() })
-      .where(eq(user.id, session.user.id))
-      .returning()
-
-    await syncPrincipalProfile(updated.id as UserId, { displayName: name.trim() })
-    log.info({ user_id: updated.id }, 'profile name updated')
-    return {
-      ...updated,
-      hasCustomAvatar: !!updated.imageKey,
-    }
+    const { changeOwnProfile } = await import('@/lib/server/domains/principals/own-profile')
+    return changeOwnProfile(session.user.id as UserId, data)
   })
 
 /**
@@ -236,21 +192,8 @@ export const removeAvatarFn = createServerFn({ method: 'POST' }).handler(
     log.debug('remove avatar')
     const session = requireNonWidgetSession(await getSession())
 
-    const userId = session.user.id as UserId
-    await deleteOwnAvatarObject(userId, await currentAvatarKey(userId))
-
-    const [updated] = await db
-      .update(user)
-      .set({ imageKey: null })
-      .where(eq(user.id, session.user.id))
-      .returning()
-
-    await syncPrincipalProfile(updated.id as UserId, { avatarKey: null })
-    log.info({ user_id: updated.id }, 'avatar removed')
-    return {
-      ...updated,
-      hasCustomAvatar: false,
-    }
+    const { changeOwnAvatar } = await import('../domains/principals/own-avatar')
+    return changeOwnAvatar(session.user.id as UserId, null)
   }
 )
 
@@ -264,23 +207,8 @@ export const saveAvatarKeyFn = createServerFn({ method: 'POST' })
     log.debug('save avatar key')
     const session = requireNonWidgetSession(await getSession())
 
-    const userId = session.user.id as UserId
-    // A new avatar must come from the caller's own upload folder; the key they
-    // already hold is kept as it is, so an older avatar stays valid.
-    const previous = await currentAvatarKey(userId)
-    if (data.key !== previous && !isOwnAvatarKey(data.key, userId)) {
-      throw new ForbiddenError('AVATAR_NOT_YOURS', 'That image was not uploaded by you')
-    }
-    if (data.key !== previous) await deleteOwnAvatarObject(userId, previous)
-
-    const [updated] = await db
-      .update(user)
-      .set({ imageKey: data.key })
-      .where(eq(user.id, session.user.id))
-      .returning()
-
-    await syncPrincipalProfile(updated.id as UserId, { avatarKey: data.key })
-    log.info({ user_id: updated.id }, 'avatar key saved')
+    const { changeOwnAvatar } = await import('../domains/principals/own-avatar')
+    await changeOwnAvatar(session.user.id as UserId, data.key)
   })
 
 /**

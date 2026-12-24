@@ -58,7 +58,7 @@ export const conversationInboxQueries = {
     // scopes and the key-parity test still passes.
     sort?: ConversationSort,
     customParams?: ConversationViewListParams,
-    // Quinn-view sub-filter (Resolved / Escalated / Pending); only set on the
+    // Quackback AI view sub-filter (Resolved / Escalated / Pending); only set on the
     // 'quinn' scope, so it leaves every other scope's key byte-identical.
     aiBucket?: AiBucket,
     channel?: Channel
@@ -145,7 +145,7 @@ export const conversationInboxQueries = {
       staleTime: 60_000,
     }),
 
-  /** Conversation counts per Quinn-inbox bucket (drives the Quinn sub-filter badges). */
+  /** Conversation counts per Quackback AI inbox bucket (drives the Quackback AI sub-filter badges). */
   assistantCounts: () =>
     queryOptions({
       queryKey: ['admin', 'inbox', 'assistant-counts'] as const,

@@ -1,5 +1,6 @@
 'use client'
 
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import * as React from 'react'
 import { isSameDay, startOfDay } from 'date-fns'
 import { CalendarIcon, ClockIcon, XMarkIcon } from '@heroicons/react/24/outline'
@@ -44,12 +45,12 @@ const PICKED_TIME: Intl.DateTimeFormatOptions = {
  */
 function PickedValue({ value, dateOnly }: { value: Date; dateOnly: boolean }) {
   if (dateOnly) {
-    return <LocalDate date={value} options={{ ...PICKED_DAY, timeZone: 'UTC' }} locale="en-US" />
+    return <LocalDate date={value} options={{ ...PICKED_DAY, timeZone: 'UTC' }} />
   }
   return (
     <>
-      <LocalDate date={value} options={PICKED_DAY} locale="en-US" /> ·{' '}
-      <LocalDate date={value} options={PICKED_TIME} locale="en-US" />
+      <LocalDate date={value} options={PICKED_DAY} /> ·{' '}
+      <LocalDate date={value} options={PICKED_TIME} />
     </>
   )
 }
@@ -79,9 +80,18 @@ export function DateTimePicker({
   onClear,
   className,
 }: DateTimePickerProps) {
+  const intl = useOptionalIntl()
   const [open, setOpen] = React.useState(false)
 
-  const defaultPlaceholder = dateOnly ? 'Pick a date' : 'Pick date & time'
+  const defaultPlaceholder = dateOnly
+    ? intl.formatMessage({
+        id: 'admin.shell.dateTimePicker.pickDate',
+        defaultMessage: 'Pick a date',
+      })
+    : intl.formatMessage({
+        id: 'admin.shell.dateTimePicker.pickDateTime',
+        defaultMessage: 'Pick date & time',
+      })
   const resolvedPlaceholder = placeholder ?? defaultPlaceholder
 
   const applyBounds = React.useCallback(
@@ -136,7 +146,7 @@ export function DateTimePicker({
 
   const triggerContent = (
     <>
-      <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
+      <CalendarIcon className="me-2 h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">
         {value ? <PickedValue value={value} dateOnly={dateOnly} /> : resolvedPlaceholder}
       </span>
@@ -158,7 +168,7 @@ export function DateTimePicker({
               type="button"
               disabled={disabled}
               className={cn(
-                'inline-flex min-w-0 flex-1 items-center px-2 text-left text-xs font-normal transition-colors hover:bg-muted/40',
+                'inline-flex min-w-0 flex-1 items-center px-2 text-start text-xs font-normal transition-colors hover:bg-muted/40',
                 !value && 'text-muted-foreground'
               )}
             >
@@ -173,8 +183,11 @@ export function DateTimePicker({
               e.stopPropagation()
               onClear()
             }}
-            className="inline-flex shrink-0 items-center justify-center border-l border-border/50 px-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-            aria-label="Clear date"
+            className="inline-flex shrink-0 items-center justify-center border-s border-border/50 px-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            aria-label={intl.formatMessage({
+              id: 'admin.shell.dateTimePicker.clear',
+              defaultMessage: 'Clear date',
+            })}
           >
             <XMarkIcon className="h-3 w-3" />
           </button>
@@ -185,7 +198,7 @@ export function DateTimePicker({
             variant="outline"
             disabled={disabled}
             className={cn(
-              'max-w-full justify-start text-left font-normal',
+              'max-w-full justify-start text-start font-normal',
               !value && 'text-muted-foreground',
               className
             )}
@@ -206,7 +219,12 @@ export function DateTimePicker({
           <div className="border-t border-border/50 px-3 py-2">
             <div className="flex items-center gap-2">
               <ClockIcon className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Time</span>
+              <span className="text-sm text-muted-foreground">
+                {intl.formatMessage({
+                  id: 'admin.shell.dateTimePicker.time',
+                  defaultMessage: 'Time',
+                })}
+              </span>
               <Input
                 type="time"
                 step="60"
@@ -217,7 +235,7 @@ export function DateTimePicker({
                     : undefined
                 }
                 onChange={handleTimeChange}
-                className="ml-auto h-8 w-24 bg-background appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
+                className="ms-auto h-8 w-24 bg-background appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
               />
             </div>
           </div>

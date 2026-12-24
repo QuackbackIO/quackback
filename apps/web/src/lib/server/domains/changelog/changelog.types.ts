@@ -29,6 +29,7 @@ export interface ChangelogCategorySummary {
  * Input for creating a new changelog entry
  */
 export interface CreateChangelogInput {
+  attemptId?: string
   title: string
   content: string
   contentJson?: TiptapContent | null
@@ -82,15 +83,20 @@ export interface UpdateChangelogInput {
   segmentIds?: SegmentId[]
   /** See {@link CreateChangelogInput.announceOnLauncher}. */
   announceOnLauncher?: boolean
-  /** See {@link CreateChangelogInput.notify}. */
+  /** Omit to keep the saved choice, including when rescheduling. */
   notify?: boolean
+  /** Compare with the unclaimed entry at save time. Null means on hold. */
+  expectedNotify?: boolean | null
 }
 
 /**
  * Parameters for listing changelog entries
  */
 export interface ListChangelogParams {
+  /** Full-text search for the MCP search tool. */
   search?: string
+  /** Literal substring of title, body or author in the admin list. */
+  filterText?: string
   /** Filter by status */
   status?: 'draft' | 'scheduled' | 'published' | 'all'
   /** Cursor-based pagination */
@@ -122,6 +128,10 @@ export interface ChangelogEntryWithDetails {
   segmentIds: SegmentId[]
   /** See {@link CreateChangelogInput.announceOnLauncher}. */
   announceOnLauncher: boolean
+  /** Null when an older publication has no recorded choice. */
+  notifyOnPublish: boolean | null
+  /** Includes a completed quiet publication, not proof of delivery. */
+  notificationClaimed: boolean
   createdAt: Date
   updatedAt: Date
   /** Author information - only shown in admin views */
@@ -134,6 +144,8 @@ export interface ChangelogEntryWithDetails {
   status: 'draft' | 'scheduled' | 'published'
   /** In-app view count. Email open/click tracking is out of scope. */
   viewCount: number
+  /** The language the entry's own title and body are written in. */
+  locale: string
 }
 
 /**
@@ -186,10 +198,19 @@ export interface PublicChangelogEntry {
   content: string
   contentJson: TiptapContent | null
   publishedAt: Date
+  /** A stored display override names a calendar day in UTC. */
+  dateOnly?: boolean
   /** Hero image URL rendered at the top of the public entry detail page */
   featuredImageUrl: string | null
   linkedPosts: PublicChangelogLinkedPost[]
   categories: ChangelogCategorySummary[]
+  /** The language the title and body are written in. */
+  locale: string
+  /**
+   * True when the reader's language is one the changelog offers but the
+   * entry has no published version in it, so its own text shows.
+   */
+  fellBack: boolean
 }
 
 /**

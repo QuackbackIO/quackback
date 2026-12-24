@@ -316,7 +316,7 @@ export async function setupWorkspaceForUser(input: {
         // turning each on does (publishing the status page, for one).
         await applyOnboardingGoals(tx, row, initialState)
         if (setupBy) {
-          await scheduleOnboardingEmails(setupBy.id as PrincipalId, new Date(), locale, tx)
+          await scheduleOnboardingEmails(setupBy.id as PrincipalId, new Date(), tx)
         }
         return row
       })
@@ -384,7 +384,7 @@ export async function setupWorkspaceForUser(input: {
       )
       await applyOnboardingGoals(tx, updated!, next)
       if (!current.activationHandoffSeenAt && ownerPrincipalId) {
-        await scheduleOnboardingEmails(ownerPrincipalId as PrincipalId, new Date(), locale, tx)
+        await scheduleOnboardingEmails(ownerPrincipalId as PrincipalId, new Date(), tx)
       }
       return {
         state: next,

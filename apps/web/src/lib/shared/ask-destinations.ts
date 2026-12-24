@@ -21,6 +21,8 @@ export interface AskDestinationOptions {
   permissions: ReadonlySet<PermissionKey>
   featureFlags?: Partial<FeatureFlags>
   billingEnabled?: boolean
+  /** The launch plan shows for this person; its page is offered only then. */
+  launchPlan?: boolean
 }
 
 interface ProductDestination {
@@ -28,6 +30,8 @@ interface ProductDestination {
   label: string
   product?: ProductId
   permissions?: readonly PermissionKey[]
+  /** Offered only while the launch plan shows. */
+  launchPlan?: boolean
 }
 
 const PRODUCTS: ProductDestination[] = [
@@ -70,7 +74,7 @@ const PRODUCTS: ProductDestination[] = [
   },
   { href: '/admin/analytics', label: 'Analytics', permissions: [PERMISSIONS.ANALYTICS_VIEW] },
   { href: '/admin/users', label: 'Users', permissions: [PERMISSIONS.PEOPLE_VIEW] },
-  { href: '/admin/getting-started', label: 'Launch plan' },
+  { href: '/admin/getting-started', label: 'Launch plan', launchPlan: true },
 ]
 
 const KEYWORDS: Record<string, string[]> = {
@@ -82,6 +86,15 @@ const KEYWORDS: Record<string, string[]> = {
   '/admin/settings/widget/install': ['install', 'snippet', 'website', 'embed'],
   '/admin/settings/portal': ['branding', 'logo', 'color', 'theme', 'header', 'customise', 'font'],
   '/admin/settings/general': ['modules', 'workspace', 'name'],
+  '/admin/settings/languages': [
+    'language',
+    'default language',
+    'main language',
+    'translate',
+    'translation',
+    'glossary',
+    'locale',
+  ],
   '/admin/settings/email': ['emails', 'turn off email', 'stop email', 'email switch'],
   '/admin/settings/ai/setup': ['agent', 'copilot', 'messenger'],
   // Training holds what the Knowledge and Guidance tabs did; Q&A were snippets.
@@ -130,9 +143,10 @@ function destination(href: string, navLabel: string): AskDestination {
 
 /** The palette reads the same flat page and module permission gates as Settings. */
 export function buildAskDestinations(options: AskDestinationOptions): AskDestination[] {
-  const { permissions, featureFlags, billingEnabled = false } = options
+  const { permissions, featureFlags, billingEnabled = false, launchPlan = false } = options
   const result = PRODUCTS.filter(
     (item) =>
+      (!item.launchPlan || launchPlan) &&
       (!item.product || isProductEnabled(featureFlags, item.product)) &&
       (!item.permissions || item.permissions.some((permission) => permissions.has(permission)))
   ).map((item) => destination(item.href, item.label))

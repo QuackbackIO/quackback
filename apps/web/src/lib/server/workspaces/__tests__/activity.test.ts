@@ -17,7 +17,16 @@ vi.mock('@/lib/server/config', () => ({
     },
   },
 }))
-vi.mock('../registry', () => ({ getControlSql: () => ({ unsafe }) }))
+/** Statements run inside a transaction, in order, so the timeout can be seen to precede the write. */
+const begin = vi.fn(async (fn: (tx: { unsafe: typeof unsafe }) => Promise<unknown>) =>
+  fn({ unsafe })
+)
+vi.mock('../registry', () => ({ getControlSql: () => ({ unsafe, begin }) }))
+
+/** The activity writes, without the statement timeout that precedes each. */
+function writes() {
+  return unsafe.mock.calls.filter(([query]) => /INSERT INTO cp_workspace_activity/.test(query))
+}
 
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 8, 6, 12, 0, 0)
@@ -144,20 +153,49 @@ describe('noteWorkspaceActivity', () => {
     await noteWorkspaceActivity('inst_a', NOW)
     await noteWorkspaceActivity('inst_a', NOW + 1_000)
     await noteWorkspaceActivity('inst_a', NOW + STAMP_INTERVAL_MS - 1)
-    expect(unsafe).toHaveBeenCalledTimes(1)
-    expect(unsafe.mock.calls[0]?.[0]).toMatch(/INSERT INTO cp_workspace_activity/)
-    expect(unsafe.mock.calls[0]?.[0]).toMatch(/ON CONFLICT \(workspace_key\) DO UPDATE/)
-    expect(unsafe.mock.calls[0]?.[1]).toEqual(['inst_a'])
+    expect(writes()).toHaveLength(1)
+    expect(writes()[0]?.[0]).toMatch(/ON CONFLICT \(workspace_key\) DO UPDATE/)
+    expect(writes()[0]?.[1]).toEqual(['inst_a'])
 
     await noteWorkspaceActivity('inst_a', NOW + STAMP_INTERVAL_MS)
-    expect(unsafe).toHaveBeenCalledTimes(2)
+    expect(writes()).toHaveLength(2)
+  })
+
+  it('bounds the write with a statement timeout set inside its own transaction', async () => {
+    const { noteWorkspaceActivity } = await load()
+    await noteWorkspaceActivity('inst_a', NOW)
+    expect(begin).toHaveBeenCalledTimes(1)
+    expect(unsafe.mock.calls.map(([q]) => q.replace(/\s+/g, ' ').trim().slice(0, 40))).toEqual([
+      expect.stringMatching(/^SET LOCAL statement_timeout = \d+$/),
+      expect.stringMatching(/^INSERT INTO cp_workspace_activity/),
+    ])
+  })
+
+  it('gives up on a write that never answers, and backs off for a minute before the next', async () => {
+    // A stalled control database must not get a transaction per request.
+    vi.useFakeTimers()
+    try {
+      const { noteWorkspaceActivity, STAMP_RETRY_MS } = await load()
+      expect(STAMP_RETRY_MS).toBeGreaterThanOrEqual(60_000)
+      begin.mockImplementationOnce(() => new Promise(() => {}))
+      const pending = noteWorkspaceActivity('inst_a', NOW)
+      await vi.advanceTimersByTimeAsync(5_000)
+      await expect(pending).resolves.toBeUndefined()
+      await noteWorkspaceActivity('inst_a', NOW + 5_000)
+      await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS - 1)
+      expect(begin).toHaveBeenCalledTimes(1)
+      await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS)
+      expect(begin).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('throttles per workspace, not globally', async () => {
     const { noteWorkspaceActivity } = await load()
     await noteWorkspaceActivity('inst_a', NOW)
     await noteWorkspaceActivity('inst_b', NOW)
-    expect(unsafe).toHaveBeenCalledTimes(2)
+    expect(writes()).toHaveLength(2)
   })
 
   it('does nothing outside pooled tenancy', async () => {
@@ -167,12 +205,14 @@ describe('noteWorkspaceActivity', () => {
     expect(unsafe).not.toHaveBeenCalled()
   })
 
-  it('swallows a failed write and retries on the next request', async () => {
-    const { noteWorkspaceActivity } = await load()
-    unsafe.mockRejectedValueOnce(new Error('relation does not exist'))
+  it('swallows a failed write and retries after the back-off, not on the next request', async () => {
+    const { noteWorkspaceActivity, STAMP_RETRY_MS } = await load()
+    begin.mockRejectedValueOnce(new Error('relation does not exist'))
     await expect(noteWorkspaceActivity('inst_a', NOW)).resolves.toBeUndefined()
     await noteWorkspaceActivity('inst_a', NOW + 1_000)
-    expect(unsafe).toHaveBeenCalledTimes(2)
+    expect(begin).toHaveBeenCalledTimes(1)
+    await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS)
+    expect(begin).toHaveBeenCalledTimes(2)
   })
 })
 

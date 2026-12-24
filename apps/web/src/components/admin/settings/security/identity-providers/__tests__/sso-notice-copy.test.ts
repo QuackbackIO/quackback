@@ -30,8 +30,10 @@ function userFacingStrings(path: string): string[] {
     .filter((line) => !/^\s*(import|\*|\/\/|\/\*\*)/.test(line))
     .join('\n')
   const found: string[] = []
-  for (const m of source.matchAll(/'([^'\\\n]*)'|`([^`]*)`|>([^<>{}]*[A-Za-z][^<>{}]*)</g)) {
-    const text = (m[1] ?? m[2] ?? m[3] ?? '').trim()
+  for (const m of source.matchAll(
+    /'([^'\\\n]*)'|`([^`]*)`|>([^<>{}]*[A-Za-z][^<>{}]*)<|defaultMessage="([^"\n]*)"/g
+  )) {
+    const text = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim()
     if (/\s/.test(text)) found.push(text)
   }
   return found
@@ -41,12 +43,15 @@ describe('single sign-on plan notice copy', () => {
   const strings = userFacingStrings('../sso-upgrade-notice.tsx')
 
   it('finds the sentences it is meant to check', () => {
-    expect(strings).toEqual(
-      expect.arrayContaining([
-        'It comes back when you upgrade.',
-        'Ask someone who manages billing to upgrade.',
-      ])
-    )
+    for (const sentence of [
+      'It comes back when you upgrade.',
+      'Ask someone who manages billing to upgrade.',
+    ]) {
+      expect(
+        strings.some((s) => s.includes(sentence)),
+        sentence
+      ).toBe(true)
+    }
     expect(strings.some((s) => s.includes('Single sign-on is paused on the'))).toBe(true)
   })
 

@@ -1,0 +1,147 @@
+import type { ConversationId, TicketId } from '@quackback/ids'
+import {
+  and,
+  conversations,
+  eq,
+  isNull,
+  ticketConversations,
+  ticketStatuses,
+  tickets,
+  type Transaction,
+} from '@/lib/server/db'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import type { SlaApplied } from './sla.service'
+import type { TicketSlaApplied } from './ticket-sla.service'
+import { SLA_CLOCKS } from './sla-clock-fields'
+import { dueAsOf, firstStatusSince } from './sla.pause-history'
+import { earliestHumanReplyAfter, latestOpenersBetween } from './sla.messages'
+
+/** The SLA reaction has its own queue. The authoritative reply or close
+ * can already be committed while the stamp still says it is outstanding.
+ * Use the settlement readers on the transaction that holds the stamp. */
+async function changeSinceApplication(
+  tx: Transaction,
+  event: SlaApproachingBreachEvent,
+  stamp: SlaApplied | TicketSlaApplied
+) {
+  const { ticketId, conversationId, clock } = event.data
+  const appliedAt = new Date(stamp.appliedAt)
+  if (clock === 'time_to_resolve' || clock === 'resolution') {
+    const closed = await firstStatusSince(
+      ticketId ? 'ticket' : 'conversation',
+      ticketId ?? conversationId,
+      'closed',
+      appliedAt,
+      tx
+    )
+    return closed ? 'sla_settled' : null
+  }
+  const chat = conversationId as ConversationId
+  const since =
+    clock === 'next_response' && 'nextResponseCycleAt' in stamp && stamp.nextResponseCycleAt
+      ? new Date(stamp.nextResponseCycleAt)
+      : appliedAt
+  if (await earliestHumanReplyAfter(chat, since, tx)) return 'sla_settled'
+  if (clock === 'next_response') {
+    const [opener] = await latestOpenersBetween(chat, since, new Date(event.data.dueAt), 1, tx)
+    if (opener && opener > since) return 'sla_changed'
+  }
+  return null
+}
+
+/** Hold the same stamp that a reply, pause, resolution or reapplication
+ * must write until the start commits. A later clock on this chat is a
+ * different warning, even if its deadline is also close. */
+async function warningClock(tx: Transaction, event: SlaApproachingBreachEvent) {
+  const { clock, conversationId, ticketId } = event.data
+  let stamp: SlaApplied | TicketSlaApplied | null
+  let deadline: string | null | undefined
+  let settled: string | null | undefined
+  let breached: string | null | undefined
+  let paused: boolean
+
+  if (clock === 'time_to_resolve') {
+    if (!ticketId) return 'sla_changed' as const
+    const [row] = await tx
+      .select({ stamp: tickets.slaApplied, status: ticketStatuses.category })
+      .from(tickets)
+      .innerJoin(ticketStatuses, eq(tickets.statusId, ticketStatuses.id))
+      .innerJoin(ticketConversations, eq(ticketConversations.ticketId, tickets.id))
+      .where(
+        and(
+          eq(tickets.id, ticketId as TicketId),
+          isNull(tickets.deletedAt),
+          eq(ticketConversations.ticketType, 'customer'),
+          eq(ticketConversations.conversationId, conversationId as ConversationId)
+        )
+      )
+      .for('share')
+    stamp = row?.stamp as TicketSlaApplied | null
+    paused = !!stamp?.pausedAt || (row?.status === 'pending' && stamp?.pauseOnPending !== false)
+    deadline = stamp?.timeToResolveDueAt
+    settled = stamp?.resolvedAt
+    breached = stamp?.resolutionBreachedAt
+  } else {
+    const fields = SLA_CLOCKS.find((c) => c.clock === clock)
+    if (!fields || ticketId) return 'sla_changed' as const
+    const [row] = await tx
+      .select({ stamp: conversations.slaApplied, status: conversations.status })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId as ConversationId))
+      .for('share')
+    stamp = row?.stamp as SlaApplied | null
+    if (
+      clock === 'next_response' &&
+      stamp?.nextResponseCycleAt &&
+      stamp.nextResponseCycleAt > event.timestamp
+    )
+      return 'sla_changed' as const
+    paused = !!stamp?.pausedAt || (row?.status === 'snoozed' && stamp?.pauseOnSnooze !== false)
+    deadline = stamp?.[fields.dueField]
+    settled = stamp?.[fields.settledField]
+    breached = stamp?.[fields.breachedField]
+  }
+
+  if (!stamp || !deadline || stamp.appliedAt > event.timestamp) return 'sla_changed' as const
+  if (settled) return 'sla_settled' as const
+  if (
+    breached ||
+    !(Date.parse(deadline) > (stamp.pausedAt ? Date.parse(stamp.pausedAt) : Date.now()))
+  )
+    return 'sla_expired' as const
+  return { stamp, deadline, paused }
+}
+
+export async function slaWarningSkipReason(tx: Transaction, event: SlaApproachingBreachEvent) {
+  const current = await warningClock(tx, event)
+  if (typeof current === 'string') return current
+  if (current.deadline !== event.data.dueAt) return 'sla_changed' as const
+  if (current.paused) return 'sla_paused'
+  return changeSinceApplication(tx, event, current.stamp)
+}
+
+/** A timer already leased when the pause ledger changes is invisible to
+ * the pending-row update. Only a provable pause on this same clock can
+ * move it. Reapplication, a new reply cycle and an arbitrary edit cannot. */
+export async function postponedWarning(
+  tx: Transaction,
+  event: SlaApproachingBreachEvent,
+  lead: number,
+  originalDueAt: string
+) {
+  const current = await warningClock(tx, event)
+  if (typeof current === 'string') return null
+  const { stamp, deadline, paused } = current
+  const moved = deadline !== event.data.dueAt
+  if (
+    moved &&
+    dueAsOf(deadline, stamp, null, new Date(event.timestamp)).getTime() !==
+      Date.parse(originalDueAt)
+  )
+    return null
+  if (!moved && !paused) return null
+  // Resume will move this pending row in the same transaction as the
+  // revised deadline. Check once daily to retire an abandoned clock.
+  const runAt = paused ? Date.now() + 86_400_000 : Date.parse(deadline) - lead * 60_000
+  return { deadline, runAt: new Date(runAt) }
+}

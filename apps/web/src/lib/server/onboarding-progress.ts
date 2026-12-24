@@ -6,6 +6,11 @@ export interface OnboardingProgress {
   /** The viewer chose Not now on the tour offer. */
   tourDismissedAt?: string
   firstWinShownAt?: string
+  /** Each module's first-win card, dismissed. */
+  feedbackWinShownAt?: string
+  supportWinShownAt?: string
+  helpCenterWinShownAt?: string
+  statusWinShownAt?: string
   /** The one-time GitHub star prompt was shown to this person. */
   githubStarPromptAt?: string
 }
@@ -14,6 +19,10 @@ const PROGRESS_KEYS = [
   'tourSeenAt',
   'tourDismissedAt',
   'firstWinShownAt',
+  'feedbackWinShownAt',
+  'supportWinShownAt',
+  'helpCenterWinShownAt',
+  'statusWinShownAt',
   'githubStarPromptAt',
 ] as const
 

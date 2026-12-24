@@ -1,20 +1,11 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Squares2X2Icon } from '@heroicons/react/24/outline'
 import { EmptyState } from '@/components/shared/empty-state'
 import { NewButton } from '@/components/shared/new-button'
 import { cn } from '@/lib/shared/utils'
 import { SettingsCard } from './settings-card'
 import { RowActions, SettingsList, SettingsListRow } from './settings-list'
-
-const BUILTIN_ACTIONS: ComponentProps<typeof RowActions>['items'] = [
-  {
-    label: 'Delete',
-    destructive: true,
-    disabled: true,
-    hint: 'Built-in attributes cannot be deleted',
-    onSelect: () => {},
-  },
-]
 
 /** One row of an attribute list: a built-in field or a custom attribute. */
 export interface AttributeListItem {
@@ -49,15 +40,49 @@ interface AttributeListProps {
  * entity lists own their dialogs, built-in field sets and mutations.
  */
 export function AttributeList({ items, onNew, emptyDescription, children }: AttributeListProps) {
+  const intl = useIntl()
+  const builtinActions: ComponentProps<typeof RowActions>['items'] = [
+    {
+      label: intl.formatMessage({
+        id: 'admin.settings.dataFields.attributeList.delete',
+        defaultMessage: 'Delete',
+      }),
+      destructive: true,
+      disabled: true,
+      hint: intl.formatMessage({
+        id: 'admin.settings.dataFields.attributeList.builtinCannotDelete',
+        defaultMessage: 'Built-in attributes cannot be deleted',
+      }),
+      onSelect: () => {},
+    },
+  ]
+  const newButton = (
+    <NewButton noun="attribute" onClick={onNew}>
+      <FormattedMessage
+        id="admin.settings.dataFields.attributeList.newAttribute"
+        defaultMessage="New attribute"
+      />
+    </NewButton>
+  )
   return (
-    <SettingsCard title="Attributes" flush action={<NewButton noun="attribute" onClick={onNew} />}>
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.dataFields.attributeList.title',
+        defaultMessage: 'Attributes',
+      })}
+      flush
+      action={newButton}
+    >
       {items.length === 0 ? (
         <EmptyState
           size="compact"
           icon={Squares2X2Icon}
-          title="No attributes yet"
+          title={intl.formatMessage({
+            id: 'admin.settings.dataFields.attributeList.emptyTitle',
+            defaultMessage: 'No attributes yet',
+          })}
           description={emptyDescription}
-          action={<NewButton noun="attribute" onClick={onNew} />}
+          action={newButton}
         />
       ) : (
         <SettingsList>
@@ -67,7 +92,10 @@ export function AttributeList({ items, onNew, emptyDescription, children }: Attr
                 title={item.label}
                 badges={
                   <>
-                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+                    <code
+                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground"
+                      dir="ltr"
+                    >
                       {item.attrKey}
                     </code>
                     <span className="text-[13px] font-normal text-muted-foreground">
@@ -76,8 +104,8 @@ export function AttributeList({ items, onNew, emptyDescription, children }: Attr
                     {item.badges}
                   </>
                 }
-                meta={item.description || undefined}
-                actions={item.builtin ? BUILTIN_ACTIONS : item.actions}
+                meta={item.description ? <span dir="auto">{item.description}</span> : undefined}
+                actions={item.builtin ? builtinActions : item.actions}
               />
             </div>
           ))}

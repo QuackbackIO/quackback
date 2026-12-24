@@ -9,6 +9,12 @@
  * lib/shared/keyword-terms) are matched as substrings of the article's title
  * and body instead, with or without a query embedding.
  *
+ * Korean separates words with spaces but writes particles and endings onto
+ * the word before them (비밀번호를, "the password" as an object), so the
+ * written word is one token and a question's bare word (비밀번호) is not a
+ * full-text match. A question's Korean words are matched as substrings too,
+ * alongside the full-text test, which still ranks an exact word.
+ *
  * COST. No index serves a substring test: each search reads the title and
  * body of every candidate article and tests each word against them, once
  * per article for the match (the joined text and the word count are each
@@ -34,6 +40,10 @@
 import type { SQL } from 'drizzle-orm'
 import { helpCenterArticles, sql, type helpCenterArticleTranslations } from '@/lib/server/db'
 import { keywordSearchTerms, likeText } from '@/lib/shared/keyword-terms'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
+
+/** Korean script: its words carry particles, so they also match as substrings. */
+const HANGUL = /\p{Script=Hangul}/u
 
 /**
  * The share of a question's unspaced-script words an article must contain to
@@ -60,7 +70,7 @@ export function unspacedWordScore(
   floor: number
 ): SQL<number> | null {
   const patterns = keywordSearchTerms(query)
-    .filter((term) => term.kind === 'substring')
+    .filter((term) => term.kind === 'substring' || HANGUL.test(term.text))
     .map((term) => `%${likeText(term.text)}%`)
   if (patterns.length === 0) return null
   const tests = patterns.map(
@@ -111,7 +121,7 @@ export function orUnspacedHit(unspaced: SQL | null, floor: number): SQL {
   return unspaced ? sql` OR ${unspaced} > ${floor}` : sql``
 }
 
-/** A table of article text with a generated `search_vector`. */
+/** A table of article text with a search vector. */
 type ArticleTextTable = typeof helpCenterArticles | typeof helpCenterArticleTranslations
 
 /**
@@ -119,7 +129,7 @@ type ArticleTextTable = typeof helpCenterArticles | typeof helpCenterArticleTran
  * above `floor`, or with unspaced-script words, either that or a substring
  * hit (`unspaced`, built over `table`'s columns). The two are separate
  * SELECTs of ids, UNIONed, so the full-text one can be answered from the
- * `search_vector` GIN index; `scope` (over `table`'s columns, such as its
+ * `search_vector_v2` GIN index; `scope` (over `table`'s columns, such as its
  * locale) narrows both.
  */
 export function keywordHitConditions(
@@ -130,8 +140,8 @@ export function keywordHitConditions(
   scope?: SQL
 ): SQL[] {
   const fullText = [
-    sql`${table.searchVector} @@ ${tsQuery}`,
-    sql`ts_rank(${table.searchVector}, ${tsQuery}) > ${floor}`,
+    searchVectorMatches(table, tsQuery),
+    sql`ts_rank(${searchVectorOf(table)}, ${tsQuery}) > ${floor}`,
   ]
   if (!unspaced) return fullText
   const inScope = scope ? sql`${scope} AND ` : sql``

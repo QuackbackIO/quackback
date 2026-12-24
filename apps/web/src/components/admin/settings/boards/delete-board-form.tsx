@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useRouter, useNavigate } from '@tanstack/react-router'
@@ -21,6 +22,7 @@ interface DeleteBoardFormProps {
 
 /** The danger zone row: one outline-red button, with the board name asked for in the dialog. */
 export function DeleteBoardForm({ board }: DeleteBoardFormProps) {
+  const intl = useIntl()
   const router = useRouter()
   const navigate = useNavigate()
   const mutation = useDeleteBoard()
@@ -42,7 +44,13 @@ export function DeleteBoardForm({ board }: DeleteBoardFormProps) {
           void navigate({ to: '/admin/settings/boards', search: {} })
           router.invalidate()
         },
-        onError: () => toast.error("Couldn't delete the board. Try again."),
+        onError: () =>
+          toast.error(
+            intl.formatMessage({
+              id: 'admin.settings.channels.deleteBoard.failed',
+              defaultMessage: "Couldn't delete the board. Try again.",
+            })
+          ),
       }
     )
   }
@@ -51,8 +59,14 @@ export function DeleteBoardForm({ board }: DeleteBoardFormProps) {
     <>
       <SettingRows>
         <SettingRow
-          label="Delete this board"
-          description="Removes the board and its posts, votes and comments."
+          label={intl.formatMessage({
+            id: 'admin.settings.channels.deleteBoard.label',
+            defaultMessage: 'Delete this board',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.channels.deleteBoard.description',
+            defaultMessage: 'Removes the board and its posts, votes and comments.',
+          })}
           control={
             <Button
               type="button"
@@ -60,7 +74,10 @@ export function DeleteBoardForm({ board }: DeleteBoardFormProps) {
               size="sm"
               onClick={() => setOpen(true)}
             >
-              Delete board
+              <FormattedMessage
+                id="admin.settings.channels.deleteBoard.deleteBoard"
+                defaultMessage="Delete board"
+              />
             </Button>
           }
         />
@@ -68,17 +85,37 @@ export function DeleteBoardForm({ board }: DeleteBoardFormProps) {
       <ConfirmDialog
         open={open}
         onOpenChange={handleOpenChange}
-        title="Delete board?"
-        description="This permanently deletes the board and everything on it. It cannot be undone."
+        title={intl.formatMessage({
+          id: 'admin.settings.channels.deleteBoard.confirmTitle',
+          defaultMessage: 'Delete board?',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channels.deleteBoard.confirmDescription',
+          defaultMessage:
+            'This permanently deletes the board and everything on it. It cannot be undone.',
+        })}
         variant="destructive"
-        confirmLabel="Delete board"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.channels.deleteBoard.deleteBoard',
+          defaultMessage: 'Delete board',
+        })}
         confirmDisabled={confirmName !== board.name}
         isPending={mutation.isPending}
         onConfirm={onConfirm}
       >
         <div className="space-y-2">
           <Label htmlFor="confirm-board-name">
-            Type <span className="font-mono font-semibold">{board.name}</span> to confirm
+            <FormattedMessage
+              id="admin.settings.channels.deleteBoard.typeToConfirm"
+              defaultMessage="Type <name></name> to confirm"
+              values={{
+                name: () => (
+                  <span className="font-mono font-semibold" dir="auto">
+                    {board.name}
+                  </span>
+                ),
+              }}
+            />
           </Label>
           <Input
             id="confirm-board-name"

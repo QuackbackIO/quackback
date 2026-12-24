@@ -18,6 +18,7 @@ function row(overrides: Partial<AuditEventRow> = {}): AuditEventRow {
     actorUserId: null,
     actorEmail: 'demo@example.com',
     actorRole: 'admin',
+    actorRoleName: null,
     actorIp: '127.0.0.1',
     actorUserAgent: 'Mozilla/5.0',
     eventType: 'auth.signin.succeeded',

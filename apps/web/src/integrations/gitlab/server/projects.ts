@@ -2,7 +2,7 @@
  * GitLab project listing.
  */
 
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { gitlabApiBase } from '@/integrations/gitlab/server/url'
 import { gitlabFetch } from '@/integrations/gitlab/server/fetch'
 
@@ -21,9 +21,12 @@ export async function listGitLabProjects(
   )
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list GitLab projects: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list GitLab projects: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

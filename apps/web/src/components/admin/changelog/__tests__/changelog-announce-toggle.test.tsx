@@ -1,7 +1,8 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { screen, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('@/lib/server/functions/admin', () => ({
@@ -31,7 +32,7 @@ afterEach(cleanup)
 
 function renderWithClient(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 }
 
 const baseProps = {

@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon, FolderIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -24,6 +29,9 @@ import {
   fetchShortcutProjectsFn,
   type ShortcutProject,
 } from '@/integrations/shortcut/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -38,11 +46,33 @@ interface ShortcutConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventLabel: {
+    id: 'admin.integrationProviders.shortcut.eventLabel',
+    defaultMessage: 'Create story from new feedback',
+  },
+  eventDescription: {
+    id: 'admin.integrationProviders.shortcut.eventDescription',
+    defaultMessage: 'Automatically create a Shortcut story when new feedback is submitted',
+  },
+  pause: {
+    id: 'admin.integrationProviders.shortcut.pause',
+    defaultMessage: 'Turn off to pause all Shortcut story syncing',
+  },
+  destination: {
+    id: 'admin.integrationProviders.shortcut.destination',
+    defaultMessage: 'New feedback stories will be created in this team.',
+  },
+  chooseEvents: {
+    id: 'admin.integrationProviders.shortcut.chooseEvents',
+    defaultMessage: 'Choose which events trigger story creation',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'Create story from new feedback',
-    description: 'Automatically create a Shortcut story when new feedback is submitted',
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -52,6 +82,7 @@ export function ShortcutConfig({
   initialEventMappings,
   enabled,
 }: ShortcutConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const [teams, setTeams] = useState<ShortcutProject[]>([])
   const [loadingTeams, setLoadingTeams] = useState(false)
@@ -75,11 +106,11 @@ export function ShortcutConfig({
       const result = await fetchShortcutProjectsFn()
       setTeams(result)
     } catch {
-      setTeamError('Failed to load teams. Please try again.')
+      setTeamError(intl.formatMessage(PROVIDER_WORDS.teamsFailed))
     } finally {
       setLoadingTeams(false)
     }
-  }, [])
+  }, [intl])
 
   useEffect(() => {
     fetchTeams()
@@ -113,131 +144,143 @@ export function ShortcutConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            Turn off to pause all Shortcut story syncing
-          </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="team-select">Team</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchTeams}
-            disabled={loadingTeams}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
-        {teamError ? (
-          <p className="text-sm text-destructive">{teamError}</p>
-        ) : (
-          <Select
-            value={selectedTeam}
-            onValueChange={handleTeamChange}
-            disabled={loadingTeams || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="team-select" className="w-full">
-              {loadingTeams ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading teams...</span>
-                </div>
-              ) : (
-                <SelectValue placeholder="Select a team" />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {teams.map((team) => (
-                <SelectItem key={team.id} value={team.id}>
-                  <div className="flex items-center gap-2">
-                    <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>{team.name}</span>
-                  </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">
-          New feedback stories will be created in this team.
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger story creation</p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          teams.find((t) => t.id === selectedTeam)?.name ||
+          intl.formatMessage(PROVIDER_WORDS.selectTeam)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="team-select">{intl.formatMessage(PROVIDER_WORDS.team)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchTeams}
+              disabled={loadingTeams}
+              className="h-8 gap-1.5 text-xs"
             >
-              <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
-              </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {teamError ? (
+            <p className="text-sm text-destructive">{teamError}</p>
+          ) : (
+            <Select
+              value={selectedTeam}
+              onValueChange={handleTeamChange}
+              disabled={loadingTeams || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="team-select" className="w-full">
+                {loadingTeams ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingTeams)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectTeam)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {teams.map((team) => (
+                  <SelectItem key={team.id} value={team.id}>
+                    <div className="flex items-center gap-2">
+                      <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{team.name}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
-      </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'shortcut')}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
+          </Label>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'shortcut')}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
+                  </div>
+                </div>
+                <Switch
+                  aria-label={automaticCreationLabel(intl, 'shortcut')}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
 
+        <StatusSyncConfig
+          integrationId={integrationId}
+          integrationType="shortcut"
+          config={initialConfig}
+          enabled={integrationEnabled}
+          externalStatuses={externalStatuses}
+          isManual={true}
+        />
+
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="shortcut"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
+      <TicketStatusSyncConfig
+        integrationType="shortcut"
+        integrationId={integrationId}
+        config={initialConfig}
+        enabled={integrationEnabled}
+        externalStatuses={externalStatuses}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      <StatusSyncConfig
-        integrationId={integrationId}
-        integrationType="shortcut"
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-        isManual={true}
-      />
-
-      <TicketStatusSyncConfig
-        integrationId={integrationId}
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="shortcut"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

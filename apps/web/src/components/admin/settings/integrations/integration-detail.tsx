@@ -1,8 +1,16 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import {
+  IntegrationSection,
+  IntegrationFooter,
+  FooterContext,
+  DirectorySearch,
+} from './integration-section'
 import { IntegrationSetupCard } from './integration-setup-card'
+import { setupCopy } from './provider-setup'
 import { PlatformCredentialsDialog } from './platform-credentials-dialog'
 import { IntegrationHealthPanel, type IntegrationHealth } from './integration-health-panel'
 import type {
@@ -38,6 +46,7 @@ interface IntegrationDetailProps {
     syncHistoryAvailable?: boolean
   }
   /** The URL asked for the sync history dialog. */
+  appSearch?: string
   historyRequested: boolean
   /** Called once the request has been consumed so the URL can drop it. */
   onHistoryHandled: () => void
@@ -52,9 +61,11 @@ export function IntegrationDetail({
   type,
   entry,
   data,
+  appSearch,
   historyRequested,
   onHistoryHandled,
 }: IntegrationDetailProps) {
+  const intl = useIntl()
   const integration = data.integration as IntegrationSettingsData | null
   const {
     platformCredentialFields,
@@ -81,7 +92,13 @@ export function IntegrationDetail({
   // panels, so the form that ran it unmounts before it can report success.
   const hadIntegration = useRef(integration !== null)
   useEffect(() => {
-    if (!hadIntegration.current && status === 'active') toast.success('Connected successfully')
+    if (!hadIntegration.current && status === 'active')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.integrations.integrationDetail.connectedSuccessfully',
+          defaultMessage: 'Connected successfully',
+        })
+      )
     hadIntegration.current = integration !== null
   }, [integration, status])
   const isConnected = status === 'active'
@@ -111,7 +128,15 @@ export function IntegrationDetail({
     : emptyHealth
 
   const description =
-    (workspaceName ? `Connected to ${workspaceName}` : null) || catalog.description
+    (workspaceName
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.integrations.integrationDetail.connectedTo',
+            defaultMessage: 'Connected to {workspace}',
+          },
+          { workspace: workspaceName }
+        )
+      : null) || intl.formatMessage(setup.summary)
 
   const connection = (
     <Suspense fallback={null}>
@@ -119,11 +144,43 @@ export function IntegrationDetail({
     </Suspense>
   )
 
+  const docs = catalog.docsUrl && (
+    <DocsLink href={catalog.docsUrl} className="text-[13px] text-muted-foreground">
+      <FormattedMessage
+        id="admin.settings.integrations.integrationDetail.learnHow"
+        defaultMessage="Learn how to set up {name}"
+        values={{ name: catalog.name }}
+      />
+    </DocsLink>
+  )
+  const credentials = showCredentials && (
+    <Button
+      variant={credentialsPrimary ? 'default' : 'outline'}
+      size="sm"
+      onClick={() => setCredentialsOpen(true)}
+    >
+      <FormattedMessage
+        id="admin.settings.integrations.integrationDetail.configureCredentials"
+        defaultMessage="Configure credentials"
+      />
+    </Button>
+  )
+  const config = integration && entry.renderConfig?.({ integration, isConnected })
+  const summary = intl.formatMessage(setup.summary)
+  const userApp = catalog.category === 'support_crm' || catalog.category === 'user_data'
   return (
     <SettingsPage
       title={catalog.name}
       description={description}
-      crumbs={[{ label: 'Integrations', to: '/admin/settings/integrations' }]}
+      crumbs={[
+        {
+          label: intl.formatMessage({
+            id: 'admin.settings.integrations.integrationDetail.integrations',
+            defaultMessage: 'Integrations',
+          }),
+          to: '/admin/settings/integrations',
+        },
+      ]}
       logo={
         <div
           className={`flex size-6 shrink-0 items-center justify-center rounded-md ${catalog.iconBg}`}
@@ -134,21 +191,9 @@ export function IntegrationDetail({
       actions={
         <div className="flex flex-wrap items-center justify-end gap-3">
           {isPaused && <StateBadge state="off" />}
-          {catalog.docsUrl && (
-            <DocsLink href={catalog.docsUrl} className="text-[13px] text-muted-foreground">
-              Learn how to set up {catalog.name}
-            </DocsLink>
-          )}
-          {showCredentials && (
-            <Button
-              variant={credentialsPrimary ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setCredentialsOpen(true)}
-            >
-              Configure credentials
-            </Button>
-          )}
-          {(showDisconnect || showConnect) && !connectInSetup && connection}
+          {!showDisconnect && docs}
+          {!showDisconnect && credentials}
+          {showConnect && !connectInSetup && connection}
         </div>
       }
     >
@@ -162,21 +207,53 @@ export function IntegrationDetail({
         </SettingsCard>
       )}
 
-      {integration && (isConnected || isPaused) && entry.renderConfig && (
-        <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-          {entry.bareConfig ? (
-            entry.renderConfig({ integration, isConnected })
-          ) : (
-            <SettingsCard>{entry.renderConfig({ integration, isConnected })}</SettingsCard>
-          )}
-        </Suspense>
+      {integration && showDisconnect && (
+        <DirectorySearch.Provider value={appSearch}>
+          <FooterContext.Provider
+            value={{
+              about: (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {intl.formatMessage(setup.description)}
+                  </p>
+                  {docs}
+                </>
+              ),
+              actions: (
+                <>
+                  {credentials}
+                  {connection}
+                </>
+              ),
+              summary: workspaceName || catalog.name,
+              name: summary,
+            }}
+          >
+            <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+              {userApp ? (
+                <>
+                  {type === 'zendesk' && (
+                    <IntegrationSection area="feedback" summary={summary}>
+                      <p className="text-sm">{summary}</p>
+                      {docs}
+                    </IntegrationSection>
+                  )}
+                  <IntegrationSection area="users" summary={summary}>
+                    {config ?? <p className="text-sm">{summary}</p>}
+                  </IntegrationSection>
+                  <IntegrationFooter />
+                </>
+              ) : (
+                config
+              )}
+            </Suspense>
+          </FooterContext.Provider>
+        </DirectorySearch.Provider>
       )}
 
       {!integration && (
         <IntegrationSetupCard
-          title={setup.title}
-          description={setup.description}
-          steps={setup.steps}
+          {...setupCopy(intl, setup, catalog.name)}
           connectionForm={connectInSetup && showConnect ? connection : undefined}
         />
       )}
@@ -184,7 +261,12 @@ export function IntegrationDetail({
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[min(80vh,720px)] sm:max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Sync history</DialogTitle>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.settings.integrations.integrationDetail.syncHistory"
+                defaultMessage="Sync history"
+              />
+            </DialogTitle>
           </DialogHeader>
           {historyOpen && <IntegrationSyncHistory key={type} provider={type} />}
         </DialogContent>

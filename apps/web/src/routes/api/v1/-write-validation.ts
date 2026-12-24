@@ -8,6 +8,7 @@
  */
 import { z } from 'zod'
 import { CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
+import { MAX_OWNER_ATTACHMENTS } from '@/lib/shared/files/file-types'
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { ConversationAttachment } from '@/lib/shared/conversation/types'
@@ -43,6 +44,19 @@ export const attachmentSchema = z
   })
 
 export const attachmentsSchema = z.array(attachmentSchema).optional()
+
+/**
+ * The files a post or a comment carries: stored files by id, nothing else
+ * (`POST /files` first). The whole set on an update: omitted leaves the files
+ * alone, `[]` clears them. The service checks each file, and the count again.
+ */
+export const writeAttachmentsSchema = z
+  .array(
+    z.object({
+      fileId: z.string().regex(/^file_/, 'fileId must be a file ID (starts with "file_")'),
+    })
+  )
+  .max(MAX_OWNER_ATTACHMENTS, `Too many attachments (max ${MAX_OWNER_ATTACHMENTS})`)
 
 /**
  * Cast a parsed wire attachment list to the domain shape. `name`/`contentType`

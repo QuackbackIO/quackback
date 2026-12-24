@@ -1,3 +1,4 @@
+import { teamGrantPermissions } from '@/lib/server/domains/api/team-grants'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -61,6 +62,7 @@ async function fetchTeamMemberWithUser(principalId: PrincipalId) {
   }
   if (!member.userId) throw new NotFoundError('USER_NOT_FOUND', 'User not found')
 
+  const { personLanguageOf } = await import('@/lib/server/domains/users/person-language')
   const userDetails = await db.query.user.findFirst({
     where: eq(user.id, member.userId),
   })
@@ -74,7 +76,11 @@ async function fetchTeamMemberWithUser(principalId: PrincipalId) {
     email: userDetails.email,
     image: userDetails.image,
     createdAt: member.createdAt.toISOString(),
-    language: { chosen: userDetails.preferredLanguage, detected: userDetails.detectedLocale },
+    language: personLanguageOf({
+      chosen: userDetails.preferredLanguage,
+      detected: userDetails.detectedLocale,
+      identityProvider: userDetails.locale,
+    }),
   }
 }
 
@@ -139,7 +145,7 @@ export const principalHandlers = {
           // The ceiling for an assignment grant is the key's resolved set
           // (its preset capped at its creator's current permissions), and
           // the Admin role needs a key whose role is still admin.
-          granterPermissions: [...auth.permissions],
+          granterPermissions: teamGrantPermissions(auth),
           granterRole: auth.role,
         }
       )

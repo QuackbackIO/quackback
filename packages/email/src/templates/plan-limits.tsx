@@ -100,12 +100,11 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   },
   helpCenterLanguages: {
     id: 'email.planLimits.helpCenterLanguages',
-    defaultMessage: 'Help center languages',
+    defaultMessage: 'Languages',
   },
   helpCenterLanguagesEffect: {
     id: 'email.planLimits.helpCenterLanguagesEffect',
-    defaultMessage:
-      '{count, plural, one {# help center language is locked} other {# help center languages are locked}}',
+    defaultMessage: '{count, plural, one {# language is locked} other {# languages are locked}}',
   },
   statusMonitors: { id: 'email.planLimits.statusMonitors', defaultMessage: 'Checked monitors' },
   statusMonitorsEffect: {
@@ -122,7 +121,7 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   aiAssistant: { id: 'email.planLimits.aiAssistant', defaultMessage: 'AI assistant' },
   aiArticleTranslation: {
     id: 'email.planLimits.aiArticleTranslation',
-    defaultMessage: 'AI article translation',
+    defaultMessage: 'AI translation',
   },
   featuresPause: {
     id: 'email.planLimits.featuresPause',
@@ -146,11 +145,11 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   comparePlans: { id: 'email.planLimits.comparePlans', defaultMessage: 'Compare plans' },
   footer: {
     id: 'email.planLimits.footer',
-    defaultMessage: "You're getting this because you manage billing.",
+    defaultMessage: "You're receiving this because you manage billing.",
   },
   footerNamed: {
     id: 'email.planLimits.footerNamed',
-    defaultMessage: "You're getting this because you manage billing for {workspace}.",
+    defaultMessage: "You're receiving this because you manage billing for {workspace}.",
   },
 })
 
@@ -325,7 +324,7 @@ export function PlanLimitsEmail(props: PlanLimitsEmailProps) {
         {kind === 'enforced' ? t(M.nothingDeletedBack) : t(M.nothingDeleted)}
       </Text>
       {limitsUrl ? (
-        <Section style={{ margin: '24px 0' }}>
+        <Section style={{ textAlign: 'center', margin: '24px 0' }}>
           <BrandButton href={limitsUrl}>{t(M.reviewIssues)}</BrandButton>
         </Section>
       ) : null}

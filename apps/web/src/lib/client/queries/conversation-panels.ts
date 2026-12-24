@@ -34,7 +34,7 @@ export const conversationPanelQueries = {
       queryFn: () => listConversationsForUserFn({ data: { principalId } }),
     }),
 
-  /** Quinn's activity on the conversation (null when Quinn never engaged). */
+  /** Quackback AI's activity on the conversation (null when Quackback AI never engaged). */
   assistantActivity: (conversationId: ConversationId) =>
     queryOptions({
       ...entries.assistantActivity(conversationId),
@@ -55,7 +55,7 @@ export const conversationPanelQueries = {
       queryFn: () => getPersonBlockStatusFn({ data: { principalId } }),
     }),
 
-  /** The signed-in teammate's translation language (null: follow their locale). */
+  /** The signed-in teammate's language: the one they set, else the workspace's default. */
   languagePreference: () =>
     queryOptions({
       ...entries.languagePreference(),

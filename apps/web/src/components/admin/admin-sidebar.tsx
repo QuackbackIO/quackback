@@ -1,12 +1,12 @@
 import { LaunchPlanDock, LaunchPlanInHelp } from '@/components/onboarding/launch-plan-dock'
-import { openHelpLauncher } from '@/components/shared/cloud-quackback-widget'
+import { openHelpLauncher, useHelpUnread } from '@/components/shared/cloud-quackback-widget'
 import { PlanNoticeQuiet } from '@/components/admin/plan-notice-banner'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import type { PlanLimitsNotice } from '@/lib/server/domains/plan-limits/plan-limits.notice'
 import type { PlanNotice } from '@/lib/server/domains/settings/tier-limits.types'
 import { SearchTrigger } from '@/components/admin/ask/search-palette'
 import { useProductTour } from '@/components/onboarding/product-tour'
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { htmlLangDir } from '@/lib/shared/document-locale'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { railControlClass } from '@/components/admin/rail-item'
@@ -41,6 +41,7 @@ import {
 import { signOut } from '@/lib/client/auth-client'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { NotificationBell } from '@/components/notifications'
+import { OwnDirection } from '@/components/ui/own-direction'
 import { cn } from '@/lib/shared/utils'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { LatestVersionResult } from '@/lib/server/functions/version'
@@ -79,10 +80,19 @@ function AvailabilityMenuItems({
   availability: 'online' | 'away'
   onSet: (next: 'online' | 'away') => void
 }) {
+  const intl = useIntl()
   const goingAway = availability === 'online'
   return (
     <DropdownMenuItem onClick={() => onSet(goingAway ? 'away' : 'online')}>
-      {goingAway ? 'Set yourself as away' : 'Set yourself as active'}
+      {goingAway
+        ? intl.formatMessage({
+            id: 'admin.shell.availability.setAway',
+            defaultMessage: 'Set yourself as away',
+          })
+        : intl.formatMessage({
+            id: 'admin.shell.availability.setActive',
+            defaultMessage: 'Set yourself as active',
+          })}
     </DropdownMenuItem>
   )
 }
@@ -120,13 +130,12 @@ function GitHubStarIcon({ className }: { className?: string }) {
 }
 
 interface RailItem {
-  label: string
+  /** The label, so the rail reads in the teammate's language. */
+  label: MessageDescriptor
   href: string
   icon: RailIcon
   /** Active on this path only, not on the pages under it. */
   exact?: boolean
-  /** The catalogue id of the label, so the rail reads in the workspace language. */
-  labelId: string
   /** The workspace product this item belongs to; hidden while it is off. */
   product?: ProductId
   /** The guided tour's `data-tour` name for this item. */
@@ -136,26 +145,28 @@ interface RailItem {
 // One product reads as one run: Feedback, Roadmap and Changelog sit together,
 // then Support, Help Center and Status.
 const RAIL_ITEMS: RailItem[] = [
-  { label: 'Home', labelId: 'admin.nav.home', href: '/admin', icon: HomeIcon, exact: true },
   {
-    label: 'Feedback',
-    labelId: 'admin.nav.feedback',
+    label: { id: 'admin.nav.home', defaultMessage: 'Home' },
+    href: '/admin',
+    icon: HomeIcon,
+    exact: true,
+  },
+  {
+    label: { id: 'admin.nav.feedback', defaultMessage: 'Feedback' },
     href: '/admin/feedback',
     icon: ENTITY_ICONS.post,
     product: 'feedback',
     tour: 'nav-feedback',
   },
   {
-    label: 'Roadmap',
-    labelId: 'admin.nav.roadmap',
+    label: { id: 'admin.nav.roadmap', defaultMessage: 'Roadmap' },
     href: '/admin/roadmap',
     icon: MapIcon,
     product: 'feedback',
     tour: 'nav-roadmap',
   },
   {
-    label: 'Changelog',
-    labelId: 'admin.nav.changelog',
+    label: { id: 'admin.nav.changelog', defaultMessage: 'Changelog' },
     href: '/admin/changelog',
     icon: ENTITY_ICONS.changelog,
     product: 'changelog',
@@ -164,36 +175,36 @@ const RAIL_ITEMS: RailItem[] = [
   // One Support entry covers conversations and tickets: the unified inbox
   // shell serves both (gated on either flag being on).
   {
-    label: 'Support',
-    labelId: 'admin.nav.support',
+    label: { id: 'admin.nav.support', defaultMessage: 'Support' },
     href: '/admin/inbox',
     icon: ENTITY_ICONS.conversation,
     product: 'support',
     tour: 'nav-support',
   },
   {
-    label: 'Help center',
-    labelId: 'admin.nav.helpCenter',
+    label: { id: 'admin.nav.helpCenter', defaultMessage: 'Help center' },
     href: '/admin/help-center',
     icon: ENTITY_ICONS.article,
     product: 'helpCenter',
     tour: 'nav-help-center',
   },
   {
-    label: 'Status',
-    labelId: 'admin.nav.status',
+    label: { id: 'admin.nav.status', defaultMessage: 'Status' },
     href: '/admin/status',
     icon: SignalIcon,
     product: 'status',
     tour: 'nav-status',
   },
   {
-    label: 'Analytics',
-    labelId: 'admin.nav.analytics',
+    label: { id: 'admin.nav.analytics', defaultMessage: 'Analytics' },
     href: '/admin/analytics',
     icon: ChartBarIcon,
   },
-  { label: 'Users', labelId: 'admin.nav.users', href: '/admin/users', icon: UsersIcon },
+  {
+    label: { id: 'admin.nav.users', defaultMessage: 'Users' },
+    href: '/admin/users',
+    icon: UsersIcon,
+  },
 ]
 
 /**
@@ -321,6 +332,26 @@ function MobileNavLink({
   )
 }
 
+/**
+ * The dot on Help: a new release, or a reply from our support not yet read
+ * (the corner launcher, which would show it, is hidden on most pages). It
+ * reads the unread count itself so only it renders again when that changes.
+ */
+function HelpDot({ newRelease }: { newRelease: boolean }) {
+  const unreadReplies = useHelpUnread() > 0
+  if (!newRelease && !unreadReplies) return null
+  return (
+    <>
+      <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+      {unreadReplies ? (
+        <span className="sr-only">
+          <FormattedMessage id="admin.help.unreadReplies" defaultMessage="New reply from support" />
+        </span>
+      ) : null}
+    </>
+  )
+}
+
 export function AdminSidebar({
   initialUserData,
   latestVersion,
@@ -366,9 +397,20 @@ export function AdminSidebar({
   })
   const pendingModeration = reviewEnabled ? (moderation?.pendingCount ?? 0) : 0
   const itemBadge = (item: RailItem) =>
-    item.href === '/admin/feedback' && pendingModeration > 0 ? pendingModeration : null
+    item.href === '/admin/feedback' && pendingModeration > 0
+      ? intl.formatNumber(pendingModeration)
+      : null
   const itemBadgeLabel = (item: RailItem) =>
-    itemBadge(item) ? `${pendingModeration} waiting for review` : undefined
+    itemBadge(item)
+      ? intl.formatMessage(
+          {
+            id: 'admin.shell.rail.waitingForReview',
+            defaultMessage:
+              '{count, plural, one {# waiting for review} other {# waiting for review}}',
+          },
+          { count: pendingModeration }
+        )
+      : undefined
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const user = session?.user
@@ -449,7 +491,7 @@ export function AdminSidebar({
                 railItem({
                   href: item.href,
                   icon: item.icon,
-                  label: intl.formatMessage({ id: item.labelId, defaultMessage: item.label }),
+                  label: intl.formatMessage(item.label),
                   exact: item.exact,
                   badge: itemBadge(item),
                   badgeLabel: itemBadgeLabel(item),
@@ -510,12 +552,10 @@ export function AdminSidebar({
                 <DropdownMenuTrigger asChild>
                   <button data-admin-rail-item="" className={railControlClass()}>
                     <QuestionMarkCircleIcon className="size-5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate text-left">
+                    <span className="min-w-0 flex-1 truncate text-start">
                       {intl.formatMessage({ id: 'admin.help.label', defaultMessage: 'Help' })}
                     </span>
-                    {latestVersion && (
-                      <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-                    )}
+                    <HelpDot newRelease={!!latestVersion} />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="right" sideOffset={8} className="w-52">
@@ -537,7 +577,7 @@ export function AdminSidebar({
                   </LaunchPlanInHelp>
                   {cloudEnabled && (
                     <DropdownMenuItem onClick={openHelpLauncher}>
-                      <ChatBubbleLeftRightIcon className="mr-2 h-4 w-4" />
+                      <ChatBubbleLeftRightIcon className="me-2 h-4 w-4" />
                       <FormattedMessage id="admin.help.contact" defaultMessage="Contact us" />
                     </DropdownMenuItem>
                   )}
@@ -547,7 +587,7 @@ export function AdminSidebar({
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <BookOpenIcon className="mr-2 h-4 w-4" />
+                      <BookOpenIcon className="me-2 h-4 w-4" />
                       <FormattedMessage id="admin.help.docs" defaultMessage="Documentation" />
                     </a>
                   </DropdownMenuItem>
@@ -557,7 +597,7 @@ export function AdminSidebar({
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <DocumentTextIcon className="mr-2 h-4 w-4" />
+                      <DocumentTextIcon className="me-2 h-4 w-4" />
                       <FormattedMessage id="admin.help.whatsNew" defaultMessage="What's new" />
                     </a>
                   </DropdownMenuItem>
@@ -568,7 +608,7 @@ export function AdminSidebar({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <GitHubStarIcon className="mr-2 h-4 w-4" />
+                        <GitHubStarIcon className="me-2 h-4 w-4" />
                         <FormattedMessage
                           id="admin.starPrompt.star"
                           defaultMessage="Star on GitHub"
@@ -586,7 +626,11 @@ export function AdminSidebar({
                         rel="noopener noreferrer"
                         className="text-xs text-primary hover:underline"
                       >
-                        Update available · v{latestVersion.version}
+                        <FormattedMessage
+                          id="admin.shell.sidebar.updateAvailable"
+                          defaultMessage="Update available · v{version}"
+                          values={{ version: latestVersion.version }}
+                        />
                       </a>
                     )}
                   </div>
@@ -602,7 +646,7 @@ export function AdminSidebar({
                       {conversationsEnabled && (
                         <span
                           className={cn(
-                            'absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-background',
+                            'absolute -bottom-0.5 -end-0.5 h-2 w-2 rounded-full ring-2 ring-background',
                             availability === 'online'
                               ? 'bg-success'
                               : 'border-2 border-muted-foreground bg-background'
@@ -611,7 +655,15 @@ export function AdminSidebar({
                         />
                       )}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-left">{name || 'Account'}</span>
+                    <span className="min-w-0 flex-1 truncate text-start">
+                      <OwnDirection>
+                        {name ||
+                          intl.formatMessage({
+                            id: 'admin.shell.accountMenu.account',
+                            defaultMessage: 'Account',
+                          })}
+                      </OwnDirection>
+                    </span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="right" sideOffset={8} className="w-56">
@@ -619,8 +671,12 @@ export function AdminSidebar({
                     <div className="flex items-center gap-2">
                       <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <p className="text-sm font-medium truncate">{name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{email}</p>
+                        <p className="text-sm font-medium truncate">
+                          <OwnDirection>{name}</OwnDirection>
+                        </p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          <OwnDirection>{email}</OwnDirection>
+                        </p>
                       </div>
                     </div>
                   </DropdownMenuLabel>
@@ -648,7 +704,7 @@ export function AdminSidebar({
       </aside>
 
       {/* Mobile Header */}
-      <header className="sm:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between h-14 px-4 border-b border-border/60 bg-card/95 backdrop-blur-sm">
+      <header className="sm:hidden fixed top-0 start-0 end-0 z-50 flex items-center justify-between h-14 px-4 border-b border-border/60 bg-card/95 backdrop-blur-sm">
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
           <SheetTrigger asChild>
             <Button
@@ -688,7 +744,7 @@ export function AdminSidebar({
                   key={item.href}
                   href={item.href}
                   icon={item.icon}
-                  label={intl.formatMessage({ id: item.labelId, defaultMessage: item.label })}
+                  label={intl.formatMessage(item.label)}
                   exact={item.exact}
                   badge={itemBadge(item)}
                   badgeLabel={itemBadgeLabel(item)}
@@ -815,7 +871,11 @@ export function AdminSidebar({
                     rel="noopener noreferrer"
                     className="text-xs text-primary hover:underline"
                   >
-                    Update available · v{latestVersion.version}
+                    <FormattedMessage
+                      id="admin.shell.sidebar.updateAvailable"
+                      defaultMessage="Update available · v{version}"
+                      values={{ version: latestVersion.version }}
+                    />
                   </a>
                 )}
               </div>
@@ -844,7 +904,7 @@ export function AdminSidebar({
                 {conversationsEnabled && (
                   <span
                     className={cn(
-                      'absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-background',
+                      'absolute bottom-0 end-0 h-2.5 w-2.5 rounded-full ring-2 ring-background',
                       availability === 'online'
                         ? 'bg-success'
                         : 'border-2 border-muted-foreground bg-background'
@@ -859,8 +919,12 @@ export function AdminSidebar({
                 <div className="flex items-center gap-2">
                   <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm font-medium truncate">{name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{email}</p>
+                    <p className="text-sm font-medium truncate">
+                      <OwnDirection>{name}</OwnDirection>
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      <OwnDirection>{email}</OwnDirection>
+                    </p>
                   </div>
                 </div>
               </DropdownMenuLabel>

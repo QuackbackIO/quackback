@@ -7,6 +7,7 @@
  * refuses to delete a provider with linked accounts, and the "keep one sign-in
  * method" guard refuses to remove the last working one.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
@@ -36,6 +37,7 @@ export function ProviderMenu({
    *  removing it would lock everyone out. */
   isOnlyMethod: boolean
 }) {
+  const intl = useIntl()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const remove = useServerFn(deleteIdentityProviderFn)
@@ -46,9 +48,20 @@ export function ProviderMenu({
   const [pending, setPending] = useState(false)
 
   const blockedReason = isOnlyMethod
-    ? 'This is the only enabled sign-in method. Enable another before deleting it.'
+    ? intl.formatMessage({
+        id: 'admin.settings.workspace.providerMenu.onlyMethod',
+        defaultMessage:
+          'This is the only enabled sign-in method. Enable another before deleting it.',
+      })
     : accountCount > 0
-      ? `${accountCount} ${accountCount === 1 ? 'user signs' : 'users sign'} in through this provider. Disable it instead, or remove those accounts first.`
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.providerMenu.hasAccounts',
+            defaultMessage:
+              '{count, plural, one {# user signs} other {# users sign}} in through this provider. Disable it instead, or remove those accounts first.',
+          },
+          { count: accountCount }
+        )
       : null
 
   const handleDelete = async () => {
@@ -56,10 +69,21 @@ export function ProviderMenu({
     try {
       await remove({ data: { id: provider.id } })
       await queryClient.invalidateQueries({ queryKey: IDENTITY_PROVIDERS_KEY })
-      toast.success('Identity provider deleted.')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.providerMenu.identityProviderDeleted',
+          defaultMessage: 'Identity provider deleted.',
+        })
+      )
       await navigate(SIGN_IN_TAB)
     } catch (err) {
-      toastError(err, 'Could not delete the identity provider.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.providerMenu.deleteFailed',
+          defaultMessage: 'Could not delete the identity provider.',
+        })
+      )
       setPending(false)
       setConfirmOpen(false)
     }
@@ -69,7 +93,14 @@ export function ProviderMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Provider actions">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.workspace.providerMenu.providerActions',
+              defaultMessage: 'Provider actions',
+            })}
+          >
             <EllipsisHorizontalIcon className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -81,7 +112,10 @@ export function ProviderMenu({
             className="gap-2"
           >
             <TrashIcon className="h-4 w-4" />
-            Delete provider
+            <FormattedMessage
+              id="admin.settings.workspace.providerMenu.deleteProvider"
+              defaultMessage="Delete provider"
+            />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -89,10 +123,23 @@ export function ProviderMenu({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={`Delete ${provider.label}?`}
-        description="Sign-in through this provider stops working and its verified domains are released."
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.providerMenu.deleteTitle',
+            defaultMessage: 'Delete {provider}?',
+          },
+          { provider: provider.label }
+        )}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.providerMenu.signInThroughThis',
+          defaultMessage:
+            'Sign-in through this provider stops working and its verified domains are released.',
+        })}
         variant="destructive"
-        confirmLabel="Delete provider"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.workspace.providerMenu.deleteProvider2',
+          defaultMessage: 'Delete provider',
+        })}
         isPending={pending}
         onConfirm={handleDelete}
       />

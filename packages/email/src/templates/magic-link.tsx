@@ -15,7 +15,7 @@ export const MAGIC_LINK_MESSAGES = defineEmailMessages({
   headingNamed: { id: 'email.magicLink.headingNamed', defaultMessage: 'Sign in to {workspace}' },
   body: {
     id: 'email.magicLink.body',
-    defaultMessage: 'Click the button below to finish signing in.',
+    defaultMessage: 'Finish signing in with the button below.',
   },
   cta: { id: 'email.magicLink.cta', defaultMessage: 'Sign in' },
   codeIntro: {
@@ -62,10 +62,10 @@ export function MagicLinkEmail({
   const name = workspaceName?.trim()
   return (
     <EmailLayout preview={t(M.preview)} logoUrl={logoUrl} i18n={i18n}>
-      <Heading style={{ ...typography.h1, textAlign: 'center' }}>
+      <Heading style={typography.h1}>
         {name ? t(M.headingNamed, { workspace: name }) : t(M.heading)}
       </Heading>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>{t(M.body)}</Text>
+      <Text style={typography.text}>{t(M.body)}</Text>
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
         <BrandButton href={signInUrl}>{t(M.cta)}</BrandButton>
@@ -73,13 +73,13 @@ export function MagicLinkEmail({
 
       <Hr style={{ margin: '32px 0', borderColor: '#e5e7eb' }} />
 
-      <Text style={{ ...typography.text, textAlign: 'center' }}>{t(M.codeIntro)}</Text>
+      <Text style={typography.text}>{t(M.codeIntro)}</Text>
 
       <Section style={utils.codeBox}>
         <Text style={utils.code}>{code}</Text>
       </Section>
 
-      <Text style={{ ...typography.textSmall, textAlign: 'center' }}>{t(M.expiry)}</Text>
+      <Text style={typography.textSmall}>{t(M.expiry)}</Text>
 
       <TransactionalFooter>{t(M.footer)}</TransactionalFooter>
     </EmailLayout>

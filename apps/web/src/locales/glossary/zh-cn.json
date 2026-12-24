@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "zh-cn": "帖子",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "zh-cn": "看板",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "zh-cn": "路线图"
+  },
+  {
+    "en": "changelog",
+    "zh-cn": "更新日志",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "zh-cn": "反馈"
+  },
+  {
+    "en": "vote (action)",
+    "zh-cn": "投票",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "zh-cn": "投票"
+  },
+  {
+    "en": "comments",
+    "zh-cn": "评论"
+  },
+  {
+    "en": "help center",
+    "zh-cn": "帮助中心",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "zh-cn": "文章",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "zh-cn": "对话",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "zh-cn": "工单",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "zh-cn": "工作区"
+  },
+  {
+    "en": "teammate",
+    "zh-cn": "团队成员",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "zh-cn": "门户",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "zh-cn": "状态",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "zh-cn": "订阅"
+  },
+  {
+    "en": "merge",
+    "zh-cn": "合并",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "zh-cn": "设置"
+  },
+  {
+    "en": "customer",
+    "zh-cn": "客户"
+  }
+]

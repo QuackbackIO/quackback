@@ -8,6 +8,12 @@ const mockPrincipalFindFirst = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
+vi.mock('@/lib/server/domains/changelog/changelog-translation-api', () => ({
+  parseChangelogLocale: (raw: string) => raw.toLowerCase(),
+  changelogEntriesInLanguage: async () => new Map(),
+  changelogTranslationSummariesFor: async () => new Map(),
+  listChangelogTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
 }))
@@ -28,6 +34,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 import { Route } from '../index'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 type Handlers = {
   GET: (args: { request: Request }) => Promise<Response>
@@ -135,6 +142,26 @@ describe('POST /api/v1/changelog — linked posts', () => {
 
     expect(res.status).toBe(400)
     expect(mockCreateChangelog).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/v1/changelog: content length', () => {
+  it('refuses content longer than the limit, and says how long it may be', async () => {
+    const res = await POST({
+      request: postRequest({ title: 'Dark mode', content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1) }),
+    })
+
+    expect(res.status).toBe(400)
+    expect(JSON.stringify(await res.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(mockCreateChangelog).not.toHaveBeenCalled()
+  })
+
+  it('takes content as long as the limit', async () => {
+    const res = await POST({
+      request: postRequest({ title: 'Dark mode', content: 'a'.repeat(MAX_MARKDOWN_LENGTH) }),
+    })
+
+    expect(res.status).toBe(201)
   })
 })
 

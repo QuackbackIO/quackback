@@ -118,6 +118,17 @@ export async function applyClaimAttributesAfter(
   const next = mergeMetadata(owner.metadata, valid, removals)
   if (next === owner.metadata) return
   await db.update(userTable).set({ metadata: next }).where(eq(userTable.id, userIdTyped))
+  // Before the sign-in finishes, so a segment the new values grant (a private
+  // portal's allowed segment, say) holds on the first page. Never throws.
+  const { reevaluateSegmentsForPerson } =
+    await import('@/lib/server/domains/segments/segment-person-change')
+  const { changedMetadataFields } =
+    await import('@/lib/server/domains/segments/segment-person-fields')
+  await reevaluateSegmentsForPerson(
+    { userId: userIdTyped },
+    changedMetadataFields(owner.metadata, valid, removals),
+    'oidc_claims'
+  )
   log.info(
     {
       user_id: userId,

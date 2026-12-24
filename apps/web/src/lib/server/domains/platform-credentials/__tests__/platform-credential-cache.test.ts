@@ -90,9 +90,9 @@ beforeEach(() => {
       onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
     }),
   })
-  // delete chain: .where()
+  // delete chain: .where().returning()
   mockDelete.mockReturnValue({
-    where: vi.fn().mockResolvedValue(undefined),
+    where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
   })
 })
 

@@ -179,7 +179,7 @@ export const userSegments = pgTable(
      * Provenance of the membership:
      * - manual   = admin assigned via admin UI
      * - dynamic  = computed by the dynamic-segment rules evaluator
-     * - sso      = synced from the IdP "groups" claim at login
+     * - sso      = written by earlier versions from an IdP claim; nothing writes it now
      * - widget   = supplied via signed widget identity token
      * - api      = supplied via REST API (POST /api/v1/segments/:slug/members)
      */

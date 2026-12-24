@@ -1,6 +1,7 @@
-import { useState, useTransition } from 'react'
+import { useIntl } from 'react-intl'
+import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { MethodRow } from '@/components/admin/settings/auth-shared/method-row'
 import { OAuthProviderGrid } from '@/components/admin/settings/auth-shared/oauth-provider-grid'
 import { AuthProviderCredentialsDialog } from '@/components/admin/settings/portal-auth/auth-provider-credentials-dialog'
@@ -18,9 +19,20 @@ import type { AuthConfig } from '@/lib/shared/types/settings'
 
 type AuthConfigPatch = NonNullable<Parameters<typeof updateAuthConfigFn>[0]>['data']
 
+/** Every sign-in save, so any copy of the tab knows one is on its way. */
+const AUTH_CONFIG_SAVE_KEY = ['settings', 'authConfig', 'save'] as const
+
+/** The config as it reads once `patch` is saved. */
+function withPatch(config: AuthConfig, patch: AuthConfigPatch): AuthConfig {
+  const required = patch.twoFactor?.required
+  return {
+    ...config,
+    ...(patch.oauth && { oauth: { ...config.oauth, ...patch.oauth } as AuthConfig['oauth'] }),
+    ...(required !== undefined && { twoFactor: { ...config.twoFactor, required } }),
+  }
+}
+
 interface SignInProvidersTabProps {
-  /** Team-side auth config from settings.authConfig. */
-  initialTeamAuthConfig: AuthConfig
   credentialStatus: Record<string, boolean> & { _emailConfigured?: boolean }
   customOidcProviderTier: boolean
   /** Single sign-on works right now: the plan has it, or it keeps working
@@ -43,24 +55,23 @@ interface SignInProvidersTabProps {
  * are opt-in (OFF unless explicitly true).
  */
 export function SignInProvidersTab({
-  initialTeamAuthConfig,
   credentialStatus,
   customOidcProviderTier,
   ssoLive = customOidcProviderTier,
 }: SignInProvidersTabProps) {
+  const intl = useIntl()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const [isPending, startTransition] = useTransition()
 
   // ---------- Unified state ----------
-  // Seed from authConfig.oauth only. isSignInMethodEnabled applies the correct
-  // display defaults at render time: password is ON when the key is absent,
-  // magic-link and social providers are OFF unless explicitly true.
-  const [teamAuthConfig, setTeamAuthConfig] = useState<AuthConfig>(initialTeamAuthConfig)
-
-  const [oauthState, setOauthState] = useState<Record<string, boolean | undefined>>(
-    () => (teamAuthConfig.oauth ?? {}) as Record<string, boolean | undefined>
-  )
+  // The switches show the cached auth config, which a save updates as soon as
+  // it starts, so a copy of the tab mounted mid-save (after a tab switch or a
+  // trip to another page) shows the choice too. isSignInMethodEnabled applies
+  // the display defaults: password is ON when the key is absent, magic-link and
+  // social providers are OFF unless explicitly true.
+  const authConfigQuery = settingsQueries.authConfig()
+  const teamAuthConfig = useSuspenseQuery(authConfigQuery).data
+  const oauthState = (teamAuthConfig.oauth ?? {}) as Record<string, boolean | undefined>
 
   // Identity providers share the cache IdentityProvidersSection reads
   // (preloaded by the route loader). Counting enabled+configured ones here lets
@@ -119,19 +130,35 @@ export function SignInProvidersTab({
 
   // ---------- Save ----------
   // Every toggle is one autosave mutation against authConfig: the header shows
-  // its status and a failure runs the caller's revert and shows the one toast.
-  // The server's refusals (last sign-in method, recovery codes required) are rules
-  // the admin can act on, so the toast names them.
+  // its status and a failure puts the cached config back and shows the one
+  // toast. The server's refusals (last sign-in method, recovery codes required)
+  // are rules the admin can act on, so the toast names them. The callbacks live
+  // on the mutation, not the component, so they still run when the tab has
+  // unmounted before the save answers.
   const persist = useMutation({
+    mutationKey: AUTH_CONFIG_SAVE_KEY,
     meta: { ...AUTOSAVE, showServerMessage: true },
-    mutationFn: ({ patch }: { patch: AuthConfigPatch; revert: () => void }) =>
-      updateAuthConfigFn({ data: patch }),
-    onSuccess: (updated) => {
-      setTeamAuthConfig(updated)
-      void queryClient.invalidateQueries({ queryKey: ['settings', 'authConfig'] })
-      startTransition(() => router.invalidate())
+    mutationFn: (patch: AuthConfigPatch) => updateAuthConfigFn({ data: patch }),
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey: authConfigQuery.queryKey, exact: true })
+      const previous = queryClient.getQueryData(authConfigQuery.queryKey)
+      if (previous) queryClient.setQueryData(authConfigQuery.queryKey, withPatch(previous, patch))
+      return { previous }
     },
-    onError: (_error, { revert }) => revert(),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(authConfigQuery.queryKey, updated)
+      void router.invalidate()
+    },
+    onError: (_error, _patch, context) => {
+      if (context?.previous) queryClient.setQueryData(authConfigQuery.queryKey, context.previous)
+    },
+    // Held until the refetch settles, so the switches stay disabled until the
+    // cache holds what the server stored. A refetch while another save is on
+    // its way would show that save's switch as it was before it.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: AUTH_CONFIG_SAVE_KEY }) > 1) return
+      return queryClient.invalidateQueries({ queryKey: authConfigQuery.queryKey })
+    },
   })
 
   /**
@@ -141,24 +168,10 @@ export function SignInProvidersTab({
    * aren't locked out (TOTP enrolls on top of a password).
    */
   const saveBuiltin = (key: 'password' | 'magicLink', value: boolean) => {
-    const prevTeam = teamAuthConfig
-    const prevOauth = oauthState
     const cascadeDisable2FA = key === 'password' && !value && twoFactorRequired
-    setOauthState((p) => ({ ...p, [key]: value }))
-    setTeamAuthConfig((p) => ({
-      ...p,
-      oauth: { ...(p.oauth ?? {}), [key]: value },
-      ...(cascadeDisable2FA && { twoFactor: { ...(p.twoFactor ?? {}), required: false } }),
-    }))
     persist.mutate({
-      patch: {
-        oauth: { [key]: value },
-        ...(cascadeDisable2FA && { twoFactor: { required: false } }),
-      },
-      revert: () => {
-        setOauthState(prevOauth)
-        setTeamAuthConfig(prevTeam)
-      },
+      oauth: { [key]: value },
+      ...(cascadeDisable2FA && { twoFactor: { required: false } }),
     })
   }
 
@@ -168,21 +181,7 @@ export function SignInProvidersTab({
    * surfaces.
    */
   const saveOauthProvider = (providerId: string, checked: boolean) => {
-    const prevTeam = teamAuthConfig
-    const prevOauth = oauthState
-    // Use an updater so concurrent toggles on other providers don't
-    // get clobbered by a stale closure capture.
-    setOauthState((p) => ({ ...p, [providerId]: checked }))
-    setTeamAuthConfig((p) => ({ ...p, oauth: { ...(p.oauth ?? {}), [providerId]: checked } }))
-    persist.mutate({
-      patch: { oauth: { [providerId]: checked } },
-      revert: () => {
-        // Updater form so the revert doesn't clobber unrelated provider
-        // toggles that landed between the optimistic update and now.
-        setOauthState((p) => ({ ...p, [providerId]: prevOauth[providerId] }))
-        setTeamAuthConfig(prevTeam)
-      },
-    })
+    persist.mutate({ oauth: { [providerId]: checked } })
   }
 
   /**
@@ -191,7 +190,7 @@ export function SignInProvidersTab({
    * disabled when password is off (TOTP enrollment requires a password).
    */
   const saveTwoFactor = (checked: boolean) => {
-    persist.mutate({ patch: { twoFactor: { required: checked } }, revert: () => {} })
+    persist.mutate({ twoFactor: { required: checked } })
   }
 
   // ---------- Credentials dialog (shared across all providers) ----------
@@ -214,25 +213,48 @@ export function SignInProvidersTab({
     })
   }
 
-  const busy = persist.isPending || isPending
+  // Any sign-in save on its way, whichever copy of the tab started it.
+  const busy = useIsMutating({ mutationKey: AUTH_CONFIG_SAVE_KEY }) > 0
 
   return (
     <div className="space-y-6">
       {noAuthEnabled && (
         <WarningBox
           variant="warning"
-          title="No sign-in method enabled"
-          description="Visitors and team admins can't sign in. Enable at least one provider or configure an identity provider below."
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.signInProvidersTab.noSignInMethod',
+            defaultMessage: 'No sign-in method enabled',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.workspace.signInProvidersTab.visitorsAndTeamAdmins',
+            defaultMessage:
+              "Visitors and team admins can't sign in. Enable at least one provider or configure an identity provider below.",
+          })}
         />
       )}
 
       {/* Card 1: Built-in (password + magic link). Single toggle per row;
           writes to authConfig.oauth for both portal and team sign-in. */}
-      <SettingsCard title="Email" description="Built-in sign-in for users.">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.email',
+          defaultMessage: 'Email',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.builtInSignIn',
+          defaultMessage: 'Built-in sign-in for users.',
+        })}
+      >
         <SettingRows>
           <MethodRow
-            label="Password"
-            description="Sign in with email and password."
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.password',
+              defaultMessage: 'Password',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.signInWithEmail',
+              defaultMessage: 'Sign in with email and password.',
+            })}
             checked={passwordEnabled}
             onCheckedChange={(v) => saveBuiltin('password', v)}
             disabled={busy || isLastMethod('password')}
@@ -240,14 +262,24 @@ export function SignInProvidersTab({
           {/* Nested under Password: 2FA enforcement builds on top of the password
               (TOTP enrols over it). The left rule and indent mark it as a child
               setting of the Password row, not a peer. */}
-          <div className="ml-1 border-l-2 border-border/60 pl-4">
+          <div className="ms-1 border-s-2 border-border/60 ps-4">
             <MethodRow
               muted={!passwordEnabled}
-              label="Require two-factor authentication"
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.signInProvidersTab.requireTwoFactorAuthentication',
+                defaultMessage: 'Require two-factor authentication',
+              })}
               description={
                 passwordEnabled
-                  ? 'Users must enter a code from their authenticator app after their password.'
-                  : 'Turn on Password sign-in to require a second factor.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.twoFactorOn',
+                      defaultMessage:
+                        'Users must enter a code from their authenticator app after their password.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.twoFactorOff',
+                      defaultMessage: 'Turn on Password sign-in to require a second factor.',
+                    })
               }
               checked={twoFactorRequired}
               onCheckedChange={(v) => saveTwoFactor(v)}
@@ -255,13 +287,27 @@ export function SignInProvidersTab({
             />
           </div>
           <MethodRow
-            label="Email magic link"
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.emailMagicLink',
+              defaultMessage: 'Email magic link',
+            })}
             description={
               !emailConfigured
-                ? 'Configure SMTP, Amazon SES or Resend to enable email delivery.'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.signInProvidersTab.configureEmail',
+                    defaultMessage:
+                      'Configure SMTP, Amazon SES or Resend to enable email delivery.',
+                  })
                 : magicLinkStandsIn
-                  ? 'One-click link or 6-digit code by email. On while single sign-on is paused.'
-                  : 'One-click link or 6-digit code by email.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.magicLinkPaused',
+                      defaultMessage:
+                        'One-click link or 6-digit code by email. On while single sign-on is paused.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.magicLink',
+                      defaultMessage: 'One-click link or 6-digit code by email.',
+                    })
             }
             checked={magicLinkEnabled}
             onCheckedChange={(v) => saveBuiltin('magicLink', v)}
@@ -273,8 +319,14 @@ export function SignInProvidersTab({
       {/* Card 2: Social sign-in. Configure credentials once; the toggle
           enables the provider on both portal and admin sign-in screens. */}
       <SettingsCard
-        title="Social sign-in"
-        description="Let users sign in with Google, GitHub, and more."
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.socialSignIn',
+          defaultMessage: 'Social sign-in',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.letUsersSignIn',
+          defaultMessage: 'Let users sign in with Google, GitHub, and more.',
+        })}
       >
         <OAuthProviderGrid
           enabled={oauthState}
@@ -309,6 +361,7 @@ export function SignInProvidersTab({
           providerName={configDialog.providerName}
           helpUrl={configDialog.helpUrl}
           fields={configDialog.fields}
+          isLastWorkingMethod={isLastMethod(configDialog.providerId)}
         />
       )}
     </div>

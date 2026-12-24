@@ -21,7 +21,7 @@ export const CONVERSATION_MESSAGES = defineEmailMessages({
   openInbox: { id: 'email.conversation.openInbox', defaultMessage: 'Open inbox' },
   memberReason: {
     id: 'email.conversation.memberReason',
-    defaultMessage: 'You received this email because you are a member of this workspace.',
+    defaultMessage: "You're receiving this because you are a member of this workspace.",
   },
   replyFrom: { id: 'email.conversation.replyFrom', defaultMessage: 'New reply from {workspace}' },
   messageFrom: {
@@ -44,11 +44,11 @@ export const CONVERSATION_MESSAGES = defineEmailMessages({
   viewConversation: { id: 'email.conversation.view', defaultMessage: 'View conversation' },
   replyReason: {
     id: 'email.conversation.replyReason',
-    defaultMessage: 'You received this email because you have an open conversation with this team.',
+    defaultMessage: "You're receiving this because you have an open conversation with this team.",
   },
   messageReason: {
     id: 'email.conversation.messageReason',
-    defaultMessage: 'You received this email because {workspace} sent you a message.',
+    defaultMessage: "You're receiving this because {workspace} sent you a message.",
   },
   agentFrom: { id: 'email.conversation.agentFrom', defaultMessage: '{name} from {workspace}' },
   continueByReply: {
@@ -78,17 +78,32 @@ const M = CONVERSATION_MESSAGES
 
 export type ConversationMailDirection = 'agent_reply' | 'visitor_message' | 'agent_started'
 
+/** One line, with any leading `Re:` tokens (any case, repeated) removed. */
+function withoutReplyPrefix(subject: string): string {
+  return singleLineSubject(subject)
+    .replace(/^\s*(re:\s*)+/i, '')
+    .trim()
+}
+
 /**
- * Strip any leading `Re:` tokens (any case, repeated) and prefix a single `Re:`.
+ * Strip any leading `Re:` tokens and prefix a single `Re:`.
  * The stored subject can come from a multi-line message, so it is made one line first.
  */
 export function conversationReplySubject(subject: string | null | undefined): string | null {
   if (subject == null) return null
-  const stripped = singleLineSubject(subject)
-    .replace(/^\s*(re:\s*)+/i, '')
-    .trim()
+  const stripped = withoutReplyPrefix(subject)
   if (!stripped) return null
   return singleLineSubject(`Re: ${stripped}`)
+}
+
+/**
+ * The subject of a message that opens the thread: one line, never prefixed with `Re:`
+ * since there is nothing yet to reply to. For an agent-started conversation the subject
+ * is the agent's own first line, so it is kept as typed.
+ */
+function openingSubject(subject: string | null | undefined): string | null {
+  if (subject == null) return null
+  return singleLineSubject(subject) || null
 }
 
 /** Human correspondence template: email-channel agent replies and agent-started mail. */
@@ -109,10 +124,7 @@ export function teamAlertSubject(
   i18n: EmailLocale = ENGLISH_EMAIL
 ): string {
   const topic =
-    (subject &&
-      singleLineSubject(subject)
-        .replace(/^\s*(re:\s*)+/i, '')
-        .trim()) ||
+    (subject && withoutReplyPrefix(subject)) ||
     preview?.replace(/\s+/g, ' ').trim().slice(0, 80) ||
     i18n.t(M.newMessage)
   return `${visitorName}: ${topic}`
@@ -153,7 +165,10 @@ export function conversationMessageCopy(opts: {
   const { direction, senderName, workspaceName } = opts
   const { t } = opts.i18n ?? ENGLISH_EMAIL
   const useHumanTemplate = isHumanReplyTemplate(opts.channel, direction, opts.correspondence)
-  const forwarded = conversationReplySubject(opts.conversationSubject)
+  const forwarded =
+    direction === 'agent_started'
+      ? openingSubject(opts.conversationSubject)
+      : conversationReplySubject(opts.conversationSubject)
   const words = { name: senderName, workspace: workspaceName }
 
   if (direction === 'visitor_message') {

@@ -24,6 +24,15 @@ import { errorResponses } from './errors'
 
 const TAG = 'AI Knowledge'
 
+const UnsupportedMediaTypeErrorSchema = z
+  .object({
+    error: z.object({
+      code: z.literal('UNSUPPORTED_MEDIA_TYPE'),
+      message: z.string(),
+    }),
+  })
+  .meta({ description: 'The file type is not accepted' })
+
 const READ_RULE =
   'Requires the read:feedback scope and the ai.customer.manage or ai.teammate.manage permission.'
 const CHANGE_RULE =
@@ -199,7 +208,7 @@ const uploadRefusals = {
   },
   415: {
     description: 'The file is not a PDF or Word document',
-    content: { 'application/json': { schema: ValidationErrorSchema } },
+    content: { 'application/json': { schema: UnsupportedMediaTypeErrorSchema } },
   },
 }
 

@@ -1,10 +1,14 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { IntegrationDetail } from '@/components/admin/settings/integrations/integration-detail'
-import { getIntegrationSettingsEntry } from '@/components/admin/settings/integrations/integration-settings-registry'
+import {
+  createIntegrationSettings,
+  getIntegrationSettingsEntry,
+} from '@/components/admin/settings/integrations/integration-settings-registry'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 /** URL segments use hyphens (e.g. `azure-devops`); registry keys use the
  * underscore integration type (`azure_devops`). Every other provider is a
@@ -42,16 +46,20 @@ export const Route = createFileRoute('/admin/settings/integrations/$type')({
     ...oauthResultSearch(search),
     tab: search.tab === 'history' ? 'history' : undefined,
   }),
+  // Keep provider setup and its data dependencies outside the public entry bundle.
+  codeSplitGroupings: [['loader', 'component']],
   loader: async ({ context, params }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/integrations/$type')
     const type = toIntegrationType(params.type)
-    // Loaded on demand: a static import would put every provider's settings
-    // UI in the route module, which every page loads eagerly.
-    const { getIntegrationSettingsEntry } =
-      await import('@/components/admin/settings/integrations/integration-settings-registry')
     if (!getIntegrationSettingsEntry(type)) throw notFound()
     await context.queryClient.ensureQueryData(adminQueries.integrationByType(type))
-    return {}
+    return seedAdminAreas(
+      context.personLocale,
+      'adminIntegrationConnect',
+      'adminIntegrationSettings',
+      'adminIntegrationCatalog',
+      'adminIntegrationProviders'
+    )
   },
   component: IntegrationSettingsPage,
 })
@@ -59,11 +67,12 @@ export const Route = createFileRoute('/admin/settings/integrations/$type')({
 function IntegrationSettingsPage() {
   const { type: param } = Route.useParams()
   const type = toIntegrationType(param)
-  const entry = getIntegrationSettingsEntry(type)
+  const [settings] = useState(createIntegrationSettings)
+  const entry = settings[type]
   if (!entry) throw notFound()
 
   const { data } = useSuspenseQuery(adminQueries.integrationByType(type))
-  const { tab } = Route.useSearch()
+  const { tab, appSearch } = Route.useSearch()
   const navigate = Route.useNavigate()
   const clearTab = useCallback(
     () => void navigate({ search: (previous) => ({ ...previous, tab: undefined }), replace: true }),
@@ -75,6 +84,7 @@ function IntegrationSettingsPage() {
       type={type}
       entry={entry}
       data={data}
+      appSearch={appSearch}
       historyRequested={tab === 'history'}
       onHistoryHandled={clearTab}
     />

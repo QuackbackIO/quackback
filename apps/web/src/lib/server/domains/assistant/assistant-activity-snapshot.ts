@@ -1,5 +1,5 @@
 /**
- * Ephemeral snapshot of Quinn's live activity trace, held in the Postgres KV
+ * Ephemeral snapshot of Quackback AI's live activity trace, held in the Postgres KV
  * cache.
  *
  * The widget's working trace ("Thinking...", "Searching the knowledge

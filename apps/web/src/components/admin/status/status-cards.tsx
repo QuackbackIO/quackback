@@ -11,8 +11,8 @@ export function StatusTile({
   alert,
 }: {
   label: string
-  value: string
-  sub?: string | null
+  value: React.ReactNode
+  sub?: React.ReactNode
   alert?: boolean
 }) {
   return (

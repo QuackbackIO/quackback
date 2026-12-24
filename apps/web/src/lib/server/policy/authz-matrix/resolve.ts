@@ -11,7 +11,7 @@
  * consume it, so they can never disagree about the surface set.
  */
 import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
+import { PERSONAL_KEY_SCOPES, type ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import { scanAuthzSurfaces } from './scan'
 import {
   ALIAS_RESOLUTIONS,
@@ -25,17 +25,37 @@ export type Channel = 'server-fn' | 'api-route' | 'session-route' | 'mcp' | 'sse
 
 export type ResolvedAuthz =
   /** A specific catalogue permission is required. */
-  | { type: 'permission'; permission: PermissionKey }
+  | {
+      type: 'permission'
+      permission: PermissionKey
+      also?: PermissionKey[]
+      alsoScopes?: ApiKeyScope[]
+    }
   /** Any authenticated principal (team, portal, or widget). */
   | { type: 'end_user' }
   /** Any valid API key, no permission checked; the data is portal-public. */
   | { type: 'public_data' }
+  | { type: 'key_identity' }
   /** MCP transport entry: a valid key authenticates; per-tool scopes authorize. */
   | { type: 'mcp_entry' }
   /** A key authenticates; a runtime check authorizes against a closed set of candidate permissions (field-scoped write). */
-  | { type: 'dynamic_permission'; permissions: readonly PermissionKey[] }
+  | {
+      type: 'dynamic_permission'
+      permissions: readonly PermissionKey[]
+      also?: PermissionKey[]
+      alsoScopes?: ApiKeyScope[]
+    }
   /** A key holding `scope` whose creator holds one of `permissions` (none listed = any teammate). */
-  | { type: 'scoped_read'; scope: ApiKeyScope; permissions: readonly PermissionKey[] }
+  | { type: 'scoped_all'; scope: ApiKeyScope; permissions: readonly PermissionKey[] }
+  | { type: 'scoped_write'; scope: ApiKeyScope }
+  | {
+      type: 'scoped_read'
+      conditionalRead?: string
+      scope: ApiKeyScope
+      permissions: readonly PermissionKey[]
+      also?: PermissionKey[]
+      alsoScopes?: ApiKeyScope[]
+    }
   /** An inline decision gated on role (`admin`, or `team` = admin|member), optionally mirroring a permission. */
   | { type: 'role_gate'; bar: 'admin' | 'team'; permission?: PermissionKey }
 
@@ -88,6 +108,21 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
       channel: channelOf(g.file),
     }
 
+    function additional(key?: PermissionKey, primary?: ApiKeyScope) {
+      const also: PermissionKey[] = []
+      for (const name of g.alsoRequires ?? []) {
+        const extra = PERMISSION_BY_CONST.get(name)
+        if (!extra) errors.push(`${g.file}:${g.line} unknown PERMISSIONS.${name}`)
+        else if (extra !== key && !also.includes(extra)) also.push(extra)
+      }
+      const alsoScopes: ApiKeyScope[] = []
+      for (const name of g.alsoScopes ?? []) {
+        const scope = PERSONAL_KEY_SCOPES.find((s) => s === name)
+        if (!scope) errors.push(`${g.file}:${g.line} unknown key scope ${name}`)
+        else if (primary !== scope && !alsoScopes.includes(scope)) alsoScopes.push(scope)
+      }
+      return { ...(also.length ? { also } : {}), ...(alsoScopes.length ? { alsoScopes } : {}) }
+    }
     if (g.authz.kind === 'permission') {
       let key: PermissionKey | undefined
       if (g.authz.permissionConst) {
@@ -104,7 +139,7 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
         )
         continue
       }
-      surfaces.push({ ...base, authz: { type: 'permission', permission: key } })
+      surfaces.push({ ...base, authz: { type: 'permission', permission: key, ...additional(key) } })
     } else if (g.authz.kind === 'alias') {
       const perm = ALIAS_RESOLUTIONS[g.authz.callee]
       if (!perm) {
@@ -123,9 +158,14 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
         continue
       }
       usedBare.add(key)
+      if (cls.intent === 'KEY_IDENTITY') {
+        surfaces.push({ ...base, authz: { type: 'key_identity' } })
+        continue
+      }
       if (cls.intent === 'DYNAMIC_PERMISSION') {
         const perms = cls.resolvesToAny ?? []
-        const unknown = perms.filter((p) => !PERMISSION_SET.has(p))
+        const mandatory = cls.requiredPermissions ?? []
+        const unknown = [...perms, ...mandatory].filter((p) => !PERMISSION_SET.has(p))
         if (perms.length === 0 || unknown.length > 0) {
           errors.push(
             `${g.file}:${g.line} DYNAMIC_PERMISSION gate '${key}' has ${
@@ -136,7 +176,44 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
           )
           continue
         }
-        surfaces.push({ ...base, authz: { type: 'dynamic_permission', permissions: perms } })
+        const extra = additional()
+        const also = [...new Set([...mandatory, ...(extra.also ?? [])])]
+        surfaces.push({
+          ...base,
+          authz: {
+            type: 'dynamic_permission',
+            permissions: perms,
+            ...extra,
+            ...(also.length ? { also } : {}),
+          },
+        })
+        continue
+      }
+      if (cls.intent === 'SCOPED_ALL') {
+        const required = cls.requiredPermissions ?? []
+        if (
+          !cls.scope ||
+          !required.length ||
+          required.some((key) => !PERMISSION_SET.has(key)) ||
+          (g.surface !== 'GET' && !cls.scope.startsWith('write:'))
+        ) {
+          errors.push(
+            `${g.file}:${g.line} SCOPED_ALL requires an explicit scope and all catalogue permissions`
+          )
+          continue
+        }
+        surfaces.push({
+          ...base,
+          authz: { type: 'scoped_all', scope: cls.scope, permissions: required },
+        })
+        continue
+      }
+      if (cls.intent === 'SCOPED_WRITE') {
+        if (!cls.scope?.startsWith('write:')) {
+          errors.push(`${g.file}:${g.line} SCOPED_WRITE requires a write scope`)
+          continue
+        }
+        surfaces.push({ ...base, authz: { type: 'scoped_write', scope: cls.scope } })
         continue
       }
       if (cls.intent === 'SCOPED_READ') {
@@ -152,7 +229,13 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
         }
         surfaces.push({
           ...base,
-          authz: { type: 'scoped_read', scope: cls.scope, permissions: perms },
+          authz: {
+            type: 'scoped_read',
+            ...(cls.conditionalRead ? { conditionalRead: cls.conditionalRead } : {}),
+            scope: cls.scope,
+            permissions: perms,
+            ...additional(undefined, cls.scope),
+          },
         })
         continue
       }

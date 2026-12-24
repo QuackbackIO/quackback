@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { OAuthProviderGrid } from '../oauth-provider-grid'
 
 function renderGrid(over: Partial<React.ComponentProps<typeof OAuthProviderGrid>> = {}) {
@@ -13,7 +14,7 @@ function renderGrid(over: Partial<React.ComponentProps<typeof OAuthProviderGrid>
     onConfigure: vi.fn(),
     ...over,
   }
-  render(<OAuthProviderGrid {...props} />)
+  renderInEnglish(<OAuthProviderGrid {...props} />)
   return props
 }
 

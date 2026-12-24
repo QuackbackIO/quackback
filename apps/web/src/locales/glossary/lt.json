@@ -1,0 +1,993 @@
+[
+  {
+    "en": "post",
+    "lt": "įrašas",
+    "note": "feedback item; pl. įrašai; \"# įrašas / # įrašai / # įrašo / # įrašų\"; never \"pranešimas\""
+  },
+  {
+    "en": "board",
+    "lt": "lenta",
+    "note": "feedback board; pl. lentos; \"lentoje „{board}“\""
+  },
+  {
+    "en": "feedback",
+    "lt": "atsiliepimai",
+    "note": "plural noun; nav \"Atsiliepimai\"; feedback widget = \"atsiliepimų valdiklis\""
+  },
+  {
+    "en": "roadmap",
+    "lt": "kūrimo planas",
+    "note": "nav \"Kūrimo planas\"; \"kūrimo plane\""
+  },
+  {
+    "en": "changelog",
+    "lt": "Naujienos",
+    "note": "nav/section name; in text \"naujienos\", \"naujienų el. laiškai\"; never \"pakeitimų žurnalas\""
+  },
+  {
+    "en": "changelog entry",
+    "lt": "naujiena",
+    "note": "pl. naujienos; \"Pridėti naujieną\""
+  },
+  {
+    "en": "portal",
+    "lt": "portalas",
+    "note": "the public feedback site"
+  },
+  {
+    "en": "comment (noun)",
+    "lt": "komentaras",
+    "note": "pl. komentarai"
+  },
+  {
+    "en": "comment (verb/button)",
+    "lt": "Komentuoti",
+    "note": "verb komentuoti"
+  },
+  {
+    "en": "vote (noun)",
+    "lt": "balsas",
+    "note": "pl. balsai; \"# balsas / # balsai / # balso / # balsų\"; most votes = \"Daugiausia balsų\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "lt": "balsuoti",
+    "note": "button \"Balsuoti\"; done state \"Balsuota\"; remove vote = \"Atšaukti balsą\""
+  },
+  {
+    "en": "voter",
+    "lt": "balsuotojas",
+    "note": "pl. balsuotojai"
+  },
+  {
+    "en": "follow (a post, ticket)",
+    "lt": "sekti",
+    "note": "\"Sekti\" / \"Nebesekti\""
+  },
+  {
+    "en": "follower",
+    "lt": "sekėjas",
+    "note": "pl. sekėjai"
+  },
+  {
+    "en": "subscribe (status page, changelog, email)",
+    "lt": "prenumeruoti",
+    "note": "button \"Prenumeruoti\"; state \"Prenumeruojate\""
+  },
+  {
+    "en": "unsubscribe",
+    "lt": "atsisakyti prenumeratos",
+    "note": "button \"Atsisakyti prenumeratos\""
+  },
+  {
+    "en": "subscriber",
+    "lt": "prenumeratorius",
+    "note": "pl. prenumeratoriai"
+  },
+  {
+    "en": "merge",
+    "lt": "sujungti",
+    "note": "button \"Sujungti\"; noun sujungimas; \"Sujungti su…\""
+  },
+  {
+    "en": "merged",
+    "lt": "Sujungta"
+  },
+  {
+    "en": "duplicate",
+    "lt": "dublikatas",
+    "note": "adj. \"pasikartojantis\""
+  },
+  {
+    "en": "pin / pinned",
+    "lt": "prisegti / Prisegta",
+    "note": "unpin = \"Atsegti\""
+  },
+  {
+    "en": "mute",
+    "lt": "nutildyti",
+    "note": "state \"Nutildyta\"; unmute = \"Įjungti garsą\" only for sound, otherwise \"Nebetildyti\""
+  },
+  {
+    "en": "reaction",
+    "lt": "reakcija",
+    "note": "pl. reakcijos"
+  },
+  {
+    "en": "moderation",
+    "lt": "moderavimas"
+  },
+  {
+    "en": "spam",
+    "lt": "šlamštas",
+    "note": "button \"Pažymėti kaip šlamštą\""
+  },
+  {
+    "en": "planned",
+    "lt": "Suplanuota",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "lt": "Vykdoma",
+    "note": "label; conversation in progress = \"vyksta\""
+  },
+  {
+    "en": "under review",
+    "lt": "Svarstoma",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done",
+    "lt": "Užbaigta"
+  },
+  {
+    "en": "shipped",
+    "lt": "Išleista",
+    "note": "shipped posts = \"išleisti įrašai\""
+  },
+  {
+    "en": "suggestion",
+    "lt": "pasiūlymas",
+    "note": "pl. pasiūlymai; AI suggestions too"
+  },
+  {
+    "en": "category",
+    "lt": "kategorija",
+    "note": "pl. kategorijos"
+  },
+  {
+    "en": "help center",
+    "lt": "pagalbos centras",
+    "note": "label \"Pagalbos centras\"; lowercase in text"
+  },
+  {
+    "en": "knowledge base",
+    "lt": "žinių bazė"
+  },
+  {
+    "en": "article",
+    "lt": "straipsnis",
+    "note": "pl. straipsniai"
+  },
+  {
+    "en": "collection",
+    "lt": "rinkinys",
+    "note": "help center grouping; pl. rinkiniai"
+  },
+  {
+    "en": "knowledge",
+    "lt": "žinios",
+    "note": "nav \"Žinios\"; knowledge sources = \"žinių šaltiniai\""
+  },
+  {
+    "en": "source",
+    "lt": "šaltinis",
+    "note": "pl. šaltiniai"
+  },
+  {
+    "en": "inbox",
+    "lt": "gautieji",
+    "note": "nav \"Gautieji\"; \"gautuosiuose\"; support inbox = \"palaikymo gautieji\""
+  },
+  {
+    "en": "conversation",
+    "lt": "pokalbis",
+    "note": "pl. pokalbiai"
+  },
+  {
+    "en": "message (chat)",
+    "lt": "žinutė",
+    "note": "pl. žinutės; \"Rašykite žinutę…\""
+  },
+  {
+    "en": "messenger",
+    "lt": "Messenger",
+    "note": "the chat surface; keep English, capitalised; decline with no ending: \"Messenger lange\", \"per Messenger\""
+  },
+  {
+    "en": "widget",
+    "lt": "valdiklis",
+    "note": "pl. valdikliai"
+  },
+  {
+    "en": "launcher",
+    "lt": "paleidimo mygtukas",
+    "note": "the button that opens Messenger; never \"paleidiklis\" (that is trigger)"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "lt": "Pradžia"
+  },
+  {
+    "en": "ticket",
+    "lt": "užklausa",
+    "note": "pl. užklausos; \"Nauja užklausa\"; ticket type = \"užklausos tipas\""
+  },
+  {
+    "en": "request (generic)",
+    "lt": "prašymas",
+    "note": "feature request = \"funkcijos prašymas\"; HTTP request = \"užklausa\" only in technical text"
+  },
+  {
+    "en": "reply / answer",
+    "lt": "atsakymas",
+    "note": "button \"Atsakyti\"; verb atsakyti"
+  },
+  {
+    "en": "internal note",
+    "lt": "vidinė pastaba",
+    "note": "note = pastaba"
+  },
+  {
+    "en": "mention",
+    "lt": "paminėjimas",
+    "note": "verb paminėti"
+  },
+  {
+    "en": "assign",
+    "lt": "priskirti",
+    "note": "noun priskyrimas; \"Priskirti sau\""
+  },
+  {
+    "en": "assignee",
+    "lt": "atsakingas asmuo",
+    "note": "column/label \"Priskirta\"; \"Priskirta: {name}\""
+  },
+  {
+    "en": "unassigned",
+    "lt": "Nepriskirta"
+  },
+  {
+    "en": "snooze",
+    "lt": "atidėti",
+    "note": "state \"Atidėta\"; \"Atidėta iki {date}\""
+  },
+  {
+    "en": "open (state)",
+    "lt": "Atidaryta",
+    "note": "button \"Atidaryti\""
+  },
+  {
+    "en": "closed",
+    "lt": "Uždaryta",
+    "note": "verb uždaryti"
+  },
+  {
+    "en": "resolved",
+    "lt": "Išspręsta",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "lt": "atidaryti iš naujo",
+    "note": "button \"Atidaryti iš naujo\""
+  },
+  {
+    "en": "priority",
+    "lt": "prioritetas"
+  },
+  {
+    "en": "unread",
+    "lt": "Neperskaityta"
+  },
+  {
+    "en": "escalate / escalated",
+    "lt": "perduoti / Perduota",
+    "note": "to a person: \"perduota žmogui\"; avoid \"eskaluoti\""
+  },
+  {
+    "en": "handoff",
+    "lt": "perdavimas",
+    "note": "AI to human handoff; verb perduoti"
+  },
+  {
+    "en": "triage",
+    "lt": "rūšiavimas",
+    "note": "verb rūšiuoti"
+  },
+  {
+    "en": "macro",
+    "lt": "makrokomanda",
+    "note": "pl. makrokomandos"
+  },
+  {
+    "en": "snippet (saved text)",
+    "lt": "ištrauka",
+    "note": "nav \"Ištraukos\"; pl. ištraukos"
+  },
+  {
+    "en": "snippet (install code)",
+    "lt": "kodo fragmentas",
+    "note": "\"Įklijuokite šį kodo fragmentą\""
+  },
+  {
+    "en": "SLA",
+    "lt": "SLA",
+    "note": "indeclinable: \"SLA terminas\", \"SLA pažeistas\""
+  },
+  {
+    "en": "office hours",
+    "lt": "darbo laikas",
+    "note": "label \"Darbo laikas\"; \"ne darbo metu\""
+  },
+  {
+    "en": "availability",
+    "lt": "pasiekiamumas"
+  },
+  {
+    "en": "online now",
+    "lt": "Dabar prisijungę"
+  },
+  {
+    "en": "away",
+    "lt": "Nėra vietoje",
+    "note": "presence state"
+  },
+  {
+    "en": "offline message",
+    "lt": "žinutė ne darbo metu"
+  },
+  {
+    "en": "rating",
+    "lt": "įvertinimas"
+  },
+  {
+    "en": "CSAT",
+    "lt": "CSAT"
+  },
+  {
+    "en": "survey",
+    "lt": "apklausa"
+  },
+  {
+    "en": "channel",
+    "lt": "kanalas",
+    "note": "pl. kanalai"
+  },
+  {
+    "en": "attachment",
+    "lt": "priedas",
+    "note": "pl. priedai"
+  },
+  {
+    "en": "queue",
+    "lt": "eilė"
+  },
+  {
+    "en": "AI",
+    "lt": "DI",
+    "note": "Lithuanian norm (dirbtinis intelektas): \"DI agentas\", \"DI atsakymas\"; brand \"Quackback AI\" never changes"
+  },
+  {
+    "en": "Quackback AI",
+    "lt": "Quackback AI",
+    "note": "product name, never translated or declined"
+  },
+  {
+    "en": "AI agent / Agent",
+    "lt": "DI agentas / agentas",
+    "note": "the AI that answers customers; pl. agentai"
+  },
+  {
+    "en": "human (to talk to)",
+    "lt": "žmogus",
+    "note": "\"Noriu kalbėti su žmogumi\""
+  },
+  {
+    "en": "agent (human support person)",
+    "lt": "komandos narys",
+    "note": "never \"agentas\" for a human; \"operatorius\" only if English says operator"
+  },
+  {
+    "en": "assistant",
+    "lt": "asistentas",
+    "note": "AI assistant = \"DI asistentas\""
+  },
+  {
+    "en": "copilot",
+    "lt": "Copilot",
+    "note": "feature name, keep English, capitalised, undeclined (\"Copilot pasiūlymai\")"
+  },
+  {
+    "en": "bot",
+    "lt": "botas",
+    "note": "pl. botai"
+  },
+  {
+    "en": "procedure",
+    "lt": "procedūra",
+    "note": "pl. procedūros"
+  },
+  {
+    "en": "guidance",
+    "lt": "nurodymai",
+    "note": "plural noun: \"Nurodymai\", \"pritaikyti nurodymai\""
+  },
+  {
+    "en": "model",
+    "lt": "modelis"
+  },
+  {
+    "en": "teammate",
+    "lt": "komandos narys",
+    "note": "pl. komandos nariai; gen. pl. komandos narių"
+  },
+  {
+    "en": "team",
+    "lt": "komanda",
+    "note": "pl. komandos"
+  },
+  {
+    "en": "member",
+    "lt": "narys",
+    "note": "pl. nariai"
+  },
+  {
+    "en": "role",
+    "lt": "vaidmuo",
+    "note": "pl. vaidmenys; custom role = \"pasirinktinis vaidmuo\""
+  },
+  {
+    "en": "owner",
+    "lt": "savininkas"
+  },
+  {
+    "en": "admin",
+    "lt": "administratorius",
+    "note": "short label \"Administratorius\""
+  },
+  {
+    "en": "permission",
+    "lt": "leidimas",
+    "note": "pl. leidimai"
+  },
+  {
+    "en": "people",
+    "lt": "žmonės",
+    "note": "nav \"Žmonės\"; count \"# asmuo / # asmenys / # asmens / # asmenų\""
+  },
+  {
+    "en": "person",
+    "lt": "asmuo"
+  },
+  {
+    "en": "user",
+    "lt": "naudotojas",
+    "note": "pl. naudotojai; never \"vartotojas\""
+  },
+  {
+    "en": "lead",
+    "lt": "potencialus klientas",
+    "note": "unidentified contact; pl. potencialūs klientai"
+  },
+  {
+    "en": "visitor",
+    "lt": "lankytojas",
+    "note": "pl. lankytojai; anonymous visitor = \"anoniminis lankytojas\""
+  },
+  {
+    "en": "customer",
+    "lt": "klientas",
+    "note": "pl. klientai"
+  },
+  {
+    "en": "contact (record)",
+    "lt": "kontaktas",
+    "note": "contact us = \"Susisiekite su mumis\"; contact support = \"Susisiekti su palaikymu\""
+  },
+  {
+    "en": "record (data)",
+    "lt": "įrašas",
+    "note": "same word as post; add context when ambiguous (\"kontakto įrašas\")"
+  },
+  {
+    "en": "company",
+    "lt": "įmonė",
+    "note": "pl. įmonės"
+  },
+  {
+    "en": "account",
+    "lt": "paskyra"
+  },
+  {
+    "en": "workspace",
+    "lt": "darbo sritis",
+    "note": "pl. darbo sritys; \"darbo srityje\""
+  },
+  {
+    "en": "segment",
+    "lt": "segmentas",
+    "note": "pl. segmentai"
+  },
+  {
+    "en": "tag",
+    "lt": "žyma",
+    "note": "pl. žymos"
+  },
+  {
+    "en": "label (field label)",
+    "lt": "etiketė",
+    "note": "never \"žyma\", which is tag"
+  },
+  {
+    "en": "attribute",
+    "lt": "atributas",
+    "note": "pl. atributai"
+  },
+  {
+    "en": "custom field / field",
+    "lt": "pasirinktinis laukas / laukas"
+  },
+  {
+    "en": "profile",
+    "lt": "profilis"
+  },
+  {
+    "en": "avatar",
+    "lt": "profilio nuotrauka"
+  },
+  {
+    "en": "seat",
+    "lt": "licencija",
+    "note": "paid seat; \"# licencija / # licencijos / # licencijos / # licencijų\""
+  },
+  {
+    "en": "invite",
+    "lt": "kvietimas",
+    "note": "verb pakviesti; pending invite = \"laukiantis kvietimas\""
+  },
+  {
+    "en": "block / unblock",
+    "lt": "užblokuoti / atblokuoti"
+  },
+  {
+    "en": "status (state)",
+    "lt": "būsena",
+    "note": "pl. būsenos"
+  },
+  {
+    "en": "status page",
+    "lt": "būsenos puslapis"
+  },
+  {
+    "en": "incident",
+    "lt": "incidentas",
+    "note": "pl. incidentai"
+  },
+  {
+    "en": "maintenance",
+    "lt": "techninė priežiūra",
+    "note": "scheduled maintenance = \"planinė techninė priežiūra\""
+  },
+  {
+    "en": "monitor",
+    "lt": "monitorius",
+    "note": "uptime check; pl. monitoriai; \"Naujas monitorius\""
+  },
+  {
+    "en": "investigating",
+    "lt": "Tiriama",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "lt": "Priežastis nustatyta",
+    "note": "incident phase"
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "lt": "Stebima"
+  },
+  {
+    "en": "component",
+    "lt": "komponentas",
+    "note": "pl. komponentai"
+  },
+  {
+    "en": "service",
+    "lt": "paslauga"
+  },
+  {
+    "en": "uptime",
+    "lt": "veikimo laikas",
+    "note": "\"{pct} % veikimo laiko\"; \"veikimo laikas per {days} d.\""
+  },
+  {
+    "en": "operational",
+    "lt": "Veikia"
+  },
+  {
+    "en": "degraded performance",
+    "lt": "Sumažėjęs našumas"
+  },
+  {
+    "en": "partial outage",
+    "lt": "Dalinis sutrikimas"
+  },
+  {
+    "en": "major outage",
+    "lt": "Didelis sutrikimas"
+  },
+  {
+    "en": "workflow",
+    "lt": "darbo eiga",
+    "note": "pl. darbo eigos"
+  },
+  {
+    "en": "automation",
+    "lt": "automatizavimas",
+    "note": "nav \"Automatizavimas\""
+  },
+  {
+    "en": "rule",
+    "lt": "taisyklė"
+  },
+  {
+    "en": "trigger",
+    "lt": "paleidiklis",
+    "note": "pl. paleidikliai"
+  },
+  {
+    "en": "action",
+    "lt": "veiksmas"
+  },
+  {
+    "en": "condition",
+    "lt": "sąlyga"
+  },
+  {
+    "en": "event",
+    "lt": "įvykis"
+  },
+  {
+    "en": "step",
+    "lt": "žingsnis"
+  },
+  {
+    "en": "delay / wait",
+    "lt": "laukimas"
+  },
+  {
+    "en": "issue (tracker, GitHub, Jira)",
+    "lt": "užduotis",
+    "note": "pl. užduotys; a problem in general = \"problema\""
+  },
+  {
+    "en": "settings",
+    "lt": "Nustatymai"
+  },
+  {
+    "en": "preferences",
+    "lt": "Nuostatos"
+  },
+  {
+    "en": "appearance",
+    "lt": "Išvaizda"
+  },
+  {
+    "en": "notification",
+    "lt": "pranešimas",
+    "note": "pl. pranešimai"
+  },
+  {
+    "en": "sign in / log in",
+    "lt": "prisijungti",
+    "note": "button \"Prisijungti\"; noun \"prisijungimas\""
+  },
+  {
+    "en": "sign out",
+    "lt": "atsijungti",
+    "note": "button \"Atsijungti\""
+  },
+  {
+    "en": "sign up",
+    "lt": "užsiregistruoti",
+    "note": "button \"Užsiregistruoti\"; noun \"registracija\""
+  },
+  {
+    "en": "password",
+    "lt": "slaptažodis"
+  },
+  {
+    "en": "magic link",
+    "lt": "prisijungimo nuoroda"
+  },
+  {
+    "en": "verification code",
+    "lt": "patvirtinimo kodas"
+  },
+  {
+    "en": "SSO",
+    "lt": "SSO",
+    "note": "explain once if needed: bendrasis prisijungimas; \"per SSO\""
+  },
+  {
+    "en": "identity provider (IdP)",
+    "lt": "tapatybės teikėjas (IdP)",
+    "note": "short \"IdP\"; provider in general = \"teikėjas\""
+  },
+  {
+    "en": "claim (SSO, OIDC)",
+    "lt": "teiginys",
+    "note": "pl. teiginiai"
+  },
+  {
+    "en": "token",
+    "lt": "prieigos raktas",
+    "note": "\"žetonas\" only for one-time tokens if needed"
+  },
+  {
+    "en": "secret",
+    "lt": "slaptasis raktas",
+    "note": "signing secret = \"pasirašymo slaptasis raktas\""
+  },
+  {
+    "en": "email (medium)",
+    "lt": "el. paštas",
+    "note": "email address = \"el. pašto adresas\"; with abbreviation dot and space"
+  },
+  {
+    "en": "email (a message)",
+    "lt": "el. laiškas",
+    "note": "pl. el. laiškai"
+  },
+  {
+    "en": "integration",
+    "lt": "integracija"
+  },
+  {
+    "en": "API key",
+    "lt": "API raktas",
+    "note": "pl. API raktai"
+  },
+  {
+    "en": "webhook",
+    "lt": "webhook",
+    "note": "keep English; decline with apostrophe: \"webhook'as\", \"webhook'ą\", or frame \"webhook adresas\""
+  },
+  {
+    "en": "domain",
+    "lt": "domenas",
+    "note": "custom domain = \"savas domenas\""
+  },
+  {
+    "en": "link",
+    "lt": "nuoroda",
+    "note": "pl. nuorodos"
+  },
+  {
+    "en": "site / website",
+    "lt": "svetainė"
+  },
+  {
+    "en": "page",
+    "lt": "puslapis"
+  },
+  {
+    "en": "template",
+    "lt": "šablonas"
+  },
+  {
+    "en": "branding",
+    "lt": "prekės ženklas",
+    "note": "nav \"Prekės ženklas\"; brand colours = \"prekės ženklo spalvos\""
+  },
+  {
+    "en": "theme",
+    "lt": "tema",
+    "note": "light/dark = \"šviesi / tamsi tema\""
+  },
+  {
+    "en": "language",
+    "lt": "kalba",
+    "note": "language names lowercase: \"lietuvių\""
+  },
+  {
+    "en": "translation",
+    "lt": "vertimas"
+  },
+  {
+    "en": "plan (pricing)",
+    "lt": "planas",
+    "note": "\"Naujinti planą\"; upgrade = \"Pakeisti į aukštesnį planą\""
+  },
+  {
+    "en": "billing",
+    "lt": "atsiskaitymai",
+    "note": "nav \"Atsiskaitymai\""
+  },
+  {
+    "en": "analytics",
+    "lt": "Analitika"
+  },
+  {
+    "en": "overview",
+    "lt": "Apžvalga"
+  },
+  {
+    "en": "audit log",
+    "lt": "Audito žurnalas"
+  },
+  {
+    "en": "session",
+    "lt": "seansas"
+  },
+  {
+    "en": "audience",
+    "lt": "auditorija"
+  },
+  {
+    "en": "content",
+    "lt": "turinys"
+  },
+  {
+    "en": "draft",
+    "lt": "juodraštis",
+    "note": "state \"Juodraštis\""
+  },
+  {
+    "en": "publish / published",
+    "lt": "paskelbti / Paskelbta"
+  },
+  {
+    "en": "archive / archived",
+    "lt": "archyvuoti / Archyvuota"
+  },
+  {
+    "en": "pending",
+    "lt": "Laukiama",
+    "note": "in text \"laukiantis\""
+  },
+  {
+    "en": "approved",
+    "lt": "Patvirtinta"
+  },
+  {
+    "en": "import / export",
+    "lt": "Importuoti / Eksportuoti",
+    "note": "nouns importavimas / eksportavimas"
+  },
+  {
+    "en": "upload",
+    "lt": "įkelti",
+    "note": "noun įkėlimas"
+  },
+  {
+    "en": "sync",
+    "lt": "sinchronizuoti",
+    "note": "noun sinchronizavimas"
+  },
+  {
+    "en": "tour (onboarding)",
+    "lt": "turas",
+    "note": "\"Praleisti turą\""
+  },
+  {
+    "en": "checklist",
+    "lt": "kontrolinis sąrašas"
+  },
+  {
+    "en": "guide",
+    "lt": "vadovas",
+    "note": "setup guide = \"sąrankos vadovas\""
+  },
+  {
+    "en": "setup",
+    "lt": "sąranka"
+  },
+  {
+    "en": "save",
+    "lt": "Išsaugoti"
+  },
+  {
+    "en": "cancel",
+    "lt": "Atšaukti"
+  },
+  {
+    "en": "delete",
+    "lt": "Ištrinti"
+  },
+  {
+    "en": "remove",
+    "lt": "Pašalinti"
+  },
+  {
+    "en": "edit",
+    "lt": "Redaguoti"
+  },
+  {
+    "en": "create",
+    "lt": "Sukurti",
+    "note": "\"Sukurti įrašą\""
+  },
+  {
+    "en": "add",
+    "lt": "Pridėti"
+  },
+  {
+    "en": "search",
+    "lt": "Ieškoti",
+    "note": "placeholder \"Ieškoti įrašų…\"; noun paieška"
+  },
+  {
+    "en": "filter",
+    "lt": "Filtruoti",
+    "note": "noun filtras"
+  },
+  {
+    "en": "sort",
+    "lt": "Rikiuoti"
+  },
+  {
+    "en": "view (noun)",
+    "lt": "rodinys",
+    "note": "saved view = \"išsaugotas rodinys\"; page views = \"peržiūros\""
+  },
+  {
+    "en": "view (action)",
+    "lt": "Peržiūrėti"
+  },
+  {
+    "en": "copy / copied",
+    "lt": "Kopijuoti / Nukopijuota"
+  },
+  {
+    "en": "undo",
+    "lt": "Anuliuoti",
+    "note": "never \"Atšaukti\" (that is cancel)"
+  },
+  {
+    "en": "continue",
+    "lt": "Tęsti"
+  },
+  {
+    "en": "next",
+    "lt": "Toliau"
+  },
+  {
+    "en": "back",
+    "lt": "Atgal"
+  },
+  {
+    "en": "close",
+    "lt": "Uždaryti"
+  },
+  {
+    "en": "done (button)",
+    "lt": "Atlikta"
+  },
+  {
+    "en": "retry / try again",
+    "lt": "Bandyti dar kartą",
+    "note": "in a sentence: \"Bandykite dar kartą.\""
+  },
+  {
+    "en": "learn more",
+    "lt": "Sužinoti daugiau"
+  },
+  {
+    "en": "loading…",
+    "lt": "Įkeliama…"
+  }
+]

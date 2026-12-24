@@ -58,7 +58,7 @@ export async function insertSuggestion(
   sourcePostId: string,
   targetPostId: string
 ): Promise<string> {
-  const id = toUuid(generateId('post_merge_suggestion'))
+  const id = toUuid(generateId('post_merge_sug'))
   await supportDb()`
     INSERT INTO post_merge_suggestions
       (id, source_post_id, target_post_id, status, vector_score, fts_score, hybrid_score, llm_confidence)

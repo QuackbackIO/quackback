@@ -263,3 +263,72 @@ export async function setPlannedReply(input: {
     return { ok: true }
   })
 }
+
+/**
+ * Move the links still waiting for their reply from a Not posted downtime
+ * that recovered minutes ago to the downtime a new Down opened in its place,
+ * with the planned reply, so they hear back when the monitor is up again and
+ * not while it is down. A conversation linked elsewhere since stays where it
+ * is. On the Down's transaction, after the downtime rows it locked.
+ */
+export async function carryLinksToDowntime(
+  tx: Transaction,
+  from: StatusMonitorDowntimeId,
+  to: StatusMonitorDowntimeId
+): Promise<number> {
+  const waiting = await tx
+    .select({
+      id: statusIncidentConversations.id,
+      conversationId: statusIncidentConversations.conversationId,
+    })
+    .from(statusIncidentConversations)
+    .where(
+      and(
+        eq(statusIncidentConversations.downtimeId, from),
+        eq(statusIncidentConversations.replyState, 'pending')
+      )
+    )
+  if (waiting.length === 0) return 0
+  const linkedElsewhere = await tx
+    .select({ conversationId: statusIncidentConversations.conversationId })
+    .from(statusIncidentConversations)
+    .where(
+      and(
+        inArray(
+          statusIncidentConversations.conversationId,
+          waiting.map((link) => link.conversationId)
+        ),
+        linkIsOpen
+      )
+    )
+  const busy = new Set(linkedElsewhere.map((link) => link.conversationId))
+  const moving = waiting.filter((link) => !busy.has(link.conversationId)).map((link) => link.id)
+  if (moving.length === 0) return 0
+  const now = new Date()
+  const moved = await tx
+    .update(statusIncidentConversations)
+    .set({ downtimeId: to, updatedAt: now })
+    // Still waiting: a send that claimed one meanwhile keeps it.
+    .where(
+      and(
+        inArray(statusIncidentConversations.id, moving),
+        eq(statusIncidentConversations.replyState, 'pending')
+      )
+    )
+    .returning({ id: statusIncidentConversations.id })
+  if (moved.length === 0) return 0
+  const [reply] = await tx
+    .select({
+      conversationReply: statusMonitorDowntimes.conversationReply,
+      conversationReplyBy: statusMonitorDowntimes.conversationReplyBy,
+    })
+    .from(statusMonitorDowntimes)
+    .where(eq(statusMonitorDowntimes.id, from))
+  if (reply?.conversationReply) {
+    await tx
+      .update(statusMonitorDowntimes)
+      .set({ ...reply, updatedAt: now })
+      .where(eq(statusMonitorDowntimes.id, to))
+  }
+  return moved.length
+}

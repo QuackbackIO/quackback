@@ -1,6 +1,6 @@
 /**
  * When the plan limits state cannot be read, the features that were already
- * gated on the plan (MCP, the AI assistant, AI article translation) fall back
+ * gated on the plan (MCP, the AI assistant, AI translation) fall back
  * to the plan's own entitlement, exactly as their gates answered before, rather
  * than opening. The features with no plan gate before keep failing open.
  */

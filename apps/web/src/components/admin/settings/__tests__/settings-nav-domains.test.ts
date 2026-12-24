@@ -12,7 +12,7 @@ const workspaceLabels = (permissions: PermissionKey[]) =>
     ?.items.map((item) => item.label) ?? []
 
 describe('settings nav Domains row', () => {
-  it('is listed on every install, once, next to General', () => {
+  it('is listed on every install, once, after Languages', () => {
     const workspace = buildNavSections(FLAGS).find((s) => s.label === 'Workspace')!
     const domains = workspace.items.filter(
       (item) => !isNavModule(item) && item.to === '/admin/settings/domains'
@@ -26,7 +26,7 @@ describe('settings nav Domains row', () => {
       },
     ])
     const labels = workspace.items.map((item) => item.label)
-    expect(labels.indexOf('Domains')).toBe(labels.indexOf('General') + 1)
+    expect(labels.indexOf('Domains')).toBe(labels.indexOf('Languages') + 1)
   })
 
   it('opens to a holder of any permission that owns a kind of domain', () => {

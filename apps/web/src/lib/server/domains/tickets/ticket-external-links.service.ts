@@ -1,49 +1,23 @@
-import {
-  installationIdentity,
-  syncDestination,
-  syncHash,
-} from '@/lib/server/integrations/sync/identity'
+import { syncOperationKey } from '@/lib/server/integrations/sync/identity'
 import { syncSourceForActor } from '@/lib/server/integrations/sync/eligibility'
-/**
- * Ticket <-> external issue links: manual linking of a ticket to an EXISTING
- * tracker issue (GitHub, Jira, Azure DevOps — any provider whose registry
- * definition implements `issues.parseRef`). The sibling of the post domain's
- * outbound-event-driven post_external_links, but team-driven: an agent pastes
- * an issue reference, the provider capability parses/validates it, and we
- * store the reverse-lookup row the inbound webhook handler uses to map issue
- * state changes onto ticket statuses.
- *
- * Linking is capability-gated, never provider-id-gated: a tracker without
- * `issues.parseRef` (e.g. Linear, whose inbound externalId is an internal
- * UUID a pasted URL cannot supply) simply offers no manual linking.
- */
-import {
-  db,
-  eq,
-  and,
-  or,
-  asc,
-  ne,
-  isNull,
-  integrations,
-  conversationMessages,
-  ticketExternalLinks,
-} from '@/lib/server/db'
+import { inspectTrackerItem, trackerIdentity } from '@/lib/server/integrations/manual-links'
+import { linkColumns } from '@/lib/server/integrations/tracker-items'
+import { db, eq, and, asc, integrations, ticketExternalLinks } from '@/lib/server/db'
 import type { TicketId, TicketExternalLinkId, IntegrationId } from '@quackback/ids'
 import { getIntegration } from '@/lib/server/integrations'
 import type { ParsedIssueRef } from '@/lib/server/integrations/types'
-import { getBaseUrl } from '@/lib/server/config'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { truncate } from '@/lib/shared/utils/string'
+
 import { can } from '@/lib/server/policy/authorize'
+import type { IssueApproval } from './issue-review'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { ValidationError, ForbiddenError, ConflictError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
-import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
+import { assertTicketVisible } from './ticket.service'
 import { emitTicketSystemMessage } from './ticket-message.service'
-import { resolvePairConversationId } from './pair-thread.service'
+
+export { buildTicketIssueData } from './ticket-issue-data'
 
 const log = logger.child({ component: 'ticket-external-links' })
 
@@ -64,6 +38,10 @@ export interface TicketExternalLinkDTO {
   externalId: string
   externalDisplayId: string | null
   externalUrl: string | null
+  remoteTitle: string | null
+  remoteState: string | null
+  remoteAssigneeName: string | null
+  remoteAssigneeAvatarUrl: string | null
   createdAt: Date
 }
 
@@ -76,18 +54,12 @@ function toDTO(row: LinkRow): TicketExternalLinkDTO {
     externalId: row.externalId,
     externalDisplayId: row.externalDisplayId,
     externalUrl: row.externalUrl,
+    remoteTitle: row.remoteTitle,
+    remoteState: row.remoteState,
+    remoteAssigneeName: row.remoteAssigneeName,
+    remoteAssigneeAvatarUrl: row.remoteAssigneeAvatarUrl,
     createdAt: row.createdAt,
   }
-}
-
-/** A connected tracker the panel can offer manual linking / creation for. */
-export interface LinkableTrackerDTO {
-  integrationType: string
-  name: string
-  /** issues.parseRef present — "Link existing issue" is offered. */
-  canLink: boolean
-  /** issues.create present — "Create new issue" is offered. */
-  canCreate: boolean
 }
 
 // ------------------------------------------------------------------------ service
@@ -102,28 +74,6 @@ export async function getActiveTrackerIntegration(integrationType: string) {
       ),
     })) ?? null
   )
-}
-
-/**
- * Connected trackers that support manual issue linking or creation — active
- * integration row AND a registry `issues` capability member. Drives the
- * ticket panel's per-tracker sections and their affordances.
- */
-export async function listLinkableTrackers(): Promise<LinkableTrackerDTO[]> {
-  const rows = await db.query.integrations.findMany({
-    where: eq(integrations.status, 'active'),
-  })
-  return rows
-    .map((row) => {
-      const issues = getIntegration(row.integrationType)?.issues
-      return {
-        integrationType: row.integrationType,
-        name: providerName(row.integrationType),
-        canLink: Boolean(issues?.parseRef),
-        canCreate: Boolean(issues?.create),
-      }
-    })
-    .filter((t) => t.canLink || t.canCreate)
 }
 
 /** The link row for a (ticket, provider, externalId) triple, or undefined. */
@@ -152,7 +102,8 @@ async function insertLinkWithNote(
   integrationType: string,
   ref: ParsedIssueRef,
   noteVerb: 'Linked' | 'Created',
-  expectedScope: string
+  expectedScope: string,
+  createdByPrincipalId: string | null
 ): Promise<LinkRow | null> {
   return db.transaction(async (tx) => {
     const [integration] = await tx
@@ -162,17 +113,10 @@ async function insertLinkWithNote(
       .for('share')
     if (!integration || integration.status !== 'active')
       throw new ConflictError('INTEGRATION_UNAVAILABLE', 'Integration unavailable')
-    const { installationIdentity, syncDestination, syncHash, syncOperationKey } =
-      await import('@/lib/server/integrations/sync/identity')
+
     const { queueSyncOperation } = await import('@/lib/server/integrations/sync/ledger')
-    const config = (integration.config ?? {}) as Record<string, unknown>
-    const installation = installationIdentity(integration)
-    const destination = syncDestination(
-      { channelId: config.channelId },
-      config,
-      getIntegration(integration.integrationType)
-    )
-    if (`${installation}:${syncHash(destination)}` !== expectedScope)
+    const { installation, destination, scope } = trackerIdentity(integration)
+    if (scope !== expectedScope)
       throw new ValidationError(
         'CONNECTION_CHANGED',
         'The destination changed. Check the reference and try again.'
@@ -184,9 +128,12 @@ async function insertLinkWithNote(
         integrationId,
         integrationType,
         externalId: ref.externalId,
-        syncScope: `${installation}:${syncHash(destination)}`,
+        syncScope: scope,
         externalDisplayId: ref.externalDisplayId,
         externalUrl: ref.externalUrl,
+        ...linkColumns(ref),
+        createdByPrincipalId,
+        origin: 'reference',
       })
       .onConflictDoNothing()
       .returning()
@@ -211,7 +158,11 @@ async function insertLinkWithNote(
         destination,
         remoteId: ref.externalId,
         state: 'succeeded',
-        result: { ...ref },
+        result: {
+          externalId: ref.externalId,
+          externalDisplayId: ref.externalDisplayId,
+          externalUrl: ref.externalUrl,
+        },
         payload: { executor: 'ticket-create', data: {} },
       },
       tx
@@ -233,20 +184,14 @@ async function insertLinkWithNote(
   })
 }
 
-/**
- * Link a ticket to an existing tracker issue (team-only, TICKET_ASSIGN — same
- * gate as tracker links). The provider capability parses the pasted reference
- * (URL or provider shorthand) and enforces its own config validation (e.g.
- * GitHub's connected-repository pin). No issue metadata is fetched — there is
- * no read client; we store what the reference gives. Re-linking the same
- * issue is an idempotent no-op. Records a team-only 'external_linked' note on
- * the ticket thread.
- */
+/** Keep the legacy parser for installations without a read token. Resolve
+ * live links by inspection so Linear's UUID and tracker details are available. */
 export async function linkTicketToIssue(
   ticketId: TicketId,
   issueRef: string,
   actor: Actor,
-  integrationType = 'github'
+  integrationType = 'github',
+  expectedScope?: string
 ): Promise<TicketExternalLinkDTO> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'link this ticket')
   await assertTicketVisible(ticketId, actor)
@@ -254,8 +199,8 @@ export async function linkTicketToIssue(
   if (!(await syncSourceForActor({ sourceType: 'ticket', sourceId: ticketId }, actor)))
     throw new ForbiddenError('FORBIDDEN', 'Ticket unavailable')
 
-  const parseRef = getIntegration(integrationType)?.issues?.parseRef
-  if (!parseRef) {
+  const issues = getIntegration(integrationType)?.issues
+  if (!issues?.parseRef && !issues?.inspect) {
     throw new ValidationError('NOT_SUPPORTED', 'This integration does not support issue linking')
   }
 
@@ -268,7 +213,17 @@ export async function linkTicketToIssue(
   }
 
   const config = (integration.config ?? {}) as Record<string, unknown>
-  const ref = parseRef(issueRef, config)
+  if (expectedScope && expectedScope !== trackerIdentity(integration).scope)
+    throw new ConflictError('CONNECTION_CHANGED', 'The tracker destination changed')
+  const inspect = issues.inspect && integration.secrets && config.channelId
+  if (!inspect && !issues.parseRef)
+    throw new ValidationError(
+      'NOT_SUPPORTED',
+      'This installation does not support issue linking without a destination'
+    )
+  const ref = inspect
+    ? await inspectTrackerItem(integration, issueRef)
+    : issues.parseRef?.(issueRef, config)
   if (!ref) {
     throw new ValidationError(
       'INVALID_ISSUE_REF',
@@ -276,7 +231,7 @@ export async function linkTicketToIssue(
     )
   }
 
-  const syncScope = `${installationIdentity(integration)}:${syncHash(syncDestination({ channelId: config.channelId }, config, getIntegration(integration.integrationType)))}`
+  const { scope: syncScope } = trackerIdentity(integration)
   const existing = await findLink(ticketId, integrationType, ref.externalId, syncScope)
   if (existing) return toDTO(existing) // idempotent re-link
 
@@ -286,7 +241,8 @@ export async function linkTicketToIssue(
     integrationType,
     ref,
     'Linked',
-    syncScope
+    syncScope,
+    actor.principalId
   )
   if (!created) {
     const winner = await findLink(ticketId, integrationType, ref.externalId, syncScope)
@@ -305,7 +261,8 @@ export async function linkTicketToIssue(
 export async function createIssueForTicket(
   ticketId: TicketId,
   integrationType: string,
-  actor: Actor
+  actor: Actor,
+  input?: IssueApproval | { title?: string; scope?: string }
 ): Promise<{ operationId: string; state: string }> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'create an issue for this ticket')
   await assertTicketVisible(ticketId, actor)
@@ -322,6 +279,10 @@ export async function createIssueForTicket(
       'NOT_CONFIGURED',
       `Connect the ${providerName(integrationType)} integration first`
     )
+  const approval = input && 'who' in input ? input : undefined
+  const options = input && !('who' in input) ? input : undefined
+  if (options?.scope && options.scope !== trackerIdentity(integration).scope)
+    throw new ConflictError('CONNECTION_CHANGED', 'The tracker destination changed')
   // Refused up front while integrations are paused after the plan limits
   // grace, so the ticket's create identity is not spent on a cancelled sync.
   const { isFeaturePaused, getPlanLimits } =
@@ -340,15 +301,14 @@ export async function createIssueForTicket(
     })
   }
   const { queueSyncOperation } = await import('@/lib/server/integrations/sync/ledger')
-  const { installationIdentity, syncDestination, syncOperationKey } =
-    await import('@/lib/server/integrations/sync/identity')
-  const config = (integration.config ?? {}) as Record<string, unknown>
-  const installation = installationIdentity(integration)
-  const destination = syncDestination(
-    { channelId: config.channelId },
-    config,
-    getIntegration(integration.integrationType)
-  )
+
+  const { installation, destination } = trackerIdentity(integration)
+  if (approval) {
+    if (actor.scopePrincipalId !== approval.who.principalId)
+      throw new ForbiddenError('FORBIDDEN', 'Invalid approver')
+    const { checkIssueApproval } = await import('./issue-review')
+    await checkIssueApproval(ticketId, integration, approval, actor)
+  }
   const operation = await queueSyncOperation({
     operationKey: syncOperationKey({
       installation,
@@ -364,9 +324,12 @@ export async function createIssueForTicket(
     kind: 'create',
     sourceType: 'ticket',
     sourceId: ticketId,
-    requestedBy: actor.principalId,
+    requestedBy: approval?.who.principalId ?? actor.principalId,
     destination,
-    payload: { executor: 'ticket-create', data: {} },
+    payload: {
+      executor: 'ticket-create',
+      data: approval ? { approval } : { title: options?.title },
+    },
   })
   if (!operation)
     throw new ValidationError(
@@ -374,45 +337,6 @@ export async function createIssueForTicket(
       'This ticket predates integration sync. You can link an existing issue instead.'
     )
   return { operationId: operation.id, state: operation.state }
-}
-
-/** Read current customer-visible content at dispatch time, excluding removed messages and internal notes. */
-export async function buildTicketIssueData(ticketId: TicketId) {
-  const ticket = await loadTicketOr404(ticketId)
-  const pairConversationId = await resolvePairConversationId(ticketId)
-  const [firstMessage] = await db
-    .select({
-      content: conversationMessages.content,
-      contentJson: conversationMessages.contentJson,
-    })
-    .from(conversationMessages)
-    .where(
-      and(
-        pairConversationId
-          ? or(
-              eq(conversationMessages.ticketId, ticketId),
-              eq(conversationMessages.conversationId, pairConversationId)
-            )
-          : eq(conversationMessages.ticketId, ticketId),
-        ne(conversationMessages.senderType, 'system'),
-        eq(conversationMessages.isInternal, false),
-        isNull(conversationMessages.deletedAt)
-      )
-    )
-    .orderBy(asc(conversationMessages.createdAt), asc(conversationMessages.id))
-    .limit(1)
-  const narrative = firstMessage
-    ? truncate(contentJsonToMarkdown(firstMessage.contentJson, firstMessage.content), 2000)
-    : ''
-  const bodyMarkdown = [
-    narrative,
-    `---`,
-    `Created from Quackback ticket #${ticket.number}: ${getBaseUrl()}/admin/inbox?i=${ticketId}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-
-  return { title: ticket.title, bodyMarkdown }
 }
 
 /**

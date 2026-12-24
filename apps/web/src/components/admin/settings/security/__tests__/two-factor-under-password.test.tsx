@@ -14,8 +14,9 @@
  * Recovery codes now live inside <IdentityProvidersSection> (the SSO card),
  * which is stubbed here, so this file no longer asserts their placement.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignInProvidersTab } from '../sign-in-providers-tab'
 import { updateAuthConfigFn, updatePortalConfigFn } from '@/lib/server/functions/settings'
@@ -28,6 +29,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 
@@ -56,10 +58,10 @@ function renderTab(teamAuth: AuthConfig) {
   const qc = new QueryClient()
   // The tab reads the identity-providers suspense query for its method count.
   qc.setQueryData(['settings', 'identityProviders'], [])
-  return render(
+  qc.setQueryData(['settings', 'authConfig'], teamAuth)
+  return renderInEnglish(
     <QueryClientProvider client={qc}>
       <SignInProvidersTab
-        initialTeamAuthConfig={teamAuth}
         credentialStatus={{ _emailConfigured: true }}
         customOidcProviderTier={false}
       />

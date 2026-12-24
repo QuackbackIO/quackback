@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { PostId } from '@quackback/ids'
@@ -31,9 +32,10 @@ import {
   HandThumbUpIcon,
   FolderIcon,
   LinkIcon,
+  ArrowRightIcon,
 } from '@heroicons/react/16/solid'
 import { IconGitMerge } from '@tabler/icons-react'
-import { SOURCE_TYPE_LABELS } from '@/components/admin/feedback/source-type-icon'
+import { sourceTypeLabel } from '@/components/admin/feedback/source-type-icon'
 import { getLatestMergeStateByDuplicateId } from './post-activity-timeline.utils'
 import { toastError } from '@/lib/client/error-notice'
 
@@ -57,78 +59,201 @@ interface ActivityItem {
 
 interface ActivityDisplayConfig {
   icon: React.ComponentType<{ className?: string }>
-  label: (metadata: Record<string, unknown>, actorName: string | null) => string
+  label: (intl: IntlShape, metadata: Record<string, unknown>, actor: ReactNode) => ReactNode
   detail?: (metadata: Record<string, unknown>) => React.ReactNode
 }
 
-const actorLabel = (name: string | null) => name ?? 'System'
+/** Who did it: the actor's name, or the system's word for itself. */
+function actorLabel(intl: IntlShape, name: string | null): ReactNode {
+  return name
+    ? written(name)
+    : intl.formatMessage({ id: 'admin.feedback.activity.system', defaultMessage: 'System' })
+}
 
-const SUGGESTION_TYPE_LABELS: Record<string, string> = {
-  create_post: 'create',
-  vote_on_post: 'vote',
-  duplicate_post: 'merge',
+/** A name or title someone wrote, inside a sentence: it keeps its own direction. */
+function written(text: string): ReactNode {
+  return <span dir="auto">{text}</span>
+}
+
+/** A feedback suggestion's kind, as the "via … suggestion" note names it. */
+const SUGGESTION_VIA: Record<string, MessageDescriptor> = {
+  create_post: {
+    id: 'admin.feedback.activity.viaCreateSuggestion',
+    defaultMessage: 'via create suggestion',
+  },
+  vote_on_post: {
+    id: 'admin.feedback.activity.viaVoteSuggestion',
+    defaultMessage: 'via vote suggestion',
+  },
+  duplicate_post: {
+    id: 'admin.feedback.activity.viaMergeSuggestion',
+    defaultMessage: 'via merge suggestion',
+  },
 }
 
 const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
   'post.created': {
     icon: PlusIcon,
-    label: (m, a) =>
+    label: (intl, m, actor) =>
       m.source === 'feedback_suggestion'
-        ? `${actorLabel(a)} created this post from feedback`
-        : `${actorLabel(a)} created this post`,
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.createdFromFeedback',
+              defaultMessage: '{actor} created this post from feedback',
+            },
+            { actor }
+          )
+        : intl.formatMessage(
+            { id: 'admin.feedback.activity.created', defaultMessage: '{actor} created this post' },
+            { actor }
+          ),
     detail: (m) => {
       if (m.source === 'feedback_suggestion') {
-        const typeLabel =
-          SUGGESTION_TYPE_LABELS[m.suggestionType as string] ?? (m.suggestionType as string)
+        const via = SUGGESTION_VIA[m.suggestionType as string]
         return m.suggestionType ? (
-          <span className="text-xs text-muted-foreground">via {typeLabel} suggestion</span>
+          <span className="text-xs text-muted-foreground">
+            {via ? (
+              <FormattedMessage {...via} />
+            ) : (
+              <FormattedMessage
+                id="admin.feedback.activity.viaSuggestion"
+                defaultMessage="via {kind} suggestion"
+                values={{ kind: m.suggestionType as string }}
+              />
+            )}
+          </span>
         ) : null
       }
-      return m.boardName ? `in ${m.boardName as string}` : undefined
+      return m.boardName ? (
+        <FormattedMessage
+          id="admin.feedback.activity.inBoard"
+          defaultMessage="in {board}"
+          values={{ board: <span dir="auto">{m.boardName as string}</span> }}
+        />
+      ) : undefined
     },
   },
   'vote.proxy': {
     icon: HandThumbUpIcon,
-    label: (m, a) => {
+    label: (intl, m, actor) => {
       const voter = m.voterName as string | undefined
       return voter
-        ? `${actorLabel(a)} voted on behalf of ${voter}`
-        : `${actorLabel(a)} added a proxy vote`
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.votedOnBehalf',
+              defaultMessage: '{actor} voted on behalf of {voter}',
+            },
+            { actor, voter: written(voter) }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.proxyVote',
+              defaultMessage: '{actor} added a proxy vote',
+            },
+            { actor }
+          )
     },
     detail: (m) => {
       const st = m.sourceType as string | undefined
-      return st ? (
-        <span className="text-xs text-muted-foreground">via {SOURCE_TYPE_LABELS[st] ?? st}</span>
-      ) : null
+      return st ? <SourceNote sourceType={st} /> : null
     },
   },
   'vote.removed': {
     icon: HandThumbUpIcon,
-    label: (m, a) => {
+    label: (intl, m, actor) => {
       const voter = m.voterName as string | undefined
-      return voter ? `${actorLabel(a)} removed ${voter}'s vote` : `${actorLabel(a)} removed a vote`
+      return voter
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.removedVoterVote',
+              defaultMessage: "{actor} removed {voter}'s vote",
+            },
+            { actor, voter: written(voter) }
+          )
+        : intl.formatMessage(
+            { id: 'admin.feedback.activity.removedVote', defaultMessage: '{actor} removed a vote' },
+            { actor }
+          )
     },
   },
   'post.deleted': {
     icon: TrashIcon,
-    label: (_, a) => `${actorLabel(a)} deleted this post`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.postDeleted', defaultMessage: '{actor} deleted this post' },
+        { actor }
+      ),
   },
   'post.restored': {
     icon: ArrowUturnLeftIcon,
-    label: (_, a) => `${actorLabel(a)} restored this post`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.postRestored',
+          defaultMessage: '{actor} restored this post',
+        },
+        { actor }
+      ),
   },
   'external.status_changed': {
     icon: LinkIcon,
-    label: (m) => {
-      const reference = (m.externalDisplayId as string | undefined) ?? 'A linked issue'
+    label: (intl, m) => {
+      const reference = m.externalDisplayId as string | undefined
+      const status = m.externalStatus as string | undefined
       const transition = m.transition as string | undefined
-      const verb =
-        transition === 'closed'
-          ? 'was closed'
-          : transition === 'reopened'
-            ? 'was reopened'
-            : `moved to "${(m.externalStatus as string | undefined) ?? 'a new status'}"`
-      return `${reference} ${verb}`
+      // One sentence per case: "a linked issue" and "a new status" agree with
+      // the verb differently in each language.
+      if (transition === 'closed' || transition === 'reopened') {
+        return reference
+          ? intl.formatMessage(
+              {
+                id: 'admin.feedback.activity.externalTransition',
+                defaultMessage:
+                  '{reference} {transition, select, closed {was closed} other {was reopened}}',
+              },
+              { reference: written(reference), transition }
+            )
+          : intl.formatMessage(
+              {
+                id: 'admin.feedback.activity.linkedIssueTransition',
+                defaultMessage:
+                  'A linked issue {transition, select, closed {was closed} other {was reopened}}',
+              },
+              { transition }
+            )
+      }
+      if (reference) {
+        return status
+          ? intl.formatMessage(
+              {
+                id: 'admin.feedback.activity.externalMoved',
+                defaultMessage: '{reference} moved to "{status}"',
+              },
+              { reference: written(reference), status: written(status) }
+            )
+          : intl.formatMessage(
+              {
+                id: 'admin.feedback.activity.externalMovedNew',
+                defaultMessage: '{reference} moved to a new status',
+              },
+              { reference: written(reference) }
+            )
+      }
+      return status
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.linkedIssueMoved',
+              defaultMessage: 'A linked issue moved to "{status}"',
+            },
+            { status: written(status) }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.linkedIssueMovedNew',
+              defaultMessage: 'A linked issue moved to a new status',
+            },
+            {}
+          )
     },
     detail: (m) => {
       const url = m.externalUrl as string | undefined
@@ -140,14 +265,18 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           rel="noreferrer"
           className="text-xs text-muted-foreground underline underline-offset-2"
         >
-          View issue
+          <FormattedMessage id="admin.feedback.activity.viewIssue" defaultMessage="View issue" />
         </a>
       )
     },
   },
   'status.changed': {
     icon: ChatBubbleLeftIcon,
-    label: (_, a) => `${actorLabel(a)} changed status`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.statusChanged', defaultMessage: '{actor} changed status' },
+        { actor }
+      ),
     detail: (m) => {
       const from = m.fromName as string | undefined
       const to = m.toName as string | undefined
@@ -156,7 +285,8 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
         <span className="text-xs text-muted-foreground">
           {from && (
             <span
-              className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium mr-1"
+              dir="auto"
+              className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium me-1"
               style={{
                 backgroundColor: `${(m.fromColor as string) ?? '#888'}20`,
                 color: (m.fromColor as string) ?? '#888',
@@ -165,10 +295,11 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
               {from}
             </span>
           )}
-          <span className="mx-0.5">&rarr;</span>
+          <ArrowRightIcon className="mx-0.5 inline size-3 rtl:-scale-x-100" aria-hidden />
           {to && (
             <span
-              className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ml-1"
+              dir="auto"
+              className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ms-1"
               style={{
                 backgroundColor: `${(m.toColor as string) ?? '#888'}20`,
                 color: (m.toColor as string) ?? '#888',
@@ -183,62 +314,118 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
   },
   'post.board_changed': {
     icon: FolderIcon,
-    label: (_, a) => `${actorLabel(a)} moved to a different board`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.boardChanged',
+          defaultMessage: '{actor} moved to a different board',
+        },
+        { actor }
+      ),
     detail: (m) => {
       const from = m.fromBoardName as string | undefined
       const to = m.toBoardName as string | undefined
       if (!from && !to) return null
       return (
         <span className="text-xs text-muted-foreground">
-          {from} &rarr; {to}
+          <span dir="auto">{from}</span>{' '}
+          <ArrowRightIcon className="inline size-3 rtl:-scale-x-100" aria-hidden />{' '}
+          <span dir="auto">{to}</span>
         </span>
       )
     },
   },
   'post.merged_in': {
     icon: IconGitMerge,
-    label: (_, a) => `${actorLabel(a)} merged in a post`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.mergedIn', defaultMessage: '{actor} merged in a post' },
+        { actor }
+      ),
     // Detail rendered by MergedInCard below (not the standard detail function)
   },
   'post.merged_away': {
     icon: IconGitMerge,
-    label: (_, a) => `${actorLabel(a)} merged this into another post`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.mergedAway',
+          defaultMessage: '{actor} merged this into another post',
+        },
+        { actor }
+      ),
     detail: (m) => (
-      <span className="text-xs text-muted-foreground truncate">
+      <span dir="auto" className="text-xs text-muted-foreground truncate">
         {m.canonicalPostTitle as string}
       </span>
     ),
   },
   'post.unmerged': {
     icon: ArrowUturnLeftIcon,
-    label: (_, a) => `${actorLabel(a)} unmerged a post`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.unmerged', defaultMessage: '{actor} unmerged a post' },
+        { actor }
+      ),
     detail: (m) => (
-      <span className="text-xs text-muted-foreground truncate">{m.otherPostTitle as string}</span>
+      <span dir="auto" className="text-xs text-muted-foreground truncate">
+        {m.otherPostTitle as string}
+      </span>
     ),
   },
   'owner.assigned': {
     icon: UserIcon,
-    label: (m, a) => `${actorLabel(a)} assigned ${(m.ownerName as string) ?? 'someone'}`,
+    label: (intl, m, actor) => {
+      const owner = m.ownerName as string | undefined
+      return owner
+        ? intl.formatMessage(
+            { id: 'admin.feedback.activity.assigned', defaultMessage: '{actor} assigned {owner}' },
+            { actor, owner: written(owner) }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.assignedSomeone',
+              defaultMessage: '{actor} assigned someone',
+            },
+            { actor }
+          )
+    },
     detail: (m) =>
       m.previousOwnerName ? (
         <span className="text-xs text-muted-foreground">
-          Previously: {m.previousOwnerName as string}
+          <FormattedMessage
+            id="admin.feedback.activity.previously"
+            defaultMessage="Previously: {name}"
+            values={{ name: written(m.previousOwnerName as string) }}
+          />
         </span>
       ) : null,
   },
   'owner.unassigned': {
     icon: UserIcon,
-    label: (_, a) => `${actorLabel(a)} removed assignee`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.unassigned', defaultMessage: '{actor} removed assignee' },
+        { actor }
+      ),
     detail: (m) =>
       m.previousOwnerName ? (
         <span className="text-xs text-muted-foreground">
-          Previously: {m.previousOwnerName as string}
+          <FormattedMessage
+            id="admin.feedback.activity.previously"
+            defaultMessage="Previously: {name}"
+            values={{ name: written(m.previousOwnerName as string) }}
+          />
         </span>
       ) : null,
   },
   'tags.added': {
     icon: TagIcon,
-    label: (_, a) => `${actorLabel(a)} added tags`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.tagsAdded', defaultMessage: '{actor} added tags' },
+        { actor }
+      ),
     detail: (m) => {
       const names = m.tagNames as string[] | undefined
       if (!names?.length) return null
@@ -247,6 +434,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           {names.map((name) => (
             <span
               key={name}
+              dir="auto"
               className="inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
             >
               {name}
@@ -258,7 +446,11 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
   },
   'tags.removed': {
     icon: TagIcon,
-    label: (_, a) => `${actorLabel(a)} removed tags`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.tagsRemoved', defaultMessage: '{actor} removed tags' },
+        { actor }
+      ),
     detail: (m) => {
       const names = m.tagNames as string[] | undefined
       if (!names?.length) return null
@@ -267,6 +459,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           {names.map((name) => (
             <span
               key={name}
+              dir="auto"
               className="inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground line-through"
             >
               {name}
@@ -278,32 +471,92 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
   },
   'comments.locked': {
     icon: LockClosedIcon,
-    label: (_, a) => `${actorLabel(a)} locked comments`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        { id: 'admin.feedback.activity.commentsLocked', defaultMessage: '{actor} locked comments' },
+        { actor }
+      ),
   },
   'comments.unlocked': {
     icon: LockOpenIcon,
-    label: (_, a) => `${actorLabel(a)} unlocked comments`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentsUnlocked',
+          defaultMessage: '{actor} unlocked comments',
+        },
+        { actor }
+      ),
   },
   'comment.pinned': {
     icon: ChatBubbleLeftIcon,
-    label: (_, a) => `${actorLabel(a)} pinned a response`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentPinned',
+          defaultMessage: '{actor} pinned a response',
+        },
+        { actor }
+      ),
   },
   'comment.unpinned': {
     icon: ChatBubbleLeftIcon,
-    label: (_, a) => `${actorLabel(a)} unpinned the response`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentUnpinned',
+          defaultMessage: '{actor} unpinned the response',
+        },
+        { actor }
+      ),
   },
   'comment.deleted': {
     icon: TrashIcon,
-    label: (_, a) => `${actorLabel(a)} deleted their comment`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentDeleted',
+          defaultMessage: '{actor} deleted their comment',
+        },
+        { actor }
+      ),
   },
   'comment.removed': {
     icon: TrashIcon,
-    label: (_, a) => `${actorLabel(a)} removed a comment`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentRemoved',
+          defaultMessage: '{actor} removed a comment',
+        },
+        { actor }
+      ),
   },
   'comment.restored': {
     icon: ArrowUturnLeftIcon,
-    label: (_, a) => `${actorLabel(a)} restored a comment`,
+    label: (intl, _, actor) =>
+      intl.formatMessage(
+        {
+          id: 'admin.feedback.activity.commentRestored',
+          defaultMessage: '{actor} restored a comment',
+        },
+        { actor }
+      ),
   },
+}
+
+/** "via <source>" under a proxy vote, the source worded in the page language. */
+function SourceNote({ sourceType }: { sourceType: string }) {
+  const intl = useIntl()
+  return (
+    <span className="text-xs text-muted-foreground">
+      <FormattedMessage
+        id="admin.feedback.activity.viaSource"
+        defaultMessage="via {source}"
+        values={{ source: sourceTypeLabel(sourceType, intl) }}
+      />
+    </span>
+  )
 }
 
 // ============================================
@@ -311,12 +564,15 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
 // ============================================
 
 function MergedInCard({ activity, isUnmerged }: { activity: ActivityItem; isUnmerged: boolean }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const unmerge = useUnmergePost()
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const duplicatePostId = activity.metadata.duplicatePostId as string | undefined
-  const title = (activity.metadata.duplicatePostTitle as string) || 'Untitled'
+  const title =
+    (activity.metadata.duplicatePostTitle as string) ||
+    intl.formatMessage({ id: 'admin.feedback.activity.untitled', defaultMessage: 'Untitled' })
   const voteCount = (activity.metadata.duplicateVoteCount as number) ?? 0
   const authorName = activity.metadata.duplicateAuthorName as string | null
 
@@ -325,9 +581,20 @@ function MergedInCard({ activity, isUnmerged }: { activity: ActivityItem; isUnme
     try {
       await unmerge.mutateAsync(duplicatePostId as PostId)
       queryClient.invalidateQueries({ queryKey: ['activity', 'post'] })
-      toast.success('Post unmerged successfully')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.activity.postUnmergedSuccessfully',
+          defaultMessage: 'Post unmerged successfully',
+        })
+      )
     } catch (err) {
-      toastError(err, 'Failed to unmerge post')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.activity.unmergeFailed',
+          defaultMessage: 'Failed to unmerge post',
+        })
+      )
     } finally {
       setConfirmOpen(false)
     }
@@ -342,7 +609,7 @@ function MergedInCard({ activity, isUnmerged }: { activity: ActivityItem; isUnme
         disabled={unmerge.isPending}
         className="text-xs shrink-0"
       >
-        Unmerge
+        <FormattedMessage id="admin.feedback.activity.unmerge" defaultMessage="Unmerge" />
       </Button>
     ) : undefined
 
@@ -359,16 +626,36 @@ function MergedInCard({ activity, isUnmerged }: { activity: ActivityItem; isUnme
       <AlertDialog open={confirmOpen} onOpenChange={(open) => !open && setConfirmOpen(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Unmerge this post?</AlertDialogTitle>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.feedback.activity.unmergeThisPost"
+                defaultMessage="Unmerge this post?"
+              />
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              <span className="font-medium text-foreground">{title}</span> will be restored as
-              independent feedback. Its votes will no longer count toward this post.
+              <FormattedMessage
+                id="admin.feedback.activity.unmergeDescription"
+                defaultMessage="<b>{title}</b> will be restored as independent feedback. Its votes will no longer count toward this post."
+                values={{
+                  title,
+                  b: (chunks) => <span className="font-medium text-foreground">{chunks}</span>,
+                }}
+              />
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={unmerge.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={unmerge.isPending}>
+              <FormattedMessage id="admin.feedback.activity.cancel" defaultMessage="Cancel" />
+            </AlertDialogCancel>
             <AlertDialogAction onClick={handleUnmerge} disabled={unmerge.isPending}>
-              {unmerge.isPending ? 'Unmerging…' : 'Unmerge'}
+              {unmerge.isPending ? (
+                <FormattedMessage
+                  id="admin.feedback.activity.unmerging"
+                  defaultMessage="Unmerging…"
+                />
+              ) : (
+                <FormattedMessage id="admin.feedback.activity.unmerge" defaultMessage="Unmerge" />
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -388,11 +675,12 @@ function ActivityEntry({
   activity: ActivityItem
   mergeStateByDuplicateId: Map<string, boolean>
 }) {
+  const intl = useIntl()
   const config = ACTIVITY_CONFIG[activity.type as ActivityType]
   if (!config) return null
 
   const Icon = config.icon
-  const label = config.label(activity.metadata, activity.actorName)
+  const label = config.label(intl, activity.metadata, actorLabel(intl, activity.actorName))
   const detail = activity.type === 'post.merged_in' ? null : config.detail?.(activity.metadata)
   const duplicatePostId = activity.metadata.duplicatePostId as string | undefined
 
@@ -444,9 +732,17 @@ export function PostActivityTimeline({ postId }: { postId: PostId }) {
   if (!activities?.length) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-sm text-muted-foreground">No activity recorded yet</p>
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage
+            id="admin.feedback.activity.noActivityRecordedYet"
+            defaultMessage="No activity recorded yet"
+          />
+        </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Activity will appear here as changes are made to this post
+          <FormattedMessage
+            id="admin.feedback.activity.activityWillAppearHere"
+            defaultMessage="Activity will appear here as changes are made to this post"
+          />
         </p>
       </div>
     )

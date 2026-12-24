@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, act } from '@testing-library/react'
+import { cleanup, fireEvent, screen, act } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { BoardId } from '@quackback/ids'
 
 const toastError = vi.fn()
@@ -31,13 +32,13 @@ afterEach(cleanup)
 
 describe('<DeleteBoardForm>', () => {
   it('shows one delete button and no type-to-confirm field until asked', () => {
-    render(<DeleteBoardForm board={board} />)
+    renderInEnglish(<DeleteBoardForm board={board} />)
     expect(screen.getByRole('button', { name: 'Delete board' })).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('Bug Reports')).toBeNull()
   })
 
   it('keeps Delete board disabled in the dialog until the name is typed', () => {
-    render(<DeleteBoardForm board={board} />)
+    renderInEnglish(<DeleteBoardForm board={board} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete board' }))
     expect(screen.getByText('Delete board?')).toBeInTheDocument()
 
@@ -53,7 +54,7 @@ describe('<DeleteBoardForm>', () => {
   })
 
   it('deletes the board and returns to the list once the name matches', () => {
-    render(<DeleteBoardForm board={board} />)
+    renderInEnglish(<DeleteBoardForm board={board} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete board' }))
     fireEvent.change(screen.getByPlaceholderText('Bug Reports'), {
       target: { value: 'Bug Reports' },
@@ -69,7 +70,7 @@ describe('<DeleteBoardForm>', () => {
   })
 
   it('never deletes when the name does not match', () => {
-    render(<DeleteBoardForm board={board} />)
+    renderInEnglish(<DeleteBoardForm board={board} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete board' }))
     fireEvent.change(screen.getByPlaceholderText('Bug Reports'), { target: { value: 'nope' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete board' }).at(-1)!)
@@ -77,7 +78,7 @@ describe('<DeleteBoardForm>', () => {
   })
 
   it('says so when the delete fails', () => {
-    render(<DeleteBoardForm board={board} />)
+    renderInEnglish(<DeleteBoardForm board={board} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete board' }))
     fireEvent.change(screen.getByPlaceholderText('Bug Reports'), {
       target: { value: 'Bug Reports' },

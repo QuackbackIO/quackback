@@ -8,6 +8,19 @@ type PostMedia = {
 
 const VIDEO_FILE_RE = /\.(?:m4v|mov|mp4|webm)(?:[?#]|$)/i
 
+/**
+ * Markdown links and images in post content, which anyone who can post
+ * writes. Each pattern reads its input one way only: the target ends at the
+ * first space or closing parenthesis and the optional title starts at that
+ * space, so the same text is never tried as several target and title splits.
+ * Label, target and title each have a length bound, which caps the work an
+ * unclosed opener costs however much text follows it.
+ */
+const IMAGE_RE = /!\[([^\]]{0,500})\]\(([^)\s]{1,2048})(?:\s[^)]{0,500})?\)/g
+const LINK_RE = /(?<!!)\[([^\]]{0,500})\]\(([^)\s]{1,2048})(?:\s[^)]{0,500})?\)/g
+const LINK_OR_IMAGE_PARTS_RE = /(!?\[[^\]]{0,500}\]\()([^)\s]{1,2048})((?:\s[^)]{0,500})?\))/g
+const LINK_OR_IMAGE_RE = /!?\[[^\]]{0,500}\]\([^)]{1,2548}\)/g
+
 function absoluteMediaUrl(rawUrl: string, rootUrl: string): string {
   const url = rawUrl.trim().replace(/^<|>$/g, '')
   if (!url.startsWith('/')) return url
@@ -60,11 +73,11 @@ function extractMedia(content: string, rootUrl: string): PostMedia[] {
     add(kind, attribute(tag, 'src'), attribute(tag, kind === 'video' ? 'title' : 'alt'))
   }
 
-  for (const match of content.matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g)) {
+  for (const match of content.matchAll(IMAGE_RE)) {
     add('image', match[2], match[1])
   }
 
-  for (const match of content.matchAll(/(?<!!)\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g)) {
+  for (const match of content.matchAll(LINK_RE)) {
     if (VIDEO_FILE_RE.test(match[2])) add('video', match[2], match[1])
   }
 
@@ -77,7 +90,7 @@ export function absolutizeMarkdownUrls(
   rootUrl: string,
   embedVideos: boolean
 ): string {
-  return content.replace(/(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))/g, (_all, open, url, close) => {
+  return content.replace(LINK_OR_IMAGE_PARTS_RE, (_all, open, url, close) => {
     const absolute = absoluteMediaUrl(url, rootUrl)
     if (!embedVideos || !VIDEO_FILE_RE.test(absolute) || open.startsWith('!')) {
       return `${open}${absolute}${close}`
@@ -107,7 +120,7 @@ export function buildIntegrationPostContent(
   if (markdown.length > maxLength) {
     const cutoff = maxLength - 3
     // Do not leave partial images/links as broken markup in the shortened narrative.
-    for (const match of markdown.matchAll(/!?\[[^\]]*\]\([^)]+\)/g)) {
+    for (const match of markdown.matchAll(LINK_OR_IMAGE_RE)) {
       if (match.index < cutoff && match.index + match[0].length > cutoff) {
         content = markdown.slice(0, match.index) + '...'
         break

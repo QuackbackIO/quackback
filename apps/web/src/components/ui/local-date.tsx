@@ -42,6 +42,13 @@ export const NUMERIC_DATE_TIME: Intl.DateTimeFormatOptions = {
   second: 'numeric',
 }
 
+/** A day with its year, "Oct 1, 2026": how a plan's dates read wherever they show. */
+export const DAY_WITH_YEAR: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+}
+
 export type DateInput = Date | string | number
 
 /**
@@ -98,6 +105,16 @@ export const formatViewerDate: LocalDateFormatter = (date, options = {}, locale)
   const parsed = toDate(date)
   if (!parsed) return ''
   return new Intl.DateTimeFormat(locale, options).format(parsed)
+}
+
+/**
+ * The page's language: the surrounding IntlProvider's locale, which the
+ * server resolves and sends with the document, or the first-render locale
+ * outside a provider. For formats that have no time zone to switch (a date
+ * in UTC, a number), so both renders agree.
+ */
+export function usePageLocale(): string {
+  return useContext(IntlContext)?.locale ?? FIRST_RENDER_LOCALE
 }
 
 const subscribe = () => () => {}

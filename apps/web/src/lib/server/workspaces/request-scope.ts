@@ -17,17 +17,22 @@
  * | Outcome | Status | Database touched |
  * | --- | --- | --- |
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
- * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise | none |
+ * | `other_fleet` — the record is served by another fleet | 503 + `Retry-After: 60` | none |
+ * | `registry_unavailable` — not in the fleet directory, and the control database is failing | 503 + `Retry-After: 60` | none |
+ * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination when this process serves it | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
- * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
+ * | `suspended` for a policy removal — fraud, spam, prohibited content | 404, "suspended" page with a scam warning | none |
+ * | `suspended` for a legal request | 404, "isn't available" page with no reason and no link | none |
+ * | `suspended` for maintenance | 503 + `Retry-After: 60`, "back in a few minutes" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
  * | `deleting` — teardown in flight | 410, "isn't available" page | none |
  * | `invalid` — a record exists but fails the contract | 503, alert | none |
  * | `refused` — the database is not the one the record named | 503, alert | one query |
+ * | `refused[app_below_floor]` — right database, this build too old for it | 503 + `Retry-After`, error | one query |
  * | `refused[schema_below_floor]` — right database, schema too old for this build | 503 + `Retry-After`, warn | one query |
  * | `refused[schema_floor_misconfigured]` — this process's own MIN_SCHEMA_VERSION is unresolvable | 503, alert | none |
  * | `refused[secret_key_canary_*]` — right database, wrong key | 503, alert naming the KEY, not the database | one query |
- * | `refused[*]` — credential, connectivity, anything else | 503, alert, NOT the fingerprint alarm | varies |
+ * | `refused[*]` — credential, connectivity, anything else | 503, alert, NOT the fingerprint alarm; `Retry-After` when the database is restarting | varies |
  *
  * Every one of them is a refusal to serve. None degrades to a default workspace,
  * because §3's failure mode is precisely that a wrong-but-plausible answer looks
@@ -35,6 +40,11 @@
  */
 import { logger } from '@/lib/server/logger'
 import {
+  DATABASE_UNAVAILABLE_RETRY_AFTER,
+  isDatabaseUnavailableCode,
+} from '@/lib/server/database-unavailable'
+import {
+  APP_FLOOR_REFUSAL_CODE,
   SCHEMA_FLOOR_MISCONFIGURED_CODE,
   SCHEMA_FLOOR_REFUSAL_CODE,
 } from '@/lib/server/fleet/schema-floor'
@@ -48,21 +58,28 @@ import { runWithWorkspaceScope } from './workspace-context'
 import { PROBER_API_PATHS } from '@/lib/server/domains/status/prober/prober-api-paths'
 
 /**
- * Suspension reasons a visitor reads as "gone", not "paused".
- *
- * `deleted` is a workspace in its restore window. The rest are the control
- * plane's takedown reasons (its lib/suspension-reasons.ts, `portal:
- * 'unavailable'`): a page posing as another company's sign-in must not tell its
- * visitors to come back in an hour. A reason this build does not know falls
- * through to "paused", which is the safe reading of an unknown code.
+ * Suspension reasons for a workspace removed for breaking the terms. A visitor
+ * may have been sent here by a message that asked them for money or
+ * credentials, so the page says the workspace is suspended and warns them,
+ * instead of reading as an address with nothing at it. The page is worded as a
+ * possibility, never a verdict. The code behind it is never shown.
  */
-const GONE_REASONS: ReadonlySet<string> = new Set([
-  'deleted',
-  'fraud',
-  'spam',
-  'prohibited_content',
-  'legal',
-])
+const POLICY_REASONS: ReadonlySet<string> = new Set(['fraud', 'spam', 'prohibited_content'])
+
+/**
+ * The suspension reason for a legal request. The address was in use, so the
+ * page does not say nothing is there; it says only that it isn't available.
+ * A reason this build does not know falls through to "paused", which is the
+ * safe reading of an unknown code.
+ */
+const LEGAL_REASON = 'legal'
+
+/**
+ * The suspension reason for a short planned outage: the workspace's operator is
+ * working on it and it comes back by itself. Nobody paused it, so the visitor is
+ * told to come back in a few minutes, with a retry hint to match.
+ */
+const MAINTENANCE_REASON = 'maintenance'
 
 /** Cache-Control on every refusal: a routing decision must never be cached. */
 const NO_STORE = { 'cache-control': 'no-store' } as const
@@ -93,12 +110,23 @@ const FLEET_PATHS = [
   '/api/health',
   '/api/health/live',
   '/api/health/ready',
+  // Answers from the fleet directory alone (`routes/api/health.host.ts`).
+  '/api/health/host',
   '/api/internal/job-wake',
   // A prober in another place calls these for every workspace it checks
   // (`domains/status/prober/prober-api.ts`); each request opens the scope of
   // the workspace it names, never the host's.
   ...PROBER_API_PATHS,
 ]
+
+/**
+ * A delivery from an external tracker.
+ *
+ * Its address is registered with the provider, so it outlives a change of
+ * hostname, and no provider re-sends a POST to a redirect's target. The handler
+ * authenticates it as it would on the current hostname.
+ */
+const INTEGRATION_WEBHOOK_PATH = /^\/api\/integrations\/[^/]+\/webhook$/
 
 export { requestWorkspaceHost } from './saas-edge-host'
 
@@ -115,7 +143,30 @@ export async function resolveWorkspaceAndContinue<T>({
   if (FLEET_PATHS.includes(pathname)) return next()
 
   const host = requestWorkspaceHost(request)
-  const acquisition = await acquireScopeForHost(host, 'request')
+  let acquisition = await acquireScopeForHost(host, 'request')
+  if (
+    acquisition.kind === 'redirect' &&
+    request.method === 'POST' &&
+    INTEGRATION_WEBHOOK_PATH.test(pathname)
+  ) {
+    // One hop only: a destination that redirects in turn is refused below. So is
+    // one that is another workspace: a hostname can be released and claimed
+    // again, and some providers' signatures do not name the workspace.
+    const destination = await acquireScopeForHost(new URL(acquisition.location).host, 'request')
+    // Nor does the request become a destination this process cannot serve or
+    // cannot look up: one on another fleet, or any while the registry is
+    // unreachable. Their answer is "try again", which a provider would do
+    // against this obsolete address; the 409 below says the address changed.
+    const elsewhere =
+      destination.kind === 'other_fleet' || destination.kind === 'registry_unavailable'
+    const destinationKey =
+      destination.kind === 'ok'
+        ? destination.scope.workspace.workspaceKey
+        : !elsewhere && 'workspaceKey' in destination
+          ? destination.workspaceKey
+          : null
+    if (destinationKey === acquisition.workspaceKey) acquisition = destination
+  }
 
   switch (acquisition.kind) {
     case 'ok':
@@ -131,6 +182,25 @@ export async function resolveWorkspaceAndContinue<T>({
     case 'unknown_host':
       warnUnknownHost(acquisition.hostname, log)
       return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
+
+    case 'other_fleet':
+      // The workspace exists, on another fleet. Whatever routed the request here
+      // is behind and will catch up, so this says "try again", never "gone".
+      // Nothing about the other fleet is shown, and nothing here is served.
+      log.warn(
+        { workspaceKey: acquisition.workspaceKey, host: acquisition.hostname },
+        'host belongs to a workspace on another fleet; refusing with 503'
+      )
+      return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })
+
+    case 'registry_unavailable':
+      // Not in this fleet's directory, and the registry cannot be asked: the host
+      // may be new, gone or on another fleet. A 404 would claim to know.
+      log.warn(
+        { host: acquisition.hostname ?? host },
+        'host is not in the fleet directory and the control database is unreachable; refusing with 503'
+      )
+      return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })
 
     case 'redirect': {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -170,16 +240,32 @@ export async function resolveWorkspaceAndContinue<T>({
       )
       // The reason goes to the log, never to the visitor: they are the
       // workspace's customers, and a billing or moderation reason is not theirs
-      // to read. A deleted workspace is gone as far as they can tell, and so is
-      // one taken down; any other suspension is a pause the team can lift.
+      // to read. A deleted workspace is gone as far as they can tell; a policy
+      // removal is suspended; a legal one is just unavailable; maintenance ends
+      // by itself; any other suspension is offline for now.
       if (acquisition.reason === 'deleted') {
         return unavailableResponse(request, 'deleted', { status: 404, host: acquisition.hostname })
       }
-      // A takedown is not "deleted by the team that ran it", and its owner
-      // cannot restore it, so the deleted page would say two untrue things.
-      // It reads as an address with nothing at it.
-      if (GONE_REASONS.has(acquisition.reason)) {
-        return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
+      // A policy removal is not "deleted by the team that ran it" and its owner
+      // cannot restore it, so it gets its own page, with a warning.
+      if (POLICY_REASONS.has(acquisition.reason)) {
+        return unavailableResponse(request, 'suspended', {
+          status: 404,
+          host: acquisition.hostname,
+        })
+      }
+      if (acquisition.reason === LEGAL_REASON) {
+        return unavailableResponse(request, 'unavailable', {
+          status: 404,
+          host: acquisition.hostname,
+        })
+      }
+      if (acquisition.reason === MAINTENANCE_REASON) {
+        return unavailableResponse(request, 'maintenance', {
+          status: 503,
+          host: acquisition.hostname,
+          headers: { 'retry-after': '60' },
+        })
       }
       return unavailableResponse(request, 'paused', {
         status: 503,
@@ -228,6 +314,22 @@ export async function resolveWorkspaceAndContinue<T>({
           { 'retry-after': '30' }
         )
       }
+      if (code === APP_FLOOR_REFUSAL_CODE) {
+        // The right database, and a healthy one: a newer build has removed
+        // schema this build still reads. Waiting does not fix this replica, a
+        // roll forward does, and a retry is likely to land on a newer one.
+        // Error, not warn: an upgrade removes schema only once it believes no
+        // older build is serving, so this firing means that belief was wrong.
+        log.error(
+          { workspaceKey, code, detail },
+          'this build is older than this workspace database allows; roll this replica forward'
+        )
+        return refusal(
+          503,
+          'This workspace is being updated. It will be available again shortly.',
+          { 'retry-after': '30' }
+        )
+      }
       if (code === SCHEMA_FLOOR_MISCONFIGURED_CODE) {
         // Not the workspace's fault and not survivable by waiting: this process
         // cannot resolve its own serving floor, so it is refusing every workspace.
@@ -265,7 +367,14 @@ export async function resolveWorkspaceAndContinue<T>({
         { workspaceKey, code, detail },
         'could not open a verified connection for this workspace — refusing to serve'
       )
-      return refusal(503, 'This workspace is temporarily unavailable.')
+      // A database that is restarting is back in seconds; say when to return.
+      return refusal(
+        503,
+        'This workspace is temporarily unavailable.',
+        isDatabaseUnavailableCode(code)
+          ? { 'retry-after': String(DATABASE_UNAVAILABLE_RETRY_AFTER) }
+          : undefined
+      )
     }
   }
 }

@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -8,6 +9,7 @@ import { planLimitsQueries } from '@/lib/client/queries/plan-limits'
 import { billingQueries } from '@/lib/client/queries/billing'
 import { usePermissions } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // The trailing underscore on "billing_" keeps this a sibling of Plan &
 // billing, like checkout. The URL is /admin/settings/billing/limits.
@@ -22,23 +24,31 @@ export const Route = createFileRoute('/admin/settings/billing_/limits')({
     // the entry chunk every admin page downloads.
     const { planLimitsQueries: queries } = await import('@/lib/client/queries/plan-limits')
     await context.queryClient.ensureQueryData(queries.page())
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')
   },
   component: PlanLimitsPage,
 })
 
 function PlanLimitsPage() {
+  const intl = useIntl()
   const { data: limits } = useSuspenseQuery(planLimitsQueries.page())
   const catalogue = useQuery({ ...billingQueries.catalogue(), retry: false })
   const permissions = usePermissions()
   return (
     <SettingsPage
-      title="Plan limits"
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.limits.planLimits',
+        defaultMessage: 'Plan limits',
+      })}
       width="wide"
       badge={
         limits.planName ? (
           <Badge size="sm" variant="secondary">
-            {limits.planName} plan
+            <FormattedMessage
+              id="admin.settings.workspace.billingLimits.planName"
+              defaultMessage={'{plan} plan'}
+              values={{ plan: limits.planName }}
+            />
           </Badge>
         ) : null
       }
@@ -46,7 +56,10 @@ function PlanLimitsPage() {
         limits.canManageBilling
           ? [
               {
-                label: 'Plan & billing',
+                label: intl.formatMessage({
+                  id: 'admin.shell.settingsNav.billing',
+                  defaultMessage: 'Plan & billing',
+                }),
                 to: '/admin/settings/billing',
                 search: { checkout: undefined, billing_error: undefined },
               },

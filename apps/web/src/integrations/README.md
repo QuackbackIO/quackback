@@ -25,6 +25,7 @@ mapping, customer context controls, and sync history.
 | `inbound`                  | Verify requests, parse all relevant status changes, declare `automatic` or `review` | Persist authenticated receipts before parsing, worker enrichment, atomic fan-out to current links |
 | `issues` / `externalLinks` | Parse, inspect, create, or search where supported                                   | Source authorization and verified link-existing recovery                                          |
 | `context`                  | Read a customer by email and return a normalized card                               | On-demand lookup, shared authentication, failure isolation; no event mappings or write queue      |
+| `readCustomerPage`         | Read one customer page and return the supported fields and next cursor              | Opt-in imports, local identity matching, attribute writes, page checkpoints and counts            |
 | `userSync`                 | Normalize inbound attributes and outbound membership changes                        | Durable identify and membership operations                                                        |
 | `appHooks`                 | Verify/acknowledge interactive requests and execute their queued work               | Shared ledger, with optional provider queue scheduling                                            |
 | `oauth` / `refreshToken`   | Authorization protocol and token endpoint                                           | State/session checks, encrypted persistence, serialized refresh, cache invalidation               |
@@ -81,6 +82,61 @@ rotated refresh tokens, an expiry, and updated configuration. Omit expiry when t
 provider uses session policy rather than a published lifetime. Trello declares a
 fragment callback: a small same-origin browser handoff clears the fragment and
 posts the token through the existing state, cookie, and session checks.
+
+## Customer fields
+
+Use `context` for an on-demand profile lookup. Add `readCustomerPage` when an
+administrator can also opt into a scheduled import. A connection with no
+enabled mappings makes no import requests. Existing lookups keep working.
+
+1. Declare the allowed sources and their default destinations in
+   [customer-fields.ts](../lib/shared/customer-fields.ts). Bind the provider
+   and saved `config.fieldSync` to `CustomerContextConfig`. A mapping can use
+   an existing attribute or create its preset definition with the external key
+   `<provider>.<field>`. Only compatible sources can update built-in company
+   columns.
+2. Return `{ records, next }` from the adapter. Each record carries the
+   customer's email, an optional company identifier, and field values keyed
+   by source. Use [the shared GET transport](../lib/server/integrations/customer-page.ts)
+   with a fixed or validated provider origin. Treat cursors as data and
+   reconstruct the next URL on that origin.
+3. Test the adapter and [its worker path](../lib/server/integrations/sync/__tests__/customer-fields.db.test.ts).
+   Verify authorization, pagination, unsupported fields, skipped matches and
+   recovery after a settings change.
+
+| Provider   | Company ID source                                | Example mapping                             |
+| ---------- | ------------------------------------------------ | ------------------------------------------- |
+| Stripe     | Customer `metadata.company_id`                   | `metadata.mrr_cents` → company MRR in cents |
+| HubSpot    | Contact `associatedcompanyid`                    | `jobtitle` → user `hubspot_job_title`       |
+| Salesforce | Contact `AccountId`                              | `Account.Industry` → company industry       |
+| Intercom   | Single associated company's `company_id` or `id` | `custom_attributes.plan` → company plan     |
+| Zendesk    | End user's `organization_id`                     | `tags` → user `zendesk_tags`                |
+| Freshdesk  | Contact `company_id`                             | `job_title` → user `freshdesk_job_title`    |
+
+Stripe reads the metadata supplied by the connected account. It does not
+calculate recurring revenue from invoices. Empty and invalid values leave
+existing attributes unchanged.
+
+Email matching requires one identified local person and uses the email
+domain to find a company. Company ID matching compares the provider's ID
+with the local company's `externalId`. A person must also match by email and
+already belong to that company. A billing record without an email can update
+a uniquely identified company only. Anonymous, ambiguous and conflicting
+matches are skipped. Values are written locally with their provider recorded
+in `_fieldSources`.
+
+Saving, manually running and recovering an import require integration
+management together with permission to manage people, view and manage user
+attributes, and view and manage companies. The first enabled save and each
+reconnect with enabled mappings start an import. The scheduler runs it daily.
+Manual runs are limited to one start every five minutes. Changing mappings
+during that interval invalidates outstanding pages and defers the next start
+until the interval ends.
+
+Each page commits its local changes and continuation together. The ledger
+encrypts the cursor and run identifier. Sync history reports counts of
+matched and skipped records per page. Customer field values stay out of
+history and logs.
 
 ## Durable writes and inbound receipts
 

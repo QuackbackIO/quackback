@@ -64,9 +64,12 @@ export const createChangelogFn = createServerFn({ method: 'POST' })
 
     const entry = await createChangelog(
       {
+        ...(data.attemptId && { attemptId: data.attemptId }),
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
         linkedPostIds: (data.linkedPostIds ?? []) as PostId[],
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState,
@@ -105,9 +108,12 @@ export const updateChangelogFn = createServerFn({ method: 'POST' })
     const entry = await updateChangelog(
       data.id as ChangelogId,
       {
+        expectedNotify: data.expectedNotify,
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         linkedPostIds: data.linkedPostIds as PostId[] | undefined,
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState | undefined,
@@ -156,9 +162,12 @@ export const getChangelogFn = createServerFn({ method: 'GET' })
     await requireAuth({ permission: PERMISSIONS.CHANGELOG_VIEW_DRAFT })
 
     const entry = await getChangelogById(data.id as ChangelogId)
+    const { editorContentJson } =
+      await import('@/lib/server/domains/changelog/changelog-editor-doc')
 
     return {
       ...entry,
+      contentJson: editorContentJson(entry.contentJson, entry.content),
       createdAt: toIsoString(entry.createdAt),
       updatedAt: toIsoString(entry.updatedAt),
       publishedAt: toIsoStringOrNull(entry.publishedAt),
@@ -177,6 +186,7 @@ export const listChangelogsFn = createServerFn({ method: 'GET' })
 
     const result = await listChangelogs({
       status: data.status,
+      filterText: data.filterText,
       cursor: data.cursor,
       limit: data.limit,
       sort: data.sort,
@@ -222,11 +232,35 @@ export const resolveChangelogReader = createServerOnlyFn(async function resolveC
 })
 
 /**
+ * The reader's page language. The widget sends the language it shows, which
+ * its host page may set; the portal's is resolved from the request as the
+ * page resolves it: the chosen language, then the browser's, then the main
+ * language.
+ */
+async function changelogReaderOf(pageLocale: string | undefined) {
+  const [{ changelogReaderFor }, { normalizeLocale }] = await Promise.all([
+    import('@/lib/server/domains/changelog/changelog-reader-version'),
+    import('@/lib/shared/i18n'),
+  ])
+  const given = pageLocale ? normalizeLocale(pageLocale) : null
+  if (given) return changelogReaderFor(given)
+  try {
+    const { getPortalLocaleFn } = await import('./locale')
+    return await changelogReaderFor(await getPortalLocaleFn())
+  } catch (err) {
+    // Outside a request (a script or test calling the read directly) the
+    // entries read in their own language.
+    log.debug({ err }, 'changelog reader language unresolved')
+    return null
+  }
+}
+
+/**
  * Get a published changelog entry by ID (public view)
  */
 export const runGetPublicChangelog = createServerOnlyFn(async function runGetPublicChangelog(
   authCtx: Awaited<ReturnType<typeof getOptionalAuth>>,
-  data: z.infer<typeof getChangelogSchema>
+  data: z.infer<typeof getChangelogSchema> & { locale?: string }
 ) {
   log.debug({ changelog_id: data.id }, 'get public changelog')
   // Anything that is not a changelog TypeID (e.g. a guessed /changelog/rss
@@ -247,7 +281,11 @@ export const runGetPublicChangelog = createServerOnlyFn(async function runGetPub
     )
   }
 
-  const entry = await getPublicChangelogById(data.id as ChangelogId, actor)
+  const entry = await getPublicChangelogById(
+    data.id as ChangelogId,
+    actor,
+    await changelogReaderOf(data.locale)
+  )
 
   return {
     ...entry,
@@ -263,7 +301,7 @@ export const getPublicChangelogFn = createServerFn({ method: 'GET' })
  *  strings and each entry's announce choice (the widget's alone). */
 async function listReadableChangelogs(
   authCtx: Awaited<ReturnType<typeof getOptionalAuth>>,
-  data: z.infer<typeof listPublicChangelogsSchema>
+  data: z.infer<typeof listPublicChangelogsSchema> & { locale?: string }
 ) {
   const actor = await resolveChangelogReader(authCtx)
   if (!actor) return { items: [], nextCursor: null, hasMore: false }
@@ -273,7 +311,8 @@ async function listReadableChangelogs(
       cursor: data.cursor,
       limit: data.limit,
     },
-    actor
+    actor,
+    await changelogReaderOf(data.locale)
   )
 
   return {
@@ -310,7 +349,7 @@ export const runListPublicChangelogs = createServerOnlyFn(async function runList
  */
 export const runListWidgetChangelogs = createServerOnlyFn(async function runListWidgetChangelogs(
   authCtx: Awaited<ReturnType<typeof getOptionalAuth>>,
-  data: z.infer<typeof listPublicChangelogsSchema>
+  data: z.infer<typeof listPublicChangelogsSchema> & { locale?: string }
 ) {
   log.debug({ limit: data.limit }, 'list widget changelogs')
   const serverTime = new Date().toISOString()

@@ -41,6 +41,9 @@ vi.mock('@/lib/server/domains/tickets/ticket-activity.service', () => ({
 }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+// Load the ticket service before opening a per-test transaction. A slow import
+// inside a timed-out test can resume after the next test has opened its transaction.
+import { createTicket, setTicketStatus } from '@/lib/server/domains/tickets/ticket.service'
 import {
   conversations,
   tickets,
@@ -50,13 +53,25 @@ import {
   user,
   settings,
   eq,
+  sql,
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
-import { listInboxItems, countInboxScopes } from '../inbox.query'
+import {
+  listInboxItems,
+  countInboxScopes,
+  canViewInboxAtAll,
+  loadLinkedCustomerTicketSummaries,
+} from '../inbox.query'
 import type { Actor } from '@/lib/server/policy/types'
 
+let queryCount = 0
 const fixture = await createDbTestFixture({
+  logger: {
+    logQuery() {
+      queryCount++
+    },
+  },
   probe: async (db) => {
     await db.select({ id: conversations.id }).from(conversations).limit(0)
     await db.select({ id: tickets.id }).from(tickets).limit(0)
@@ -190,10 +205,66 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
+  it('checks view grants and chat scope before admitting a workspace key to either branch', () => {
+    const actor = { ...serviceActor(), apiKeyScopes: ['read:chat'] }
+    expect(canViewInboxAtAll(actor)).toBe(false)
+    for (const view of [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW]) {
+      const reader = { ...actor, permissions: new Set([view]) }
+      expect(canViewInboxAtAll(reader)).toBe(true)
+      expect(canViewInboxAtAll({ ...reader, apiKeyScopes: ['read:feedback'] })).toBe(false)
+    }
+  })
+
+  it('avoids a summary lookup without ticket access and hides deleted pairs from workspace keys', async () => {
+    await seedSettings()
+    await seedStatuses()
+    const id = await seedConversation(await seedVisitor())
+    const linked = await createTicket({ type: 'customer', title: 'Linked' }, writeActor())
+    await linkTicketToConversation(linked.id, id)
+    const key = {
+      ...serviceActor(),
+      apiKeyScopes: ['read:chat'],
+      permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]),
+    }
+    const before = queryCount
+    expect(await loadLinkedCustomerTicketSummaries([id], key)).toEqual(new Map())
+    expect(queryCount).toBe(before)
+    const reader = { ...key, permissions: new Set([...key.permissions, PERMISSIONS.TICKET_VIEW]) }
+    expect((await loadLinkedCustomerTicketSummaries([id], reader)).get(id)?.id).toBe(linked.id)
+    expect(queryCount).toBe(before + 1)
+    await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, linked.id))
+    expect(await loadLinkedCustomerTicketSummaries([id], reader)).toEqual(new Map())
+    // A background workflow must still recognize an already-linked ticket.
+    expect((await loadLinkedCustomerTicketSummaries([id], serviceActor())).get(id)?.id).toBe(
+      linked.id
+    )
+  })
+
+  it.each(['conversation', 'ticket'] as const)(
+    'rejects a missing %s page anchor for keys but lets a dashboard restart',
+    async (kind) => {
+      await seedSettings()
+      await seedStatuses()
+      const state =
+        kind === 'conversation'
+          ? { c: createId('conversation'), t: null }
+          : { c: null, t: createId('ticket') }
+      const filter = {
+        facet: 'all' as const,
+        kinds: [kind],
+        cursor: Buffer.from(JSON.stringify(state)).toString('base64url'),
+      }
+      const actor = writeActor()
+      await expect(
+        listInboxItems({ ...actor, apiKeyScopes: ['read:chat'] }, filter)
+      ).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+      expect((await listInboxItems(actor, filter)).items).toEqual([])
+    }
+  )
+
   it('skips the ticket branch entirely for a conversation-only actor', async () => {
     await seedSettings()
     await seedStatuses()
-    const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
     const visitor = await seedVisitor()
     const conversationId = await seedConversation(visitor)
     await createTicket({ type: 'customer', title: 'Unrelated ticket' }, writeActor())
@@ -208,7 +279,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
   it('skips the conversation branch entirely for a ticket-only actor', async () => {
     await seedSettings()
     await seedStatuses()
-    const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
     const visitor = await seedVisitor()
     await seedConversation(visitor)
     const ticket = await createTicket({ type: 'customer', title: 'A ticket' }, writeActor())
@@ -222,7 +292,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('a conversation with a linked customer ticket appears once, wearing the ticket chip', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const conversationId = await seedConversation(visitor)
       const linkedTicket = await createTicket({ type: 'customer', title: 'Linked' }, writeActor())
@@ -254,7 +323,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('an unlinked customer ticket appears as its own ticket row', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const unlinked = await createTicket({ type: 'customer', title: 'Standalone' }, writeActor())
 
       const page = await listInboxItems(serviceActor(), { facet: 'all', limit: 20 })
@@ -267,8 +335,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('the open facet excludes closed conversations and closed-category tickets', async () => {
       await seedSettings()
       const { closed } = await seedStatuses()
-      const { createTicket, setTicketStatus } =
-        await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const openConversation = await seedConversation(visitor, { status: 'open' })
       const closedConversation = await seedConversation(visitor, { status: 'closed' })
@@ -300,6 +366,38 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       expect(ids).not.toContain(closedConversation)
       expect(ids).not.toContain(closedTicket.id)
     })
+  })
+
+  it('keeps PostgreSQL microseconds in queue cursors even for rows inserted together', async () => {
+    await seedSettings()
+    const visitor = await seedVisitor()
+    const ids = []
+    for (let i = 0; i < 5; i++) {
+      const id = await seedConversation(visitor)
+      ids.push(id)
+      const exact = sql`'2026-01-02T00:00:00.000987Z'::timestamptz`
+      await testDb
+        .update(conversations)
+        .set({ createdAt: exact, lastMessageAt: exact, waitingSince: exact })
+        .where(eq(conversations.id, id))
+    }
+    for (const sort of ['recent', 'priority', 'created', 'oldest', 'waiting'] as const) {
+      const seen: string[] = []
+      let cursor: string | undefined
+      do {
+        const page = await listInboxItems(conversationOnlyActor(), {
+          facet: 'all',
+          limit: 2,
+          cursor,
+          sort,
+        })
+        for (const item of page.items)
+          if (item.kind === 'conversation') seen.push(item.conversation.id)
+        cursor = page.cursor ?? undefined
+        expect(seen.length).toBeLessThanOrEqual(ids.length)
+      } while (cursor)
+      expect(seen.sort()).toEqual([...ids].sort())
+    }
   })
 
   describe('cursor stability under a concurrent insert', () => {
@@ -369,7 +467,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('ranks conversations and tickets by their nearest unmet deadline, unmet clocks last, across pages', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
 
       // Activity order is the reverse of deadline order, so a list that
@@ -455,7 +552,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('pages a long no-deadline tail of both kinds exactly once each', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
 
       // Each row is newer in activity than the one created after it, so the
@@ -490,7 +586,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('pages rows that share a deadline across a page boundary exactly once each', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
 
       const conversationEarly = await seedConversation(visitor, { lastMessageAt: new Date(at(1)) })
@@ -558,7 +653,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('lists waiting conversations longest first, then the rest, then tickets by id, each exactly once', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
 
       // Waiting order (:10, :20, :30) differs from both creation (id) order
@@ -616,7 +710,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('counts open mine/unassigned conversations and open tickets by type, RBAC-bounded', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const agentPrincipalId = await seedTeammate()
       const actor = buildActor({
@@ -657,7 +750,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('a linked pair counts ONCE in the customer bucket — as its conversation (Phase 2)', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const actor = buildActor({
         principalId: createId('principal') as PrincipalId,
@@ -685,13 +777,76 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       const after = await countInboxScopes(actor)
       expect(after.ticketsByType.customer).toBe(1)
     })
+
+    it('counts a pair once however many tickets the conversation links, and never a deleted ticket', async () => {
+      await seedSettings()
+      await seedStatuses()
+      const visitor = await seedVisitor()
+      const actor = buildActor({
+        principalId: createId('principal') as PrincipalId,
+        permissions: new Set([PERMISSIONS.CONVERSATION_VIEW_ALL]),
+      })
+
+      // A pair whose conversation also links a back-office ticket.
+      const pair = await seedConversation(visitor)
+      const pairTicket = await createTicket({ type: 'customer', title: 'Pair' }, writeActor())
+      await linkTicketToConversation(pairTicket.id, pair)
+      const backOffice = await createTicket({ type: 'back_office', title: 'BO' }, writeActor())
+      // A conversation that links only a back-office ticket is no pair.
+      const backOfficeOnly = await seedConversation(visitor)
+      await testDb.insert(ticketConversations).values([
+        { ticketId: backOffice.id as never, conversationId: pair, ticketType: 'back_office' },
+        {
+          ticketId: backOffice.id as never,
+          conversationId: backOfficeOnly,
+          ticketType: 'back_office',
+        },
+      ])
+      // A link to a deleted customer ticket is no pair either.
+      const deletedPair = await seedConversation(visitor)
+      const deleted = await createTicket({ type: 'customer', title: 'Deleted' }, writeActor())
+      await linkTicketToConversation(deleted.id, deletedPair)
+      await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, deleted.id))
+
+      const counts = await countInboxScopes(actor)
+      expect(counts.ticketsByType.customer).toBe(1)
+      // The joins add no rows: each open conversation is counted once.
+      expect(counts.unassigned).toBe(3)
+
+      const key = {
+        ...actor,
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set([PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL]),
+      }
+      const limited = await countInboxScopes(key)
+      expect(limited.ticketsByType.customer).toBe(0)
+      expect(limited.unassigned).toBe(3)
+      const filters = {
+        facet: 'all' as const,
+        linkedPairsOnly: true,
+        kinds: ['conversation' as const],
+      }
+      expect((await listInboxItems(key, filters)).items).toEqual([])
+      const full = {
+        ...key,
+        permissions: new Set([
+          ...key.permissions,
+          PERMISSIONS.TICKET_VIEW,
+          PERMISSIONS.TICKET_VIEW_ALL,
+        ]),
+      }
+      expect((await countInboxScopes(full)).ticketsByType.customer).toBe(1)
+      expect((await listInboxItems(full, filters)).items).toHaveLength(1)
+      expect(
+        (await countInboxScopes({ ...full, apiKeyScopes: ['read:feedback'] })).unassigned
+      ).toBe(0)
+    })
   })
 
   describe('alias semantics (convergence Phase 2)', () => {
     it('the customer-tickets scope lists the pair as its ONE conversation row, plus standalone tickets', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const pairConversation = await seedConversation(visitor)
       const pairTicket = await createTicket({ type: 'customer', title: 'Pair' }, writeActor())
@@ -731,7 +886,6 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
     it('the pair vanishes from the customer-tickets scope for a ticket-only actor (branch skip mirrors the badge)', async () => {
       await seedSettings()
       await seedStatuses()
-      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
       const visitor = await seedVisitor()
       const pairConversation = await seedConversation(visitor)
       const pairTicket = await createTicket({ type: 'customer', title: 'Pair' }, writeActor())

@@ -31,6 +31,7 @@ import {
   type PlaywrightWorkerArgs,
 } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
+import { waitForEventHandled } from './bells'
 import { pollFor, supportDb } from './db'
 import { SUPPORT_RUN_DIR, supportEnv } from './env'
 import { conversationReplyAddress, sendInboundEmail, supportInboxAddress } from './inbound-email'
@@ -287,6 +288,18 @@ export async function restAs(
     const made = await fnOk<{ plainTextKey: string }>(admin, 'createApiKeyFn', {
       name: `support e2e workspace key ${Date.now()}`,
       roleId: fromUuid('role', role.id),
+      // Every scope: the suite uses this key as a full-access one.
+      scopes: [
+        'read:feedback',
+        'write:feedback',
+        'write:changelog',
+        'read:article',
+        'write:article',
+        'read:chat',
+        'write:chat',
+        'read:settings',
+        'write:settings',
+      ],
     })
     await admin.dispose()
     key = made.plainTextKey
@@ -852,6 +865,32 @@ export async function withLiveWorkflow<T>(
   } finally {
     await takeDownWorkflow(adminApi, workflow.id)
   }
+}
+
+/**
+ * Wait until an event from before a workflow went live can no longer start a
+ * run of it. The event is dispatched by one job, and when any workflow in the
+ * workspace is live (another test's, say) a second job matches it against
+ * the workflows live at that moment. Both must be over. `text` is in the
+ * event's payload (a conversation id, say).
+ */
+export async function waitForWorkflowDispatch(text: string, type: string): Promise<void> {
+  await waitForEventHandled(text, { type })
+  const sql = supportDb()
+  await pollFor(
+    `the workflow dispatch of the ${type} event about ${text} to finish`,
+    async () => {
+      const open = await sql`
+        SELECT 1 FROM events e
+        JOIN job_queue j ON j.dedupe_key = 'workflow-dispatch:' || e.event_id
+        WHERE e.payload::text LIKE ${`%${text}%`} AND e.type = ${type}
+          AND j.status NOT IN ('succeeded', 'failed')`
+      return open.length === 0 ? true : null
+    },
+    // The workflow-dispatch queue hands out one job at a time for the whole
+    // workspace, so a busy shard can hold one back for tens of seconds.
+    { timeoutMs: 45_000, intervalMs: 250 }
+  )
 }
 
 /** A workflow's runs (by workflow TypeID) with their state. */

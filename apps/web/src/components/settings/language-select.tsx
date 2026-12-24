@@ -13,32 +13,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { loadAreaMessages, type SupportedLocale } from '@/lib/shared/i18n'
 import { setMyLanguageFn, type MyLanguage } from '@/lib/server/functions/person-language'
+import { languageOf, pickerLanguages } from '@/lib/shared/languages'
 
 const AUTOMATIC = 'auto'
 
-/**
- * The picker's languages, in the order a person picks one (Latin script
- * first, then the others), each in its own name and in English. Kept here
- * rather than read from the shared names, so the Preferences page does not
- * pull that module into a chunk of its own on the pages that also use it.
- */
-const LANGUAGES: ReadonlyArray<{ locale: SupportedLocale; own: string; english: string }> = [
-  { locale: 'en', own: 'English', english: 'English' },
-  { locale: 'de', own: 'Deutsch', english: 'German' },
-  { locale: 'es', own: 'Español', english: 'Spanish' },
-  { locale: 'fr', own: 'Français', english: 'French' },
-  { locale: 'nl', own: 'Nederlands', english: 'Dutch' },
-  { locale: 'pl', own: 'Polski', english: 'Polish' },
-  { locale: 'pt-br', own: 'Português (Brasil)', english: 'Portuguese' },
-  { locale: 'ru', own: 'Русский', english: 'Russian' },
-  { locale: 'uk', own: 'Українська', english: 'Ukrainian' },
-  { locale: 'ar', own: 'العربية', english: 'Arabic' },
-  { locale: 'th', own: 'ภาษาไทย', english: 'Thai' },
-  { locale: 'zh-cn', own: '简体中文', english: 'Chinese (Simplified)' },
-  { locale: 'zh-tw', own: '繁體中文', english: 'Chinese (Traditional)' },
-]
+/** The picker's languages, in the order a person picks one (see `pickerLanguages`). */
+const LANGUAGES = pickerLanguages()
 
-const ownName = (locale: string) => LANGUAGES.find((l) => l.locale === locale)?.own ?? locale
+const ownName = (locale: string) => languageOf(locale)?.own ?? locale
 
 const SAVED: MessageDescriptor = {
   id: 'portal.settings.preferences.appearance.languageSaved',
@@ -130,7 +112,7 @@ export function LanguageSelect({ initial }: { initial: MyLanguage }) {
             </span>
           </DropdownMenuRadioItem>
           <DropdownMenuSeparator />
-          {LANGUAGES.map(({ locale, own, english }) => (
+          {LANGUAGES.map(({ code: locale, own, english }) => (
             <DropdownMenuRadioItem key={locale} value={locale}>
               <span className="flex w-full items-center justify-between gap-4">
                 <span lang={locale}>{own}</span>

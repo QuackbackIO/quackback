@@ -111,6 +111,8 @@ export const hasCustomDomainEntitlementFn = createServerFn({ method: 'GET' }).ha
 export interface CustomDomainRefusal {
   ok: false
   code: 'CUSTOM_DOMAIN_USED_BY_SECTION'
+  /** The section using the domain, for the page to name. */
+  section: PortalSection
   message: string
 }
 
@@ -141,6 +143,7 @@ export const mutateCloudCustomDomainFn = createServerFn({ method: 'POST' })
         const refusal: CustomDomainRefusal = {
           ok: false,
           code: 'CUSTOM_DOMAIN_USED_BY_SECTION',
+          section,
           message: `${usedForLabel(section)} uses this domain. Remove it there first.`,
         }
         return refusal

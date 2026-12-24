@@ -32,16 +32,15 @@ const mockSql = vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => (
   _tag: 'sql',
   text: strings.join('?'),
   values,
+  as() {
+    return this
+  },
 }))
 
 const mockPostsFindMany = vi.fn().mockResolvedValue([])
 const mockPostsFindFirst = vi.fn().mockResolvedValue(null)
 
-// db.select chain: where() is awaitable (the cursor score lookup) and also
-// usable as an un-awaited subquery marker for inArray filters.
-const mockSubWhere = vi.fn(() =>
-  Object.assign(Promise.resolve([{ score: 42 }]), { _tag: 'subquery' })
-)
+const mockSubWhere = vi.fn((condition: unknown) => ({ _tag: 'subquery', condition }))
 const mockDbSelect = vi.fn().mockReturnValue({
   from: vi.fn().mockReturnValue({ where: mockSubWhere }),
 })
@@ -119,17 +118,31 @@ describe('listInboxPosts — priority sort', () => {
   it('paginates by comparing the cursor post’s computed score', async () => {
     mockPostsFindFirst.mockResolvedValue({
       id: 'post_01h455vb4pex5vsknk084sn02q',
-      createdAt: new Date('2026-07-01T00:00:00Z'),
+      cursorTime: '2026-07-01 00:00:00.123456+00',
       voteCount: 5,
     })
 
     const listInboxPosts = await loadListInboxPosts()
     await listInboxPosts({ sort: 'priority', cursor: 'post_01h455vb4pex5vsknk084sn02q' })
 
-    // The cursor post's score is computed via a dedicated lookup.
-    expect(mockDbSelect).toHaveBeenCalled()
-    // A row-comparison condition embeds the looked-up score (42 from the stub).
-    const comparison = sqlFragments().find((f) => f.text.includes('<') && f.values.includes(42))
-    expect(comparison).toBeDefined()
+    // The cursor score must use the same clock as the rows it is compared with.
+    const score = mockPostsFindMany.mock.calls[0][0].orderBy[0].col
+    expect(mockDbSelect).toHaveBeenCalledWith({
+      score,
+      createdAt: mockPosts.createdAt,
+      id: mockPosts.id,
+    })
+    expect(mockSubWhere).toHaveBeenCalledWith({
+      _tag: 'eq',
+      col: mockPosts.id,
+      val: 'post_01h455vb4pex5vsknk084sn02q',
+    })
+    const comparison = sqlFragments().find((f) => f.text.includes('<') && f.values.includes(score))
+    expect(comparison?.values).toEqual([
+      score,
+      mockPosts.createdAt,
+      mockPosts.id,
+      mockSubWhere.mock.results[0]?.value,
+    ])
   })
 })

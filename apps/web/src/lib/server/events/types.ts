@@ -138,6 +138,22 @@ export interface EventActor {
 // ============================================================================
 
 /**
+ * A file a post or a comment carries, as an event names it: what the REST API
+ * returns for the same file. `url` is the stable link, relative to the
+ * workspace address like every other link an event carries to a stored file.
+ * It names no stored object and carries no token: each request for it is
+ * checked against the reader's right to see the post or comment.
+ */
+export interface EventAttachment {
+  fileId: string
+  name: string
+  contentType: string
+  size: number
+  family: string
+  url: string
+}
+
+/**
  * Post data included in post.created events.
  */
 export interface EventPostData {
@@ -149,6 +165,8 @@ export interface EventPostData {
   authorEmail?: string
   authorName?: string
   voteCount: number
+  /** The post's files, empty if none. Absent on events from before posts carried files. */
+  attachments?: EventAttachment[]
 }
 
 /**
@@ -170,6 +188,8 @@ export interface EventCommentData {
   authorEmail?: string
   authorName?: string
   isPrivate?: boolean
+  /** The comment's files, empty if none. Absent on events from before comments carried files. */
+  attachments?: EventAttachment[]
 }
 
 export interface PostCreatedPayload {
@@ -244,7 +264,13 @@ export interface EventCommentMentionedData extends EventPostMentionedData {
 }
 
 export interface PostUpdatedPayload {
-  post: EventPostRef
+  /**
+   * The post, with the files it carries after the update. No files are named
+   * while the post is held for review, or on events from before posts carried
+   * files.
+   */
+  post: EventPostRef & { attachments?: EventAttachment[] }
+  /** Any of 'title', 'content', 'tags', 'owner', 'attachments'. */
   changedFields: string[]
 }
 
@@ -331,8 +357,14 @@ export interface PostUnmergedPayload {
 }
 
 export interface CommentUpdatedPayload {
+  /**
+   * The comment, with the files it carries after the update. No files are
+   * named while the comment is held for review.
+   */
   comment: EventCommentData
   post: EventPostRef
+  /** Any of 'content', 'attachments'. Absent on events from before it was sent. */
+  changedFields?: string[]
 }
 
 export interface CommentDeletedPayload {
@@ -433,6 +465,7 @@ export interface EventMessageData {
   authorPrincipalId: string | null
   authorName: string | null
   authorEmail: string | null // realEmail()
+  /** The stored markdown, with a teammate mention written as `@Label`. */
   content: string
   createdAt: string
   /** The kind of conversation block the message answers ('csat', 'buttons',
@@ -442,9 +475,17 @@ export interface EventMessageData {
 }
 
 export interface ConversationCreatedPayload {
+  /** Internal handoff to the durable workflow job. Never part of the public webhook. */
+  routeAfterWorkflows?: true
   conversation: EventConversationData
 }
-export interface ConversationStatusChangedPayload {
+/** Internal close attribution. Omitted from webhook and app deliveries. */
+export interface ConversationStatusOrigin {
+  workflowRunId?: string
+  /** Only an executed end_conversation tool can set this. Not a billing outcome. */
+  assistantResolution?: true
+}
+export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -518,7 +559,10 @@ export interface ConversationCsatChangedPayload {
  * consumers can treat it as the final recipient set.
  */
 export interface ConversationNoteMentionedPayload {
-  conversationId: string
+  /** The note's conversation. Absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, set (instead of conversationId) for a ticket-thread note. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -676,7 +720,8 @@ export interface EventTicketMessageAttachment {
 export interface EventTicketMessageData {
   ticket: EventTicketRef
   messageId: string
-  /** Markdown-rendered content — images preserved from the stored contentJson. */
+  /** Markdown-rendered content: images preserved from the stored contentJson,
+   *  a teammate mention written as `@Label`. */
   content: string
   attachments: EventTicketMessageAttachment[] | null
   /** 'agent' for a teammate reply or internal note; 'visitor' for a requester reply. */
@@ -691,12 +736,14 @@ export interface EventTicketMessageData {
 }
 
 /**
- * Payload for assistant.handed_off — fired when Quinn escalates a conversation
+ * Payload for assistant.handed_off — fired when Quackback AI escalates a conversation
  * to the human team, once per hand-off decision.
  */
 export interface AssistantHandedOffPayload {
   conversationId: string
   reason: string
+  /** Internal. The worker must check ownership after running the handoff rules. */
+  routeAfterWorkflows?: true
 }
 
 export interface AssistantResolvedPayload {
@@ -727,12 +774,8 @@ export interface ConversationUnresponsivePayload {
 
 /**
  * Payload shared by sla.approaching_breach / sla.breached (support platform
- * §4.6, timer-driven triggers). Dispatched via the standard multi-workflow
- * fan-out (unlike the unresponsive pair above) since the SLA domain's
- * fire-once dedupe is a CAS-guarded marker scoped per (conversation, clock),
- * not per workflow — see sla.service.ts's sweepApproachingSlaBreaches /
- * sweepSlaBreachTriggers doc for the trade-off this implies when more than
- * one live workflow subscribes with different `breachLeadMinutes`.
+ * §4.6, timer-driven triggers). One public event per clock. Any shorter
+ * workflow leads use internal timers with the same deadline.
  * `conversation` carries the same ref every sibling conversation event
  * embeds — `conversationId` is kept alongside it for back-compat.
  *

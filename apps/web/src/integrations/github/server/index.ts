@@ -14,7 +14,7 @@ import {
 } from '@/lib/server/domains/channel-accounts/github-connection'
 import { githubHook } from '@/integrations/github/server/hook'
 import { githubInboundHandler } from '@/integrations/github/server/inbound'
-import { githubIssues } from '@/integrations/github/server/issues'
+import { githubIssues, searchIssues } from '@/integrations/github/server/issues'
 import {
   getGitHubOAuthUrl,
   exchangeGitHubCode,
@@ -44,13 +44,14 @@ export const githubIntegration: IntegrationDefinition = {
   hook: githubHook,
   inbound: githubInboundHandler,
   issues: githubIssues,
+  externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
-    register: async ({ accessToken, config, callbackUrl, secret }) => {
+    register: async ({ accessToken, config, callbackUrl, secret, inboxEnabled: known }) => {
       const ownerRepo = config.channelId as string
       if (!ownerRepo)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No repository configured')
-      const inboxEnabled = !!(await getLiveGitHubConnectionAccount())
+      const inboxEnabled = known ?? !!(await getLiveGitHubConnectionAccount())
       const events = githubWebhookEvents(inboxEnabled)
       try {
         const result = await registerGitHubWebhook(

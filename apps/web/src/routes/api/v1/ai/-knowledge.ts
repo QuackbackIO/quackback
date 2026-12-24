@@ -56,23 +56,17 @@ const DOCUMENT_ERROR_CODES: Record<number, string> = {
   415: 'UNSUPPORTED_MEDIA_TYPE',
 }
 
-/** The service's words for a file that is not a PDF or Word document. */
-const TYPE_REFUSALS = new Set([
-  'Upload a PDF or Word document.',
-  'The file does not look like a PDF or Word document.',
-])
-
 /**
  * A document service refusal (a wrong type, a file too large, a document not
- * found) in the v1 error envelope, or null for any other error. The service's
- * `DocumentIngestError` carries a status but no code, which the shared error
- * path would answer with a 500.
+ * found) in the v1 error envelope, or null for any other error. The shared
+ * error path does not know the service's `DocumentIngestError` and would
+ * answer it with a 500.
  */
 export async function documentRefusalResponse(err: unknown): Promise<Response | null> {
   const { DocumentIngestError } = await import('@/lib/server/domains/assistant/document.service')
   if (!(err instanceof DocumentIngestError)) return null
-  // The service refuses a wrong type as a plain 400; the spec says 415.
-  const status = TYPE_REFUSALS.has(err.message) ? 415 : err.statusCode
+  // The service refuses a wrong type as a coded 400; the spec says 415.
+  const status = err.code === 'unsupported_type' ? 415 : err.statusCode
   const code = DOCUMENT_ERROR_CODES[status] ?? 'BAD_REQUEST'
   return errorResponse(code, err.message, status)
 }

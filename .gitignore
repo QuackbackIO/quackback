@@ -37,6 +37,8 @@ yarn-error.log*
 
 # Testing
 coverage
+.stryker-tmp/
+/reports/mutation/
 .nyc_output
 .vitest/
 

@@ -1,0 +1,818 @@
+[
+  {
+    "en": "post",
+    "it": "post",
+    "note": "m., invariable: il post, i post. Verb \"to post\" = pubblicare"
+  },
+  {
+    "en": "posts",
+    "it": "post"
+  },
+  {
+    "en": "feedback",
+    "it": "feedback",
+    "note": "m., invariable: il feedback. Never \"riscontro\""
+  },
+  {
+    "en": "board",
+    "it": "bacheca",
+    "note": "f., pl. bacheche. A feedback board"
+  },
+  {
+    "en": "boards",
+    "it": "bacheche"
+  },
+  {
+    "en": "roadmap",
+    "it": "roadmap",
+    "note": "f., invariable: la roadmap, le roadmap"
+  },
+  {
+    "en": "changelog",
+    "it": "Novità",
+    "note": "the section name, capitalised: \"le Novità\". Never \"changelog\""
+  },
+  {
+    "en": "changelog entry",
+    "it": "annuncio",
+    "note": "one item in Novità: \"Nuovo annuncio\", \"Elimina l’annuncio?\""
+  },
+  {
+    "en": "help center",
+    "it": "centro assistenza",
+    "note": "m.; capitalise only as a page title"
+  },
+  {
+    "en": "article",
+    "it": "articolo"
+  },
+  {
+    "en": "collection",
+    "it": "raccolta",
+    "note": "help center grouping"
+  },
+  {
+    "en": "category",
+    "it": "categoria"
+  },
+  {
+    "en": "section",
+    "it": "sezione"
+  },
+  {
+    "en": "inbox",
+    "it": "inbox",
+    "note": "f., invariable: la inbox, nella inbox. Not \"posta in arrivo\""
+  },
+  {
+    "en": "conversation",
+    "it": "conversazione"
+  },
+  {
+    "en": "ticket",
+    "it": "ticket",
+    "note": "m., invariable"
+  },
+  {
+    "en": "requester",
+    "it": "richiedente"
+  },
+  {
+    "en": "teammate",
+    "it": "collega",
+    "note": "m./f., pl. colleghi"
+  },
+  {
+    "en": "team",
+    "it": "team",
+    "note": "m., invariable"
+  },
+  {
+    "en": "member",
+    "it": "membro"
+  },
+  {
+    "en": "role",
+    "it": "ruolo"
+  },
+  {
+    "en": "owner",
+    "it": "proprietario"
+  },
+  {
+    "en": "admin",
+    "it": "amministratore",
+    "note": "short label: \"Admin\""
+  },
+  {
+    "en": "workspace",
+    "it": "spazio di lavoro",
+    "note": "pl. spazi di lavoro"
+  },
+  {
+    "en": "contact",
+    "it": "contatto"
+  },
+  {
+    "en": "company",
+    "it": "azienda",
+    "note": "pl. aziende"
+  },
+  {
+    "en": "customer",
+    "it": "cliente"
+  },
+  {
+    "en": "user",
+    "it": "utente"
+  },
+  {
+    "en": "visitor",
+    "it": "visitatore"
+  },
+  {
+    "en": "lead",
+    "it": "lead",
+    "note": "m., invariable"
+  },
+  {
+    "en": "anonymous",
+    "it": "anonimo"
+  },
+  {
+    "en": "segment",
+    "it": "segmento"
+  },
+  {
+    "en": "tag",
+    "it": "tag",
+    "note": "m., invariable. Verb: aggiungere un tag / taggare"
+  },
+  {
+    "en": "label",
+    "it": "etichetta",
+    "note": "UI labels and colour labels; keep distinct from tag"
+  },
+  {
+    "en": "attribute",
+    "it": "attributo"
+  },
+  {
+    "en": "property",
+    "it": "proprietà"
+  },
+  {
+    "en": "status",
+    "it": "stato",
+    "note": "pl. stati"
+  },
+  {
+    "en": "status page",
+    "it": "pagina di stato"
+  },
+  {
+    "en": "workflow",
+    "it": "workflow",
+    "note": "m., invariable"
+  },
+  {
+    "en": "macro",
+    "it": "macro",
+    "note": "f., invariable: la macro, le macro"
+  },
+  {
+    "en": "rule",
+    "it": "regola"
+  },
+  {
+    "en": "trigger",
+    "it": "trigger",
+    "note": "m., invariable, in automation"
+  },
+  {
+    "en": "action",
+    "it": "azione"
+  },
+  {
+    "en": "condition",
+    "it": "condizione"
+  },
+  {
+    "en": "audience",
+    "it": "pubblico"
+  },
+  {
+    "en": "routing",
+    "it": "instradamento"
+  },
+  {
+    "en": "assignment",
+    "it": "assegnazione"
+  },
+  {
+    "en": "assign",
+    "it": "assegna",
+    "note": "button; noun phrase \"assegnare a\""
+  },
+  {
+    "en": "assignee",
+    "it": "assegnatario"
+  },
+  {
+    "en": "unassigned",
+    "it": "non assegnato",
+    "note": "agree with the noun: non assegnata (conversazione)"
+  },
+  {
+    "en": "Quackback AI",
+    "it": "Quackback AI",
+    "note": "product name, never translate"
+  },
+  {
+    "en": "AI",
+    "it": "IA",
+    "note": "but keep \"Quackback AI\" and fixed names"
+  },
+  {
+    "en": "AI agent",
+    "it": "agente IA"
+  },
+  {
+    "en": "Agent",
+    "it": "Agente",
+    "note": "when it names the Quackback AI part"
+  },
+  {
+    "en": "Copilot",
+    "it": "Copilot",
+    "note": "name, keep"
+  },
+  {
+    "en": "assistant",
+    "it": "assistente"
+  },
+  {
+    "en": "knowledge",
+    "it": "conoscenza"
+  },
+  {
+    "en": "knowledge base",
+    "it": "base di conoscenza"
+  },
+  {
+    "en": "knowledge source",
+    "it": "fonte di conoscenza"
+  },
+  {
+    "en": "guidance",
+    "it": "indicazioni",
+    "note": "f. pl."
+  },
+  {
+    "en": "skill",
+    "it": "competenza"
+  },
+  {
+    "en": "connector",
+    "it": "connettore"
+  },
+  {
+    "en": "snippet",
+    "it": "snippet",
+    "note": "m., invariable; install code = \"snippet di codice\""
+  },
+  {
+    "en": "handoff",
+    "it": "trasferimento",
+    "note": "to a human: trasferimento a un operatore"
+  },
+  {
+    "en": "escalate",
+    "it": "inoltrare",
+    "note": "Escalated = Inoltrata; escalation = inoltro"
+  },
+  {
+    "en": "vote",
+    "it": "voto",
+    "note": "verb: votare"
+  },
+  {
+    "en": "upvote",
+    "it": "voto",
+    "note": "verb: votare; Upvoted = Votato"
+  },
+  {
+    "en": "proxy vote",
+    "it": "voto per conto di un utente"
+  },
+  {
+    "en": "comment",
+    "it": "commento",
+    "note": "verb: commentare"
+  },
+  {
+    "en": "reply",
+    "it": "risposta",
+    "note": "verb/button: Rispondi"
+  },
+  {
+    "en": "note",
+    "it": "nota",
+    "note": "internal note = nota interna"
+  },
+  {
+    "en": "mention",
+    "it": "menzione",
+    "note": "verb: menzionare"
+  },
+  {
+    "en": "follower",
+    "it": "follower",
+    "note": "m., invariable; follow = segui"
+  },
+  {
+    "en": "subscriber",
+    "it": "iscritto",
+    "note": "pl. iscritti"
+  },
+  {
+    "en": "subscribe",
+    "it": "iscriviti",
+    "note": "noun: iscrizione"
+  },
+  {
+    "en": "unsubscribe",
+    "it": "annulla l’iscrizione"
+  },
+  {
+    "en": "notification",
+    "it": "notifica",
+    "note": "pl. notifiche"
+  },
+  {
+    "en": "incident",
+    "it": "incidente",
+    "note": "status page sense"
+  },
+  {
+    "en": "monitor",
+    "it": "monitor",
+    "note": "m., invariable, uptime check"
+  },
+  {
+    "en": "maintenance",
+    "it": "manutenzione",
+    "note": "scheduled maintenance = manutenzione programmata"
+  },
+  {
+    "en": "uptime",
+    "it": "disponibilità"
+  },
+  {
+    "en": "outage",
+    "it": "interruzione",
+    "note": "partial outage = interruzione parziale; major outage = interruzione grave"
+  },
+  {
+    "en": "degraded performance",
+    "it": "prestazioni ridotte"
+  },
+  {
+    "en": "operational",
+    "it": "operativo"
+  },
+  {
+    "en": "component",
+    "it": "componente",
+    "note": "m."
+  },
+  {
+    "en": "service",
+    "it": "servizio"
+  },
+  {
+    "en": "settings",
+    "it": "Impostazioni"
+  },
+  {
+    "en": "sign in",
+    "it": "accedi",
+    "note": "button: Accedi; noun: accesso"
+  },
+  {
+    "en": "sign out",
+    "it": "esci",
+    "note": "button: Esci"
+  },
+  {
+    "en": "sign up",
+    "it": "registrati",
+    "note": "noun: registrazione"
+  },
+  {
+    "en": "single sign-on",
+    "it": "single sign-on (SSO)",
+    "note": "then \"SSO\""
+  },
+  {
+    "en": "two-factor authentication",
+    "it": "autenticazione a due fattori"
+  },
+  {
+    "en": "magic link",
+    "it": "link magico"
+  },
+  {
+    "en": "password",
+    "it": "password",
+    "note": "f., invariable"
+  },
+  {
+    "en": "account",
+    "it": "account",
+    "note": "m., invariable"
+  },
+  {
+    "en": "claim",
+    "it": "claim",
+    "note": "m., invariable, OIDC term"
+  },
+  {
+    "en": "portal",
+    "it": "portale"
+  },
+  {
+    "en": "widget",
+    "it": "widget",
+    "note": "m., invariable"
+  },
+  {
+    "en": "Messenger",
+    "it": "Messenger",
+    "note": "name of the chat widget, keep"
+  },
+  {
+    "en": "launcher",
+    "it": "launcher",
+    "note": "m., invariable, the Messenger button"
+  },
+  {
+    "en": "home",
+    "it": "Home",
+    "note": "tab/page name"
+  },
+  {
+    "en": "header / footer",
+    "it": "intestazione / piè di pagina",
+    "note": "header = intestazione; footer = piè di pagina"
+  },
+  {
+    "en": "channel",
+    "it": "canale"
+  },
+  {
+    "en": "email",
+    "it": "email",
+    "note": "f., invariable, no hyphen"
+  },
+  {
+    "en": "chat",
+    "it": "chat",
+    "note": "f., invariable"
+  },
+  {
+    "en": "survey",
+    "it": "sondaggio"
+  },
+  {
+    "en": "rating",
+    "it": "valutazione"
+  },
+  {
+    "en": "CSAT",
+    "it": "CSAT",
+    "note": "keep"
+  },
+  {
+    "en": "SLA",
+    "it": "SLA",
+    "note": "m., invariable"
+  },
+  {
+    "en": "first response",
+    "it": "prima risposta"
+  },
+  {
+    "en": "due",
+    "it": "scadenza",
+    "note": "\"due {due}\" = \"scadenza {due}\""
+  },
+  {
+    "en": "priority",
+    "it": "priorità"
+  },
+  {
+    "en": "draft",
+    "it": "bozza"
+  },
+  {
+    "en": "publish",
+    "it": "pubblica"
+  },
+  {
+    "en": "published",
+    "it": "pubblicato"
+  },
+  {
+    "en": "unpublish",
+    "it": "annulla pubblicazione"
+  },
+  {
+    "en": "archive",
+    "it": "archivia",
+    "note": "noun: archivio; Archived = Archiviato"
+  },
+  {
+    "en": "merge",
+    "it": "unisci",
+    "note": "Merged = Unito; \"merged into\" = unito a"
+  },
+  {
+    "en": "snooze",
+    "it": "posticipa",
+    "note": "Snoozed = Posticipato"
+  },
+  {
+    "en": "open",
+    "it": "aperto"
+  },
+  {
+    "en": "closed",
+    "it": "chiuso"
+  },
+  {
+    "en": "resolved",
+    "it": "risolto"
+  },
+  {
+    "en": "pending",
+    "it": "in attesa"
+  },
+  {
+    "en": "reopen",
+    "it": "riapri"
+  },
+  {
+    "en": "resolve",
+    "it": "risolvi"
+  },
+  {
+    "en": "spam",
+    "it": "spam"
+  },
+  {
+    "en": "trash",
+    "it": "cestino"
+  },
+  {
+    "en": "pinned",
+    "it": "in evidenza",
+    "note": "pin = metti in evidenza"
+  },
+  {
+    "en": "moderation",
+    "it": "moderazione"
+  },
+  {
+    "en": "integration",
+    "it": "integrazione"
+  },
+  {
+    "en": "webhook",
+    "it": "webhook",
+    "note": "m., invariable"
+  },
+  {
+    "en": "API key",
+    "it": "chiave API"
+  },
+  {
+    "en": "domain",
+    "it": "dominio"
+  },
+  {
+    "en": "custom domain",
+    "it": "dominio personalizzato"
+  },
+  {
+    "en": "sending domain",
+    "it": "dominio di invio"
+  },
+  {
+    "en": "branding",
+    "it": "identità visiva"
+  },
+  {
+    "en": "theme",
+    "it": "tema"
+  },
+  {
+    "en": "billing",
+    "it": "fatturazione"
+  },
+  {
+    "en": "invoice",
+    "it": "fattura"
+  },
+  {
+    "en": "plan",
+    "it": "piano"
+  },
+  {
+    "en": "seat",
+    "it": "posto",
+    "note": "\"# seats left\" = \"# posti disponibili\""
+  },
+  {
+    "en": "trial",
+    "it": "prova",
+    "note": "\"{plan} trial\" = \"prova di {plan}\""
+  },
+  {
+    "en": "upgrade",
+    "it": "passa a un piano superiore",
+    "note": "\"Upgrade to {plan}\" = \"Passa a {plan}\""
+  },
+  {
+    "en": "search",
+    "it": "cerca",
+    "note": "noun: ricerca"
+  },
+  {
+    "en": "filter",
+    "it": "filtro",
+    "note": "verb: filtra"
+  },
+  {
+    "en": "view",
+    "it": "vista",
+    "note": "noun (saved view); verb: visualizza / vedi"
+  },
+  {
+    "en": "analytics",
+    "it": "Analisi",
+    "note": "section name"
+  },
+  {
+    "en": "report",
+    "it": "report",
+    "note": "m., invariable"
+  },
+  {
+    "en": "dashboard",
+    "it": "dashboard",
+    "note": "f., invariable"
+  },
+  {
+    "en": "language",
+    "it": "lingua"
+  },
+  {
+    "en": "translation",
+    "it": "traduzione"
+  },
+  {
+    "en": "source",
+    "it": "fonte"
+  },
+  {
+    "en": "suggestion",
+    "it": "suggerimento"
+  },
+  {
+    "en": "idea",
+    "it": "idea"
+  },
+  {
+    "en": "upload",
+    "it": "carica",
+    "note": "noun: caricamento"
+  },
+  {
+    "en": "attachment",
+    "it": "allegato"
+  },
+  {
+    "en": "file",
+    "it": "file",
+    "note": "m., invariable"
+  },
+  {
+    "en": "template",
+    "it": "modello"
+  },
+  {
+    "en": "embed",
+    "it": "incorpora",
+    "note": "noun: contenuto incorporato"
+  },
+  {
+    "en": "link",
+    "it": "link",
+    "note": "m., invariable"
+  },
+  {
+    "en": "preview",
+    "it": "anteprima"
+  },
+  {
+    "en": "save",
+    "it": "Salva"
+  },
+  {
+    "en": "cancel",
+    "it": "Annulla"
+  },
+  {
+    "en": "delete",
+    "it": "Elimina"
+  },
+  {
+    "en": "remove",
+    "it": "Rimuovi"
+  },
+  {
+    "en": "edit",
+    "it": "Modifica"
+  },
+  {
+    "en": "done",
+    "it": "Fatto"
+  },
+  {
+    "en": "close",
+    "it": "Chiudi"
+  },
+  {
+    "en": "learn more",
+    "it": "Scopri di più"
+  },
+  {
+    "en": "try again",
+    "it": "Riprova"
+  },
+  {
+    "en": "invite",
+    "it": "invita",
+    "note": "noun: invito"
+  },
+  {
+    "en": "mute",
+    "it": "silenzia"
+  },
+  {
+    "en": "office hours",
+    "it": "orari di apertura",
+    "note": "also \"business hours\""
+  },
+  {
+    "en": "away",
+    "it": "assente"
+  },
+  {
+    "en": "online",
+    "it": "online"
+  },
+  {
+    "en": "tour",
+    "it": "tour guidato"
+  },
+  {
+    "en": "onboarding",
+    "it": "configurazione iniziale"
+  },
+  {
+    "en": "audit log",
+    "it": "registro attività"
+  },
+  {
+    "en": "activity",
+    "it": "attività"
+  },
+  {
+    "en": "history",
+    "it": "cronologia"
+  },
+  {
+    "en": "profile",
+    "it": "profilo"
+  },
+  {
+    "en": "avatar",
+    "it": "avatar"
+  },
+  {
+    "en": "Powered by {brand}",
+    "it": "Con tecnologia {brand}"
+  }
+]

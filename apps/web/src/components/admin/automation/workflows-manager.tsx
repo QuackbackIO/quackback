@@ -5,11 +5,11 @@
  * template gallery or a blank draft. Editing happens on the fullscreen
  * builder route; this component lists, filters, and manages lifecycle.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useIntl } from 'react-intl'
-import { toast } from 'sonner'
+import { useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
+import { toastError } from '@/lib/client/error-notice'
 import {
   DndContext,
   KeyboardSensor,
@@ -28,7 +28,11 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  ChevronRightIcon,
+  Bars2Icon,
+  ShareIcon,
+  ClockIcon,
+  ChatBubbleLeftRightIcon,
+  EnvelopeIcon,
   ExclamationTriangleIcon,
   MagnifyingGlassIcon,
   PencilSquareIcon,
@@ -37,6 +41,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { BoltIcon, ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
+import { inboundAddressRules } from '@/lib/shared/workflows/inbound-address'
 import { workflowsQuery } from '@/lib/client/queries/workflows'
 import { workflowEffectivenessQuery } from '@/lib/client/queries/workflow-reporting'
 import {
@@ -46,32 +51,36 @@ import {
   useReorderWorkflows,
 } from '@/lib/client/mutations/workflows'
 import {
-  ACTION_LABELS,
-  BLOCK_STEP_LABELS,
-  CONDITION_FIELD_META,
+  ACTION_MESSAGES,
+  BLOCK_STEP_MESSAGES,
+  CONDITION_FIELD_MESSAGES,
   countSetupIssues,
   graphToTree,
+  hasWorkflowActions,
   isAttributeField,
   attributeKeyFromField,
   newTree,
   stepPaths,
   treeToGraph,
-  triggerLabel,
+  triggerText,
   validateGraph,
   type GraphCondition,
   type TreeStep,
 } from './workflow-graph'
-import { WorkflowTemplateGallery } from './workflow-template-gallery'
+import type { AuthorableTriggerType } from '@/lib/shared/workflow-trigger-types'
+import { TimeAgo } from '@/components/ui/time-ago'
+import { workflowMessages as M } from './workflow-messages'
+import { WorkflowStatusBadge, workflowStatusLabels } from './workflow-status-badge'
+import { WorkflowStatusDialog } from './workflow-status-dialog'
+import { TemplateShortcut } from './workflow-template-shortcut'
 import type { WorkflowTemplate } from './workflow-templates'
-import { UpgradeModal } from '@/components/admin/upgrade'
 import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
-import { WorkflowRunsSheet } from './workflow-runs-sheet'
 import { cn } from '@/lib/shared/utils'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { RowActions } from '@/components/admin/settings/settings-list'
 import { WorkflowFilters } from './workflow-filters'
-import { Badge } from '@/components/ui/badge'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { useFormatNumber } from '@/components/ui/format-number'
 import { Input } from '@/components/ui/input'
@@ -84,24 +93,28 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+const WorkflowRunsSheet = lazy(() =>
+  import('./workflow-runs-sheet').then((m) => ({ default: m.WorkflowRunsSheet }))
+)
+
 const CLASSES = [
-  { value: 'customer_facing', label: 'Customer-facing' },
-  { value: 'background', label: 'Background' },
+  {
+    value: 'customer_facing',
+    label: { id: 'automation.workflows.customerFacing', defaultMessage: 'Customer-facing' },
+  },
+  {
+    value: 'background',
+    label: { id: 'automation.workflows.background', defaultMessage: 'Background' },
+  },
 ] as const
 
-const STATUSES = ['draft', 'live', 'paused'] as const
+const STATUSES = ['live', 'draft', 'paused'] as const
 type StatusValue = (typeof STATUSES)[number]
 
-const STATUS_META: Record<StatusValue, { label: string }> = {
-  live: { label: 'Live' },
-  paused: { label: 'Paused' },
-  draft: { label: 'Draft' },
-}
-
-const STATUS_ACTION_LABEL: Record<StatusValue, string> = {
-  live: 'Set live',
-  paused: 'Pause',
-  draft: 'Mark as draft',
+const STATUS_ACTION_LABEL: Record<StatusValue, MessageDescriptor> = {
+  live: M.setLive,
+  paused: M.pause,
+  draft: { id: 'admin.automation.workflows.markAsDraft', defaultMessage: 'Mark as draft' },
 }
 
 type EffectivenessMetrics = {
@@ -139,23 +152,57 @@ export function firstMatchRanks(items: readonly WorkflowDTO[]): Map<string, numb
   return ranks
 }
 
-export function needsSetupBadgeText(counts: {
-  branchOptions: number
-  other: number
-}): string | null {
+/** Show a handle only where the order can affect an assignment. A team
+ * may also distribute to an individual, so both actions can compete. */
+function competingAssignments(items: readonly WorkflowDTO[]) {
+  const groups = new Map<string, string[]>()
+  for (const wf of items) {
+    if (wf.class !== 'background') continue
+    const graph = validateGraph(wf.graph)
+    if (!graph.ok) continue
+    const routes = graph.value.nodes.some(
+      (node) =>
+        node?.type === 'action' &&
+        (node.action?.type === 'assign_team' || node.action?.type === 'assign_agent')
+    )
+    if (!routes) continue
+    const group = groups.get(wf.triggerType) ?? []
+    group.push(wf.id)
+    groups.set(wf.triggerType, group)
+  }
+  return new Set([...groups.values()].filter((ids) => ids.length > 1).flat())
+}
+
+export function needsSetupBadgeText(
+  intl: IntlShape,
+  counts: {
+    branchOptions: number
+    other: number
+  }
+): string | null {
   const total = counts.branchOptions + counts.other
   if (total === 0) return null
   if (counts.other === 0) {
-    return counts.branchOptions === 1
-      ? 'Needs setup · 1 branch option'
-      : `Needs setup · ${counts.branchOptions} branch options`
+    return intl.formatMessage(
+      {
+        id: 'automation.workflows.needsSetupBranch',
+        defaultMessage:
+          'Needs setup · {count, plural, one {# branch option} other {# branch options}}',
+      },
+      { count: counts.branchOptions }
+    )
   }
-  return `Needs setup · ${total}`
+  return intl.formatMessage(
+    { id: 'automation.workflows.needsSetup', defaultMessage: 'Needs setup · {count}' },
+    { count: total }
+  )
 }
 
-function conditionFieldLabel(field: string): string {
-  const staticMeta = (CONDITION_FIELD_META as Record<string, { label: string } | undefined>)[field]
-  if (staticMeta) return staticMeta.label
+function conditionFieldLabel(intl: IntlShape, field: string): string {
+  const staticMessage = (CONDITION_FIELD_MESSAGES as Record<string, MessageDescriptor | undefined>)[
+    field
+  ]
+  if (staticMessage) return intl.formatMessage(staticMessage)
   if (isAttributeField(field)) return attributeKeyFromField(field).replace(/_/g, ' ')
   return field
 }
@@ -175,19 +222,29 @@ function firstConditionField(condition: GraphCondition | undefined): string | un
   return undefined
 }
 
-function shortStepLabel(step: TreeStep): string {
+function shortStepLabel(intl: IntlShape, step: TreeStep): string {
   switch (step.kind) {
     case 'action':
-      return ACTION_LABELS[step.action.type]
+      return intl.formatMessage(ACTION_MESSAGES[step.action.type])
     case 'condition': {
       const field = firstConditionField(step.condition)
-      return field ? conditionFieldLabel(field) : 'Condition'
+      return field
+        ? conditionFieldLabel(intl, field)
+        : intl.formatMessage({
+            id: 'admin.automation.workflows.condition',
+            defaultMessage: 'Condition',
+          })
     }
     case 'wait':
-      return 'Wait'
+      return intl.formatMessage({ id: 'admin.automation.workflows.wait', defaultMessage: 'Wait' })
     case 'branch': {
       const field = firstConditionField(step.paths[0]?.condition)
-      return field ? `Branch on ${conditionFieldLabel(field)}` : 'Branch'
+      return field
+        ? intl.formatMessage(
+            { id: 'admin.automation.workflows.branchOn', defaultMessage: 'Branch on {field}' },
+            { field: conditionFieldLabel(intl, field) }
+          )
+        : intl.formatMessage({ id: 'admin.automation.workflows.branch', defaultMessage: 'Branch' })
     }
     case 'message':
     case 'send_ticket_form':
@@ -198,11 +255,11 @@ function shortStepLabel(step: TreeStep): string {
     case 'let_assistant_answer':
     case 'reply_buttons':
     case 'request_csat':
-      return BLOCK_STEP_LABELS[step.kind]
+      return intl.formatMessage(BLOCK_STEP_MESSAGES[step.kind])
   }
 }
 
-export function workflowStepSummary(graph: unknown): string {
+export function workflowStepSummary(intl: IntlShape, graph: unknown): string {
   const checked = validateGraph(graph)
   if (!checked.ok) return ''
   const tree = graphToTree(checked.value)
@@ -211,7 +268,8 @@ export function workflowStepSummary(graph: unknown): string {
   const walk = (steps: TreeStep[]) => {
     for (const step of steps) {
       if (labels.length >= 3) return
-      labels.push(shortStepLabel(step))
+      const label = shortStepLabel(intl, step)
+      if (!labels.includes(label)) labels.push(label)
       const paths = stepPaths(step)
       if (paths) {
         for (const path of paths) walk(path.steps)
@@ -220,6 +278,32 @@ export function workflowStepSummary(graph: unknown): string {
   }
   walk(tree.value.steps)
   return labels.join(' · ')
+}
+
+const WorkflowTemplateGallery = lazy(() =>
+  import('./workflow-template-gallery').then((m) => ({ default: m.WorkflowTemplateGallery }))
+)
+const UpgradeModal = lazy(() =>
+  import('@/components/admin/upgrade').then((m) => ({ default: m.UpgradeModal }))
+)
+
+// Give Escape and the close button a target even on the first slow download.
+function PendingDialog({ onClose }: { onClose: () => void }) {
+  const intl = useIntl()
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="max-w-xs py-4 pe-12" aria-busy="true">
+        <DialogTitle className="text-sm font-medium">
+          {intl.formatMessage({ id: 'admin.automation.runs.loading', defaultMessage: 'Loading…' })}
+        </DialogTitle>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 export function WorkflowsManager({
@@ -249,7 +333,11 @@ export function WorkflowsManager({
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusValue | null>(null)
   const [typeFilter, setTypeFilter] = useState<(typeof CLASSES)[number]['value'] | null>(null)
-  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [creation, setCreation] = useState<'scratch' | 'templates' | null>(null)
+  const [confirm, setConfirm] = useState<{
+    workflow: WorkflowDTO
+    action: 'activate' | 'pause'
+  } | null>(null)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [deleting, setDeleting] = useState<WorkflowDTO | null>(null)
   const [runsWorkflow, setRunsWorkflow] = useState<WorkflowDTO | null>(null)
@@ -275,15 +363,27 @@ export function WorkflowsManager({
     return map
   }, [effectiveness])
 
-  const filtered = useMemo(() => {
+  const { matching, matchedAddresses } = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (workflows ?? []).filter((wf) => {
-      if (q && !wf.name.toLowerCase().includes(q)) return false
-      if (statusFilter !== null && wf.status !== statusFilter) return false
+    const matchedAddresses = new Map<string, string>()
+    const matching = (workflows ?? []).filter((wf) => {
       if (typeFilter !== null && wf.class !== typeFilter) return false
-      return true
+      if (!q || wf.name.toLowerCase().includes(q)) return true
+      // Search the same rules linked from Email, never message text or other graph values.
+      for (const address of inboundAddressRules(wf).addresses) {
+        if (address.includes(q)) {
+          matchedAddresses.set(wf.id, address)
+          return true
+        }
+      }
+      return false
     })
-  }, [workflows, search, statusFilter, typeFilter])
+    return { matching, matchedAddresses }
+  }, [workflows, search, typeFilter])
+  const filtered = useMemo(
+    () => (statusFilter === null ? matching : matching.filter((wf) => wf.status === statusFilter)),
+    [matching, statusFilter]
+  )
 
   const groups = useMemo(
     () =>
@@ -295,6 +395,7 @@ export function WorkflowsManager({
   )
 
   const ranks = useMemo(() => firstMatchRanks(workflows ?? []), [workflows])
+  const contenders = useMemo(() => competingAssignments(workflows ?? []), [workflows])
 
   const goToBuilder = (workflowId: string) => {
     void navigate({
@@ -303,20 +404,29 @@ export function WorkflowsManager({
     })
   }
 
-  const createFromScratch = () => {
+  const createFromScratch = (triggerType: AuthorableTriggerType) => {
+    setCreation(null)
     refuseOr(() => {
       create.mutate(
         {
-          name: 'Untitled workflow',
-          class: 'customer_facing',
-          triggerType: 'conversation.created',
+          name: intl.formatMessage(M.newName),
+          class: 'background',
+          triggerType,
+          triggerSettings: { automaticClass: true },
           graph: treeToGraph(newTree()),
         },
         {
           onSuccess: (wf) => goToBuilder(wf.id),
           onError: (error) => {
             if (isPlanRefusal(error)) setUpgradeOpen(true)
-            else toast.error('Could not create the workflow')
+            else
+              toastError(
+                error,
+                intl.formatMessage({
+                  id: 'admin.automation.workflows.couldNotCreate',
+                  defaultMessage: 'Could not create the workflow',
+                })
+              )
           },
         }
       )
@@ -324,26 +434,59 @@ export function WorkflowsManager({
   }
 
   const createFromTemplate = (template: WorkflowTemplate) => {
-    setGalleryOpen(false)
+    setCreation(null)
     refuseOr(() => {
-      create.mutate(template.payload, {
-        onSuccess: (wf) => goToBuilder(wf.id),
-        onError: (error) => {
-          if (isPlanRefusal(error)) setUpgradeOpen(true)
-          else toast.error('Could not create the workflow from this template')
-        },
-      })
+      create.mutate(
+        { ...template.payload, name: intl.formatMessage(template.title) },
+        {
+          onSuccess: (wf) => goToBuilder(wf.id),
+          onError: (error) => {
+            if (isPlanRefusal(error)) setUpgradeOpen(true)
+            else
+              toastError(
+                error,
+                intl.formatMessage({
+                  id: 'admin.automation.workflows.couldNotCreateFromTemplate',
+                  defaultMessage: 'Could not create the workflow from this template',
+                })
+              )
+          },
+        }
+      )
     })
   }
 
-  const handleSetStatus = (id: string, status: StatusValue) =>
-    setStatus.mutate({ id, status }, { onError: () => toast.error('Could not update status') })
+  const handleSetStatus = (workflow: WorkflowDTO, status: StatusValue) =>
+    setStatus.mutate(
+      {
+        id: workflow.id,
+        status,
+        revision: { status: workflow.status, updatedAt: workflow.updatedAt },
+      },
+      {
+        onError: (error) =>
+          toastError(
+            error,
+            intl.formatMessage({
+              id: 'admin.automation.workflows.couldNotUpdateStatus',
+              defaultMessage: 'Could not update status',
+            })
+          ),
+      }
+    )
 
   const handleDelete = () => {
     if (!deleting) return
     del.mutate(deleting.id, {
       onSuccess: () => setDeleting(null),
-      onError: () => toast.error('Could not delete workflow'),
+      onError: (error) =>
+        toastError(
+          error,
+          intl.formatMessage({
+            id: 'admin.automation.workflows.couldNotDeleteWorkflow',
+            defaultMessage: 'Could not delete workflow',
+          })
+        ),
     })
   }
 
@@ -361,15 +504,30 @@ export function WorkflowsManager({
       String(over.id)
     )
     if (!ids) return
-    reorder.mutate({ ids }, { onError: () => toast.error('Could not save the new priority') })
+    reorder.mutate(
+      { ids },
+      {
+        onError: (error) =>
+          toastError(
+            error,
+            intl.formatMessage({
+              id: 'admin.automation.workflows.couldNotSavePriority',
+              defaultMessage: 'Could not save the new priority',
+            })
+          ),
+      }
+    )
   }
 
   const hasAnyWorkflows = (workflows?.length ?? 0) > 0
 
+  // Wait until the menu has released its focus trap before mounting a dialog.
+  const openCreation = (mode: 'templates' | 'scratch') =>
+    refuseOr(() => setTimeout(() => setCreation(mode), 0))
   const newWorkflowMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm">
+        <Button size="sm" disabled={create.isPending}>
           <PlusIcon className="size-4" />
           {intl.formatMessage({
             id: 'automation.workflows.new',
@@ -379,26 +537,15 @@ export function WorkflowsManager({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {/* Deferred one tick: opening a dialog synchronously from a
-            dropdown item's onClick races the menu's own teardown — the
-            dialog captures the menu's body pointer-events lock as its
-            restore baseline, and closing it (or navigating away from
-            it) then leaves the whole page unclickable. */}
-        <DropdownMenuItem
-          onClick={() =>
-            refuseOr(() => {
-              setTimeout(() => setGalleryOpen(true), 0)
-            })
-          }
-        >
-          <SparklesIcon className="mr-2 size-4 text-primary" />
+        <DropdownMenuItem onClick={() => openCreation('templates')}>
+          <SparklesIcon className="me-2 size-4 text-primary" />
           {intl.formatMessage({
             id: 'automation.workflows.fromTemplate',
             defaultMessage: 'Create from template',
           })}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={createFromScratch}>
-          <PencilSquareIcon className="mr-2 size-4 text-muted-foreground" />
+        <DropdownMenuItem onClick={() => openCreation('scratch')}>
+          <PencilSquareIcon className="me-2 size-4 text-muted-foreground" />
           {intl.formatMessage({
             id: 'automation.workflows.fromScratch',
             defaultMessage: 'Create from scratch',
@@ -411,41 +558,44 @@ export function WorkflowsManager({
   return (
     <SettingsPage
       page="/admin/settings/workflows"
-      description={intl.formatMessage({
-        id: 'automation.workflows.description',
-        defaultMessage: 'Automate routing, replies, and housekeeping on top of your conversations.',
-      })}
+      width="wide"
+      description={intl.formatMessage(M.routeHint)}
       actions={newWorkflowMenu}
     >
       {children}
 
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full max-w-xs">
-            <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={intl.formatMessage({
-                id: 'automation.workflows.search',
-                defaultMessage: 'Search workflows…',
-              })}
-              aria-label={intl.formatMessage({
-                id: 'automation.workflows.search',
-                defaultMessage: 'Search workflows…',
-              })}
-              className="pl-8"
-            />
-          </div>
+      <div className="@container space-y-3">
+        {hasAnyWorkflows && (
           <WorkflowFilters
-            statuses={STATUSES.map((value) => ({ id: value, label: STATUS_META[value].label }))}
-            types={CLASSES.map((c) => ({ id: c.value, label: c.label }))}
+            statuses={STATUSES.map((value) => ({
+              id: value,
+              label: intl.formatMessage(workflowStatusLabels[value]),
+              count: matching.filter((wf) => wf.status === value).length,
+            }))}
+            types={CLASSES.map((c) => ({ id: c.value, label: intl.formatMessage(c.label) }))}
             status={statusFilter}
             type={typeFilter}
             onStatus={(value) => setStatusFilter(value as StatusValue | null)}
             onType={(value) => setTypeFilter(value as (typeof CLASSES)[number]['value'] | null)}
-          />
-        </div>
+          >
+            <div className="relative min-w-32 flex-1 @3xl:w-52 @3xl:flex-none">
+              <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={intl.formatMessage({
+                  id: 'automation.workflows.search',
+                  defaultMessage: 'Search workflows…',
+                })}
+                aria-label={intl.formatMessage({
+                  id: 'automation.workflows.search',
+                  defaultMessage: 'Search workflows…',
+                })}
+                className="ps-8"
+              />
+            </div>
+          </WorkflowFilters>
+        )}
 
         {!hasAnyWorkflows ? (
           <div className="rounded-lg border border-dashed">
@@ -461,15 +611,7 @@ export function WorkflowsManager({
                   'Automate routing, SLAs, and replies from a trigger. Start from a template or build one from scratch.',
               })}
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    refuseOr(() => {
-                      setTimeout(() => setGalleryOpen(true), 0)
-                    })
-                  }
-                >
+                <Button size="sm" variant="outline" onClick={() => openCreation('templates')}>
                   {intl.formatMessage({
                     id: 'automation.workflows.fromTemplate',
                     defaultMessage: 'Create from template',
@@ -489,13 +631,11 @@ export function WorkflowsManager({
           <SettingsCard flush>
             {groups.map((group, groupIndex) => {
               const isCustomerFacing = group.cls.value === 'customer_facing'
-              const reorderMode: 'enabled' | 'filtered' | 'none' = !isCustomerFacing
-                ? 'none'
+              const reorderMode = isFiltered
+                ? 'filtered'
                 : group.items.length < 2
                   ? 'none'
-                  : isFiltered
-                    ? 'filtered'
-                    : 'enabled'
+                  : 'enabled'
               return (
                 <div
                   key={group.cls.value}
@@ -514,16 +654,9 @@ export function WorkflowsManager({
                           })
                     }
                     count={group.items.length}
-                    dragHint={
-                      isCustomerFacing && !isFiltered
-                        ? intl.formatMessage({
-                            id: 'automation.workflows.firstMatchHint',
-                            defaultMessage: 'Priority when live · drafts do not run',
-                          })
-                        : null
-                    }
                   />
                   <DndContext
+                    id={`workflows-${group.cls.value}`}
                     sensors={sensors}
                     collisionDetection={closestCenter}
                     onDragEnd={(event) => {
@@ -539,11 +672,19 @@ export function WorkflowsManager({
                           <WorkflowRow
                             key={wf.id}
                             workflow={wf}
+                            matchedAddress={matchedAddresses.get(wf.id)}
                             metrics={metricsByWorkflow.get(wf.id)}
                             rank={isCustomerFacing ? ranks.get(wf.id) : undefined}
-                            reorder={reorderMode}
+                            reorder={
+                              isCustomerFacing || contenders.has(wf.id) ? reorderMode : 'none'
+                            }
                             onNavigate={goToBuilder}
-                            onSetStatus={handleSetStatus}
+                            onSetStatus={(status) => {
+                              if (status === 'live' || status === 'paused') {
+                                const action = status === 'live' ? 'activate' : 'pause'
+                                setTimeout(() => setConfirm({ workflow: wf, action }), 0)
+                              } else handleSetStatus(wf, status)
+                            }}
                             onDelete={setDeleting}
                             onViewRuns={setRunsWorkflow}
                           />
@@ -558,55 +699,97 @@ export function WorkflowsManager({
         )}
       </div>
 
-      <WorkflowTemplateGallery
-        open={galleryOpen}
-        onOpenChange={setGalleryOpen}
-        onSelect={createFromTemplate}
-      />
-      <UpgradeModal open={upgradeOpen} onOpenChange={setUpgradeOpen} entitlement="workflows" />
+      {hasAnyWorkflows && <TemplateShortcut onClick={() => openCreation('templates')} />}
+      {creation && (
+        <Suspense fallback={<PendingDialog onClose={() => setCreation(null)} />}>
+          <WorkflowTemplateGallery
+            initialMode={creation}
+            onClose={() => setCreation(null)}
+            onSelect={createFromTemplate}
+            onCreate={createFromScratch}
+          />
+        </Suspense>
+      )}
+      {confirm && (
+        <WorkflowStatusDialog
+          workflow={confirm.workflow}
+          action={confirm.action}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => {
+            handleSetStatus(confirm.workflow, confirm.action === 'pause' ? 'paused' : 'live')
+            setConfirm(null)
+          }}
+        />
+      )}
+      {upgradeOpen && (
+        <Suspense fallback={<PendingDialog onClose={() => setUpgradeOpen(false)} />}>
+          <UpgradeModal open onOpenChange={setUpgradeOpen} entitlement="workflows" />
+        </Suspense>
+      )}
 
       {deleting && (
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setDeleting(null)}
-          title="Delete workflow?"
-          description={`"${deleting.name}" will be permanently deleted. This can't be undone.`}
+          title={intl.formatMessage({
+            id: 'admin.automation.workflows.deleteWorkflow',
+            defaultMessage: 'Delete workflow?',
+          })}
+          description={intl.formatMessage(
+            {
+              id: 'admin.automation.workflows.deleteDescription',
+              defaultMessage: '"{name}" will be permanently deleted. This can\'t be undone.',
+            },
+            { name: deleting.name }
+          )}
           variant="destructive"
-          confirmLabel={del.isPending ? 'Deleting…' : 'Delete workflow'}
+          confirmLabel={
+            del.isPending
+              ? intl.formatMessage({
+                  id: 'admin.automation.workflows.deleting',
+                  defaultMessage: 'Deleting…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.automation.workflows.deleteWorkflowConfirm',
+                  defaultMessage: 'Delete workflow',
+                })
+          }
           isPending={del.isPending}
           onConfirm={handleDelete}
         />
       )}
 
-      <WorkflowRunsSheet
-        workflowId={runsWorkflow?.id ?? null}
-        workflowName={runsWorkflow?.name ?? ''}
-        open={runsWorkflow !== null}
-        onOpenChange={(open) => !open && setRunsWorkflow(null)}
-      />
+      {runsWorkflow && (
+        <Suspense fallback={null}>
+          <WorkflowRunsSheet
+            workflowId={runsWorkflow.id}
+            workflowName={runsWorkflow.name}
+            open
+            onOpenChange={(open) => !open && setRunsWorkflow(null)}
+          />
+        </Suspense>
+      )}
       {after}
     </SettingsPage>
   )
 }
 
-function GroupHeader({
-  label,
-  count,
-  dragHint,
-}: {
-  label: string
-  count: number
-  dragHint: string | null
-}) {
+const columns =
+  'grid grid-cols-[minmax(0,1fr)_auto_1.75rem] items-center gap-x-2 px-3 @xl:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_1.75rem] @xl:px-4 @3xl:grid-cols-[minmax(0,1fr)_7rem_7rem_7rem_1.75rem]'
+
+function GroupHeader({ label, count }: { label: string; count: number }) {
+  const t = useIntl().formatMessage
   return (
-    <div className="flex items-center gap-2 bg-muted/30 px-4 py-2">
-      <span className="text-[13px] font-semibold">{label}</span>
-      <Badge size="sm" variant="secondary">
-        {count}
-      </Badge>
-      {dragHint && (
-        <span className="ml-auto text-[11px] font-medium text-muted-foreground">{dragHint}</span>
-      )}
+    <div className={cn(columns, 'bg-muted/30 py-2.5 text-xs font-medium text-muted-foreground')}>
+      <div className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 @xl:col-span-1">
+        <span className="text-foreground">{label}</span>
+        <span className="tabular-nums">{count}</span>
+      </div>
+      <span className="hidden @xl:block">
+        {t({ id: 'admin.automation.workflowFilters.status', defaultMessage: 'Status' })}
+      </span>
+      <span className="hidden @xl:block">{t(M.runs)}</span>
+      <span className="hidden @3xl:block">{t(M.edited)}</span>
     </div>
   )
 }
@@ -617,15 +800,19 @@ function rowSetup(workflow: WorkflowDTO): { branchOptions: number; other: number
   const tree = graphToTree(checked.value)
   if (!tree.ok) return { branchOptions: 0, other: 1 }
   const audience = workflow.triggerSettings?.audience
-  return countSetupIssues(
+  const counts = countSetupIssues(
     tree.value,
     workflow.class,
     audience && typeof audience === 'object' ? { audience: audience as GraphCondition } : undefined
   )
+  if (!counts.branchOptions && !counts.other && !hasWorkflowActions(tree.value.steps))
+    counts.other++
+  return counts
 }
 
 function WorkflowRow({
   workflow,
+  matchedAddress,
   metrics,
   rank,
   reorder,
@@ -635,26 +822,47 @@ function WorkflowRow({
   onViewRuns,
 }: {
   workflow: WorkflowDTO
+  matchedAddress?: string
   metrics: EffectivenessMetrics | undefined
   rank: number | undefined
-  /** 'none' for a group of one or background rows; 'filtered' while the
+  /** 'none' for a group of one or independent background rows. 'filtered' while the
    *  list is narrowed, where a drop would silently reprioritize hidden rows. */
   reorder: 'enabled' | 'filtered' | 'none'
   onNavigate: (id: string) => void
-  onSetStatus: (id: string, status: StatusValue) => void
+  onSetStatus: (status: StatusValue) => void
   onDelete: (workflow: WorkflowDTO) => void
   onViewRuns: (workflow: WorkflowDTO) => void
 }) {
+  const intl = useIntl()
   const formatNumber = useFormatNumber()
-  const needsSetup = needsSetupBadgeText(rowSetup(workflow))
+  const needsSetup = needsSetupBadgeText(intl, rowSetup(workflow))
   const started = metrics?.started ?? 0
   const completed = metrics?.completed ?? 0
-  const trigger = triggerLabel(workflow.triggerType)
-  const showMetrics = workflow.status === 'live' && started > 0
+  const trigger = triggerText(intl, workflow.triggerType, workflow.triggerSettings)
+  const showMetrics = started > 0
   const metricsText = showMetrics
-    ? `${formatNumber(started)} runs · ${Math.round((completed / started) * 100)}% completed (7d)`
+    ? intl.formatMessage(
+        {
+          id: 'admin.automation.workflows.metrics',
+          defaultMessage:
+            '{count, plural, one {{runs} run} other {{runs} runs}} · {percent} completed (7d)',
+        },
+        {
+          count: started,
+          runs: formatNumber(started),
+          percent: intl.formatNumber(completed / started, { style: 'percent' }),
+        }
+      )
     : ''
-  const stepSummary = showMetrics ? '' : workflowStepSummary(workflow.graph)
+  const stepSummary = workflowStepSummary(intl, workflow.graph)
+  const timer =
+    workflow.triggerType.includes('unresponsive') || workflow.triggerType.startsWith('sla.')
+  const branches =
+    Array.isArray(workflow.graph.nodes) &&
+    workflow.graph.nodes.some(
+      (node) => node && typeof node === 'object' && 'type' in node && node.type === 'branch'
+    )
+  const Icon = branches ? ShareIcon : timer ? ClockIcon : ChatBubbleLeftRightIcon
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: workflow.id,
     disabled: reorder !== 'enabled',
@@ -662,24 +870,29 @@ function WorkflowRow({
 
   return (
     <div
+      data-workflow-row={workflow.id}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      role="button"
-      tabIndex={0}
-      onClick={() => onNavigate(workflow.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') onNavigate(workflow.id)
-      }}
       className={cn(
-        'group relative flex cursor-pointer items-center gap-3 bg-background px-4 py-3 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+        columns,
+        'group relative bg-background py-3 hover:bg-muted/40',
         isDragging && 'z-10 shadow-lg'
       )}
     >
-      {rank !== undefined &&
-        (reorder === 'none' ? (
+      <div className="flex min-w-0 items-center gap-3">
+        {rank === undefined && reorder === 'none' ? (
+          <span
+            className={cn(
+              'hidden size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground @sm:grid',
+              branches && 'bg-primary/10 text-primary'
+            )}
+          >
+            <Icon className="size-4" />
+          </span>
+        ) : reorder === 'none' ? (
           <span
             data-testid="first-match-rank"
-            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-muted-foreground"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-bold text-muted-foreground"
           >
             {rank}
           </span>
@@ -690,98 +903,132 @@ function WorkflowRow({
             {...listeners}
             onClick={(e) => e.stopPropagation()}
             disabled={reorder === 'filtered'}
-            aria-label={`Reorder ${workflow.name}`}
-            data-testid="first-match-rank"
-            title={reorder === 'filtered' ? 'Clear the filters to reorder' : 'Drag to set priority'}
-            className="flex size-5 shrink-0 touch-none items-center justify-center rounded-full bg-muted text-[11px] font-bold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-30 enabled:cursor-grab enabled:hover:bg-muted-foreground/15 enabled:active:cursor-grabbing"
+            aria-label={intl.formatMessage(
+              { id: 'admin.automation.workflows.reorder', defaultMessage: 'Reorder {name}' },
+              { name: workflow.name }
+            )}
+            data-testid={rank === undefined ? 'assignment-order' : 'first-match-rank'}
+            title={
+              reorder === 'filtered'
+                ? intl.formatMessage({
+                    id: 'admin.automation.workflows.clearFiltersToReorder',
+                    defaultMessage: 'Clear the filters to reorder',
+                  })
+                : rank === undefined
+                  ? intl.formatMessage({
+                      id: 'admin.automation.workflows.dragToAssign',
+                      defaultMessage: 'Drag to reorder. The first eligible assignment wins.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.automation.workflows.dragToSetPriority',
+                      defaultMessage:
+                        'Drag to reorder. Only the first matching live workflow runs.',
+                    })
+            }
+            className="relative z-10 flex size-8 shrink-0 touch-none items-center justify-center rounded-lg bg-muted text-xs font-bold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-30 enabled:cursor-grab enabled:hover:bg-muted-foreground/15 enabled:active:cursor-grabbing"
           >
-            {rank}
+            {rank ?? <Bars2Icon className="size-4" aria-hidden="true" />}
           </button>
-        ))}
+        )}
 
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-semibold">{workflow.name}</span>
-          <WorkflowStatusBadge
-            status={(workflow.status as StatusValue) ?? 'draft'}
-            needsSetup={needsSetup}
-          />
-        </div>
-        <div className="mt-0.5 truncate text-xs text-muted-foreground">
-          {trigger}
-          {metricsText ? (
-            <>
-              {' · '}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onViewRuns(workflow)
-                }}
-                title="View run history"
-                className="hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                {metricsText}
-              </button>
-            </>
-          ) : stepSummary ? (
-            <> · {stepSummary}</>
-          ) : null}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            title={workflow.name}
+            aria-describedby={matchedAddress ? `address-${workflow.id}` : undefined}
+            onClick={() => onNavigate(workflow.id)}
+            className="line-clamp-2 max-w-full text-start text-sm font-semibold [overflow-wrap:anywhere] @xl:line-clamp-1 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/50"
+            dir="auto"
+          >
+            {workflow.name}
+          </button>
+          {matchedAddress ? (
+            <div className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
+              <EnvelopeIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+              <bdi id={`address-${workflow.id}`} dir="ltr" className="[overflow-wrap:anywhere]">
+                {matchedAddress}
+              </bdi>
+            </div>
+          ) : (
+            <div className="mt-0.5 truncate text-xs text-muted-foreground" title={stepSummary}>
+              {trigger}
+              {stepSummary && <> · {stepSummary}</>}
+            </div>
+          )}
+          {needsSetup && (
+            <span className="mt-1 flex items-center gap-1 text-xs text-warning">
+              <ExclamationTriangleIcon className="size-3.5 shrink-0" />
+              {needsSetup}
+            </span>
+          )}
         </div>
       </div>
-
-      <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+      <div>
+        <WorkflowStatusBadge status={workflow.status} />
+      </div>
+      <button
+        type="button"
+        className="relative z-10 hidden w-fit rounded-sm py-1 text-xs tabular-nums text-muted-foreground hover:text-foreground hover:underline @xl:block"
+        onClick={() => onViewRuns(workflow)}
+        title={
+          metricsText ||
+          intl.formatMessage({
+            id: 'admin.automation.workflows.viewRunHistory',
+            defaultMessage: 'View run history',
+          })
+        }
+      >
+        <span className="sr-only">
+          {intl.formatMessage({
+            id: 'admin.automation.workflows.viewRuns',
+            defaultMessage: 'View runs',
+          })}{' '}
+          · <bdi dir="auto">{workflow.name}</bdi> ·{' '}
+        </span>
+        {formatNumber(started)}
+      </button>
+      <div className="hidden truncate text-xs text-muted-foreground @3xl:block">
+        <TimeAgo date={workflow.updatedAt} />
+      </div>
+      <div className="relative z-10 flex shrink-0 items-center [&_button]:opacity-100">
         <RowActions
           label={workflow.name}
           items={[
-            { label: 'Edit', onSelect: () => onNavigate(workflow.id) },
-            { label: 'View runs', onSelect: () => onViewRuns(workflow) },
-            ...STATUSES.filter((s) => s !== workflow.status).map((s) => ({
-              label: STATUS_ACTION_LABEL[s],
-              onSelect: () => onSetStatus(workflow.id, s),
+            {
+              label: intl.formatMessage({
+                id: 'admin.automation.workflows.edit',
+                defaultMessage: 'Edit',
+              }),
+              onSelect: () => onNavigate(workflow.id),
+            },
+            {
+              label: intl.formatMessage({
+                id: 'admin.automation.workflows.viewRuns',
+                defaultMessage: 'View runs',
+              }),
+              onSelect: () => onViewRuns(workflow),
+            },
+            ...STATUSES.filter(
+              (s) => s !== workflow.status && (s !== 'paused' || workflow.status === 'live')
+            ).map((s) => ({
+              label: intl.formatMessage(
+                s === 'live' && needsSetup ? M.resolve : STATUS_ACTION_LABEL[s]
+              ),
+              onSelect: () =>
+                s === 'live' && needsSetup ? onNavigate(workflow.id) : onSetStatus(s),
             })),
             // The confirm dialog opens one tick after the menu's teardown, not during it.
             {
-              label: 'Delete',
+              label: intl.formatMessage({
+                id: 'admin.automation.workflows.delete',
+                defaultMessage: 'Delete',
+              }),
               destructive: true,
               onSelect: () => setTimeout(() => onDelete(workflow), 0),
             },
           ]}
         />
-        <ChevronRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
       </div>
     </div>
-  )
-}
-
-function WorkflowStatusBadge({
-  status,
-  needsSetup,
-}: {
-  status: StatusValue
-  needsSetup: string | null
-}) {
-  return (
-    <>
-      {status === 'live' ? (
-        <Badge size="sm" variant="success">
-          Live
-        </Badge>
-      ) : status === 'paused' ? (
-        <Badge size="sm" variant="warning">
-          Paused
-        </Badge>
-      ) : (
-        <Badge size="sm" variant="secondary">
-          Draft
-        </Badge>
-      )}
-      {needsSetup && (
-        <Badge size="sm" variant="warning" title={needsSetup}>
-          <ExclamationTriangleIcon className="size-3" />
-          {needsSetup}
-        </Badge>
-      )}
-    </>
   )
 }

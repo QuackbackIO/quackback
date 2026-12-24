@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { expectNoNewA11yViolations } from '../../support/a11y'
 
 /** Collect every 5xx answer a page gets. */
 function watch5xx(page: Page): string[] {
@@ -54,11 +55,23 @@ test(
   }
 )
 
+/** The public pages that also get an accessibility scan (support/a11y.ts). */
+const A11Y_SURFACES: Record<string, string> = {
+  '/': 'portal-home',
+  '/status': 'status-page',
+  '/hc': 'help-center-home',
+}
+
 test('a signed-out visitor opens every public page', { tag: '@smoke' }, async ({ page }) => {
   const failures = watch5xx(page)
   for (const path of ['/', '/roadmap', '/changelog', '/status', '/hc']) {
     const res = await page.goto(path)
     expect(res?.status(), path).toBe(200)
+    const surface = A11Y_SURFACES[path]
+    if (surface) {
+      await expect(page.getByRole('main').first(), path).toBeVisible()
+      await expectNoNewA11yViolations(page, surface)
+    }
   }
   expect(failures).toEqual([])
 })

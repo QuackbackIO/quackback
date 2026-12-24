@@ -1,0 +1,1148 @@
+[
+  {
+    "en": "post",
+    "ca": "publicació",
+    "note": "f.; pl. publicacions; the feedback item. Verb \"to post\" = publicar"
+  },
+  {
+    "en": "board",
+    "ca": "tauler",
+    "note": "m.; pl. taulers; \"al tauler {board}\". Not \"categoria\" (that is the help center category)"
+  },
+  {
+    "en": "feedback",
+    "ca": "opinions",
+    "note": "f. pl.; nav \"Opinions\"; one item = \"opinió\"; \"Comparteix la teva opinió\"; never \"feedback\" or \"comentaris\" in UI text"
+  },
+  {
+    "en": "roadmap",
+    "ca": "full de ruta",
+    "note": "m.; nav \"Full de ruta\"; \"al full de ruta\""
+  },
+  {
+    "en": "changelog",
+    "ca": "Novetats",
+    "note": "section name, capitalised as a name; in text \"les novetats\"; never \"changelog\""
+  },
+  {
+    "en": "changelog entry",
+    "ca": "novetat",
+    "note": "f.; pl. novetats; \"Nova novetat\" reads oddly: use \"Afegeix una novetat\""
+  },
+  {
+    "en": "portal",
+    "ca": "portal",
+    "note": "m.; the public site; \"portal d’opinions\""
+  },
+  {
+    "en": "widget",
+    "ca": "widget",
+    "note": "m.; invariable in pl. (\"els widgets\")"
+  },
+  {
+    "en": "Messenger",
+    "ca": "Messenger",
+    "note": "product surface name; keep in English"
+  },
+  {
+    "en": "launcher",
+    "ca": "llançador",
+    "note": "m.; the button that opens the Messenger"
+  },
+  {
+    "en": "home (tab)",
+    "ca": "Inici",
+    "note": "widget/portal tab"
+  },
+  {
+    "en": "help center",
+    "ca": "centre d’ajuda",
+    "note": "m.; nav \"Centre d’ajuda\""
+  },
+  {
+    "en": "knowledge base",
+    "ca": "base de coneixement",
+    "note": "f."
+  },
+  {
+    "en": "article",
+    "ca": "article",
+    "note": "m."
+  },
+  {
+    "en": "collection",
+    "ca": "col·lecció",
+    "note": "f.; write l·l with the middle dot (U+00B7)"
+  },
+  {
+    "en": "category",
+    "ca": "categoria",
+    "note": "f.; help center category only"
+  },
+  {
+    "en": "section",
+    "ca": "secció",
+    "note": "f."
+  },
+  {
+    "en": "comment (noun)",
+    "ca": "comentari",
+    "note": "m.; pl. comentaris"
+  },
+  {
+    "en": "comment (button)",
+    "ca": "Comenta"
+  },
+  {
+    "en": "reply",
+    "ca": "resposta / Respon",
+    "note": "noun resposta (f.); button \"Respon\""
+  },
+  {
+    "en": "vote / upvote (noun)",
+    "ca": "vot",
+    "note": "m.; pl. vots; \"Encara no hi ha vots\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "ca": "votar",
+    "note": "button \"Vota\"; done state \"Votat\"; remove = \"Retira el vot\""
+  },
+  {
+    "en": "proxy vote",
+    "ca": "vot en nom d’una altra persona",
+    "note": "\"{actor} ha afegit un vot en nom d’una altra persona\""
+  },
+  {
+    "en": "follow",
+    "ca": "seguir",
+    "note": "button \"Segueix\" / \"Deixa de seguir\""
+  },
+  {
+    "en": "follower",
+    "ca": "seguidor",
+    "note": "m.; pl. seguidors"
+  },
+  {
+    "en": "subscribe",
+    "ca": "subscriure’s",
+    "note": "button \"Subscriu-te\"; state \"Subscrit\""
+  },
+  {
+    "en": "unsubscribe",
+    "ca": "cancel·lar la subscripció",
+    "note": "button \"Cancel·la la subscripció\"; email footer \"Dona’t de baixa\""
+  },
+  {
+    "en": "subscriber",
+    "ca": "subscriptor",
+    "note": "m.; pl. subscriptors"
+  },
+  {
+    "en": "merge",
+    "ca": "fusionar",
+    "note": "button \"Fusiona\"; noun fusió; state \"Fusionada\" (publicació)"
+  },
+  {
+    "en": "duplicate",
+    "ca": "duplicat",
+    "note": "m."
+  },
+  {
+    "en": "pin / pinned",
+    "ca": "fixar / Fixat",
+    "note": "\"Fixa\", \"Deixa de fixar\""
+  },
+  {
+    "en": "moderation",
+    "ca": "moderació",
+    "note": "f."
+  },
+  {
+    "en": "spam",
+    "ca": "correu brossa / spam",
+    "note": "mail context \"correu brossa\"; inbox folder and filters \"Spam\""
+  },
+  {
+    "en": "suggestion",
+    "ca": "suggeriment",
+    "note": "m.; AI or system suggestion"
+  },
+  {
+    "en": "idea",
+    "ca": "idea",
+    "note": "f."
+  },
+  {
+    "en": "planned",
+    "ca": "Planificat",
+    "note": "status"
+  },
+  {
+    "en": "in progress",
+    "ca": "En curs",
+    "note": "status"
+  },
+  {
+    "en": "under review",
+    "ca": "En revisió",
+    "note": "status"
+  },
+  {
+    "en": "complete",
+    "ca": "Completat",
+    "note": "status"
+  },
+  {
+    "en": "shipped",
+    "ca": "Llançat",
+    "note": "status; \"funcionalitats llançades\""
+  },
+  {
+    "en": "inbox",
+    "ca": "safata d’entrada",
+    "note": "f.; nav and short labels \"Safata d’entrada\"; in tight space \"Safata\""
+  },
+  {
+    "en": "conversation",
+    "ca": "conversa",
+    "note": "f.; pl. converses"
+  },
+  {
+    "en": "message",
+    "ca": "missatge",
+    "note": "m."
+  },
+  {
+    "en": "ticket",
+    "ca": "tiquet",
+    "note": "m.; pl. tiquets (TERMCAT form)"
+  },
+  {
+    "en": "requester",
+    "ca": "sol·licitant",
+    "note": "m./f."
+  },
+  {
+    "en": "internal note",
+    "ca": "nota interna",
+    "note": "f."
+  },
+  {
+    "en": "note",
+    "ca": "nota",
+    "note": "f."
+  },
+  {
+    "en": "mention",
+    "ca": "menció",
+    "note": "f.; pl. mencions; verb esmentar (\"t’ha esmentat\")"
+  },
+  {
+    "en": "assign",
+    "ca": "assignar",
+    "note": "button \"Assigna\""
+  },
+  {
+    "en": "assignee",
+    "ca": "responsable",
+    "note": "m./f.; also post owner"
+  },
+  {
+    "en": "unassigned",
+    "ca": "Sense assignar"
+  },
+  {
+    "en": "assigned to me",
+    "ca": "Assignades a mi",
+    "note": "conversations (f. pl.); \"Assignats a mi\" for tickets"
+  },
+  {
+    "en": "snooze",
+    "ca": "posposar",
+    "note": "button \"Posposa\"; state \"Posposada\"; \"Posposa fins a…\""
+  },
+  {
+    "en": "open (state)",
+    "ca": "Oberta",
+    "note": "conversation (f.); \"Obert\" for ticket (m.)"
+  },
+  {
+    "en": "closed",
+    "ca": "Tancada",
+    "note": "\"Tancat\" for ticket"
+  },
+  {
+    "en": "resolved",
+    "ca": "Resolta",
+    "note": "\"Resolt\" for ticket; incident \"Resolta\" (incidència f.)"
+  },
+  {
+    "en": "pending",
+    "ca": "Pendent"
+  },
+  {
+    "en": "reopen",
+    "ca": "reobrir",
+    "note": "button \"Reobre\""
+  },
+  {
+    "en": "resolve",
+    "ca": "resoldre",
+    "note": "button \"Resol\""
+  },
+  {
+    "en": "priority",
+    "ca": "prioritat",
+    "note": "f."
+  },
+  {
+    "en": "unread",
+    "ca": "Sense llegir"
+  },
+  {
+    "en": "handoff",
+    "ca": "transferència",
+    "note": "f.; to a person: \"transferir a una persona\""
+  },
+  {
+    "en": "escalate",
+    "ca": "derivar",
+    "note": "\"Deriva a una persona\"; noun derivació; escalation team = \"equip de derivació\""
+  },
+  {
+    "en": "talk to a human",
+    "ca": "Parla amb una persona",
+    "note": "never \"humà\""
+  },
+  {
+    "en": "triage",
+    "ca": "triatge",
+    "note": "m."
+  },
+  {
+    "en": "routing",
+    "ca": "encaminament",
+    "note": "m."
+  },
+  {
+    "en": "assignment",
+    "ca": "assignació",
+    "note": "f."
+  },
+  {
+    "en": "queue",
+    "ca": "cua",
+    "note": "f."
+  },
+  {
+    "en": "macro",
+    "ca": "macro",
+    "note": "f.; pl. macros"
+  },
+  {
+    "en": "snippet (saved text)",
+    "ca": "fragment",
+    "note": "m.; Copilot source"
+  },
+  {
+    "en": "snippet (install code)",
+    "ca": "fragment de codi",
+    "note": "m."
+  },
+  {
+    "en": "SLA",
+    "ca": "SLA",
+    "note": "m.; \"l’SLA\", pl. \"els SLA\""
+  },
+  {
+    "en": "first response",
+    "ca": "primera resposta",
+    "note": "f."
+  },
+  {
+    "en": "due",
+    "ca": "venciment",
+    "note": "\"Venç {date}\"; due date = data de venciment"
+  },
+  {
+    "en": "office hours",
+    "ca": "horari d’atenció",
+    "note": "m."
+  },
+  {
+    "en": "away",
+    "ca": "Absent",
+    "note": "presence"
+  },
+  {
+    "en": "online",
+    "ca": "En línia",
+    "note": "presence"
+  },
+  {
+    "en": "offline",
+    "ca": "Fora de línia"
+  },
+  {
+    "en": "rating",
+    "ca": "valoració",
+    "note": "f."
+  },
+  {
+    "en": "CSAT",
+    "ca": "CSAT"
+  },
+  {
+    "en": "survey",
+    "ca": "enquesta",
+    "note": "f."
+  },
+  {
+    "en": "channel",
+    "ca": "canal",
+    "note": "m."
+  },
+  {
+    "en": "chat",
+    "ca": "xat",
+    "note": "m."
+  },
+  {
+    "en": "email (message)",
+    "ca": "correu electrònic",
+    "note": "m.; short labels and running text after first use: \"correu\"; never \"e-mail\" or \"mail\""
+  },
+  {
+    "en": "email address",
+    "ca": "adreça electrònica",
+    "note": "f."
+  },
+  {
+    "en": "attachment",
+    "ca": "fitxer adjunt",
+    "note": "m.; short label \"Adjunt\""
+  },
+  {
+    "en": "file",
+    "ca": "fitxer",
+    "note": "m."
+  },
+  {
+    "en": "AI",
+    "ca": "IA",
+    "note": "f.; \"la IA\", \"amb IA\"; never \"AI\" except in \"Quackback AI\""
+  },
+  {
+    "en": "Quackback AI",
+    "ca": "Quackback AI",
+    "note": "product name, never translated; m. (\"Quackback AI ha respost\")"
+  },
+  {
+    "en": "AI agent",
+    "ca": "agent d’IA",
+    "note": "m."
+  },
+  {
+    "en": "Agent (product part)",
+    "ca": "Agent",
+    "note": "capitalised when it names the Quackback AI part beside Copilot"
+  },
+  {
+    "en": "agent (human support person)",
+    "ca": "agent",
+    "note": "m./f."
+  },
+  {
+    "en": "assistant",
+    "ca": "assistent",
+    "note": "m."
+  },
+  {
+    "en": "Copilot",
+    "ca": "Copilot",
+    "note": "product part name; keep in English"
+  },
+  {
+    "en": "bot",
+    "ca": "bot",
+    "note": "m."
+  },
+  {
+    "en": "procedure",
+    "ca": "procediment",
+    "note": "m."
+  },
+  {
+    "en": "guidance",
+    "ca": "pautes",
+    "note": "f. pl.; tab \"Pautes\""
+  },
+  {
+    "en": "skill",
+    "ca": "habilitat",
+    "note": "f."
+  },
+  {
+    "en": "connector",
+    "ca": "connector",
+    "note": "m."
+  },
+  {
+    "en": "knowledge",
+    "ca": "coneixement",
+    "note": "m.; tab \"Coneixement\"; knowledge source = font de coneixement"
+  },
+  {
+    "en": "source",
+    "ca": "font",
+    "note": "f.; pl. fonts"
+  },
+  {
+    "en": "model",
+    "ca": "model",
+    "note": "m.; AI model = model d’IA"
+  },
+  {
+    "en": "teammate",
+    "ca": "membre de l’equip",
+    "note": "m./f.; pl. membres de l’equip; avoids gendered \"company/companya\""
+  },
+  {
+    "en": "team",
+    "ca": "equip",
+    "note": "m."
+  },
+  {
+    "en": "member",
+    "ca": "membre",
+    "note": "m./f."
+  },
+  {
+    "en": "role",
+    "ca": "rol",
+    "note": "m."
+  },
+  {
+    "en": "owner",
+    "ca": "propietari",
+    "note": "m.; workspace owner. Post owner = responsable"
+  },
+  {
+    "en": "admin",
+    "ca": "administrador",
+    "note": "m.; the area: \"Administració\""
+  },
+  {
+    "en": "permission",
+    "ca": "permís",
+    "note": "m.; pl. permisos"
+  },
+  {
+    "en": "people",
+    "ca": "persones",
+    "note": "f. pl.; nav \"Persones\""
+  },
+  {
+    "en": "person",
+    "ca": "persona",
+    "note": "f."
+  },
+  {
+    "en": "user",
+    "ca": "usuari",
+    "note": "m."
+  },
+  {
+    "en": "lead",
+    "ca": "client potencial",
+    "note": "m.; pl. clients potencials; never \"lead\""
+  },
+  {
+    "en": "visitor",
+    "ca": "visitant",
+    "note": "m./f."
+  },
+  {
+    "en": "customer",
+    "ca": "client",
+    "note": "m."
+  },
+  {
+    "en": "contact",
+    "ca": "contacte",
+    "note": "m.; person record"
+  },
+  {
+    "en": "company",
+    "ca": "empresa",
+    "note": "f."
+  },
+  {
+    "en": "account",
+    "ca": "compte",
+    "note": "m."
+  },
+  {
+    "en": "workspace",
+    "ca": "espai de treball",
+    "note": "m.; short labels \"Espai\"; \"l’espai de treball {workspace}\""
+  },
+  {
+    "en": "segment",
+    "ca": "segment",
+    "note": "m."
+  },
+  {
+    "en": "tag",
+    "ca": "etiqueta",
+    "note": "f.; also changelog label"
+  },
+  {
+    "en": "label (field label)",
+    "ca": "text / nom",
+    "note": "the visible text of a field or button; not \"etiqueta\""
+  },
+  {
+    "en": "attribute",
+    "ca": "atribut",
+    "note": "m."
+  },
+  {
+    "en": "property",
+    "ca": "propietat",
+    "note": "f."
+  },
+  {
+    "en": "custom field",
+    "ca": "camp personalitzat",
+    "note": "m."
+  },
+  {
+    "en": "profile",
+    "ca": "perfil",
+    "note": "m."
+  },
+  {
+    "en": "avatar",
+    "ca": "avatar",
+    "note": "m."
+  },
+  {
+    "en": "seat",
+    "ca": "plaça",
+    "note": "f.; pl. places; \"# places lliures\", \"Gestiona les places\""
+  },
+  {
+    "en": "invite",
+    "ca": "convidar",
+    "note": "button \"Convida\"; noun invitació"
+  },
+  {
+    "en": "anonymous",
+    "ca": "anònim",
+    "note": "\"Anònim\" as author label"
+  },
+  {
+    "en": "block / unblock",
+    "ca": "bloquejar / desbloquejar",
+    "note": "\"Bloqueja\", \"Desbloqueja\""
+  },
+  {
+    "en": "mute",
+    "ca": "silenciar",
+    "note": "\"Silencia\""
+  },
+  {
+    "en": "status (state)",
+    "ca": "estat",
+    "note": "m."
+  },
+  {
+    "en": "status page",
+    "ca": "pàgina d’estat",
+    "note": "f."
+  },
+  {
+    "en": "incident",
+    "ca": "incidència",
+    "note": "f.; pl. incidències"
+  },
+  {
+    "en": "maintenance",
+    "ca": "manteniment",
+    "note": "m."
+  },
+  {
+    "en": "monitor",
+    "ca": "monitor",
+    "note": "m.; uptime check"
+  },
+  {
+    "en": "investigating",
+    "ca": "En investigació",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "ca": "Identificada",
+    "note": "incident phase (incidència f.)"
+  },
+  {
+    "en": "monitoring (phase)",
+    "ca": "En observació",
+    "note": "incident phase"
+  },
+  {
+    "en": "component",
+    "ca": "component",
+    "note": "m."
+  },
+  {
+    "en": "service",
+    "ca": "servei",
+    "note": "m."
+  },
+  {
+    "en": "uptime",
+    "ca": "disponibilitat",
+    "note": "f.; \"{pct} % de disponibilitat\""
+  },
+  {
+    "en": "operational",
+    "ca": "Operatiu"
+  },
+  {
+    "en": "degraded performance",
+    "ca": "Rendiment degradat"
+  },
+  {
+    "en": "partial outage",
+    "ca": "Interrupció parcial"
+  },
+  {
+    "en": "major outage",
+    "ca": "Interrupció greu"
+  },
+  {
+    "en": "outage",
+    "ca": "interrupció",
+    "note": "f."
+  },
+  {
+    "en": "workflow",
+    "ca": "flux de treball",
+    "note": "m.; pl. fluxos de treball"
+  },
+  {
+    "en": "automation",
+    "ca": "automatització",
+    "note": "f."
+  },
+  {
+    "en": "rule",
+    "ca": "regla",
+    "note": "f."
+  },
+  {
+    "en": "trigger",
+    "ca": "activador",
+    "note": "m."
+  },
+  {
+    "en": "action",
+    "ca": "acció",
+    "note": "f."
+  },
+  {
+    "en": "condition",
+    "ca": "condició",
+    "note": "f."
+  },
+  {
+    "en": "event",
+    "ca": "esdeveniment",
+    "note": "m."
+  },
+  {
+    "en": "step",
+    "ca": "pas",
+    "note": "m.; pl. passos"
+  },
+  {
+    "en": "delay / wait",
+    "ca": "espera",
+    "note": "f.; \"Espera {duration}\""
+  },
+  {
+    "en": "audience",
+    "ca": "públic",
+    "note": "m.; who sees a message or tour"
+  },
+  {
+    "en": "settings",
+    "ca": "Configuració",
+    "note": "f.; never \"Paràmetres\" or \"Ajustos\""
+  },
+  {
+    "en": "preferences",
+    "ca": "Preferències"
+  },
+  {
+    "en": "appearance",
+    "ca": "Aparença"
+  },
+  {
+    "en": "notification",
+    "ca": "notificació",
+    "note": "f."
+  },
+  {
+    "en": "sign in",
+    "ca": "iniciar la sessió",
+    "note": "button \"Inicia la sessió\""
+  },
+  {
+    "en": "sign out",
+    "ca": "tancar la sessió",
+    "note": "button \"Tanca la sessió\""
+  },
+  {
+    "en": "sign up",
+    "ca": "registrar-se",
+    "note": "button \"Registra’t\"; also \"Crea un compte\""
+  },
+  {
+    "en": "password",
+    "ca": "contrasenya",
+    "note": "f."
+  },
+  {
+    "en": "magic link",
+    "ca": "enllaç màgic",
+    "note": "m."
+  },
+  {
+    "en": "verification code",
+    "ca": "codi de verificació",
+    "note": "m."
+  },
+  {
+    "en": "single sign-on / SSO",
+    "ca": "inici de sessió únic (SSO)",
+    "note": "m.; after first mention just \"SSO\""
+  },
+  {
+    "en": "two-factor authentication",
+    "ca": "autenticació de dos factors",
+    "note": "f."
+  },
+  {
+    "en": "integration",
+    "ca": "integració",
+    "note": "f."
+  },
+  {
+    "en": "API key",
+    "ca": "clau d’API",
+    "note": "f.; pl. claus d’API"
+  },
+  {
+    "en": "webhook",
+    "ca": "webhook",
+    "note": "m."
+  },
+  {
+    "en": "domain",
+    "ca": "domini",
+    "note": "m."
+  },
+  {
+    "en": "custom domain",
+    "ca": "domini personalitzat",
+    "note": "m."
+  },
+  {
+    "en": "sending domain",
+    "ca": "domini d’enviament",
+    "note": "m."
+  },
+  {
+    "en": "template",
+    "ca": "plantilla",
+    "note": "f."
+  },
+  {
+    "en": "branding",
+    "ca": "marca",
+    "note": "f.; \"Elimina la marca de Quackback\""
+  },
+  {
+    "en": "theme",
+    "ca": "tema",
+    "note": "m."
+  },
+  {
+    "en": "language",
+    "ca": "idioma",
+    "note": "m."
+  },
+  {
+    "en": "translation",
+    "ca": "traducció",
+    "note": "f."
+  },
+  {
+    "en": "plan (pricing)",
+    "ca": "pla",
+    "note": "m."
+  },
+  {
+    "en": "billing",
+    "ca": "facturació",
+    "note": "f."
+  },
+  {
+    "en": "invoice",
+    "ca": "factura",
+    "note": "f."
+  },
+  {
+    "en": "trial",
+    "ca": "prova",
+    "note": "f.; \"període de prova\""
+  },
+  {
+    "en": "upgrade",
+    "ca": "millorar el pla",
+    "note": "button \"Millora el pla\""
+  },
+  {
+    "en": "analytics",
+    "ca": "Analítica",
+    "note": "f."
+  },
+  {
+    "en": "overview",
+    "ca": "Resum",
+    "note": "m."
+  },
+  {
+    "en": "report",
+    "ca": "informe",
+    "note": "m."
+  },
+  {
+    "en": "dashboard",
+    "ca": "quadre de comandament",
+    "note": "m.; not \"tauler\" (that is board)"
+  },
+  {
+    "en": "audit log",
+    "ca": "registre d’auditoria",
+    "note": "m."
+  },
+  {
+    "en": "activity",
+    "ca": "activitat",
+    "note": "f."
+  },
+  {
+    "en": "history",
+    "ca": "historial",
+    "note": "m."
+  },
+  {
+    "en": "session",
+    "ca": "sessió",
+    "note": "f."
+  },
+  {
+    "en": "content",
+    "ca": "contingut",
+    "note": "m."
+  },
+  {
+    "en": "draft",
+    "ca": "esborrany",
+    "note": "m."
+  },
+  {
+    "en": "publish",
+    "ca": "publicar",
+    "note": "button \"Publica\"; state \"Publicat\"/\"Publicada\" by noun gender"
+  },
+  {
+    "en": "unpublish",
+    "ca": "despublicar",
+    "note": "button \"Despublica\""
+  },
+  {
+    "en": "archive",
+    "ca": "arxivar",
+    "note": "button \"Arxiva\"; state \"Arxivat\""
+  },
+  {
+    "en": "trash",
+    "ca": "paperera",
+    "note": "f."
+  },
+  {
+    "en": "approved",
+    "ca": "Aprovat"
+  },
+  {
+    "en": "import / export",
+    "ca": "importar / exportar",
+    "note": "\"Importa\", \"Exporta\""
+  },
+  {
+    "en": "upload",
+    "ca": "penjar",
+    "note": "button \"Penja\"; never \"carregar\" (that is load)"
+  },
+  {
+    "en": "download",
+    "ca": "baixar",
+    "note": "button \"Baixa\""
+  },
+  {
+    "en": "embed",
+    "ca": "incrustar",
+    "note": "\"Codi per incrustar\""
+  },
+  {
+    "en": "link",
+    "ca": "enllaç",
+    "note": "m."
+  },
+  {
+    "en": "preview",
+    "ca": "previsualització",
+    "note": "f.; button \"Previsualitza\""
+  },
+  {
+    "en": "tour",
+    "ca": "visita guiada",
+    "note": "f."
+  },
+  {
+    "en": "checklist",
+    "ca": "llista de comprovació",
+    "note": "f."
+  },
+  {
+    "en": "onboarding",
+    "ca": "primers passos",
+    "note": "m. pl.; setup flow = configuració inicial"
+  },
+  {
+    "en": "guide",
+    "ca": "guia",
+    "note": "f."
+  },
+  {
+    "en": "header / footer",
+    "ca": "capçalera / peu de pàgina"
+  },
+  {
+    "en": "Powered by {brand}",
+    "ca": "Amb la tecnologia de {brand}"
+  },
+  {
+    "en": "save",
+    "ca": "Desa",
+    "note": "never \"Guarda\""
+  },
+  {
+    "en": "cancel",
+    "ca": "Cancel·la"
+  },
+  {
+    "en": "delete",
+    "ca": "Suprimeix",
+    "note": "permanent removal"
+  },
+  {
+    "en": "remove",
+    "ca": "Elimina / Treu",
+    "note": "from a list or field: \"Treu\""
+  },
+  {
+    "en": "edit",
+    "ca": "Edita"
+  },
+  {
+    "en": "create",
+    "ca": "Crea"
+  },
+  {
+    "en": "add",
+    "ca": "Afegeix"
+  },
+  {
+    "en": "search",
+    "ca": "Cerca",
+    "note": "never \"Busca\"; placeholder \"Cerca…\""
+  },
+  {
+    "en": "filter",
+    "ca": "Filtra",
+    "note": "noun filtre"
+  },
+  {
+    "en": "sort",
+    "ca": "Ordena",
+    "note": "noun ordre"
+  },
+  {
+    "en": "view (noun)",
+    "ca": "vista",
+    "note": "f.; saved inbox view"
+  },
+  {
+    "en": "view (action)",
+    "ca": "Mostra / Veure",
+    "note": "button \"Mostra\"; \"Veure-ho tot\""
+  },
+  {
+    "en": "copy / copied",
+    "ca": "Copia / S’ha copiat"
+  },
+  {
+    "en": "undo",
+    "ca": "Desfés"
+  },
+  {
+    "en": "continue",
+    "ca": "Continua"
+  },
+  {
+    "en": "next",
+    "ca": "Següent"
+  },
+  {
+    "en": "back",
+    "ca": "Enrere"
+  },
+  {
+    "en": "close",
+    "ca": "Tanca"
+  },
+  {
+    "en": "done",
+    "ca": "Fet"
+  },
+  {
+    "en": "try again",
+    "ca": "Torna-ho a provar"
+  },
+  {
+    "en": "learn more",
+    "ca": "Més informació"
+  },
+  {
+    "en": "loading…",
+    "ca": "S’està carregant…"
+  }
+]

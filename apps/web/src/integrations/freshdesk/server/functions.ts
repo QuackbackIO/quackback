@@ -2,7 +2,6 @@
  * Freshdesk-specific server functions.
  * Freshdesk uses API key + subdomain (no OAuth).
  */
-import { ValidationError } from '@/lib/shared/errors'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -25,32 +24,12 @@ export const saveFreshdeskKeyFn = createServerFn({ method: 'POST' })
     const { saveIntegration } = await import('@/lib/server/integrations/save')
 
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    // Verify the credentials work
-    const response = await fetch(
-      `https://${data.subdomain}.freshdesk.com/api/v2/settings/helpdesk`,
-      {
-        headers: { Authorization: `Basic ${btoa(`${data.apiKey}:X`)}` },
-      }
-    )
-
-    if (!response.ok) {
-      throw new ValidationError(
-        'CONNECTION_TEST_FAILED',
-        `Invalid Freshdesk credentials: HTTP ${response.status}`
-      )
-    }
-
-    const helpdesk = (await response.json()) as { name?: string }
-
+    const { verifyFreshdesk } = await import('@/lib/server/integrations/direct-connection')
+    const verified = await verifyFreshdesk(data)
     await saveIntegration('freshdesk', {
       principalId: auth.principal.id,
-      accessToken: data.apiKey,
-      config: {
-        subdomain: data.subdomain,
-        workspaceName: helpdesk.name || `${data.subdomain}.freshdesk.com`,
-      },
+      ...verified,
+      permissions: auth.permissions,
     })
-
     return { success: true }
   })

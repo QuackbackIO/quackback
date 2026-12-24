@@ -10,7 +10,7 @@ import {
 import { isChipWithinRequest } from '@/lib/shared/domain-access'
 import { cn } from '@/lib/shared/utils'
 
-function AccessChip({
+export function AccessChip({
   name,
   display,
   pressed,
@@ -130,7 +130,7 @@ export function DomainAccessPicker({
                 : group.description}
             </p>
           </div>
-          <div className="flex gap-1.5 shrink-0 ml-4">
+          <div className="flex gap-1.5 shrink-0 ms-4">
             {group.kind === 'read_write' && (
               <>
                 <AccessChip
@@ -227,10 +227,10 @@ function PickerRows({
         return (
           <div
             key={group.domain}
-            className={`flex items-center justify-between px-4 py-3 ${i > 0 ? 'border-t border-border/30' : ''}`}
+            className={`flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4 ${i > 0 ? 'border-t border-border/30' : ''}`}
           >
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 text-sm font-medium">
+            <div className="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]">
+              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 {label}
                 {flagHighImpact &&
                   group.domain === 'settings' &&
@@ -242,7 +242,7 @@ function PickerRows({
               </p>
               <p className="text-xs text-muted-foreground">{words.description(group.domain)}</p>
             </div>
-            <div className="flex gap-1.5 shrink-0 ml-4">
+            <div className="flex max-w-full flex-wrap gap-1.5">
               {chips[group.kind].map(({ chip, label: chipLabel }) => (
                 <AccessChip
                   key={chip}

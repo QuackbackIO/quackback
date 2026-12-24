@@ -88,10 +88,23 @@ async function goToFirstPost(page: Page) {
  * The composer draws an empty editor and mounts the real one once the pointer
  * arrives (or on focus), so point at it before driving the editor. A no-op
  * where there is no composer (signed out, locked board).
+ *
+ * Scrolling the empty editor into view can slide it under a pointer that is
+ * already there, which mounts the real editor and removes the empty one
+ * before the hover lands. The hover then has nothing left to reach, so it
+ * counts as done once the empty editor is gone, and the real editor must show.
  */
 async function engageComposer(scope: Page | Locator) {
   const standIn = scope.getByRole('textbox', { name: /write a comment/i }).first()
-  if (await standIn.isVisible()) await standIn.hover()
+  if (!(await standIn.isVisible())) return
+  await standIn.hover({ timeout: 5000 }).catch(async (error: unknown) => {
+    if (await standIn.isVisible()) throw error
+  })
+  await expect(
+    scope
+      .locator('[data-testid="comment-form-editor"] .ProseMirror[contenteditable="true"]')
+      .first()
+  ).toBeVisible({ timeout: 10000 })
 }
 
 // ---------------------------------------------------------------------------

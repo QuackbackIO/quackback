@@ -17,6 +17,8 @@ export interface NotificationTextParams {
   ticketTitle?: string
   stageLabel?: string
   previousStageLabel?: string
+  /** ticket_status_changed: a close with no public stage; `stageLabel` is then the stored English 'Closed'. */
+  closedGeneric?: boolean
   /** post_moderated: 'approved' or 'rejected'. */
   moderationDecision?: string
   /** post_moderated: 'post' or 'comment'. */
@@ -55,6 +57,7 @@ export function notificationTextParams(
     if (typeof value === 'string') params[key] = value
   }
   if (metadata.isTeamMember === true) params.isTeamMember = true
+  if (metadata.closedGeneric === true) params.closedGeneric = true
   const alert = metadata.monitorAlert
   if (alert && typeof alert === 'object' && typeof (alert as MonitorAlert).kind === 'string') {
     params.monitorAlert = alert as MonitorAlert

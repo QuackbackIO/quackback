@@ -28,11 +28,8 @@ import {
 import {
   updateHelpCenterConfigFn,
   updateHelpCenterSeoFn,
-  enableHelpCenterLocaleFn,
-  disableHelpCenterLocaleFn,
   updateHelpCenterLocaleChromeFn,
-  updateHelpCenterAutoTranslateFn,
-} from '@/lib/server/functions/help-center-settings'
+} from '@/lib/server/functions/help-center-settings-changes'
 import {
   getLogoUploadUrlFn,
   getWidgetHeroUploadUrlFn,
@@ -215,6 +212,8 @@ export function useUpdateWidgetConfig() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    // One save at a time, so the last one made is the one kept.
+    scope: { id: 'widget-config' },
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateWidgetConfigFn>[0]['data']) =>
       updateWidgetConfigFn({ data }),
@@ -299,30 +298,6 @@ export function useUpdateHelpCenterSeo() {
   })
 }
 
-export function useEnableHelpCenterLocale() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    mutationFn: (data: Parameters<typeof enableHelpCenterLocaleFn>[0]['data']) =>
-      enableHelpCenterLocaleFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useDisableHelpCenterLocale() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    mutationFn: (locale: Parameters<typeof disableHelpCenterLocaleFn>[0]['data']['locale']) =>
-      disableHelpCenterLocaleFn({ data: { locale } }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
 export function useUpdateHelpCenterLocaleChrome() {
   const queryClient = useQueryClient()
 
@@ -331,19 +306,6 @@ export function useUpdateHelpCenterLocaleChrome() {
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateHelpCenterLocaleChromeFn>[0]['data']) =>
       updateHelpCenterLocaleChromeFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useUpdateHelpCenterAutoTranslate() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    meta: AUTOSAVE,
-    mutationFn: (data: Parameters<typeof updateHelpCenterAutoTranslateFn>[0]['data']) =>
-      updateHelpCenterAutoTranslateFn({ data }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
   })

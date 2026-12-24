@@ -1,0 +1,930 @@
+[
+  {
+    "en": "post",
+    "nb": "innlegg",
+    "note": "sense: noun: a feedback item; forms: et innlegg|innlegget|innlegg|innleggene"
+  },
+  {
+    "en": "post",
+    "nb": "publiser / send inn",
+    "note": "'Sign in to post' = 'Logg inn for å publisere'. Never 'poste'.; sense: verb: to publish a post or comment"
+  },
+  {
+    "en": "feedback",
+    "nb": "tilbakemelding",
+    "note": "Module name 'Feedback' = 'Tilbakemeldinger'. Compounds: tilbakemeldingstavle, tilbakemeldingsportal.; sense: the product area and the content; forms: en tilbakemelding|tilbakemeldingen|tilbakemeldinger|tilbakemeldingene"
+  },
+  {
+    "en": "board",
+    "nb": "tavle",
+    "note": "Feedback board = tilbakemeldingstavle.; sense: feedback board; forms: en tavle|tavlen|tavler|tavlene"
+  },
+  {
+    "en": "roadmap",
+    "nb": "veikart",
+    "note": "forms: et veikart|veikartet|veikart|veikartene"
+  },
+  {
+    "en": "changelog",
+    "nb": "Nyheter",
+    "note": "Always plural as the module name ('Nyheter'). In compounds: nyhets- (nyhetsvarsler, nyhetssiden). Changelog emails = nyhetsvarsler.; sense: the module / page"
+  },
+  {
+    "en": "changelog entry",
+    "nb": "nyhet",
+    "note": "'New entry' in the changelog editor = 'Ny nyhet'. Never 'oppdatering' (that is 'update').; sense: one item in the changelog; forms: en nyhet|nyheten|nyheter|nyhetene"
+  },
+  {
+    "en": "entry",
+    "nb": "oppføring",
+    "note": "sense: generic list item (not changelog); forms: en oppføring|oppføringen|oppføringer|oppføringene"
+  },
+  {
+    "en": "comment",
+    "nb": "kommentar",
+    "note": "sense: noun; forms: en kommentar|kommentaren|kommentarer|kommentarene"
+  },
+  {
+    "en": "comment",
+    "nb": "kommenter",
+    "note": "sense: verb"
+  },
+  {
+    "en": "vote",
+    "nb": "stemme",
+    "note": "sense: noun; forms: en stemme|stemmen|stemmer|stemmene"
+  },
+  {
+    "en": "vote / upvote",
+    "nb": "stem",
+    "note": "'Upvote' button = 'Stem'. 'Upvoted' = 'Stemt på'.; sense: verb"
+  },
+  {
+    "en": "upvotes",
+    "nb": "stemmer",
+    "note": "Same as votes.; sense: count label"
+  },
+  {
+    "en": "idea",
+    "nb": "idé",
+    "note": "forms: en idé|ideen|ideer|ideene"
+  },
+  {
+    "en": "owner",
+    "nb": "ansvarlig",
+    "note": "'Owner assigned' = 'Ansvarlig tildelt'.; sense: person responsible for a post; forms: en ansvarlig|den ansvarlige|ansvarlige|de ansvarlige"
+  },
+  {
+    "en": "owner",
+    "nb": "eier",
+    "note": "sense: owner of the workspace or a key; forms: en eier|eieren|eiere|eierne"
+  },
+  {
+    "en": "merge",
+    "nb": "slå sammen",
+    "note": "Merged = slått sammen. 'Merge into this' = 'Slå sammen med denne'.; sense: verb"
+  },
+  {
+    "en": "duplicate",
+    "nb": "duplikat",
+    "note": "Adjective use: 'dobbel' is wrong; say 'duplikat'.; forms: et duplikat|duplikatet|duplikater|duplikatene"
+  },
+  {
+    "en": "follower",
+    "nb": "følger",
+    "note": "Follow = følg.; forms: en følger|følgeren|følgere|følgerne"
+  },
+  {
+    "en": "subscriber",
+    "nb": "abonnent",
+    "note": "Subscribe = abonner. Unsubscribe = avslutt abonnementet.; sense: status page / changelog subscriber; forms: en abonnent|abonnenten|abonnenter|abonnentene"
+  },
+  {
+    "en": "category",
+    "nb": "kategori",
+    "note": "forms: en kategori|kategorien|kategorier|kategoriene"
+  },
+  {
+    "en": "planned",
+    "nb": "Planlagt",
+    "note": "sense: roadmap status"
+  },
+  {
+    "en": "in progress",
+    "nb": "Pågår",
+    "note": "Lists: 'Under arbeid' is also wrong; use 'Pågår'.; sense: status"
+  },
+  {
+    "en": "complete",
+    "nb": "Fullført",
+    "note": "sense: status"
+  },
+  {
+    "en": "under review",
+    "nb": "Under vurdering",
+    "note": "sense: status"
+  },
+  {
+    "en": "portal",
+    "nb": "portal",
+    "note": "Same as English.; sense: the public feedback site; forms: en portal|portalen|portaler|portalene"
+  },
+  {
+    "en": "help center",
+    "nb": "hjelpesenter",
+    "note": "One word, lowercase in running text, 'Hjelpesenter' as a label.; forms: et hjelpesenter|hjelpesenteret|hjelpesentre|hjelpesentrene"
+  },
+  {
+    "en": "article",
+    "nb": "artikkel",
+    "note": "Help article = hjelpeartikkel.; sense: help article; forms: en artikkel|artikkelen|artikler|artiklene"
+  },
+  {
+    "en": "collection",
+    "nb": "samling",
+    "note": "sense: help center grouping of articles; forms: en samling|samlingen|samlinger|samlingene"
+  },
+  {
+    "en": "topic",
+    "nb": "emne",
+    "note": "ntfy topic stays 'topic' (third-party term).; sense: help center browse heading; forms: et emne|emnet|emner|emnene"
+  },
+  {
+    "en": "knowledge",
+    "nb": "kunnskap",
+    "note": "Knowledge base = kunnskapsbase. Knowledge sources = kunnskapskilder.; sense: AI knowledge"
+  },
+  {
+    "en": "source",
+    "nb": "kilde",
+    "note": "sense: knowledge source; forms: en kilde|kilden|kilder|kildene"
+  },
+  {
+    "en": "snippet",
+    "nb": "tekstbit",
+    "note": "sense: knowledge text used by the AI and Copilot; forms: en tekstbit|tekstbiten|tekstbiter|tekstbitene"
+  },
+  {
+    "en": "snippet",
+    "nb": "kodebit",
+    "note": "'Copy snippet' = 'Kopier kodebit'.; sense: install code for the messenger; forms: en kodebit|kodebiten|kodebiter|kodebitene"
+  },
+  {
+    "en": "inbox",
+    "nb": "innboks",
+    "note": "'Support inbox' = 'supportinnboksen'.; sense: the support inbox; forms: en innboks|innboksen|innbokser|innboksene"
+  },
+  {
+    "en": "conversation",
+    "nb": "samtale",
+    "note": "forms: en samtale|samtalen|samtaler|samtalene"
+  },
+  {
+    "en": "message",
+    "nb": "melding",
+    "note": "forms: en melding|meldingen|meldinger|meldingene"
+  },
+  {
+    "en": "reply",
+    "nb": "svar",
+    "note": "Noun and button are both 'Svar'.; sense: noun and verb; forms: et svar|svaret|svar|svarene"
+  },
+  {
+    "en": "note",
+    "nb": "notat",
+    "note": "Internal note = internt notat.; sense: internal note; forms: et notat|notatet|notater|notatene"
+  },
+  {
+    "en": "ticket",
+    "nb": "sak",
+    "note": "Never 'billett'. Not used for 'issue' or 'request'.; forms: en sak|saken|saker|sakene"
+  },
+  {
+    "en": "issue",
+    "nb": "problem",
+    "note": "Plan-limit 'issues' = 'problemer'.; sense: a problem; forms: et problem|problemet|problemer|problemene"
+  },
+  {
+    "en": "request",
+    "nb": "henvendelse",
+    "note": "API/HTTP request = forespørsel.; sense: a customer request; forms: en henvendelse|henvendelsen|henvendelser|henvendelsene"
+  },
+  {
+    "en": "thread",
+    "nb": "tråd",
+    "note": "forms: en tråd|tråden|tråder|trådene"
+  },
+  {
+    "en": "assign",
+    "nb": "tildel",
+    "note": "Assigned = tildelt. Unassigned = Ikke tildelt. Assignee (label) = Tildelt.; sense: verb"
+  },
+  {
+    "en": "snooze",
+    "nb": "utsett",
+    "note": "Snoozed = Utsatt. Snooze until = Utsett til.; sense: verb"
+  },
+  {
+    "en": "open",
+    "nb": "Åpen",
+    "note": "Action 'Open' = 'Åpne'. Plural state 'Åpne'.; sense: state"
+  },
+  {
+    "en": "closed",
+    "nb": "Lukket",
+    "note": "Action 'Close' = 'Lukk'.; sense: state"
+  },
+  {
+    "en": "resolved",
+    "nb": "Løst",
+    "note": "Action 'Resolve' = 'Løs' or 'Merk som løst'. Incident resolved = 'Løst'.; sense: state"
+  },
+  {
+    "en": "priority",
+    "nb": "prioritet",
+    "note": "forms: en prioritet|prioriteten|prioriteter|prioritetene"
+  },
+  {
+    "en": "SLA",
+    "nb": "SLA",
+    "note": "Same as English.; forms: en SLA|SLA-en|SLA-er|SLA-ene"
+  },
+  {
+    "en": "spam",
+    "nb": "søppelpost",
+    "note": "Label 'Spam' = 'Søppelpost'. Close spam = Lukk søppelpost. Restore from spam = Gjenopprett fra søppelpost."
+  },
+  {
+    "en": "handoff",
+    "nb": "overføring",
+    "note": "Hand off = overfør (til teamet).; sense: AI passes to a human; forms: en overføring|overføringen|overføringer|overføringene"
+  },
+  {
+    "en": "escalate",
+    "nb": "eskaler",
+    "note": "Escalated = Eskalert."
+  },
+  {
+    "en": "office hours",
+    "nb": "åpningstider",
+    "note": "Always plural."
+  },
+  {
+    "en": "channel",
+    "nb": "kanal",
+    "note": "forms: en kanal|kanalen|kanaler|kanalene"
+  },
+  {
+    "en": "messenger",
+    "nb": "Messenger",
+    "note": "Product feature name, keep capitalised 'Messenger'. Same as English.; sense: the chat widget product"
+  },
+  {
+    "en": "widget",
+    "nb": "widget",
+    "note": "Same as English.; forms: en widget|widgeten|widgeter|widgetene"
+  },
+  {
+    "en": "rating",
+    "nb": "vurdering",
+    "note": "sense: CSAT score; forms: en vurdering|vurderingen|vurderinger|vurderingene"
+  },
+  {
+    "en": "CSAT",
+    "nb": "CSAT",
+    "note": "Same as English."
+  },
+  {
+    "en": "macro",
+    "nb": "makro",
+    "note": "forms: en makro|makroen|makroer|makroene"
+  },
+  {
+    "en": "template",
+    "nb": "mal",
+    "note": "forms: en mal|malen|maler|malene"
+  },
+  {
+    "en": "routing",
+    "nb": "ruting",
+    "note": "Route = rut / send videre."
+  },
+  {
+    "en": "triage",
+    "nb": "sortering",
+    "note": "Verb: sorter."
+  },
+  {
+    "en": "spaces (ClickUp)",
+    "nb": "Space",
+    "note": "Keep ClickUp's own word 'Space'.; sense: third-party term"
+  },
+  {
+    "en": "customer",
+    "nb": "kunde",
+    "note": "forms: en kunde|kunden|kunder|kundene"
+  },
+  {
+    "en": "user",
+    "nb": "bruker",
+    "note": "sense: end user; forms: en bruker|brukeren|brukere|brukerne"
+  },
+  {
+    "en": "visitor",
+    "nb": "besøkende",
+    "note": "forms: en besøkende|den besøkende|besøkende|de besøkende"
+  },
+  {
+    "en": "person / people",
+    "nb": "person / personer",
+    "note": "Module 'People' = 'Personer'.; forms: en person|personen|personer|personene"
+  },
+  {
+    "en": "lead",
+    "nb": "lead",
+    "note": "Same as English (common in Norwegian sales). Plural def 'leadsene' rarely needed; rephrase.; sense: sales lead (person type); forms: en lead|leaden|leads|leadsene"
+  },
+  {
+    "en": "support lead",
+    "nb": "supportleder",
+    "note": "sense: role; forms: en supportleder|supportlederen|supportledere|supportlederne"
+  },
+  {
+    "en": "lead time",
+    "nb": "varseltid",
+    "note": "sense: workflow trigger setting"
+  },
+  {
+    "en": "company",
+    "nb": "bedrift",
+    "note": "forms: en bedrift|bedriften|bedrifter|bedriftene"
+  },
+  {
+    "en": "contact",
+    "nb": "kontakt / ta kontakt med",
+    "note": "Never a record type in this product. 'Contact us' = 'Kontakt oss'. 'Contact support' = 'Kontakt kundestøtte'. 'contact email' = 'kontakt-e-post'.; sense: verb only: 'contact us', 'contact support'"
+  },
+  {
+    "en": "support",
+    "nb": "kundestøtte",
+    "note": "'Support inbox' compounds use 'support-' (supportinnboks).; sense: the act / the team"
+  },
+  {
+    "en": "segment",
+    "nb": "segment",
+    "note": "Same as English.; forms: et segment|segmentet|segmenter|segmentene"
+  },
+  {
+    "en": "attribute",
+    "nb": "attributt",
+    "note": "forms: et attributt|attributtet|attributter|attributtene"
+  },
+  {
+    "en": "property",
+    "nb": "egenskap",
+    "note": "forms: en egenskap|egenskapen|egenskaper|egenskapene"
+  },
+  {
+    "en": "custom field",
+    "nb": "egendefinert felt",
+    "note": "forms: et felt|feltet|felt|feltene"
+  },
+  {
+    "en": "audience",
+    "nb": "målgruppe",
+    "note": "forms: en målgruppe|målgruppen|målgrupper|målgruppene"
+  },
+  {
+    "en": "tag",
+    "nb": "tagg",
+    "note": "Not 'etikett' (that is label).; forms: en tagg|taggen|tagger|taggene"
+  },
+  {
+    "en": "label",
+    "nb": "etikett",
+    "note": "Form field label also = etikett.; forms: en etikett|etiketten|etiketter|etikettene"
+  },
+  {
+    "en": "mention",
+    "nb": "omtale",
+    "note": "Verb: nevn (@nevn).; sense: @mention; forms: en omtale|omtalen|omtaler|omtalene"
+  },
+  {
+    "en": "teammate",
+    "nb": "teammedlem",
+    "note": "Plural in general sentences may become 'teamet ditt' when it reads better.; forms: et teammedlem|teammedlemmet|teammedlemmer|teammedlemmene"
+  },
+  {
+    "en": "team",
+    "nb": "team",
+    "note": "Same as English.; forms: et team|teamet|team|teamene"
+  },
+  {
+    "en": "member",
+    "nb": "medlem",
+    "note": "forms: et medlem|medlemmet|medlemmer|medlemmene"
+  },
+  {
+    "en": "agent",
+    "nb": "medarbeider",
+    "note": "sense: human support agent (role / person); forms: en medarbeider|medarbeideren|medarbeidere|medarbeiderne"
+  },
+  {
+    "en": "agent / AI agent",
+    "nb": "KI-agent",
+    "note": "Bare 'Agent' as a tab or label in automation = 'Agent'. 'Test agent' = 'Test agenten'.; sense: Quackback AI's customer-facing agent; forms: en KI-agent|KI-agenten|KI-agenter|KI-agentene"
+  },
+  {
+    "en": "assistant",
+    "nb": "assistent",
+    "note": "AI assistant = KI-assistent.; sense: AI assistant in the messenger; forms: en assistent|assistenten|assistenter|assistentene"
+  },
+  {
+    "en": "AI",
+    "nb": "KI",
+    "note": "Always KI in running text and compounds (KI-agent, KI-modell, KI-bruk). Exception: the name 'Quackback AI' stays exactly as written."
+  },
+  {
+    "en": "Quackback AI",
+    "nb": "Quackback AI",
+    "note": "Never translate, never add a suffix. Write 'innstillingene for Quackback AI', not a genitive form.; sense: product name"
+  },
+  {
+    "en": "Copilot",
+    "nb": "Copilot",
+    "note": "Product name, never translate.; sense: teammate-facing AI feature"
+  },
+  {
+    "en": "guidance",
+    "nb": "veiledning",
+    "note": "Situational guidance = situasjonsveiledning. Not 'instruks' (that is 'instructions').; sense: situational instructions for the AI agent; forms: en veiledning|veiledningen|veiledninger|veiledningene"
+  },
+  {
+    "en": "instructions",
+    "nb": "instruksjoner",
+    "note": "forms: en instruksjon|instruksjonen|instruksjoner|instruksjonene"
+  },
+  {
+    "en": "workspace",
+    "nb": "arbeidsområde",
+    "note": "forms: et arbeidsområde|arbeidsområdet|arbeidsområder|arbeidsområdene"
+  },
+  {
+    "en": "admin / administrator",
+    "nb": "administrator",
+    "note": "Short label 'Admin' = 'Admin'.; forms: en administrator|administratoren|administratorer|administratorene"
+  },
+  {
+    "en": "role",
+    "nb": "rolle",
+    "note": "Custom role = egendefinert rolle.; forms: en rolle|rollen|roller|rollene"
+  },
+  {
+    "en": "permission",
+    "nb": "tillatelse",
+    "note": "forms: en tillatelse|tillatelsen|tillatelser|tillatelsene"
+  },
+  {
+    "en": "invite",
+    "nb": "inviter / invitasjon",
+    "note": "sense: verb / noun; forms: en invitasjon|invitasjonen|invitasjoner|invitasjonene"
+  },
+  {
+    "en": "seat",
+    "nb": "plass",
+    "note": "Team seats = teamplasser.; sense: plan seat; forms: en plass|plassen|plasser|plassene"
+  },
+  {
+    "en": "plan",
+    "nb": "plan",
+    "note": "Free plan = gratisplan. Never 'abonnement' (reserved for subscribe).; sense: pricing plan; forms: en plan|planen|planer|planene"
+  },
+  {
+    "en": "billing",
+    "nb": "fakturering",
+    "note": "Plan & billing = Plan og fakturering."
+  },
+  {
+    "en": "trial",
+    "nb": "prøveperiode",
+    "note": "forms: en prøveperiode|prøveperioden|prøveperioder|prøveperiodene"
+  },
+  {
+    "en": "upgrade",
+    "nb": "oppgrader",
+    "note": "Noun: oppgradering."
+  },
+  {
+    "en": "account",
+    "nb": "konto",
+    "note": "forms: en konto|kontoen|kontoer|kontoene"
+  },
+  {
+    "en": "profile",
+    "nb": "profil",
+    "note": "forms: en profil|profilen|profiler|profilene"
+  },
+  {
+    "en": "settings",
+    "nb": "innstillinger",
+    "note": "Always plural. Page title 'Innstillinger'."
+  },
+  {
+    "en": "preferences",
+    "nb": "preferanser",
+    "note": "sense: personal settings"
+  },
+  {
+    "en": "appearance",
+    "nb": "utseende"
+  },
+  {
+    "en": "theme",
+    "nb": "tema",
+    "note": "forms: et tema|temaet|temaer|temaene"
+  },
+  {
+    "en": "branding / brand",
+    "nb": "merkevare",
+    "note": "Branding (settings section) = Merkevare.; forms: en merkevare|merkevaren|merkevarer|merkevarene"
+  },
+  {
+    "en": "module",
+    "nb": "modul",
+    "note": "forms: en modul|modulen|moduler|modulene"
+  },
+  {
+    "en": "home",
+    "nb": "Hjem",
+    "note": "'Go home' = 'Til forsiden'.; sense: start tab / page"
+  },
+  {
+    "en": "language",
+    "nb": "språk",
+    "note": "forms: et språk|språket|språk|språkene"
+  },
+  {
+    "en": "translation",
+    "nb": "oversettelse",
+    "note": "forms: en oversettelse|oversettelsen|oversettelser|oversettelsene"
+  },
+  {
+    "en": "notification",
+    "nb": "varsel",
+    "note": "forms: et varsel|varselet|varsler|varslene"
+  },
+  {
+    "en": "alert",
+    "nb": "varsling",
+    "note": "Kept apart from 'varsel' (notification).; sense: monitor / security alert; forms: en varsling|varslingen|varslinger|varslingene"
+  },
+  {
+    "en": "activity",
+    "nb": "aktivitet",
+    "note": "forms: en aktivitet|aktiviteten|aktiviteter|aktivitetene"
+  },
+  {
+    "en": "analytics",
+    "nb": "analyse",
+    "note": "Module name 'Analytics' = 'Analyse'."
+  },
+  {
+    "en": "report",
+    "nb": "rapport",
+    "note": "forms: en rapport|rapporten|rapporter|rapportene"
+  },
+  {
+    "en": "event",
+    "nb": "hendelse",
+    "note": "Never used for incident.; sense: audit / webhook / workflow event; forms: en hendelse|hendelsen|hendelser|hendelsene"
+  },
+  {
+    "en": "audit log",
+    "nb": "revisjonslogg",
+    "note": "forms: en revisjonslogg|revisjonsloggen|revisjonslogger|revisjonsloggene"
+  },
+  {
+    "en": "workflow",
+    "nb": "arbeidsflyt",
+    "note": "forms: en arbeidsflyt|arbeidsflyten|arbeidsflyter|arbeidsflytene"
+  },
+  {
+    "en": "automation",
+    "nb": "automatisering",
+    "note": "forms: en automatisering|automatiseringen|automatiseringer|automatiseringene"
+  },
+  {
+    "en": "trigger",
+    "nb": "utløser",
+    "note": "forms: en utløser|utløseren|utløsere|utløserne"
+  },
+  {
+    "en": "action",
+    "nb": "handling",
+    "note": "forms: en handling|handlingen|handlinger|handlingene"
+  },
+  {
+    "en": "condition",
+    "nb": "betingelse",
+    "note": "forms: en betingelse|betingelsen|betingelser|betingelsene"
+  },
+  {
+    "en": "rule",
+    "nb": "regel",
+    "note": "forms: en regel|regelen|regler|reglene"
+  },
+  {
+    "en": "run",
+    "nb": "kjøring",
+    "note": "Verb: kjør. 'Runs once' = 'Kjører én gang'.; sense: workflow run; forms: en kjøring|kjøringen|kjøringer|kjøringene"
+  },
+  {
+    "en": "live",
+    "nb": "aktiv",
+    "note": "Status chip 'Live' = 'Aktiv'. Status page 'live status' = 'sanntidsstatus'.; sense: workflow / agent is on"
+  },
+  {
+    "en": "paused",
+    "nb": "satt på pause",
+    "note": "Button 'Pause' = 'Sett på pause'. 'Resume' = 'Fortsett'."
+  },
+  {
+    "en": "suggestion",
+    "nb": "forslag",
+    "note": "Suggest = foreslå.; forms: et forslag|forslaget|forslag|forslagene"
+  },
+  {
+    "en": "draft",
+    "nb": "utkast",
+    "note": "forms: et utkast|utkastet|utkast|utkastene"
+  },
+  {
+    "en": "publish",
+    "nb": "publiser",
+    "note": "Published = Publisert. Unpublish = Avpubliser."
+  },
+  {
+    "en": "scheduled",
+    "nb": "planlagt",
+    "note": "Scheduled maintenance = planlagt vedlikehold."
+  },
+  {
+    "en": "archive",
+    "nb": "arkiver",
+    "note": "Archived = arkivert.; sense: verb"
+  },
+  {
+    "en": "archive",
+    "nb": "arkiv",
+    "note": "sense: noun; forms: et arkiv|arkivet|arkiv|arkivene"
+  },
+  {
+    "en": "view",
+    "nb": "vis / se",
+    "note": "Button 'View' = 'Vis'. 'Sign in to view' = 'Logg inn for å se'.; sense: verb: look at"
+  },
+  {
+    "en": "view",
+    "nb": "visning",
+    "note": "sense: noun: saved filter view; forms: en visning|visningen|visninger|visningene"
+  },
+  {
+    "en": "views",
+    "nb": "visninger",
+    "note": "Page views = sidevisninger.; sense: page views (count)"
+  },
+  {
+    "en": "filter",
+    "nb": "filter / filtrer",
+    "note": "sense: noun / verb; forms: et filter|filteret|filtre|filtrene"
+  },
+  {
+    "en": "search",
+    "nb": "søk",
+    "note": "Button and verb also 'Søk'.; forms: et søk|søket|søk|søkene"
+  },
+  {
+    "en": "status",
+    "nb": "status",
+    "note": "Same as English.; forms: en status|statusen|statuser|statusene"
+  },
+  {
+    "en": "status page",
+    "nb": "statusside",
+    "note": "forms: en statusside|statussiden|statussider|statussidene"
+  },
+  {
+    "en": "incident",
+    "nb": "driftsforstyrrelse",
+    "note": "Never 'hendelse' (that is event).; forms: en driftsforstyrrelse|driftsforstyrrelsen|driftsforstyrrelser|driftsforstyrrelsene"
+  },
+  {
+    "en": "maintenance",
+    "nb": "vedlikehold",
+    "note": "Maintenance window = vedlikeholdsvindu.; forms: et vedlikehold|vedlikeholdet|vedlikehold|vedlikeholdene"
+  },
+  {
+    "en": "monitor",
+    "nb": "overvåker",
+    "note": "Monitor type = overvåkertype. Monitoring (status) = Overvåkes.; sense: a check that probes a service; forms: en overvåker|overvåkeren|overvåkere|overvåkerne"
+  },
+  {
+    "en": "component",
+    "nb": "komponent",
+    "note": "sense: status component; forms: en komponent|komponenten|komponenter|komponentene"
+  },
+  {
+    "en": "service",
+    "nb": "tjeneste",
+    "note": "sense: status page service; forms: en tjeneste|tjenesten|tjenester|tjenestene"
+  },
+  {
+    "en": "uptime",
+    "nb": "oppetid",
+    "note": "'{pct} % oppetid'."
+  },
+  {
+    "en": "outage",
+    "nb": "driftsstans",
+    "note": "Major outage = Større driftsstans."
+  },
+  {
+    "en": "degraded",
+    "nb": "redusert ytelse",
+    "note": "Partially degraded service = Delvis redusert ytelse."
+  },
+  {
+    "en": "operational",
+    "nb": "I drift",
+    "note": "All systems operational = Alle systemer fungerer normalt."
+  },
+  {
+    "en": "sign in",
+    "nb": "logg inn",
+    "note": "Also for 'Log in'. Noun 'sign-in' = pålogging.; sense: verb"
+  },
+  {
+    "en": "sign out",
+    "nb": "logg ut"
+  },
+  {
+    "en": "sign up",
+    "nb": "registrer deg",
+    "note": "Noun 'sign-up' = registrering."
+  },
+  {
+    "en": "single sign-on / SSO",
+    "nb": "enkel pålogging (SSO)",
+    "note": "Short labels: 'SSO'."
+  },
+  {
+    "en": "password",
+    "nb": "passord",
+    "note": "forms: et passord|passordet|passord|passordene"
+  },
+  {
+    "en": "email",
+    "nb": "e-post",
+    "note": "Email address = e-postadresse.; sense: the medium / a message; forms: en e-post|e-posten|e-poster|e-postene"
+  },
+  {
+    "en": "email address",
+    "nb": "e-postadresse",
+    "note": "Field label 'Email' = 'E-post'.; forms: en e-postadresse|e-postadressen|e-postadresser|e-postadressene"
+  },
+  {
+    "en": "domain",
+    "nb": "domene",
+    "note": "Sending domain = avsenderdomene. Custom domain = eget domene.; forms: et domene|domenet|domener|domenene"
+  },
+  {
+    "en": "verify",
+    "nb": "verifiser",
+    "note": "Verified = verifisert. 'Confirm' = 'Bekreft' (different word)."
+  },
+  {
+    "en": "provider",
+    "nb": "leverandør",
+    "note": "Identity provider = identitetsleverandør.; sense: identity / AI / email provider; forms: en leverandør|leverandøren|leverandører|leverandørene"
+  },
+  {
+    "en": "claim",
+    "nb": "claim",
+    "note": "Technical term, same as English. Rephrase to avoid plural definite.; sense: OIDC claim; forms: et claim|claimet|claims|claimsene"
+  },
+  {
+    "en": "token",
+    "nb": "token",
+    "note": "Same as English.; forms: et token|tokenet|tokener|tokenene"
+  },
+  {
+    "en": "secret",
+    "nb": "hemmelighet",
+    "note": "Client secret = klienthemmelighet.; sense: credential; forms: en hemmelighet|hemmeligheten|hemmeligheter|hemmelighetene"
+  },
+  {
+    "en": "API key",
+    "nb": "API-nøkkel",
+    "note": "forms: en API-nøkkel|API-nøkkelen|API-nøkler|API-nøklene"
+  },
+  {
+    "en": "webhook",
+    "nb": "webhook",
+    "note": "Same as English.; forms: en webhook|webhooken|webhooker|webhookene"
+  },
+  {
+    "en": "integration",
+    "nb": "integrasjon",
+    "note": "forms: en integrasjon|integrasjonen|integrasjoner|integrasjonene"
+  },
+  {
+    "en": "connect",
+    "nb": "koble til",
+    "note": "Disconnect = koble fra. Reconnect = koble til på nytt. Connected = tilkoblet."
+  },
+  {
+    "en": "anonymous",
+    "nb": "anonym"
+  },
+  {
+    "en": "save",
+    "nb": "Lagre",
+    "note": "Saving… = Lagrer…  Saved = Lagret."
+  },
+  {
+    "en": "cancel",
+    "nb": "Avbryt"
+  },
+  {
+    "en": "delete",
+    "nb": "Slett",
+    "note": "Deleted = Slettet."
+  },
+  {
+    "en": "remove",
+    "nb": "Fjern",
+    "note": "Removed = Fjernet."
+  },
+  {
+    "en": "edit",
+    "nb": "Rediger"
+  },
+  {
+    "en": "create",
+    "nb": "Opprett",
+    "note": "Created = Opprettet. 'New post' = 'Nytt innlegg'."
+  },
+  {
+    "en": "copy",
+    "nb": "Kopier",
+    "note": "Copied = Kopiert."
+  },
+  {
+    "en": "undo",
+    "nb": "Angre"
+  },
+  {
+    "en": "restore",
+    "nb": "Gjenopprett"
+  },
+  {
+    "en": "upload",
+    "nb": "Last opp",
+    "note": "Uploading = Laster opp…"
+  },
+  {
+    "en": "attachment",
+    "nb": "vedlegg",
+    "note": "forms: et vedlegg|vedlegget|vedlegg|vedleggene"
+  },
+  {
+    "en": "export / import",
+    "nb": "Eksporter / Importer"
+  },
+  {
+    "en": "confirm",
+    "nb": "Bekreft"
+  },
+  {
+    "en": "try again",
+    "nb": "Prøv igjen"
+  },
+  {
+    "en": "loading",
+    "nb": "Laster inn…"
+  },
+  {
+    "en": "optional",
+    "nb": "valgfritt"
+  },
+  {
+    "en": "preview",
+    "nb": "forhåndsvisning",
+    "note": "Verb: forhåndsvis.; forms: en forhåndsvisning|forhåndsvisningen|forhåndsvisninger|forhåndsvisningene"
+  },
+  {
+    "en": "dismiss",
+    "nb": "Lukk",
+    "note": "Or 'Avvis' when it rejects a suggestion."
+  }
+]

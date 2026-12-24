@@ -19,8 +19,8 @@ import {
 } from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
-  overallUptime,
   overallUptimeRanges,
+  weightedUptime,
   type StatusUptimeRange,
 } from '@/lib/shared/status-uptime'
 import { badgeStateOf, type StatusBadgeInput } from './status.badge'
@@ -42,7 +42,10 @@ export interface PublicStatusSummaryComponent {
 
 export interface PublicStatusSummary {
   status: StatusComponentStatus
-  /** The mean of the shown services' uptime over each range. */
+  /**
+   * The mean of the shown services' uptime over each range, leaving out
+   * services with under a day of measured history unless all are that new.
+   */
   uptime: UptimeRanges
   components: PublicStatusSummaryComponent[]
   /** Open incidents and maintenance in progress. */
@@ -80,6 +83,9 @@ export async function getPublicStatusSummary(actor: Actor): Promise<PublicStatus
   }
 }
 
+/** The days of history a badge's range reads: the last 24 hours reach into yesterday. */
+const RANGE_WINDOW_DAYS: Record<StatusUptimeRange, number> = { h24: 2, d7: 7, d30: 30, d90: 90 }
+
 /** The badge for a page or monitor nobody may read publicly. */
 export const UNKNOWN_STATUS_BADGE: StatusBadgeInput = {
   label: 'status',
@@ -113,7 +119,8 @@ async function anonymousComponents(id?: StatusComponentId) {
 /**
  * The badge an anonymous visitor's page would give: the whole page's
  * status, or one monitor's when `monitorId` names one they can see, with the
- * uptime over `range` when asked (and the monitor shows its uptime). A
+ * uptime over `range` when asked (and the monitor shows its uptime). The
+ * whole page's uptime weights each service by the time measured in `range`. A
  * monitor they cannot see, or that does not exist, is Unknown, exactly as if
  * the page were closed. The caller has passed the anonymous page gate.
  */
@@ -127,13 +134,14 @@ export async function getStatusBadge(
     const series = range
       ? await getUptimeSeries(
           ANONYMOUS_ACTOR,
-          components.filter((c) => c.showUptime).map((c) => c.id)
+          components.filter((c) => c.showUptime).map((c) => c.id),
+          RANGE_WINDOW_DAYS[range]
         )
       : []
     return {
       label: 'status',
       state: badgeStateOf(status),
-      uptimePct: range ? overallUptime(series, range) : null,
+      uptimePct: range ? weightedUptime(series, range) : null,
     }
   }
 
@@ -144,7 +152,9 @@ export async function getStatusBadge(
 
   const uptime =
     range && monitor.showUptime
-      ? ((await getUptimeSeries(ANONYMOUS_ACTOR, [id]))[0]?.uptime[range] ?? null)
+      ? ((await getUptimeSeries(ANONYMOUS_ACTOR, [id], RANGE_WINDOW_DAYS[range]))[0]?.uptime[
+          range
+        ] ?? null)
       : null
   return { label: monitor.name, state: badgeStateOf(monitor.status), uptimePct: uptime }
 }

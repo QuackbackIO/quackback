@@ -37,6 +37,21 @@ const hoisted = vi.hoisted(() => ({
   updateName: vi.fn(),
   guardContext: vi.fn(),
   resolveSender: vi.fn(),
+  forwardingAddresses: vi.fn(),
+  routingAddresses: vi.fn(),
+  listWorkflows: vi.fn(),
+}))
+
+vi.mock('@/lib/server/domains/channel-accounts/inbound-addresses', async (orig) => ({
+  ...(await orig<typeof import('@/lib/server/domains/channel-accounts/inbound-addresses')>()),
+  forwardingAddresses: hoisted.forwardingAddresses,
+}))
+vi.mock('@/lib/server/domains/workflows/email-routing', async (orig) => ({
+  ...(await orig<typeof import('@/lib/server/domains/workflows/email-routing')>()),
+  routingAddresses: hoisted.routingAddresses,
+}))
+vi.mock('@/lib/server/domains/workflows/workflow.service', () => ({
+  listWorkflows: hoisted.listWorkflows,
 }))
 
 vi.mock('@/lib/server/domains/channel-accounts/email-senders', () => ({
@@ -87,6 +102,8 @@ vi.mock(
     getInboundRoute: hoisted.getInboundRoute,
     listChannelAccounts: hoisted.listChannelAccounts,
     updateSendingAddressName: hoisted.updateName,
+    getChannelAccount: async () => null,
+    getSendingDomain: async () => null,
   })
 )
 
@@ -104,6 +121,7 @@ const {
   deleteChannelAccountFn,
   sendTestEmailFn,
   getEmailChannelConfigFn,
+  workflowRecipientsFn,
   setEmailSenderFn,
   updateSendingAddressNameFn,
   createInboundRouteFn,
@@ -140,6 +158,8 @@ beforeEach(() => {
   vi.unstubAllEnvs()
   actingWith('settings.manage', 'channel_account.manage')
   hoisted.defaultTeamId.mockResolvedValue('team_1')
+  hoisted.forwardingAddresses.mockResolvedValue([])
+  hoisted.listWorkflows.mockResolvedValue([])
   hoisted.getEmailSenders.mockResolvedValue(new Map())
   hoisted.guardContext.mockResolvedValue(guard())
   hoisted.addressMode.mockReturnValue('verified-domains')
@@ -352,6 +372,102 @@ describe('getEmailChannelConfigFn', () => {
       expect(await getConfig()).toMatchObject({ addressMode: mode })
     }
   )
+})
+
+describe('support email routing access', () => {
+  const docs = 'docs@acme.com'
+  const studio = 'studio@studio.example'
+  const inbox = 'support@inbox.example'
+  const choices = new Map([['support', { mode: 'inbox', account: null }]])
+
+  beforeEach(() => {
+    hoisted.getInboundRoute.mockResolvedValue(null)
+    hoisted.listChannelAccounts.mockResolvedValue([])
+    hoisted.listSendingDomains.mockResolvedValue([])
+    hoisted.getEmailSenders.mockResolvedValue(choices)
+    hoisted.guardContext.mockResolvedValue(guard(['acme.com', 'inbox.example']))
+    hoisted.forwardingAddresses.mockResolvedValue([docs, studio])
+    hoisted.routingAddresses.mockResolvedValue({
+      platformAddress: inbox,
+      addresses: [docs, studio, inbox],
+    })
+  })
+
+  it('keeps workflow names and IDs out of Email for people who cannot open the linked page', async () => {
+    for (const permissions of [[], ['routing.manage'], ['workflow.manage']]) {
+      actingWith('channel_account.manage', ...permissions)
+      expect(await getConfig()).toMatchObject({
+        forwardingAddresses: [
+          { address: docs, workflows: [] },
+          { address: studio, workflows: [] },
+        ],
+      })
+    }
+    expect(hoisted.listWorkflows).not.toHaveBeenCalled()
+  })
+
+  it('links a saved rule only once per address and skips generic presence checks and text matches', async () => {
+    actingWith('channel_account.manage', 'routing.manage', 'workflow.manage')
+    const ref = { id: 'wf_1', name: 'Route Docs', status: 'draft' }
+    const condition = { field: 'conversation.inbound_address', op: 'eq', value: docs }
+    hoisted.listWorkflows.mockResolvedValue([
+      {
+        ...ref,
+        graph: { nodes: [{ type: 'condition', condition: { all: [condition, condition] } }] },
+      },
+      {
+        ...ref,
+        id: 'wf_2',
+        triggerSettings: { audience: { field: condition.field, op: 'is_set' } },
+        graph: {
+          nodes: [
+            { type: 'condition', condition: { field: 'person.email', op: 'eq', value: studio } },
+          ],
+        },
+      },
+    ])
+    expect(await getConfig()).toMatchObject({
+      forwardingAddresses: [
+        { address: docs, workflows: [ref] },
+        { address: studio, workflows: [] },
+      ],
+    })
+    hoisted.forwardingAddresses.mockResolvedValue([])
+    await getConfig()
+    expect(hoisted.listWorkflows).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns only address choices and effective senders to a route editor', async () => {
+    const recipients = workflowRecipientsFn as unknown as AnyHandler
+    actingWith('channel_account.manage')
+    await expect(recipients()).rejects.toThrow('routing.manage')
+    expect(hoisted.routingAddresses).not.toHaveBeenCalled()
+    actingWith('routing.manage', 'workflow.manage')
+    expect(await recipients()).toEqual([
+      { address: docs, platform: false, permitted: true, byAddress: true, replyFrom: docs },
+      { address: studio, platform: false, permitted: false, byAddress: true, replyFrom: inbox },
+      { address: inbox, platform: true, permitted: true, byAddress: true, replyFrom: inbox },
+    ])
+    expect(hoisted.listSendingDomains).not.toHaveBeenCalled()
+  })
+
+  it('answers platform inbox mail from the forwarding address while it can send', async () => {
+    const recipients = workflowRecipientsFn as unknown as AnyHandler
+    actingWith('routing.manage', 'workflow.manage')
+    for (const [forwardingAddress, replyFrom] of [
+      [docs, docs],
+      [studio, inbox],
+    ]) {
+      hoisted.routingAddresses.mockResolvedValue({
+        platformAddress: inbox,
+        addresses: [docs, inbox],
+        forwardingAddress,
+      })
+      expect((await recipients()) as unknown[]).toContainEqual(
+        expect.objectContaining({ address: inbox, platform: true, replyFrom })
+      )
+    }
+  })
 })
 
 describe('getEmailChannelConfigFn domains', () => {

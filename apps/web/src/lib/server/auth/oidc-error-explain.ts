@@ -30,7 +30,7 @@ export function explainAuthorizeError(
     case 'unsupported_response_type':
       return `${desc} The IdP rejected response_type=code. Enable authorization code flow on the IdP application.`
     case 'invalid_scope':
-      return `${desc} Your IdP rejected at least one of the scopes requested${sent}. Either add the missing scope to the IdP application's allowed scopes, or edit Scopes on this provider to match what it supports — its discovery document lists them under scopes_supported.`
+      return `${desc} Your IdP rejected at least one of the scopes requested${sent}. Either add the missing scope to the IdP application's allowed scopes, or edit Scopes on this provider to match what it supports. Its discovery document lists them under scopes_supported.`
     case 'server_error':
     case 'invalid_configuration':
       return `${desc} The IdP reported an internal or configuration error. Retry the test; if persistent, check your IdP's status page.${promptHint}`
@@ -49,7 +49,7 @@ export function explainTokenError(
   const desc = description ? ` (${description})` : ''
   switch (code) {
     case 'invalid_grant':
-      return `Authorization code rejected.${desc} Common causes: PKCE code_verifier mismatch (your IdP may not support PKCE for confidential clients — check IdP settings), authorization code already used, code expired (>10 min between authorize and callback), or redirect_uri differs between authorize and token requests.`
+      return `Authorization code rejected.${desc} Common causes: PKCE code_verifier mismatch (your IdP may not support PKCE for confidential clients, so check IdP settings), authorization code already used, code expired (>10 min between authorize and callback), or redirect_uri differs between authorize and token requests.`
     case 'invalid_client':
       return `Client authentication failed.${desc} Either the client_secret is wrong, or the IdP expects a different client authentication method (basic auth vs POST body vs JWT). Re-paste the secret and check the IdP's 'Token Endpoint Authentication Method' setting.`
     case 'invalid_request':

@@ -77,6 +77,7 @@ export function GroupNameDialog({
             </Label>
             <Input
               id="status-group-name"
+              dir="auto"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required

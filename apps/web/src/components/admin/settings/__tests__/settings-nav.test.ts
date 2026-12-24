@@ -188,6 +188,7 @@ describe('buildNavSections', () => {
     const sections = buildNavSections()
     expect(itemLabels(sections, 'Workspace')).toEqual([
       'General',
+      'Languages',
       'Domains',
       'Email',
       'Notifications',

@@ -1,3 +1,8 @@
+import {
+  bulkUpdateTicketsSchema,
+  permissionForBulkTicketAction,
+} from '@/lib/shared/schemas/inbox-bulk'
+export type { BulkTicketActionInput } from '@/lib/shared/schemas/inbox-bulk'
 /**
  * Server functions for tickets (support platform §4.2): the agent-facing ticket
  * CRUD + lifecycle, plus the status / stage-label / intake-form management the
@@ -34,11 +39,15 @@ import type {
   AssignTicketInput,
   TicketListFilter,
   TicketAssigneeFilter,
-  BulkTicketAction,
 } from '@/lib/server/domains/tickets'
 import { requireAuth, policyActorFromAuth, assertPermission } from './auth-helpers'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
-import { HexColorFormatSchema, PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
+import {
+  createTicketStatusSchema,
+  ticketStatusPatch,
+  ticketStageLabels,
+} from '@/lib/shared/schemas/ticket-settings'
+import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
 import type { ConversationAttachment } from '@/lib/shared/db-types'
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { conversationIdSchema } from '@/lib/server/domains/assistant/conversation-id.schema'
@@ -52,7 +61,6 @@ const ticketTypeSchema = z.enum(TICKET_TYPES)
 const statusCategorySchema = z.enum(TICKET_STATUS_CATEGORIES)
 const stageSchema = z.enum(TICKET_STAGES)
 const prioritySchema = z.enum(CONVERSATION_PRIORITIES)
-const hexColor = HexColorFormatSchema
 
 // ---------------------------------------------------------------------------
 // Ticket CRUD + lifecycle
@@ -188,7 +196,9 @@ export const createTicketFn = createServerFn({ method: 'POST' })
     if (ticketTypeId) {
       const svc = await import('@/lib/server/domains/tickets/ticket-type.service')
       const type = await svc.getTicketType(ticketTypeId)
-      category = type.category
+      // Check the same category for an existing conversation link and again
+      // at insert time. A concurrent move must not change the kind of link.
+      category = data.type ?? type.category
       const result = validateTicketIntakeValues(type.fields, customAttributes ?? {}, {
         includeInternal: true,
       })
@@ -224,7 +234,7 @@ export const createTicketFn = createServerFn({ method: 'POST' })
     const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
     return createTicket(
       {
-        type: data.type,
+        type: category,
         ticketTypeId,
         title: data.title,
         description: data.description,
@@ -306,34 +316,6 @@ export const setTicketPriorityFn = createServerFn({ method: 'POST' })
 // bulkUpdateConversationsFn's contract in functions/conversation.ts)
 // ---------------------------------------------------------------------------
 
-const bulkTicketActionSchema = z.discriminatedUnion('type', [
-  // assignTo: 'me' = the acting agent, a principal id, or null to unassign.
-  z.object({ type: z.literal('assign'), assignTo: z.string().nullable() }),
-  z.object({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
-  z.object({ type: z.literal('priority'), priority: prioritySchema }),
-  z.object({ type: z.literal('set_status'), statusId: z.string() }),
-])
-
-/** Client-facing action shape (plain strings; the handler narrows to branded
- *  TypeIDs after validation) — what inbox callers build against. */
-export type BulkTicketActionInput = z.infer<typeof bulkTicketActionSchema>
-
-const bulkUpdateTicketsSchema = z.object({
-  // Cap the batch so a single call can't fan out unbounded writes/publishes.
-  ticketIds: z.array(z.string()).min(1).max(200),
-  action: bulkTicketActionSchema,
-})
-
-/** Gate a bulk action on the SAME permission its single-ticket fn uses:
- *  (re)assignment mirrors assignTicketFn (ticket.assign); priority/status
- *  mirror the set-status fns — same split as the conversation bulk fn's
- *  `permissionForBulkAction`. */
-function permissionForBulkTicketAction(type: BulkTicketActionInput['type']) {
-  return type === 'assign' || type === 'assign_team'
-    ? PERMISSIONS.TICKET_ASSIGN
-    : PERMISSIONS.TICKET_SET_STATUS
-}
-
 /**
  * Apply one inbox action to many tickets in a single call (support platform
  * §4.6, ticket axis: assign, assign_team, priority, set_status). The required
@@ -354,25 +336,8 @@ export const bulkUpdateTicketsFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { bulkUpdateTickets } = await import('@/lib/server/domains/tickets/ticket.service')
 
-    const action = data.action
-    const resolvedAction: BulkTicketAction = (() => {
-      switch (action.type) {
-        case 'assign': {
-          const assignTo: PrincipalId | null =
-            action.assignTo === 'me'
-              ? ctx.principal.id
-              : ((action.assignTo as PrincipalId | null) ?? null)
-          return { type: 'assign', assignTo }
-        }
-        case 'assign_team':
-          return { type: 'assign_team', teamId: (action.teamId as TeamId | null) ?? null }
-        case 'priority':
-          return { type: 'priority', priority: action.priority }
-        case 'set_status':
-          return { type: 'set_status', statusId: action.statusId as TicketStatusId }
-      }
-    })()
-
+    const { ticketBulkAction } = await import('@/lib/server/domains/tickets/bulk')
+    const resolvedAction = ticketBulkAction(data.action, ctx.principal.id)
     return bulkUpdateTickets(data.ticketIds as TicketId[], resolvedAction, actor)
   })
 
@@ -391,17 +356,22 @@ export const getTicketLinksFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { getTicketForActor } = await import('@/lib/server/domains/tickets/ticket.service')
-    const { getTrackerForTicket, listLinkedTickets } =
+    const { getTrackerForTicket, listLinkedTickets, ticketLinkContext } =
       await import('@/lib/server/domains/tickets/ticket-links.service')
     const ticketId = data.ticketId as TicketId
-    const ticket = await getTicketForActor(ticketId, actor)
-    if (ticket.type === 'tracker') {
+    const { type, hasExternalTrackers } = await ticketLinkContext(ticketId, actor)
+    if (type === 'tracker') {
       const { items, hiddenCount } = await listLinkedTickets(ticketId, actor)
-      return { tracker: null, trackerHidden: false, linked: items, hiddenCount }
+      return {
+        hasExternalTrackers,
+        tracker: null,
+        trackerHidden: false,
+        linked: items,
+        hiddenCount,
+      }
     }
     const { tracker, hidden } = await getTrackerForTicket(ticketId, actor)
-    return { tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
+    return { hasExternalTrackers, tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
   })
 
 export const linkTicketToTrackerFn = createServerFn({ method: 'POST' })
@@ -444,7 +414,8 @@ export const fetchTicketExternalLinksFn = createServerFn({ method: 'GET' })
     const actor = await policyActorFromAuth(ctx)
     const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
     await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { listTicketExternalLinks, listLinkableTrackers } =
+    const { listLinkableTrackers } = await import('@/lib/server/integrations/manual-links')
+    const { listTicketExternalLinks } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
     const [links, trackers] = await Promise.all([
       listTicketExternalLinks(data.ticketId as TicketId),
@@ -460,6 +431,7 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
     z.object({
       ticketId: z.string(),
       issue: z.string().trim().min(1).max(500),
+      scope: z.string().max(200).optional(),
       integrationType: z.string().min(1).max(50).default('github'),
     })
   )
@@ -468,20 +440,33 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { linkTicketToIssue } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
-    return linkTicketToIssue(data.ticketId as TicketId, data.issue, actor, data.integrationType)
+    return linkTicketToIssue(
+      data.ticketId as TicketId,
+      data.issue,
+      actor,
+      data.integrationType,
+      data.scope
+    )
   })
 
 /** Create a NEW issue on a connected tracker from this ticket and link it.
  *  Gated on TICKET_ASSIGN — the same association-management gate as
  *  link/unlink. Capability-gated on the provider's issues.create. */
 export const createTicketIssueFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ ticketId: z.string(), integrationType: z.string().min(1).max(50) }))
+  .validator(
+    z.object({
+      ticketId: z.string(),
+      integrationType: z.string().min(1).max(50),
+      title: z.string().trim().min(1).max(200).optional(),
+      scope: z.string().max(200).optional(),
+    })
+  )
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
     const actor = await policyActorFromAuth(ctx)
     const { createIssueForTicket } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
-    return createIssueForTicket(data.ticketId as TicketId, data.integrationType, actor)
+    return createIssueForTicket(data.ticketId as TicketId, data.integrationType, actor, data)
   })
 
 /** Remove a ticket's tracker issue link. Gated on TICKET_ASSIGN. */
@@ -569,14 +554,7 @@ export const listTicketStatusesFn = createServerFn({ method: 'GET' }).handler(as
 })
 
 export const createTicketStatusFn = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({
-      name: z.string().min(1).max(50),
-      color: hexColor,
-      category: statusCategorySchema,
-      publicStage: stageSchema.nullable().optional(),
-    })
-  )
+  .validator(createTicketStatusSchema)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { createTicketStatus } =
@@ -585,16 +563,7 @@ export const createTicketStatusFn = createServerFn({ method: 'POST' })
   })
 
 export const updateTicketStatusFn = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({
-      id: z.string(),
-      name: z.string().min(1).max(50).optional(),
-      color: hexColor.optional(),
-      category: statusCategorySchema.optional(),
-      publicStage: stageSchema.nullable().optional(),
-      position: z.number().int().optional(),
-    })
-  )
+  .validator(ticketStatusPatch.extend({ id: z.string() }))
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { updateTicketStatusEntity } =
@@ -634,16 +603,7 @@ export const getTicketStageLabelsFn = createServerFn({ method: 'GET' }).handler(
 })
 
 export const setTicketStageLabelsFn = createServerFn({ method: 'POST' })
-  .validator(
-    z
-      .object({
-        received: z.string().trim().min(1).max(60),
-        in_progress: z.string().trim().min(1).max(60),
-        awaiting_requester: z.string().trim().min(1).max(60),
-        resolved: z.string().trim().min(1).max(60),
-      })
-      .partial()
-  )
+  .validator(ticketStageLabels.partial())
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { setStageLabels } = await import('@/lib/server/domains/settings/settings.tickets')
@@ -666,7 +626,13 @@ const sendTicketMessageSchema = z.object({
 })
 
 export const sendTicketMessageFn = createServerFn({ method: 'POST' })
-  .validator(sendTicketMessageSchema)
+  .validator(
+    sendTicketMessageSchema.extend({
+      // The composer's id for this send, repeated when it sends the same draft
+      // again after a failure, so a reply that was stored is not stored twice.
+      attemptId: z.uuid().optional(),
+    })
+  )
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_REPLY })
     const actor = await policyActorFromAuth(ctx)
@@ -678,6 +644,7 @@ export const sendTicketMessageFn = createServerFn({ method: 'POST' })
       contentJson: data.contentJson ?? null,
       attachments: data.attachments as ConversationAttachment[] | undefined,
       replyAll: data.replyAll,
+      attemptId: data.attemptId,
     })
   })
 
@@ -800,37 +767,8 @@ export const exportTicketTranscriptFn = createServerFn({ method: 'GET' })
       throw new ForbiddenError('FORBIDDEN', 'Only team members can export a transcript')
     }
     const actor = await policyActorFromAuth(ctx)
-    const ticketId = data.ticketId as TicketId
-    const { getTicketForActor } = await import('@/lib/server/domains/tickets/ticket.service')
-    const ticket = await getTicketForActor(ticketId, actor)
-    const { listTicketMessages } =
-      await import('@/lib/server/domains/tickets/ticket-message.service')
-
-    // Assemble the full thread oldest-first. listTicketMessages carries no
-    // nextCursor, so the oldest message of each (oldest-first) page is the
-    // before-cursor for the next, older page. Bounded loop.
-    const all: Awaited<ReturnType<typeof listTicketMessages>>['messages'] = []
-    let before: string | undefined
-    for (let i = 0; i < 500; i++) {
-      const page = await listTicketMessages(ticketId, { includeInternal: true, before })
-      all.unshift(...page.messages)
-      if (!page.hasMore || page.messages.length === 0) break
-      before = page.messages[0].id
-    }
-
-    const { renderConversationTranscript } =
-      await import('@/lib/server/domains/conversation/conversation.transcript')
-    const content = renderConversationTranscript(
-      {
-        id: ticketId,
-        heading: `Ticket ${ticket.reference}`,
-        subject: ticket.title,
-        status: ticket.status.name,
-        createdAt: ticket.createdAt,
-      },
-      all
-    )
-    return { filename: `ticket-${ticket.number}.md`, content, mimeType: 'text/markdown' }
+    const { ticketTranscript } = await import('@/lib/server/messages/transcript')
+    return ticketTranscript(data.ticketId as TicketId, actor, true)
   })
 
 // ---------------------------------------------------------------------------
@@ -983,6 +921,19 @@ export const listTicketWatchersFn = createServerFn({ method: 'GET' })
     const { listTicketWatchers } =
       await import('@/lib/server/domains/tickets/ticket-subscription.service')
     return listTicketWatchers(data.ticketId as TicketId)
+  })
+
+export const listEligibleTicketWatcherIdsFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ ticketId: z.string() }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
+    assertPermission(ctx, PERMISSIONS.MEMBER_VIEW)
+    const actor = await policyActorFromAuth(ctx)
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, actor)
+    const { listEligibleTicketWatcherIds } =
+      await import('@/lib/server/domains/tickets/ticket-subscription.service')
+    return listEligibleTicketWatcherIds(data.ticketId as TicketId)
   })
 
 export const adminAddTicketWatcherFn = createServerFn({ method: 'POST' })
@@ -1166,4 +1117,29 @@ export const unwatchMyTicketFn = createServerFn({ method: 'POST' })
   .validator(z.object({ ticketId: z.string() }))
   .handler(async ({ data }) => {
     return runUnwatchMyTicket(await requireAuth(), data)
+  })
+
+export const searchTicketIssuesFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ticketId: z.string(),
+      integrationType: z.string().min(1).max(50),
+      query: z.string().trim().min(1).max(160),
+      scope: z.string().max(200),
+    })
+  )
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
+    const actor = await policyActorFromAuth(ctx)
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, actor)
+    const { syncSourceForActor } = await import('@/lib/server/integrations/sync/eligibility')
+    const { isFeaturePaused } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
+    if (
+      (await isFeaturePaused('integrations')) ||
+      !(await syncSourceForActor({ sourceType: 'ticket', sourceId: data.ticketId }, actor))
+    )
+      return []
+    const { searchTracker } = await import('@/lib/server/integrations/manual-links')
+    return searchTracker(data.integrationType, data.query, data.scope)
   })

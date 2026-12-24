@@ -4,7 +4,8 @@
  * and what each server and viewer falls back to.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 const createAddress = vi.fn()
 vi.mock('@/lib/client/mutations/channel-accounts', () => ({
@@ -29,7 +30,7 @@ function open({
     verified instanceof Error ? Promise.reject(verified) : Promise.resolve(verified)
   )
   const onClose = vi.fn()
-  render(
+  renderInEnglish(
     <SendingAddressDialog
       target={{ kind: 'add', domain }}
       workspaceName="Acme"

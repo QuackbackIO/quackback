@@ -1,13 +1,9 @@
 // @vitest-environment happy-dom
-/**
- * Smoke coverage for the step list: renders the trigger card and a trailing
- * "Add step" for an empty tree, and wires clicks through to the
- * select/insert callbacks. Tree derivation itself is covered by tree-walk.test.ts.
- */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { englishIntl as intl } from '@/test/english-intl'
 import {
   ROOT_LOCATION,
   createStep,
@@ -21,8 +17,9 @@ import { StepList } from '../step-list'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
-  useInboxTeams: () => ({ data: [] }),
+const inboxTeams = vi.fn(() => ({ data: [] as { id: string; name: string }[], isLoading: false }))
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
+  useInboxTeams: () => inboxTeams(),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
   fetchConversationTagsFn: vi.fn(async () => []),
@@ -44,7 +41,10 @@ vi.mock('@/lib/client/queries/settings', () => ({
   },
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  inboxTeams.mockReset()
+})
 
 function renderList(props: Partial<Parameters<typeof StepList>[0]> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -78,7 +78,6 @@ describe('StepList', () => {
     renderList()
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
     expect(await screen.findByText('Trigger')).toBeInTheDocument()
-    expect(await screen.findByText('Start')).toBeInTheDocument()
     expect(await screen.findByText('Add step')).toBeInTheDocument()
   })
 
@@ -96,17 +95,44 @@ describe('StepList', () => {
     expect(onSelectInsertion).toHaveBeenCalledWith(ROOT_LOCATION, 0)
   })
 
-  it('renders a branch card and a lane tab for every path key', async () => {
+  it('shows each path as a selectable rule with a distinct fallback', async () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
+    const { onSelectNode } = renderList({ tree })
+    expect(await screen.findByText('Split into paths')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Choose a condition'))
+    expect(onSelectNode).toHaveBeenCalledWith(branch.id, branch.paths[0]!.key)
+    fireEvent.click(screen.getByText('Otherwise'))
+    expect(onSelectNode).toHaveBeenLastCalledWith(branch.id, branch.paths[1]!.key)
+  })
 
-    renderList({ tree })
+  it('keeps stored team IDs out of the paths while the team list loads', () => {
+    const tree = newTree()
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
+    const teamId = 'team_studio'
+    branch.paths[0]!.steps = [{ kind: 'action', id: 'a', action: { type: 'assign_team', teamId } }]
+    const props = { tree: insertStepAt(tree, ROOT_LOCATION, 0, branch) }
+    inboxTeams.mockReturnValue({ data: [], isLoading: true })
+    const pending = renderList(props)
+    expect(pending.container).not.toHaveTextContent(teamId)
+    expect(pending.container).not.toHaveTextContent('Choose a team')
+    expect(pending.container).toHaveTextContent('…')
+    pending.unmount()
+    inboxTeams.mockReturnValue({ data: [{ id: teamId, name: 'Studio' }], isLoading: false })
+    expect(renderList(props).container).toHaveTextContent('Studio')
+  })
 
-    expect(await screen.findByText('2 paths')).toBeInTheDocument()
-    expect(await screen.findByText('Branch · first match')).toBeInTheDocument()
-    const tabs = await screen.findAllByRole('tab')
-    expect(tabs).toHaveLength(branch.paths.length)
+  it('does not flash stored action IDs before their labels arrive', () => {
+    const tree = newTree()
+    const action: TreeStep = {
+      id: 'tag',
+      kind: 'action',
+      action: { type: 'add_tag', tagId: 'tag_internal_id' },
+    }
+    const { container } = renderList({ tree: insertStepAt(tree, ROOT_LOCATION, 0, action) })
+    expect(container).not.toHaveTextContent('tag_internal_id')
+    expect(container).toHaveTextContent('…')
   })
 
   it('shows the warn icon and amber ring context for a step with an issue', async () => {

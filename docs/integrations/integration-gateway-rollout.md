@@ -42,7 +42,7 @@ Inspect failed jobs by metadata; do not dump raw provider payloads into logs or 
 
 ## Local validation
 
-Use an isolated local database, never the shared development database. `TEST_DATABASE_URL` overrides the unit/integration suite's default database. The tenant migration runner checks declared tables/columns, extensions and index postconditions. Drizzle generation currently reports a pre-existing historical snapshot parent collision among 0050–0052; migration 0274 was authored using the repository's existing SQL/journal lineage without rewriting old snapshots.
+Use an isolated local database, never the shared development database. `TEST_DATABASE_URL` names the one database the unit/integration suite runs against; there is no default, and its name must contain the word `test`. The tenant migration runner checks declared tables/columns, extensions and index postconditions. Drizzle generation currently reports a pre-existing historical snapshot parent collision among 0050–0052; migration 0274 was authored using the repository's existing SQL/journal lineage without rewriting old snapshots.
 
 Focused tests cover OAuth bounce/credentials, installs API/registration, signature gates and replay windows, queue retry classification, receipt deduplication, member linking, thread rendering, proposal permissions, team audience rejection, config migration, read tools and pending-action lifecycle. Five Slack scenarios are registered under `apps/web/evals/scenarios/slack.ts`; run with `bun run evals -- -t slack-` in a configured non-production model/database environment. Model-backed and live Slack tests are separate from unit-test success.
 

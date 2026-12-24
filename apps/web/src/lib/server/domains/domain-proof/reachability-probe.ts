@@ -81,6 +81,15 @@ async function primaryAddresses(primaryOrigin: string): Promise<string[]> {
  * came through a proxy that rewrites Host, where no section is ever served.
  * An answer that names none passes, as one from a server before the header.
  *
+ * Exactly one request, to the hostname asked about: a redirect is never
+ * followed, because what answers somewhere else says nothing about this
+ * hostname. It is read as it arrives (`redirect: 'manual'`), so it counts as
+ * something else answering, not as silence.
+ *
+ * A plain `fetch` on purpose, not the guarded one used for addresses people
+ * type in elsewhere: that guard refuses private addresses, and a self-hosted
+ * hostname may rightly resolve to one (a LAN install, split-horizon DNS).
+ *
  * `unreachable` when no answer came at all (refused, timed out, TLS failed);
  * `other` when something answered, but not this server on this hostname.
  */
@@ -88,10 +97,18 @@ async function instanceAnswersOn(domain: string): Promise<'ok' | 'unreachable' |
   let res: Response
   try {
     res = await fetch(`https://${domain}${HEALTH_PATH}`, {
+      redirect: 'manual',
       signal: AbortSignal.timeout(REACHABILITY_TIMEOUT_MS),
     })
   } catch {
     return 'unreachable'
+  }
+  if (res.status >= 300 && res.status < 400) {
+    log.info(
+      { hostname: domain, status: res.status },
+      'custom domain health check was redirected; point the hostname straight at this server'
+    )
+    return 'other'
   }
   if (!res.ok) return 'other'
   const seen = res.headers.get(SEEN_HOST_HEADER)

@@ -1,5 +1,7 @@
 import { useRouteContext } from '@tanstack/react-router'
 import { useMemo } from 'react'
+import { useIntl } from 'react-intl'
+import { sameLanguage } from '@/lib/shared/content-language'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { isProductEnabled, type FeatureFlags, type ProductId } from '@/lib/shared/types/settings'
 import { expandSectionLinks } from '@/lib/shared/section-links'
@@ -18,6 +20,11 @@ export function useWorkspaceSettings() {
 
 export function useSessionContext() {
   return useRouteContext({ from: '__root__', select: (context) => context.session })
+}
+
+/** The language this viewer reads the portal in (chosen, then browser, then main). */
+export function useVisitorLocale() {
+  return useRouteContext({ from: '__root__', select: (context) => context.visitorLocale })
 }
 
 export function useUserRole() {
@@ -47,6 +54,21 @@ export function useBillingEnabled(): boolean {
 /** Self-hosted, not the Cloud fleet, not switched off: the GitHub star prompt may show. */
 export function useGithubStarPrompt(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.githubStarPrompt })
+}
+
+/**
+ * Whether feedback posts are translated for this reader: the language of
+ * the page they read is one posts are translated into
+ * (`BootstrapData.postTranslationLanguages`). The widget's page language is
+ * its host's, so this reads the page's, not the visitor's.
+ */
+export function usePostTranslationOn(): boolean {
+  const { locale } = useIntl()
+  return useRouteContext({
+    from: '__root__',
+    select: (context) =>
+      !!context.postTranslationLanguages?.some((language) => sameLanguage(language, locale)),
+  })
 }
 
 export function useCloudEnabled(): boolean {

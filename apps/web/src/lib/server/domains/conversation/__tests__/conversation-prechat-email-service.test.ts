@@ -29,6 +29,10 @@ vi.mock('@/lib/server/config', () => ({
   getBaseUrl: () => 'http://localhost:3000',
 }))
 
+vi.mock('../conversation.webhooks', () => ({
+  recordVisitorEvents: vi.fn(),
+  emitConversationAssigned: vi.fn(),
+}))
 vi.mock('../conversation.notify', () => ({
   notifyVisitorMessage: vi.fn(),
   notifyAgentReply: vi.fn(),

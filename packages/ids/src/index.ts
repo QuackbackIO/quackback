@@ -39,6 +39,7 @@ export {
   fromUuid,
   parseTypeId,
   getTypeIdPrefix,
+  InvalidTypeIdError,
   // Validation
   isValidTypeId,
   isTypeId,
@@ -92,6 +93,7 @@ export type {
   ChangelogId,
   ChangelogCategoryId,
   ChangelogSubscriptionId,
+  ChangelogTranslationId,
   StatusComponentId,
   StatusComponentGroupId,
   StatusIncidentId,
@@ -166,6 +168,8 @@ export type {
   WorkflowRunId,
   WorkflowRunEventId,
   WorkflowVersionId,
+  WorkflowBlockTranslationId,
+  PostTranslationId,
   // Feedback aggregation entities
   FeedbackSourceId,
   RawFeedbackItemId,

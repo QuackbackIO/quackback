@@ -550,3 +550,16 @@ function sectionHostRoute({
   if (!target) return PASS
   return { kind: 'redirect', status: 301, location: `https://${target}${path}${search}` }
 }
+
+/**
+ * Why a section's domain was refused. The server sends the code with its
+ * English sentence; the admin words the code in the teammate's language.
+ */
+export type SectionDomainRefusalCode =
+  | 'SECTION_DOMAIN_INVALID'
+  | 'SECTION_DOMAIN_TAKEN'
+  | 'SECTION_DOMAIN_PRIMARY'
+  | 'SECTION_DOMAIN_NOT_CUSTOM'
+  | 'SECTION_DOMAIN_NOT_ENTITLED'
+  | 'SECTION_DOMAIN_CLOUD_UNAVAILABLE'
+  | 'SECTION_DOMAIN_NOT_SET'

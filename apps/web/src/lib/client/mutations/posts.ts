@@ -4,7 +4,13 @@
  * Mutation hooks for post CRUD and status/tag operations.
  */
 
-import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type MutationKey,
+} from '@tanstack/react-query'
 import {
   changePostStatusFn,
   changePostBoardFn,
@@ -29,7 +35,6 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
-import { BULK_POST_STATUS_MUTATION_KEY as BULK_STATUS_KEY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -53,6 +58,8 @@ interface UpdatePostInput {
   boardId?: string
   tagIds?: string[]
   allTags?: PostTag[]
+  /** The post's whole set of files; left out leaves them alone. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UpdatePostResponse {
@@ -62,6 +69,7 @@ interface UpdatePostResponse {
   contentJson: unknown
   statusId: PostStatusId | null
   boardId: string
+  attachments?: PostDetails['attachments']
 }
 
 interface VotePostResponse {
@@ -235,13 +243,6 @@ export function useChangePostStatusId() {
   })
 }
 
-/**
- * Key of the bulk status change (post-bulk-status.ts), so the bulk bar can
- * tell a batch is running without loading the change itself. Read from the
- * shared status limits so they keep loading with this module.
- */
-export const BULK_POST_STATUS_MUTATION_KEY = BULK_STATUS_KEY
-
 export function useSetPostEta() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -391,29 +392,39 @@ export function useUpdatePostTags() {
 // Update Post Mutation (for edit dialog)
 // ============================================================================
 
-export function useUpdatePost() {
+export function useUpdatePost({
+  optimisticDetail = true,
+  mutationKey,
+}: { optimisticDetail?: boolean; mutationKey?: MutationKey } = {}) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({
+    mutationKey,
+    mutationFn: async ({
       postId,
       title,
       content,
       contentJson,
+      attachments,
     }: UpdatePostInput): Promise<UpdatePostResponse> =>
-      updatePostFn({
-        data: {
-          id: postId,
-          title,
-          content,
-          contentJson: contentJson as { type: 'doc'; content?: unknown[] },
-        },
-      }) as Promise<UpdatePostResponse>,
+      throwIfAttachmentRefusal(
+        await updatePostFn({
+          data: {
+            id: postId,
+            title,
+            content,
+            contentJson: contentJson as { type: 'doc'; content?: unknown[] },
+            ...(attachments ? { attachments } : {}),
+          },
+        })
+      ) as UpdatePostResponse,
     onMutate: async ({ postId, title, content, contentJson, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
 
-      const previousDetail = queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+      const previousDetail = optimisticDetail
+        ? queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+        : undefined
       const previousLists = queryClient.getQueriesData<InfiniteData<InboxPostListResult>>({
         queryKey: inboxKeys.lists(),
       })
@@ -448,6 +459,7 @@ export function useUpdatePost() {
               content: data.content,
               contentJson: data.contentJson,
               statusId: data.statusId,
+              ...(data.attachments !== undefined ? { attachments: data.attachments } : {}),
             }
           : old
       )
@@ -513,18 +525,21 @@ export function useCreatePost() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreatePostInput & { authorPrincipalId?: string }) =>
-      createPostFn({
-        data: {
-          title: input.title,
-          content: input.content,
-          contentJson: input.contentJson as { type: 'doc'; content?: unknown[] },
-          boardId: input.boardId,
-          statusId: input.statusId,
-          tagIds: input.tagIds,
-          authorPrincipalId: input.authorPrincipalId,
-        },
-      }),
+    mutationFn: async (input: CreatePostInput & { authorPrincipalId?: string }) =>
+      throwIfAttachmentRefusal(
+        await createPostFn({
+          data: {
+            title: input.title,
+            content: input.content,
+            contentJson: input.contentJson as { type: 'doc'; content?: unknown[] },
+            boardId: input.boardId,
+            statusId: input.statusId,
+            tagIds: input.tagIds,
+            authorPrincipalId: input.authorPrincipalId,
+            ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+          },
+        })
+      ),
     onSuccess: (result) => {
       // Register the author's auto-vote in the votedPosts cache
       queryClient.setQueryData<Set<string>>(votedPostsKeys.byWorkspace(), (old) => {

@@ -29,6 +29,8 @@ import type { JobHandler } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import { syncWebsite } from './website-sync'
+import { pageHolder, websiteLabel } from './web-page-holder'
+import { recordWebsiteDrop } from './website-drop-notices'
 
 const log = logger.child({ component: 'assistant-website-sync' })
 
@@ -103,27 +105,44 @@ function parsePayload(
 /**
  * Remove a website its first run left with no page of its own: its address
  * belongs to another website and the crawl found nothing else. Only the run
- * that is current, and only before the website was ever synced. Returns true
- * when it was removed.
+ * that is current, and only before the website was ever synced. The removal
+ * records a notice naming the website that holds the address, so the list
+ * can say why it is gone. Returns true when it was removed.
  */
 export async function dropEmptyNewWebsite(
   websiteId: AssistantWebsiteId,
   requestedAt: Date
 ): Promise<boolean> {
-  const removed = await db
-    .delete(assistantWebsites)
-    .where(
-      and(
-        eq(assistantWebsites.id, websiteId),
-        eq(assistantWebsites.syncRequestedAt, requestedAt),
-        isNull(assistantWebsites.lastSyncedAt),
-        sql`NOT EXISTS (SELECT 1 FROM ${assistantWebSources}
-          WHERE ${assistantWebSources.websiteId} = ${assistantWebsites.id})`
+  const removed = await db.transaction(async (tx) => {
+    const [site] = await tx
+      .delete(assistantWebsites)
+      .where(
+        and(
+          eq(assistantWebsites.id, websiteId),
+          eq(assistantWebsites.syncRequestedAt, requestedAt),
+          isNull(assistantWebsites.lastSyncedAt),
+          sql`NOT EXISTS (SELECT 1 FROM ${assistantWebSources}
+            WHERE ${assistantWebSources.websiteId} = ${assistantWebsites.id})`
+        )
       )
-    )
-    .returning({ id: assistantWebsites.id })
-  if (removed.length > 0) log.info({ website_id: websiteId }, 'empty new website removed')
-  return removed.length > 0
+      .returning({
+        seedUrl: assistantWebsites.seedUrl,
+        mode: assistantWebsites.mode,
+        backfillKey: assistantWebsites.backfillKey,
+      })
+    if (!site) return false
+    const holder = await pageHolder(site.seedUrl, tx)
+    // Nobody holds the address any more: there is no one to name.
+    if (holder) {
+      await recordWebsiteDrop(
+        { site: websiteLabel(site), holder: holder.site ? websiteLabel(holder.site) : null },
+        { executor: tx }
+      )
+    }
+    return true
+  })
+  if (removed) log.info({ website_id: websiteId }, 'empty new website removed')
+  return removed
 }
 
 /**

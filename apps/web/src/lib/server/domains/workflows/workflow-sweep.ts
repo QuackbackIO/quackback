@@ -13,13 +13,9 @@ import {
   and,
   eq,
   lt,
-  gt,
-  lte,
   asc,
   sql,
   isNull,
-  isNotNull,
-  inArray,
   workflowRuns,
   workflows,
   conversations,
@@ -30,6 +26,7 @@ import {
   type Workflow,
 } from '@/lib/server/db'
 import type { ConversationId } from '@quackback/ids'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { Actor } from '@/lib/server/policy/types'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -37,7 +34,10 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
-import { settleRunning } from './workflow.engine'
+import { recoverJobRun } from './workflow-recovery'
+import { checkpoint, settleRunning } from './workflow-checkpoint'
+import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
+import { pinnedRunValues } from './workflow-values'
 import { logRunEvent } from './workflow-run-events'
 import { setConversationStatus } from '@/lib/server/domains/conversation/conversation.service'
 import { resolveReplyRecipient } from '@/lib/server/domains/conversation/conversation.recipient'
@@ -50,18 +50,9 @@ import {
   readCursor,
   type WaitCursor,
 } from './workflow-wait-queue'
-import {
-  DEFAULT_INACTIVITY_MINUTES,
-  DEFAULT_BREACH_LEAD_MINUTES,
-  parseInactivityMinutes,
-  parseBreachLeadMinutes,
-} from './workflow.schemas'
-import {
-  dispatchConversationCustomerUnresponsive,
-  dispatchConversationTeammateUnresponsive,
-  dispatchSlaApproachingBreach,
-  dispatchSlaBreached,
-} from '@/lib/server/events/dispatch'
+import { DEFAULT_BREACH_LEAD_MINUTES } from './workflow.schemas'
+import { warningLeadMinutes } from './workflow-sla-warning'
+import { dispatchSlaApproachingBreach, dispatchSlaBreached } from '@/lib/server/events/dispatch'
 import {
   claimSlaTimerTriggerMarker,
   sweepApproachingSlaBreaches,
@@ -118,7 +109,19 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
   const candidates = await db
     .select()
     .from(workflowRuns)
-    .where(and(eq(workflowRuns.state, 'running'), lt(workflowRuns.startedAt, threshold)))
+    .where(
+      and(
+        eq(workflowRuns.state, 'running'),
+        lt(workflowRuns.startedAt, threshold),
+        // After an outage the sweep may run before the lease reaper. Only
+        // terminal or missing jobs have abandoned their recoverable action.
+        sql`NOT EXISTS (
+        SELECT 1 FROM job_queue j
+        WHERE j.id = (${workflowRuns.cursor} #>> '{checkpoint,jobId}')::bigint
+          AND j.status IN ('pending', 'running')
+      )`
+      )
+    )
     .orderBy(asc(workflowRuns.startedAt))
     .limit(SWEEP_BATCH_SIZE)
 
@@ -129,10 +132,26 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
     const basis = Math.max(run.startedAt.getTime(), waitFireTimeMs(run, cursor), resumedAtMs)
     if (now.getTime() - basis <= STALE_RUNNING_MS) continue // active recently, still live
 
-    const settled = await settleRunning(run.id, { state: 'interrupted', endedAt: now })
-    if (!settled) continue // already moved on between the select and this update
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale')
-    swept++
+    // After the last lease expires no retry remains to report an in-flight
+    // action. Keep its outcome alongside the cleanup event before the
+    // checkpoint disappears. A new claim or a completed run wins the race.
+    const settled = await db.transaction(async (tx) => {
+      const ended = await settleRunning(run, { state: 'interrupted', endedAt: now }, tx)
+      if (!ended) return false
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale', tx)
+      const action = checkpoint(run)?.inFlight
+      if (action) {
+        await logRunEvent(
+          run.id,
+          run.workflowId,
+          run.subjectPrincipalId,
+          `action_outcome_unknown:${action}`,
+          tx
+        )
+      }
+      return true
+    })
+    if (settled) swept++
   }
   return swept
 }
@@ -146,7 +165,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
  * wait is not yet due is simply caught on the first tick after it becomes due,
  * so a resume is late by at most one sweep interval.
  *
- * For each due run, the BullMQ job id the engine would have scheduled under is
+ * For each due run, the job key the engine would have scheduled under is
  * reconstructed (workflowWaitJobId from the cursor's waitSeq; nullish for a
  * legacy run keys by run id alone) and looked up. A live job means the timer
  * just hasn't been processed yet — skip. A missing job gets a fresh timer for
@@ -182,35 +201,44 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
     const cursor = readCursor(run)
     const waitKey = workflowWaitJobId(run.id, cursor.waitSeq)
     const job = await getWorkflowWaitJob(waitKey)
-    if (job) {
-      if (!job.terminal) continue
-      // A terminal job is retained by the queue's retention window (7 days), so
-      // it still occupies its dedupe key, and enqueueing that key again is a
-      // no-op — scheduleWorkflowResume below reuses the same waitSeq-keyed key,
-      // so it would silently never write, leaving the run parked until the
-      // stale row ages out. Remove it first to free the key for the resume.
-      await removeWorkflowWaitJob(waitKey)
-    }
+    if (job && !job.terminal) continue
 
     const remainingSeconds = Math.max(0, waitFireTimeMs(run, cursor) - now.getTime()) / 1000
     const waitSeq = cursor.waitSeq ?? 1
-    await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq)
-
-    // Guarded refresh: the run may have been claimed or interrupted since the
-    // select, and that state change must not be overwritten.
     const refreshed: WaitCursor = {
+      waitKind: 'timer',
       resumeNodeId: cursor.resumeNodeId ?? null,
+      // The steps this run already finished, so the resume cannot repeat
+      // them. A legacy cursor without a history stays without one.
+      ...(Array.isArray(cursor.visitedNodeIds) ? { visitedNodeIds: cursor.visitedNodeIds } : {}),
       waitSeconds: remainingSeconds,
       waitSeq,
       waitStartedAt: now.toISOString(),
+      ...pinnedRunValues(cursor),
     }
-    await db
-      .update(workflowRuns)
-      .set({ cursor: refreshed as unknown as Record<string, unknown> })
-      .where(and(eq(workflowRuns.id, run.id), eq(workflowRuns.state, 'waiting')))
+    // Lock this exact park before making a replacement job visible. A
+    // worker may already have advanced to the next wait on the same run.
+    const repaired = await db.transaction(async (tx) => {
+      const [parked] = await tx
+        .update(workflowRuns)
+        .set({ cursor: refreshed as unknown as Record<string, unknown> })
+        .where(
+          and(
+            eq(workflowRuns.id, run.id),
+            eq(workflowRuns.state, 'waiting'),
+            eq(workflowRuns.cursor, run.cursor)
+          )
+        )
+        .returning({ id: workflowRuns.id })
+      if (!parked) return false
 
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_rescheduled')
-    rescheduled++
+      // A retained terminal row still occupies the dedupe key.
+      if (job) await removeWorkflowWaitJob(waitKey, tx)
+      await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq, tx)
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_rescheduled', tx)
+      return true
+    })
+    if (repaired) rescheduled++
   }
   return rescheduled
 }
@@ -363,13 +391,23 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
 
   let swept = 0
   for (const run of candidates) {
-    const [settled] = await db
-      .update(workflowRuns)
-      .set({ state: 'interrupted', endedAt: now })
-      .where(and(eq(workflowRuns.id, run.id), eq(workflowRuns.state, 'waiting')))
-      .returning()
-    if (!settled) continue // raced by a resume/interrupt between the select and here
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_expired')
+    const settled = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(workflowRuns)
+        .set({ state: 'interrupted', endedAt: now })
+        .where(
+          and(
+            eq(workflowRuns.id, run.id),
+            eq(workflowRuns.state, 'waiting'),
+            eq(workflowRuns.cursor, run.cursor)
+          )
+        )
+        .returning()
+      if (row)
+        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, 'swept_expired', tx)
+      return row
+    })
+    if (!settled) continue
     swept++
 
     if (run.conversationId) {
@@ -380,7 +418,21 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
 }
 
 /** Expired `let_assistant_answer` parks resume down the escalated edge. */
-export async function sweepExpiredAssistantWaits(now: Date): Promise<number> {
+export async function sweepExpiredAssistantWaits(now: Date, job?: ClaimedJob): Promise<number> {
+  // A sweep can resume many waits. If it died mid-escalation the claimed
+  // run is already 'running', so the usual wait scan cannot find it.
+  if (job && job.attempts > 1) {
+    const unfinished = await db
+      .select({ id: workflowRuns.id })
+      .from(workflowRuns)
+      .where(
+        and(
+          eq(workflowRuns.state, 'running'),
+          sql`${workflowRuns.cursor} #>> '{checkpoint,jobId}' = ${job.id}`
+        )
+      )
+    for (const run of unfinished) await recoverJobRun(job, run.id)
+  }
   const isExpiredAssistantWait = and(
     eq(workflowRuns.state, 'waiting'),
     sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = 'assistant'`,
@@ -398,226 +450,29 @@ export async function sweepExpiredAssistantWaits(now: Date): Promise<number> {
   const { resumeWorkflowRun } = await import('./workflow.engine')
   let swept = 0
   for (const run of candidates) {
-    const resumed = await resumeWorkflowRun(run.id, { assistantOutcome: 'escalated' })
-    if (!resumed) continue
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_assistant_expired')
-    swept++
+    const resumed = await resumeWorkflowRun(run.id, {
+      assistantOutcome: 'escalated',
+      expectedWaitSeq: readCursor(run).waitSeq,
+      timerJob: job,
+      claimEvent: 'swept_assistant_expired',
+    })
+    if (resumed) swept++
   }
   return swept
 }
 
 // ---------------------------------------------------------------------------
-// Timer-driven unresponsive triggers (support platform §4.6):
-// conversation.customer_unresponsive / teammate_unresponsive. See
-// dispatcher.ts's dispatchWorkflowTrigger `targetWorkflowId` for the dispatch
-// half (single pre-selected workflow, not the generic fan-out) and this
-// section's own comments for the per-workflow-threshold scan + dedupe design.
-// ---------------------------------------------------------------------------
-
-/** Live workflows subscribed to either unresponsive trigger, each scanned
- *  with ITS OWN `inactivityMinutes` (design A: per-workflow scan — see the
- *  module doc below for why, in contrast to the SLA pair's design). */
-const UNRESPONSIVE_TRIGGER_TYPES = [
-  'conversation.customer_unresponsive',
-  'conversation.teammate_unresponsive',
-] as const
-
-/** A conversation's relevant silence must have JUST crossed the workflow's
- *  threshold — `threshold <= silence < threshold + slack` — rather than
- *  simply "silence >= threshold", which would otherwise re-fire the same
- *  event id every tick for the life of a long silence. The dedupe itself is
- *  the deterministic BullMQ jobId (see scanUnresponsiveForWorkflow), but that
- *  job's completed record is only retained for a bounded time
- *  (workflow-dispatch-queue.ts's `removeOnComplete: { age: 86400 }`, 24h) —
- *  far shorter than `inactivityMinutes`' 14-day ceiling. Narrowing the scan to
- *  the crossing tick itself means the jobId is only ever (re-)produced once
- *  near the real crossing moment, so it never has to survive a multi-day
- *  retention window for correctness. Set well above the 5-minute cron
- *  interval to tolerate a slow/delayed tick without missing the window
- *  entirely; a sweep outage longer than this DOES miss that one firing
- *  (documented trade-off, same "late by at most one interval" philosophy
- *  sweepOrphanedWaitingRuns already documents above) rather than firing late
- *  and possibly duplicating a since-purged job.
- */
-const UNRESPONSIVE_WINDOW_SLACK_MINUTES = 15
-
-const UNRESPONSIVE_BATCH_SIZE = 200
-
-/** How many dispatch calls a sweep pass runs concurrently (mapWithConcurrency's
- *  `limit`). A backlog tick scanning hundreds of candidates at 10-50ms per
- *  dispatch would otherwise serialize into seconds; bounded fan-out keeps a
- *  tick fast without unbounded concurrency against the queue/DB. */
+// Upper bound on concurrent SLA event dispatches in each pass.
 const SWEEP_DISPATCH_CONCURRENCY = 8
 
-function readInactivityMinutes(workflow: Pick<Workflow, 'triggerSettings'>): number {
-  return (
-    parseInactivityMinutes(workflow.triggerSettings.inactivityMinutes) ?? DEFAULT_INACTIVITY_MINUTES
-  )
-}
-
-/**
- * Scan for conversations whose relevant silence just crossed `workflow`'s own
- * `inactivityMinutes`, and dispatch one synthetic event per match.
- *
- * teammate_unresponsive candidates: the last customer-facing message was from
- * the visitor (`waitingSince` IS NOT NULL — see conversation.service.ts's
- * three write sites: set on a visitor message when previously null, cleared
- * on any agent/assistant reply), silence measured from that same column (the
- * OLDEST unanswered message in the streak, matching the "customer waiting"
- * semantics `conversation.waiting_minutes` already exposes — see
- * condition.context.ts).
- *
- * customer_unresponsive candidates: the last customer-facing message was from
- * a teammate OR the assistant (`waitingSince` IS NULL, `lastMessageAt` is
- * that reply's own timestamp — both columns are updated in the same
- * transaction as every visitor/agent/assistant message, but NOT by an
- * internal note, see addAgentNote's doc). The EXISTS guard excludes the
- * pathological case of a conversation with zero real messages ever (every
- * known creation path inserts a first message atomically, so this should
- * never actually trim anything — kept as a cheap defensive floor rather than
- * trusting that invariant blindly).
- *
- * Both exclude closed/snoozed conversations (fixed rule, not configurable) —
- * "silence" is a conversations-table concept (waitingSince/lastMessageAt),
- * scanned inline right here rather than through a separate domain, so the
- * exclusion is just another SQL predicate on this same query. Contrast the
- * SLA pair (sla.sweep.ts's sweepApproachingSlaBreaches/sweepSlaBreachTriggers,
- * scanned further below): that scan lives in the SLA domain and deliberately
- * does NOT exclude closed/snoozed — see scanSlaClockCandidates's doc there for
- * why. Two triggers, two different status rules, by design; not something to
- * reconcile by moving code between the two.
- *
- * Dedupe: the BullMQ job id workflow-dispatch-queue.ts keys off `event.id` is
- * built from (triggerType, workflowId, conversationId, the anchor's own ISO
- * timestamp) — "last-relevant-message id or silence-start timestamp" per the
- * design brief, using the latter since `waitingSince`/`lastMessageAt` already
- * pin an exact instant without an extra message-id lookup. That anchor is
- * stable for the entire life of one continuous silence period (it only moves
- * when a NEW message arrives, which flips which trigger type even applies),
- * so repeated ticks over the same still-silent conversation reuse the exact
- * same id and dedupe at the queue — combined with the crossing-window scan
- * above, this fires at most once per continuous silence period per
- * workflow+conversation.
- */
-async function scanUnresponsiveForWorkflow(workflow: Workflow, now: Date): Promise<number> {
-  const inactivityMinutes = readInactivityMinutes(workflow)
-  const thresholdMs = inactivityMinutes * 60_000
-  const windowMs = UNRESPONSIVE_WINDOW_SLACK_MINUTES * 60_000
-  const earliestAnchor = new Date(now.getTime() - thresholdMs - windowMs)
-  const latestAnchor = new Date(now.getTime() - thresholdMs)
-
-  const isTeammateUnresponsive = workflow.triggerType === 'conversation.teammate_unresponsive'
-  const anchorColumn = isTeammateUnresponsive
-    ? conversations.waitingSince
-    : conversations.lastMessageAt
-
-  const rows = await db
-    .select({
-      id: conversations.id,
-      anchor: anchorColumn,
-      // Only for the dispatched payload's EventConversationRef (webhook
-      // payload parity with every sibling conversation event) — status is
-      // always outside ('closed', 'snoozed') per the filter below.
-      status: conversations.status,
-      channel: conversations.channel,
-      priority: conversations.priority,
-      assignedTeamId: conversations.assignedTeamId,
-    })
-    .from(conversations)
-    .where(
-      and(
-        isTeammateUnresponsive
-          ? isNotNull(conversations.waitingSince)
-          : isNull(conversations.waitingSince),
-        sql`${conversations.status} NOT IN ('closed', 'snoozed')`,
-        gt(anchorColumn, earliestAnchor),
-        lte(anchorColumn, latestAnchor),
-        sql`EXISTS (
-          SELECT 1 FROM conversation_messages cm
-          WHERE cm.conversation_id = ${conversations.id} AND cm.deleted_at IS NULL
-        )`
-      )
-    )
-    .limit(UNRESPONSIVE_BATCH_SIZE)
-
-  let fired = 0
-  await mapWithConcurrency(rows, SWEEP_DISPATCH_CONCURRENCY, async (row) => {
-    if (!row.anchor) return // defensive: the NOT NULL filter above already excludes this
-    const sinceAt = row.anchor.toISOString()
-    const silenceMinutes = Math.floor((now.getTime() - row.anchor.getTime()) / 60_000)
-    const jobId = `timer:${workflow.triggerType}:${workflow.id}:${row.id}:${sinceAt}`
-    const payload = {
-      conversationId: row.id,
-      conversation: {
-        id: row.id,
-        status: row.status,
-        channel: row.channel,
-        priority: row.priority,
-        assignedTeamId: row.assignedTeamId,
-      },
-      workflowId: workflow.id,
-      silenceMinutes,
-      sinceAt,
-    }
-    try {
-      if (isTeammateUnresponsive) {
-        await dispatchConversationTeammateUnresponsive(jobId, payload)
-      } else {
-        await dispatchConversationCustomerUnresponsive(jobId, payload)
-      }
-      fired++
-    } catch (err) {
-      log.error(
-        { err, workflowId: workflow.id, conversationId: row.id },
-        'unresponsive-trigger dispatch failed; continuing the rest of the batch'
-      )
-    }
-  })
-  return fired
-}
-
-/** Scan every live customer_unresponsive/teammate_unresponsive workflow with
- *  its own threshold. Returns the total number of synthetic events fired. */
 export async function sweepUnresponsiveConversations(now: Date): Promise<number> {
-  const liveWorkflows = await db
-    .select()
-    .from(workflows)
-    .where(
-      and(
-        inArray(workflows.triggerType, UNRESPONSIVE_TRIGGER_TYPES),
-        eq(workflows.status, 'live'),
-        isNull(workflows.deletedAt)
-      )
-    )
-
-  let fired = 0
-  for (const workflow of liveWorkflows) {
-    fired += await scanUnresponsiveForWorkflow(workflow, now)
-  }
-  return fired
+  return (await sweepSilences(now)).queued
 }
 
 // ---------------------------------------------------------------------------
-// Timer-driven SLA triggers (support platform §4.6): sla.approaching_breach /
-// sla.breached. The actual scan + fire-once marker claim lives in the SLA
-// domain (sla.sweep.ts's sweepApproachingSlaBreaches / sweepSlaBreachTriggers
-// + claimSlaTimerTriggerMarker, and their ticket twins in
-// ticket-sla.sweep.ts) — this section only orchestrates: resolves the
-// warning lead (the default, widened by any live workflow that asks for
-// more), enqueues a synthetic event per
-// scanned candidate, and claims each candidate's marker after its enqueue
-// (claim-after-enqueue — see sweepSlaTimerTriggers' doc). See sla.sweep.ts's
-// module doc for why this pair dispatches through the STANDARD
-// multi-workflow fan-out (dispatchWorkflowTrigger) instead of the unresponsive
-// pair's single-workflow dispatchWorkflowTrigger `targetWorkflowId` dispatch.
+// SLA clocks share one public event. Claim each marker only after
+// enqueue. The dispatch worker schedules later workflow warnings.
 // ---------------------------------------------------------------------------
-
-function readBreachLeadMinutes(workflow: Pick<Workflow, 'triggerSettings'>): number {
-  return (
-    parseBreachLeadMinutes(workflow.triggerSettings.breachLeadMinutes) ??
-    DEFAULT_BREACH_LEAD_MINUTES
-  )
-}
 
 /** The live workflows subscribed to `triggerType`, or `[]` when none. */
 async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]> {
@@ -633,14 +488,10 @@ async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]>
     )
 }
 
-/** The warning lead the approaching-breach scan uses: DEFAULT_BREACH_LEAD_MINUTES,
- *  widened by the widest lead any live sla.approaching_breach workflow asks for.
- *  Never narrowed: the warning email and webhook fire whether or not a
- *  workflow listens, so a workflow asking for a shorter lead hears at the
- *  default instead (the one fire-once marker per clock can't fire twice). */
+/** Keep the public event at the widest lead, with the usual 15-minute floor. */
 async function resolveBreachLeadMinutes(): Promise<number> {
   const approachingWorkflows = await liveWorkflowsForTrigger('sla.approaching_breach')
-  return Math.max(DEFAULT_BREACH_LEAD_MINUTES, ...approachingWorkflows.map(readBreachLeadMinutes))
+  return Math.max(DEFAULT_BREACH_LEAD_MINUTES, ...approachingWorkflows.map(warningLeadMinutes))
 }
 
 /** The kv key holding when this workspace's breach trigger started firing
@@ -681,10 +532,8 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
  * the `sla.approaching_breach` / `sla.breached` webhooks. Each clock fires
  * each event once (the fire-once marker below), and one event fans out to
  * every consumer, so a workflow using the trigger never causes a second one.
- * `sla.approaching_breach` scans at resolveBreachLeadMinutes' lead: the
- * default, or the WIDEST `breachLeadMinutes` across the live workflows of
- * that type when wider (see sla.sweep.ts's module doc for why one scalar
- * marker can't fire each live workflow independently at ITS OWN lead);
+ * `sla.approaching_breach` scans at the widest lead or the default,
+ * whichever is longer. This preserves the public notification time.
  * `sla.breached` has no configurable lead, and looks back only
  * SLA_BREACH_TRIGGER_LOOKBACK_MS (sla.sweep.ts), and never before
  * slaBreachEventsSince. Both scans ride the
@@ -826,19 +675,22 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
  * guards inside them, which are expected races, not failures) and propagates
  * rather than being swallowed here.
  */
-export async function sweepWorkflowRuns(now: Date = new Date()): Promise<void> {
+export async function sweepWorkflowRuns(
+  now: Date = new Date(),
+  job?: ClaimedJob
+): Promise<SilenceCounts> {
   const staleCount = await sweepStaleRunningRuns(now)
   const rescheduledCount = await sweepOrphanedWaitingRuns(now)
   const expiredCount = await sweepExpiredInputWaits(now)
-  const assistantExpiredCount = await sweepExpiredAssistantWaits(now)
-  const unresponsiveCount = await sweepUnresponsiveConversations(now)
+  const assistantExpiredCount = await sweepExpiredAssistantWaits(now, job)
+  const silence = await sweepSilences(now)
   const slaTimerCount = await sweepSlaTimerTriggers(now)
   if (
     staleCount > 0 ||
     rescheduledCount > 0 ||
     expiredCount > 0 ||
     assistantExpiredCount > 0 ||
-    unresponsiveCount > 0 ||
+    silence.queued + silence.deferred + silence.expired > 0 ||
     slaTimerCount > 0
   ) {
     log.info(
@@ -847,10 +699,12 @@ export async function sweepWorkflowRuns(now: Date = new Date()): Promise<void> {
         rescheduledCount,
         expiredCount,
         assistantExpiredCount,
-        unresponsiveCount,
+        unresponsiveCount: silence.queued,
+        silence,
         slaTimerCount,
       },
       'workflow-sweep run complete'
     )
   }
+  return silence
 }

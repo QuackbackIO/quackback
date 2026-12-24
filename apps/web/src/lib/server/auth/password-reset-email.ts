@@ -33,15 +33,10 @@ export async function sendPasswordResetLink(user: { id: string }, url: string): 
   }
   const { db } = await import('@/lib/server/db')
   const settings = await db.query.settings.findFirst({ columns: { name: true } })
-  // A request email: the person's own language, then the browser that asked.
-  const { recipientEmailLocale, requestAcceptLanguage } =
-    await import('@/lib/server/email/email-locale')
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
   await sendPasswordResetEmail({
     to,
-    i18n: await recipientEmailLocale(
-      { userId: user.id },
-      { acceptLanguage: await requestAcceptLanguage() }
-    ),
+    i18n: await recipientEmailLocale({ userId: user.id }),
     resetLink: url,
     workspaceName: settings?.name ?? undefined,
   })

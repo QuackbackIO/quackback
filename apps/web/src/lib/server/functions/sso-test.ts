@@ -40,7 +40,12 @@ import {
   type IdentityProviderClaimMapping,
   type ProviderIdentityMapping,
 } from '@/lib/shared/oidc-claim-mapping'
-import { ssoTestResultKey, ssoTestSessionKey } from '@/lib/shared/sso-test-keys'
+import {
+  ssoTestResultKey,
+  ssoTestSessionKey,
+  type SsoTestHintCode,
+  type SsoTestValues,
+} from '@/lib/shared/sso-test-keys'
 
 const TTL_SECONDS = 600
 
@@ -290,6 +295,8 @@ export type SsoTestDiagnostic = {
         ok: false
         stage: HandshakeStage
         errorCode?: string
+        hintCode?: SsoTestHintCode
+        hintValues?: SsoTestValues
         hint: string
         steps: DiagnosticStep[]
         mappingOutcome?: ProfileOutcome

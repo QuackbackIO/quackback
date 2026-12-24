@@ -3,9 +3,12 @@
  * other monitors of the group beside the one it is named after ("Also down",
  * "Up again"), and the affected monitors a Post shows.
  */
+import type { ReactNode } from 'react'
 import type { IntlShape } from 'react-intl'
 import { useIntl } from 'react-intl'
 import type { StatusNotPostedIncident } from '@/lib/client/queries/status'
+import { Written } from '@/components/shared/written'
+import { dotLine, writtenName } from '../written-parts'
 
 type Group = NonNullable<StatusNotPostedIncident['group']>
 type GroupMonitor = Group['monitors'][number]
@@ -20,12 +23,12 @@ export function groupMonitorsLine(
   intl: IntlShape,
   group: Group | null,
   leadDowntimeId: string
-): string | null {
+): ReactNode {
   if (!group) return null
   const others = group.monitors.filter((m) => m.downtimeId !== leadDowntimeId)
-  const down = others.filter(stillDown).map((m) => m.monitorName)
-  const up = others.filter((m) => m.endedAt !== null).map((m) => m.monitorName)
-  const parts = [
+  const down = others.filter(stillDown).map((m) => writtenName(m.monitorName))
+  const up = others.filter((m) => m.endedAt !== null).map((m) => writtenName(m.monitorName))
+  return dotLine([
     down.length > 0
       ? intl.formatMessage(
           { id: 'admin.status.incidents.alsoDown', defaultMessage: 'Also down: {names}' },
@@ -38,8 +41,7 @@ export function groupMonitorsLine(
           { names: intl.formatList(up, { type: 'conjunction' }) }
         )
       : null,
-  ].filter((p): p is string => p !== null)
-  return parts.length > 0 ? parts.join(' · ') : null
+  ])
 }
 
 /** The Affected monitors of a group's shared incident: Name on status page, Friendly name under it. */
@@ -50,9 +52,9 @@ export function GroupAffectedMonitors({ group }: { group: Group }) {
     <ul data-group-monitors="" className="space-y-1">
       {listed.map((m) => (
         <li key={m.downtimeId}>
-          {m.publicName}
+          <Written>{m.publicName}</Written>
           {m.endedAt !== null && (
-            <span className="ml-1.5 text-xs text-muted-foreground">
+            <span className="ms-1.5 text-xs text-muted-foreground">
               {intl.formatMessage({
                 id: 'admin.status.incidents.upAgain',
                 defaultMessage: 'Up again',

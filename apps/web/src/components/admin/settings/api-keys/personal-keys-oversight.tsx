@@ -9,11 +9,11 @@ import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { KeyTable, KeyTableCell, KeyTableHead } from './key-table'
-import { formatDistanceToNow } from 'date-fns'
 import { revokeApiKeyFn } from '@/lib/server/functions/api-keys'
 import { setPersonalKeyPolicyFn } from '@/lib/server/functions/personal-key-policy'
 import type { ManagedApiKey } from '@/lib/server/domains/api-keys/api-key.types'
-import { summarizeDomainAccess } from '@/lib/shared/api-key-scopes'
+import { TimeAgo } from '@/components/ui/time-ago'
+import { summarizeKeyAccess } from './admin-scope-words'
 import type { ApiKey } from '@/lib/shared/types'
 import { creatorLabel, ExpiredTag, isKeyExpired, LONG_DATE } from './key-labels'
 
@@ -52,11 +52,6 @@ const m = defineMessages({
     id: 'apiKeys.personal.revokeLabel',
     defaultMessage: 'Revoke {name}',
   }),
-  settingsRead: { id: 'apiKeys.scopes.settingsReadSummary', defaultMessage: 'Settings (read)' },
-  settingsReadWrite: {
-    id: 'apiKeys.scopes.settingsReadWriteSummary',
-    defaultMessage: 'Settings (read and write)',
-  },
 })
 
 const revoke = (id: ApiKey['id']) => revokeApiKeyFn({ data: { id } })
@@ -97,10 +92,7 @@ export function PersonalKeysOversight({
     }
   }
 
-  const scopesOf = (key: ManagedApiKey) =>
-    summarizeDomainAccess(key.scopes, (level) =>
-      intl.formatMessage(level === 'read' ? m.settingsRead : m.settingsReadWrite)
-    )
+  const scopesOf = (key: ManagedApiKey) => summarizeKeyAccess(intl, key.scopes)
 
   return (
     <>
@@ -133,12 +125,12 @@ export function PersonalKeysOversight({
           <KeyTable>
             <thead>
               <tr>
-                <KeyTableHead className="pl-4 sm:pl-6">{intl.formatMessage(m.key)}</KeyTableHead>
+                <KeyTableHead className="ps-4 sm:ps-6">{intl.formatMessage(m.key)}</KeyTableHead>
                 <KeyTableHead>{intl.formatMessage(m.teammate)}</KeyTableHead>
                 <KeyTableHead>{intl.formatMessage(m.scopes)}</KeyTableHead>
                 <KeyTableHead>{intl.formatMessage(m.expires)}</KeyTableHead>
                 <KeyTableHead>{intl.formatMessage(m.lastUsed)}</KeyTableHead>
-                <KeyTableHead className="pr-4 sm:pr-6">
+                <KeyTableHead className="pe-4 sm:pe-6">
                   <span className="sr-only">{intl.formatMessage(m.actions)}</span>
                 </KeyTableHead>
               </tr>
@@ -146,13 +138,15 @@ export function PersonalKeysOversight({
             <tbody>
               {apiKeys.map((key) => (
                 <tr key={key.id}>
-                  <KeyTableCell className="pl-4 font-medium sm:pl-6">
+                  <KeyTableCell className="ps-4 font-medium sm:ps-6">
                     <span className="flex items-center gap-2">
-                      {key.name}
+                      <span dir="auto">{key.name}</span>
                       {isKeyExpired(key) && <ExpiredTag label={intl.formatMessage(m.expired)} />}
                     </span>
                   </KeyTableCell>
-                  <KeyTableCell>{creatorLabel(intl, key)}</KeyTableCell>
+                  <KeyTableCell>
+                    <span dir="auto">{creatorLabel(intl, key)}</span>
+                  </KeyTableCell>
                   <KeyTableCell className="whitespace-normal text-muted-foreground">
                     {scopesOf(key)}
                   </KeyTableCell>
@@ -162,11 +156,13 @@ export function PersonalKeysOversight({
                       : intl.formatMessage(m.noExpiry)}
                   </KeyTableCell>
                   <KeyTableCell className="text-muted-foreground">
-                    {key.lastUsedAt
-                      ? formatDistanceToNow(key.lastUsedAt, { addSuffix: true })
-                      : intl.formatMessage(m.never)}
+                    {key.lastUsedAt ? (
+                      <TimeAgo date={key.lastUsedAt} />
+                    ) : (
+                      intl.formatMessage(m.never)
+                    )}
                   </KeyTableCell>
-                  <KeyTableCell className="pr-4 text-right sm:pr-6">
+                  <KeyTableCell className="pe-4 text-end sm:pe-6">
                     <Button
                       variant="ghost"
                       size="sm"

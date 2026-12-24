@@ -826,6 +826,25 @@ export interface WidgetConfig {
    *  are recognised. Absent resolves to on where the plan includes visitor
    *  analytics. Only has effect while `visitorAnalytics` resolves to on. */
   visitorDeviceTracking?: boolean
+  /**
+   * Refuse an identity token that carries no expiry. Set once, when the
+   * workspace's signing secret is first created, and by nothing else: no
+   * settings page reads or writes it. Absent means such a token is accepted
+   * and recorded in `tokenExpiryWarning`.
+   */
+  requireTokenExpiry?: boolean
+  /**
+   * The last time an identity token was accepted with no expiry, or with one
+   * more than a day ahead. Written by the identify path, at most once an hour.
+   */
+  tokenExpiryWarning?: WidgetTokenExpiryWarning
+}
+
+/** See {@link WidgetConfig.tokenExpiryWarning}. */
+export interface WidgetTokenExpiryWarning {
+  /** ISO time the token was accepted. */
+  at: string
+  kind: 'missing' | 'too_long'
 }
 
 /**
@@ -856,7 +875,7 @@ export const DEFAULT_MESSENGER_CONFIG: MessengerConfig = {
   enabled: false,
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   offlineMessage: "We're away right now. Leave a message and we'll get back to you by email.",
-  // AI-first: identity on, and Quinn answers when a model is configured.
+  // AI-first: identity on, and Quackback AI answers when a model is configured.
   // Admins pause replies under Automation → Agent. The widget master stays
   // off until Support is turned on (or Show on your website) so a pasted
   // snippet does not go live by itself.
@@ -876,7 +895,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
 }
 
 /**
- * Defaults that were live before Messenger / Quinn replies / changelog tab
+ * Defaults that were live before Messenger / Quackback AI replies / changelog tab
  * flipped on. Stored JSON is merged over this object so missing nested keys
  * stay off. Null/empty blobs pick up {@link DEFAULT_WIDGET_CONFIG} instead.
  */
@@ -996,36 +1015,54 @@ export const DEFAULT_HELP_CENTER_LOCALE_CHROME: HelpCenterLocaleChromeStrings = 
 }
 
 /**
- * Help center locales (domains/languages §2). The default locale is
- * unprefixed (`/hc/...`) and keeps using the top-level `homepageTitle`/
- * `homepageDescription` above -- it needs no chrome entry of its own.
- * Additional locales are URL-prefixed (`/hc/{locale}/...`) and require a
- * `chrome` entry with a non-empty `homepageTitle` before they can be
- * enabled: a locale with no title strings has
- * nothing to show on its own homepage.
+ * The help center's languages, which are the workspace's supported languages
+ * (see settings.languages.ts). The default language's pages are at `/hc/...`
+ * and use the top-level `homepageTitle`/`homepageDescription` above; the
+ * other languages' are at `/hc/{locale}/...`.
  */
 export interface HelpCenterLocalesConfig {
-  /** The workspace's main language (LanguageConfig.mainLanguage). */
+  /** The default language (LanguageConfig.mainLanguage). */
   default: string
-  /** Enabled additional locale codes, each a SupportedLocale. */
+  /** The other supported languages, in the order they were added. */
   additional: string[]
-  /** Chrome strings for additional locales, keyed by locale code. */
+  /**
+   * The additional languages whose pages visitors can open (read through
+   * `openHelpCenterLocales`). Absent, all of them: no language was added since
+   * a new one started to wait for its first published article.
+   */
+  open?: string[]
+  /**
+   * Homepage words of the additional languages. One with none shows the
+   * default language's.
+   */
   chrome: Record<string, HelpCenterLocaleChromeStrings>
 }
 
 /**
- * The workspace's languages. `mainLanguage` is the language the team writes
- * in: help center articles and collections are in it. It is only a default
- * for pages and emails: a person who has not chosen a language and whose
- * browser's language the product does not have gets it. The help center's
- * `locales.default` is kept equal to it.
+ * The workspace's language settings. `mainLanguage` is its default language:
+ * the one the team writes in, so help center articles and collections are in
+ * it. For pages and emails it is only a default: a person who has not chosen
+ * a language and whose browser's language the product does not have gets it.
+ * The help center's `locales.default` is kept equal to it.
+ *
+ * The rest switch automatic translations on; articles have theirs in the
+ * help center config (`autoTranslate.enabled`).
  */
 export interface LanguageConfig {
   mainLanguage: string
+  /** Feedback posts, for a reader whose page language differs from the post's. */
+  translatePosts: boolean
+  /** Changelog entries, as drafts in each supported language. */
+  translateChangelog: boolean
+  /** Conversations with customers who write in another supported language. */
+  translateConversations: boolean
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
+  translatePosts: false,
+  translateChangelog: false,
+  translateConversations: false,
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

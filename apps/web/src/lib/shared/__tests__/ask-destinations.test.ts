@@ -76,6 +76,11 @@ describe('Ask destinations', () => {
       messageId: 'ask.destination.settings_ai_training',
     })
   })
+  it.each(['default language', 'main language'])('finds Languages by %s', (word) => {
+    expect(searchAskDestinations(word, options).map((item) => item.href)).toContain(
+      '/admin/settings/languages'
+    )
+  })
   it('finds custom domains on the Custom domains tab of Settings > Portal', () => {
     const [first] = searchAskDestinations('custom domain', options)
     expect(first).toMatchObject({

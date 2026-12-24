@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { providerFetch } from '@/lib/server/integrations/provider-fetch'
 /**
  * Jira project and issue type listing via REST API.
@@ -21,9 +21,12 @@ export async function listJiraProjects(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Jira projects: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Jira projects: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
@@ -58,9 +61,12 @@ export async function listJiraIssueTypes(
   )
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Jira issue types: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Jira issue types: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

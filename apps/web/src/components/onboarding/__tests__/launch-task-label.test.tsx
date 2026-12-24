@@ -52,11 +52,11 @@ describe('launch task labels', () => {
   })
 
   it.each([
-    [['product_feedback'], false, 'A customer creates a post'],
+    [['product_feedback'], false, 'A customer posts or votes'],
     [['product_feedback'], true, 'A teammate creates a post'],
     [['customer_support', 'product_feedback'], false, 'A customer starts a conversation'],
-    [['help_center'], false, 'A customer finds it helpful'],
-    [['status_page', 'help_center'], false, 'A customer subscribes'],
+    [['help_center'], false, 'A customer finds an article helpful'],
+    [['status_page', 'help_center'], false, 'A customer subscribes to your status page'],
   ] as const)('names the first win for goals %j (private %s): %s', (goals, isPrivate, title) => {
     expect(label(status([...goals], isPrivate), 'first-win')).toBe(title)
   })

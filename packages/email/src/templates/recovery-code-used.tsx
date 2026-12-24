@@ -1,6 +1,6 @@
 import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
-import { typography } from './shared-styles'
+import { typography, utils } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 
 export const SECURITY_EMAIL_MESSAGES = defineEmailMessages({
@@ -125,12 +125,12 @@ export function RecoveryCodeUsedEmail({
       logoUrl={logoUrl}
       i18n={i18n}
     >
-      <Heading style={{ ...typography.h1, textAlign: 'center' }}>{t(M.recoveryHeading)}</Heading>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>
+      <Heading style={typography.h1}>{t(M.recoveryHeading)}</Heading>
+      <Text style={typography.text}>
         {workspace ? t(M.recoveryBodyNamed, { workspace }) : t(M.recoveryBody)}
       </Text>
 
-      <Section style={{ marginTop: '24px', marginBottom: '24px' }}>
+      <Section style={utils.factBox}>
         <Text style={typography.textSmall}>
           <strong>{t(M.when)}</strong> {occurredAt}
         </Text>

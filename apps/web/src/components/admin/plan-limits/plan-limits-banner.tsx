@@ -3,12 +3,18 @@ import { ExclamationCircleIcon, ExclamationTriangleIcon } from '@heroicons/react
 import { useRouterState } from '@tanstack/react-router'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import { planLimitsQueries } from '@/lib/client/queries/plan-limits'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import {
   isPlanLimitsOver,
-  planLimitsBannerCopy,
   planLimitsDateOptions,
   planLimitsShownDay,
 } from '@/lib/shared/billing/plan-limits-copy'
+import { INLINE_DATE_FORMAT } from './plan-limits-dates'
+import {
+  planLimitsBannerWords,
+  planLimitsLinkLabel,
+  planLimitsQuietWords,
+} from './plan-limits-words'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { cn } from '@/lib/shared/utils'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
@@ -18,24 +24,6 @@ import {
   type PlanLimitsBannerLimits,
 } from '@/lib/shared/billing/plan-limits-shown'
 import type { PlanLimitsNotice } from '@/lib/server/domains/plan-limits/plan-limits.notice'
-
-/**
- * A deadline in a heading: "Mon, Nov 23". A deadline reads as a day, never as
- * a duration. Plan limits days are plain calendar dates, formatted in UTC.
- */
-export const DEADLINE_FORMAT: Intl.DateTimeFormatOptions = {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-}
-
-/** A deadline inside a sentence: "Nov 23" (see `planLimitsDateOptions` for the year). */
-export const INLINE_DATE_FORMAT: Intl.DateTimeFormatOptions = {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-}
 
 type BannerLimits = PlanLimitsBannerLimits
 
@@ -49,10 +37,12 @@ export function PlanLimitsBanner(props: {
   pathname: string
 }) {
   const format = useLocalDateFormatter()
+  const intl = useOptionalIntl()
   const { limits } = props
   if (!limits || props.pathname === PLAN_LIMITS_PATH) return null
   const day = planLimitsShownDay(limits)
-  const copy = planLimitsBannerCopy(
+  const copy = planLimitsBannerWords(
+    intl,
     limits,
     format(day, planLimitsDateOptions(day, INLINE_DATE_FORMAT))
   )
@@ -89,7 +79,7 @@ export function PlanLimitsBanner(props: {
               : 'text-warning decoration-warning/60'
           )}
         >
-          {link.label}
+          {planLimitsLinkLabel(intl, link.kind)}
         </a>
       ) : null}
     </div>
@@ -102,22 +92,23 @@ export function PlanLimitsBanner(props: {
  */
 export function PlanLimitsQuiet(props: { limits: BannerLimits | null | undefined }) {
   const format = useLocalDateFormatter()
+  const intl = useOptionalIntl()
   const { limits } = props
   if (!limits || !isPlanLimitsOver(limits) || !limits.graceEndsAt) return null
   const count = planLimitsIssueCount(limits)
   if (limits.phase === 'enforced' && count === 0) return null
-  const plan = limits.planName ? `${limits.planName} plan` : 'Your plan'
   const day = planLimitsShownDay(limits)
-  const date = format(day, planLimitsDateOptions(day, INLINE_DATE_FORMAT))
+  const words = planLimitsQuietWords(
+    intl,
+    limits,
+    count,
+    format(day, planLimitsDateOptions(day, INLINE_DATE_FORMAT))
+  )
   const link = planLimitsLink(limits)
   const text = (
     <>
-      <span className="block truncate font-medium text-foreground">
-        {count > 0 ? `${plan} · ${count} ${count === 1 ? 'issue' : 'issues'}` : plan}
-      </span>
-      <span className="block truncate">
-        {limits.phase === 'grace' ? `Fix by ${date}` : `Paused since ${date}`}
-      </span>
+      <span className="block truncate font-medium text-foreground">{words.plan}</span>
+      <span className="block truncate">{words.when}</span>
     </>
   )
   return link ? (

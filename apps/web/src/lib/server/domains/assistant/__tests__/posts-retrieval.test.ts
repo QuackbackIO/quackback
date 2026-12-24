@@ -208,7 +208,7 @@ describe('postsKnowledgeSource', () => {
         url: '/b/general/posts/post_3',
       },
     })
-    expect(items[0].excerpt.length).toBeLessThanOrEqual(1200)
+    expect(items[0].excerpt.length).toBeLessThanOrEqual(2000)
   })
 
   it('flags a post on a non-anonymous-viewable board as internal', async () => {

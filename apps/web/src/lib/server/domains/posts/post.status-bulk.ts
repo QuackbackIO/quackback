@@ -1,8 +1,8 @@
 /**
- * Change the status of many posts in one request (the inbox bulk bar, the
- * REST API and MCP). Each post goes through the same changeStatus a single
- * change takes, so it gets the same comment, activity, events and follower
- * notices: each follower gets one email per post they follow.
+ * Change the status of many posts in one request (the REST API and MCP). Each
+ * post goes through the same changeStatus a single change takes, so it gets the
+ * same comment, activity, events and follower notices: each follower gets one
+ * email per post they follow.
  *
  * Posts are changed one after another on the server, each in its own
  * transaction: a post is either fully changed (status, comment, notices) or

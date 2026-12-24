@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
 // Board audience — legacy API contract. The internal storage shape is now
 // the BoardAccess matrix (view/comment/submit + segmentIds + approval), but
@@ -61,6 +61,14 @@ const BoardDetailSchema = z.object({
   settings: z.record(z.string(), z.unknown()).meta({ description: 'Board-specific settings' }),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
+})
+
+// Board update response schema (PATCH /boards/:id)
+const BoardUpdateResponseSchema = BoardDetailSchema.extend({
+  readOnly: z.boolean().meta({
+    description: 'Whether the board is closed to new posts',
+    example: false,
+  }),
 })
 
 // Board create response schema (POST /boards)
@@ -240,11 +248,12 @@ registerPath('/boards/{boardId}', {
       },
     },
     responses: {
+      ...errorResponses(409),
       200: {
         description: 'Board updated',
         content: {
           'application/json': {
-            schema: createItemResponseSchema(BoardDetailSchema, 'Updated board'),
+            schema: createItemResponseSchema(BoardUpdateResponseSchema, 'Updated board'),
           },
         },
       },

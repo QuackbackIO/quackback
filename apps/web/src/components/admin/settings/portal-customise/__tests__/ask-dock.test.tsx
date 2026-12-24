@@ -4,7 +4,8 @@
  * reply and Undo. Plain requests are answered here without the server; the
  * rest go to Ask on the server, which may also run Import or step back.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { draftFromLoaded, type PortalDraft } from '../portal-draft'
 
@@ -39,7 +40,7 @@ function setup(props: Partial<Parameters<typeof AskDock>[0]> = {}) {
     onChanged: vi.fn(),
   }
   const dock = () => <AskDock getDraft={() => draft} page="feedback" {...handlers} {...props} />
-  const { rerender } = render(dock())
+  const { rerender } = renderInEnglish(dock())
   return {
     handlers,
     steps,
@@ -185,10 +186,11 @@ describe('AskDock', () => {
     expect(handlers.onImport).toHaveBeenCalledWith('example.com')
   })
 
-  it('shows a refusal or an unavailable reply as is, changing nothing', async () => {
+  it('shows a refusal or an unavailable reply by its code, changing nothing', async () => {
     askFn.mockResolvedValue({
       outcome: 'unavailable',
       handled: 'refused',
+      code: 'aiOff',
       reply: "Ask isn't available here. You can still change everything in the sections above.",
     })
     const { steps } = setup()
@@ -275,7 +277,7 @@ describe('AskDock', () => {
         onOpenSection={onOpenSection}
       />
     )
-    const view = render(dock({ status: 'reading', host: 'example.com', line: '' }))
+    const view = renderInEnglish(dock({ status: 'reading', host: 'example.com', line: '' }))
     askFn.mockResolvedValue({
       outcome: 'import',
       handled: 'model',
@@ -311,7 +313,7 @@ describe('a change made elsewhere (a suggestion used)', () => {
     const after = { ...before, headerName: 'Northwind' }
     handlers.update(() => after)
     cleanup()
-    render(
+    renderInEnglish(
       <AskDock
         getDraft={() => steps.at(-1)!}
         page="feedback"
@@ -331,7 +333,7 @@ describe('a change made elsewhere (a suggestion used)', () => {
   it('says nothing for a notice that changed nothing', () => {
     const { handlers, current } = setup()
     cleanup()
-    render(
+    renderInEnglish(
       <AskDock
         getDraft={current}
         page="feedback"

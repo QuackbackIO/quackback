@@ -9,18 +9,31 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import { useSetLinkedReply, type LinkTargetSummary } from '@/lib/client/queries/status-links'
+import { useIncidentLinkAccess } from './use-incident-link-access'
 import { linkRefusalLabel } from './linked-labels'
+
+export function SharedReplyNotice() {
+  const intl = useIntl()
+  return (
+    <p className="text-xs text-muted-foreground">
+      {intl.formatMessage({
+        id: 'admin.status.links.allAccess',
+        defaultMessage:
+          'To edit or resend this reply, you need permission to view all conversations.',
+      })}
+    </p>
+  )
+}
 
 export function PlannedReply({
   target,
-  canEdit,
   compact = false,
 }: {
   target: LinkTargetSummary
-  canEdit: boolean
   compact?: boolean
 }) {
   const intl = useIntl()
+  const { canLink, canReplyToAll: canEdit } = useIncidentLinkAccess()
   const save = useSetLinkedReply()
   const [body, setBody] = useState(target.reply.body)
   const dirty = body.trim() !== target.reply.body.trim()
@@ -58,12 +71,14 @@ export function PlannedReply({
       </label>
       <Textarea
         id={`reply-${target.id}`}
-        value={body}
+        dir="auto"
+        value={canEdit ? body : target.reply.body}
         onChange={(e) => setBody(e.target.value)}
         readOnly={!canEdit}
         rows={compact ? 4 : 5}
         className="text-sm"
       />
+      {canLink && !canEdit && <SharedReplyNotice />}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
           {target.reply.authorName

@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ReactNode } from 'react'
 import type { IntegrationSettingsEntry } from '../integration-settings-registry'
+import { IntegrationFooter } from '../integration-section'
+import { slackSetup } from '@/integrations/slack/ui/slack-setup'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
@@ -43,12 +45,13 @@ function makeEntry(over: Partial<IntegrationSettingsEntry> = {}): IntegrationSet
     ConnectionActions: ({ isConnected }) => (
       <button type="button">{isConnected ? 'Disconnect' : 'Connect Slack'}</button>
     ),
-    setup: {
-      title: 'Connect your Slack workspace',
-      description: 'Notifications when users submit feedback.',
-      steps: [<p key="1">Authorize Quackback</p>],
-    },
-    renderConfig: () => <p>channel config</p>,
+    setup: slackSetup,
+    renderConfig: () => (
+      <>
+        <p>channel config</p>
+        <IntegrationFooter />
+      </>
+    ),
     ...over,
   } as IntegrationSettingsEntry
 }
@@ -118,7 +121,9 @@ describe('IntegrationDetail before connecting', () => {
 
   it('keeps the setup steps and uses the one-clause catalog description', () => {
     renderDetail()
-    expect(screen.getByText('Authorize Quackback')).toBeInTheDocument()
+    expect(
+      screen.getByText('Authorize Quackback to post messages to your Slack workspace.')
+    ).toBeInTheDocument()
     expect(
       screen.getByText('Send feedback from Slack and get notified about changes.')
     ).toBeInTheDocument()
@@ -147,11 +152,13 @@ describe('IntegrationDetail before connecting', () => {
 })
 
 describe('IntegrationDetail once connected', () => {
-  it('shows Health, the config panel and Disconnect in the header', () => {
+  it('keeps Health visible and places Disconnect below the config in Connection settings', () => {
     const { container } = renderDetail({ data: { ...baseData, integration: connected } })
     expect(screen.getByText('Health')).toBeInTheDocument()
     expect(screen.getByText('channel config')).toBeInTheDocument()
-    expect(within(header(container)).getByRole('button', { name: 'Disconnect' })).toBeTruthy()
+    expect(within(header(container)).queryByRole('button', { name: 'Disconnect' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }))
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeVisible()
     expect(screen.queryByText('Authorize Quackback')).toBeNull()
   })
 

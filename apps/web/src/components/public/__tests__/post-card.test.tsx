@@ -35,6 +35,22 @@ vi.mock('@/lib/client/hooks/use-post-vote', () => ({
     handleVote: vi.fn(),
   }),
 }))
+const translation = vi.hoisted(() => ({
+  on: false,
+  title: null as string | null,
+  asked: [] as Array<{ surface: string; postId: string; enabled: boolean }>,
+}))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePostTranslationOn: () => translation.on,
+}))
+vi.mock('@/lib/client/hooks/use-post-translations', () => ({
+  useListedPostTitle: (surface: string, postId: string, title: string, enabled: boolean) => {
+    translation.asked.push({ surface, postId, enabled })
+    return enabled && translation.title
+      ? { title: translation.title, translated: true }
+      : { title, translated: false }
+  },
+}))
 vi.mock('@/lib/client/hooks/use-ensure-anon-session', () => ({
   useEnsureAnonSession: () => vi.fn(),
 }))
@@ -44,7 +60,12 @@ vi.mock('@/components/public/author-hover-card', () => ({
 
 import { PostCard } from '../post-card'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  translation.on = false
+  translation.title = null
+  translation.asked = []
+})
 
 const statuses: PostStatusEntity[] = [
   { id: 'post_status_open', slug: 'open', name: 'Open', color: '#3b82f6', category: 'active' },
@@ -124,5 +145,56 @@ describe('PostCard in the portal', () => {
   it('does not mark active posts as done', () => {
     const { container } = renderCard()
     expect(container.querySelector('[data-post-id]')).not.toHaveAttribute('data-done')
+  })
+})
+
+describe('direction of what people wrote', () => {
+  it('follows the page on the portal', () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Dark mode' })).not.toHaveAttribute('dir')
+    expect(screen.getByText('Please')).not.toHaveAttribute('dir')
+    expect(screen.getByText('Kaye')).not.toHaveAttribute('dir')
+  })
+
+  it('keeps its own direction in the admin list', () => {
+    renderCard({ onClick: vi.fn(), showAvatar: false })
+    expect(screen.getByRole('heading', { name: 'Dark mode' })).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Please')).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Kaye')).toHaveAttribute('dir', 'auto')
+  })
+})
+
+describe('translated titles', () => {
+  it('shows the translated title in the link, marked with the reader language', () => {
+    translation.on = true
+    translation.title = 'Mode sombre'
+    render(
+      <IntlProvider locale="fr">
+        <PostCard
+          id={'post_1' as PostId}
+          title="Dark mode"
+          content="Please"
+          statusId={'post_status_open' as PostStatusId}
+          statuses={statuses}
+          voteCount={3}
+          commentCount={0}
+          authorName="Kaye"
+          createdAt={new Date('2026-10-01')}
+          boardSlug="ideas"
+          tags={[]}
+        />
+      </IntlProvider>
+    )
+    const link = screen.getByRole('link', { name: 'Mode sombre' })
+    expect(link).toHaveAttribute('lang', 'fr')
+    expect(translation.asked).toContainEqual({ surface: 'portal', postId: 'post_1', enabled: true })
+  })
+
+  it('never asks in the admin list', () => {
+    translation.on = true
+    translation.title = 'Mode sombre'
+    renderCard({ onClick: vi.fn() })
+    expect(screen.getByText('Dark mode')).toBeTruthy()
+    expect(translation.asked.every((a) => !a.enabled)).toBe(true)
   })
 })

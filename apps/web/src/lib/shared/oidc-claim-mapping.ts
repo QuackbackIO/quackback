@@ -268,3 +268,14 @@ export function getClaimByPath(claims: Record<string, unknown>, path: string): u
 export function isAffirmativeClaim(value: unknown): boolean {
   return value === true || (typeof value === 'string' && value.toLowerCase() === 'true')
 }
+
+/**
+ * Whether a boolean-ish claim says no, as opposed to saying nothing.
+ *
+ * Negative is literal `false` or the exact (case-insensitive) string
+ * `"false"`. An absent claim is neither affirmative nor negative: many
+ * providers never send `email_verified`, and silence is not a statement.
+ */
+export function isNegativeClaim(value: unknown): boolean {
+  return value === false || (typeof value === 'string' && value.toLowerCase() === 'false')
+}

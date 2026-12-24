@@ -3,7 +3,8 @@ import { FormattedMessage } from 'react-intl'
 import { ChevronRightIcon } from '@heroicons/react/24/outline'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
-import { HelpCenterLanguageLabel, contentLangProps } from './help-center-category-grid'
+import { HelpCenterLanguageLabel } from './help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 export interface RelatedArticleLink {
   id: string
@@ -51,7 +52,7 @@ export function HelpCenterRelatedArticles({ articles, locale }: HelpCenterRelate
             <span className="min-w-0">
               <span className="flex items-center gap-2">
                 <span
-                  {...contentLangProps(article.locale, pageLocale)}
+                  {...contentLangProps(article.locale)}
                   className="truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary-ink"
                 >
                   {article.title}
@@ -60,14 +61,14 @@ export function HelpCenterRelatedArticles({ articles, locale }: HelpCenterRelate
               </span>
               {article.description && (
                 <span
-                  {...contentLangProps(article.locale, pageLocale)}
+                  {...contentLangProps(article.locale)}
                   className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground"
                 >
                   {article.description}
                 </span>
               )}
             </span>
-            <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary-ink" />
+            <ChevronRightIcon className="rtl:-scale-x-100 mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary-ink" />
           </Link>
         ))}
       </div>

@@ -1,5 +1,5 @@
 {
-  "workspaceVersion": "0.16.1",
+  "workspaceVersion": "0.18.0",
   "ai": {
     "keys": [
       {
@@ -94,6 +94,18 @@
       },
       {
         "key": "AI_CLASSIFICATION_MODEL",
+        "kind": "model",
+        "group": "models",
+        "sensitive": false
+      },
+      {
+        "key": "AI_POST_TRANSLATION_MODEL",
+        "kind": "model",
+        "group": "models",
+        "sensitive": false
+      },
+      {
+        "key": "AI_WORKFLOW_TRANSLATION_MODEL",
         "kind": "model",
         "group": "models",
         "sensitive": false

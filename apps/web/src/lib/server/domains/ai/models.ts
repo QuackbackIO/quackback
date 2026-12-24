@@ -21,7 +21,7 @@ export type ChatFeature =
   | 'merge'
   | 'helpCenterAnswers'
   | 'helpCenterTranslate'
-  // The in-product AI agent (Quinn). No per-feature model override today: it
+  // The in-product AI agent (Quackback AI). No per-feature model override today: it
   // rides the chat role default so BYOK config stays one dial.
   | 'assistant'
   // Two-way inbox translation (P2-D.1): customer-language detection plus the
@@ -31,6 +31,11 @@ export type ChatFeature =
   // Phase 1): one structured-output call per classification moment, over all
   // ai_detect=true attributes for a conversation.
   | 'classification'
+  // Feedback post titles and bodies translated for a visitor reading in
+  // another language.
+  | 'postTranslation'
+  // Workflow (bot) messages translated into the customer's language when sent.
+  | 'workflowTranslation'
 
 /**
  * Resolve an effective model: per-feature override wins over the role default;
@@ -64,6 +69,8 @@ export function getChatModel(feature: ChatFeature): string | null {
     assistant: config.aiAssistantModel,
     inboxTranslation: config.aiInboxTranslationModel,
     classification: config.aiClassificationModel,
+    postTranslation: config.aiPostTranslationModel,
+    workflowTranslation: config.aiWorkflowTranslationModel,
   }
   return resolveModel(overrides[feature], config.aiChatModel)
 }

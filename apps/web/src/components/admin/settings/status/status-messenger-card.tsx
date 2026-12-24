@@ -64,6 +64,7 @@ export function StatusMessengerCard({ settings, onChange, disabled }: StatusMess
         value={settings.messengerBanner}
         onChange={(messengerBanner) => onChange({ messengerBanner })}
         options={options}
+        threeAcross
         disabled={disabled}
       />
     </SettingsCard>

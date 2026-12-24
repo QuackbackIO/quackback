@@ -11,7 +11,11 @@ import {
   confirmAssistantDocumentUploadFn,
   startAssistantDocumentUploadFn,
 } from '@/lib/server/functions/assistant-documents'
-import type { KnowledgeDocumentMimeType } from '@/lib/shared/assistant/knowledge-documents'
+import {
+  isKnowledgeUploadRefusal,
+  type KnowledgeDocumentMimeType,
+  type KnowledgeUploadRefusal,
+} from '@/lib/shared/assistant/knowledge-documents'
 import { sendUploadRequest } from './upload-request'
 
 export interface DocumentUploadInput {
@@ -22,13 +26,21 @@ export interface DocumentUploadInput {
   onProgress?: (fraction: number) => void
 }
 
-export type DocumentUploadResult = { ok: true } | { ok: false; error: string | null }
+/** A refusal keeps the server's words and its code; the screen words the code. */
+export type DocumentUploadResult =
+  { ok: true } | { ok: false; error: string | null; code: KnowledgeUploadRefusal | null }
 
-function refusal(json: unknown): string | null {
-  if (json && typeof json === 'object' && 'error' in json && typeof json.error === 'string') {
-    return json.error
+function refusal(json: unknown): {
+  ok: false
+  error: string | null
+  code: KnowledgeUploadRefusal | null
+} {
+  const body = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
+  return {
+    ok: false,
+    error: typeof body.error === 'string' ? body.error : null,
+    code: isKnowledgeUploadRefusal(body.code) ? body.code : null,
   }
-  return null
 }
 
 export async function uploadKnowledgeDocument(
@@ -38,7 +50,7 @@ export async function uploadKnowledgeDocument(
   const started = await startAssistantDocumentUploadFn({
     data: { fileName: file.name, mimeType, byteSize: file.size, replaceId },
   })
-  if (!started.ok) return { ok: false, error: started.error }
+  if (!started.ok) return { ok: false, error: started.error, code: started.code }
 
   if (started.mode === 'direct') {
     const params = new URLSearchParams({ fileName: file.name })
@@ -50,9 +62,7 @@ export async function uploadKnowledgeDocument(
       contentType: mimeType,
       onProgress,
     })
-    if (response.status < 200 || response.status >= 300) {
-      return { ok: false, error: refusal(response.json) }
-    }
+    if (response.status < 200 || response.status >= 300) return refusal(response.json)
     return { ok: true }
   }
 
@@ -64,9 +74,7 @@ export async function uploadKnowledgeDocument(
     onProgress,
   })
   // Local storage reads the bytes and says why it refused them (not a PDF).
-  if (response.status < 200 || response.status >= 300) {
-    return { ok: false, error: refusal(response.json) }
-  }
+  if (response.status < 200 || response.status >= 300) return refusal(response.json)
   const confirmed = await confirmAssistantDocumentUploadFn({
     data: {
       key: started.key,
@@ -76,6 +84,6 @@ export async function uploadKnowledgeDocument(
       replaceId,
     },
   })
-  if (!confirmed.ok) return { ok: false, error: confirmed.error }
+  if (!confirmed.ok) return { ok: false, error: confirmed.error, code: confirmed.code }
   return { ok: true }
 }

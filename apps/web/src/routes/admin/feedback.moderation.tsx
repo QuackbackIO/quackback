@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -61,6 +62,7 @@ export const Route = createFileRoute('/admin/feedback/moderation')({
 })
 
 function ModerationPage() {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const [pendingId, setPendingId] = useState<string | null>(null)
 
@@ -82,7 +84,12 @@ function ModerationPage() {
   }
 
   const onError = () => {
-    toast.error('This item was already handled. Refreshing the queue.')
+    toast.error(
+      intl.formatMessage({
+        id: 'admin.feedback.moderation.thisItemWasAlready',
+        defaultMessage: 'This item was already handled. Refreshing the queue.',
+      })
+    )
     invalidateAfterDecision()
   }
 
@@ -114,10 +121,17 @@ function ModerationPage() {
   const comments = commentsQuery.data?.comments ?? []
   const total = posts.length + comments.length
   const loading = postsQuery.isLoading || commentsQuery.isLoading
+  const anonymous = intl.formatMessage({
+    id: 'admin.feedback.moderation.anonymous',
+    defaultMessage: 'Anonymous',
+  })
 
   return (
     <InboxLayout
-      headerTitle="Feedback"
+      headerTitle={intl.formatMessage({
+        id: 'admin.feedback.moderation.feedbackTitle',
+        defaultMessage: 'Feedback',
+      })}
       filters={
         <InboxFiltersPanel
           filters={filters}
@@ -131,7 +145,12 @@ function ModerationPage() {
       }
     >
       <div className="max-w-5xl w-full px-3 pt-3.5 pb-6 space-y-6">
-        <PageHeader title="Moderation" />
+        <PageHeader
+          title={intl.formatMessage({
+            id: 'admin.feedback.moderation.moderation',
+            defaultMessage: 'Moderation',
+          })}
+        />
 
         {loading ? (
           <div className="flex justify-center py-12">
@@ -141,8 +160,14 @@ function ModerationPage() {
           <div className="rounded-xl border border-border/50 bg-card">
             <EmptyState
               icon={ShieldCheckIcon}
-              title="Nothing to review"
-              description="Posts and comments held for approval appear here."
+              title={intl.formatMessage({
+                id: 'admin.feedback.moderation.nothingToReview',
+                defaultMessage: 'Nothing to review',
+              })}
+              description={intl.formatMessage({
+                id: 'admin.feedback.moderation.postsAndCommentsHeld',
+                defaultMessage: 'Posts and comments held for approval appear here.',
+              })}
               size="compact"
             />
           </div>
@@ -151,7 +176,11 @@ function ModerationPage() {
             {posts.length > 0 && (
               <section>
                 <h2 className="text-sm font-medium text-muted-foreground mb-3">
-                  Pending posts ({posts.length})
+                  <FormattedMessage
+                    id="admin.feedback.moderation.pendingPosts"
+                    defaultMessage={'Pending posts ({count})'}
+                    values={{ count: posts.length }}
+                  />
                 </h2>
                 <ul className="space-y-3">
                   {posts.map((post) => (
@@ -160,7 +189,7 @@ function ModerationPage() {
                       className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium truncate">
+                        <p dir="auto" className="font-medium truncate">
                           <Link
                             to="/admin/feedback"
                             search={{ post: post.id as string }}
@@ -170,9 +199,16 @@ function ModerationPage() {
                           </Link>
                         </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          by {post.authorName ?? 'Anonymous'} in {post.boardName}
+                          <FormattedMessage
+                            id="admin.feedback.moderation.postBy"
+                            defaultMessage="by {author} in {board}"
+                            values={{
+                              author: <span dir="auto">{post.authorName ?? anonymous}</span>,
+                              board: <span dir="auto">{post.boardName}</span>,
+                            }}
+                          />
                         </p>
-                        <p className="mt-1 text-sm text-muted-foreground line-clamp-2">
+                        <p dir="auto" className="mt-1 text-sm text-muted-foreground line-clamp-2">
                           {post.content}
                         </p>
                       </div>
@@ -185,7 +221,10 @@ function ModerationPage() {
                           }}
                           disabled={pendingId === post.id}
                         >
-                          Approve
+                          <FormattedMessage
+                            id="admin.feedback.moderation.approve"
+                            defaultMessage="Approve"
+                          />
                         </Button>
                         <Button
                           size="sm"
@@ -196,7 +235,10 @@ function ModerationPage() {
                           }}
                           disabled={pendingId === post.id}
                         >
-                          Reject
+                          <FormattedMessage
+                            id="admin.feedback.moderation.reject"
+                            defaultMessage="Reject"
+                          />
                         </Button>
                       </div>
                     </li>
@@ -208,7 +250,11 @@ function ModerationPage() {
             {comments.length > 0 && (
               <section>
                 <h2 className="text-sm font-medium text-muted-foreground mb-3">
-                  Pending comments ({comments.length})
+                  <FormattedMessage
+                    id="admin.feedback.moderation.pendingComments"
+                    defaultMessage={'Pending comments ({count})'}
+                    values={{ count: comments.length }}
+                  />
                 </h2>
                 <ul className="space-y-3">
                   {comments.map((comment) => (
@@ -218,21 +264,35 @@ function ModerationPage() {
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-muted-foreground">
-                          on{' '}
-                          <Link
-                            to="/admin/feedback"
-                            search={{ post: comment.postId as string }}
-                            hash={`comment-${comment.id}`}
-                            className="font-medium text-foreground hover:underline"
-                          >
-                            {comment.postTitle}
-                          </Link>{' '}
-                          in {comment.boardName}
+                          <FormattedMessage
+                            id="admin.feedback.moderation.commentOn"
+                            defaultMessage="on <link>{title}</link> in {board}"
+                            values={{
+                              title: <span dir="auto">{comment.postTitle}</span>,
+                              board: <span dir="auto">{comment.boardName}</span>,
+                              link: (chunks) => (
+                                <Link
+                                  to="/admin/feedback"
+                                  search={{ post: comment.postId as string }}
+                                  hash={`comment-${comment.id}`}
+                                  className="font-medium text-foreground hover:underline"
+                                >
+                                  {chunks}
+                                </Link>
+                              ),
+                            }}
+                          />
                         </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          by {comment.authorName ?? 'Anonymous'}
+                          <FormattedMessage
+                            id="admin.feedback.moderation.commentBy"
+                            defaultMessage="by {author}"
+                            values={{
+                              author: <span dir="auto">{comment.authorName ?? anonymous}</span>,
+                            }}
+                          />
                         </p>
-                        <div className="mt-1 text-sm text-foreground line-clamp-3">
+                        <div dir="auto" className="mt-1 text-sm text-foreground line-clamp-3">
                           <CommentContent
                             content={comment.content}
                             contentJson={comment.contentJson as TiptapContent | null}
@@ -248,7 +308,10 @@ function ModerationPage() {
                           }}
                           disabled={pendingId === comment.id}
                         >
-                          Approve
+                          <FormattedMessage
+                            id="admin.feedback.moderation.approve2"
+                            defaultMessage="Approve"
+                          />
                         </Button>
                         <Button
                           size="sm"
@@ -259,7 +322,10 @@ function ModerationPage() {
                           }}
                           disabled={pendingId === comment.id}
                         >
-                          Reject
+                          <FormattedMessage
+                            id="admin.feedback.moderation.reject2"
+                            defaultMessage="Reject"
+                          />
                         </Button>
                       </div>
                     </li>

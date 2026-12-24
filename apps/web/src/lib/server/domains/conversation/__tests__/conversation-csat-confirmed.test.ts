@@ -1,6 +1,6 @@
 /**
  * Real-DB coverage for the resolved_confirmed CSAT trigger: a positive rating
- * while Quinn's active involvement already answered counts as the customer's
+ * while Quackback AI's active involvement already answered counts as the customer's
  * explicit affirmation (§ recordOutcome, otherwise unreachable pre-CSAT). The
  * confirm runs from a queued reaction, possibly late, so it acts only on the
  * involvement the rating was given about: the one open when it was submitted.
@@ -101,7 +101,7 @@ describe.skipIf(!fixture.available)('confirmResolutionFromCsat (real DB, rolled 
   it('a late confirm never confirms an involvement opened after the rating', async () => {
     const conversationId = await seedConversation()
     // The rating (10:20) was about the first involvement, which has since
-    // handed off; Quinn engaged again at 10:40 and has answered.
+    // handed off; Quackback AI engaged again at 10:40 and has answered.
     const rated = await seedInvolvement(conversationId, at('10:10'), {
       createdAt: at('10:00'),
       status: 'handed_off',

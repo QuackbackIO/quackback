@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { IntlProvider } from 'react-intl'
 import type { UseFormReturn } from 'react-hook-form'
 import type { ArticleId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -44,6 +45,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/server/functions/help-center-article-languages', () => ({
   getArticleLanguagesFn: (...args: unknown[]) => mocks.getArticleLanguagesFn(...args),
 }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({ useCanOpenSettingsPage: () => true }))
 vi.mock('../article-translation-pane', () => ({
   articleLanguagesKey: (id: string) => ['help-center', 'article-languages', id],
   ArticleTranslationPane: ({
@@ -73,7 +75,9 @@ function renderModal(onClose: () => void = () => {}) {
   const queryClient = new QueryClient()
   return render(
     <QueryClientProvider client={queryClient}>
-      <ArticleModalContent articleId={ARTICLE_ID} onClose={onClose} />
+      <IntlProvider locale="en" defaultLocale="en">
+        <ArticleModalContent articleId={ARTICLE_ID} onClose={onClose} />
+      </IntlProvider>
     </QueryClientProvider>
   )
 }
@@ -164,7 +168,7 @@ describe('ArticleModalContent', () => {
     const bar = await screen.findByRole('tablist', { name: 'Article languages' })
     const tabs = bar.querySelectorAll('[role="tab"]')
     expect([...tabs].map((t) => t.textContent)).toEqual([
-      'EnglishMain',
+      'EnglishDefault',
       'FrançaisPublished',
       'DeutschNeeds update',
       'EspañolNot translated',

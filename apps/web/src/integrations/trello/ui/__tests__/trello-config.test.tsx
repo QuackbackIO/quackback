@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 const calls: string[] = []
 const updateIntegration = vi.fn()
@@ -76,7 +77,7 @@ vi.mock('@/integrations/trello/server/functions', () => ({
 import { TrelloConfig } from '../trello-config'
 
 function renderConfig(config: Record<string, unknown>) {
-  return render(
+  return renderInEnglish(
     <TrelloConfig
       integrationId="int_1"
       initialConfig={{ boardId: 'board-1', ...config }}

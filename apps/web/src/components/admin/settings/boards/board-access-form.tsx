@@ -8,6 +8,8 @@ import {
   type CSSProperties,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { plainList } from '@/lib/shared/i18n'
 import { useForm } from 'react-hook-form'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -74,8 +76,8 @@ import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
 interface TierMeta {
   id: AccessTier
-  label: string
-  blurb: string
+  label: MessageDescriptor
+  blurb: MessageDescriptor
   icon: React.ComponentType<{ className?: string }>
 }
 
@@ -83,42 +85,95 @@ interface TierMeta {
 const TIERS: readonly TierMeta[] = [
   {
     id: 'anonymous',
-    label: 'Everyone',
-    blurb: 'No sign-in needed',
+    label: { id: 'admin.settings.channels.boardAccess.tierEveryone', defaultMessage: 'Everyone' },
+    blurb: {
+      id: 'admin.settings.channels.boardAccess.tierEveryoneBlurb',
+      defaultMessage: 'No sign-in needed',
+    },
     icon: GlobeAltIcon,
   },
   {
     id: 'authenticated',
-    label: 'Signed-in users',
-    blurb: 'Any signed-in user',
+    label: {
+      id: 'admin.settings.channels.boardAccess.tierSignedIn',
+      defaultMessage: 'Signed-in users',
+    },
+    blurb: {
+      id: 'admin.settings.channels.boardAccess.tierSignedInBlurb',
+      defaultMessage: 'Any signed-in user',
+    },
     icon: UsersIcon,
   },
   {
     id: 'segments',
-    label: 'Specific segments',
-    blurb: 'Specific audiences',
+    label: {
+      id: 'admin.settings.channels.boardAccess.tierSegments',
+      defaultMessage: 'Specific segments',
+    },
+    blurb: {
+      id: 'admin.settings.channels.boardAccess.tierSegmentsBlurb',
+      defaultMessage: 'Specific audiences',
+    },
     icon: TagIcon,
   },
   {
     id: 'team',
-    label: 'Team only',
-    blurb: 'Workspace members',
+    label: { id: 'admin.settings.channels.boardAccess.tierTeam', defaultMessage: 'Team only' },
+    blurb: {
+      id: 'admin.settings.channels.boardAccess.tierTeamBlurb',
+      defaultMessage: 'Workspace members',
+    },
     icon: LockClosedIcon,
   },
 ] as const
 
 interface ActionMeta {
   id: 'view' | 'vote' | 'comment' | 'submit'
-  label: string
-  sub: string
+  label: MessageDescriptor
+  sub: MessageDescriptor
   icon: React.ComponentType<{ className?: string }>
 }
 
 const ACTIONS: readonly ActionMeta[] = [
-  { id: 'view', label: 'View', sub: 'See posts and discussion', icon: EyeIcon },
-  { id: 'vote', label: 'Vote', sub: 'Upvote posts to signal interest', icon: HandThumbUpIcon },
-  { id: 'comment', label: 'Comment', sub: 'Reply on existing posts', icon: ChatBubbleLeftIcon },
-  { id: 'submit', label: 'Submit posts', sub: 'Create new feedback', icon: PaperAirplaneIcon },
+  {
+    id: 'view',
+    label: { id: 'admin.settings.channels.boardAccess.actionView', defaultMessage: 'View' },
+    sub: {
+      id: 'admin.settings.channels.boardAccess.actionViewSub',
+      defaultMessage: 'See posts and discussion',
+    },
+    icon: EyeIcon,
+  },
+  {
+    id: 'vote',
+    label: { id: 'admin.settings.channels.boardAccess.actionVote', defaultMessage: 'Vote' },
+    sub: {
+      id: 'admin.settings.channels.boardAccess.actionVoteSub',
+      defaultMessage: 'Upvote posts to signal interest',
+    },
+    icon: HandThumbUpIcon,
+  },
+  {
+    id: 'comment',
+    label: { id: 'admin.settings.channels.boardAccess.actionComment', defaultMessage: 'Comment' },
+    sub: {
+      id: 'admin.settings.channels.boardAccess.actionCommentSub',
+      defaultMessage: 'Reply on existing posts',
+    },
+    icon: ChatBubbleLeftIcon,
+  },
+  {
+    id: 'submit',
+    label: {
+      id: 'admin.settings.channels.boardAccess.actionSubmit',
+      defaultMessage: 'Submit posts',
+    },
+    sub: {
+      id: 'admin.settings.channels.boardAccess.actionSubmitSub',
+      defaultMessage: 'Create new feedback',
+    },
+    icon: PaperAirplaneIcon,
+  },
 ] as const
 
 type ActionId = (typeof ACTIONS)[number]['id']
@@ -126,8 +181,8 @@ type PresetName = 'public' | 'private' | 'custom'
 
 interface PresetMeta {
   id: Exclude<PresetName, 'custom'>
-  label: string
-  description: string
+  label: MessageDescriptor
+  description: MessageDescriptor
   icon: React.ComponentType<{ className?: string }>
   tiers: Record<ActionId, AccessTier>
 }
@@ -147,15 +202,21 @@ function tiersForPreset(id: Exclude<PresetName, 'custom'>): Record<ActionId, Acc
 export const PRESET_META: readonly PresetMeta[] = [
   {
     id: 'public',
-    label: 'Everyone',
-    description: 'Anyone can view. Sign-in is required to vote, comment, or submit.',
+    label: { id: 'admin.settings.channels.boardAccess.presetEveryone', defaultMessage: 'Everyone' },
+    description: {
+      id: 'admin.settings.channels.boardAccess.presetEveryoneDescription',
+      defaultMessage: 'Anyone can view. Sign-in is required to vote, comment, or submit.',
+    },
     icon: GlobeAltIcon,
     tiers: tiersForPreset('public'),
   },
   {
     id: 'private',
-    label: 'Team only',
-    description: 'Only workspace members can access this board. Hidden from the portal.',
+    label: { id: 'admin.settings.channels.boardAccess.presetTeam', defaultMessage: 'Team only' },
+    description: {
+      id: 'admin.settings.channels.boardAccess.presetTeamDescription',
+      defaultMessage: 'Only workspace members can access this board. Hidden from the portal.',
+    },
     icon: LockClosedIcon,
     tiers: tiersForPreset('private'),
   },
@@ -212,11 +273,15 @@ const AUTOSAVE_DELAY_MS = 400
  * not a tier: the Comment row still decides who may comment at all, and this
  * narrows that set per post.
  */
-const REPLY_POLICY_LABEL = 'Only the post author and team members can reply'
+const REPLY_POLICY_LABEL: MessageDescriptor = {
+  id: 'admin.settings.channels.boardAccess.replyPolicy',
+  defaultMessage: 'Only the post author and team members can reply',
+}
 
 // ─── Main form ────────────────────────────────────────────────────────
 
 export function BoardAccessForm({ board }: BoardAccessFormProps) {
+  const intl = useIntl()
   const mutation = useUpdateBoardAccess()
   const segmentsQuery = useSegments()
   const segments: SegmentItem[] = useMemo(
@@ -406,14 +471,22 @@ export function BoardAccessForm({ board }: BoardAccessFormProps) {
     <form onSubmit={(e) => e.preventDefault()} className="space-y-6">
       <div className="space-y-4">
         <p className="text-[13px] text-muted-foreground">
-          Pick a preset, or change any cell to fine-tune.
+          <FormattedMessage
+            id="admin.settings.channels.boardAccess.pickPreset"
+            defaultMessage="Pick a preset, or change any cell to fine-tune."
+          />
         </p>
 
         <PresetGrid active={activePreset} onSelect={handlePresetClick} />
       </div>
 
       <div className="space-y-4">
-        <span className="block text-sm font-semibold">Per-action permissions</span>
+        <span className="block text-sm font-semibold">
+          <FormattedMessage
+            id="admin.settings.channels.boardAccess.perAction"
+            defaultMessage="Per-action permissions"
+          />
+        </span>
 
         <Matrix
           values={values}
@@ -431,26 +504,34 @@ export function BoardAccessForm({ board }: BoardAccessFormProps) {
           <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
             <GlobeAltIcon className="h-3 w-3 shrink-0" />
             <span>
-              Workspace policy disables the <span className="text-foreground">Everyone</span> tier
-              for:{' '}
-              <span className="text-foreground">
-                {wsBlockedActions.map((a) => a.label).join(', ')}
-              </span>
-              .
+              <FormattedMessage
+                id="admin.settings.channels.boardAccess.anonymousOff"
+                defaultMessage="Workspace policy disables the <b>Everyone</b> tier for: <b>{actions}</b>."
+                values={{
+                  actions: plainList(
+                    intl,
+                    wsBlockedActions.map((a) => intl.formatMessage(a.label))
+                  ),
+                  b: (chunks) => <span className="text-foreground">{chunks}</span>,
+                }}
+              />
             </span>
             <Link
               to="/admin/settings/security/authentication"
               search={{ tab: 'portal-access' }}
-              className={`${INLINE_LINK} ml-auto whitespace-nowrap`}
+              className={`${INLINE_LINK} ms-auto whitespace-nowrap`}
             >
-              Workspace access →
+              <FormattedMessage
+                id="admin.settings.channels.boardAccess.workspaceAccess"
+                defaultMessage="Workspace access →"
+              />
             </Link>
           </div>
         )}
       </div>
 
       <SettingRow
-        label={REPLY_POLICY_LABEL}
+        label={intl.formatMessage(REPLY_POLICY_LABEL)}
         htmlFor="board-reply-policy"
         control={
           <Switch
@@ -463,12 +544,18 @@ export function BoardAccessForm({ board }: BoardAccessFormProps) {
 
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <ShieldCheckIcon className="h-3 w-3" />
-        Team members and admins always have full access. They bypass these rules.
+        <FormattedMessage
+          id="admin.settings.channels.boardAccess.teamBypass"
+          defaultMessage="Team members and admins always have full access. They bypass these rules."
+        />
       </p>
 
       {segsError && (
         <p role="alert" className="text-xs text-destructive">
-          Some rules use Segments but no segments are selected.
+          <FormattedMessage
+            id="admin.settings.channels.boardAccess.segmentsMissing"
+            defaultMessage="Some rules use Segments but no segments are selected."
+          />
         </p>
       )}
     </form>
@@ -483,14 +570,15 @@ interface PresetGridProps {
 }
 
 function PresetGrid({ active, onSelect }: PresetGridProps) {
+  const intl = useIntl()
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       {PRESET_META.map((p) => (
         <PresetCard
           key={p.id}
           active={active === p.id}
-          label={p.label}
-          description={p.description}
+          label={intl.formatMessage(p.label)}
+          description={intl.formatMessage(p.description)}
           icon={<p.icon className="h-3 w-3" />}
           onClick={() => onSelect(p.id)}
         />
@@ -517,7 +605,7 @@ function PresetCard({ active, label, description, icon, onClick }: PresetCardPro
       aria-label={label}
       aria-pressed={active}
       className={cn(
-        'flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors',
+        'flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-start transition-colors',
         active
           ? 'border-primary bg-primary/10'
           : 'border-border bg-muted/30 hover:bg-muted/60 cursor-pointer'
@@ -526,7 +614,7 @@ function PresetCard({ active, label, description, icon, onClick }: PresetCardPro
       <div className="flex items-center gap-1.5">
         <span className={active ? 'text-primary' : 'text-muted-foreground'}>{icon}</span>
         <span className={cn('text-xs font-semibold', active && 'text-primary')}>{label}</span>
-        {active && <CheckIcon className="ml-auto h-3 w-3 text-primary" />}
+        {active && <CheckIcon className="ms-auto h-3 w-3 text-primary" />}
       </div>
       <span className="text-xs leading-snug text-muted-foreground">{description}</span>
     </button>
@@ -538,14 +626,22 @@ interface CustomStatusCardProps {
 }
 
 function CustomStatusCard({ active }: CustomStatusCardProps) {
+  const intl = useIntl()
+  const custom = intl.formatMessage({
+    id: 'admin.settings.channels.boardAccess.custom',
+    defaultMessage: 'Custom',
+  })
   return (
     <div
       role="status"
-      aria-label="Custom"
+      aria-label={custom}
       aria-pressed={active}
-      title="Tweak any cell below to enter Custom."
+      title={intl.formatMessage({
+        id: 'admin.settings.channels.boardAccess.customHint',
+        defaultMessage: 'Tweak any cell below to enter Custom.',
+      })}
       className={cn(
-        'flex cursor-default flex-col items-stretch gap-1 rounded-lg border border-dashed px-3 py-2.5 text-left transition-colors',
+        'flex cursor-default flex-col items-stretch gap-1 rounded-lg border border-dashed px-3 py-2.5 text-start transition-colors',
         active ? 'border-primary bg-primary/10' : 'border-border bg-transparent opacity-60'
       )}
     >
@@ -553,11 +649,14 @@ function CustomStatusCard({ active }: CustomStatusCardProps) {
         <span className={active ? 'text-primary' : 'text-muted-foreground'}>
           <PencilSquareIcon className="h-3 w-3" />
         </span>
-        <span className={cn('text-xs font-semibold', active && 'text-primary')}>Custom</span>
-        {active && <CheckIcon className="ml-auto h-3 w-3 text-primary" />}
+        <span className={cn('text-xs font-semibold', active && 'text-primary')}>{custom}</span>
+        {active && <CheckIcon className="ms-auto h-3 w-3 text-primary" />}
       </div>
       <span className="text-xs leading-snug text-muted-foreground">
-        Set when any cell deviates from a preset.
+        <FormattedMessage
+          id="admin.settings.channels.boardAccess.customDescription"
+          defaultMessage="Set when any cell deviates from a preset."
+        />
       </span>
     </div>
   )
@@ -588,6 +687,7 @@ function Matrix({
   onClosePicker,
   onSegsChange,
 }: MatrixProps) {
+  const intl = useIntl()
   return (
     // Mobile: the fixed 5-col grid can't crush below ~560px, so let it scroll
     // horizontally instead. The negative margin lets the scroll area bleed to
@@ -596,25 +696,35 @@ function Matrix({
       <div
         className="min-w-[560px] overflow-hidden rounded-lg border bg-muted/20"
         role="grid"
-        aria-label="Permissions matrix"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.channels.boardAccess.matrix',
+          defaultMessage: 'Permissions matrix',
+        })}
       >
         <div
           className="grid min-w-[560px] bg-muted/40 border-b text-xs text-muted-foreground"
           style={{ gridTemplateColumns: '1.5fr repeat(4, 1fr)' }}
         >
-          <div className="px-4 py-2.5 font-medium">Action</div>
+          <div className="px-4 py-2.5 font-medium">
+            <FormattedMessage
+              id="admin.settings.channels.boardAccess.action"
+              defaultMessage="Action"
+            />
+          </div>
           {TIERS.map((t) => (
             <div
               key={t.id}
-              className="flex flex-col items-center justify-start gap-0.5 border-l px-1 py-2.5 text-center"
+              className="flex flex-col items-center justify-start gap-0.5 border-s px-1 py-2.5 text-center"
             >
               <div className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-foreground">
                 <span className="text-muted-foreground">
                   <t.icon className="h-3 w-3" />
                 </span>
-                {t.label}
+                {intl.formatMessage(t.label)}
               </div>
-              <div className="text-xs text-muted-foreground tracking-normal">{t.blurb}</div>
+              <div className="text-xs text-muted-foreground tracking-normal">
+                {intl.formatMessage(t.blurb)}
+              </div>
             </div>
           ))}
         </div>
@@ -667,6 +777,7 @@ function MatrixRow({
   onClosePicker,
   onSegsChange,
 }: MatrixRowProps) {
+  const intl = useIntl()
   const segCellRef = useRef<HTMLButtonElement | null>(null)
   const selectedTier = values[action.id]
   const segIds = values.segments[action.id]
@@ -688,8 +799,8 @@ function MatrixRow({
           <action.icon className="h-3.5 w-3.5" />
         </span>
         <div className="min-w-0">
-          <div className="text-sm font-medium">{action.label}</div>
-          <div className="text-xs text-muted-foreground">{action.sub}</div>
+          <div className="text-sm font-medium">{intl.formatMessage(action.label)}</div>
+          <div className="text-xs text-muted-foreground">{intl.formatMessage(action.sub)}</div>
         </div>
       </div>
 
@@ -704,10 +815,21 @@ function MatrixRow({
         const disabled = hierarchyBlocked || wsBlocked
         const isSegmentsCell = tier.id === 'segments'
 
+        const viewTier = TIERS.find((x) => ACCESS_TIER_RANK[x.id] === minRank)
         const tooltip = wsBlocked
-          ? 'Anonymous interaction is disabled workspace-wide. Manage in Access & Security → Portal access.'
+          ? intl.formatMessage({
+              id: 'admin.settings.channels.boardAccess.anonymousOffTooltip',
+              defaultMessage:
+                'Anonymous interaction is disabled workspace-wide. Manage in Access & Security → Portal access.',
+            })
           : hierarchyBlocked
-            ? `Can't be more open than View (${TIERS.find((x) => ACCESS_TIER_RANK[x.id] === minRank)?.label}).`
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.channels.boardAccess.moreOpenThanView',
+                  defaultMessage: "Can't be more open than View ({tier}).",
+                },
+                { tier: viewTier ? intl.formatMessage(viewTier.label) : '' }
+              )
             : undefined
 
         const disabledStyle: CSSProperties = disabled
@@ -734,13 +856,19 @@ function MatrixRow({
               }
             }}
             disabled={disabled}
-            aria-label={`${action.label}: ${tier.label}`}
+            aria-label={intl.formatMessage(
+              {
+                id: 'admin.settings.channels.boardAccess.cellLabel',
+                defaultMessage: '{action}: {tier}',
+              },
+              { action: intl.formatMessage(action.label), tier: intl.formatMessage(tier.label) }
+            )}
             aria-pressed={isSelected}
             data-disabled-reason={
               wsBlocked ? 'workspace' : hierarchyBlocked ? 'hierarchy' : undefined
             }
             className={cn(
-              'flex min-h-[58px] items-center justify-center border-l px-2 py-3 transition-colors',
+              'flex min-h-[58px] items-center justify-center border-s px-2 py-3 transition-colors',
               !disabled && 'cursor-pointer',
               disabled && 'cursor-not-allowed opacity-40',
               !disabled && isSelected && !isEmptySegments && 'bg-primary/10',
@@ -801,7 +929,10 @@ function SegmentCellPreview({ empty, selected, reach }: SegmentCellPreviewProps)
     return (
       <span className="flex flex-col items-center gap-0.5 text-xs font-medium text-destructive">
         <InformationCircleIcon className="h-3 w-3" />
-        Pick segments
+        <FormattedMessage
+          id="admin.settings.channels.boardAccess.pickSegments"
+          defaultMessage="Pick segments"
+        />
       </span>
     )
   }
@@ -845,6 +976,7 @@ function SegmentPicker({
   onChange,
   onClose,
 }: SegmentPickerProps) {
+  const intl = useIntl()
   const [search, setSearch] = useState('')
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
@@ -897,7 +1029,10 @@ function SegmentPicker({
     <div
       ref={popRef}
       role="dialog"
-      aria-label="Pick segments"
+      aria-label={intl.formatMessage({
+        id: 'admin.settings.channels.boardAccess.pickSegments',
+        defaultMessage: 'Pick segments',
+      })}
       style={{
         position: 'fixed',
         top: pos.top,
@@ -914,8 +1049,14 @@ function SegmentPicker({
           ref={inputRef}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search or create…"
-          aria-label="Search segments"
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.channels.boardAccess.searchOrCreate',
+            defaultMessage: 'Search or create…',
+          })}
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.channels.boardAccess.searchSegments',
+            defaultMessage: 'Search segments',
+          })}
           className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
         {selected.length > 0 && (
@@ -924,14 +1065,22 @@ function SegmentPicker({
             onClick={() => onChange([])}
             className="text-xs text-muted-foreground hover:text-foreground"
           >
-            Clear
+            <FormattedMessage
+              id="admin.settings.channels.boardAccess.clear"
+              defaultMessage="Clear"
+            />
           </button>
         )}
       </div>
 
       <div className="max-h-[280px] overflow-y-auto p-1">
         {loading && (
-          <div className="px-3 py-4 text-xs text-muted-foreground">Loading segments…</div>
+          <div className="px-3 py-4 text-xs text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.channels.boardAccess.loadingSegments"
+              defaultMessage="Loading segments…"
+            />
+          </div>
         )}
         {!loading &&
           filtered.map((s) => {
@@ -942,7 +1091,7 @@ function SegmentPicker({
                 type="button"
                 onClick={() => toggle(s.id)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors',
+                  'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-start transition-colors',
                   on ? 'bg-muted/60' : 'hover:bg-muted/40'
                 )}
               >
@@ -967,8 +1116,23 @@ function SegmentPicker({
           >
             <PlusIcon className="h-3 w-3" />
             <span>
-              Create segment{' '}
-              <span className="font-medium text-primary">&quot;{search || 'new'}&quot;</span>
+              <FormattedMessage
+                id="admin.settings.channels.boardAccess.createSegment"
+                defaultMessage={'Create segment <b>"{name}"</b>'}
+                values={{
+                  name:
+                    search ||
+                    intl.formatMessage({
+                      id: 'admin.settings.channels.boardAccess.newSegment',
+                      defaultMessage: 'new',
+                    }),
+                  b: (chunks) => (
+                    <span className="font-medium text-primary" dir="auto">
+                      {chunks}
+                    </span>
+                  ),
+                }}
+              />
             </span>
           </Link>
         )}
@@ -977,15 +1141,27 @@ function SegmentPicker({
       <div className="flex items-center justify-between border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <UsersIcon className="h-2.5 w-2.5" />
-          <span>Reach:</span>
+          <span>
+            <FormattedMessage
+              id="admin.settings.channels.boardAccess.reach"
+              defaultMessage="Reach:"
+            />
+          </span>
           <span className="font-mono font-medium text-foreground">≈ {totalReach}</span>
           <span className="opacity-50">·</span>
           <span>
-            {selected.length}/{allSegments.length} selected
+            <FormattedMessage
+              id="admin.settings.channels.boardAccess.selectedCount"
+              defaultMessage="{selected, number}/{total, number} selected"
+              values={{ selected: selected.length, total: allSegments.length }}
+            />
           </span>
         </span>
         <Link to="/admin/users" className={INLINE_LINK}>
-          Manage →
+          <FormattedMessage
+            id="admin.settings.channels.boardAccess.manage"
+            defaultMessage="Manage →"
+          />
         </Link>
       </div>
     </div>,

@@ -1,3 +1,5 @@
+import { CustomerSection, visibleAttributes } from '@/components/admin/inbox/customer-fields'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -7,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { qualifyCompanyFn } from '@/lib/server/functions/companies'
 import { conversationPanelQueries } from '@/lib/client/queries/conversation-panels'
 import { toastError } from '@/lib/client/error-notice'
+import { useFormatNumber } from '@/components/ui/format-number'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
@@ -27,8 +30,10 @@ export const CompanyCard = memo(function CompanyCard({
   principalId: string
   enabled?: boolean
 }) {
+  const intl = useOptionalIntl()
   const [editing, setEditing] = useState(false)
   const queryClient = useQueryClient()
+  const formatNumber = useFormatNumber()
   // A viewer without company.view gets no card: the read would be refused.
   const canView = usePermission(PERMISSIONS.COMPANY_VIEW)
   const { data: company, isPending } = useQuery({
@@ -36,6 +41,14 @@ export const CompanyCard = memo(function CompanyCard({
     enabled: canView && enabled && !!principalId,
   })
 
+  const { data: definitions = [] } = useQuery({
+    queryKey: ['admin', 'companyAttributes'],
+    queryFn: async () =>
+      (await import('@/lib/server/functions/company-attributes')).listCompanyAttributesFn(),
+    enabled:
+      canView && enabled && !!company && Object.keys(company.customAttributes ?? {}).length > 0,
+    staleTime: 60_000,
+  })
   if (!canView) return null
 
   if (isPending) return null
@@ -46,7 +59,12 @@ export const CompanyCard = memo(function CompanyCard({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <BuildingOffice2Icon className="size-4" />
-            <span>Company</span>
+            <span>
+              {intl.formatMessage({
+                id: 'admin.inbox.companyCard.company',
+                defaultMessage: 'Company',
+              })}
+            </span>
           </div>
           <Button
             type="button"
@@ -54,7 +72,15 @@ export const CompanyCard = memo(function CompanyCard({
             variant="ghost"
             onClick={() => setEditing((open) => !open)}
           >
-            {editing ? 'Cancel' : 'Add company'}
+            {editing
+              ? intl.formatMessage({
+                  id: 'admin.inbox.companyCard.cancel',
+                  defaultMessage: 'Cancel',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.companyCard.addCompany',
+                  defaultMessage: 'Add company',
+                })}
           </Button>
         </div>
         {editing && (
@@ -75,65 +101,78 @@ export const CompanyCard = memo(function CompanyCard({
 
   const mrr =
     company.mrrCents != null
-      ? (company.mrrCents / 100).toLocaleString('en-US', {
+      ? formatNumber(company.mrrCents / 100, {
           style: 'currency',
           currency: 'USD',
           maximumFractionDigits: 0,
         })
       : null
 
+  const rows = [
+    {
+      label: intl.formatMessage({
+        id: 'admin.shell.authorSelector.namePlaceholder',
+        defaultMessage: 'Name',
+      }),
+      value: (
+        <Link
+          to="/admin/users"
+          search={{ lifecycle: 'companies', company: company.id }}
+          className="hover:underline"
+        >
+          {company.name}
+        </Link>
+      ),
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.plan', defaultMessage: 'Plan' }),
+      value: company.plan,
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.mrr', defaultMessage: 'MRR' }),
+      value: mrr,
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.size', defaultMessage: 'Size' }),
+      value: company.size,
+    },
+    {
+      label: intl.formatMessage({
+        id: 'admin.inbox.companyCard.industry',
+        defaultMessage: 'Industry',
+      }),
+      value: company.industry,
+    },
+    {
+      label: intl.formatMessage({
+        id: 'admin.inbox.companyCard.website',
+        defaultMessage: 'Website',
+      }),
+      value: company.website,
+    },
+    ...visibleAttributes(company.customAttributes ?? {}, definitions),
+  ].filter((row) => !!row.value)
   return (
-    <div className="space-y-2 border-t border-border/30 pt-4">
-      <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <BuildingOffice2Icon className="h-4 w-4" />
-        <span>Company</span>
-      </div>
-      <Link
-        to="/admin/users"
-        search={{ lifecycle: 'companies', company: company.id }}
-        className="block truncate text-sm font-medium text-foreground hover:underline"
+    <div className="border-t border-border/30 pt-3">
+      <CustomerSection
+        key={company.id}
+        title={intl.formatMessage({
+          id: 'admin.inbox.companyCard.company',
+          defaultMessage: 'Company',
+        })}
+        rows={rows}
       >
-        {company.name}
-      </Link>
-      <div className="space-y-1 text-xs">
-        {company.plan && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Plan</span>
-            <span className="font-medium text-foreground">{company.plan}</span>
-          </div>
-        )}
-        {mrr && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">MRR</span>
-            <span className="font-medium text-foreground">{mrr}/mo</span>
-          </div>
-        )}
-        {company.size && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Size</span>
-            <span className="font-medium text-foreground">{company.size}</span>
-          </div>
-        )}
-        {company.industry && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Industry</span>
-            <span className="font-medium text-foreground">{company.industry}</span>
-          </div>
-        )}
-        {company.website && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Website</span>
-            <span className="min-w-0 truncate font-medium text-foreground">{company.website}</span>
-          </div>
-        )}
-      </div>
-      <Link
-        to="/admin/inbox"
-        search={{ company: company.id }}
-        className="block text-xs font-medium text-primary hover:underline"
-      >
-        View conversations →
-      </Link>
+        <Link
+          to="/admin/inbox"
+          search={{ company: company.id }}
+          className="block text-xs text-muted-foreground hover:underline"
+        >
+          {intl.formatMessage({
+            id: 'admin.inbox.companyCard.viewConversations',
+            defaultMessage: 'View conversations →',
+          })}
+        </Link>
+      </CustomerSection>
     </div>
   )
 })
@@ -149,6 +188,7 @@ function QualificationEditor({
   principalId: string
   onQualified: () => void
 }) {
+  const intl = useOptionalIntl()
   const [name, setName] = useState('')
   const [size, setSize] = useState('')
   const [website, setWebsite] = useState('')
@@ -171,7 +211,13 @@ function QualificationEditor({
       })
       onQualified()
     } catch (error) {
-      toastError(error, 'Failed to set company')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.inbox.companyCard.setFailed',
+          defaultMessage: 'Failed to set company',
+        })
+      )
     } finally {
       setSaving(false)
     }
@@ -182,10 +228,38 @@ function QualificationEditor({
       <div className="space-y-1.5">
         {(
           [
-            { value: name, set: setName, placeholder: 'Company name' },
-            { value: size, set: setSize, placeholder: 'Size (e.g. 11-50)' },
-            { value: website, set: setWebsite, placeholder: 'Website' },
-            { value: industry, set: setIndustry, placeholder: 'Industry' },
+            {
+              value: name,
+              set: setName,
+              placeholder: intl.formatMessage({
+                id: 'admin.inbox.companyCard.companyNamePlaceholder',
+                defaultMessage: 'Company name',
+              }),
+            },
+            {
+              value: size,
+              set: setSize,
+              placeholder: intl.formatMessage({
+                id: 'admin.inbox.companyCard.sizePlaceholder',
+                defaultMessage: 'Size (e.g. 11-50)',
+              }),
+            },
+            {
+              value: website,
+              set: setWebsite,
+              placeholder: intl.formatMessage({
+                id: 'admin.inbox.companyCard.websitePlaceholder',
+                defaultMessage: 'Website',
+              }),
+            },
+            {
+              value: industry,
+              set: setIndustry,
+              placeholder: intl.formatMessage({
+                id: 'admin.inbox.companyCard.industryPlaceholder',
+                defaultMessage: 'Industry',
+              }),
+            },
           ] as const
         ).map((field) => (
           <Input
@@ -207,10 +281,19 @@ function QualificationEditor({
         disabled={!name.trim() || saving}
         onClick={() => void commit()}
       >
-        {saving ? 'Saving…' : 'Save company'}
+        {saving
+          ? intl.formatMessage({ id: 'admin.inbox.companyCard.saving', defaultMessage: 'Saving…' })
+          : intl.formatMessage({
+              id: 'admin.inbox.companyCard.saveCompany',
+              defaultMessage: 'Save company',
+            })}
       </Button>
       <p className="text-[11px] leading-snug text-muted-foreground">
-        Saving links this user to an existing company with the same name, or creates one.
+        {intl.formatMessage({
+          id: 'admin.inbox.companyCard.savingLinksThisUser',
+          defaultMessage:
+            'Saving links this user to an existing company with the same name, or creates one.',
+        })}
       </p>
     </div>
   )

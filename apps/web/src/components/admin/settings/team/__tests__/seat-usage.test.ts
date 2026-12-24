@@ -12,7 +12,7 @@ describe('seatInviteBlocked', () => {
     expect(seatInviteBlocked({ used: 0, limit: 1 })).toBe(false)
   })
 
-  it('locks when pending invites fill the last purchased seats', () => {
+  it('locks when pending invites fill the last seats on the plan', () => {
     expect(seatInviteBlocked({ used: 10, limit: 10, members: 8, pendingInvites: 2 })).toBe(true)
   })
 })

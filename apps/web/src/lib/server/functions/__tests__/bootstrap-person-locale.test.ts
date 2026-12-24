@@ -119,7 +119,7 @@ describe('getBootstrapData page languages', () => {
   })
 
   it('skips a chosen language the product does not have', async () => {
-    hoisted.chosen = 'ja'
+    hoisted.chosen = 'eo'
     expect(await locales()).toMatchObject({ personLocale: 'fr', visitorLocale: 'fr' })
   })
 
@@ -128,7 +128,7 @@ describe('getBootstrapData page languages', () => {
     expect((await locales()).chosenLocale).toBe('pt-br')
     hoisted.chosen = null
     expect(await locales()).not.toHaveProperty('chosenLocale')
-    hoisted.chosen = 'ja'
+    hoisted.chosen = 'eo'
     expect(await locales()).not.toHaveProperty('chosenLocale')
   })
 })

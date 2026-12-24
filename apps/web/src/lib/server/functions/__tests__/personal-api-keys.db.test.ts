@@ -4,6 +4,7 @@
  * Someone else's key and every workspace key read as not found. Admins revoke
  * any key but cannot rotate or rename someone else's personal key.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -13,6 +14,7 @@ import { ALL_PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
 const hoisted = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   personalApiKeysEnabled: true,
+  commercial: true,
 }))
 
 vi.mock('@tanstack/react-start', () => ({
@@ -26,6 +28,12 @@ vi.mock('@tanstack/react-start', () => ({
 }))
 vi.mock('@/lib/server/functions/auth-helpers', () => ({
   requireAuth: (...args: unknown[]) => hoisted.requireAuth(...args),
+}))
+vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
+  getCloudConfig: async () => ({
+    enabled: hoisted.commercial,
+    plan: hoisted.commercial ? 'free' : null,
+  }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getDeveloperConfig: async () => ({
@@ -115,6 +123,7 @@ async function managerRoleId(): Promise<RoleId> {
 if (fixture.available) {
   beforeEach(() => {
     hoisted.personalApiKeysEnabled = true
+    hoisted.commercial = true
     return fixture.begin()
   })
   afterEach(() => fixture.rollback())
@@ -122,6 +131,34 @@ if (fixture.available) {
 }
 
 describe.skipIf(!fixture.available)('self-service personal keys', () => {
+  it('keeps the billing option off in a self-hosted workspace even for its owner', async () => {
+    hoisted.commercial = false
+    signInAs(await seedPerson('admin'), 'admin')
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(false)
+    await expect(
+      createMyApiKeyFn({ data: { name: 'Finance', scopes: ['write:billing'], expiry: '30d' } })
+    ).rejects.toThrow('Quackback Cloud')
+  })
+  it('only offers and grants billing to a teammate with live billing authority', async () => {
+    const owner = await seedPerson('admin')
+    signInAs(owner, 'admin', [])
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(false)
+    await expect(
+      createMyApiKeyFn({ data: { name: 'Denied', scopes: ['read:billing'], expiry: '90d' } })
+    ).rejects.toThrow('billing.manage')
+    signInAs(owner, 'admin')
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(true)
+    const result = await createMyApiKeyFn({
+      data: { name: 'Finance', scopes: ['write:billing'], expiry: '30d' },
+    })
+    expect(result.ok && result.apiKey.scopes).toEqual(['read:billing', 'write:billing'])
+    // A stale UI or a direct service caller cannot grant an unheld permission.
+    const teammate = await seedPerson('member')
+    await expect(
+      createApiKey({ name: 'Denied', scopes: ['write:billing'] }, teammate)
+    ).rejects.toThrow('billing.manage')
+  })
+
   it('creates a personal key for any teammate, whatever their permissions', async () => {
     const me = await seedPerson('member')
     signInAs(me, 'member', [])
@@ -198,7 +235,12 @@ describe.skipIf(!fixture.available)('self-service personal keys', () => {
     signInAs(me, 'admin')
     const theirs = await createApiKey({ name: 'Theirs' }, other)
     const workspace = await createApiKey(
-      { name: 'Mine but workspace', kind: 'workspace', roleId: await managerRoleId() },
+      {
+        name: 'Mine but workspace',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await managerRoleId(),
+      },
       me,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )
@@ -232,6 +274,20 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
       data: { name: 'Sync', scopes: ['read:feedback'], roleId: await managerRoleId() },
     })
     expect(result).toMatchObject({ ok: true, apiKey: { kind: 'workspace' } })
+  })
+
+  it('refuses a workspace key without scopes and stores nothing', async () => {
+    const admin = await seedPerson('admin')
+    signInAs(admin, 'admin')
+    const roleId = await managerRoleId()
+
+    // The validator is stubbed out here, so this is the handler's own refusal.
+    expect(await createApiKeyFn({ data: { name: 'Unscoped', roleId } as never })).toMatchObject({
+      ok: false,
+      code: 'INVALID',
+    })
+    const listed = await fetchApiKeys()
+    expect(JSON.stringify(listed)).not.toContain('Unscoped')
   })
 
   it('returns the grant ceiling as a refusal', async () => {
@@ -270,7 +326,12 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
       .from(roles)
       .where(eq(roles.key, SYSTEM_ROLES.OWNER))
     const { apiKey } = await createApiKey(
-      { name: 'Order export', kind: 'workspace', roleId: owner.id as RoleId },
+      {
+        name: 'Order export',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: owner.id as RoleId,
+      },
       admin,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )

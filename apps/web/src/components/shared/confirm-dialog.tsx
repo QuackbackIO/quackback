@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { cn } from '@/lib/shared/utils'
 import { WarningBox } from './warning-box'
@@ -18,6 +19,7 @@ interface ConfirmDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  finalFocus?: React.RefObject<HTMLElement | null>
   description?: React.ReactNode
   warning?: { title: string; description?: React.ReactNode }
   confirmLabel?: string
@@ -26,6 +28,8 @@ interface ConfirmDialogProps {
   isPending?: boolean
   /** Holds the confirm action back until `children` (a typed name, say) is satisfied. */
   confirmDisabled?: boolean
+  /** For long action labels: the buttons and their text wrap instead of running past the dialog. */
+  wrapActions?: boolean
   onConfirm: () => void | Promise<void>
   children?: React.ReactNode
 }
@@ -33,19 +37,23 @@ interface ConfirmDialogProps {
 export const ConfirmDialog = memo(function ConfirmDialog({
   open,
   onOpenChange,
+  finalFocus,
   title,
   description,
   warning,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   variant = 'default',
   isPending,
   confirmDisabled,
+  wrapActions,
   onConfirm,
   children,
 }: ConfirmDialogProps) {
+  const intl = useOptionalIntl()
   const startedRef = useRef(false)
   const [started, setStarted] = useState(false)
+  const wrapLabel = wrapActions && 'h-auto min-h-9 max-w-full whitespace-normal py-1.5'
   const busy = Boolean(isPending) || started
   // Mounted from the first open on (it has no trigger of its own), so the
   // confirm dialogs a list keeps per row cost nothing until one is asked for.
@@ -61,13 +69,18 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) resetStarted()
+      onOpenChange={(next, details) => {
+        // Escape can arrive before the parent renders isPending. Keep the
+        // confirmation and its retry state together until the request settles.
+        if (!next && (startedRef.current || isPending)) {
+          details.cancel()
+          return
+        }
         onOpenChange(next)
       }}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
+      <AlertDialogContent finalFocus={finalFocus}>
+        <AlertDialogHeader className="min-w-0 [overflow-wrap:anywhere]">
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && (
             <AlertDialogDescription asChild={typeof description !== 'string'}>
@@ -89,8 +102,10 @@ export const ConfirmDialog = memo(function ConfirmDialog({
           </div>
         )}
 
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
+        <AlertDialogFooter className={cn(wrapActions && 'sm:flex-wrap-reverse')}>
+          <AlertDialogCancel disabled={busy} className={cn(wrapLabel)}>
+            {cancelLabel ?? intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
+          </AlertDialogCancel>
           <AlertDialogAction
             onClick={(event) => {
               if (busy || startedRef.current) {
@@ -111,9 +126,13 @@ export const ConfirmDialog = memo(function ConfirmDialog({
               }
             }}
             disabled={busy || confirmDisabled}
-            className={cn(variant === 'destructive' && buttonVariants({ variant: 'destructive' }))}
+            className={cn(
+              variant === 'destructive' && buttonVariants({ variant: 'destructive' }),
+              wrapLabel
+            )}
           >
-            {confirmLabel}
+            {confirmLabel ??
+              intl.formatMessage({ id: 'common.confirm', defaultMessage: 'Confirm' })}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

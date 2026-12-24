@@ -1,0 +1,289 @@
+/**
+ * Each language the product adds reads everywhere a person sees it (area
+ * LANG-ADD): a browser in the language gets the portal, help center, widget
+ * and, for a teammate who chose it, the admin in it, with its `lang` and
+ * direction and no sideways scroll (LANG-ADD-1); a person who chose it gets
+ * emails in it (LANG-ADD-2); help center keyword search reads it with its
+ * own word rules, finding an article by another form of a word that words
+ * as written would miss (LANG-ADD-3). No language here is written right to
+ * left, so LANG-ADD-4 (mirroring) has no case in this file.
+ *
+ * One row per language in LANGUAGES; a new language appends its row.
+ * Set E2E_GALLERY_DIR to also save a screenshot of each surface there.
+ */
+import type { APIRequestContext } from '@playwright/test'
+import { test, expect } from '../../support/fixtures'
+import { ISOLATED } from '../../support/automation'
+import { withSettings } from '../../support/isolated-settings'
+import {
+  agentReply,
+  apiAs,
+  mailText,
+  personalKeyFor,
+  seedConversation,
+  seedCustomer,
+} from '../../support/email-journeys'
+import { waitForMailWhere } from '../../support/sla-csat'
+import {
+  asVisitor,
+  catalogue,
+  expectDocIn,
+  hcLanguages,
+  htmlLang,
+  openHelpWidget,
+  seedArticle,
+  seedCollection,
+  snap,
+  visitorContext,
+} from '../../support/languages'
+import { adminPage, expectAdminIn, expectNoSidewaysScroll } from '../../support/languages-admin'
+import {
+  emailWords,
+  expectMailIn,
+  setPersonLanguage,
+  workspaceName,
+} from '../../support/languages-people'
+
+interface NewLanguage {
+  code: string
+  /** The browser language a visitor in it sends. */
+  tag: string
+  /**
+   * An article in the language, a query that finds it only by the
+   * language's word rules (another form of one of its words), and a query
+   * that must not find it.
+   */
+  search: { title: string; body: string; query: string; miss: string }
+}
+
+const LANGUAGES: NewLanguage[] = [
+  {
+    code: 'it',
+    tag: 'it-IT',
+    search: {
+      title: 'Configurare le notifiche',
+      body: 'Apri le impostazioni e scegli cosa ricevere.',
+      query: 'notifica',
+      miss: 'fattura',
+    },
+  },
+  {
+    code: 'pt-pt',
+    tag: 'pt-PT',
+    search: {
+      title: 'Configurar as notificações',
+      body: 'Abra as definições e escolha o que receber.',
+      query: 'notificação',
+      miss: 'fatura',
+    },
+  },
+  {
+    code: 'sv',
+    tag: 'sv-SE',
+    search: {
+      title: 'Hantera dina aviseringar',
+      body: 'Öppna inställningarna och välj vad du vill få.',
+      query: 'aviseringarna',
+      miss: 'faktura',
+    },
+  },
+  {
+    code: 'da',
+    tag: 'da-DK',
+    search: {
+      title: 'Skift adgangskoden til kontoen',
+      body: 'Åbn indstillingerne og vælg en ny.',
+      query: 'adgangskode',
+      miss: 'faktura',
+    },
+  },
+  {
+    code: 'nb',
+    tag: 'nb-NO',
+    search: {
+      title: 'Endre passordet for kontoen',
+      body: 'Åpne innstillingene og velg et nytt.',
+      query: 'konto',
+      miss: 'faktura',
+    },
+  },
+  {
+    code: 'fi',
+    tag: 'fi-FI',
+    search: {
+      title: 'Lataa laskut',
+      body: 'Avaa asetukset ja valitse laskutus.',
+      query: 'laskuja',
+      miss: 'salasana',
+    },
+  },
+  {
+    code: 'tr',
+    tag: 'tr-TR',
+    search: {
+      title: 'Hesap ayarlarını değiştirin',
+      body: 'Profilinizi açın ve kaydedin.',
+      query: 'ayarlar',
+      miss: 'fatura',
+    },
+  },
+  {
+    code: 'id',
+    tag: 'id-ID',
+    search: {
+      title: 'Mengatur pemberitahuan akun',
+      body: 'Buka setelan lalu pilih yang ingin diterima.',
+      query: 'pemberitahuannya',
+      miss: 'tagihan',
+    },
+  },
+  {
+    code: 'ro',
+    tag: 'ro-RO',
+    search: {
+      title: 'Gestionarea notificărilor',
+      body: 'Deschideți setările și alegeți ce primiți.',
+      query: 'notificări',
+      miss: 'factură',
+    },
+  },
+  {
+    code: 'hu',
+    tag: 'hu-HU',
+    search: {
+      title: 'Értesítések beállítása',
+      body: 'Nyisd meg a beállításokat, és válaszd ki, mit kapj.',
+      query: 'értesítés',
+      miss: 'számla',
+    },
+  },
+]
+
+/** The widget's Help tab, so the help widget opens. */
+const HELP_TAB = { 'tabs.help': true }
+
+async function searchTitles(request: APIRequestContext, query: string): Promise<string[]> {
+  const res = await request.get(`/api/widget/kb-search?${new URLSearchParams({ q: query })}`)
+  expect(res.ok()).toBe(true)
+  const { data } = (await res.json()) as { data: { articles: { title: string }[] } }
+  return data.articles.map((article) => article.title)
+}
+
+for (const language of LANGUAGES) {
+  const { code, tag } = language
+
+  test.describe(`a new language: ${code}`, () => {
+    test(
+      `LANG-ADD-1 ${code}: a browser in it gets the portal, help center and widget in it, and a teammate who chose it the admin, left to right with no sideways scroll`,
+      { tag: ['@nightly', '@isolated'] },
+      async ({ browser, newTeammate, marker }) => {
+        test.skip(
+          !ISOLATED,
+          'turns on the help center and its Messenger tab; runs in support-isolated'
+        )
+        test.setTimeout(120_000)
+        const words = catalogue(code)
+        // Something to browse, so the widget's Help tab lists collections.
+        const collection = await seedCollection({ name: `Getting started ${marker}` })
+        await seedArticle(collection, {
+          title: `Set up your account ${marker}`,
+          body: 'Open Settings.',
+        })
+        await withSettings(
+          { ...hcLanguages({ main: 'en' }), widget_config: HELP_TAB },
+          async () => {
+            await asVisitor(browser, tag, async (page) => {
+              for (const [path, name] of [
+                ['/', 'portal'],
+                ['/hc', 'help-center'],
+              ] as const) {
+                await page.goto(path)
+                await expectDocIn(page, code)
+                await expect(
+                  page.getByRole('link', { name: words['portal.header.nav.help'] }).first()
+                ).toBeVisible({ timeout: 20_000 })
+                await expectNoSidewaysScroll(page)
+                await snap(page, `add-${code}-${name}`)
+              }
+            })
+
+            const context = await visitorContext(browser, tag)
+            try {
+              const page = await context.newPage()
+              const widget = await openHelpWidget(page)
+              await expect(widget.getByText(words['widget.help.browseCollections'])).toBeVisible({
+                timeout: 20_000,
+              })
+              await expect(widget.locator('html')).toHaveAttribute('lang', htmlLang(code))
+              await expect(widget.locator('html')).toHaveAttribute('dir', 'ltr')
+              await snap(page, `add-${code}-widget`)
+            } finally {
+              await context.close()
+            }
+          }
+        )
+
+        const admin = await adminPage(browser, newTeammate, { chosen: code })
+        try {
+          await admin.page.goto('/admin')
+          await expectAdminIn(admin.page, code, true)
+          await expectNoSidewaysScroll(admin.page)
+          await snap(admin.page, `add-${code}-admin-home`)
+        } finally {
+          await admin.context.close()
+        }
+      }
+    )
+
+    test(
+      `LANG-ADD-2 ${code}: a person who chose it gets a reply email in it`,
+      { tag: '@core' },
+      async ({ playwright, baseURL, marker, customerEmail }) => {
+        const api = await apiAs(
+          playwright,
+          baseURL!,
+          personalKeyFor('e2e-support-admin@example.com')
+        )
+        try {
+          const customer = await seedCustomer(customerEmail, 'Demo User')
+          await setPersonLanguage(customer.userUuid, { chosen: code })
+          const conversation = await seedConversation({
+            visitorPrincipalUuid: customer.principalUuid,
+            subject: null,
+            message: `Where is my order ${marker}?`,
+          })
+          const reply = `On its way ${marker}`
+          await agentReply(api, conversation.id, reply)
+          const subject = emailWords(code, 'email.conversation.replyFrom', {
+            workspace: await workspaceName(),
+          })
+          const mail = await waitForMailWhere(
+            customerEmail,
+            `the ${code} reply`,
+            (m) => m.Subject === subject && m.HTML.includes(reply)
+          )
+          expect(mailText(mail)).toContain(emailWords(code, 'email.conversation.view'))
+          expectMailIn(mail, code)
+        } finally {
+          await api.dispose()
+        }
+      }
+    )
+
+    test(
+      `LANG-ADD-3 ${code}: help center keyword search finds an article in it by another form of its word`,
+      { tag: ['@nightly', '@isolated'] },
+      async ({ request, marker }) => {
+        test.skip(!ISOLATED, 'changes the help center main language; runs in support-isolated')
+        const { search } = language
+        const collection = await seedCollection({ name: `${marker} ${code}`, locale: code })
+        const title = `${search.title} ${marker}`
+        await seedArticle(collection, { title, body: search.body, locale: code })
+        await withSettings(hcLanguages({ main: code }), async () => {
+          expect(await searchTitles(request, search.query)).toContain(title)
+          expect(await searchTitles(request, search.miss)).not.toContain(title)
+        })
+      }
+    )
+  })
+}

@@ -212,6 +212,7 @@ describe('answerLocally: theme mode, undo, fonts and websites', () => {
       expect(answerLocally(request, ctx())).toEqual({
         outcome: 'undo',
         handled: 'local',
+        code: 'undone',
         reply: 'Undone.',
       })
     }
@@ -291,6 +292,7 @@ describe('answerLocally: headings, cards and the header', () => {
     expect(answerLocally('show the logo', ctx({ hasLogo: false }))).toEqual({
       outcome: 'refused',
       handled: 'local',
+      code: 'noLogo',
       reply: 'Upload a logo first, then the header can show it.',
     })
     // A tab is still shown by name.

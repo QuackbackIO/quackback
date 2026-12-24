@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { verifyStorageReadToken } from '@/lib/server/storage/s3'
-import { mintStorageReadSig, mintWidgetIdentityToken } from '../crypto'
+import { isPlainWidgetSecret } from '@/lib/shared/widget/stored-secret'
+import { mintStorageReadSig, mintWidgetIdentityToken, usableStoredWidgetSecret } from '../crypto'
 
 describe('storage read capability', () => {
   const secret = 'a-workspace-storage-secret'
@@ -68,5 +69,31 @@ describe('widget identify token', () => {
     expect(token).not.toContain('=')
     expect(token).not.toContain('+')
     expect(token).not.toContain('/')
+  })
+})
+
+describe('stored widget secret', () => {
+  const plain = `wgt_${'a'.repeat(64)}`
+  const sealed = 'AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAA'
+  const sealedWithPrefix = 'wgt_AAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAA'
+
+  it('uses a plain stored secret as the signing secret', () => {
+    expect(usableStoredWidgetSecret(plain)).toBe(plain)
+  })
+
+  it('does not sign with a sealed stored value', () => {
+    expect(usableStoredWidgetSecret(sealed)).toBeNull()
+    expect(usableStoredWidgetSecret(sealedWithPrefix)).toBeNull()
+  })
+
+  it('has nothing to use when no secret is stored', () => {
+    expect(usableStoredWidgetSecret(null)).toBeNull()
+    expect(usableStoredWidgetSecret('')).toBeNull()
+  })
+
+  it('agrees with the app about which stored values are plain', () => {
+    for (const stored of [plain, sealed, sealedWithPrefix, 'wgt_', 'not-a-secret']) {
+      expect(usableStoredWidgetSecret(stored) !== null).toBe(isPlainWidgetSecret(stored))
+    }
   })
 })

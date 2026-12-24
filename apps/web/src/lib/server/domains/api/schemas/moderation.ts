@@ -16,6 +16,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { ConflictErrorSchema } from './errors'
 
 // A pending post row in the moderation queue.
 const PendingPostSchema = z.object({
@@ -31,6 +32,10 @@ const PendingPostSchema = z.object({
 const PendingCommentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'post_comment_01h455vb4pex5vsknk084sn02q' }),
   content: z.string().meta({ example: 'Great idea, +1' }),
+  contentJson: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .meta({ description: 'Rich text content as TipTap JSON' }),
   createdAt: TimestampSchema,
   postId: TypeIdSchema.meta({ example: 'post_01h455vb4pex5vsknk084sn02q' }),
   postTitle: z.string().meta({ example: 'Add dark mode' }),
@@ -71,6 +76,10 @@ const moderationErrors = {
   404: {
     description: 'Not found',
     content: { 'application/json': { schema: NotFoundErrorSchema } },
+  },
+  409: {
+    description: 'The post or comment is not pending review',
+    content: { 'application/json': { schema: ConflictErrorSchema } },
   },
 }
 

@@ -11,7 +11,8 @@
  * load instead of being carried forward uneditable.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
@@ -23,7 +24,7 @@ import { WorkflowEntitiesProvider } from '../entities'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -38,15 +39,23 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   },
 }))
 
+const recipients = vi.fn<() => Promise<{ address: string }[]>>()
+vi.mock('@/lib/client/queries/channel-accounts', () => ({
+  workflowRecipientsQuery: () => ({ queryKey: ['test', 'recipients'], queryFn: recipients }),
+}))
+
 const mutate = vi.fn()
+const status = vi.fn()
 vi.mock('@/lib/client/mutations/workflows', () => ({
   useUpdateWorkflow: () => ({ mutate, isPending: false }),
-  useSetWorkflowStatus: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetWorkflowStatus: () => ({ mutate: status, isPending: false }),
 }))
 
 afterEach(() => {
   cleanup()
   mutate.mockClear()
+  status.mockClear()
+  vi.useRealTimers()
 })
 
 function fixtureWorkflow(overrides: Partial<WorkflowDTO> = {}): WorkflowDTO {
@@ -70,9 +79,11 @@ function fixtureWorkflow(overrides: Partial<WorkflowDTO> = {}): WorkflowDTO {
 function renderBuilder(workflow: WorkflowDTO) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <WorkflowEntitiesProvider>{children}</WorkflowEntitiesProvider>
-    </QueryClientProvider>
+    <EnglishIntl>
+      <QueryClientProvider client={queryClient}>
+        <WorkflowEntitiesProvider>{children}</WorkflowEntitiesProvider>
+      </QueryClientProvider>
+    </EnglishIntl>
   )
   return renderHook(() => useWorkflowBuilder(workflow), { wrapper })
 }
@@ -169,5 +180,126 @@ describe('trigger settings draft: sanitizes a bogus stored frequencyCap on load'
       channels: [],
       frequencyCap: { type: 'n_total', count: 5 },
     })
+  })
+})
+
+describe('editing and publishing', () => {
+  const graph: WorkflowDTO['graph'] = {
+    nodes: [
+      { id: 'start', type: 'trigger' },
+      { id: 'assign', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+    ],
+    edges: [{ from: 'start', to: 'assign' }],
+  }
+  it.each([true, false])(
+    'waits for connected addresses before reporting a setup issue (connected %s)',
+    async (connected) => {
+      const address = 'studio@folio.example'
+      recipients.mockResolvedValueOnce(connected ? [{ address }] : [])
+      const workflow = fixtureWorkflow({
+        graph,
+        triggerSettings: {
+          channels: ['email'],
+          audience: { field: 'conversation.inbound_address', op: 'eq', value: address },
+        },
+      })
+      const { result } = renderBuilder(workflow)
+      expect(result.current.checkingRecipients).toBe(true)
+      expect(result.current.canGoLive).toBe(false)
+      expect(result.current.issues.count).toBe(0)
+      await waitFor(() => expect(result.current.checkingRecipients).toBe(false))
+      expect(result.current.canGoLive).toBe(connected)
+      expect(result.current.issues.count).toBe(connected ? 0 : 1)
+    }
+  )
+
+  it('only saves a valid draft once typing stops, then waits for that revision before going live', () => {
+    vi.useFakeTimers()
+    const draft = fixtureWorkflow({ graph })
+    const { result } = renderBuilder(draft)
+    act(() => result.current.changeName('Urgent'))
+    act(() => vi.advanceTimersByTime(800))
+    act(() => result.current.changeName('Priority'))
+    act(() => vi.advanceTimersByTime(950))
+    expect(mutate).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(100))
+    expect(mutate).toHaveBeenCalledTimes(1)
+    const [patch, callbacks] = mutate.mock.calls[0]!
+    expect(patch).toMatchObject({
+      name: 'Priority',
+      revision: { status: 'draft', updatedAt: draft.updatedAt },
+    })
+    act(() => result.current.changeName('New title'))
+    act(() =>
+      callbacks.onSuccess({ ...draft, name: 'Priority', updatedAt: '2026-01-02T00:00:00.000Z' })
+    )
+    expect(result.current.dirty).toBe(true)
+    act(() => result.current.setLive())
+    expect(mutate.mock.calls[1]![0]).toMatchObject({
+      name: 'New title',
+      revision: { updatedAt: '2026-01-02T00:00:00.000Z' },
+    })
+    expect(status).not.toHaveBeenCalled()
+    act(() =>
+      mutate.mock.calls[1]![1].onSuccess({
+        ...draft,
+        name: 'New title',
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      })
+    )
+    expect(status.mock.calls[0]![0]).toMatchObject({
+      status: 'live',
+      revision: { status: 'draft', updatedAt: '2026-01-03T00:00:00.000Z' },
+    })
+  })
+
+  it('never writes live edits until explicit publication, including after undo and redo', () => {
+    vi.useFakeTimers()
+    const { result } = renderBuilder(fixtureWorkflow({ status: 'live', graph }))
+    act(() => result.current.changeName('New name'))
+    act(() => result.current.undo())
+    expect(result.current.dirty).toBe(false)
+    act(() => result.current.redo())
+    expect(result.current.name).toBe('New name')
+    act(() => vi.advanceTimersByTime(4000))
+    act(() => result.current.save())
+    expect(mutate).not.toHaveBeenCalled()
+    act(() => result.current.setLive())
+    expect(mutate.mock.calls[0]![0]).toMatchObject({
+      name: 'New name',
+      revision: { status: 'live' },
+    })
+  })
+
+  it('switches views without making a version and keeps an empty graph off the live path', () => {
+    const { result } = renderBuilder(
+      fixtureWorkflow({ graph: { nodes: [{ id: 'start', type: 'trigger' }], edges: [] } })
+    )
+    expect(result.current.canGoLive).toBe(false)
+    act(() => result.current.setEditorMode('json'))
+    expect(result.current.dirty).toBe(false)
+    expect(result.current.canGoLive).toBe(false)
+    act(() => result.current.setLive())
+    expect(status).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('only infers class for an opted-in workflow and respects a later manual override', () => {
+    const { result } = renderBuilder(
+      fixtureWorkflow({ graph, triggerSettings: { automaticClass: true }, class: 'background' })
+    )
+    act(() =>
+      result.current.changeGraphDraft({
+        mode: 'visual',
+        tree: {
+          triggerId: 'start',
+          steps: [{ id: 'reply', kind: 'message', body: { type: 'doc', content: [] } }],
+        },
+      })
+    )
+    expect(result.current.workflowClass).toBe('customer_facing')
+    act(() => result.current.changeClass('background'))
+    act(() => result.current.changeName('Manual'))
+    expect(result.current.workflowClass).toBe('background')
   })
 })

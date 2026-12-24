@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -21,7 +22,7 @@ afterEach(() => {
 
 describe('board Data tab sections', () => {
   it('import links to the Imports & exports hub', () => {
-    render(<BoardImportSection boardId="board_1" />)
+    renderInEnglish(<BoardImportSection boardId="board_1" />)
     expect(screen.getByText('Import posts')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /imports & exports/i }).getAttribute('href')).toBe(
       '/admin/settings/imports'
@@ -34,7 +35,7 @@ describe('board Data tab sections', () => {
       json: async () => ({ error: 'Export failed' }),
     })
     vi.stubGlobal('fetch', fetchMock)
-    render(<BoardExportSection boardId="board_1" />)
+    renderInEnglish(<BoardExportSection boardId="board_1" />)
     expect(screen.getByText('Export posts')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/export?boardId=board_1'))

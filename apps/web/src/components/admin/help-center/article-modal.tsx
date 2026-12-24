@@ -1,4 +1,6 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
+import { M } from './article-modal-messages'
+import { useState, useCallback, useEffect, useId, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
@@ -8,6 +10,7 @@ import { Cog6ToothIcon } from '@heroicons/react/24/solid'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalHeader } from '@/components/shared/modal-header'
 import { ModalFooter } from '@/components/shared/modal-footer'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { Form } from '@/components/ui/form'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -16,6 +19,7 @@ import {
   HelpCenterMetadataSidebar,
   HelpCenterMetadataSidebarContent,
 } from './help-center-metadata-sidebar'
+import { languagePanel } from '@/components/admin/language-tabs'
 import { ArticleLanguageBar, languageName } from './article-language-bar'
 import { ArticleTranslationPane } from './article-translation-pane'
 import { articleLanguagesKey } from './article-language-actions'
@@ -43,7 +47,20 @@ interface ArticleModalContentProps {
   onClose: () => void
 }
 
-export function ArticleModalContent({ articleId, onClose }: ArticleModalContentProps) {
+/**
+ * The article editor. Any admin page opens it from the URL, so it loads the
+ * help center's strings as it opens.
+ */
+export function ArticleModalContent(props: ArticleModalContentProps) {
+  return (
+    <AreaMessages area="adminHelpCenter">
+      <ArticleEditor {...props} />
+    </AreaMessages>
+  )
+}
+
+function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
+  const intl = useIntl()
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [activeLocale, setActiveLocale] = useState<string | null>(null)
   const [visited, setVisited] = useState<string[]>([])
@@ -81,6 +98,7 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
     queryFn: () => getArticleLanguagesFn({ data: { articleId } }),
   })
   const languages = languagesQuery.data
+  const tabsId = useId()
   const selectLanguage = useCallback((locale: string) => {
     setActiveLocale(locale)
     setVisited((v) => (v.includes(locale) ? v : [...v, locale]))
@@ -166,7 +184,11 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
           // Closing would drop another language's edits: stay open on it.
           form.reset(form.getValues())
           selectLanguage(unsaved)
-          toast.info(`Saved. ${languageName(unsaved)} still has changes that are not saved.`)
+          toast.info(
+            intl.formatMessage(M.savedOtherUnsaved, {
+              language: languageName(unsaved),
+            })
+          )
         },
       }
     )
@@ -184,11 +206,11 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
       <div className="flex h-[400px] flex-col items-center justify-center gap-3 text-center">
         <p className="text-sm text-muted-foreground">
           {isNotFoundError(error)
-            ? 'This article no longer exists.'
-            : 'This article could not be loaded.'}
+            ? intl.formatMessage(M.thisArticleNoLonger)
+            : intl.formatMessage(M.thisArticleCouldNot)}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          Close
+          <FormattedMessage {...M.close} />
         </Button>
       </div>
     )
@@ -218,7 +240,7 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
     onSegmentIdsChange: handleSegmentsChange,
     notHelpfulCount: article.notHelpfulCount,
     onOpenFeedback: () => setFeedbackOpen(true),
-    languagesSummary: languages ? summarizeLanguages(languages.languages) : undefined,
+    languagesSummary: languages ? summarizeLanguages(intl, languages.languages) : undefined,
     publishPending,
   }
 
@@ -227,44 +249,48 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
   const header = (
     <>
       <ModalHeader
-        section="Help center"
+        section={intl.formatMessage(M.section)}
         title={article.title}
         onClose={onClose}
         viewUrl={publicArticleUrl}
       />
       {languages && languages.languages.length > 0 ? (
         <ArticleLanguageBar
+          id={tabsId}
+          active={active}
+          onSelect={selectLanguage}
           ownLocale={ownLocale}
           isMain={ownLocale === languages.mainLocale}
           entries={languages.languages.map((l) => ({
             locale: l.locale,
             state: languageDotState(l),
           }))}
-          active={active}
-          onSelect={selectLanguage}
         />
       ) : null}
     </>
   )
+  const panel = (locale: string) => ({
+    ...(languages?.languages.length ? languagePanel(tabsId, locale) : {}),
+    className: cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden'),
+  })
   const audience =
     segmentIds.length === 0
-      ? 'Everyone'
+      ? intl.formatMessage(M.everyone)
       : segments
           .filter((s) => segmentIds.includes(s.id))
           .map((s) => s.name)
-          .join(', ') || 'Some people'
+          .join(', ') || intl.formatMessage(M.somePeople)
 
   return (
     <div className="flex h-full flex-col">
-      <div className={cn('flex min-h-0 flex-1 flex-col', active !== ownLocale && 'hidden')}>
+      {header}
+      <div {...panel(ownLocale)}>
         <Form {...form}>
           <form
             onSubmit={handleSubmit}
             onKeyDown={handleOwnKeyDown}
             className="flex h-full flex-col"
           >
-            {header}
-
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <HelpCenterFormFields
@@ -272,6 +298,7 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
                   contentJson={contentJson}
                   onContentChange={handleContentChange}
                   showDescription
+                  locale={ownLocale}
                   error={
                     updateArticleMutation.isError ? updateArticleMutation.error.message : undefined
                   }
@@ -282,20 +309,26 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
 
             <ModalFooter
               onCancel={onClose}
-              submitLabel={updateArticleMutation.isPending ? 'Saving…' : 'Save changes'}
+              submitLabel={
+                updateArticleMutation.isPending
+                  ? intl.formatMessage(M.saving)
+                  : intl.formatMessage(M.saveChanges)
+              }
               isPending={updateArticleMutation.isPending}
               submitDisabled={!isDirty}
             >
               <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
-                    <Cog6ToothIcon className="mr-1.5 h-4 w-4" />
-                    Settings
+                    <Cog6ToothIcon className="me-1.5 h-4 w-4" />
+                    <FormattedMessage {...M.settings} />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
-                    <SheetTitle>Article settings</SheetTitle>
+                    <SheetTitle>
+                      <FormattedMessage {...M.articleSettings} />
+                    </SheetTitle>
                   </SheetHeader>
                   <div className="overflow-y-auto py-4">
                     <HelpCenterMetadataSidebarContent {...sidebar} />
@@ -313,10 +346,7 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
               const entry = languages.languages.find((l) => l.locale === locale)
               if (!entry) return null
               return (
-                <div
-                  key={locale}
-                  className={cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden')}
-                >
+                <div key={locale} {...panel(locale)}>
                   <ArticleTranslationPane
                     articleId={articleId}
                     ownLocale={ownLocale}
@@ -333,7 +363,6 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
                       authorName: article.author?.name,
                       audience,
                     }}
-                    header={header}
                     onClose={onClose}
                     onDirtyChange={(dirty) => setTranslationDirty(locale, dirty)}
                   />
@@ -352,16 +381,21 @@ export function ArticleModalContent({ articleId, onClose }: ArticleModalContentP
 
 /** "1 published · 1 needs update" for the sidebar's Languages row. */
 function summarizeLanguages(
+  intl: IntlShape,
   entries: Array<Parameters<typeof languageDotState>[0]>
 ): string | undefined {
   if (entries.length === 0) return undefined
   const counts = { published: 0, needs_update: 0, draft: 0, missing: 0 }
   for (const e of entries) counts[languageDotState(e)]++
   const parts = [
-    counts.published ? `${counts.published} published` : null,
-    counts.needs_update ? `${counts.needs_update} needs update` : null,
-    counts.draft ? `${counts.draft} draft` : null,
-    counts.missing ? `${counts.missing} not translated` : null,
+    counts.published ? intl.formatMessage(M.summaryPublished, { count: counts.published }) : null,
+    counts.needs_update
+      ? intl.formatMessage(M.summaryNeedsUpdate, {
+          count: counts.needs_update,
+        })
+      : null,
+    counts.draft ? intl.formatMessage(M.summaryDraft, { count: counts.draft }) : null,
+    counts.missing ? intl.formatMessage(M.summaryMissing, { count: counts.missing }) : null,
   ].filter(Boolean)
   return parts.join(' · ')
 }

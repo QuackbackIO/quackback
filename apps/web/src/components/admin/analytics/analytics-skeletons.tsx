@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { FormattedMessage } from 'react-intl'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/shared/utils'
@@ -62,7 +64,7 @@ function BarListSkeleton({ rows = 6 }: { rows?: number }) {
         {Array.from({ length: rows }).map((_, i) => (
           <div key={i} className="flex items-center gap-2.5 py-2">
             <Skeleton className="h-4" style={{ width: BAR_WIDTHS[i % BAR_WIDTHS.length] }} />
-            <Skeleton className="ml-auto h-4 w-6" />
+            <Skeleton className="ms-auto h-4 w-6" />
           </div>
         ))}
       </div>
@@ -72,7 +74,7 @@ function BarListSkeleton({ rows = 6 }: { rows?: number }) {
 
 /** A titled card wrapping a bar-list skeleton, matching the Boards / Top posts /
  *  Signups cards. Card titles are static chrome, so show them for real. */
-function ListCardSkeleton({ title, rows }: { title: string; rows?: number }) {
+function ListCardSkeleton({ title, rows }: { title: ReactNode; rows?: number }) {
   return (
     <Card>
       <CardHeader>
@@ -106,8 +108,14 @@ export function SectionSkeleton({ section }: { section: Section }) {
           <StatusChartSkeleton />
         </StatSectionSkeleton>
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
-          <ListCardSkeleton title="Boards" />
-          <ListCardSkeleton title="Top posts" />
+          <ListCardSkeleton
+            title={<FormattedMessage id="admin.analytics.page.boards" defaultMessage="Boards" />}
+          />
+          <ListCardSkeleton
+            title={
+              <FormattedMessage id="admin.analytics.page.topPosts" defaultMessage="Top posts" />
+            }
+          />
         </div>
       </div>
     )
@@ -119,7 +127,15 @@ export function SectionSkeleton({ section }: { section: Section }) {
         <StatSectionSkeleton cols={4}>
           <BarListSkeleton />
         </StatSectionSkeleton>
-        <ListCardSkeleton title="Signups by source" rows={4} />
+        <ListCardSkeleton
+          title={
+            <FormattedMessage
+              id="admin.analytics.page.signupsBySource"
+              defaultMessage="Signups by source"
+            />
+          }
+          rows={4}
+        />
       </div>
     )
   }

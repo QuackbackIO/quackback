@@ -105,7 +105,7 @@ describe.skipIf(!fixture.available)('a person language (real DB, rolled back)', 
 
   it('refuses a language the product does not have', async () => {
     hoisted.userId = await seedUser()
-    await expect(setLanguage({ data: { language: 'ja' } })).rejects.toThrow()
+    await expect(setLanguage({ data: { language: 'eo' } })).rejects.toThrow()
     await expect(setLanguage({ data: { language: 'fr-FR' } })).rejects.toThrow()
   })
 
@@ -118,7 +118,7 @@ describe.skipIf(!fixture.available)('a person language (real DB, rolled back)', 
     })
 
     await setLanguage({ data: { language: 'pl' } })
-    hoisted.acceptLanguage = 'ja'
+    hoisted.acceptLanguage = 'eo'
     expect(await getLanguage()).toEqual({
       chosen: 'pl',
       automatic: 'de',
@@ -148,7 +148,7 @@ describe.skipIf(!fixture.available)('a person language (real DB, rolled back)', 
     await signIn('uk')
     expect((await row(id)).detectedLocaleAt?.toISOString()).toBe(stamp.toISOString())
 
-    await signIn('ja-JP')
+    await signIn('eo')
     expect((await row(id)).detectedLocale).toBe('uk')
 
     await signIn('es-MX')

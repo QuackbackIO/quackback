@@ -42,6 +42,7 @@
  * | `CREATE … IF NOT EXISTS` | skipped when present |
  * | `DROP … IF EXISTS` | skipped when absent |
  * | `ALTER TABLE … ADD COLUMN IF NOT EXISTS` | skipped when present |
+ * | `ALTER TABLE … ALTER COLUMN … DROP EXPRESSION IF EXISTS` | skipped once the column is plain |
  * | `CREATE OR REPLACE FUNCTION/VIEW/TRIGGER` | overwritten with the same text |
  * | `COMMENT ON …` | overwritten with the same text |
  * | `INSERT … ON CONFLICT DO NOTHING/UPDATE` | absorbed |
@@ -335,6 +336,12 @@ const SAFE_SHAPES: { re: RegExp; why: string }[] = [
     // `SET DEFAULT 'job'` arrives here as `SET DEFAULT`.
     re: /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?[^\s,;]+\s+ALTER\s+COLUMN\s+[^\s,;]+\s+SET\s+DEFAULT\b[^;,]*;?$/i,
     why: 'ALTER COLUMN ... SET DEFAULT is a total overwrite',
+  },
+  {
+    // A generated column made plain stays plain, so a second run finds no
+    // expression and skips. Single action, for the reason given above.
+    re: /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?[^\s,;]+\s+ALTER\s+COLUMN\s+[^\s,;]+\s+DROP\s+EXPRESSION\s+IF\s+EXISTS\s*;?$/i,
+    why: 'DROP EXPRESSION IF EXISTS',
   },
   { re: /^COMMENT\s+ON\b/i, why: 'COMMENT ON is a total overwrite' },
   { re: /^SET\s+\w/i, why: 'SET has no persistent effect' },

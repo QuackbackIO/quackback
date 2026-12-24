@@ -30,6 +30,7 @@ import {
   allowsMissingEmail,
   claimMappingFor,
   identityMappingFor,
+  isNegativeClaim,
 } from '@/lib/shared/oidc-claim-mapping'
 
 /** Closed reasons the production adapter may report. Never include claims. */
@@ -307,6 +308,9 @@ export async function buildGenericOAuthConfigs({
           ...(name !== undefined ? { name } : {}),
           ...(image !== undefined ? { image } : {}),
           generatedNames: generatedNames(claims, id, identityMapping.usernameClaim),
+          ...(email && !emailVerified && isNegativeClaim(claims.email_verified)
+            ? { emailAssertedUnverified: true as const }
+            : {}),
         },
       })
 

@@ -61,6 +61,7 @@ vi.mock('../documents-retrieval', () => ({
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   isFeatureEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
+  getHelpCenterMainLanguage: async () => 'en',
 }))
 
 const mockClaimToolCall = vi.fn()
@@ -197,16 +198,16 @@ describe('search', () => {
       results: Array<{ id: string; title: string; snippet: string }>
     }
 
-    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team' })
+    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team', topK: 15 })
     expect(out.results).toHaveLength(1)
     expect(out.results[0]).toEqual({
-      id: 'article_1',
+      id: 'A1',
       kind: 'article',
       title: 'Title article_1',
       url: '/hc/en/articles/1-slug-article_1',
       snippet: expect.any(String),
     })
-    expect(out.results[0].snippet.length).toBeLessThanOrEqual(1200)
+    expect(out.results[0].snippet).toBe('X'.repeat(2000))
     expect(c.ledger.sources.get('article_1')).toEqual({
       type: 'article',
       id: 'article_1',
@@ -214,6 +215,46 @@ describe('search', () => {
       url: '/hc/en/articles/1-slug-article_1',
       updatedAt: '2026-06-01T00:00:00.000Z',
     })
+  })
+
+  it('keeps article references stable across support searches and scoped to one attempt', async () => {
+    const c = ctx()
+    const search = await findTool(c, 'search')
+    async function lookup(ids: string[]) {
+      mockRetrieve.mockResolvedValue(ids.map((id) => makeKbArticle(id)))
+      const result = (await search.execute({ query: 'billing' }, toolCtx(c))) as {
+        results: { id: string }[]
+      }
+      return result.results.map((item) => item.id)
+    }
+    expect(await lookup(['first'])).toEqual(['A1'])
+    expect(await lookup(['second'])).toEqual(['A2'])
+    expect(await lookup(['first'])).toEqual(['A1'])
+    expect(c.ledger.sources.size).toBe(2)
+    const cite = { type: 'article' as const, id: 'A2' }
+    expect(c.ledger.articleReferences.resolve([cite])).toEqual([{ ...cite, id: 'second' }])
+    expect(ctx().ledger.articleReferences.resolve([cite])).toEqual([cite])
+  })
+
+  it('keeps the actual post ID for a follow-up support action', async () => {
+    const post = { type: 'post', id: 'post_1', title: 'Invoices', url: '/posts/post_1' }
+    mockPostsRetrieve.mockResolvedValue([
+      { ...post, sourceType: 'post', excerpt: 'Download invoices', score: 1, citation: post },
+    ])
+    const c = ctx({ knowledge: ALL_KNOWLEDGE, sourceTypes: ['post'] })
+    const search = await findTool(c, 'search')
+    expect(await search.execute({ query: 'invoices' }, toolCtx(c))).toMatchObject({
+      results: [{ id: 'post_1', kind: 'post' }],
+    })
+    expect(c.ledger.sources.has('post_1')).toBe(true)
+  })
+
+  it('keeps the actual article ID in Copilot search results', async () => {
+    mockRetrieve.mockResolvedValue([makeKbArticle('article_1')])
+    const c = ctx({ role: 'copilot_qa', audience: 'team' })
+    const search = await findTool(c, 'search')
+    const result = await search.execute({ query: 'billing' }, toolCtx(c))
+    expect(result).toMatchObject({ results: [{ id: 'article_1', kind: 'article' }] })
   })
 
   it('leaves the ledger empty when nothing clears the confidence floor', async () => {
@@ -1048,7 +1089,7 @@ describe('private workspace proposal enforcement', () => {
     const query = 'Acme setup guide'
     mockRetrieve.mockImplementation(async (actualQuery, options) => {
       expect(actualQuery).toBe(query)
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return [makeKbArticle('article_setup', { content: 'Configure the workspace.' })]
     })
     mockDocumentsRetrieve.mockImplementation(async (actualQuery, audience) => {
@@ -1126,7 +1167,7 @@ describe('private workspace proposal enforcement', () => {
   it('never re-enables a disabled knowledge source through model arguments', async () => {
     mockRetrieve.mockImplementation(async (query, options) => {
       expect(query).toBe('Acme privacy policy')
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return []
     })
     const workspace = ctx({
