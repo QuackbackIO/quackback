@@ -20,6 +20,7 @@ import {
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   conversations,
+  conversationMessages,
   workflowRuns,
   workflowRunEvents,
   workflows,
@@ -1097,6 +1098,50 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   })
 
   describe('frequency cap race-proofing (advisory lock + in-transaction re-check)', () => {
+    it('caps each current author separately on a group conversation', async () => {
+      const wf = await createWorkflow({
+        name: 'One response per participant',
+        class: 'background',
+        triggerType: 'message.created',
+        triggerSettings: { frequencyCap: { type: 'once' } },
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'a', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+          ],
+          edges: [{ from: 't', to: 'a' }],
+        },
+      })
+      const conversationId = await seedConversation()
+      const sender = await seedPrincipal()
+      const other = await seedPrincipal()
+      const stale = await seedPrincipal()
+      const fire = async (author: PrincipalId) => {
+        const [message] = await testDb
+          .insert(conversationMessages)
+          .values({
+            conversationId,
+            principalId: author,
+            senderType: 'visitor',
+            content: 'My copy is missing.',
+          })
+          .returning()
+        return runWorkflow(wf, ctx(), {
+          conversationId,
+          subjectPrincipalId: stale,
+          visitorMessageId: message.id,
+        })
+      }
+      expect((await fire(sender))?.subjectPrincipalId).toBe(sender)
+      expect((await fire(other))?.subjectPrincipalId).toBe(other)
+      expect(await fire(sender)).toBeNull()
+      const starts = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(and(eq(workflowRunEvents.workflowId, wf.id), eq(workflowRunEvents.kind, 'started')))
+      expect(starts.map((row) => row.subjectPrincipalId).sort()).toEqual([sender, other].sort())
+    })
+
     it('re-checks the cap authoritatively at insert time: a second call sees the first started event and is denied', async () => {
       const wf = await createWorkflow({
         name: 'Once-capped background workflow',

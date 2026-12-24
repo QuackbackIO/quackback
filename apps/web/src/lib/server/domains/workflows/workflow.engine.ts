@@ -26,12 +26,13 @@ import {
   workflows,
   isNull,
   conversations,
+  conversationMessages,
   type Transaction,
   type Conversation,
   type Workflow,
   type WorkflowRun,
 } from '@/lib/server/db'
-import type { ConversationId, PrincipalId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -214,6 +215,7 @@ export interface RunWorkflowOptions {
   manual?: boolean
   /** Set by automatic dispatch only. A manual run has no opening event. */
   fromConversationCreated?: boolean
+  visitorMessageId?: ConversationMessageId
   fromAssistantHandoff?: boolean
   silenceSinceAt?: string
   slaWarning?: SlaApproachingBreachEvent
@@ -224,6 +226,42 @@ export interface RunWorkflowOptions {
   conversationId: ConversationId
   /** The person the run acts on, for per-person frequency caps. */
   subjectPrincipalId?: PrincipalId | null
+}
+
+/** Sign-in can move a guest's conversation and messages while a job is
+ * queued. Read the same row sign-in updates and hold it until the run
+ * and its frequency record commit. A group participant can be someone
+ * other than the conversation's original visitor. */
+async function startSubject(tx: Transaction, opts: RunWorkflowOptions, watchFor: number) {
+  const subject = opts.subjectPrincipalId ?? null
+  if (subject === null) return null
+  // Sign-in locks the conversation before its messages. If routing will
+  // watch the team below, take its lock first, in that same order.
+  const fromOpening = opts.progress && opts.fromConversationCreated
+  if (fromOpening || (opts.visitorMessageId && watchFor)) {
+    const [chat] = await tx
+      .select({ visitor: conversations.visitorPrincipalId })
+      .from(conversations)
+      .where(eq(conversations.id, opts.conversationId))
+      .for(watchFor ? 'no key update' : 'share')
+    if (fromOpening) return chat?.visitor ?? subject
+  }
+  if (opts.visitorMessageId) {
+    const [message] = await tx
+      .select({ author: conversationMessages.principalId })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.id, opts.visitorMessageId),
+          eq(conversationMessages.conversationId, opts.conversationId),
+          eq(conversationMessages.senderType, 'visitor')
+        )
+      )
+      .for('share')
+    return message?.author ?? subject
+  }
+
+  return subject
 }
 
 /**
@@ -277,8 +315,6 @@ export async function runWorkflow(
   // A failed lookup has sent nothing. Leave the job free to retry, without
   // consuming a frequency-cap slot or the customer's exclusive run.
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
-  const subjectPrincipalId = opts.subjectPrincipalId ?? null
-  const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
   const watchFor = teamWatchSeconds(readGraph(workflow.graph), plan)
   // A human can take the handoff before this job even starts. The first
   // agent assignment must claim an empty slot. Reuse the same guarded
@@ -317,7 +353,8 @@ export async function runWorkflow(
           return null
         }
       }
-      if (gateOnFrequencyCap && subjectPrincipalId) {
+      const subjectPrincipalId = await startSubject(tx, opts, watchFor)
+      if (subjectPrincipalId && hasFrequencyCap(workflow)) {
         if (!(await claimFrequencyCapSlot(tx, workflow, subjectPrincipalId))) return null
       }
 
@@ -380,7 +417,7 @@ export async function runWorkflow(
     workflow,
     plan,
     opts.conversationId,
-    subjectPrincipalId,
+    run.subjectPrincipalId,
     ctx,
     {
       started: false,
