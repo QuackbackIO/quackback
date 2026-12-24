@@ -57,6 +57,47 @@ async function observed(chat: string, workflowId: string, destination: string) {
     turns: turns.map((x) => [x.status, x.attempts]),
   }
 }
+
+function billingWorkflow(
+  marker: string,
+  billing: string,
+  teamId: string,
+  email?: string
+): WorkflowSpec {
+  return {
+    name: 'Route refunds ' + marker,
+    class: 'background',
+    live: true,
+    triggerType: 'assistant.handed_off',
+    ...(email
+      ? { triggerSettings: { audience: { field: 'person.email', op: 'eq', value: email } } }
+      : {}),
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'category',
+          type: 'branch',
+          branches: [
+            {
+              key: 'billing',
+              condition: { field: 'conversation.attr.issue_type', op: 'eq', value: billing },
+            },
+            { key: 'other', condition: {}, otherwise: true },
+          ],
+        },
+        { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+        { id: 'send', type: 'action', action: { type: 'assign_team', teamId } },
+      ],
+      edges: [
+        { from: 'start', to: 'category' },
+        { from: 'category', branch: 'billing', to: 'send' },
+        { from: 'category', branch: 'other', to: 'review' },
+      ],
+    },
+  }
+}
+
 for (const [queued, at, model] of [
   [false, 'no restart'],
   [false, 'during classification'],
@@ -113,36 +154,7 @@ for (const [queued, at, model] of [
           enabled: true,
           strategy: 'auto_assign_active',
         })
-        const workflow: WorkflowSpec = {
-          name: 'Route refunds ' + marker,
-          class: 'background',
-          live: true,
-          triggerType: 'assistant.handed_off',
-          triggerSettings: { audience: { field: 'person.email', op: 'eq', value: customer.email } },
-          graph: {
-            nodes: [
-              { id: 'start', type: 'trigger' },
-              {
-                id: 'category',
-                type: 'branch',
-                branches: [
-                  {
-                    key: 'billing',
-                    condition: { field: 'conversation.attr.issue_type', op: 'eq', value: billing },
-                  },
-                  { key: 'other', condition: {}, otherwise: true },
-                ],
-              },
-              { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
-              { id: 'send', type: 'action', action: { type: 'assign_team', teamId: team.id } },
-            ],
-            edges: [
-              { from: 'start', to: 'category' },
-              { from: 'category', branch: 'billing', to: 'send' },
-              { from: 'category', branch: 'other', to: 'review' },
-            ],
-          },
-        }
+        const workflow = billingWorkflow(marker, billing, team.id, customer.email)
         if (model) await scriptAssistantOutcome(marker, 'explicit_request')
         else await fakeAi.script({ marker, status: 400 })
         // The opening classifier sees the same customer text. Give it an
@@ -466,6 +478,127 @@ for (const outcome of [
           await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
         } finally {
           await Promise.all([admin.dispose(), visitor.dispose()])
+        }
+      }
+    }
+  )
+}
+
+// Hold the classifier, not a database transaction or the dispatch worker.
+// Billing must receive the other transfers before the slow calls return.
+for (const count of [2, 4]) {
+  test(
+    'Billing receives two more chats during ' + count + ' slow handoffs',
+    async ({ playwright, marker, request, newTeammate }) => {
+      test.setTimeout(140_000)
+      await app.start(request)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const responder = await newTeammate({ roleKey: 'support_lead' })
+      const keys = Array.from({ length: count + 2 }, (_, i) => marker + '-case' + i + 'q')
+      const question = (key: string) => 'Could a person check this duplicate charge? ' + key
+      // Only classification sees the transcript header. The assistant's
+      // own completion also includes the order, but must answer in prose.
+      const transcripts = keys.map((key) => 'Conversation transcript:\nCustomer: ' + question(key))
+      const visitors = await Promise.all(
+        keys.map(async (k) => (await createCustomer(k)).api(playwright))
+      )
+      const attrs = await fnOk<
+        {
+          id: string
+          key: string
+          aiDetect: boolean
+          options: { id: string; label: string }[] | null
+        }[]
+      >(admin, 'listConversationAttributesFn', {}, { method: 'GET' })
+      const def = attrs.find((a) => a.key === 'issue_type')!
+      const team = await createTeam(marker, 'Billing ' + marker.slice(-9))
+      const billing = def.options!.find((o) => o.label === 'Billing')!.id
+      const result = {
+        results: [{ key: 'issue_type', optionId: billing, reasoning: 'Charged twice' }],
+      }
+      const chats: string[] = []
+      const clear = async () =>
+        Promise.all([classify, ...keys, ...transcripts].map((k) => fakeAi.clear(k)))
+      let online: Awaited<ReturnType<typeof goOnline>> | undefined
+      await clear()
+      try {
+        await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+        await fnOk(admin, 'updateConversationRoutingFn', {
+          enabled: true,
+          strategy: 'auto_assign_active',
+        })
+        for (const k of keys)
+          await scriptAssistantOutcome(k, 'explicit_request', { holdAnswer: true })
+        // Opening classification must not consume the response intended for handoff.
+        await fakeAi.script({ marker: classify, json: { results: [] } })
+        for (const [i, key] of keys.entries()) {
+          const first = await customerSays(visitors[i], question(key))
+          chats.push(first.conversationId)
+          await fakeAi.waitForHeldAnswer(key)
+        }
+        await withWorkflows([billingWorkflow(marker, billing, team.id)], async ([workflowId]) => {
+          const held = transcripts.slice(0, count)
+          const routed = async (ids: string[]) =>
+            pollFor(
+              'Billing to receive the transfers',
+              async () => {
+                const rows = await Promise.all(ids.map((id) => conversationState(id)))
+                return rows.every((state) => state.assignedTeam === team.id) ? rows : null
+              },
+              { timeoutMs: 10_000 }
+            )
+          for (const [i, k] of transcripts.entries())
+            await fakeAi.script({ marker: k, holdClassification: i < count, json: result })
+          online = await goOnline(responder)
+          await Promise.all(keys.slice(0, count).map((k) => fakeAi.releaseAnswer(k)))
+          await Promise.all(held.map((k) => fakeAi.waitForHeldAnswer(k)))
+          try {
+            await Promise.all(keys.slice(count).map((k) => fakeAi.releaseAnswer(k)))
+            await routed(chats.slice(count))
+            for (const chat of chats.slice(0, count)) {
+              expect(await observed(chat, workflowId, team.id)).toMatchObject({
+                handoffs: 1,
+                events: 0,
+                billing: false,
+                outcomes: [],
+              })
+            }
+          } finally {
+            await Promise.all(held.map((k) => fakeAi.releaseAnswer(k)))
+          }
+          await routed(chats)
+          for (const [index, chat] of chats.entries()) {
+            const replies = await supportDb()`SELECT content FROM conversation_messages
+              WHERE conversation_id=${toUuid(chat as ConversationId)}
+                AND sender_type='agent' AND NOT is_internal`
+            expect(replies.map((row) => row.content)).toEqual([
+              'A teammate will pick this up ' + keys[index],
+            ])
+            await pollFor(
+              'one finished handoff workflow',
+              async () => {
+                const snapshot = await observed(chat, workflowId, team.id)
+                return snapshot.dispatch[0] === 'succeeded' ? snapshot : null
+              },
+              { timeoutMs: 15_000 }
+            )
+            expect(await observed(chat, workflowId, team.id)).toMatchObject({
+              handoffs: 1,
+              events: 1,
+              billing: true,
+              outcomes: ['done'],
+              dispatch: ['succeeded'],
+            })
+          }
+        })
+      } finally {
+        online?.close()
+        await clear()
+        try {
+          await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
+        } finally {
+          await Promise.all([admin.dispose(), ...visitors.map((c) => c.dispose())])
         }
       }
     }
