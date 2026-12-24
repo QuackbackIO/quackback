@@ -1285,6 +1285,7 @@ describe('applyAction', () => {
       // existing graphs convert exactly as before.
       expect(createTicketCore).toHaveBeenCalledWith(
         {
+          type: 'customer',
           ticketTypeId: 'ticket_type_cust_default',
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
@@ -1310,7 +1311,7 @@ describe('applyAction', () => {
         category: 'customer',
       })
       expect(createTicketCore).toHaveBeenCalledWith(
-        expect.objectContaining({ ticketTypeId: 'ticket_type_bug' }),
+        expect.objectContaining({ type: 'customer', ticketTypeId: 'ticket_type_bug' }),
         expect.anything()
       )
     })

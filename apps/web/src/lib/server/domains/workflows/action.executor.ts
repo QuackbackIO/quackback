@@ -957,7 +957,8 @@ export async function applyAction(
           ).ticketTypeId
         : ((await resolveCategoryDefaultType('customer'))?.id ?? null)
       const ticket = await ticketService.createTicketCore(
-        { ticketTypeId, title, requesterPrincipalId },
+        // Recheck the category under the same lock as the ticket insert.
+        { type: 'customer', ticketTypeId, title, requesterPrincipalId },
         linkActor
       )
       await linkTicketToConversation(ticket.id, conversationId, linkActor)

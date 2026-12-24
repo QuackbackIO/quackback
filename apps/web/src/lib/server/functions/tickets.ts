@@ -203,7 +203,9 @@ export const createTicketFn = createServerFn({ method: 'POST' })
     if (ticketTypeId) {
       const svc = await import('@/lib/server/domains/tickets/ticket-type.service')
       const type = await svc.getTicketType(ticketTypeId)
-      category = type.category
+      // Check the same category for an existing conversation link and again
+      // at insert time. A concurrent move must not change the kind of link.
+      category = data.type ?? type.category
       const result = validateTicketIntakeValues(type.fields, customAttributes ?? {}, {
         includeInternal: true,
       })
@@ -239,7 +241,7 @@ export const createTicketFn = createServerFn({ method: 'POST' })
     const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
     return createTicket(
       {
-        type: data.type,
+        type: category,
         ticketTypeId,
         title: data.title,
         description: data.description,
