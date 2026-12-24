@@ -190,7 +190,9 @@ async function runExport(
         scope +
         ' and a teammate allowed to export every included data type.',
       1,
-      { hint: 'Run quackback access explain exports ' + action + ' to inspect this key.' }
+      {
+        hint: `Run quackback access explain exports ${action}${client.profileFlag} to inspect this key.`,
+      }
     )
   let run: ReturnType<typeof runDetails>
   if (isNew) {
@@ -225,13 +227,15 @@ async function runExport(
         exit: 12,
         error: {
           ...cause.toJSON(),
-          hint: 'Check quackback exports list before starting another run.',
+          hint: `Run quackback exports list${client.profileFlag} before starting another run.`,
         },
       }
     }
   } else {
     run = runDetails((await client.request('/exports/' + id)).data, id)
   }
+  const resume = () =>
+    `Continue with quackback exports download ${run.id} --out workspace.zip --wait 300${client.profileFlag}`
   try {
     const deadline = Date.now() + wait * 1000
     while (save && ['pending', 'running'].includes(run.status)) {
@@ -245,10 +249,7 @@ async function runExport(
             code: 'export_pending',
             message: 'The archive is still being prepared.',
             retryable: true,
-            hint:
-              'Continue with quackback exports download ' +
-              run.id +
-              ' --out <file.zip> --wait 300.',
+            hint: resume(),
           },
         }
       await delay(Math.min(2000, Math.max(100, Math.floor(remain / 2))))
@@ -264,12 +265,7 @@ async function runExport(
       return {
         data: run.data,
         meta: destination,
-        human:
-          'Export requested · ' +
-          run.id +
-          '\nContinue with quackback exports download ' +
-          run.id +
-          ' --out workspace.zip --wait 300',
+        human: 'Export requested · ' + run.id + '\n' + resume(),
       }
     const file = await receive(client, opts.out!, run)
     return {
@@ -294,7 +290,7 @@ async function runExport(
         ...cause.toJSON(),
         hint:
           cause.details.hint ??
-          'Check quackback exports get ' + run.id + ' before starting another export.',
+          `Run quackback exports get ${run.id}${client.profileFlag} before starting another export.`,
       },
     }
   }
