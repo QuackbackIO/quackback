@@ -484,6 +484,26 @@ for (const outcome of [
   )
 }
 
+async function finishFirstEventScan(admin: Parameters<typeof adminWrite>[0], chat: string) {
+  const sql = supportDb()
+  // Health can turn green before the worker's first UPDATE events.
+  // Let it finish this note while the handoff is parked. Otherwise
+  // our events lock can block startup before the assignment runs.
+  const note = await adminWrite(admin, 'note', chat, 'Checking the duplicate payment.')
+  await pollFor(
+    'the restarted worker to dispatch the new note',
+    async () => {
+      const [sent] = await sql`SELECT j.id FROM events e JOIN job_queue j
+              ON j.payload->>'eventId'=e.event_id
+              WHERE e.type='message.note_created' AND e.entity_id=${chat}
+                AND e.payload#>>'{message,id}'=${note.id}
+                AND j.queue='event-dispatch' AND j.status='succeeded'`
+      return sent
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
 const assignmentFaults = [
   'uninterrupted',
   'notice failure',
@@ -563,22 +583,7 @@ for (const at of assignmentFaults) {
         expect(held).toHaveLength(1)
         await app.start(request)
         if (!notice && at !== 'uninterrupted') {
-          // Health can turn green before the worker's first UPDATE events.
-          // Let it finish this note while the handoff is parked. Otherwise
-          // our events lock can block startup before the assignment runs.
-          const note = await adminWrite(admin, 'note', chat, 'Checking the duplicate payment.')
-          await pollFor(
-            'the restarted worker to dispatch the new note',
-            async () => {
-              const [sent] = await sql`SELECT j.id FROM events e JOIN job_queue j
-              ON j.payload->>'eventId'=e.event_id
-              WHERE e.type='message.note_created' AND e.entity_id=${chat}
-                AND e.payload#>>'{message,id}'=${note.id}
-                AND j.queue='event-dispatch' AND j.status='succeeded'`
-              return sent
-            },
-            { timeoutMs: 20000 }
-          )
+          await finishFirstEventScan(admin, chat)
         }
         online = await goOnline(responder)
         const id = held[0].job_id
@@ -705,6 +710,185 @@ for (const at of assignmentFaults) {
           await clear()
           await app.start(request)
           if (original) await fnOk(admin, 'updateConversationAttributeFn', original)
+        } finally {
+          try {
+            await unsubscribe(api, hook)
+          } finally {
+            await Promise.all([api.dispose(), admin.dispose(), visitor.dispose()])
+          }
+        }
+      }
+    }
+  )
+}
+
+// A live rule can defer the choice to the workflow worker. When the
+// audience does not match, only the fallback can assign the chat.
+for (const at of assignmentFaults) {
+  test(
+    'a handoff fallback after workflows records its assignment (' + at + ')',
+    async ({ baseURL, playwright, request, marker, newTeammate }) => {
+      test.setTimeout(185000)
+      await app.start(request, { pauseDispatch: true })
+      const sql = supportDb()
+      const teammate = await newTeammate({ roleKey: 'admin' })
+      const admin = await teammate.api(playwright)
+      const api = await playwright.request.newContext({
+        baseURL,
+        extraHTTPHeaders: {
+          authorization: 'Bearer ' + createSupportApiKey(teammate.email),
+          [CLIENT_IP_HEADER]: clientIpFor(marker),
+          connection: 'close',
+        },
+      })
+      const responder = await newTeammate({ roleKey: 'support_lead' })
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      let hook: Awaited<ReturnType<typeof subscribe>> | undefined
+      let online: Awaited<ReturnType<typeof goOnline>> | undefined
+      const clear = () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
+      const rule: WorkflowSpec = {
+        name: 'Refer a different visitor ' + marker,
+        class: 'background',
+        live: true,
+        triggerType: 'assistant.handed_off',
+        triggerSettings: {
+          audience: { field: 'person.email', op: 'eq', value: 'somebody-else@example.test' },
+        },
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'low', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+          ],
+          edges: [{ from: 'start', to: 'low' }],
+        },
+      }
+      try {
+        const subscription = await subscribe(api, marker, ['conversation.assigned'])
+        hook = subscription
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+        await fnOk(admin, 'updateConversationRoutingFn', {
+          enabled: true,
+          strategy: 'auto_assign_active',
+        })
+        await clear()
+        await scriptAssistantOutcome(marker, 'explicit_request')
+        await fakeAi.script({ marker: classify, json: { results: [] } })
+        await withWorkflows([rule], async ([id]) => {
+          const { conversationId: chat } = await customerSays(
+            visitor,
+            'Please ask someone to look at the double payment. ' + marker
+          )
+          const receipt = async () => ({
+            owned: (await conversationState(chat)).assignedAgent === responder.principalId,
+            notices: (await assignmentNotices(chat)).length,
+            events: (
+              await sql`SELECT id FROM events WHERE entity_id=${chat} AND type='conversation.assigned'`
+            ).length,
+          })
+          const empty = { owned: false, notices: 0, events: 0 }
+          const complete = { owned: true, notices: 1, events: 1 }
+          const job = await pollFor(
+            'handoff awaiting workflow dispatch',
+            async () =>
+              (
+                await sql`UPDATE job_queue
+        SET run_at=now()+interval '1 hour'
+        WHERE queue='workflow-dispatch' AND status='pending'
+          AND payload#>>'{event,type}'='assistant.handed_off'
+          AND payload#>>'{event,data,routeAfterWorkflows}'='true'
+          AND payload#>>'{event,data,conversationId}'=${chat} RETURNING job_id`
+              )[0],
+            { timeoutMs: 25000 }
+          )
+          expect(await receipt()).toEqual(empty)
+          await app.crash()
+          await app.start(request)
+          if (at.includes('event')) await finishFirstEventScan(admin, chat)
+          online = await goOnline(responder)
+          const release = () =>
+            sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job.job_id} AND status='pending' RETURNING job_id`
+          const current = async () =>
+            (await sql`SELECT status,attempts FROM job_queue WHERE job_id=${job.job_id}`)[0]
+          const notice = at.includes('notice')
+          const restart = at.startsWith('restart')
+          if (at === 'uninterrupted') expect(await release()).toHaveLength(1)
+          else {
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='75s'`
+              await tx`SET LOCAL lock_timeout='8s'`
+              if (notice) await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+              else await tx`LOCK TABLE events IN SHARE MODE`
+              const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+              expect(await release()).toHaveLength(1)
+              const pattern = notice ? '%insert%conversation_messages%' : '%insert%events%'
+              const waiting =
+                () => sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user
+              AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${pattern}`
+              const writer = await pollFor(
+                'assignment stalled after the workflow decline',
+                async () => (await waiting())[0],
+                { timeoutMs: 25000 }
+              )
+              expect(await waiting()).toHaveLength(1)
+              const held = await receipt()
+              expect.soft(held).toEqual(empty)
+              if (restart) {
+                await app.crash()
+                online?.close()
+              }
+              const stopped =
+                await sql`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity WHERE pid=${writer.pid}
+               AND datname=current_database() AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${pattern}`
+              if (!restart) expect(stopped).toMatchObject([{ cancelled: true }])
+              await pollFor('the writer disconnected', async () =>
+                (await waiting()).length ? null : true
+              )
+            })
+            if (restart) {
+              expect.soft(await receipt()).toEqual(empty)
+              const stopped = await current()
+              if (stopped.status === 'running') {
+                const returned =
+                  await sql`UPDATE job_queue SET status='pending',locked_until=null,locked_by=null,lease_token=null,
+             run_at=now()+interval '1 hour' WHERE job_id=${job.job_id} AND status='running' RETURNING job_id`
+                expect(returned).toHaveLength(1)
+              }
+              await app.start(request)
+              online = await goOnline(responder)
+              await release()
+            }
+          }
+          const final = await pollFor(
+            'handoff fallback acknowledged',
+            async () => {
+              const row = await current()
+              return row.status === 'succeeded' ? row : undefined
+            },
+            { timeoutMs: 32000 }
+          )
+          expect(await runsFor(chat, id)).toHaveLength(0)
+          const result = await receipt()
+          expect.soft(final.attempts).toBe(at === 'uninterrupted' ? 1 : 2)
+          expect.soft(result).toEqual(complete)
+          if (result.events) {
+            const deliveries = await deliveriesOf(marker, 'conversation.assigned', chat)
+            expect(deliveries).toHaveLength(1)
+            const [sent] = deliveries
+            expectSigned(sent, subscription.secret)
+            expect(JSON.parse(sent.body).data.assignedAgentPrincipalId).toBe(responder.principalId)
+          }
+          expect(
+            await sql`SELECT id FROM events WHERE entity_id=${chat} AND type='assistant.handed_off'`
+          ).toHaveLength(1)
+          expect(
+            (await systemNotices(chat)).filter((n) => n.kind === 'assistant_handoff')
+          ).toHaveLength(1)
+        })
+      } finally {
+        online?.close()
+        try {
+          await clear()
+          await app.start(request)
         } finally {
           try {
             await unsubscribe(api, hook)
