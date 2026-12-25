@@ -63,6 +63,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.slaPolicyNotFound',
     defaultMessage: 'Choose a live SLA policy',
   },
+  TICKET_TYPE_DEFAULT_CHANGED: {
+    id: 'automation.agent.save.conflict',
+    defaultMessage:
+      'These settings changed in another session. Reload the latest settings to keep editing.',
+  },
   TICKET_TYPE_CATEGORY_LOCKED: {
     id: 'admin.shell.errorNotice.code.ticketTypeCategoryLocked',
     defaultMessage:
