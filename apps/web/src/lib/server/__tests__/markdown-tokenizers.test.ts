@@ -38,6 +38,7 @@ const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
       emStrong: (src: string) => unknown
       link: (src: string) => unknown
       list: (src: string) => unknown
+      blockquote: (src: string) => unknown
     }
   }
 }
@@ -1223,7 +1224,7 @@ describe('text that goes on after a quote ending with a list', () => {
           for (const end of ['', `\n${rest.trimEnd()}`]) {
             // Whole and in place: as when each is read alone.
             const before = markdownToTiptapJson(quote + end).content!
-            // Text further left does not go on with the item the quote is in.
+            // Bullets after a quote in a bulleted item go on with that list: compare the text.
             const read = markdownToTiptapJson(`${quote}${end}\n\n${after}`).content!
             if (first === '- > ' && after.startsWith('- ')) {
               expect(textOf({ content: read })).toBe(textOf({ content: [...before, ...own] }))
