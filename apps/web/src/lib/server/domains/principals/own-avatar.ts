@@ -3,6 +3,7 @@ import { and, db, eq, isNull, user } from '@/lib/server/db'
 import { ForbiddenError, ConflictError } from '@/lib/shared/errors'
 import { isOwnAvatarKey } from '@/lib/server/storage/avatar-keys'
 import { deleteObject } from '@/lib/server/storage/s3'
+import { lockPrincipalForProfile } from './profile-write-lock'
 import { syncPrincipalProfile } from './principal.service'
 
 /** Only replace the key that was read. Never delete a legacy object or a
@@ -16,6 +17,7 @@ export async function changeOwnAvatar(userId: UserId, key: string | null) {
   if (key !== null && key !== previous && !isOwnAvatarKey(key, userId))
     throw new ForbiddenError('AVATAR_NOT_YOURS', 'That image was not uploaded by you')
   const updated = await db.transaction(async (tx) => {
+    await lockPrincipalForProfile(tx, userId)
     const [row] = await tx
       .update(user)
       .set({ imageKey: key })
