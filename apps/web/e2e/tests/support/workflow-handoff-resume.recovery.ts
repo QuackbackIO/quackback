@@ -1002,3 +1002,186 @@ for (const entry of ['resumed', 'trigger'] as const) {
     )
   }
 }
+
+// A saved public reply ends the customer-facing AI wait even if the
+// reply job is delayed. A separate rule still handles the handoff.
+for (const scenario of [
+  'human, handoff first',
+  'human, message first',
+  'note',
+  'no reply',
+] as const) {
+  test(
+    'a public takeover at a saved handoff (' + scenario + ')',
+    async ({ request, page, playwright, newTeammate, marker }) => {
+      test.setTimeout(170000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const sql = supportDb()
+      try {
+        const previous = await fnOk<{ policyId: string | null }>(
+          admin,
+          'fetchDefaultSlaPolicyFn',
+          undefined,
+          { method: 'GET' }
+        )
+        try {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+
+          const policy = await createSlaPolicy(admin, {
+            name: 'Survey clock ' + marker,
+            firstResponseTargetSecs: 7200,
+            nextResponseTargetSecs: 3600,
+            timeToCloseTargetSecs: 14400,
+          })
+          const team = await createTeam(marker)
+          const note = 'Handoff recorded separately. ' + marker
+          const background: WorkflowSpec = {
+            name: 'Record a handoff',
+            triggerType: 'assistant.handed_off',
+            live: true,
+            class: 'background',
+            graph: {
+              nodes: [
+                { id: 'start', type: 'trigger' },
+                { id: 'note', type: 'action', action: { type: 'add_note', body: note } },
+              ],
+              edges: [{ from: 'start', to: 'note' }],
+            },
+          }
+          const wf = triage([
+            {
+              id: 'urgent-action',
+              type: 'action',
+              action: { type: 'set_priority', priority: 'urgent' },
+            },
+            { id: 'assign', type: 'action', action: { type: 'assign_team', teamId: team.id } },
+            { id: 'clock', type: 'action', action: { type: 'apply_sla', policyId: policy.id } },
+            {
+              id: 'pick',
+              type: 'reply_buttons',
+              body: doc('Which team should help with your refund?'),
+              allowTyping: false,
+              options: [
+                { key: 'billing', label: 'Billing' },
+                { key: 'other', label: 'Other' },
+              ],
+            },
+          ])
+          wf.graph.nodes.push({
+            id: 'other',
+            type: 'action',
+            action: { type: 'set_priority', priority: 'low' },
+          })
+          wf.graph.edges = wf.graph.edges.filter((e) => e.from !== 'pick')
+          wf.graph.edges.push(
+            { from: 'pick', branch: 'billing', to: 'urgent' },
+            { from: 'pick', branch: 'other', to: 'other' }
+          )
+          await withWorkflows([wf, background], async ([id, bg]) => {
+            const chat = await holdHandoff(request, page, admin, id, marker)
+            const uuid = uuidOf(chat)
+            const menus = async () =>
+              (await messagesOf(chat)).filter(
+                (m) =>
+                  !m.is_internal &&
+                  (m.metadata?.block as { kind?: string } | undefined)?.kind === 'buttons'
+              )
+            expect(await menus()).toHaveLength(0)
+            const answered = scenario.startsWith('human')
+            if (answered) {
+              const answer = 'I have refunded the order. Allow three working days.'
+              const order = scenario.endsWith('handoff first') ? 'handoff first' : 'message first'
+              await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+              const [a] =
+                await sql`SELECT created_at FROM conversation_messages WHERE conversation_id=${uuid} AND sender_type='agent' AND NOT is_internal AND content=${answer}`
+              const [h] =
+                await sql`SELECT ended_at FROM assistant_involvements WHERE conversation_id=${uuid} AND status='handed_off'`
+              expect(a.created_at.getTime()).toBeGreaterThan(h.ended_at.getTime())
+
+              await pendingHook(chat, 'message.created')
+              const first = order === 'handoff first' ? 'assistant.handed_off' : 'message.created'
+              const second = order === 'handoff first' ? 'message.created' : 'assistant.handed_off'
+              const deferred = await pendingHook(chat, second)
+              const hold = await sql`update job_queue set run_at=now()+interval '20 minutes'
+            where job_id=${deferred} and status='pending' returning job_id`
+              expect(hold).toHaveLength(1)
+              await app.crash()
+              await app.start(request)
+              async function waitForDispatch(type: string) {
+                return pollFor(
+                  type + ' to finish',
+                  async () => {
+                    const [row] =
+                      await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+                AND status='succeeded' AND payload#>>'{event,type}'=${type}
+                AND (payload#>>'{event,data,conversationId}'=${chat}
+                     OR payload#>>'{event,data,conversation,id}'=${chat})
+                AND (payload#>>'{event,type}' <> 'message.created' OR payload#>>'{event,actor,type}'='user')
+                AND created_at >= ${a.created_at}`
+                    return row
+                  },
+                  { timeoutMs: 45000 }
+                )
+              }
+              await waitForDispatch(first)
+              expect(
+                await sql`select job_id from job_queue where job_id=${deferred} and status='pending'`
+              ).toHaveLength(1)
+              // The first delivery alone decides whether any customer-facing
+              // steps are allowed, before the other worker catches up.
+              expect.soft((await runsFor(chat, id)).map((r) => r.state)).toEqual(['interrupted'])
+              expect.soft(await menus()).toHaveLength(0)
+              await sql`update job_queue set run_at=now() where job_id=${deferred} and status='pending'`
+              await waitForDispatch(second)
+            } else {
+              if (scenario === 'note')
+                await fnOk(admin, 'addConversationNoteFn', {
+                  conversationId: chat,
+                  content: 'Refund completed.',
+                })
+              await app.crash()
+              await deliverHandoff(request, chat)
+            }
+            await waitForRun(chat, bg, 'done')
+            const runs = await runsFor(chat, id)
+            const stamp = await slaStampOf(uuid)
+            const actual = await menus()
+            const kinds = await runEventKinds(runs[0]!.id)
+            await page.goto('/widget?c=' + encodeURIComponent(chat))
+            await expect(
+              page.getByText('Where is my refund? ' + marker, { exact: true }).first()
+            ).toBeVisible({ timeout: 15000 })
+            const prompt = 'Which team should help with your refund?'
+            if (actual.length)
+              await expect(page.getByText(prompt, { exact: false }).first()).toBeVisible({
+                timeout: 14000,
+              })
+            const current = !!(await page.getByText(prompt, { exact: false }).count())
+            expect.soft(stamp?.policyId ?? null).toBe(answered ? null : policy.id)
+            expect.soft((await conversationRow(chat)).priority).toBe(answered ? 'none' : 'urgent')
+            expect
+              .soft((await conversationState(chat)).assignedTeam)
+              .toBe(answered ? null : team.id)
+            expect(
+              (await messagesOf(chat)).filter((m) => m.is_internal && m.content === note)
+            ).toHaveLength(1)
+            if (answered) {
+              expect.soft(kinds.filter((k) => k === 'interrupted:teammate_replied')).toHaveLength(1)
+              expect.soft(kinds).not.toContain('block_engaged')
+            }
+            expect(await runsFor(chat, bg)).toHaveLength(1)
+            expect(runs).toHaveLength(1)
+            expect.soft(runs[0]!.state).toBe(answered ? 'interrupted' : 'waiting')
+            expect.soft(actual).toHaveLength(answered ? 0 : 1)
+            expect.soft(current).toBe(!answered)
+            expect(kinds.filter((v) => v === 'block_sent')).toHaveLength(answered ? 0 : 1)
+          })
+        } finally {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', previous)
+        }
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
