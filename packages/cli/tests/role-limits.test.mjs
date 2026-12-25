@@ -85,7 +85,7 @@ test('the custom role count stays visible when creating another role', async (t)
 })
 
 test(
-  'the suggested key role checks stay on the selected profile',
+  'key creation and role deletion suggest checks on the selected profile',
   { skip: process.platform !== 'linux' },
   async (t) => {
     const { cli } = await sandbox(t)
@@ -112,17 +112,23 @@ test(
             { ...role, grantable: true, highImpact: false },
           ],
         })
-      if (url.pathname === '/api/v1/roles/' + role.id)
-        return send({
-          data: {
-            ...role,
-            description: null,
-            permissionKeys: ['post.view_private'],
-            newPermissionKeys: [],
-            memberCount: 1,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        })
+      const detail = {
+        ...role,
+        description: null,
+        permissionKeys: ['post.view_private'],
+        newPermissionKeys: [],
+        memberCount: 1,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }
+      if (url.pathname === '/api/v1/roles/' + role.id) return send({ data: detail })
+      if (url.pathname === '/api/v1/roles') {
+        assert.equal(method, 'GET')
+        return send({ data: [detail] })
+      }
+      if (url.pathname === '/api/v1/roles/' + roleId) {
+        assert.equal(method, 'DELETE')
+        return send({ error: 'tier_limit_exceeded', limit: 'maxCustomRoles' }, 402)
+      }
       assert.equal(url.pathname, '/api/v1/keys')
       assert.equal(method, 'POST')
       send({ error: 'tier_limit_exceeded', limit: 'maxCustomRoles' }, 402)
@@ -170,6 +176,26 @@ test(
     assert.equal(builtIn.highImpact, false)
     const { data } = await cli(commands[1].replace('"$ROLE_ID"', builtIn.id).split(' '), { env })
     assert.deepEqual(data.permissionKeys, ['post.view_private'])
+    const removal = await cli(
+      [
+        'roles',
+        'delete',
+        roleId,
+        '--reassign-to',
+        'role_' + suffix.slice(0, -1) + 't',
+        '--yes',
+        '--profile',
+        'work',
+        '--json',
+      ],
+      { env, code: 1 }
+    )
+    assert.equal(removal.error.code, 'tier_limit_exceeded')
+    const suggestion = removal.error.hint.match(/quackback (.+?) to /)?.[1]
+    assert.equal(suggestion, 'roles list --profile work --json')
+    const listed = await cli(suggestion.split(' '), { env })
+    assert.equal(listed.data[0].id, builtIn.id)
+    assert.deepEqual(listed.data[0].permissionKeys, ['post.view_private'])
     assert.equal(other.calls.length, before)
   }
 )
