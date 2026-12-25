@@ -133,6 +133,12 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:send_ticket_form')).toBe(
       'Send ticket form · Skipped · Conversation closed'
     )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:collect_data')).toBe(
+      'Collect data · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:collect_reply')).toBe(
+      'Collect customer reply · Skipped · Conversation closed'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:snooze')).toBe(
       'Snooze · Skipped · Conversation closed'
     )

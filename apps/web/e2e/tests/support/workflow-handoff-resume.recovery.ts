@@ -3,7 +3,10 @@
 import { fromUuid, toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
+  attributeOf,
+  createAttributeDefinition,
   conversationRow,
+  widgetSend,
   doc,
   messagesOf,
   fireWaitJobsNow,
@@ -1065,6 +1068,104 @@ for (const [kind, block] of [
           )
         } finally {
           await admin.dispose()
+        }
+      }
+    )
+  }
+}
+
+for (const [kind, block] of [
+  ['collect_data', 'collect'],
+  ['collect_reply', 'collectReply'],
+] as const) {
+  for (const { entry, when, rating } of noticeCases) {
+    test(
+      'a delayed handoff collection (' +
+        kind +
+        ', ' +
+        entry +
+        ', ' +
+        when +
+        (rating ? ', rated' : '') +
+        ')',
+      async ({ request, page, playwright, marker, newTeammate }) => {
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        const attributeKey = await createAttributeDefinition({
+          key: 'e2e_receipt_' + Date.now().toString(36),
+          label: 'Order ' + marker,
+          fieldType: 'text',
+        })
+        try {
+          const prompt = 'Which order needs a refund?'
+          const body = doc(prompt)
+          const step: GraphNode =
+            kind === 'collect_data'
+              ? { id: 'ask', type: kind, body, attributeKey, fieldType: 'text', required: true }
+              : { id: 'ask', type: kind, body, attributeKey }
+          await delayedHandoff(
+            { request, page, admin, marker, entry, when, rating },
+            step,
+            async (chat, id, closedAt) => {
+              const closed = when === 'closed' || when === 'race'
+              const run = await pollFor(
+                'collection to settle or wait for the customer',
+                async () => {
+                  const [r] = await runsFor(chat, id)
+                  return r &&
+                    (r.state === 'done' ||
+                      r.state === 'interrupted' ||
+                      (r.state === 'waiting' &&
+                        r.cursor.waitKind === 'input' &&
+                        r.cursor.blockKind !== 'csat'))
+                    ? r
+                    : null
+                },
+                { timeoutMs: 35000 }
+              )
+              const row = await conversationRow(chat)
+              const kinds = await runEventKinds(run.id)
+              const prompts = (await messagesOf(chat)).filter(
+                (m) =>
+                  !m.is_internal &&
+                  (m.metadata?.block as { kind?: string } | undefined)?.kind === block
+              )
+              expect.soft(row.status).toBe(closed ? 'closed' : 'open')
+              if (when === 'race') expect.soft(row.resolved_at).toBeTruthy()
+              else if (closed) expect.soft(row.resolved_at).toEqual(closedAt)
+              expect.soft(prompts).toHaveLength(closed ? 0 : 1)
+              expect.soft(run.state).toBe(closed ? 'done' : 'waiting')
+              expect
+                .soft(kinds.filter((k) => k === 'handoff_skipped:closed:' + kind))
+                .toHaveLength(closed ? 1 : 0)
+              expect
+                .soft(kinds.filter((k) => k === 'block_sent'))
+                .toHaveLength((rating ? 1 : 0) + (closed ? 0 : 1))
+              expect(await attributeOf(chat, attributeKey)).toBeUndefined()
+              // No answer means no priority change, even when this ends the run.
+              expect(row.priority).toBe('none')
+              expect(kinds.some((k) => k.startsWith('action_failed:'))).toBe(false)
+              if (closed) {
+                expect(kinds.filter((k) => k === 'completed')).toHaveLength(1)
+                return
+              }
+              await page.goto('/widget?c=' + encodeURIComponent(chat))
+              await expect(page.getByText(prompt).first()).toBeVisible({ timeout: 20000 })
+              const answer = 'INV-5284-' + marker
+              if (kind === 'collect_data') {
+                await page.locator('input:visible').last().fill(answer)
+                await page.getByRole('button', { name: 'Submit' }).click()
+              } else await widgetSend(page, answer)
+              expect((await waitForRun(chat, id, 'done')).id).toBe(run.id)
+              expect(await attributeOf(chat, attributeKey)).toMatchObject({
+                v: answer,
+                src: 'customer',
+              })
+              expect((await conversationRow(chat)).priority).toBe('high')
+            }
+          )
+        } finally {
+          await admin.dispose()
+          await supportDb()`delete from conversation_attribute_definitions where key=${attributeKey}`
         }
       }
     )

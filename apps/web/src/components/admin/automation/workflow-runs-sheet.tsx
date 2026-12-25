@@ -112,6 +112,8 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
 const HANDOFF_SKIPS: Partial<Record<string, MessageDescriptor>> = {
   'handoff_skipped:closed:message': BLOCK_STEP_MESSAGES.message,
   'handoff_skipped:closed:reply_buttons': BLOCK_STEP_MESSAGES.reply_buttons,
+  'handoff_skipped:closed:collect_data': BLOCK_STEP_MESSAGES.collect_data,
+  'handoff_skipped:closed:collect_reply': BLOCK_STEP_MESSAGES.collect_reply,
   'handoff_skipped:closed:show_reply_time': BLOCK_STEP_MESSAGES.show_reply_time,
   'handoff_skipped:closed:send_ticket_form': BLOCK_STEP_MESSAGES.send_ticket_form,
   'handoff_skipped:closed:snooze': ACTION_MESSAGES.snooze,
