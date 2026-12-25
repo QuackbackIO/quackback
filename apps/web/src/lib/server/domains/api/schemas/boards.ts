@@ -178,6 +178,20 @@ registerPath('/boards', {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
+      402: {
+        description: 'The workspace has reached the board limit for its plan.',
+        content: {
+          'application/json': {
+            schema: z.object({
+              error: z.literal('tier_limit_exceeded'),
+              limit: z.literal('maxBoards'),
+              message: z.string(),
+              current: z.number().int(),
+              max: z.number().int(),
+            }),
+          },
+        },
+      },
     },
   },
 })

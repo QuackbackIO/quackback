@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { registerPath, TypeIdSchema, ErrorResponseSchema } from '../openapi'
 import { planInputSchema, applyInputSchema, reviewSummarySchema } from '../review-contract'
 import { websiteRequestSchema, websiteResponseSchema } from '../website-contract'
-import { errorResponses } from './errors'
+import { errorResponses, RequestTooLargeSchema } from './errors'
 
 const result = z.object({
   runId: TypeIdSchema,
@@ -26,22 +26,29 @@ const report = result.extend({
   ),
 })
 
+export const reviewErrors = Object.fromEntries(
+  Object.entries({
+    400: 'Invalid selection or mapping. The details may identify a one-based record number.',
+    404: 'The review expired or the selected resource is unavailable.',
+    409: 'The source, destination or allowed limits conflict with this import.',
+    412: 'The snapshot or destination is stale.',
+  }).map(([status, description]) => [
+    status,
+    { description, content: { 'application/json': { schema: ErrorResponseSchema } } },
+  ])
+)
+
 function responses(schema: z.ZodType, description: string) {
   return {
     200: { description, content: { 'application/json': { schema: z.object({ data: schema }) } } },
     ...errorResponses(403),
-    ...Object.fromEntries(
-      Object.entries({
-        400: 'Invalid selection or mapping. The details may identify a one-based record number.',
-        404: 'The review expired or the selected resource is unavailable.',
-        409: 'The source, destination or allowed limits conflict with this import.',
-        412: 'The snapshot or destination is stale.',
-        413: 'The selection exceeds the size limit.',
-      }).map(([status, description]) => [
-        status,
-        { description, content: { 'application/json': { schema: ErrorResponseSchema } } },
-      ])
-    ),
+    ...reviewErrors,
+    413: {
+      description: 'The request or selection exceeds the size limit.',
+      content: {
+        'application/json': { schema: z.union([RequestTooLargeSchema, ErrorResponseSchema]) },
+      },
+    },
   }
 }
 

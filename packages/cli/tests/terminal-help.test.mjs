@@ -50,6 +50,10 @@ test('narrow help stacks flag descriptions while preserving each copyable exampl
     const args = [...path, '--help']
     const piped = (await cli(args)).stdout
     const { data } = await cli(['commands', ...path])
+    assert.match(
+      tidy(piped),
+      /--profile <name> .*Include this option when you copy a workspace example/
+    )
     for (const width of [48, 80, 120]) {
       const { stdout } = await cli(args, terminal(width))
       assert.equal(tidy(stdout), tidy(piped))
@@ -76,6 +80,12 @@ test('root examples stay on copyable lines at every terminal width', async (t) =
   const examples = (text) => text.split('\n').filter((line) => line.startsWith('  quackback '))
   const piped = (await cli(args)).stdout
   assert.ok(examples(piped).length >= 5)
+  assert.match(
+    tidy(piped),
+    /--profile <name> .*Include this option when you copy a workspace example/
+  )
+  const guide = await cli(['guide', '--human'])
+  assert.match(guide.stdout, /add --profile followed by your profile name/)
   for (const width of [32, 48, 80, 120]) {
     const { stdout } = await cli(args, terminal(width))
     assert.equal(tidy(stdout), tidy(piped))

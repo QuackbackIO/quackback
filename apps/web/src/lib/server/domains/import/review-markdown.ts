@@ -65,8 +65,8 @@ export function parseArticleMarkdown(markdown: string): TiptapContent {
   } catch {
     return changedCode()
   }
-  // The editor ignores top-level fences indented by 1–3 spaces. Remove only
-  // the container indent within the bounds of those CommonMark blocks.
+  // Line up top-level fences indented by 1–3 spaces. Remove only the container
+  // indent within the bounds of those CommonMark blocks.
   let lines: string[] | undefined
   let listColumn: number | undefined
   for (const node of parsed.children) {

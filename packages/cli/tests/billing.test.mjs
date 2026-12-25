@@ -91,6 +91,18 @@ async function billing(t) {
     const path = method + ' ' + url.pathname
     if (path === 'GET /api/v1/me') return send({ data: me })
     if (path === 'GET /api/v1/billing') return send({ data: subscription })
+    if (path === 'GET /api/v1/billing/plans')
+      return send({
+        data: {
+          currency: 'usd',
+          plans: [],
+          brandingRemoval: { monthlyCents: 100, annualCents: 1000 },
+        },
+      })
+    if (path === 'POST /api/v1/billing/reviews' && response.status === 413)
+      return send({ error: { code: 'UNAVAILABLE' } }, 413)
+    if (path === 'POST /api/v1/billing/reviews' && response.reviewError)
+      return send({ error: { code: response.reviewError } }, 409)
     if (path === 'GET /api/v1/billing/invoices') return send({ data: response.invoices })
     if (path === 'POST /api/v1/billing/reviews' && response.status === 409)
       return send({ error: { code: 'BILLING_PENDING' } }, 409)
@@ -525,6 +537,30 @@ test('the first active trial cancellation receipt in text describes that change 
     first,
     /stays active|still billed|previous result|Trial ends |2031-04-04|moved to Free|downgraded/i
   )
+  assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
+})
+
+test('a billing review size refusal does not suggest shortening the selection', async (t) => {
+  const { run, response, posts } = await billing(t)
+  response.status = 413
+  const { error } = await run([...upgrade, '--out', 'review.json'], 1)
+  assert.equal(error.code, 'too_large')
+  assert.match(error.hint, /server.*proxy/)
+  assert.doesNotMatch(error.hint, /shorten|fewer items/i)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews']
+  )
+})
+
+test('a billing apply size refusal points to the server and proxy limits', async (t) => {
+  const { run, response, posts, save } = await billing(t)
+  await save()
+  response.status = 413
+  const { error } = await run([...apply, '--yes'], 1)
+  assert.equal(error.code, 'too_large')
+  assert.match(error.hint, /server.*proxy/)
+  assert.doesNotMatch(error.hint, /shorten|fewer items/i)
   assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
 })
 
@@ -1184,6 +1220,212 @@ for (const [change, expected] of [
       assert.doesNotMatch(text, /Applying may charge/)
     }
     assert.equal(posts().length, 1)
+  })
+}
+
+if (process.platform === 'linux') {
+  test('billing suggestions keep the non-default profile in every command that contacts a workspace', async (t) => {
+    const { cli, env, me, review, response, subscription, posts } = await billing(t)
+    const fallback = await mock(t, (_, send) => send({ data: { ...me, workspaceId: other } }))
+    const session = {
+      NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
+    }
+    for (const [name, url] of [
+      ['work', env.QUACKBACK_URL],
+      ['work.', fallback.origin],
+    ])
+      await cli(['auth', 'login', '--profile', name, '--url', url, '--with-token'], {
+        input: 'qb_SYNTHETIC_LOGIN\n',
+        env: session,
+      })
+    const checked = new Set()
+    const missed = []
+    async function check(args, code = 0, human = false) {
+      const result = await cli(['billing', ...args, human ? '--human' : '--json', '--no-input'], {
+        env: { ...session, QUACKBACK_PROFILE: 'work' },
+        code,
+      })
+      const text = human
+        ? result.stdout
+        : [result.meta?.note, result.error?.hint, ...(result.error?.warnings ?? [])].join('\n')
+      for (const part of text.split('quackback ').slice(1)) {
+        const command = part.split('\n')[0]
+        if (command.includes('--help')) continue
+        checked.add(command.split(' ').slice(0, 2).join(' ').replace(/[.,]$/, ''))
+        // A full stop after "work" would select the default profile "work.".
+        if (!/ --profile work(?:\s|$)/.test(command)) missed.push(command)
+      }
+    }
+    const receipt = ['review', reviewId]
+    await check(['plans'], 0, true)
+    await check(['status'], 0, true)
+    Object.assign(subscription, {
+      status: 'past_due',
+      plan: 'business',
+      scheduledDowngrade: scheduled,
+    })
+    await check(['status'])
+    await check([...upgrade, '--out', 'review.json'], 0, true)
+    for (const status of [
+      'reviewed',
+      'pending',
+      'unknown',
+      'checkout_required',
+      'declined',
+      'updated',
+    ]) {
+      review.status = status
+      await check(receipt)
+    }
+    review.status = 'declined'
+    await check(apply, 1)
+    review.status = 'reviewed'
+    const expires = review.expiresAt
+    review.expiresAt = '2000-01-01T00:00:00Z'
+    await check(receipt)
+    review.expiresAt = expires
+    me.deployment.billing = false
+    await check(receipt)
+    me.deployment.billing = true
+    const impact = { planId: 'free', issues: [], info: [], featuresDisabled: [] }
+    for (const [args, selection, terms, statuses] of [
+      [
+        ['portal', '--flow', 'card'],
+        { action: 'portal', flow: 'card' },
+        { currentPlan: 'pro', currentPeriod: 'monthly' },
+        ['portal_ready'],
+      ],
+      [
+        ['downgrade', 'pro', '--period', 'monthly'],
+        { action: 'downgrade', planId: 'pro', billingPeriod: 'monthly' },
+        {
+          currentPlan: 'business',
+          currentPeriod: 'monthly',
+          planCents: 2500,
+          impact: { ...impact, planId: 'pro' },
+        },
+        ['updated', 'scheduled', 'declined'],
+      ],
+      [
+        ['trial', 'pro'],
+        { action: 'trial', planId: 'pro' },
+        { trialDays: 14, planCents: null },
+        ['started', 'already_started', 'declined'],
+      ],
+      [
+        ['branding-remove'],
+        { action: 'branding-remove' },
+        { currentPlan: 'pro', brandingRemoved: true },
+        ['updated'],
+      ],
+      [
+        ['cancel'],
+        { action: 'cancel' },
+        { currentPlan: 'pro', planId: 'free', planCents: 0, impact },
+        ['scheduled', 'downgraded'],
+      ],
+    ]) {
+      review.status = 'reviewed'
+      Object.assign(review.terms, terms, { selection })
+      await check([...args, '--dry-run'])
+      for (const status of statuses) {
+        review.status = status
+        await check(receipt)
+      }
+    }
+    review.status = 'reviewed'
+    impact.issues.push({ message: 'Reduce usage' })
+    await check(['cancel', '--out', 'blocked.json'])
+    await check(['apply', 'blocked.json', '--yes'], 1)
+    for (const key of [
+      'BILLING_NOT_DOWNGRADE',
+      'BILLING_USE_RESUME',
+      'BILLING_OUT_OF_SYNC',
+      'BILLING_INTERVAL_CONFLICT',
+      'BILLING_CANNOT_RESUME',
+      'BILLING_DOWNGRADE_PENDING',
+      'BILLING_DOWNGRADE_UNAVAILABLE',
+      'BILLING_PENDING',
+    ]) {
+      response.reviewError = key
+      await check([...upgrade, '--dry-run'], 1)
+    }
+    assert.equal(posts().filter((p) => p.path.endsWith('/changes')).length, 0)
+    assert.equal(fallback.calls.length, 1)
+    assert.deepEqual([...checked].sort(), [
+      'billing apply',
+      'billing cancel',
+      'billing invoices',
+      'billing plans',
+      'billing resume',
+      'billing status',
+      'billing upgrade',
+      'billing usage',
+    ])
+    assert.deepEqual(missed, [])
+  })
+
+  test('a billing hold keeps the selected profile on both payment checks', async (t) => {
+    const { cli, env, response, posts } = await billing(t)
+    const session = {
+      NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
+    }
+    await cli(['auth', 'login', '--profile', 'work', '--url', env.QUACKBACK_URL, '--with-token'], {
+      input: 'qb_SYNTHETIC_LOGIN\n',
+      env: session,
+    })
+    response.status = 409
+    const { error } = await cli(['billing', ...upgrade, '--dry-run'], {
+      env: { ...session, QUACKBACK_PROFILE: 'work' },
+      code: 1,
+    })
+    assert.equal(error.code, 'conflict')
+    assert.equal(error.serverCode, 'BILLING_PENDING')
+    assert.equal(error.retryable, false)
+    assert.match(error.hint, /Do not repeat/)
+    for (const action of ['status', 'invoices'])
+      assert.ok(error.hint.includes('quackback billing ' + action + ' --profile work '))
+    assert.equal(posts().length, 1)
+  })
+
+  test('interrupted billing recovery checks the selected workspace without a second change', async (t) => {
+    const { cli, env, save, response, review, posts, me } = await billing(t)
+    await save()
+    const otherServer = await mock(t, (_, send) => send({ data: { ...me, workspaceId: other } }))
+    const session = {
+      NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
+    }
+    for (const [name, url] of [
+      ['work', env.QUACKBACK_URL],
+      ['work.', otherServer.origin],
+    ])
+      await cli(['auth', 'login', '--profile', name, '--url', url, '--with-token'], {
+        input: 'qb_SYNTHETIC_LOGIN\n',
+        env: session,
+      })
+    response.disconnect = true
+    const { error } = await cli(['billing', ...apply, '--profile', 'work', '--yes'], {
+      env: session,
+      code: 12,
+    })
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.retryable, false)
+    assert.match(error.message, /do not repeat/i)
+    assert.doesNotMatch(error.hint, /qb_TEST|--yes|--show-url/)
+    review.status = 'pending'
+    const commands = ['review ' + reviewId, 'status', 'invoices']
+    let note
+    for (const action of commands) {
+      const command = 'billing ' + action + ' --profile work'
+      assert.ok(error.hint.includes('quackback ' + command + ' '))
+      const result = await cli(command.split(' '), { env: session })
+      if (action.startsWith('review')) {
+        assert.equal(result.data.status, 'pending')
+        note = result.meta.note
+      } else assert.ok(note.includes('quackback ' + command + ' '))
+    }
+    assert.equal(otherServer.calls.length, 1)
+    assert.equal(posts().filter((p) => p.path.endsWith('/changes')).length, 1)
   })
 }
 

@@ -85,7 +85,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'downgrade':
       if (!plan(id))
         usage(
-          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices. For the free plan use billing cancel.'
+          (flag) =>
+            'Choose pro, business or enterprise. Run quackback billing plans' +
+            flag +
+            ' to compare plans and prices. For the free plan use billing cancel.'
         )
       if (!period(opts.period)) usage('Choose --period monthly or --period annual explicitly.')
       return {
@@ -97,7 +100,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'trial':
       if (!plan(id))
         usage(
-          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices.'
+          (flag) =>
+            'Choose pro, business or enterprise. Run quackback billing plans' +
+            flag +
+            ' to compare plans and prices.'
         )
       return { action, planId: id }
     case 'portal':
@@ -217,29 +223,28 @@ const actions: Record<Action, string> = {
 const trialCancellationWarning =
   'This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.'
 
-const brandingChecks =
-  'Run quackback billing status to check the add-on after the change. Updates can take time to appear. Run quackback billing invoices to check for charges or credits.'
+const brandingChecks = (profileFlag: string) =>
+  `Run quackback billing status${profileFlag} to check the add-on after the change. Updates can take time to appear. Run quackback billing invoices${profileFlag} to check for charges or credits.`
 
-function missingTerms(action: Action, trialActive = false) {
+function missingTerms(action: Action, trialActive = false, profileFlag = '') {
   if (action === 'branding-remove')
-    return 'Approval can restore Quackback branding immediately. ' + brandingChecks
+    return 'Approval can restore Quackback branding immediately. ' + brandingChecks(profileFlag)
   if (action === 'cancel')
     return trialActive
       ? trialCancellationWarning
-      : 'The review does not show the end date. After approval, run quackback billing status to check the plan and any scheduled end date.'
+      : `The review does not show the end date. After approval, run quackback billing status${profileFlag} to check the plan and any scheduled end date.`
   if (action === 'trial')
-    return 'This trial does not start a paid plan or charge you. Run quackback billing status after you approve to see when it ends.'
+    return `This trial does not start a paid plan or charge you. Run quackback billing status${profileFlag} after you approve to see when it ends.`
   return undefined
 }
 
-// Keep the approval message free of workspace details and provider text.
-// The same wording is safe in a review, a prompt or a non-interactive error.
-function approvalWarnings(t: BillingReview['terms']): string[] {
+// Use only the validated profile flag in commands. Keep provider text out of approvals.
+function approvalWarnings(t: BillingReview['terms'], profileFlag: string): string[] {
   const { action } = t.selection
   const warnings: string[] = []
   if (t.scheduledDowngrade && (action === 'downgrade' || action === 'cancel'))
     warnings.push('This replaces the scheduled downgrade.')
-  const warning = missingTerms(action, t.trialActive)
+  const warning = missingTerms(action, t.trialActive, profileFlag)
   if (warning) warnings.push(warning)
   else if (t.effectiveAt)
     warnings.push(
@@ -341,9 +346,7 @@ async function connectBilling(
     throw new Problem('billing_unavailable', restriction, 1, {
       hint:
         savedReviewId && me.deployment?.hosting === 'cloud'
-          ? 'To check the original receipt, use the same key and run quackback billing review ' +
-            savedReviewId +
-            '.'
+          ? `Run quackback billing review ${savedReviewId}${result.client.profileFlag} with the original key to check the receipt.`
           : undefined,
     })
   const write = operation !== 'read'
@@ -359,55 +362,50 @@ async function connectBilling(
         ' and a teammate with billing.manage.',
       1,
       {
-        hint: 'Check quackback auth status. Grant billing access explicitly when creating a personal key in your account settings.',
+        hint: `Run quackback auth status${result.client.profileFlag} to check the active key. Grant billing access explicitly when creating a personal key in your account settings.`,
       }
     )
   return result
 }
 
-const checkPayment =
-  'Check quackback billing status and quackback billing invoices. Updates can take time to appear.'
-
-const hints: Record<string, string> = {
-  BILLING_NOT_UPGRADE:
-    'For a change of period use billing switch. For a lower plan use billing downgrade.',
-  BILLING_NOT_DOWNGRADE:
-    'Choose a lower plan. To cancel a subscription or end a trial, run quackback billing cancel --dry-run to preview the change.',
-  BILLING_ALREADY_ON_PLAN: 'This subscription already has that plan and period.',
-  BILLING_USE_RESUME:
-    'Your plan is set to end. Run quackback billing resume --dry-run to review automatic renewal before changing plans.',
-  BILLING_OUT_OF_SYNC:
-    'Run quackback billing status. Check the plan and renewal date. Contact support if the details do not match.',
-  BILLING_LEGACY_CHANGE_PENDING:
-    'A previous plan change is still pending. Contact support before you change plans. Do not repeat the request.',
-  BILLING_INTERVAL_CONFLICT:
-    'An add-on renews separately. Run quackback billing status. Use --period with your current billing period to downgrade.',
-  BILLING_CANNOT_RESUME:
-    'Run quackback billing status to check for a scheduled downgrade or cancellation.',
-  BILLING_DOWNGRADE_PENDING:
-    'A downgrade is scheduled. Run quackback billing resume --dry-run to review keeping your current plan before making other changes.',
-  BILLING_DOWNGRADE_UNAVAILABLE:
-    'Quackback could not confirm the renewal date. Run quackback billing status. Contact support if the date stays unavailable.',
-  BILLING_CANNOT_CANCEL:
-    'Check billing status for an active subscription or an existing cancellation.',
-  BILLING_DISABLED: 'Cloud billing is unavailable on this workspace.',
-  BILLING_PRICE_UNAVAILABLE: 'No valid workspace price was available. Check billing plans.',
-  BILLING_TRIAL_UNAVAILABLE: 'This trial is unavailable. Check billing plans and billing status.',
-  BILLING_ALREADY_ON_ADDON: 'Branding removal is already enabled.',
-  BILLING_NOT_ON_ADDON: 'Branding removal is not enabled.',
-  BILLING_STALE: 'The subscription changed or the review expired. Review the change again.',
-  BILLING_NOT_FOUND: 'Check the review ID, key and workspace. Receipts expire after one day.',
-  BILLING_PENDING:
-    'An earlier request can block billing changes for up to 11 minutes. Do not repeat it. Check the original review, quackback billing status and quackback billing invoices.',
-  BILLING_UNAVAILABLE: 'Check billing status and the available plans before continuing.',
-  OVER_PLAN_LIMITS: 'Check billing usage. Reduce usage and review the change again.',
-  OVER_FREE_LIMITS: 'Check billing usage. Reduce usage and review the change again.',
+function checkPayment(profileFlag: string) {
+  return `Run quackback billing status${profileFlag} to check the subscription. Run quackback billing invoices${profileFlag} to check payments. Updates can take time to appear.`
 }
 
-async function explain(fn: () => Promise<Result>) {
+function billingHints(profileFlag: string): Record<string, string> {
+  return {
+    BILLING_NOT_UPGRADE:
+      'For a change of period use billing switch. For a lower plan use billing downgrade.',
+    BILLING_NOT_DOWNGRADE: `Choose a lower plan. To cancel a subscription or end a trial, run quackback billing cancel${profileFlag} --dry-run to preview the change.`,
+    BILLING_ALREADY_ON_PLAN: 'This subscription already has that plan and period.',
+    BILLING_USE_RESUME: `Your plan is set to end. Run quackback billing resume${profileFlag} --dry-run to review automatic renewal before changing plans.`,
+    BILLING_OUT_OF_SYNC: `Run quackback billing status${profileFlag} to check the plan and renewal date. Contact support if the details do not match.`,
+    BILLING_LEGACY_CHANGE_PENDING:
+      'A previous plan change is still pending. Contact support before you change plans. Do not repeat the request.',
+    BILLING_INTERVAL_CONFLICT: `An add-on renews separately. Run quackback billing status${profileFlag} to check your current billing period. Use that value for --period to downgrade.`,
+    BILLING_CANNOT_RESUME: `Run quackback billing status${profileFlag} to check for a scheduled downgrade or cancellation.`,
+    BILLING_DOWNGRADE_PENDING: `A downgrade is scheduled. Run quackback billing resume${profileFlag} --dry-run to review keeping your current plan before making other changes.`,
+    BILLING_DOWNGRADE_UNAVAILABLE: `Quackback could not confirm the renewal date. Run quackback billing status${profileFlag} to check the subscription. Contact support if the date stays unavailable.`,
+    BILLING_CANNOT_CANCEL:
+      'Check billing status for an active subscription or an existing cancellation.',
+    BILLING_DISABLED: 'Cloud billing is unavailable on this workspace.',
+    BILLING_PRICE_UNAVAILABLE: 'No valid workspace price was available. Check billing plans.',
+    BILLING_TRIAL_UNAVAILABLE: 'This trial is unavailable. Check billing plans and billing status.',
+    BILLING_ALREADY_ON_ADDON: 'Branding removal is already enabled.',
+    BILLING_NOT_ON_ADDON: 'Branding removal is not enabled.',
+    BILLING_STALE: 'The subscription changed or the review expired. Review the change again.',
+    BILLING_NOT_FOUND: 'Check the review ID, key and workspace. Receipts expire after one day.',
+    BILLING_UNAVAILABLE: 'Check billing status and the available plans before continuing.',
+    OVER_PLAN_LIMITS: 'Check billing usage. Reduce usage and review the change again.',
+    OVER_FREE_LIMITS: 'Check billing usage. Reduce usage and review the change again.',
+  }
+}
+
+async function billingRequest(client: Client, ...args: Parameters<Client['request']>) {
   try {
-    return await fn()
+    return await client.request(...args)
   } catch (e) {
+    const hints = billingHints(client.profileFlag)
     if (e instanceof Problem && e.details.serverCode && Object.hasOwn(hints, e.details.serverCode))
       throw new Problem(
         e.code,
@@ -420,13 +418,13 @@ async function explain(fn: () => Promise<Result>) {
   }
 }
 
-function declined(action: Action, error?: Problem): never {
+function declined(action: Action, profileFlag: string, error?: Problem): never {
   const hint =
     action === 'trial'
-      ? 'Check that workspace setup is complete and this trial is available. Run quackback billing status and quackback billing plans.'
+      ? `Check that workspace setup is complete and this trial is available. Run quackback billing status${profileFlag} and quackback billing plans${profileFlag} to check trial options.`
       : chargeActions.includes(action)
-        ? 'Run quackback billing status. If a payment was due, check the payment method.'
-        : 'Run quackback billing status to check the subscription.'
+        ? `Run quackback billing status${profileFlag} to check the subscription. If a payment was due, check the payment method.`
+        : `Run quackback billing status${profileFlag} to check the subscription.`
   throw new Problem(
     error?.code ?? 'billing_declined',
     'The billing request was declined.',
@@ -436,14 +434,14 @@ function declined(action: Action, error?: Problem): never {
   )
 }
 
-function recover(id: string): never {
+function recover(id: string, client: Client): never {
   throw new Problem(
     'outcome_unknown',
     'Quackback could not confirm the result. Do not repeat the change.',
     12,
     {
       retryable: false,
-      hint: 'Run quackback billing review ' + id + '. ' + checkPayment,
+      hint: `Run quackback billing review ${id}${client.profileFlag} to check the original request. ${checkPayment(client.profileFlag)}`,
     }
   )
 }
@@ -471,9 +469,14 @@ function receiptFact(status: string, terms: BillingReview['terms']) {
 
 // A change receipt and an invoice describe different outcomes. The provider
 // can change the plan and leave the invoice open after a failed payment.
-function receiptGuidance(human: string, status: string, terms: BillingReview['terms']) {
+function receiptGuidance(
+  human: string,
+  status: string,
+  terms: BillingReview['terms'],
+  profileFlag: string
+) {
   const { action } = terms.selection
-  const checkStatus = 'Check quackback billing status for the latest subscription.'
+  const checkStatus = `Check quackback billing status${profileFlag} for the latest subscription.`
   if (status === 'portal_ready') {
     const note =
       receiptFacts.portal_ready + ' If you need a new link, see quackback billing portal --help.'
@@ -483,17 +486,18 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
     const note =
       receiptFacts.checkout_required +
       ' ' +
-      checkPayment +
+      checkPayment(profileFlag) +
       ' If the link is lost, confirm that you still need the change before creating a new review.'
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'declined') {
     const note =
-      receiptFacts.declined + ' Check quackback billing status before creating a new review.'
+      receiptFacts.declined +
+      ` Check quackback billing status${profileFlag} before creating a new review.`
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'pending' || status === 'unknown') {
-    const note = receiptFacts[status] + ' ' + checkPayment
+    const note = receiptFacts[status] + ' ' + checkPayment(profileFlag)
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'scheduled' && terms.effectiveAt) {
@@ -509,47 +513,55 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
     const note = receiptFact(status, terms) + ' ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
-  if (status === 'updated' && action === 'branding-remove')
-    return { meta: { note: brandingChecks }, human: human + '\n' + brandingChecks }
+  if (status === 'updated' && action === 'branding-remove') {
+    const note = brandingChecks(profileFlag)
+    return { meta: { note }, human: human + '\n' + note }
+  }
   if (status === 'updated' && chargeActions.includes(action)) {
     const note =
       action === 'downgrade'
-        ? 'Run quackback billing invoices to check for charges or credits.'
-        : 'Payment may still be due. Run quackback billing invoices to check the payment status.'
+        ? `Run quackback billing invoices${profileFlag} to check for charges or credits.`
+        : `Payment may still be due. Run quackback billing invoices${profileFlag} to check the payment status.`
     return { meta: { note }, human: [human, note, checkStatus].join('\n') }
   }
   return { human: human + '\n' + checkStatus }
 }
 
-function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
+function reviewGuidance(review: BillingReview, client: Client, me: Identity) {
   const expired = Date.parse(review.expiresAt) <= Date.now()
   const unavailable = me.deployment?.billing === false
-  const human = summary(review, origin)
+  const human = summary(review, client.origin)
   if (unavailable) {
     const note = [
       receiptFact(review.status, review.terms),
       'Cloud billing data is unavailable. Wait for it to return before starting or approving a change.',
-      'Then check quackback billing status or contact support with the review ID.',
+      `Then check quackback billing status${client.profileFlag} or contact support with the review ID.`,
     ]
       .filter(Boolean)
       .join(' ')
     return { meta: { note }, human: human + '\n' + note }
   }
-  if (review.status !== 'reviewed') return receiptGuidance(human, review.status, review.terms)
+  if (review.status !== 'reviewed')
+    return receiptGuidance(human, review.status, review.terms, client.profileFlag)
   const next = expired
-    ? 'This review has expired according to this device. Check quackback billing status before creating a new review.'
+    ? `This review has expired according to this device. Check quackback billing status${client.profileFlag} before creating a new review.`
     : review.terms.impact?.issues.length
       ? 'Resolve the plan limits and create a new review.'
-      : 'To approve, use quackback billing apply with the original review file before it expires. After a dry run, save a review with --out. If a submission was interrupted and you have no file, wait for expiry and check quackback billing status before starting over.'
+      : `To approve, use quackback billing apply "$REVIEW_FILE"${client.profileFlag} before it expires. Set REVIEW_FILE to the original review file. After a dry run, save a review with --out. If a submission was interrupted and you have no file, wait for expiry and check quackback billing status${client.profileFlag} before starting over.`
   const warnings =
-    expired || review.terms.impact?.issues.length ? [] : approvalWarnings(review.terms)
+    expired || review.terms.impact?.issues.length
+      ? []
+      : approvalWarnings(review.terms, client.profileFlag)
   const note = [...warnings, receiptFacts.reviewed, next].join(' ')
   return { meta: { note }, human: human + '\n' + note }
 }
 
 async function reconcile(client: Client, destination: Target, id: string) {
   if (!uuid.test(id)) usage('Use the review ID printed by the original billing command.')
-  const review = checkedReview((await client.request('/billing/reviews/' + id)).data, destination)
+  const review = checkedReview(
+    (await billingRequest(client, '/billing/reviews/' + id)).data,
+    destination
+  )
   if (review.reviewId !== id) throw protocolError()
   return review
 }
@@ -573,25 +585,30 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
       throw new Problem('review_expired', 'Create a new review. This one expired.')
     if (review.terms.impact?.issues.length)
       throw new Problem('plan_limits', 'Resolve the limits in the review first.', 1, {
-        hint: 'Run quackback billing usage, then create a new review.',
+        hint: `Run quackback billing usage${client.profileFlag} before you create a new review.`,
       })
-    await confirm(summary(review, client.origin), opts, client, approvalWarnings(review.terms))
-  } else if (review.status === 'pending' || review.status === 'unknown') recover(reviewId)
-  else if (review.status === 'declined') declined(action)
+    await confirm(
+      summary(review, client.origin),
+      opts,
+      client,
+      approvalWarnings(review.terms, client.profileFlag)
+    )
+  } else if (review.status === 'pending' || review.status === 'unknown') recover(reviewId, client)
+  else if (review.status === 'declined') declined(action, client.profileFlag)
   // A completed review is a receipt. Never resend a completed charge or reissue its URL.
   let value: unknown = { workspaceId, reviewId, replayed: true, status: review.status }
   if (review.status === 'reviewed') {
     try {
       value = (
-        await client.request('/billing/changes', {
+        await billingRequest(client, '/billing/changes', {
           method: 'POST',
           body: { workspaceId, reviewId, revision },
         })
       ).data
     } catch (error) {
-      if (error instanceof Problem && error.exit === 12) recover(reviewId)
+      if (error instanceof Problem && error.exit === 12) recover(reviewId, client)
       if (error instanceof Problem && error.details.serverCode === 'BILLING_DECLINED')
-        declined(action, error)
+        declined(action, client.profileFlag, error)
       throw error
     }
   }
@@ -602,9 +619,9 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
     typeof value.replayed !== 'boolean' ||
     typeof value.status !== 'string'
   )
-    recover(reviewId)
-  if (value.status === 'declined') declined(action)
-  if (!completed.includes(value.status)) recover(reviewId)
+    recover(reviewId, client)
+  if (value.status === 'declined') declined(action, client.profileFlag)
+  if (!completed.includes(value.status)) recover(reviewId, client)
   const { status, replayed } = value
   const data = { workspaceId, reviewId, status, replayed }
   let human =
@@ -616,15 +633,16 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
   const link = status === 'portal_ready' || status === 'checkout_required'
   if (link && replayed)
     human += '\nUse the private link from the first result. No new link was requested.'
-  if (!link || replayed) return { data, ...receiptGuidance(human, status, review.terms) }
+  if (!link || replayed)
+    return { data, ...receiptGuidance(human, status, review.terms, client.profileFlag) }
   const url = hostedLink(value.url)
-  if (!url) recover(reviewId)
+  if (!url) recover(reviewId, client)
   const linkMessage =
     human + '\nOpen this private link to continue. Keep it out of logs and shared messages.'
   if (opts.showUrl)
     return {
       data: { ...data, url },
-      ...receiptGuidance(linkMessage + '\n' + url, status, review.terms),
+      ...receiptGuidance(linkMessage + '\n' + url, status, review.terms, client.profileFlag),
     }
   const dir = join(configDir(), 'billing')
   const file = join(dir, reviewId + '.url')
@@ -636,14 +654,11 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
     return {
       data,
       exit: 11,
-      ...receiptGuidance(human, status, review.terms),
+      ...receiptGuidance(human, status, review.terms, client.profileFlag),
       error: {
         code: 'link_not_saved',
         message: 'The provider created a link but the CLI could not save it privately.',
-        hint:
-          'Run quackback billing review ' +
-          reviewId +
-          '. Check billing status before requesting a new link. Use a writable private configuration directory.',
+        hint: `Run quackback billing review ${reviewId}${client.profileFlag} to check the receipt. Run quackback billing status${client.profileFlag} before requesting a new link. Use a writable private configuration directory.`,
       },
     }
   }
@@ -655,7 +670,8 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
         sanitize(file) +
         '\nDelete this file when you finish.',
       status,
-      review.terms
+      review.terms,
+      client.profileFlag
     ),
   }
 }
@@ -682,7 +698,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
   const body: BillingRequest = { workspaceId: destination.workspaceId, selection }
   let data
   try {
-    data = (await client.request('/billing/reviews', { method: 'POST', body })).data
+    data = (await billingRequest(client, '/billing/reviews', { method: 'POST', body })).data
   } catch (error) {
     if (error instanceof Problem && error.code === 'preview_unconfirmed')
       throw new Problem(
@@ -698,7 +714,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
     throw protocolError()
   if (opts.out || opts.dryRun || review.terms.impact?.issues.length) {
     const blocked = !!review.terms.impact?.issues.length
-    const warnings = blocked ? [] : approvalWarnings(review.terms)
+    const warnings = blocked ? [] : approvalWarnings(review.terms, client.profileFlag)
     if (opts.out) await writeJson(opts.out, { kind, version: 1, destination, review })
     return {
       data: review,
@@ -718,7 +734,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
         blocked
           ? 'Resolve the limits above and create a fresh review.'
           : opts.out
-            ? 'Run quackback billing apply with this review file to confirm.'
+            ? `Set REVIEW_FILE to the saved file path. Run quackback billing apply "$REVIEW_FILE"${client.profileFlag} to confirm.`
             : 'Add --out <file> to save a review for approval.',
       ]
         .filter(Boolean)
@@ -763,7 +779,10 @@ const reads = {
 }
 async function read(resource: keyof typeof reads, opts: Options): Promise<Result> {
   const { client, destination, me } = await connectBilling(opts, 'read')
-  const { data } = await client.request(resource === 'status' ? '/billing' : '/billing/' + resource)
+  const { data } = await billingRequest(
+    client,
+    resource === 'status' ? '/billing' : '/billing/' + resource
+  )
   const meta = { workspaceId: destination.workspaceId }
   if (resource === 'plans') {
     if (
@@ -803,7 +822,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
           money(addon.annualCents) +
           ' / year',
         'Annual prices cover a full year. Use --json for features and trial history.',
-        'Preview with quackback billing upgrade business --period annual --dry-run.',
+        `Preview with quackback billing upgrade business${client.profileFlag} --period annual --dry-run to see the price.`,
       ].join('\n'),
     }
   }
@@ -813,12 +832,12 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
     const pending = pendingDowngrade(data.scheduledDowngrade, data.plan)
     const next = pending
       ? me.capabilities.billingManage && data.canManageBilling
-        ? 'To keep your current plan, review quackback billing resume --dry-run.'
+        ? `To keep your current plan, review quackback billing resume${client.profileFlag} --dry-run before renewal.`
         : 'Ask a billing administrator to cancel the scheduled downgrade if you want to keep the current plan.'
       : undefined
     const overdue =
       data.status === 'past_due'
-        ? 'Payment is overdue. Run quackback billing invoices to check for open invoices. ' +
+        ? `Payment is overdue. Run quackback billing invoices${client.profileFlag} to check for open invoices. ` +
           paymentHelp(me, data.canManageBilling === true)
         : undefined
     const note = [overdue, next].filter(Boolean).join(' ')
@@ -847,7 +866,8 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
           sanitize(data.seats.pending) +
           ' pending)',
         'Branding removal  ' + (data.hideBranding ? 'enabled' : 'disabled'),
-        note || 'Use quackback billing plans or quackback billing usage for details.',
+        note ||
+          `Use quackback billing plans${client.profileFlag} or quackback billing usage${client.profileFlag} for details.`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -952,7 +972,7 @@ export function billingCommands(): Spec[] {
     example: 'quackback billing ' + resource,
     keywords:
       'cloud subscription pricing quota spend' + (resource === 'status' ? ' check current' : ''),
-    run: (_, opts) => explain(() => read(resource, opts)),
+    run: (_, opts) => read(resource, opts),
   }))
   for (const action of Object.keys(actions) as Action[]) {
     const options: NonNullable<Spec['options']> = []
@@ -999,7 +1019,7 @@ export function billingCommands(): Spec[] {
       ]
         .filter(Boolean)
         .join(' '),
-      run: ([id], opts) => explain(() => requestReview(select(action, id, opts), opts)),
+      run: ([id], opts) => requestReview(select(action, id, opts), opts),
     })
   }
   return [
@@ -1012,13 +1032,12 @@ export function billingCommands(): Spec[] {
       permission,
       scope: 'write:billing',
       example: 'quackback billing review 12345678-1234-4123-8123-123456789abc',
-      run: ([id], opts) =>
-        explain(async () => {
-          if (!uuid.test(id!)) usage('Supply a billing review UUID.')
-          const { client, destination, me } = await connectBilling(opts, 'review')
-          const review = await reconcile(client, destination, id!)
-          return { data: review, ...reviewGuidance(review, destination.origin, me) }
-        }),
+      run: async ([id], opts) => {
+        if (!uuid.test(id!)) usage('Supply a billing review UUID.')
+        const { client, destination, me } = await connectBilling(opts, 'review')
+        const review = await reconcile(client, destination, id!)
+        return { data: review, ...reviewGuidance(review, client, me) }
+      },
     },
     {
       path: 'billing apply',
@@ -1029,7 +1048,7 @@ export function billingCommands(): Spec[] {
       scope: 'write:billing',
       options: [yesOption, showUrl],
       example: 'quackback billing apply review.json',
-      run: ([file], opts) => explain(() => applyFile(file!, opts)),
+      run: ([file], opts) => applyFile(file!, opts),
     },
   ]
 }
