@@ -66,7 +66,7 @@ describe('mergeAnonymousToIdentified', () => {
   it("never folds a teammate's test customer into a real identity", async () => {
     testCustomers.add(defaultParams.anonPrincipalId)
     try {
-      await mergeAnonymousToIdentified(defaultParams)
+      expect(await mergeAnonymousToIdentified(defaultParams)).toBe(false)
       expect(mockTransaction).not.toHaveBeenCalled()
       expect(operations).toEqual([])
     } finally {
@@ -75,14 +75,16 @@ describe('mergeAnonymousToIdentified', () => {
   })
 
   it('runs the merge inside a single database transaction', async () => {
-    await mergeAnonymousToIdentified(defaultParams)
+    expect(await mergeAnonymousToIdentified(defaultParams)).toBe(true)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
-    expect(operations[0]).toBe('lock:principal.id:update')
+    expect(operations.slice(0, 2)).toEqual(['execute', 'lock:principal.id:no key update'])
   })
 
   it('leaves both people alone if the visitor now belongs to a different account', async () => {
-    await mergeAnonymousToIdentified({ ...defaultParams, anonUserId: createId('user') })
-    expect(operations).toEqual(['lock:principal.id:update'])
+    expect(
+      await mergeAnonymousToIdentified({ ...defaultParams, anonUserId: createId('user') })
+    ).toBe(false)
+    expect(operations).toEqual(['execute', 'lock:principal.id:no key update'])
   })
 
   it('passes display names through so the notification title fixup runs', async () => {
@@ -145,8 +147,9 @@ describe('absorbSignupIntoAnonymous', () => {
 
   it('writes the surviving principal before its user account', async () => {
     await absorbSignupIntoAnonymous(defaultParams)
-    expect(operations.slice(0, 4)).toEqual([
-      'lock:principal.id:update',
+    expect(operations.slice(0, 5)).toEqual([
+      'execute',
+      'lock:principal.id:no key update',
       'lock:user.id:update',
       'update:account',
       'update:session',

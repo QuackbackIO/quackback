@@ -399,11 +399,10 @@ export async function sendVisitorMessage(
   // no webhook, workflow or SLA clock), no inbox update and no routing. The
   // sender is the visitor's own real address, else one they gave before the
   // chat. Only the AI classifier runs after the create.
+  const visitorEmail = normalizeEmail(input.visitorEmail)
   const spamSenderEmail = input.conversationId
     ? null
-    : (normalizeEmail(realEmail(author.email) ?? undefined) ??
-      normalizeEmail(input.visitorEmail) ??
-      null)
+    : (normalizeEmail(realEmail(author.email) ?? undefined) ?? visitorEmail ?? null)
   // Only an address the visitor proved they own may match the workspace trust
   // list. One typed before the chat still keys the burst rule, but proves
   // nothing about who they are.
@@ -427,6 +426,21 @@ export async function sendVisitorMessage(
   // closed and in Spam with no alerts — see isHeldInSpam.
   let heldInSpam = false
   const txResult = await db.transaction(async (tx) => {
+    // Email capture updates the visitor as well as the conversation. Lock the
+    // visitor first, as a merge or removal does, even for a new thread or a rating.
+    if (visitorEmail) {
+      const [visitor] = await tx
+        .select({ id: principal.id })
+        .from(principal)
+        .where(eq(principal.id, author.principalId))
+        .for('no key update')
+      if (!visitor) {
+        if (input.conversationId) {
+          throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+        }
+        throw new NotFoundError('PRINCIPAL_NOT_FOUND', 'Visitor not found')
+      }
+    }
     let conversation: Conversation
     if (input.conversationId) {
       const [existing] = await tx
@@ -514,10 +528,7 @@ export async function sendVisitorMessage(
 
     // Capture a pre-chat email once, only when none is recorded yet — a later
     // send can't overwrite an address the visitor already gave.
-    const captureEmail =
-      !conversation.visitorEmail && input.visitorEmail
-        ? normalizeEmail(input.visitorEmail)
-        : undefined
+    const captureEmail = conversation.visitorEmail ? undefined : visitorEmail
 
     // SF3: a matched structured reply (resolvedBlockReply non-null) answering
     // a block posted on an already-closed conversation is the intended

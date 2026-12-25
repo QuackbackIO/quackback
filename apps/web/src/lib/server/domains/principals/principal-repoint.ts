@@ -19,14 +19,13 @@
  * invisible to the completeness walk — the audit's one blind spot — and
  * would silently strand rows on merge.
  *
- * Callers: mergeAnonymousToIdentified (widget identify previousToken merge,
- * portal sign-in to an existing account) and absorbSignupIntoAnonymous (the
- * anonymous plugin's onLinkAccount signup absorb), both in
- * auth/merge-anonymous.ts. Identity teardown afterwards is the factory's
- * deleteAnonymousIdentity.
+ * The three callers are mergeAnonymousToIdentified and absorbSignupIntoAnonymous
+ * in auth/merge-anonymous.ts, and the admin action mergeLeadIntoUser in
+ * users/user.merge.ts. Each calls deleteAnonymousIdentity after moving activity.
  */
 import { toUuid, type PrincipalId, type UserId } from '@quackback/ids'
 import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
+import { lockTeamRolesForMerge } from '../roles/role-write-lock'
 import { withdrawThreadVotes } from '@/lib/server/domains/posts/post.merge-ids'
 import {
   slackUserLinks,
@@ -71,14 +70,18 @@ import {
 } from '@/lib/server/db'
 
 /**
- * Removal takes the principal before touching votes and conversations.
+ * Make this the first database call in every merge transaction. Removal
+ * takes the team lock exclusively before touching people, votes and chats.
  * Lock both sides in the same order for every merge, before any activity
  * moves. A new signup may only have an account at this point.
+ * NO KEY UPDATE excludes changes to the person but lets foreign key
+ * checks finish when a post or comment already has a writer.
  */
 export async function lockMergePrincipals(
   tx: Transaction,
   keys: { principalIds: PrincipalId[] } | { userIds: UserId[] }
 ) {
+  await lockTeamRolesForMerge(tx)
   return tx
     .select({
       id: principal.id,
@@ -94,7 +97,7 @@ export async function lockMergePrincipals(
         : inArray(principal.userId, keys.userIds)
     )
     .orderBy(principal.id)
-    .for('update')
+    .for('no key update')
 }
 
 export interface RepointOptions {

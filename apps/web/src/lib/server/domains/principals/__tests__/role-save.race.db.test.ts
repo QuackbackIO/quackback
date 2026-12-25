@@ -16,6 +16,7 @@ import {
   eq,
   invitation,
   boards,
+  conversationMessages,
   conversations,
   posts,
   postVotes,
@@ -33,6 +34,7 @@ import { changeOwnAvatar } from '../own-avatar'
 import { DELETED_USER_PRINCIPAL_ID, REATTRIBUTE_STEPS } from '../principal-reattribute'
 import { REPOINT_STEPS } from '../principal-repoint'
 import { mergeLeadIntoUser } from '../../users/user.merge'
+import { sendVisitorMessage } from '../../conversation/conversation.service'
 import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
 import {
   absorbSignupIntoAnonymous,
@@ -94,6 +96,20 @@ vi.mock('../../segments/segment-person-change', () => ({
 }))
 vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
 
+// Keep the visitor write real. Do not publish messages or contact anyone.
+vi.mock('../../conversation/conversation.notify', () => ({ notifyVisitorMessage: vi.fn() }))
+vi.mock('../../conversation/conversation.webhooks', () => ({
+  recordVisitorEvents: async () => ({ deferred: true }),
+}))
+vi.mock('../../conversation/conversation.query', async (original) => ({
+  ...(await original<typeof import('../../conversation/conversation.query')>()),
+  conversationToDTO: (row: { id: string }) => ({ id: row.id }),
+}))
+vi.mock('@/lib/server/realtime/conversation-channels', () => ({
+  publishConversationMessage: vi.fn(),
+  publishConversationUpdate: vi.fn(),
+}))
+
 const schema = 'role_save_' + randomUUID().replaceAll('-', '')
 const pool = postgres(requireTestDatabaseUrl(), {
   max: 5,
@@ -131,7 +147,12 @@ beforeAll(async () => {
   await db
     .insert(settings)
     .values({ id: createId('workspace'), name: 'Test', slug: 'test', createdAt: new Date() })
-  // LIKE copies indexes but leaves out these cascades.
+  // LIKE copies indexes but leaves out these foreign key actions.
+  await pool`alter table principal add foreign key (blocked_by_principal_id) references principal (id) on delete set null`
+  await pool`alter table conversations add foreign key (visitor_principal_id) references principal (id) on delete restrict`
+  await pool`alter table conversation_messages add foreign key (conversation_id) references conversations (id) on delete cascade`
+  await pool`alter table conversation_messages add foreign key (principal_id) references principal (id) on delete restrict`
+  await pool`alter table conversations add foreign key (assigned_agent_principal_id) references principal (id) on delete set null`
   await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
   await pool`alter table post_votes add foreign key (principal_id) references principal (id) on delete cascade`
   await pool`alter table session add foreign key (user_id) references "user" (id) on delete cascade`
@@ -772,6 +793,64 @@ async function seedLeadAndUser() {
 }
 
 it.each(['merge', 'removal'])(
+  'keeps the block and chat when removing a former teammate with %s first',
+  async (first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const former = await seedMember()
+    const boardId = createId('board')
+    const postId = createId('post')
+    const chat = createId('conversation')
+    await db.insert(boards).values({ id: boardId, slug: boardId, name: 'Feedback' })
+    await db.insert(posts).values({
+      id: postId,
+      title: 'Old post',
+      content: 'Shared',
+      principalId: former.target,
+      boardId,
+      voteCount: 2,
+    })
+    await db
+      .insert(postVotes)
+      .values([lead, target].map(({ target }) => ({ postId, principalId: target })))
+    await db
+      .update(principal)
+      .set({ blockedAt: new Date(), blockedByPrincipalId: former.target })
+      .where(eq(principal.id, lead.target))
+    await db.insert(conversations).values({
+      id: chat,
+      channel: 'messenger',
+      visitorPrincipalId: lead.target,
+      assignedAgentPrincipalId: former.target,
+    })
+    await former.remove()
+
+    // Both writers touch the post. The block also links the visitor to
+    // the former teammate, so locking just the two people can deadlock.
+    const merge = () => mergeLeadIntoUser(lead.target, target.target)
+    const erase = () => removePortalUser(former.target)
+    const results = await queued(
+      first === 'merge' ? merge : erase,
+      first === 'merge' ? erase : merge,
+      (tx) => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, target.target) })
+    expect(person?.blockedAt).toBeInstanceOf(Date)
+    expect(person?.blockedByPrincipalId).toBeNull()
+    const [thread] = await db.select().from(conversations).where(eq(conversations.id, chat))
+    expect(thread).toMatchObject({
+      visitorPrincipalId: target.target,
+      assignedAgentPrincipalId: null,
+    })
+    expect(await db.query.posts.findFirst({ where: eq(posts.id, postId) })).toMatchObject({
+      principalId: DELETED_USER_PRINCIPAL_ID,
+      voteCount: 1,
+    })
+  },
+  30_000
+)
+
+it.each(['merge', 'removal'])(
   'keeps shared votes consistent when %s goes first during sign-in',
   async (first) => {
     const { lead, target } = await seedLeadAndUser()
@@ -859,6 +938,61 @@ it.each(['merge', 'removal'])(
     expect(await db.select().from(user).where(eq(user.id, lead.userId))).toHaveLength(
       first === 'merge' ? 0 : 1
     )
+  },
+  30_000
+)
+
+it.each([
+  ['merge', 'send'],
+  ['merge', 'account'],
+  ['removal', 'send'],
+  ['removal', 'account'],
+])(
+  'captures a contact email safely during %s with %s first',
+  async (operation, first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const id = createId('conversation')
+    const principalId = lead.target
+    await db
+      .insert(conversations)
+      .values({ id, visitorPrincipalId: principalId, channel: 'messenger' })
+    const merge = operation === 'merge'
+    const accountChange = () =>
+      merge ? mergeLeadIntoUser(principalId, target.target) : removePortalUser(principalId)
+    const email = 'visitor@example.test'
+    const send = () =>
+      sendVisitorMessage(
+        { conversationId: id, content: 'Hello', visitorEmail: email },
+        { principalId },
+        { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() },
+        undefined,
+        { fromTicketThread: true }
+      )
+    const sent = first === 'send'
+    // Allow foreign key checks while both updates wait on the conversation or the person.
+    const results = await queued(sent ? send : accountChange, sent ? accountChange : send, (tx) =>
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .for('no key update')
+    )
+    expect(results).toMatchObject([ok, sent ? ok : missing('CONVERSATION_NOT_FOUND')])
+    const owner = merge ? target.target : DELETED_USER_PRINCIPAL_ID
+    const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
+    expect(thread).toMatchObject({
+      visitorPrincipalId: owner,
+      visitorEmail: sent && merge ? email : null,
+    })
+    const messages = await db
+      .select({ principalId: conversationMessages.principalId })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, id))
+    expect(messages).toEqual(sent ? [{ principalId: owner }] : [])
+    if (merge) {
+      const person = await db.query.principal.findFirst({ where: eq(principal.id, owner) })
+      expect(person?.contactEmail).toBe(sent ? email : null)
+    }
   },
   30_000
 )

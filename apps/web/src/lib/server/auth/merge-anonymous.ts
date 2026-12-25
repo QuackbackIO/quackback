@@ -41,15 +41,16 @@ export interface MergeAnonymousParams {
   targetDisplayName: string
 }
 
-export async function mergeAnonymousToIdentified(params: MergeAnonymousParams): Promise<void> {
+/** True only if this call transferred the visitor and removed their old account. */
+export async function mergeAnonymousToIdentified(params: MergeAnonymousParams): Promise<boolean> {
   const { anonPrincipalId, targetPrincipalId, anonUserId, anonDisplayName, targetDisplayName } =
     params
 
   // A teammate's test customer is never folded into a real identity: its
   // threads and ideas would become real data.
-  if (await isTestCustomer(anonPrincipalId)) return
+  if (await isTestCustomer(anonPrincipalId)) return false
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const rows = await lockMergePrincipals(tx, {
       principalIds: [anonPrincipalId, targetPrincipalId],
     })
@@ -57,12 +58,13 @@ export async function mergeAnonymousToIdentified(params: MergeAnonymousParams): 
     const target = rows.find((row) => row.id === targetPrincipalId)
     // A removal or another sign-in may have finished while we waited.
     // Never delete a visitor's account on the strength of a stale link.
-    if (!target || source?.type !== 'anonymous' || source.userId !== anonUserId) return
+    if (!target || source?.type !== 'anonymous' || source.userId !== anonUserId) return false
     await repointPrincipalActivity(tx, anonPrincipalId, targetPrincipalId, {
       displayNames: { from: anonDisplayName || 'Anonymous', to: targetDisplayName },
       skipBlockTransfer: isTeamMember(target.role),
     })
     await deleteAnonymousIdentity({ principalId: anonPrincipalId, userId: anonUserId }, tx)
+    return true
   })
 }
 

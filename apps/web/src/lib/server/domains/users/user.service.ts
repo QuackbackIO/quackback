@@ -414,6 +414,8 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
     const userId = await db.transaction(async (tx) => {
       // A pending invitation can turn a portal user into a teammate. Take
       // the team lock before the person and any keys, as role changes do.
+      // NO KEY UPDATE keeps a role change out but lets a writer that already
+      // holds a post or comment finish checking its author or voter.
       await lockTeamRoles(tx)
       const [person] = await tx
         .select({ userId: principal.userId })
@@ -428,7 +430,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
           )
         )
         .limit(1)
-        .for('update')
+        .for('no key update')
       if (!person) {
         throw new NotFoundError(
           'USER_NOT_FOUND',
