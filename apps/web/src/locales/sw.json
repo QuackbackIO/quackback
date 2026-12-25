@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Hakuna mtu mwenye jukumu hili. Hatua hii inaliondoa kabisa.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Hamisha wanachama kwenda",
   "admin.settings.workspace.roleEditor.chooseARole": "Chagua jukumu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Chagua jukumu la msingi.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Majukumu ya msingi",
   "admin.settings.workspace.roleEditor.cancel2": "Ghairi",
   "admin.settings.workspace.roleEditor.deleting": "Inafuta…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Futa jukumu",

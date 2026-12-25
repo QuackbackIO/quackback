@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "یہ کردار کسی کے پاس نہیں ہے۔ اس سے یہ مستقل طور پر ہٹ جائے گا۔",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "اراکین کو اس کردار پر منتقل کریں",
   "admin.settings.workspace.roleEditor.chooseARole": "کردار منتخب کریں",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "ایک بلٹ اِن کردار منتخب کریں۔",
+  "admin.settings.workspace.roleEditor.builtInRoles": "بلٹ اِن کردار",
   "admin.settings.workspace.roleEditor.cancel2": "منسوخ کریں",
   "admin.settings.workspace.roleEditor.deleting": "حذف ہو رہا ہے…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "کردار حذف کریں",

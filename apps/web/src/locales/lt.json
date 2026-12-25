@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Šio vaidmens niekas neturi. Jis bus pašalintas visam laikui.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Perkelti narius į",
   "admin.settings.workspace.roleEditor.chooseARole": "Pasirinkite vaidmenį",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pasirinkite integruotąjį vaidmenį.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Integruotieji vaidmenys",
   "admin.settings.workspace.roleEditor.cancel2": "Atšaukti",
   "admin.settings.workspace.roleEditor.deleting": "Trinama…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ištrinti vaidmenį",

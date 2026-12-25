@@ -7704,6 +7704,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "لا أحد يحمل هذا الدور. سيُزال نهائيًا.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "إعادة تعيين الأعضاء إلى",
   "admin.settings.workspace.roleEditor.chooseARole": "اختر دورًا",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "اختر دورًا مدمجًا.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "الأدوار المدمجة",
   "admin.settings.workspace.roleEditor.cancel2": "إلغاء",
   "admin.settings.workspace.roleEditor.deleting": "جارٍ الحذف…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "حذف الدور",

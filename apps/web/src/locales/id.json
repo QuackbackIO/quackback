@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Tidak ada yang memegang peran ini. Tindakan ini menghapusnya secara permanen.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Pindahkan anggota ke",
   "admin.settings.workspace.roleEditor.chooseARole": "Pilih peran",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pilih peran bawaan.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Peran bawaan",
   "admin.settings.workspace.roleEditor.cancel2": "Batal",
   "admin.settings.workspace.roleEditor.deleting": "Menghapus…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Hapus peran",

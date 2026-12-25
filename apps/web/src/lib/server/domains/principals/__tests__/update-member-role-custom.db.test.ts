@@ -7,7 +7,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { and, eq, isNull, principal, principalRoleAssignments, roles, user } from '@/lib/server/db'
+import {
+  and,
+  eq,
+  isNull,
+  principal,
+  principalRoleAssignments,
+  roles,
+  teams,
+  user,
+} from '@/lib/server/db'
 import {
   ALL_PERMISSIONS,
   PERMISSIONS,
@@ -47,7 +56,7 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-async function seedTeammate(role: 'admin' | 'member') {
+async function seedTeammate(role: 'admin' | 'member' | 'user') {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   await testDb.insert(user).values({ id: userId, name: 'T', email: `t-${suffix()}@example.com` })
@@ -115,6 +124,47 @@ describe.skipIf(!fixture.available)('updateMemberRole — custom grants (real Po
         expect(await workspaceAssignmentKeys(principalId)).toEqual([])
       }
     )
+
+    it('does not let a portal user join the team on a locked custom role', async () => {
+      const acting = await seedTeammate('admin')
+      const { principalId } = await seedTeammate('user')
+      const locked = await insertCustomRole()
+      vi.spyOn(planLimits, 'isCapEnforced').mockResolvedValue(true)
+      await expect(
+        updateMemberRole(principalId, 'member', acting.principalId, null, undefined, {
+          assignRoleId: locked,
+          granterPermissions: ALL_PERMISSIONS,
+          granterRole: 'admin',
+        })
+      ).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED', statusCode: 402 })
+      const [row] = await testDb.select().from(principal).where(eq(principal.id, principalId))
+      expect(row.role).toBe('user')
+      expect(await workspaceAssignmentKeys(principalId)).toEqual([])
+    })
+
+    it('does not turn a team-only grant into a locked workspace role', async () => {
+      const acting = await seedTeammate('admin')
+      const { principalId } = await seedTeammate('member')
+      const locked = await insertCustomRole()
+      const teamId = createId('team')
+      await testDb.insert(teams).values({ id: teamId, name: 'Support' })
+      await testDb.insert(principalRoleAssignments).values({ principalId, roleId: locked, teamId })
+      vi.spyOn(planLimits, 'isCapEnforced').mockResolvedValue(true)
+      await expect(
+        updateMemberRole(principalId, 'member', acting.principalId, null, undefined, {
+          assignRoleId: locked,
+          granterPermissions: ALL_PERMISSIONS,
+        })
+      ).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED', statusCode: 402 })
+      const grants = await testDb
+        .select({
+          roleId: principalRoleAssignments.roleId,
+          teamId: principalRoleAssignments.teamId,
+        })
+        .from(principalRoleAssignments)
+        .where(eq(principalRoleAssignments.principalId, principalId))
+      expect(grants).toEqual([{ roleId: locked, teamId }])
+    })
 
     it('does not restore a locked role replaced with Contributor', async () => {
       const acting = await seedTeammate('admin')

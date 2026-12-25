@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Senki sem rendelkezik ezzel a szerepkörrel. Ezzel véglegesen eltávolítod.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Tagok áthelyezése ebbe:",
   "admin.settings.workspace.roleEditor.chooseARole": "Válassz szerepkört",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Válassz egy beépített szerepkört.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Beépített szerepkörök",
   "admin.settings.workspace.roleEditor.cancel2": "Mégse",
   "admin.settings.workspace.roleEditor.deleting": "Törlés…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Szerepkör törlése",

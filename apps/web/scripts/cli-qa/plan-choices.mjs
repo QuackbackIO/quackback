@@ -21,9 +21,11 @@ export async function oprolelimits({ api, cli, check, accessMember }) {
   )
   const ids = { roleId, principalId: accessMember, keyId, invitationId }
   const grant = { role: 'member', roleId }
+  const previousRoleId = roles.find((row) => row.key === 'previous').id
   for (const [method, path, body] of [
     ['POST', '/roles', { name: 'Another role', permissionKeys: ['post.create'] }],
     ['PATCH', '/roles/{roleId}', { name: 'Renamed' }],
+    ['DELETE', '/roles/{roleId}', { reassignToRoleId: roleId }],
     ['PATCH', '/principals/{principalId}', grant],
     ['PATCH', '/members/{principalId}', grant],
     ['POST', '/keys', { name: 'Another key', roleId, scopes: ['read:feedback'] }],
@@ -32,7 +34,8 @@ export async function oprolelimits({ api, cli, check, accessMember }) {
     ['POST', '/invitations/{invitationId}/resend'],
   ]) {
     await check(method + ' ' + path + ' returns the documented custom role limit', async () => {
-      const url = path.slice(1).replace(/\{(\w+)\}/g, (_, param) => ids[param])
+      const params = method === 'DELETE' ? { roleId: previousRoleId } : ids
+      const url = path.slice(1).replace(/\{(\w+)\}/g, (_, param) => params[param])
       const result = await api(url, { key, method, body, status: 402 })
       assert.equal(result.error, 'tier_limit_exceeded')
       assert.equal(result.limit, 'maxCustomRoles')
@@ -46,7 +49,7 @@ export async function oprolelimits({ api, cli, check, accessMember }) {
       assert.equal(match.properties.error.const, result.error)
       assert.deepEqual([...match.required].sort(), Object.keys(result).sort())
       if (path === '/roles') {
-        assert.equal(result.current, 1)
+        assert.equal(result.current, 2)
         assert.equal(result.max, 0)
       } else {
         assert.equal(result.current, undefined)
@@ -54,6 +57,16 @@ export async function oprolelimits({ api, cli, check, accessMember }) {
       }
     })
   }
+  await check(
+    'A refused reassignment preserves the role and allows a built-in replacement',
+    async () => {
+      const previous = await run('roles', 'get', previousRoleId)
+      assert.equal(previous.memberCount, 1)
+      const result = await run('roles', 'delete', previousRoleId, '--reassign-to', preset, '--yes')
+      assert.equal(result.reassignedCount, 1)
+      assert.ok(!(await run('roles', 'list')).some((role) => role.id === previousRoleId))
+    }
+  )
 }
 
 export async function oplimits({ cli, check, authorId, closedId, publicId, signedId }) {

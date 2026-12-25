@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Tiada sesiapa memegang peranan ini. Tindakan ini mengalih keluarnya secara kekal.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Tugaskan semula ahli kepada",
   "admin.settings.workspace.roleEditor.chooseARole": "Pilih peranan",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pilih peranan terbina dalam.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Peranan terbina dalam",
   "admin.settings.workspace.roleEditor.cancel2": "Batal",
   "admin.settings.workspace.roleEditor.deleting": "Memadam…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Padam peranan",

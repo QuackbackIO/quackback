@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Bu rol hech kimda yoʻq. Bu amal uni butunlay oʻchiradi.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Aʼzolar oʻtkaziladigan rol",
   "admin.settings.workspace.roleEditor.chooseARole": "Rolni tanlang",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Tayyor rolni tanlang.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Tayyor rollar",
   "admin.settings.workspace.roleEditor.cancel2": "Bekor qilish",
   "admin.settings.workspace.roleEditor.deleting": "Oʻchirilmoqda…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rolni oʻchirish",
