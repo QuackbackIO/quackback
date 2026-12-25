@@ -102,9 +102,56 @@ async function saveChoiceFirst<T>(
   return result.value
 }
 
+// Hold the classification note after the AI choice has committed. Save
+// a teammate's edit before releasing the worker to consider auto-close.
+async function editAfterClassification<T>(
+  chat: string,
+  prediction: string,
+  edit: () => Promise<T>,
+  releaseClassifier: () => Promise<unknown>
+): Promise<T> {
+  const sql = supportDb()
+  const read = async () =>
+    (
+      await sql`SELECT status, custom_attributes->'spam' AS spam
+    FROM conversations WHERE id=${toUuid(chat as ConversationId)}`
+    )[0]
+  const { saved } = await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='55s'`
+    await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    await releaseClassifier()
+    await pollFor(
+      'classification note after saving Spam',
+      async () => {
+        const row = await read()
+        if (row.spam?.v !== prediction || row.spam.src !== 'ai') return null
+        return (
+          (
+            await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+        AND ${gate.pid} = ANY(pg_blocking_pids(pid))
+        AND query ILIKE '%insert into%conversation_messages%'`
+          )[0] ?? null
+        )
+      },
+      { timeoutMs: 24000 }
+    )
+    const saved = await edit()
+    expect((await read()).status).toBe('open')
+    return { saved }
+  })
+  return saved
+}
+
 // Matching a teammate's selection does not mean AI made that selection.
 // Only an AI write should leave a classification note or auto-close spam.
 for (const [queued, at, model, edit, spam] of [
+  [false, 'no restart', false, 'corrected', true],
+  [true, 'no restart', false, 'corrected', true],
+  [false, 'no restart', false, 'cleared', true],
+  [true, 'no restart', false, 'cleared', true],
+  [false, 'no restart', false, 'reselected', true],
+  [true, 'no restart', false, 'reselected', true],
   [false, 'no restart', false, 'before', true],
   [true, 'no restart', false, 'before', true],
   [false, 'no restart', false, 'during', true],
@@ -292,11 +339,13 @@ for (const [queued, at, model, edit, spam] of [
           if (queued) expect(initialTurns.length).toBeGreaterThan(0)
           else expect(initialTurns).toHaveLength(0)
           if (unused) expect(await runsFor(chat, unused)).toHaveLength(0)
-          const chosen = !edit
-            ? null
-            : spam && edit !== 'different'
-              ? prediction
-              : def.options!.find((o) => o.id !== prediction)!.id
+          const afterAi = edit === 'corrected' || edit === 'reselected' || edit === 'cleared'
+          const chosen =
+            !edit || edit === 'cleared'
+              ? null
+              : spam && edit !== 'different' && edit !== 'corrected'
+                ? prediction
+                : def.options!.find((o) => o.id !== prediction)!.id
           if (at === 'during classification') {
             await app.crash()
 
@@ -308,7 +357,7 @@ for (const [queued, at, model, edit, spam] of [
             await fakeAi.script({ marker: fullCheck, times: 1, json: result })
           } else {
             const release = () => fakeAi.releaseAnswer(fullCheck)
-            if (chosen) {
+            if (edit) {
               const select = () =>
                 fnOk<{ customAttributes: Record<string, { src: string; v: string }> }>(
                   admin,
@@ -319,14 +368,19 @@ for (const [queued, at, model, edit, spam] of [
                     value: chosen,
                   }
                 )
-              const saved =
-                edit === 'during' ? await saveChoiceFirst(chat, select, release) : await select()
-              expect(saved.customAttributes[key]).toMatchObject({
-                src: 'teammate',
-                v: chosen,
-              })
+              const saved = afterAi
+                ? await editAfterClassification(chat, prediction, select, release)
+                : edit === 'during'
+                  ? await saveChoiceFirst(chat, select, release)
+                  : await select()
+              if (edit === 'cleared') expect(saved.customAttributes[key]).toBeUndefined()
+              else
+                expect(saved.customAttributes[key]).toMatchObject({
+                  src: 'teammate',
+                  v: chosen,
+                })
             }
-            if (edit !== 'during') await release()
+            if (!afterAi && edit !== 'during') await release()
             await pollFor(
               'handoff dispatch queued',
               async () => {
@@ -412,7 +466,7 @@ for (const [queued, at, model, edit, spam] of [
           const publicCount = await count()
 
           expect(publicCount).toBe(1)
-          expect.soft(await issue()).toBe(chosen ?? prediction)
+          expect.soft(await issue()).toBe(edit ? chosen : prediction)
           if (spam) {
             const edits = await sql`SELECT payload->>'source' AS writer FROM events
               WHERE entity_id=${chat} AND type='conversation.attribute_changed' AND payload->>'key'='spam'`
@@ -422,10 +476,12 @@ for (const [queued, at, model, edit, spam] of [
             const notes = await sql`SELECT id FROM conversation_messages
               WHERE conversation_id=${toUuid(chat as ConversationId)} AND is_internal
                 AND content LIKE 'Quackback AI classified this conversation:%'`
-            const writer = chosen ? 'teammate' : 'ai'
-            expect.soft(edits).toEqual([{ writer }])
-            expect.soft(row).toMatchObject({ writer, status: chosen ? 'open' : 'closed' })
-            expect(notes).toHaveLength(chosen ? 0 : 1)
+            const writer = edit === 'cleared' ? null : edit ? 'teammate' : 'ai'
+            expect
+              .soft(edits.map((e) => e.writer).sort())
+              .toEqual(afterAi ? ['ai', 'teammate'] : [writer])
+            expect.soft(row).toMatchObject({ writer, status: edit ? 'open' : 'closed' })
+            expect(notes).toHaveLength(afterAi || !edit ? 1 : 0)
             return
           }
           if (chosen) {

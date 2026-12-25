@@ -357,7 +357,7 @@ describe('classifyConversationAttributes: happy path', () => {
     expect(text).not.toContain('mailing list')
     expect(mockCheckSpam).toHaveBeenCalledTimes(1)
     expect(mockCheckSpam).toHaveBeenCalledWith(conversationId, [
-      { key: 'issue_type', optionLabel: 'Billing' },
+      { key: 'issue_type', optionId: 'opt_billing', optionLabel: 'Billing' },
     ])
   })
 
