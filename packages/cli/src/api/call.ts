@@ -4,6 +4,7 @@ import { digest, writeJson } from '../files'
 import { confirm } from '../prompt'
 import {
   failure,
+  localProfile,
   object,
   positive,
   Problem,
@@ -15,7 +16,7 @@ import {
   type Result,
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
-import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
+import { isPathUuid, postStatusChange, subscriberImport, type Endpoint } from './catalog'
 import { connectForRead } from './identity'
 import { thread } from './thread'
 import { isId } from './types'
@@ -194,7 +195,7 @@ async function request(
       validation: input.validation,
     })
     if (!shape(ep, result.data))
-      throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
+      throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method, client.profileFlag)
     return { data: result.data, meta: result.meta ?? {} } as Result
   }
   const max = positive(opts.maxPages, 100, 1000, 'max-pages')
@@ -369,8 +370,10 @@ export async function call(
 ): Promise<Result> {
   if (ep.dedicated)
     usage(
-      'Use quackback ' +
+      (flag) =>
+        'Use quackback ' +
         ep.dedicated +
+        flag +
         ' to review this operation. This command requires its dedicated workflow.'
     )
   if (opts.maxPages !== undefined && !opts.all) usage('Use --max-pages with --all.')
@@ -383,7 +386,19 @@ export async function call(
   if ((opts.all || opts.maxPages !== undefined) && ep.pagination === 'none')
     usage('Use --all only with a paginated list.')
   const fields = selectedFields(ep, opts)
-  const input = await prepareInputs(ep, opts, named, defaults)
+  const input = await prepareInputs(
+    ep,
+    opts,
+    named,
+    defaults,
+    opts.dryRun
+      ? undefined
+      : async () => {
+          // Read the limits from the same identity check used for the write.
+          selectedTarget ??= await target(opts)
+          return selectedTarget.me.assetUploadLimits
+        }
+  )
   const { query, body } = input
   const keys =
     body instanceof Uint8Array || !body
@@ -391,8 +406,9 @@ export async function call(
       : Object.keys(body)
           .filter((name) => Object.hasOwn(ep.body?.properties ?? {}, name))
           .sort()
-  const warnings = requestWarnings(ep, keys, body)
   if (opts.dryRun) {
+    const profile = localProfile(opts)
+    const warnings = requestWarnings(ep, keys, body, profile)
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
@@ -426,6 +442,14 @@ export async function call(
     }
     return {
       data,
+      // Keep the quoted profile placeholder copyable in a terminal.
+      ...(profile.flag && warnings.some((line) => line.includes(profile.flag))
+        ? {
+            human: [JSON.stringify({ ...data, warnings: undefined }, null, 2), ...warnings].join(
+              '\n'
+            ),
+          }
+        : {}),
       meta: {
         offline: true,
         sent: false,
@@ -497,7 +521,7 @@ export async function call(
       promptFor(ep, path, client.origin, workspaceId, keys, body),
       opts,
       client,
-      warnings
+      requestWarnings(ep, keys, body, { flag: client.profileFlag })
     )
   }
   const result = await request(client, ep, path, input, opts)
@@ -508,7 +532,7 @@ export async function call(
   ) {
     const { data } = result
     if (!object(data) || !Array.isArray(data.succeeded) || !Array.isArray(data.failed))
-      throw uncertain(path, ep.method)
+      throw uncertain(path, ep.method, client.profileFlag)
     const expected = (
       statusBatch ? body.postIds : (body.ticketIds ?? body.conversationIds)
     ) as string[]
@@ -522,7 +546,7 @@ export async function call(
       new Set(returned).size !== expected.length ||
       returned.some((id) => !expected.includes(id))
     )
-      throw uncertain(path, ep.method)
+      throw uncertain(path, ep.method, client.profileFlag)
     result.meta = { ...result.meta, complete }
     if (data.failed.length) {
       result.exit = 11
@@ -641,7 +665,9 @@ export async function call(
     result.meta = {
       ...result.meta,
       complete: false,
-      next: 'quackback connectors authorize ' + result.data.id,
+      next: isId(result.data.id, 'connector')
+        ? 'quackback connectors authorize ' + result.data.id + client.profileFlag
+        : undefined,
     }
   }
   if (
@@ -650,18 +676,15 @@ export async function call(
   ) {
     const state = String(result.data.state)
     const complete = state === 'succeeded'
+    const ticket = path.split('/')[2]
+    const operation = result.data.operationId
     result.meta = {
       ...result.meta,
       complete,
-      ...(!complete
-        ? {
-            next:
-              'quackback tickets issue-status ' +
-              path.split('/')[2] +
-              ' ' +
-              String(result.data.operationId),
-          }
-        : {}),
+      next:
+        !complete && isId(ticket, 'ticket') && isPathUuid(operation)
+          ? `quackback tickets issue-status ${ticket} ${operation}${client.profileFlag}`
+          : undefined,
     }
     if (
       ['cancelled', 'superseded', 'failed', 'conflict', 'auth_required', 'uncertain'].includes(

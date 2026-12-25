@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { validationErrors } from './errors'
 import { ticketBatch, conversationBatch } from '../inbox-bulk-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -14,6 +15,7 @@ resource('/tickets/bulk', 'Tickets', {
     description:
       'Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or due date change.',
     body: ticketBatch,
+    errors: validationErrors('INVALID_ASSIGNEE'),
     data: receipt,
   },
 })
@@ -23,6 +25,7 @@ resource('/conversations/bulk', 'Conversations', {
     description:
       'Each ID is processed once. Check failed IDs before retrying. A macro sends a reply immediately. A failed result can mean a reply was sent but some follow-up actions failed. delete_forever only applies to spam and is irreversible.',
     body: conversationBatch,
+    errors: validationErrors('INVALID_ASSIGNEE'),
     data: receipt,
   },
 })

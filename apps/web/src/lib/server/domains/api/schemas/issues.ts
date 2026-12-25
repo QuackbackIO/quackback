@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { conflictErrors } from './errors'
 import {
   issueReference,
   issuePreview,
@@ -76,6 +77,7 @@ resource('/tickets/{ticketId}/issue-operations', 'Tickets', {
     description:
       'Use the provider, message choice and revision from tickets issue-preview. One creation per ticket and destination. Check issue-status before retrying.',
     body: issueCreate,
+    errors: conflictErrors('STALE_REVIEW'),
     data: operation,
   },
 })

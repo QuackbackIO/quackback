@@ -8,10 +8,8 @@
  */
 
 import { MarkdownManager } from '@tiptap/markdown'
-import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
 import Image from '@tiptap/extension-image'
-import TaskItem from '@tiptap/extension-task-item'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
@@ -27,7 +25,9 @@ import { logger } from '@/lib/server/logger'
 import {
   DEADLINE_MS,
   DeadlineError,
+  LocalStarterKit,
   LocalTable,
+  LocalTaskItem,
   LocalTaskList,
   LocalUnderline,
   RUNTIME_CLOCK,
@@ -57,7 +57,7 @@ import {
  * codeBlock handles ``` fences).
  */
 const SERVER_EXTENSIONS = [
-  StarterKit.configure({
+  LocalStarterKit.configure({
     heading: { levels: [1, 2, 3] },
     // Registered once, below, with its own tokenizer.
     underline: false,
@@ -66,7 +66,7 @@ const SERVER_EXTENSIONS = [
   LocalUnderline,
   Image,
   LocalTaskList,
-  TaskItem.configure({ nested: true }),
+  LocalTaskItem.configure({ nested: true }),
   LocalTable.configure({ resizable: false }),
   TableRow,
   TableCell,
