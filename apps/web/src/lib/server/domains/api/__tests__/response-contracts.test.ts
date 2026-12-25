@@ -44,6 +44,24 @@ describe('OpenAPI response contracts', () => {
   })
 
   it.each([
+    ['post', '/posts', 400, 'FILE_EXPIRED'],
+    ['patch', '/posts/{postId}', 400, 'FILE_EXPIRED'],
+    ['patch', '/posts/{postId}', 400, 'INVALID_OWNER'],
+    ['post', '/posts/{postId}/comments', 400, 'FILE_EXPIRED'],
+    ['patch', '/comments/{commentId}', 400, 'FILE_EXPIRED'],
+    ['post', '/tickets', 400, 'FILE_EXPIRED'],
+    ['post', '/tickets/{ticketId}/reply', 400, 'FILE_EXPIRED'],
+    ['post', '/tickets/{ticketId}/note', 400, 'FILE_EXPIRED'],
+    ['post', '/conversations/{conversationId}/reply', 400, 'FILE_EXPIRED'],
+    ['post', '/conversations/{conversationId}/note', 400, 'FILE_EXPIRED'],
+    ['post', '/tickets/{ticketId}/assign', 400, 'INVALID_ASSIGNEE'],
+    ['post', '/exports', 409, 'EXPORT_ACTIVE'],
+    ['get', '/exports/{exportId}/download', 409, 'EXPORT_INVALID'],
+    ['get', '/exports/{exportId}/download', 409, 'EXPORT_NOT_READY'],
+    ['post', '/integration-sync/{operationId}/recover', 409, 'SYNC_CHANGED'],
+    ['post', '/portal/invitations/{invitationId}/resend', 409, 'INVITE_HELD'],
+    ['post', '/portal/invitations/{invitationId}/resend', 400, 'INVITE_EXPIRED'],
+    ['post', '/portal/invitations/{invitationId}/resend', 409, 'INVITE_EXPIRED'],
     ['post', '/posts/{postId}/merge', 400, 'INVALID_MERGE'],
     ['put', '/settings/email/spam-filter', 409, 'STALE_REVIEW'],
     ['get', '/posts/{postId}/merge-preview', 400, 'INVALID_MERGE'],
@@ -92,6 +110,121 @@ describe('OpenAPI response contracts', () => {
         },
       },
     })
+  })
+
+  it('distinguishes a missing export from an expired download', () => {
+    expect(response('get', '/exports/{exportId}/download', 404)).toMatchObject({
+      properties: {
+        error: {
+          properties: {
+            code: { enum: ['NOT_FOUND', 'EXPORT_EXPIRED'] },
+          },
+        },
+      },
+    })
+  })
+
+  it('requires a workspace match before starting an export', () => {
+    expect(response('post', '/exports', 412)).toMatchObject({
+      properties: { error: { properties: { code: { const: 'WRONG_WORKSPACE' } } } },
+    })
+  })
+
+  for (const prefix of ['billing', 'workspace']) {
+    it.each(['board', 'seats', 'components', 'domains'])(
+      'describes ' + prefix + ' limit conflicts and invalid choices for %s',
+      (resource) => {
+        const path = '/' + prefix + '/limits/' + resource
+        expect(response('put', path, 409)).toMatchObject({
+          properties: {
+            error: {
+              properties: {
+                code: {
+                  enum: ['CONFLICT', 'STALE_LIMITS', 'LIMIT_INACTIVE'],
+                },
+              },
+            },
+          },
+        })
+        const codes = ['VALIDATION_ERROR', 'BAD_REQUEST', 'LIMIT_UNKNOWN', 'LIMIT_TOO_MANY']
+        if (resource === 'board') codes.push('LIMIT_READ_ONLY')
+        expect(response('put', path, 400)).toMatchObject({
+          properties: { error: { properties: { code: { enum: codes } } } },
+        })
+      }
+    )
+  }
+
+  it.each([
+    ['/posts', 'maxPosts'],
+    ['/portal/invitations/{invitationId}/resend', 'portalInvitesPerDay'],
+  ] as const)('describes the plan limit response for POST %s', (path, limit) => {
+    expect(response('post', path, 402)).toMatchObject({
+      required: expect.arrayContaining(['error', 'message', 'limit', 'current', 'max']),
+      properties: {
+        error: { const: 'tier_limit_exceeded' },
+        limit: { const: limit },
+        current: { type: 'integer' },
+        max: { type: 'integer' },
+        message: { type: 'string' },
+      },
+    })
+  })
+
+  const dailyTeamInvites = {
+    required: expect.arrayContaining(['error', 'limit', 'message', 'current', 'max', 'remaining']),
+    properties: {
+      limit: { const: 'teamInvitesPerDay' },
+      error: { const: 'tier_limit_exceeded' },
+      message: { type: 'string' },
+      current: { type: 'integer' },
+      max: { type: 'integer' },
+      remaining: { type: 'integer' },
+    },
+  }
+  const lockedCustomRole = {
+    required: ['error', 'message', 'limit'],
+    properties: {
+      limit: { const: 'maxCustomRoles' },
+      error: { const: 'tier_limit_exceeded' },
+      message: { type: 'string' },
+    },
+  }
+
+  it('distinguishes the seat limit, daily invitation limit and locked custom roles', () => {
+    expect(response('post', '/invitations', 402)).toMatchObject({
+      anyOf: [
+        {
+          required: expect.arrayContaining(['error', 'limit', 'message', 'needed', 'free']),
+          properties: { limit: { const: 'maxTeamSeats' }, error: { const: 'tier_limit_exceeded' } },
+        },
+        dailyTeamInvites,
+        lockedCustomRole,
+      ],
+    })
+  })
+
+  it('checks the daily limit and custom role on resend without reserving another seat', () => {
+    expect(response('post', '/invitations/{invitationId}/resend', 402)).toMatchObject({
+      anyOf: [dailyTeamInvites, lockedCustomRole],
+    })
+  })
+
+  it('keeps assignment, file and plan errors on the operations that can return them', () => {
+    expect(response('post', '/tickets', 400)).toMatchObject({
+      properties: {
+        error: {
+          properties: { code: { enum: ['VALIDATION_ERROR', 'BAD_REQUEST', 'FILE_EXPIRED'] } },
+        },
+      },
+    })
+    expect(response('post', '/tickets/{ticketId}/priority', 400)).toMatchObject({
+      properties: {
+        error: { properties: { code: { enum: ['VALIDATION_ERROR', 'BAD_REQUEST'] } } },
+      },
+    })
+    expect(paths?.['/posts/{postId}']?.patch?.responses?.['402']).toBeUndefined()
+    expect(paths?.['/portal/invitations']?.post?.responses?.['402']).toBeUndefined()
   })
 
   it('describes malformed IDs on all directory detail routes', () => {

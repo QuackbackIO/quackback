@@ -222,6 +222,16 @@ registerPath('/me', {
               data: z.object({
                 workspaceId: TypeIdSchema,
                 workspaceName: z.string().optional(),
+                assetUploadLimits: z
+                  .object({
+                    maxImageBytes: z.number().int().positive().optional(),
+                    maxHeaderSvgBytes: z.number().int().positive().optional(),
+                    maxFontBytes: z.record(z.string(), z.number().int().positive()).optional(),
+                  })
+                  .describe(
+                    'Upload limits in bytes for API images, header SVG files and fonts by extension. Older servers can omit these limits. A limit grants no access and does not indicate that storage is available.'
+                  )
+                  .optional(),
                 deployment: z
                   .object({
                     protocol: z.number().int().positive(),

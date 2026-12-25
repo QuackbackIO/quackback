@@ -206,7 +206,10 @@ async function main(argv: string[]): Promise<number> {
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
     .option('--no-input', 'Do not prompt for input')
-    .option('--profile <name>', 'Choose a named workspace profile')
+    .option(
+      '--profile <name>',
+      'Choose a saved profile. Include this option when you copy a workspace example.'
+    )
     .configureHelp({ showGlobalOptions: true, ...helpLayout(argv.includes('--json')) })
     .exitOverride()
     .configureOutput({

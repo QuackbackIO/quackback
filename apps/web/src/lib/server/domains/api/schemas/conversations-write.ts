@@ -21,6 +21,7 @@ import {
   AssignValidationErrorSchema,
   NOTE_MENTION_DESCRIPTION,
 } from './common'
+import { validationErrors } from './errors'
 import { CONVERSATION_STATUSES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import { ConversationSchema, MessageSchema, ConversationTagSchema } from './conversations'
 
@@ -114,6 +115,7 @@ registerPath('/conversations/{conversationId}/reply', {
         },
       },
       ...convWriteErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })
@@ -138,6 +140,7 @@ registerPath('/conversations/{conversationId}/note', {
         },
       },
       ...convWriteErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })
