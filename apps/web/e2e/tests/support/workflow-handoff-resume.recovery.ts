@@ -1,5 +1,6 @@
 /** Deliver the handoff first even when a teammate has already closed the
  * chat. Dispatching Close first would resume the assistant wait itself. */
+import postgres from 'postgres'
 import { fromUuid, toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
@@ -16,6 +17,8 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { supportEnv } from '../../support/env'
+import { runSweep } from '../../support/sweeps'
 import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
@@ -82,13 +85,15 @@ async function pendingHook(chat: string, type: string) {
   )
 }
 
+type PendingReply = { agent: PrincipalId; body: string } | { when: 'counting'; body: string }
+
 async function holdHandoff(
   request: APIRequestContext,
   page: Page,
   admin: APIRequestContext,
   workflowId: string,
   marker: string,
-  pending?: { agent: PrincipalId; body: string }
+  pending?: PendingReply
 ) {
   await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
   await fnOk(admin, 'updateConversationRoutingFn', {
@@ -126,7 +131,7 @@ async function parkDuringReply(
   admin: APIRequestContext,
   chat: string,
   id: string,
-  { agent, body }: { agent: PrincipalId; body: string }
+  pending: PendingReply
 ) {
   const sql = supportDb()
   const delayed = await sql`UPDATE job_queue SET run_at=now()+interval '20 minutes'
@@ -137,6 +142,18 @@ async function parkDuringReply(
   expect(delayed).toHaveLength(2)
   await app.crash()
   await app.start(request, { pauseHooks: true })
+  if ('when' in pending) {
+    const visible = await commitWhileCounting(
+      admin,
+      chat,
+      pending.body,
+      delayed.map((job) => String(job.job_id))
+    )
+    const run = await waitForRun(chat, id, 'waiting')
+    expect(visible.getTime()).toBeGreaterThan(Date.parse(String(run.cursor.waitStartedAt)))
+    return
+  }
+  const { agent, body } = pending
   let reply: Promise<unknown> | undefined
   try {
     await sql.begin(async (tx) => {
@@ -369,19 +386,10 @@ for (const scenario of ['closed', 'open', 'reopened'] as const) {
   )
 }
 
-// Stop the real Close at its event insert, after the change but before
-// commit. The worker must be waiting behind the person, not alongside
-// them at an unrelated conversation lock.
-async function atNextWrite(
-  admin: APIRequestContext,
-  chat: string,
-  run: string,
-  change: () => Promise<unknown>,
-  expected: 'assign_agent' | 'snooze' | null = 'assign_agent'
-) {
+async function waitForDispatchAfterRestart(admin: APIRequestContext, chat: string) {
   const sql = supportDb()
   // The worker touches the event table once on startup. Let it finish
-  // dispatching a private note before holding that table for the Close.
+  // dispatching a private note before holding that table.
   const note = await fnOk<{ message: { id: string } }>(admin, 'addConversationNoteFn', {
     conversationId: chat,
     content: 'Refund completed.',
@@ -396,6 +404,20 @@ async function atNextWrite(
       )[0],
     { timeoutMs: 30000 }
   )
+}
+
+// Stop the real Close at its event insert, after the change but before
+// commit. The worker must be waiting behind the person, not alongside
+// them at an unrelated conversation lock.
+async function atNextWrite(
+  admin: APIRequestContext,
+  chat: string,
+  run: string,
+  change: () => Promise<unknown>,
+  expected: 'assign_agent' | 'snooze' | null = 'assign_agent'
+) {
+  const sql = supportDb()
+  await waitForDispatchAfterRestart(admin, chat)
   const blockedBy = (pid: number, what: 'close' | 'action') =>
     pollFor(
       what === 'close'
@@ -1254,6 +1276,174 @@ for (const scenario of [
         } finally {
           await fnOk(admin, 'updateDefaultSlaPolicyFn', previous)
         }
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// A public reply already has its timestamp by the time it writes its event.
+// Hold that write, then delay the count on the API key lookup used to
+// distinguish a human reply from an automation. Let the reply commit while
+// the workflow is reading its baseline, before it locks the conversation.
+async function commitWhileCounting(
+  admin: APIRequestContext,
+  chat: string,
+  body: string,
+  opening: string[]
+) {
+  const sql = supportDb()
+  await waitForDispatchAfterRestart(admin, chat)
+  // The two gates must release independently. Keep one connection free
+  // in supportDb for observing both and releasing the opening jobs.
+  const gate = postgres(supportEnv().databaseUrl, { max: 1, onnotice: () => {} })
+  let reply: Promise<unknown> | undefined
+  try {
+    return await gate.begin(async (count) => {
+      await count`SET LOCAL idle_in_transaction_session_timeout='70s'`
+      await count`SET LOCAL lock_timeout='8s'`
+      const [reader] = await count`SELECT pg_backend_pid() AS pid`
+      await sql.begin(async (change) => {
+        await change`SET LOCAL idle_in_transaction_session_timeout='60s'`
+        await change`SET LOCAL lock_timeout='8s'`
+        await change`LOCK TABLE events IN SHARE MODE`
+        const [writer] = await change`SELECT pg_backend_pid() AS pid`
+        reply = fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: body })
+        void reply.catch(() => undefined)
+        await pollFor(
+          'the reply to reach its event',
+          async () => {
+            const [row] = await sql`SELECT 1 FROM pg_stat_activity
+            WHERE datname=current_database() AND ${writer.pid}=ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%insert%events%'`
+            return row
+          },
+          { timeoutMs: 15000 }
+        )
+        await count`LOCK TABLE api_keys IN ACCESS EXCLUSIVE MODE`
+        const jobs = await sql`UPDATE job_queue SET run_at=now()
+          WHERE job_id IN ${sql(opening)} AND status='pending' RETURNING job_id`
+        expect(jobs).toHaveLength(2)
+        await pollFor(
+          'the reply count to start before the reply commits',
+          async () => {
+            const [row] = await sql`SELECT pid FROM pg_stat_activity
+            WHERE datname=current_database() AND ${reader.pid}=ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%count(%conversation_messages%api_keys%'
+            AND EXISTS (SELECT 1 FROM workflow_runs WHERE conversation_id=${uuidOf(chat)}
+              AND customer_facing AND state='running')`
+            return row
+          },
+          { timeoutMs: 25000 }
+        )
+        expect((await messagesOf(chat)).some((m) => m.content === body)).toBe(false)
+      })
+      const at = await pollFor(
+        'the reply to become visible during the count',
+        async () => {
+          const [row] = await sql`SELECT clock_timestamp() AS observed FROM conversation_messages
+          WHERE conversation_id=${uuidOf(chat)} AND content=${body} AND NOT is_internal
+          AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+            AND ${reader.pid}=ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%count(%conversation_messages%api_keys%')`
+          return row?.observed as Date | undefined
+        },
+        { timeoutMs: 15000 }
+      )
+      return at
+    })
+  } finally {
+    await gate.end({ timeout: 2 })
+    await reply
+  }
+}
+
+for (const first of ['expiry', 'reply'] as const) {
+  test(
+    'a public reply while reading the AI wait (' + first + ' first)',
+    async ({ request, page, playwright, newTeammate, marker }) => {
+      test.setTimeout(175000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      try {
+        const wf = triage([
+          { id: 'mark', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          {
+            id: 'menu',
+            type: 'reply_buttons',
+            body: doc('Which team should help with your refund?'),
+            allowTyping: false,
+            options: [
+              { key: 'billing', label: 'Billing' },
+              { key: 'other', label: 'Other' },
+            ],
+          },
+        ])
+        wf.graph.edges = wf.graph.edges.filter((e) => e.from !== 'menu')
+        wf.graph.edges.push(
+          { from: 'menu', branch: 'billing', to: 'urgent' },
+          { from: 'menu', branch: 'other', to: 'resolved' }
+        )
+        await withWorkflows([wf], async ([id]) => {
+          const body = 'I have refunded the order. Allow three working days.'
+          const chat = await holdHandoff(request, page, admin, id, marker, {
+            body,
+            when: 'counting',
+          })
+          const paused = await waitForRun(chat, id, 'waiting')
+          expect(paused.cursor.waitKind).toBe('assistant')
+          const sql = supportDb()
+          const [reply] = await sql`SELECT created_at FROM conversation_messages
+          WHERE conversation_id=${uuidOf(chat)} AND sender_type='agent' AND NOT is_internal AND content=${body}`
+          expect(reply.created_at.getTime()).toBeLessThanOrEqual(
+            Date.parse(String(paused.cursor.waitStartedAt))
+          )
+
+          // The assistant turn has already yielded to the teammate. Hold
+          // its message hook so the expiry sweep can arrive first.
+          await pendingHook(chat, 'message.created')
+          await pollFor(
+            'the assistant turn to finish',
+            async () => {
+              const [turn] = await sql`SELECT bool_and(status='succeeded') AS done FROM job_queue
+            WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}`
+              return turn.done ? true : null
+            },
+            { timeoutMs: 25000 }
+          )
+          expect(
+            await sql`SELECT id FROM assistant_involvements WHERE conversation_id=${uuidOf(chat)}`
+          ).toHaveLength(0)
+          await app.crash()
+          await app.start(request, { pauseHooks: first === 'expiry' })
+          const witness = await waitForRun(
+            chat,
+            id,
+            first === 'expiry' ? 'waiting' : 'interrupted',
+            35000
+          )
+          expect(witness.id).toBe(paused.id)
+          await runSweep(request, 'workflow-sweep', {
+            asOf: new Date(Date.parse(String(paused.cursor.expiresAt)) + 1200),
+          })
+          expect.soft((await runsFor(chat, id)).map((r) => r.state)).toEqual(['interrupted'])
+          expect
+            .soft(
+              (await runEventKinds(paused.id)).filter((k) => k === 'interrupted:teammate_replied')
+            )
+            .toHaveLength(1)
+          expect.soft((await conversationRow(chat)).priority).toBe('none')
+          expect
+            .soft(
+              (await messagesOf(chat)).filter(
+                (m) =>
+                  !m.is_internal &&
+                  (m.metadata?.block as { kind?: string } | undefined)?.kind === 'buttons'
+              )
+            )
+            .toHaveLength(0)
+          expect.soft(paused.cursor.teammateRepliesAtWait).toBe(0)
+        })
       } finally {
         await admin.dispose()
       }
