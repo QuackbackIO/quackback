@@ -1,3 +1,5 @@
+import type { APIRequestContext } from '@playwright/test'
+import { toUuid, type WorkflowId } from '@quackback/ids'
 import { fireWaitJobsNow, setWorkflowStatus } from './automation'
 import { pollFor, supportDb } from './db'
 import { expect } from './fixtures'
@@ -82,4 +84,49 @@ export async function crashAtClaim(
   } finally {
     await unlock()
   }
+}
+
+// Stop once the worker has chosen the first warning but before it can
+// commit a start. Leave the saved plan in place for a real retry.
+export async function stopAfterWarningPlan(
+  app: RecoveryApp,
+  request: APIRequestContext,
+  jobId: string,
+  early: string,
+  leadMinutes: number
+) {
+  const sql = supportDb()
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='105s'`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflows
+     WHERE id=${toUuid(early as WorkflowId)} FOR UPDATE`
+    await app.start(request)
+    const writer = await pollFor(
+      'planned warning waiting to start its first rule',
+      async () =>
+        (
+          await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+    AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%workflows%'`
+        )[0],
+      { timeoutMs: 40000 }
+    )
+    const [job] = await sql`SELECT status,payload#>'{progress,warningLeads}' AS leads
+    FROM job_queue WHERE job_id=${jobId}`
+    expect(job.status).toBe('running')
+    expect(job.leads).toEqual({ [early]: leadMinutes })
+    await app.crash()
+    await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
+     AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+    await pollFor('interrupted start to disconnect', async () =>
+      (
+        await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid}`
+      ).length
+        ? null
+        : true
+    )
+  })
+  expect(
+    await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+   WHERE job_id=${jobId} AND status='running' RETURNING id`
+  ).toHaveLength(1)
 }

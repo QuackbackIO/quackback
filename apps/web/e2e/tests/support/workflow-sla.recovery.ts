@@ -24,6 +24,7 @@ import {
   type SeededPerson,
 } from '../../support/sla-csat'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { stopAfterWarningPlan } from '../../support/timer-claim'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeAll(() => app.setup())
@@ -699,45 +700,6 @@ test('a leased SLA warning can move again after a second pause', async ({
   )
 })
 
-// Stop after the dispatch job has chosen the 60-minute rule but before
-// it can commit the start. Keep its original receipt for a real retry.
-async function stopAfterWarningPlan(request: APIRequestContext, jobId: string, early: string) {
-  const sql = supportDb()
-  await sql.begin(async (tx) => {
-    await tx`SET LOCAL idle_in_transaction_session_timeout='105s'`
-    const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflows
-     WHERE id=${uuidOf(early)} FOR UPDATE`
-    await app.start(request)
-    const writer = await pollFor(
-      'planned warning waiting to start its first rule',
-      async () =>
-        (
-          await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-    AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%workflows%'`
-        )[0],
-      { timeoutMs: 40000 }
-    )
-    const [job] = await sql`SELECT status,payload#>'{progress,warningLeads}' AS leads
-    FROM job_queue WHERE job_id=${jobId}`
-    expect(job.status).toBe('running')
-    expect(job.leads).toEqual({ [early]: 60 })
-    await app.crash()
-    await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
-     AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
-    await pollFor('interrupted start to disconnect', async () =>
-      (
-        await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid}`
-      ).length
-        ? null
-        : true
-    )
-  })
-  expect(
-    await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
-   WHERE job_id=${jobId} AND status='running' RETURNING id`
-  ).toHaveLength(1)
-}
-
 // Wait for the public warning, then let the same ticket go Pending
 // before the workflow worker gets to choose either lead.
 for (const order of [
@@ -812,7 +774,7 @@ for (const order of [
             const planned = await clock()
             await app.crash()
             if (retry) {
-              await stopAfterWarningPlan(request, id, early)
+              await stopAfterWarningPlan(app, request, id, early, 60)
               expect(await runsFor(chat, early)).toHaveLength(0)
               if (twice || closed) {
                 await app.start(request, { pauseDispatch: true })
