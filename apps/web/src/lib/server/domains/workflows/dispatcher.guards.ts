@@ -22,6 +22,8 @@ import {
   workflowRuns,
   workflowRunEvents,
   conversationMessages,
+  assistantInvolvements,
+  jobQueue,
   type Workflow,
   type WorkflowRun,
   type Transaction,
@@ -257,6 +259,58 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
     )
     .limit(1)
   return Boolean(row)
+}
+
+/**
+ * A transfer commits before its classifier can publish the handoff event.
+ * A handoff and setConversationStatus enqueue under the same row lock.
+ * Compare their original jobs regardless of delivery order or retries.
+ * End with a reason enqueues separately. For that path the order is
+ * when the events entered the queue, not when the chat changed.
+ * A rebuilt Close job has a different transaction time from its event.
+ * Without the original pair, keep normal close handling.
+ */
+export async function savedHandoffBeforeClose(
+  conversationId: ConversationId,
+  closeEventId: string,
+  waitStartedAt: string
+) {
+  const since = new Date(waitStartedAt)
+  if (!Number.isFinite(since.getTime())) return false
+  // Look up transfers on this conversation first. The queue lookup then
+  // uses its (queue, dedupe_key) index instead of scanning job payloads.
+  const transfers = await db
+    .select({ id: assistantInvolvements.id })
+    .from(assistantInvolvements)
+    .where(
+      and(
+        eq(assistantInvolvements.conversationId, conversationId),
+        eq(assistantInvolvements.status, 'handed_off'),
+        gte(assistantInvolvements.endedAt, since)
+      )
+    )
+  if (!transfers.length) return false
+  const [earlier] = await db
+    .select({ id: jobQueue.id })
+    .from(jobQueue)
+    .where(
+      and(
+        eq(jobQueue.queue, 'assistant-handoff'),
+        inArray(
+          jobQueue.dedupeKey,
+          transfers.map((t) => t.id)
+        ),
+        sql`${jobQueue.id} < (
+        select j.id from job_queue j
+        join events e on e.event_id = ${closeEventId} and e.occurred_at = j.created_at
+        where j.queue = 'event-dispatch' and j.dedupe_key = ${'event-dispatch:' + closeEventId}
+          and e.entity_type = 'conversation' and e.entity_id = ${conversationId}
+          and e.type = 'conversation.status_changed' and e.payload->>'newStatus' = 'closed'
+      )`
+      )
+    )
+    .limit(1)
+  return !!earlier
 }
 
 /**

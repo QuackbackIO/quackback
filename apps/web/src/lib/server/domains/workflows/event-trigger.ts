@@ -46,7 +46,11 @@ import {
   resumeRunWaitingOnRating,
   resumeWorkflowRun,
 } from './workflow.engine'
-import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
+import {
+  findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
+  readMessageBlockReply,
+} from './dispatcher.guards'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
 import { statusEventToWorkflowTrigger } from './status-trigger'
@@ -413,9 +417,9 @@ async function tryResumeInputWait(
  * lookup — an assistant-wait is always on a customer_facing run, since only
  * that class's runs are ever reachable to resume at all, see
  * workflow.schemas.ts's classRestrictedNodeIssue) but keys off
- * `cursor.waitKind === 'assistant'` instead of 'input', and there's no second
- * narrow read to gate (no block-correlation to match — the outcome alone
- * routes). Returns the resume attempt (for the caller to exclude from a
+ * `cursor.waitKind === 'assistant'` instead of 'input'. A teammate close
+ * can arrive before the handoff it follows. Return the matching wait
+ * even when it must stay parked (for the caller to exclude from a
  * follow-up interruptWaitingRuns call, and to read the post-resume state off
  * of) or null when nothing was parked there.
  */
@@ -424,13 +428,24 @@ async function tryResumeAssistantWait(
   outcome: AssistantOutcome,
   eventType: EventData['type'],
   progress?: DispatchProgress,
-  closingRunId?: WorkflowRunId
+  closingRunId?: WorkflowRunId,
+  humanCloseId?: string
 ): Promise<ResumeAttempt | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run || run.id === closingRunId) return null
 
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
+
+  // Do not choose a branch until classification is available. Exclude
+  // just this wait from Close. The handoff job (or the existing timeout)
+  // still owns the next decision, and other Close rules run normally.
+  if (
+    humanCloseId &&
+    cursor.waitStartedAt &&
+    (await savedHandoffBeforeClose(conversationId, humanCloseId, cursor.waitStartedAt))
+  )
+    return { runId: run.id, resumed: null }
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
@@ -632,7 +647,8 @@ export async function dispatchWorkflowsForEvent(
           assistantOutcome,
           event.type,
           progress,
-          closingRunId
+          closingRunId,
+          isClose && event.actor.type !== 'service' ? event.id : undefined
         )
       : null
   // A rating, however it arrived, answers a csat step waiting for it: one

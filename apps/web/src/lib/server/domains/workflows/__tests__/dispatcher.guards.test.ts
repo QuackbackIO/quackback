@@ -17,6 +17,9 @@ import {
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   workflows,
+  assistantInvolvements,
+  jobQueue,
+  events,
   workflowRuns,
   workflowRunEvents,
   conversations,
@@ -38,6 +41,7 @@ import {
   frequencyCapAllows,
   claimFrequencyCapSlot,
   hasActiveCustomerFacingRun,
+  savedHandoffBeforeClose,
 } from '../dispatcher.guards'
 import type { WorkflowTrigger } from '../dispatcher'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
@@ -280,6 +284,57 @@ describe.skipIf(!fixture.available)('dispatcher guards (real DB, rolled back)', 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('only an earlier transfer in this wait can postpone a saved close', async () => {
+    const chat = await seedConversation()
+    const other = await seedConversation()
+    const at = new Date('2026-01-01T10:00:01Z')
+    const since = '2026-01-01T10:00:00Z'
+    const close = async (conversationId = chat, requeued = false) => {
+      const id = createId('event')
+      await testDb.insert(events).values({
+        eventId: id,
+        type: 'conversation.status_changed',
+        entityType: 'conversation',
+        entityId: conversationId,
+        actorType: 'user',
+        payload: { newStatus: 'closed' },
+        occurredAt: at,
+      })
+      await testDb.insert(jobQueue).values({
+        queue: 'event-dispatch',
+        jobId: createId('job'),
+        dedupeKey: 'event-dispatch:' + id,
+        createdAt: requeued ? new Date(at.getTime() + 1000) : at,
+      })
+      return id
+    }
+    const [transfer] = await testDb
+      .insert(assistantInvolvements)
+      .values({
+        conversationId: chat,
+        triggeredBy: 'first_touch',
+        status: 'handed_off',
+        endedAt: at,
+      })
+      .returning()
+    const before = await close()
+    await testDb.insert(jobQueue).values({
+      queue: 'assistant-handoff',
+      jobId: createId('job'),
+      dedupeKey: transfer.id,
+      createdAt: at,
+    })
+    const after = await close()
+    expect(await savedHandoffBeforeClose(chat, before, since)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, after, since)).toBe(true)
+    expect(await savedHandoffBeforeClose(chat, after, '2026-01-01T10:00:02Z')).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, after, 'unknown')).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, await close(other), since)).toBe(false)
+    expect(await savedHandoffBeforeClose(other, after, since)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, await close(chat, true), since)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, createId('event'), since)).toBe(false)
+  })
 
   it('no cap / unlimited / anonymous subject are always allowed', async () => {
     const none = await seedWorkflow('background')
