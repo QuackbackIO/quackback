@@ -266,7 +266,7 @@ export function guide(topic?: string, source?: string, search?: string): Result 
     return {
       data: { topics: ['import'] },
       human:
-        'Use quackback commands --search "<task>" for available commands.\nUse quackback guide import to choose a source. Inspect files locally before planning changes.',
+        'Use quackback commands --search "<task>" for available commands.\nUse quackback guide import to choose a source. Inspect files locally before planning changes.\nTo run an example in a saved workspace, add --profile followed by your profile name.',
     }
   if (topic !== 'import') usage('Available guide: quackback guide import [source].')
   return sourceGuide(source, search)

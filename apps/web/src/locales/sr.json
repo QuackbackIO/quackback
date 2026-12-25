@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Нико нема ову улогу. Овим се она трајно уклања.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Пребаци чланове на улогу",
   "admin.settings.workspace.roleEditor.chooseARole": "Изаберите улогу",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Изаберите уграђену улогу.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Уграђене улоге",
   "admin.settings.workspace.roleEditor.cancel2": "Откажи",
   "admin.settings.workspace.roleEditor.deleting": "Брисање…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Обриши улогу",

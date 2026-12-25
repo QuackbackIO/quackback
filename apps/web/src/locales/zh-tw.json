@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "沒有人擁有此角色。它將被永久刪除。",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "將成員重新指派至",
   "admin.settings.workspace.roleEditor.chooseARole": "選擇角色",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "請選擇內建角色。",
+  "admin.settings.workspace.roleEditor.builtInRoles": "內建角色",
   "admin.settings.workspace.roleEditor.cancel2": "取消",
   "admin.settings.workspace.roleEditor.deleting": "正在刪除…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "刪除角色",

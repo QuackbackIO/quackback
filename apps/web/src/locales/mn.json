@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Энэ үүрэгтэй хүн алга. Үүнийг бүрмөсөн устгана.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Гишүүдийг шилжүүлэх үүрэг",
   "admin.settings.workspace.roleEditor.chooseARole": "Үүрэг сонгох",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Суурь үүрэг сонгоно уу.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Суурь үүргүүд",
   "admin.settings.workspace.roleEditor.cancel2": "Цуцлах",
   "admin.settings.workspace.roleEditor.deleting": "Устгаж байна…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Үүрэг устгах",

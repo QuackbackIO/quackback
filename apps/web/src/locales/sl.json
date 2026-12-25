@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Te vloge nima nihče. S tem jo trajno odstranite.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Prerazporedi člane v",
   "admin.settings.workspace.roleEditor.chooseARole": "Izberite vlogo",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Izberite vgrajeno vlogo.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vgrajene vloge",
   "admin.settings.workspace.roleEditor.cancel2": "Prekliči",
   "admin.settings.workspace.roleEditor.deleting": "Brisanje …",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Izbriši vlogo",

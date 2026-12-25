@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Ingen har denne rolle. Den fjernes permanent.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Flyt medlemmer til",
   "admin.settings.workspace.roleEditor.chooseARole": "Vælg en rolle",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Vælg en indbygget rolle.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Indbyggede roller",
   "admin.settings.workspace.roleEditor.cancel2": "Annuller",
   "admin.settings.workspace.roleEditor.deleting": "Sletter…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Slet rolle",

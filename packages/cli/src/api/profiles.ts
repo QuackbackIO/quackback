@@ -7,6 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import { Client, originOf, tokenOf, type Credentials } from './client'
 import { isId } from './types'
 import { digest, FileReplaced, readJson, writeJson, writeNew } from '../files'
+import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
 import { object, Problem, usage, type Options } from '../result'
 
 import { isHosting, workspaceName, type Hosting } from './hosting'
@@ -383,22 +384,18 @@ export class Profiles {
   }
 }
 
-export function profileOf(opts: Options) {
-  return opts.profile ?? process.env.QUACKBACK_PROFILE
-}
 export function requireProfilesOnly(
   message = 'Unset the environment credential pair before using named profiles.'
 ) {
-  if (process.env.QUACKBACK_URL !== undefined || process.env.QUACKBACK_API_KEY !== undefined)
-    usage(message)
+  if (hasEnvironmentKeyOrUrl()) usage(message)
 }
 
 export async function connect(opts: Options) {
   const { QUACKBACK_URL: origin, QUACKBACK_API_KEY: key } = process.env
   const profile = profileOf(opts)
-  if (origin !== undefined || key !== undefined) {
+  if (hasEnvironmentKeyOrUrl()) {
     if (!origin || !key) usage('QUACKBACK_URL and QUACKBACK_API_KEY must be set together.')
-    if (opts.profile !== undefined || process.env.QUACKBACK_PROFILE !== undefined)
+    if (profile !== undefined)
       usage('Use the environment credential pair or a named profile. Do not combine them.')
     return new Client({ origin, key }, 'environment')
   }

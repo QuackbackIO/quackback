@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { validationErrors } from './errors'
 import {
   transcriptOptions,
   messageAnchor,
@@ -25,6 +26,7 @@ resource('/tickets/{ticketId}/transcript', 'Tickets', {
   get: {
     summary: 'Save a private Markdown ticket transcript, excluding internal notes by default',
     query: transcriptOptions,
+    errors: validationErrors('TRANSCRIPT_TOO_LARGE', 'INVALID_CURSOR'),
     data: transcript,
   },
 })
@@ -32,6 +34,7 @@ resource('/conversations/{conversationId}/transcript', 'Conversations', {
   get: {
     summary: 'Save a private Markdown conversation transcript, excluding internal notes by default',
     query: transcriptOptions,
+    errors: validationErrors('TRANSCRIPT_TOO_LARGE', 'INVALID_CURSOR'),
     data: transcript,
   },
 })
@@ -88,10 +91,19 @@ resource('/tickets/{ticketId}/unwatch', 'Tickets', {
   post: { summary: 'Stop watching this ticket', data: watchState },
 })
 resource('/tickets/{ticketId}/mute', 'Tickets', {
-  post: { summary: 'Mute a watched ticket for 1 to 30 days', body: muteLength, data: watchState },
+  post: {
+    summary: 'Mute a watched ticket for 1 to 30 days',
+    body: muteLength,
+    errors: validationErrors('NOT_WATCHING'),
+    data: watchState,
+  },
 })
 resource('/tickets/{ticketId}/unmute', 'Tickets', {
-  post: { summary: 'Receive notifications again on a watched ticket', data: watchState },
+  post: {
+    summary: 'Receive notifications again on a watched ticket',
+    errors: validationErrors('NOT_WATCHING'),
+    data: watchState,
+  },
 })
 resource('/tickets/{ticketId}/watchers', 'Tickets', {
   get: {
@@ -112,6 +124,7 @@ resource('/tickets/{ticketId}/watchers', 'Tickets', {
     summary: 'Add an active teammate who can view the ticket as a watcher',
     description: 'Requires write:chat and all corresponding workspace permissions.',
     body: teamTarget,
+    errors: validationErrors('INVALID_WATCHER'),
     data: z.object({ principalId: id, watching: z.boolean() }),
   },
 })

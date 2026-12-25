@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nikt nie ma tej roli. Zostanie usunięta na stałe.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Przypisz członków do",
   "admin.settings.workspace.roleEditor.chooseARole": "Wybierz rolę",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Wybierz wbudowaną rolę.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Wbudowane role",
   "admin.settings.workspace.roleEditor.cancel2": "Anuluj",
   "admin.settings.workspace.roleEditor.deleting": "Usuwanie…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Usuń rolę",

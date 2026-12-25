@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Kellelgi pole seda rolli. Roll kustutatakse jäädavalt.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Määra liikmetele uus roll",
   "admin.settings.workspace.roleEditor.chooseARole": "Vali roll",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Vali sisseehitatud roll.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Sisseehitatud rollid",
   "admin.settings.workspace.roleEditor.cancel2": "Tühista",
   "admin.settings.workspace.roleEditor.deleting": "Kustutamine…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Kustuta roll",

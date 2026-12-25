@@ -7693,6 +7693,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "이 역할을 가진 사람이 없어요. 역할이 영구적으로 삭제돼요.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "멤버를 옮길 역할",
   "admin.settings.workspace.roleEditor.chooseARole": "역할 선택",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "기본 제공 역할을 선택하세요.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "기본 제공 역할",
   "admin.settings.workspace.roleEditor.cancel2": "취소",
   "admin.settings.workspace.roleEditor.deleting": "삭제 중…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "역할 삭제",

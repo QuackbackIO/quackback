@@ -138,7 +138,7 @@ function validChanges(area: Area, patch: Patch, value: unknown): value is Change
   }
   return true
 }
-function approvalWarnings(area: Area, changes: Change[], patch: Patch) {
+function approvalWarnings(area: Area, changes: Change[], patch: Patch, profileFlag: string) {
   const warnings = []
   const changed = (field: string) => changes.some((c) => c.path.join('.') === field)
   const enabled = (field: string) =>
@@ -186,12 +186,12 @@ function approvalWarnings(area: Area, changes: Change[], patch: Patch) {
         notice = 'This turns on automatic translation. '
         notice +=
           !firstActivation && (languagesChanged || glossaryAffectsPosts)
-            ? 'Check the plan and run "quackback settings get languages" for the current settings.'
+            ? `Check the plan and run "quackback settings get languages${profileFlag}" for the current settings.`
             : 'Check the languages and content types in the plan.'
       } else {
         notice = languagesChanged
-          ? 'If automatic translation is on, check which content types use it with "quackback settings get languages".'
-          : 'Run "quackback settings get languages" to check post translation.'
+          ? `If automatic translation is on, check which content types use it with "quackback settings get languages${profileFlag}".`
+          : `Run "quackback settings get languages${profileFlag}" to check post translation.`
       }
       const affected = (field: string) => (languagesChanged ? mayRun(field) : enabled(field))
       const types = []
@@ -269,7 +269,7 @@ async function plan(name: string, opts: Options): Promise<Result> {
   const changes = await preview(client, area, patch)
   const value: Plan = { kind: planKind, version: 1, area, destination, patch, ...changes }
   await writeJson(opts.out, value)
-  const warnings = approvalWarnings(area, value.changes, patch)
+  const warnings = approvalWarnings(area, value.changes, patch, client.profileFlag)
   return {
     data: value,
     meta: { applied: false, planWritten: true, ...(warnings.length ? { warnings } : {}) },
@@ -285,14 +285,23 @@ async function plan(name: string, opts: Options): Promise<Result> {
 async function apply(file: string, opts: Options): Promise<Result> {
   const artifact = await readArtifact(file, planKind)
   const area = requireArea(artifact.area)
-  return applySettings(area, artifact, opts).catch((error) => reconcileChange(error, area))
-}
-
-async function applySettings(area: Area, artifact: RecordData, opts: Options): Promise<Result> {
   const patch = validatePatch(area, artifact.patch)
   if (!revision(artifact.revision) || !validChanges(area, patch, artifact.changes))
     usage('Invalid settings plan. Review a new preview.')
-  const { client, destination } = await target(opts, artifact.destination as Target)
+  const selected = await target(opts, artifact.destination as Target)
+  const reviewed = { revision: artifact.revision, changes: artifact.changes }
+  return applySettings(area, reviewed, patch, opts, selected).catch((error) =>
+    reconcileChange(error, area, selected.client.profileFlag)
+  )
+}
+
+async function applySettings(
+  area: Area,
+  artifact: { revision: string; changes: Change[] },
+  patch: Patch,
+  opts: Options,
+  { client, destination }: Awaited<ReturnType<typeof target>>
+): Promise<Result> {
   const current = await preview(client, area, patch, artifact.revision)
   if (
     artifact.revision !== current.revision ||
@@ -308,7 +317,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   if (!current.changes.length) return { data: { status: 'noop', destination }, human: show }
   const dir = join(configDir(), 'receipts')
   await privateDirectory(dir)
-  const warnings = approvalWarnings(area, current.changes, patch)
+  const warnings = approvalWarnings(area, current.changes, patch, client.profileFlag)
   await confirm(show, opts, client, warnings)
   const { data } = await client.request('/settings/' + area, {
     method: 'PATCH',
@@ -366,7 +375,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
     human:
       applied +
       (receipt.undoable
-        ? '\nUndo with quackback settings undo ' + value.id
+        ? '\nUndo with quackback settings undo ' + value.id + client.profileFlag
         : '\nThis change cannot be undone.'),
   }
 }
@@ -421,18 +430,18 @@ async function undo(id: string, opts: Options): Promise<Result> {
       'Undo requires the private reference saved when this CLI applied the settings change.'
     )
   const area = receipt.area
-  return restore(area, receipt.destination as Target, id, opts, undoWarnings(area, receipt)).catch(
-    (error) => reconcileChange(error, area)
+  const selected = await target(opts, receipt.destination as Target)
+  return restore(area, selected, id, opts, undoWarnings(area, receipt)).catch((error) =>
+    reconcileChange(error, area, selected.client.profileFlag)
   )
 }
 async function restore(
   area: Area,
-  reviewed: Target,
+  { client, destination }: Awaited<ReturnType<typeof target>>,
   id: string,
   opts: Options,
   [receiptNotice, ...effects]: [string, ...string[]]
 ): Promise<Result> {
-  const { client, destination } = await target(opts, reviewed)
   await confirm(
     `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
     opts,
@@ -452,13 +461,14 @@ async function restore(
   }
 }
 
-function reconcileChange(error: unknown, area: Area): never {
+function reconcileChange(error: unknown, area: Area, profileFlag: string): never {
   if (!(error instanceof Problem) || error.code !== 'outcome_unknown') throw error
   throw new Problem(error.code, error.message, error.exit, {
     ...error.details,
     hint:
       'Run quackback settings get ' +
       area +
+      profileFlag +
       ' in the same workspace. Compare the settings with the reviewed change before taking further action.',
   })
 }

@@ -8,8 +8,8 @@ import {
   fontExtension,
   fontTypeExtension,
 } from '@/lib/shared/theme/font-uploads'
+import { MAX_SVG_UPLOAD_BYTES } from '@/lib/shared/storage-config'
 
-const MAX_SVG_UPLOAD_BYTES = 512 * 1024
 type Result =
   { ok: true; bytes: Uint8Array } | { ok: false; status: 400 | 413; code?: string; error: string }
 

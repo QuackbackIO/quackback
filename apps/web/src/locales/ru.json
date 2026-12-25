@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Эту роль никто не имеет. Она будет удалена навсегда.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Перевести участников на роль",
   "admin.settings.workspace.roleEditor.chooseARole": "Выберите роль",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Выберите встроенную роль.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Встроенные роли",
   "admin.settings.workspace.roleEditor.cancel2": "Отмена",
   "admin.settings.workspace.roleEditor.deleting": "Удаление…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Удалить роль",

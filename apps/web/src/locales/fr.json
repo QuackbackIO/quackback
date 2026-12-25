@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Personne n'a ce rôle. Il sera supprimé définitivement.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Réattribuer les membres à",
   "admin.settings.workspace.roleEditor.chooseARole": "Choisir un rôle",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Choisissez un rôle intégré.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Rôles intégrés",
   "admin.settings.workspace.roleEditor.cancel2": "Annuler",
   "admin.settings.workspace.roleEditor.deleting": "Suppression…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Supprimer le rôle",

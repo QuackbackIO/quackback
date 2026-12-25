@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "ไม่มีใครมีบทบาทนี้ บทบาทจะถูกนำออกถาวร",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "มอบหมายสมาชิกใหม่ให้",
   "admin.settings.workspace.roleEditor.chooseARole": "เลือกบทบาท",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "เลือกบทบาทในตัว",
+  "admin.settings.workspace.roleEditor.builtInRoles": "บทบาทในตัว",
   "admin.settings.workspace.roleEditor.cancel2": "ยกเลิก",
   "admin.settings.workspace.roleEditor.deleting": "กำลังลบ…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ลบบทบาท",

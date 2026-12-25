@@ -7709,6 +7709,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Kenelläkään ei ole tätä roolia. Rooli poistetaan pysyvästi.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Siirrä jäsenet rooliin",
   "admin.settings.workspace.roleEditor.chooseARole": "Valitse rooli",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Valitse valmis rooli.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Valmiit roolit",
   "admin.settings.workspace.roleEditor.cancel2": "Peruuta",
   "admin.settings.workspace.roleEditor.deleting": "Poistetaan…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Poista rooli",

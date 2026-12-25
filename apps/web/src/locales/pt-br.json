@@ -7789,6 +7789,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Ninguém tem esta função. Ela será removida para sempre.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Reatribuir membros a",
   "admin.settings.workspace.roleEditor.chooseARole": "Escolha uma função",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Escolha uma função integrada.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Funções integradas",
   "admin.settings.workspace.roleEditor.cancel2": "Cancelar",
   "admin.settings.workspace.roleEditor.deleting": "Excluindo…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Excluir função",

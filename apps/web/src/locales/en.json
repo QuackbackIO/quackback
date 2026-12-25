@@ -7829,6 +7829,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nobody holds this role. This removes it permanently.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Reassign members to",
   "admin.settings.workspace.roleEditor.chooseARole": "Choose a role",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Choose a built-in role.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Built-in roles",
   "admin.settings.workspace.roleEditor.cancel2": "Cancel",
   "admin.settings.workspace.roleEditor.deleting": "Deleting…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Delete role",

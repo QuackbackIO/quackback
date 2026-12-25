@@ -326,8 +326,9 @@ async function applyTicketTypeUpdate(
     .select()
     .from(ticketTypes)
     .where(and(eq(ticketTypes.id, id), isNull(ticketTypes.deletedAt)))
-    // Moves must wait for ticket creation. Edits to other settings can run
-    // alongside the foreign key lock a new ticket takes on its type.
+    // When category is present, wait for ticket inserts before any usage check.
+    // This lock also applies to an unchanged category. Other edits take a weaker
+    // lock here. A slug change can still wait when updating the unique key.
     .for(patch.category === undefined ? 'no key update' : 'update')
   if (!existing) throw new NotFoundError('TICKET_TYPE_NOT_FOUND', `Ticket type ${id} not found`)
 
