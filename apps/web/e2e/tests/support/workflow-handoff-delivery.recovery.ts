@@ -354,6 +354,11 @@ for (const [queued, at, model, edit, spam] of [
                 : def.options!.find((o) => o.id !== prediction)!.id
           const unset =
             edit === 'unset before' || edit === 'unset during' || edit === 'unset blocked'
+          const spamChanges =
+            () => sql`SELECT j.payload#>>'{event,data,source}' AS writer FROM job_queue j
+                WHERE j.queue='workflow-dispatch' AND j.status='succeeded'
+                  AND j.payload#>>'{event,type}'='conversation.attribute_changed' AND j.payload#>>'{event,data,key}'='spam'
+                  AND j.payload#>>'{event,data,conversationId}'=${chat}`
           const chooseSpam = (value: string | null) =>
             fnOk(admin, 'setConversationAttributeValueFn', { conversationId: chat, key, value })
           if (at === 'during classification') {
@@ -368,14 +373,8 @@ for (const [queued, at, model, edit, spam] of [
               }
               const expected = edit === 'unset before' ? 2 : 1
               await pollFor(
-                'manual choices dispatched before the restart',
-                async () => {
-                  const edits =
-                    await sql`SELECT e.id FROM events e JOIN job_queue j ON j.payload->>'eventId'=e.event_id
-                  WHERE e.entity_id=${chat} AND e.type='conversation.attribute_changed' AND e.payload->>'key'='spam'
-                  AND e.payload->>'source'='teammate' AND j.status='succeeded' AND j.queue='event-dispatch'`
-                  return edits.length === expected ? true : null
-                },
+                'manual choices through the workflow worker before the restart',
+                async () => ((await spamChanges()).length === expected ? true : null),
                 { timeoutMs: 32000 }
               )
             }
@@ -532,15 +531,18 @@ for (const [queued, at, model, edit, spam] of [
             if (unset) {
               const held = edit === 'unset blocked'
               const writers = held ? ['teammate'] : ['teammate', 'teammate']
-              const dispatched =
-                await sql`SELECT j.payload#>>'{event,data,source}' AS writer FROM job_queue j
-                WHERE j.queue='workflow-dispatch' AND j.status='succeeded'
-                  AND j.payload#>>'{event,type}'='conversation.attribute_changed' AND j.payload#>>'{event,data,key}'='spam'
-                  AND j.payload#>>'{event,data,conversationId}'=${chat}`
+              const dispatched = await spamChanges()
               expect.soft(edits.map((e) => e.writer)).toEqual(writers)
               expect.soft(dispatched.map((e) => e.writer)).toEqual(writers)
               expect.soft(row).toMatchObject({ writer: held ? 'teammate' : null, status: 'open' })
               expect(notes).toHaveLength(0)
+              expect(after).toMatchObject({
+                states: ['handed_off'],
+                handoffs: 1,
+                events: 1,
+                dispatch: ['succeeded'],
+                outcomes: ['done'],
+              })
               return
             }
             const writer = edit === 'cleared' ? null : edit ? 'teammate' : 'ai'

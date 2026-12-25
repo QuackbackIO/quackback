@@ -281,6 +281,44 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     expect((await conversationAttributes(legacyConversation)).plan).toBe('legacy')
   })
 
+  it('skips a missing classification clear without touching the chat or dropping another result', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    await createConversationAttribute({ key: 'area', label: 'Area', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    const before = new Date('2020-01-01T00:00:00Z')
+    await testDb
+      .update(conversations)
+      .set({ updatedAt: before })
+      .where(eq(conversations.id, conversationId))
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(false)
+    const [row] = await testDb
+      .select({ updatedAt: conversations.updatedAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+    expect(row.updatedAt).toEqual(before)
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+
+    expect(await applyAiClassification(conversationId, 'area', 'billing')).toBe(true)
+    expect(dispatchConversationAttributeChanged).toHaveBeenCalledTimes(1)
+    expect(await conversationAttributes(conversationId)).toMatchObject({
+      area: { v: 'billing', src: 'ai' },
+    })
+  })
+
+  it('keeps explicit clears and removal of stored legacy nulls', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation({ plan: null })
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(true)
+    expect(await conversationAttributes(conversationId)).not.toHaveProperty('plan')
+    await setConversationAttribute({ conversationId }, 'plan', null, 'ai')
+    await setConversationAttribute({ conversationId }, 'plan', null, 'teammate')
+    expect(dispatchConversationAttributeChanged.mock.calls.map((args) => args[4])).toEqual([
+      'ai',
+      'ai',
+      'teammate',
+    ])
+  })
+
   it('distinguishes an AI write from a matching teammate choice', async () => {
     await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
     const conversationId = await seedConversation()
