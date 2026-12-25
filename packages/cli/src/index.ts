@@ -1,6 +1,15 @@
 import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
 import pkg from '../package.json'
-import { InvalidRange, Problem, display, failure, type Result, usageHelp } from './result'
+import {
+  InvalidRange,
+  Problem,
+  display,
+  failure,
+  type Result,
+  usageHelp,
+  usageMessage,
+  localProfile,
+} from './result'
 import { install } from './registry'
 import { commands } from './commands'
 
@@ -28,6 +37,21 @@ function commandPath(command: Command): string {
   return command.parent ? (commandPath(command.parent) + ' ' + command.name()).trim() : ''
 }
 
+// Only inspect descriptions from the command registry. Never format a
+// suggestion from Commander’s copy of the argument supplied by the user.
+function inputAdvice(command: Command, description: string) {
+  const { flag, note } = localProfile(command.optsWithGlobals())
+  if (!flag) return description
+  const example = description.match(/\bquackback (?:[a-z-]+ list|billing plans)\b/)?.[0]
+  if (!example) return description
+  // A full stop next to the closing quote becomes part of a pasted name.
+  return (
+    description
+      .replace(example + '.', example + ' for this workspace.')
+      .replace(example, example + flag) + note
+  )
+}
+
 function installUsageErrors(command: Command) {
   command.exitOverride((error) => {
     if (error.exitCode === 0) throw error
@@ -39,7 +63,7 @@ function installUsageErrors(command: Command) {
       const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
       if (option) {
         message = 'Missing value for ' + option.flags + '.'
-        const detail = option.description.trim()
+        const detail = inputAdvice(command, option.description.trim())
         if (detail) message += ' ' + detail + (/[.?!]$/.test(detail) ? '' : '.')
       }
     } else if (error.code === 'commander.missingArgument') {
@@ -48,7 +72,7 @@ function installUsageErrors(command: Command) {
       )
       if (arg) {
         message = 'Missing <' + arg.name() + '> for ' + path + '.'
-        if (arg.description) syntax = arg.description + ' '
+        if (arg.description) syntax = inputAdvice(command, arg.description) + ' '
       }
     } else if (error.code === 'commander.excessArguments') {
       message = command.registeredArguments.length
@@ -182,7 +206,10 @@ async function main(argv: string[]): Promise<number> {
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
     .option('--no-input', 'Do not prompt for input')
-    .option('--profile <name>', 'Choose a named workspace profile')
+    .option(
+      '--profile <name>',
+      'Choose a saved profile. Include this option when you copy a workspace example.'
+    )
     .configureHelp({ showGlobalOptions: true, ...helpLayout(argv.includes('--json')) })
     .exitOverride()
     .configureOutput({
@@ -256,6 +283,7 @@ async function main(argv: string[]): Promise<number> {
           )
         : failure(e)
     const detail = error.toJSON()
+    detail.message = usageMessage(error, root.opts())
     if (detail.code === 'missing_scope' && !detail.requiredScope && active) {
       // A command can make several requests. The local scope is a useful
       // reference, but only the server can name the missing grant.

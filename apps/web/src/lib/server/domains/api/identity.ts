@@ -2,6 +2,7 @@ import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { canReviewImport } from './review-access'
 import { hasBillingAccess } from './billing-access'
 import { workspaceFeatures } from './hosting'
+import { assetUploadLimits } from './asset-upload-limits'
 import { db } from '@/lib/server/db'
 import { hasApiScope, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
@@ -28,6 +29,7 @@ export async function apiIdentity(auth: ApiAuthContext) {
   return {
     workspaceId: workspace.id,
     workspaceName: workspace.name,
+    assetUploadLimits,
     deployment: await workspaceFeatures(auth, workspace),
     principalId: auth.principalId,
     scopePrincipalId: auth.scopePrincipalId ?? null,

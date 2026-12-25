@@ -15,10 +15,9 @@ export function requireId(value: string, prefix: string, field = 'ID') {
         : prefix === 'ticket_status'
           ? 'tickets statuses'
           : undefined
-    usage(
-      `Expected a full ${prefix}_… TypeID for ${field}.` +
-        (list ? ' Run quackback ' + list + ' to find the ID.' : '')
-    )
+    const message = `Expected a full ${prefix}_… TypeID for ${field}.`
+    if (list) usage((flag) => message + ' Run quackback ' + list + flag + ' to find the ID.')
+    usage(message)
   }
   return value
 }

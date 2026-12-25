@@ -132,6 +132,7 @@ export async function updateTicketStatusEntity(
   if (patch.publicStage !== undefined) updateData.publicStage = patch.publicStage
   if (patch.position !== undefined) updateData.position = patch.position
 
+  if (Object.keys(updateData).length === 0) return existing
   const [updated] = await db
     .update(ticketStatuses)
     .set(updateData)

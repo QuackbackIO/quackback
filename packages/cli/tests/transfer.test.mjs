@@ -58,6 +58,11 @@ async function setup(t) {
   const state = { mode: 'ok', writes: 0, summary: null, selected: null }
   const api = await mock(t, ({ method, url, body }, send, res) => {
     const route = url.pathname.slice('/api/v1/'.length)
+    if (
+      (state.mode === 'oversizePreview' && route === 'imports/plans') ||
+      (state.mode === 'oversizeApply' && route === 'imports/runs')
+    )
+      return res.writeHead(413, { 'content-length': 512, connection: 'close' }).end('partial')
     if (state.disconnect === route) return res.destroy()
     if (state.interrupt === route)
       return send({ data: { private: 'do not show' } }, state.status, { 'retry-after': '30' })
@@ -264,12 +269,26 @@ const makeExport = (size) =>
     (_, i) => sourceId(i) + ',Idea ' + i + ',synthetic@example.test,' + (i % 7) + ',ignored\n'
   ).join('')
 
+function checkBatchProfile(text, articles = false) {
+  assert.ok(text.includes('quackback import plan --profile "<name>"'), text)
+  if (articles) assert.ok(text.includes('quackback docs plan --profile "<name>"'), text)
+  assert.equal(text.split('Use the same profile name.').length, 2, text)
+  assert.doesNotMatch(text, /work-private/)
+}
+
 test('feedback batches cover 1,201 stable IDs exactly once and stage only the selected posts', async (t) => {
   const { cli, file, cwd, env, calls, state } = await setup(t)
   await file('export/posts.csv', makeExport(1201))
-  const report = await cli([...inspectFeedback, '--report', 'offline.json'])
+  const report = await cli([
+    ...inspectFeedback,
+    '--profile',
+    'work-private',
+    '--report',
+    'offline.json',
+  ])
   const { planning } = report.meta
   assert.equal(planning.status, 'needs_review')
+  checkBatchProfile(planning.message)
   assert.equal(planning.code, 'unsupported_selection')
   assert.match(planning.message, /500 posts.*4 MiB.*3 plans.*--batch/)
   const { batches } = planning
@@ -537,7 +556,8 @@ async function manual(t, count, content = () => 'Text') {
 
 test('article batches keep linked pages together and share IDs between import and sync', async (t) => {
   const { cli, page, calls, env, state, cwd } = await manual(t, 501)
-  const isolated = (await cli(inspectArticles)).meta.planning
+  const isolated = (await cli([...inspectArticles, '--profile', 'work-private'])).meta.planning
+  checkBatchProfile(isolated.message, true)
   assert.equal(isolated.status, 'needs_review')
   assert.match(isolated.message, /500 articles.*4 MiB.*2 plans.*--batch.*verify/i)
   assert.deepEqual(
@@ -570,7 +590,10 @@ test('article batches keep linked pages together and share IDs between import an
   const saved = await readFile(join(cwd, 'report.json'), 'utf8')
   assert.deepEqual(JSON.parse(saved).meta.planning.batches, batches)
   assert.doesNotMatch(saved, /Page 501|\[Last\]/)
-  const human = await cli([...inspectArticles, '--human'])
+  const human = await cli([...inspectArticles, '--human'], {
+    env: { QUACKBACK_PROFILE: 'work-private' },
+  })
+  checkBatchProfile(human.stdout, true)
   assert.ok(human.stdout.includes('articles 1–499, 501 · --batch ' + batches[0].id))
   const missing = await cli(planArticles, { env, code: 1 })
   assert.match(missing.error.message, /500 articles.*import inspect.*--batch/)
@@ -856,6 +879,22 @@ test('documents follow Mintlify order and include only selected bodies and link 
   assert.doesNotMatch(JSON.stringify(state.selected), /never-sent|Secret project name|docs:example/)
 })
 
+test('a draft sync command keeps the profile when given a feedback plan', async (t) => {
+  const { cli, env, calls } = await setup(t)
+  await cli(plan, { env })
+  const before = calls.length
+  for (const action of ['diff', 'apply']) {
+    const { error } = await cli(['docs', action, 'plan.json', '--profile', 'work-private'], {
+      code: 2,
+    })
+    assert.equal(error.code, 'invalid_usage')
+    assert.match(error.message, /quackback docs plan --profile "<name>" /)
+    assert.match(error.message, /Use the same profile name/)
+    assert.doesNotMatch(error.message, /work-private/)
+    assert.equal(calls.length, before)
+  }
+})
+
 test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
   const { cli, env, state, file } = await setup(t)
   await file('docs/intro.md', '# Introduction')
@@ -879,7 +918,7 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
     const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
     if (mode === 'draftUpdate') {
       assert.deepEqual(meta.warnings, error.warnings)
-      assert.match(meta.warnings.join(' '), /quackback docs diff <plan> --record 2\b/)
+      assert.match(meta.warnings.join(' '), /quackback docs diff "\$PLAN_FILE" --record 2\b/)
     } else {
       assert.equal(meta.warnings, undefined)
       assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
@@ -1080,8 +1119,88 @@ test('an interrupted import check preserves the server advice and does not send 
   }
 })
 
+test('an HTTP 413 on import apply keeps the refusal and does not repeat the write', async (t) => {
+  const { cli, env, state, calls } = await setup(t)
+  await cli(plan, { env })
+  state.mode = 'oversizeApply'
+  const before = calls.length
+  const { error } = await cli([...apply, '--yes'], { env, code: 1 })
+  assert.equal(error.code, 'too_large')
+  assert.equal(error.retryable, false)
+  assert.deepEqual(
+    calls
+      .slice(before)
+      .filter((call) => call.method === 'POST')
+      .map((call) => call.url.pathname),
+    ['/api/v1/imports/runs']
+  )
+  assert.equal(state.writes, 0)
+  assert.match(error.hint, /proxy/)
+  assert.doesNotMatch(error.hint, /fewer items|shorten the text|smaller file/i)
+})
+
+test('a rate limit on the import write preserves the retry delay and never resends the request', async (t) => {
+  const { cli, calls, env, state } = await setup(t)
+  await cli(plan, { env })
+  state.interrupt = 'imports/runs'
+  state.status = 429
+  const before = calls.length
+  const { error } = await cli([...apply, '--yes'], { env, code: 1 })
+  assert.equal(error.code, 'rate_limited')
+  assert.equal(error.retryAfterSeconds, 30)
+  assert.match(error.hint, /30 seconds/)
+  assert.doesNotMatch(error.hint, /did not send|do not show|qb_TEST/)
+  assert.deepEqual(
+    calls.slice(before).map((c) => [c.method, c.url.pathname]),
+    [
+      ['GET', '/api/v1/me'],
+      ['GET', '/api/v1/imports/plans/' + planId],
+      ['POST', '/api/v1/imports/runs'],
+    ]
+  )
+})
+
 if (process.platform === 'linux') {
   const store = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+  test('permission hints for an unavailable import name the selected profile', async (t) => {
+    const { cli, origin, state, calls } = await manual(t, 1)
+    await cli(['auth', 'login', '--profile', 'work', '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    state.mode = 'limited'
+    for (const [command, capability] of [
+      [plan, 'importPosts'],
+      [planArticles, 'importDrafts'],
+    ]) {
+      const { error } = await cli(command, { env: store, code: 1 })
+      assert.equal(error.code, 'import_unavailable')
+      assert.match(error.hint, /quackback auth status --profile work /)
+      assert.ok(error.hint.includes(capability))
+    }
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 0)
+  })
+
+  test('recovery hints replace a profile name containing the active key', async (t) => {
+    const { cli, origin, state } = await setup(t)
+    const name = 'work.qb_SYNTHETIC_LOGIN.team'
+    await cli(['auth', 'login', '--profile', name, '--url', origin, '--with-token'], {
+      env: store,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    await cli(plan, { env: store })
+    state.interrupt = 'imports/plans/' + planId
+    for (const http of [429, 403]) {
+      state.status = http
+      const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+      assert.match(error.hint, /--profile "<name>"/)
+      assert.doesNotMatch(JSON.stringify(error), /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
+      const human = await cli([...apply, '--yes', '--human'], { env: store, code: 1 })
+      assert.doesNotMatch(human.stdout + human.stderr, /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
+    }
+    assert.equal(state.writes, 0)
+  })
+
   test('import recovery never copies a key-like profile name into a command', async (t) => {
     const { cli, origin, state } = await setup(t)
     await cli(['auth', 'login', '--profile', 'qb_PRIVATE', '--url', origin, '--with-token'], {
@@ -1116,9 +1235,29 @@ if (process.platform === 'linux') {
       const args = [command, 'apply', 'plan.json', '--yes', ...profile]
       const check = 'quackback import status ' + planId + ' --profile ' + name
       if (command === 'docs') state.mode = 'draftUpdate'
-      await cli([...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile], {
-        env,
-      })
+      const review = await cli(
+        [...(command === 'docs' ? ['docs', ...planArticles.slice(1)] : plan), ...profile],
+        {
+          env,
+        }
+      )
+      if (command === 'docs') {
+        assert.ok(
+          review.meta.warnings.some((warning) =>
+            warning.endsWith('quackback docs diff "$PLAN_FILE" --record 1 --profile ' + name)
+          )
+        )
+        state.reviewIssue = { code: 'IMPORT_TARGET_CHANGED', details: { record: 1 } }
+        const changed = await cli(['docs', 'diff', 'plan.json', '--record', '1', ...profile], {
+          env,
+          code: 1,
+        })
+        assert.ok(
+          changed.error.hint.includes('quackback settings get languages --profile ' + name + ' ')
+        )
+        assert.ok(changed.error.hint.includes('quackback import verify --profile ' + name + ' '))
+        delete state.reviewIssue
+      }
 
       state.mode = 'lost'
       const lost = await cli(args, { env, code: 12 })
@@ -1569,6 +1708,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       })
     }
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
+    if (mode === 'oversize') return send({}, 413)
     if (mode === 'mapping') return send({ error: { code: 'IMPORT_TARGET_CHANGED' } }, 409)
     const discovery = {
       root,
@@ -1651,6 +1791,18 @@ test('a website inventory is kept separate from the redacted reference and a par
   assert.match(limited.error.hint, /25 paths/)
   assert.match(limited.error.hint, /Markdown/)
   assert.equal(limited.meta.planWritten, false)
+  mode = 'oversize'
+  const before = calls.length
+  const { error } = await cli(args, { env, code: 1 })
+  assert.equal(error.code, 'too_large')
+  assert.equal(error.retryable, false)
+  assert.deepEqual(
+    calls.slice(before).map((c) => c.method),
+    ['GET', 'POST']
+  )
+  await assert.rejects(stat(join(cwd, 'plan.json')), { code: 'ENOENT' })
+  assert.match(error.hint, /server and any proxy/)
+  assert.doesNotMatch(error.hint, /text|fewer items/)
   mode = 'other'
   assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
   mode = 'ok'
@@ -1694,6 +1846,21 @@ test('a website inventory is kept separate from the redacted reference and a par
   assert.equal(conflict.error.code, 'import_target_changed')
   assert.match(conflict.error.hint, /targetCategoryId.*authorId.*mapping.*main workspace language/)
   assert.doesNotMatch(conflict.error.hint, /changed or is missing|import verify/)
+})
+
+test('a rejected import preview keeps HTTP 413 and does not save a plan', async (t) => {
+  const { cli, env, state, calls, cwd } = await setup(t)
+  state.mode = 'oversizePreview'
+  const { error } = await cli(plan, { env, code: 1 })
+  assert.equal(error.code, 'too_large')
+  assert.equal(error.retryable, false)
+  assert.match(error.hint, /fewer items/)
+  assert.deepEqual(
+    calls.filter((call) => call.method === 'POST').map((call) => call.url.pathname),
+    ['/api/v1/imports/plans']
+  )
+  assert.equal(state.writes, 0)
+  await assert.rejects(stat(join(cwd, 'plan.json')), { code: 'ENOENT' })
 })
 
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {
