@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Эту роль никто не имеет. Она будет удалена навсегда.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Перевести участников на роль",
   "admin.settings.workspace.roleEditor.chooseARole": "Выберите роль",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Выберите встроенную роль.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Встроенные роли",
   "admin.settings.workspace.roleEditor.cancel2": "Отмена",
   "admin.settings.workspace.roleEditor.deleting": "Удаление…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Удалить роль",
@@ -10011,6 +10013,7 @@
   "admin.integrationProviders.github.on": "Вкл.",
   "admin.integrationProviders.github.off": "Выкл.",
   "admin.integrationProviders.github.connection": "Подключение",
+  "admin.integrationProviders.github.selectRepository": "Выберите репозиторий",
   "admin.integrationProviders.github.feedback": "Обратная связь",
   "admin.integrationProviders.github.support": "Поддержка",
   "admin.integrationProviders.github.inbox": "Канал входящих",
@@ -11847,6 +11850,7 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Удаляется навсегда",
   "admin.settings.workspace.workspaceDangerCard.restore": "До этого его можно восстановить из панели.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "До этого его можно восстановить из панели. Если восстановить его до окончания тарифа, тариф снова будет продлеваться.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш тариф не продлится. Ваш неоплаченный счёт всё ещё нужно оплатить.",
   "widget.messages.sharedWithYou": "Поделились с вами",
   "widget.tickets.new.neededBy": "Нужно к",
@@ -12083,6 +12087,5 @@
   "admin.syncHistory.repository": "Репозиторий",
   "admin.syncHistory.allRepositories": "Все репозитории",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Репозиторий добавлен",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Репозиторий удалён",
-  "admin.integrationProviders.github.selectRepository": "Выберите репозиторий"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Репозиторий удалён"
 }

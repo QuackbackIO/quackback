@@ -1,5 +1,11 @@
 import { resource } from './resource'
 import {
+  conflictErrors,
+  validationErrors,
+  limitResponse,
+  PortalInviteLimitErrorSchema,
+} from './errors'
+import {
   accessPolicy,
   appearanceChange,
   moderationDefaultSchema,
@@ -52,6 +58,7 @@ resource('/portal/access', 'Portal', {
     description:
       'Domain and segment arrays replace those lists. Making the portal public can expose existing content. Confirm the new audience before applying.',
     body: accessPolicy,
+    errors: conflictErrors('STALE_REVIEW'),
     data: policy,
   },
 })
@@ -67,6 +74,7 @@ resource('/portal/appearance', 'Portal', {
     description:
       'Review with portal appearance. Help Center updates require write:article and help_center.manage. Publishing an icon requires settings.manage.',
     body: appearanceChange,
+    errors: conflictErrors('STALE_REVIEW'),
     data: look.extend({ parts: z.array(text) }),
   },
 })
@@ -117,5 +125,10 @@ resource('/portal/invitations/{invitationId}/resend', 'Portal', {
     description:
       'Resend only a pending invitation before it expires. If the daily limit has been reached, you get 402. A held invitation returns 409. The system sends it automatically if the limit allows before it expires. Once the daily job marks an invitation as expired, resend returns 404.',
     data: z.object({ inviteId: id, emailSent: b }),
+    errors: {
+      ...validationErrors('INVITE_EXPIRED'),
+      402: limitResponse(PortalInviteLimitErrorSchema),
+      ...conflictErrors('INVITE_HELD', 'INVITE_EXPIRED'),
+    },
   },
 })

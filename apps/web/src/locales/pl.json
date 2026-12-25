@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nikt nie ma tej roli. Zostanie usunięta na stałe.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Przypisz członków do",
   "admin.settings.workspace.roleEditor.chooseARole": "Wybierz rolę",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Wybierz wbudowaną rolę.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Wbudowane role",
   "admin.settings.workspace.roleEditor.cancel2": "Anuluj",
   "admin.settings.workspace.roleEditor.deleting": "Usuwanie…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Usuń rolę",
@@ -10011,6 +10013,7 @@
   "admin.integrationProviders.github.on": "Wł.",
   "admin.integrationProviders.github.off": "Wył.",
   "admin.integrationProviders.github.connection": "Połączenie",
+  "admin.integrationProviders.github.selectRepository": "Wybierz repozytorium",
   "admin.integrationProviders.github.feedback": "Zgłoszenia",
   "admin.integrationProviders.github.support": "Zespół wsparcia",
   "admin.integrationProviders.github.inbox": "Kanał skrzynki odbiorczej",
@@ -11847,6 +11850,7 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trwale usunięty",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tego czasu możesz go przywrócić z panelu Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Do tego czasu możesz go przywrócić z panelu Quackback. Jeśli przywrócisz go przed końcem planu, plan znów będzie się odnawiać.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Twój plan się nie odnowi. Twoja nieopłacona faktura nadal wymaga zapłaty.",
   "widget.messages.sharedWithYou": "Udostępnione tobie",
   "widget.tickets.new.neededBy": "Potrzebne do",
@@ -12083,6 +12087,5 @@
   "admin.syncHistory.repository": "Repozytorium",
   "admin.syncHistory.allRepositories": "Wszystkie repozytoria",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Dodano repozytorium",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Usunięto repozytorium",
-  "admin.integrationProviders.github.selectRepository": "Wybierz repozytorium"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Usunięto repozytorium"
 }

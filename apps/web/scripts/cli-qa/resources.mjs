@@ -3,7 +3,7 @@ import { readFile, stat, appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { articleBatch } from './scale-inputs.mjs'
 
-export { oplimits } from './plan-choices.mjs'
+export { oplimits, oprolelimits } from './plan-choices.mjs'
 export { opreviews } from './reviews.mjs'
 
 export async function opfeedback({ check, cli, api, boardId, authorId, tagId, file, sql }) {

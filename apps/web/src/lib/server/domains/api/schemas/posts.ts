@@ -17,9 +17,14 @@ import {
   HexColorSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
-  ValidationErrorSchema,
 } from './common'
-import { cursorListErrors, errorResponses } from './errors'
+import {
+  cursorListErrors,
+  errorResponses,
+  validationErrors,
+  limitResponse,
+  PostLimitErrorSchema,
+} from './errors'
 import {
   CanonicalPostIdSchema,
   IsCommentsLockedSchema,
@@ -276,6 +281,7 @@ registerPath('/posts', {
     },
     responses: {
       ...errorResponses(404),
+      402: limitResponse(PostLimitErrorSchema),
       201: {
         description: 'Post created',
         content: {
@@ -284,10 +290,7 @@ registerPath('/posts', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
@@ -361,10 +364,7 @@ registerPath('/posts/{postId}', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED', 'INVALID_OWNER'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
