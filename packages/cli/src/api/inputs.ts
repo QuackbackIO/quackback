@@ -526,19 +526,31 @@ export async function prepareInputs(
     if (body.statusId === undefined) {
       if (body.comment !== undefined || body.notifySubscribers !== undefined)
         usage(
-          named
-            ? 'Use --comment and --notify only with --status. Run quackback statuses list to find the ID.'
-            : 'Set statusId when using comment or notifySubscribers. Run quackback statuses list to find the ID.'
+          (profile) =>
+            (named
+              ? 'Use --comment and --notify only with --status.'
+              : 'Set statusId when using comment or notifySubscribers.') +
+            ' Run quackback statuses list' +
+            profile +
+            ' to find the ID.'
         )
     } else {
       if (!isId(body.statusId, 'post_status'))
-        usage('Use a post_status_… ID for the new status. Run quackback statuses list to find it.')
+        usage(
+          (profile) =>
+            'Use a post_status_… ID for the new status. Run quackback statuses list' +
+            profile +
+            ' to find it.'
+        )
       if (typeof body.notifySubscribers !== 'boolean')
         usage(
-          (named
-            ? 'Choose --notify true or --notify false'
-            : 'Set notifySubscribers to true or false in --data') +
-            ' to decide whether to notify followers. Run quackback posts status-audience <post-id> to check the audience.'
+          (profile) =>
+            (named
+              ? 'Choose --notify true or --notify false'
+              : 'Set notifySubscribers to true or false in --data') +
+            ' to decide whether to notify followers. Run quackback posts status-audience <post-id>' +
+            profile +
+            ' to check the audience.'
         )
     }
     if (Array.isArray(body.postIds) && new Set(body.postIds).size !== body.postIds.length)
@@ -556,9 +568,12 @@ export async function prepareInputs(
     Date.parse(body.publishedAt) > Date.now()
   )
     usage(
-      'Articles cannot be scheduled. Save your edits without ' +
+      (profile) =>
+        'Articles cannot be scheduled. Save your edits without ' +
         (named ? '--published-at' : 'publishedAt') +
-        '. To publish now, run quackback articles publish <article-id>.'
+        '. To publish now, run quackback articles publish <article-id>' +
+        profile +
+        (profile ? ' with the article ID.' : '.')
     )
   if (ep.command === 'integration-sync recover') {
     if (
