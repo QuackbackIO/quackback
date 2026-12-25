@@ -284,12 +284,21 @@ for (const [queued, at, model] of [
               await app.crash()
             }
           }
+          const conversationJobs = sql`queue IN (
+            'workflow-dispatch', 'workflow-assistant-turn', ${delivery}, 'events',
+            'event-dispatch', 'event-reactions', 'workflow-rating'
+          ) AND (
+            payload->>'conversationId'=${chat}
+            OR payload#>>'{event,data,conversationId}'=${chat}
+            OR payload#>>'{event,data,message,conversationId}'=${chat}
+            OR payload#>>'{event,data,conversation,id}'=${chat}
+            OR payload->>'eventId' IN (SELECT event_id FROM events WHERE entity_id=${chat})
+          )`
           if (at !== 'no restart') {
-            // Expire only this conversation's leases. The model turn may have
-            // finished even though the handoff was still being classified.
+            // The app has stopped. Release the same set of leases we wait
+            // for below, including a dispatch that was still in flight.
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
-        WHERE status='running' AND queue IN ('workflow-assistant-turn',${delivery})
-        AND payload->>'conversationId'=${chat}`
+              WHERE status='running' AND ${conversationJobs}`
             await app.start(request)
           }
           // Once the provider has started, a stopped assistant turn can
@@ -300,16 +309,14 @@ for (const [queued, at, model] of [
             pollFor(
               'all conversation jobs settled',
               async () => {
-                const rows = await sql`SELECT queue,status FROM job_queue j WHERE queue IN
-        ('workflow-dispatch','workflow-assistant-turn',${delivery},'events','event-dispatch','event-reactions','workflow-rating')
-        AND status<>'succeeded'
-        AND NOT (${interrupted} AND queue='workflow-assistant-turn' AND status='failed'
-          AND coalesce(last_error,'') LIKE '%Assistant turn may already have started.%') AND (
-          payload->>'conversationId'=${chat} OR payload#>>'{event,data,conversationId}'=${chat}
-          OR payload#>>'{event,data,message,conversationId}'=${chat}
-          OR payload#>>'{event,data,conversation,id}'=${chat}
-          OR payload->>'eventId' IN (SELECT event_id FROM events WHERE entity_id=${chat}))`
-                return rows.length ? null : true
+                const rows = await sql`
+                  SELECT queue,status,job_id,attempts,locked_until,run_at FROM job_queue
+                  WHERE ${conversationJobs} AND status<>'succeeded'
+                    AND NOT (${interrupted} AND queue='workflow-assistant-turn' AND status='failed'
+                      AND coalesce(last_error,'') LIKE '%Assistant turn may already have started.%')`
+                if (rows.length)
+                  throw new Error('Unsettled conversation jobs ' + JSON.stringify(rows))
+                return true
               },
               { timeoutMs: 35000 }
             )
