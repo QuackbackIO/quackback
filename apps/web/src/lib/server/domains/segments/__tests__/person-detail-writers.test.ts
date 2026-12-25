@@ -281,7 +281,7 @@ describe('person-detail writers re-evaluate dynamic segments', () => {
     const reset = authSource('async onPasswordReset(', '\n      },')
     expect(reset).toMatch(/\.update\(userTable\)[\s\S]*emailVerified: true/)
     // It also removes the provider links, so the sign-up source is re-read.
-    expect(reset).toMatch(/clearUnprovenAccess\(/)
+    expect(reset).toMatch(/\.update\(userTable\)[\s\S]*clearUnprovenAccess\(/)
     expect(reset).toMatch(
       /reevaluateSegmentsForPerson\([\s\S]*\['email_verified', 'signup_source'\],\s*'password_reset'/
     )

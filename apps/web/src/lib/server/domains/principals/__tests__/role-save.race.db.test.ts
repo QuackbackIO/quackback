@@ -1,27 +1,49 @@
 /**
  * Role changes, team admissions and removals use independent connections.
- * Hold the team lock until both have finished their initial reads, then
- * release the writes in each order. A missing lock fails the queue check.
+ * Hold the team or account lock until both writers have queued, then
+ * release the writes. A missing lock fails the queue check.
  */
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
-import { createId } from '@quackback/ids'
+import { createId, type UserId, type InviteId, type RoleId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
+  type Transaction,
+  account,
   apiKeys,
   eq,
   invitation,
+  boards,
+  conversationMessages,
+  conversations,
+  posts,
+  postVotes,
   settings,
   principal,
   principalRoleAssignments,
   roles,
+  session,
   user,
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { acceptInvitationFn } from '../../../functions/invitations'
-import { setPrincipalRole } from '../principal.factory'
+import { changeOwnProfile } from '../own-profile'
+import { changeOwnAvatar } from '../own-avatar'
+import { DELETED_USER_PRINCIPAL_ID, REATTRIBUTE_STEPS } from '../principal-reattribute'
+import { REPOINT_STEPS } from '../principal-repoint'
+import { mergeLeadIntoUser } from '../../users/user.merge'
+import { sendVisitorMessage } from '../../conversation/conversation.service'
+import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
+import {
+  absorbSignupIntoAnonymous,
+  mergeAnonymousToIdentified,
+} from '@/lib/server/auth/merge-anonymous'
+import { identifyPortalUser, updatePortalUser, writeUserUpdates } from '../../users/user.identify'
+import { reevaluateSegmentsForPerson } from '../../segments/segment-person-change'
+import { removePortalUser } from '../../users/user.service'
+import { deleteAnonymousIdentity, setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
 import { deleteRole } from '../../roles/role.service'
 import { createApiKey, setWorkspaceKeyRole } from '../../api-keys/api-key.service'
@@ -67,7 +89,26 @@ vi.mock('@/lib/server/cache', () => ({
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   isCapEnforced: async () => false,
 }))
+vi.mock('../../segments/segment-person-change', () => ({
+  reevaluateSegmentsForPerson: vi.fn(),
+  reevaluateSegmentsForAudience: vi.fn(),
+  reevaluateSegmentsForNewcomer: vi.fn(),
+}))
 vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
+
+// Keep the visitor write real. Do not publish messages or contact anyone.
+vi.mock('../../conversation/conversation.notify', () => ({ notifyVisitorMessage: vi.fn() }))
+vi.mock('../../conversation/conversation.webhooks', () => ({
+  recordVisitorEvents: async () => ({ deferred: true }),
+}))
+vi.mock('../../conversation/conversation.query', async (original) => ({
+  ...(await original<typeof import('../../conversation/conversation.query')>()),
+  conversationToDTO: (row: { id: string }) => ({ id: row.id }),
+}))
+vi.mock('@/lib/server/realtime/conversation-channels', () => ({
+  publishConversationMessage: vi.fn(),
+  publishConversationUpdate: vi.fn(),
+}))
 
 const schema = 'role_save_' + randomUUID().replaceAll('-', '')
 const pool = postgres(requireTestDatabaseUrl(), {
@@ -81,7 +122,7 @@ state.db = db
 
 beforeAll(async () => {
   await pool`create schema ${pool(schema)}`
-  for (const table of [
+  for (const table of new Set([
     'user',
     'principal',
     'roles',
@@ -94,15 +135,27 @@ beforeAll(async () => {
     'job_queue',
     'invitation',
     'settings',
-  ]) {
+    'session',
+    'account',
+    'audit_log',
+    'boards',
+    'post_votes',
+    ...[...REATTRIBUTE_STEPS, ...REPOINT_STEPS].map((step) => step.table),
+  ])) {
     await pool`create table ${pool(table)} (like public.${pool(table)} including all)`
   }
   await db
     .insert(settings)
     .values({ id: createId('workspace'), name: 'Test', slug: 'test', createdAt: new Date() })
-  // LIKE copies the indexes, but the assignment's foreign key and cascade
-  // are essential to the behaviour we want to exercise.
+  // LIKE copies indexes but leaves out these foreign key actions.
+  await pool`alter table principal add foreign key (blocked_by_principal_id) references principal (id) on delete set null`
+  await pool`alter table conversations add foreign key (visitor_principal_id) references principal (id) on delete restrict`
+  await pool`alter table conversation_messages add foreign key (conversation_id) references conversations (id) on delete cascade`
+  await pool`alter table conversation_messages add foreign key (principal_id) references principal (id) on delete restrict`
+  await pool`alter table conversations add foreign key (assigned_agent_principal_id) references principal (id) on delete set null`
   await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
+  await pool`alter table post_votes add foreign key (principal_id) references principal (id) on delete cascade`
+  await pool`alter table session add foreign key (user_id) references "user" (id) on delete cascade`
 }, 60_000)
 afterAll(async () => {
   try {
@@ -112,13 +165,13 @@ afterAll(async () => {
   }
 })
 
-async function waitForWriters(count: number) {
+async function waitForWriters(count: number, teamLock = true) {
   await vi.waitFor(
     async () => {
       const [{ waiting }] = await pool<{ waiting: number }[]>`
-      select count(*)::int as waiting from pg_locks l join pg_stat_activity a using(pid)
-      where a.application_name = ${schema} and l.locktype = 'advisory' and not l.granted`
-      expect(waiting, 'writers queued on the team lock').toBe(count)
+      select count(distinct pid)::int as waiting from pg_locks l join pg_stat_activity a using(pid)
+      where a.application_name = ${schema} and not l.granted and (not ${teamLock} or l.locktype = 'advisory')`
+      expect(waiting, teamLock ? 'writers queued on the team lock' : 'blocked writers').toBe(count)
     },
     { timeout: 10_000, interval: 50 }
   )
@@ -126,14 +179,19 @@ async function waitForWriters(count: number) {
 
 // Both writers must finish their preliminary reads before either can write.
 // Wait for the real Postgres lock queue instead of assuming a fixed delay.
-async function queued(first: () => Promise<unknown>, second: () => Promise<unknown>) {
+async function queued(
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+  hold?: (tx: Transaction) => Promise<unknown>
+) {
   const pending: Array<Promise<PromiseSettledResult<unknown>>> = []
   try {
     await db.transaction(async (tx) => {
-      await lockTeamRoles(tx)
+      if (hold) await hold(tx)
+      else await lockTeamRoles(tx)
       for (const write of [first, second]) {
         pending.push(Promise.allSettled([write()]).then(([result]) => result))
-        await waitForWriters(pending.length)
+        await waitForWriters(pending.length, !hold)
       }
     })
   } finally {
@@ -306,6 +364,27 @@ it.each(['promote', 'remove'])(
   30000
 )
 
+async function invite(
+  { userId, email, source }: { userId: UserId; email: string; source: RoleId },
+  invitationId: InviteId
+) {
+  await db.insert(invitation).values({
+    id: invitationId,
+    email,
+    role: 'member',
+    roleId: source,
+    kind: 'team',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 86_400_000),
+    createdAt: new Date(),
+    inviterId: userId,
+  })
+  state.session.mockResolvedValue({
+    user: { id: userId, email, emailVerified: true, name: 'Pat' },
+    session: { id: randomUUID() },
+  })
+}
+
 // Accepting a pending invitation or provisioning on sign-in can admit a
 // former teammate. A record edit above must never do that.
 it.each(['accept', 'provision'] as const)(
@@ -314,23 +393,7 @@ it.each(['accept', 'provision'] as const)(
     for (const removeFirst of [true, false]) {
       const { remove, target, source, userId, email, held } = await seedMember()
       const invitationId = createId('invite')
-      if (method === 'accept') {
-        await db.insert(invitation).values({
-          id: invitationId,
-          email,
-          role: 'member',
-          roleId: source,
-          kind: 'team',
-          status: 'pending',
-          expiresAt: new Date(Date.now() + 86_400_000),
-          createdAt: new Date(),
-          inviterId: userId,
-        })
-        state.session.mockResolvedValue({
-          user: { id: userId, email, emailVerified: true, name: 'Pat' },
-          session: { id: randomUUID() },
-        })
-      }
+      if (method === 'accept') await invite({ userId, email, source }, invitationId)
       const admit =
         method === 'accept'
           ? () => acceptInvitationFn({ data: { invitationId } })
@@ -349,4 +412,587 @@ it.each(['accept', 'provision'] as const)(
     }
   },
   45000
+)
+
+it.each([
+  ['name', 'user'],
+  ['avatar', 'user'],
+  ['name', 'member'],
+  ['avatar', 'member'],
+] as const)(
+  'saves the %s while a %s accepts an invitation with a name',
+  async (field, initialRole) => {
+    const member = await seedMember()
+    const { target, userId } = member
+    if (initialRole === 'user') await member.remove()
+    const invitationId = createId('invite')
+    await invite(member, invitationId)
+
+    // Hold the account row so a profile save starts first and the invitation
+    // can catch up. If the two writers take the rows in opposite orders,
+    // releasing this lock causes Postgres to abort one of them.
+    const results = await queued(
+      field === 'name'
+        ? () => changeOwnProfile(userId, { name: 'Before invitation' })
+        : () => changeOwnAvatar(userId, null),
+      () => acceptInvitationFn({ data: { invitationId, name: 'From invitation' } }),
+      (tx) => tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    const account = await db.query.user.findFirst({ where: eq(user.id, userId) })
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+    expect(account?.name).toBe('From invitation')
+    expect(person).toMatchObject({ displayName: 'From invitation', role: 'member' })
+  },
+  30000
+)
+
+it.each(['member', 'admin'] as const)(
+  'keeps a portal user promoted to %s while deletion waits',
+  async (role) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    const results = await queued(
+      () => setPrincipalRole({ principalId: target }, role),
+      () => removePortalUser(target)
+    )
+    expect(results).toMatchObject([ok, missing('USER_NOT_FOUND')])
+    expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toMatchObject({
+      userId,
+      role,
+    })
+  },
+  30000
+)
+
+it.each([
+  ['member', 'without'],
+  ['admin', 'without'],
+  ['member', 'with'],
+  ['admin', 'with'],
+] as const)(
+  'serializes admission as %s and portal removal in either order, %s a previous personal key',
+  async (role, history) => {
+    for (const removeFirst of [false, true]) {
+      const { target, userId, editor, remove } = await seedMember()
+      if (history === 'with')
+        await createApiKey({ kind: 'personal', name: 'Own', scopes: ['read:feedback'] }, target)
+      await remove()
+      const keys = await db
+        .select({ kind: apiKeys.kind, revokedAt: apiKeys.revokedAt })
+        .from(apiKeys)
+        .where(eq(apiKeys.createdById, target))
+      expect(keys).toEqual(
+        history === 'without' ? [] : [{ kind: 'personal', revokedAt: expect.any(Date) }]
+      )
+      await db.insert(account).values({
+        userId,
+        accountId: randomUUID(),
+        providerId: 'github',
+        updatedAt: new Date(),
+      })
+      const admit = () =>
+        updateMemberRole(target, role, editor.principalId, null, undefined, {
+          granterRole: 'admin',
+          granterPermissions: ALL_PERMISSIONS,
+        })
+      const erase = () => removePortalUser(target)
+      const results = await queued(removeFirst ? erase : admit, removeFirst ? admit : erase)
+      expect(results).toMatchObject([
+        ok,
+        missing(removeFirst ? 'ALREADY_MEMBER' : 'USER_NOT_FOUND'),
+      ])
+      const saved = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+      if (removeFirst) expect(saved).toBeUndefined()
+      else expect(saved).toMatchObject({ userId, role })
+    }
+  },
+  45000
+)
+
+it.each(['name', 'avatar'])(
+  'serializes %s changes and portal deletion in both orders',
+  async (field) => {
+    for (const deleteFirst of [false, true]) {
+      const { target, userId, remove } = await seedMember()
+      await remove()
+      const erase = () => removePortalUser(target)
+      const save =
+        field === 'name'
+          ? () => changeOwnProfile(userId, { name: 'New name' })
+          : () => changeOwnAvatar(userId, null)
+      const results = await queued(deleteFirst ? erase : save, deleteFirst ? save : erase, (tx) =>
+        tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+      )
+      expect(results).toMatchObject([ok, ok])
+      expect(
+        await db.query.principal.findFirst({ where: eq(principal.id, target) })
+      ).toBeUndefined()
+      expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+        name: field === 'name' ? 'New name' : 'Pat',
+        imageKey: null,
+      })
+    }
+  },
+  45000
+)
+
+function newSession(userId: UserId) {
+  return {
+    id: randomUUID(),
+    userId,
+    token: randomUUID(),
+    expiresAt: new Date(Date.now() + 86_400_000),
+    updatedAt: new Date(),
+  }
+}
+
+it.each([
+  ['identify', 'verify'],
+  ['identify', 'remove'],
+  ['SSO', 'verify'],
+  ['SSO', 'remove'],
+])(
+  'clears old sessions when %s races portal removal with %s first',
+  async (proof, first) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    // SSO rejects reserved suffixes such as .test.
+    const email = `${userId}@example.com`
+    await db.update(user).set({ email, emailVerified: false }).where(eq(user.id, userId))
+    await db.insert(session).values(newSession(userId))
+
+    const verify = () =>
+      proof === 'identify'
+        ? writeUserUpdates(userId, { emailVerified: true }, false)
+        : vouchForEnforcedAddress({
+            registrationId: 'oidc_test',
+            accountId: randomUUID(),
+            email,
+            providers: [
+              {
+                id: 'idp_test',
+                registrationId: 'oidc_test',
+                showButton: true,
+                domains: [
+                  { name: 'example.com', enforced: true, verifiedAt: '2026-01-01T00:00:00Z' },
+                ],
+              },
+            ],
+          })
+    const erase = () => removePortalUser(target)
+    // If removal locks a session before it can update the account, it
+    // deadlocks with the verification that is waiting to clear that session.
+    const results = await queued(
+      first === 'verify' ? verify : erase,
+      first === 'verify' ? erase : verify,
+      (tx) => tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    )
+
+    expect(results).toMatchObject([ok, ok])
+    expect(
+      await db.query.principal.findFirst({ where: eq(principal.userId, userId) })
+    ).toBeUndefined()
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+      emailVerified: true,
+    })
+    expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+  },
+  30_000
+)
+
+it('revokes a session committed just before portal removal gets the account lock', async () => {
+  const { target, userId, remove } = await seedMember()
+  await remove()
+  await db.update(user).set({ emailVerified: false }).where(eq(user.id, userId))
+  await db.insert(session).values(newSession(userId))
+
+  const pending: Array<Promise<PromiseSettledResult<void>[]>> = []
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(user).set({ emailVerified: true }).where(eq(user.id, userId))
+      // Neither the verification nor this new session is visible to the remover yet.
+      await tx.insert(session).values(newSession(userId))
+      pending.push(Promise.allSettled([removePortalUser(target)]))
+      await waitForWriters(1, false)
+    })
+  } finally {
+    await Promise.all(pending)
+  }
+  expect(await pending[0]).toMatchObject([ok])
+
+  expect(
+    await db.query.principal.findFirst({ where: eq(principal.userId, userId) })
+  ).toBeUndefined()
+  expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+}, 30_000)
+
+it.each(['verify', 'delete'])(
+  'clears the anonymous account and its sessions with %s first',
+  async (first) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    await db.update(principal).set({ type: 'anonymous' }).where(eq(principal.id, target))
+    await db
+      .update(user)
+      .set({ isAnonymous: true, emailVerified: false })
+      .where(eq(user.id, userId))
+    await db.insert(session).values(newSession(userId))
+
+    const erase = () =>
+      db.transaction((tx) => deleteAnonymousIdentity({ principalId: target, userId }, tx))
+    const verify = () => writeUserUpdates(userId, { emailVerified: true }, false)
+    const results = await queued(
+      first === 'verify' ? verify : erase,
+      first === 'verify' ? erase : verify,
+      (tx) => tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toBeUndefined()
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toBeUndefined()
+    expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+  },
+  30_000
+)
+
+it.each(['remove', 'promote'])(
+  'applies an edit by portal ID only while the person is still a portal user (%s)',
+  async (action) => {
+    for (const editFirst of [true, false]) {
+      const { target, userId, remove } = await seedMember()
+      await remove()
+      await db.update(user).set({ emailVerified: false }).where(eq(user.id, userId))
+      const externalId = randomUUID()
+      const edit = () =>
+        updatePortalUser(target, { name: 'Renamed', emailVerified: true, externalId })
+      const change =
+        action === 'remove'
+          ? () => removePortalUser(target)
+          : () => setPrincipalRole({ principalId: target }, 'member')
+      vi.mocked(reevaluateSegmentsForPerson).mockClear()
+      const results = await queued(editFirst ? edit : change, editFirst ? change : edit, (tx) =>
+        tx
+          .select({ id: principal.id })
+          .from(principal)
+          .where(eq(principal.id, target))
+          .for('update')
+      )
+      expect(results).toMatchObject([ok, editFirst ? ok : missing('USER_NOT_FOUND')])
+      const signals = vi
+        .mocked(reevaluateSegmentsForPerson)
+        .mock.calls.filter(([, , source]) => source === 'api_update')
+      expect(signals).toHaveLength(editFirst ? 1 : 0)
+      const saved = await db.query.user.findFirst({ where: eq(user.id, userId) })
+      expect(saved).toMatchObject({ name: editFirst ? 'Renamed' : 'Pat', emailVerified: editFirst })
+      // An edit must never restore the external key on a removed account.
+      expect(JSON.parse(saved?.metadata || '{}')._externalUserId).toBe(
+        editFirst && action === 'promote' ? externalId : undefined
+      )
+      const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+      if (action === 'remove') expect(person).toBeUndefined()
+      else
+        expect(person).toMatchObject({ role: 'member', displayName: editFirst ? 'Renamed' : null })
+    }
+  },
+  45_000
+)
+
+it('allows a fresh identify by email after removal but refuses an edit by the old ID', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  await removePortalUser(target)
+  const joined = await identifyPortalUser({ email, name: 'Returned' })
+  expect(joined).toMatchObject({ created: true, userId, name: 'Returned' })
+  expect(joined.principalId).not.toBe(target)
+  await expect(updatePortalUser(target, { name: 'Old request' })).rejects.toMatchObject({
+    code: 'USER_NOT_FOUND',
+  })
+  expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+    name: 'Returned',
+  })
+})
+
+it.each([
+  ['signup', 'verify'],
+  ['signup', 'link'],
+  ['visitor', 'verify'],
+  ['visitor', 'link'],
+] as const)(
+  'links a signup while verifying the %s account with %s first',
+  async (proof, first) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    await db.update(principal).set({ type: 'anonymous' }).where(eq(principal.id, target))
+    await db
+      .update(user)
+      .set({ isAnonymous: true, emailVerified: false })
+      .where(eq(user.id, userId))
+
+    // The new account can already have a session before it has a principal.
+    const signupId = createId('user')
+    const email = `${signupId}@example.com`
+    await db.insert(user).values({ id: signupId, name: 'Pat', email, emailVerified: false })
+    const visitor = newSession(userId)
+    const signup = newSession(signupId)
+    await db.insert(session).values([visitor, signup])
+
+    const link = () =>
+      absorbSignupIntoAnonymous({
+        anonUserId: userId,
+        anonPrincipalId: target,
+        newUserId: signupId,
+        newUserPrincipalId: null,
+        name: 'Pat',
+        displayName: 'Pat',
+        email,
+        image: null,
+      })
+    const verify =
+      proof === 'signup'
+        ? () => writeUserUpdates(signupId, { emailVerified: true }, false)
+        : () => updatePortalUser(target, { emailVerified: true })
+    const results = await queued(
+      first === 'verify' ? verify : link,
+      first === 'verify' ? link : verify,
+      (tx) =>
+        proof === 'signup'
+          ? tx.select({ id: user.id }).from(user).where(eq(user.id, signupId)).for('update')
+          : tx
+              .select({ id: principal.id })
+              .from(principal)
+              .where(eq(principal.id, target))
+              .for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    expect(await db.query.user.findFirst({ where: eq(user.id, signupId) })).toBeUndefined()
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+      email,
+      emailVerified: true,
+      isAnonymous: false,
+    })
+    // Verification first ends only the sessions of the account it proves.
+    // Linking first preserves both sessions and establishes the new address.
+    const sessions = await db
+      .select({ id: session.id })
+      .from(session)
+      .where(eq(session.userId, userId))
+    const kept = first === 'link' ? [visitor, signup] : [proof === 'signup' ? visitor : signup]
+    expect(sessions.map((s) => s.id).sort()).toEqual(kept.map((s) => s.id).sort())
+  },
+  30_000
+)
+
+async function seedLeadAndUser() {
+  const lead = await seedMember()
+  const target = await seedMember()
+  await lead.remove()
+  await target.remove()
+  await db.update(principal).set({ type: 'anonymous' }).where(eq(principal.id, lead.target))
+  await db.update(user).set({ isAnonymous: true }).where(eq(user.id, lead.userId))
+  return { lead, target }
+}
+
+it.each(['merge', 'removal'])(
+  'keeps the block and chat when removing a former teammate with %s first',
+  async (first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const former = await seedMember()
+    const boardId = createId('board')
+    const postId = createId('post')
+    const chat = createId('conversation')
+    await db.insert(boards).values({ id: boardId, slug: boardId, name: 'Feedback' })
+    await db.insert(posts).values({
+      id: postId,
+      title: 'Old post',
+      content: 'Shared',
+      principalId: former.target,
+      boardId,
+      voteCount: 2,
+    })
+    await db
+      .insert(postVotes)
+      .values([lead, target].map(({ target }) => ({ postId, principalId: target })))
+    await db
+      .update(principal)
+      .set({ blockedAt: new Date(), blockedByPrincipalId: former.target })
+      .where(eq(principal.id, lead.target))
+    await db.insert(conversations).values({
+      id: chat,
+      channel: 'messenger',
+      visitorPrincipalId: lead.target,
+      assignedAgentPrincipalId: former.target,
+    })
+    await former.remove()
+
+    // Both writers touch the post. The block also links the visitor to
+    // the former teammate, so locking just the two people can deadlock.
+    const merge = () => mergeLeadIntoUser(lead.target, target.target)
+    const erase = () => removePortalUser(former.target)
+    const results = await queued(
+      first === 'merge' ? merge : erase,
+      first === 'merge' ? erase : merge,
+      (tx) => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, target.target) })
+    expect(person?.blockedAt).toBeInstanceOf(Date)
+    expect(person?.blockedByPrincipalId).toBeNull()
+    const [thread] = await db.select().from(conversations).where(eq(conversations.id, chat))
+    expect(thread).toMatchObject({
+      visitorPrincipalId: target.target,
+      assignedAgentPrincipalId: null,
+    })
+    expect(await db.query.posts.findFirst({ where: eq(posts.id, postId) })).toMatchObject({
+      principalId: DELETED_USER_PRINCIPAL_ID,
+      voteCount: 1,
+    })
+  },
+  30_000
+)
+
+it.each(['merge', 'removal'])(
+  'keeps shared votes consistent when %s goes first during sign-in',
+  async (first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const boardId = createId('board')
+    const postId = createId('post')
+    await db.insert(boards).values({ id: boardId, slug: boardId, name: 'Feedback' })
+    await db.insert(posts).values({
+      id: postId,
+      boardId,
+      principalId: target.editor.principalId,
+      title: 'Original',
+      content: 'Shared post',
+      voteCount: 2,
+    })
+    await db.insert(postVotes).values([
+      { postId, principalId: lead.target },
+      { postId, principalId: target.target },
+    ])
+    const merge = () =>
+      mergeAnonymousToIdentified({
+        anonPrincipalId: lead.target,
+        targetPrincipalId: target.target,
+        anonUserId: lead.userId,
+        anonDisplayName: 'Visitor',
+        targetDisplayName: 'Pat',
+      })
+    const erase = () => removePortalUser(target.target)
+    const results = await queued(
+      first === 'merge' ? merge : erase,
+      first === 'merge' ? erase : merge,
+      (tx) => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    expect(
+      await db.query.principal.findFirst({ where: eq(principal.id, target.target) })
+    ).toBeUndefined()
+    // If removal wins, a late sign-in must leave the visitor's vote and account alone.
+    const remaining = first === 'merge' ? 0 : 1
+    expect(await db.select().from(postVotes).where(eq(postVotes.postId, postId))).toHaveLength(
+      remaining
+    )
+    expect(await db.query.posts.findFirst({ where: eq(posts.id, postId) })).toMatchObject({
+      voteCount: remaining,
+    })
+    expect(await db.select().from(user).where(eq(user.id, lead.userId))).toHaveLength(remaining)
+  },
+  30_000
+)
+
+it.each(['merge', 'removal'])(
+  'keeps the right visitor on a conversation when %s goes first during an admin merge',
+  async (first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const id = createId('conversation')
+    await db.insert(conversations).values({
+      id,
+      visitorPrincipalId: lead.target,
+      visitorEmail: lead.email,
+      channel: 'messenger',
+    })
+    const merge = () => mergeLeadIntoUser(lead.target, target.target)
+    const erase = () => removePortalUser(lead.target)
+    const results = await queued(
+      first === 'merge' ? merge : erase,
+      first === 'merge' ? erase : merge,
+      (tx) =>
+        tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, id))
+          .for('update')
+    )
+    expect(results).toMatchObject([
+      ok,
+      missing(first === 'merge' ? 'USER_NOT_FOUND' : 'MEMBER_NOT_FOUND'),
+    ])
+    expect(
+      await db.query.principal.findFirst({ where: eq(principal.id, lead.target) })
+    ).toBeUndefined()
+    expect(
+      await db.query.conversations.findFirst({ where: eq(conversations.id, id) })
+    ).toMatchObject({
+      visitorPrincipalId: first === 'merge' ? target.target : DELETED_USER_PRINCIPAL_ID,
+    })
+    expect(await db.select().from(user).where(eq(user.id, lead.userId))).toHaveLength(
+      first === 'merge' ? 0 : 1
+    )
+  },
+  30_000
+)
+
+it.each([
+  ['merge', 'send'],
+  ['merge', 'account'],
+  ['removal', 'send'],
+  ['removal', 'account'],
+])(
+  'captures a contact email safely during %s with %s first',
+  async (operation, first) => {
+    const { lead, target } = await seedLeadAndUser()
+    const id = createId('conversation')
+    const principalId = lead.target
+    await db
+      .insert(conversations)
+      .values({ id, visitorPrincipalId: principalId, channel: 'messenger' })
+    const merge = operation === 'merge'
+    const accountChange = () =>
+      merge ? mergeLeadIntoUser(principalId, target.target) : removePortalUser(principalId)
+    const email = 'visitor@example.test'
+    const send = () =>
+      sendVisitorMessage(
+        { conversationId: id, content: 'Hello', visitorEmail: email },
+        { principalId },
+        { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() },
+        undefined,
+        { fromTicketThread: true }
+      )
+    const sent = first === 'send'
+    // Allow foreign key checks while both updates wait on the conversation or the person.
+    const results = await queued(sent ? send : accountChange, sent ? accountChange : send, (tx) =>
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .for('no key update')
+    )
+    expect(results).toMatchObject([ok, sent ? ok : missing('CONVERSATION_NOT_FOUND')])
+    const owner = merge ? target.target : DELETED_USER_PRINCIPAL_ID
+    const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
+    expect(thread).toMatchObject({
+      visitorPrincipalId: owner,
+      visitorEmail: sent && merge ? email : null,
+    })
+    const messages = await db
+      .select({ principalId: conversationMessages.principalId })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, id))
+    expect(messages).toEqual(sent ? [{ principalId: owner }] : [])
+    if (merge) {
+      const person = await db.query.principal.findFirst({ where: eq(principal.id, owner) })
+      expect(person?.contactEmail).toBe(sent ? email : null)
+    }
+  },
+  30_000
 )
