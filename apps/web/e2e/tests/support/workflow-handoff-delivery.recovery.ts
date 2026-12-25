@@ -57,12 +57,42 @@ async function observed(chat: string, workflowId: string, destination: string) {
     turns: turns.map((x) => [x.status, x.attempts]),
   }
 }
+
+// The application can stop with other jobs on the same chat in flight.
+// Hold the subscriber lookup so a real dispatch job still owns its lease.
+async function crashDuringEvent(chat: string, changePriority: () => Promise<unknown>) {
+  const sql = supportDb()
+  return sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='40s'`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    await tx`LOCK TABLE webhooks IN ACCESS EXCLUSIVE MODE`
+    await changePriority()
+    const job = await pollFor(
+      'the priority event to reach the subscriber lookup',
+      async () => {
+        const [row] = await sql<{ id: string; attempts: number }[]>`
+        SELECT j.job_id AS id, j.attempts FROM job_queue j
+        JOIN events e ON e.event_id=j.payload->>'eventId'
+        WHERE j.queue='event-dispatch' AND j.status='running' AND j.locked_until>now()
+          AND e.entity_id=${chat} AND e.type='conversation.priority_changed' AND e.published_at IS NULL
+          AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+            AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%webhooks%')`
+        return row
+      },
+      { timeoutMs: 15000 }
+    )
+    await app.crash()
+    return job
+  })
+}
+
 for (const [queued, at, model] of [
   [false, 'no restart'],
   [false, 'during classification'],
   [false, 'after dispatch'],
   [true, 'no restart'],
   [true, 'during classification'],
+  [true, 'with another event in flight'],
   [false, 'during classification', true],
   [true, 'during classification', true],
   [false, 'no restart', true],
@@ -219,8 +249,14 @@ for (const [queued, at, model] of [
           if (queued) expect(initialTurns.length).toBeGreaterThan(0)
           else expect(initialTurns).toHaveLength(0)
           if (unused) expect(await runsFor(chat, unused)).toHaveLength(0)
-          if (at === 'during classification') {
-            await app.crash()
+          const busy = at === 'with another event in flight'
+          let priorityEvent: Awaited<ReturnType<typeof crashDuringEvent>> | undefined
+          if (at === 'during classification' || busy) {
+            if (busy) {
+              priorityEvent = await crashDuringEvent(chat, () =>
+                fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
+              )
+            } else await app.crash()
 
             await fakeAi.waitForHeldAnswer(fullCheck)
             expect(await observed(chat, id, team.id)).toMatchObject(initial)
@@ -248,36 +284,52 @@ for (const [queued, at, model] of [
               await app.crash()
             }
           }
+          const conversationJobs = sql`queue IN (
+            'workflow-dispatch', 'workflow-assistant-turn', ${delivery}, 'events',
+            'event-dispatch', 'event-reactions', 'workflow-rating'
+          ) AND (
+            payload->>'conversationId'=${chat}
+            OR payload#>>'{event,data,conversationId}'=${chat}
+            OR payload#>>'{event,data,message,conversationId}'=${chat}
+            OR payload#>>'{event,data,conversation,id}'=${chat}
+            OR payload->>'eventId' IN (SELECT event_id FROM events WHERE entity_id=${chat})
+          )`
           if (at !== 'no restart') {
-            // Expire only this conversation's leases. The model turn may have
-            // finished even though the handoff was still being classified.
+            // The app has stopped. Release the same set of leases we wait
+            // for below, including a dispatch that was still in flight.
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
-        WHERE status='running' AND queue IN ('workflow-assistant-turn',${delivery})
-        AND payload->>'conversationId'=${chat}`
+              WHERE status='running' AND ${conversationJobs}`
             await app.start(request)
           }
           // Once the provider has started, a stopped assistant turn can
           // deliberately finish in review. Never mask a different failure or
           // require a second call to the provider to recover the handoff.
-          const interrupted = queued && at === 'during classification'
+          const interrupted = queued && (at === 'during classification' || busy)
           const idle = async () =>
             pollFor(
               'all conversation jobs settled',
               async () => {
-                const rows = await sql`SELECT queue,status FROM job_queue j WHERE queue IN
-        ('workflow-dispatch','workflow-assistant-turn',${delivery},'events','event-dispatch','event-reactions','workflow-rating')
-        AND status<>'succeeded'
-        AND NOT (${interrupted} AND queue='workflow-assistant-turn' AND status='failed'
-          AND coalesce(last_error,'') LIKE '%Assistant turn may already have started.%') AND (
-          payload->>'conversationId'=${chat} OR payload#>>'{event,data,conversationId}'=${chat}
-          OR payload#>>'{event,data,message,conversationId}'=${chat}
-          OR payload#>>'{event,data,conversation,id}'=${chat}
-          OR payload->>'eventId' IN (SELECT event_id FROM events WHERE entity_id=${chat}))`
-                return rows.length ? null : true
+                const rows = await sql`
+                  SELECT queue,status,job_id,attempts,locked_until,run_at FROM job_queue
+                  WHERE ${conversationJobs} AND status<>'succeeded'
+                    AND NOT (${interrupted} AND queue='workflow-assistant-turn' AND status='failed'
+                      AND coalesce(last_error,'') LIKE '%Assistant turn may already have started.%')`
+                if (rows.length)
+                  throw new Error('Unsettled conversation jobs ' + JSON.stringify(rows))
+                return true
               },
               { timeoutMs: 35000 }
             )
           await idle()
+          if (priorityEvent) {
+            const published =
+              await sql`SELECT j.status,j.attempts,e.published_at IS NOT NULL AS published
+              FROM job_queue j JOIN events e ON e.event_id=j.payload->>'eventId'
+              WHERE j.job_id=${priorityEvent.id}`
+            expect(published).toEqual([
+              { status: 'succeeded', attempts: priorityEvent.attempts + 1, published: true },
+            ])
+          }
           for (const minutes of [0, 65]) {
             const sweep = await runSweep(request, 'workflow-sweep', {
               asOf: new Date(Date.now() + minutes * 60_000),
