@@ -361,6 +361,8 @@ export const Route = createFileRoute('/widget/')({
       titleAlerts: settings?.publicWidgetConfig?.messenger?.titleAlerts === true,
       // Home surface customisation (greeting, hero style, quick-link cards).
       home: settings?.publicWidgetConfig?.home ?? null,
+      // Admin override for the Help search placeholder (single language).
+      helpSearchPlaceholder: settings?.publicWidgetConfig?.helpSearchPlaceholder,
       // Workspace logo for the Home header (branding config).
       logoUrl: settings?.brandingData?.logoUrl ?? null,
       // Top help articles for the Home search card (public; SSR'd).
@@ -534,6 +536,7 @@ function WidgetPage() {
     portalAccess,
     portalOrigin,
     home,
+    helpSearchPlaceholder,
     logoUrl,
     topArticles,
     teamName,
@@ -1228,6 +1231,7 @@ function WidgetPage() {
             onCategorySelect={handleHelpCategorySelect}
             search={helpSearch}
             onSearchChange={setHelpSearch}
+            searchPlaceholder={helpSearchPlaceholder}
           />
         </ViewTransition>
       )}

@@ -28962,6 +28962,10 @@
           "type": "string",
           "maxLength": 60
         },
+        "helpSearchPlaceholder": {
+          "type": "string",
+          "maxLength": 80
+        },
         "visitorAnalytics": {
           "type": "boolean"
         },
