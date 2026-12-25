@@ -625,6 +625,29 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(order).toEqual(['dispatch']) // the assistant.handed_off trigger itself still dispatches
     })
 
+    it('passes the resolution event ID to the parked run lookup', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+      resumeWorkflowRun.mockResolvedValue({ ...assistantWaitingRun, state: 'done' })
+      await dispatchWorkflowsForEvent({
+        ...base,
+        type: 'assistant.resolved',
+        actor: { type: 'service' },
+        data: { conversationId: 'conversation_1', outcome: 'resolved_confirmed' },
+      })
+
+      expect(findWaitingCustomerFacingRun).toHaveBeenCalledExactlyOnceWith('conversation_1', {
+        type: 'assistant.resolved',
+        id: base.id,
+      })
+      expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
+        assistantOutcome: 'resolved',
+        expectedWaitSeq: 4,
+        claimEvent: undefined,
+      })
+      expect(interruptWaitingRuns).not.toHaveBeenCalled()
+      expect(order).toEqual(['dispatch'])
+    })
+
     it.each([
       ['spam', {}, 'escalated'],
       ['the AI closing tool', { assistantResolution: true }, 'resolved'],
@@ -656,6 +679,10 @@ describe('dispatchWorkflowsForEvent', () => {
           },
         })
 
+        expect(findWaitingCustomerFacingRun).toHaveBeenCalledExactlyOnceWith('conversation_1', {
+          type: 'conversation.status_changed',
+          id: base.id,
+        })
         expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
           assistantOutcome: expected,
           claimEvent: undefined,

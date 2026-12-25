@@ -35,6 +35,7 @@ import {
   type ConditionContext,
   type WorkflowCondition,
 } from '@/lib/shared/workflows/condition.evaluator'
+import type { AssistantWaitEvent } from './workflow-assistant-wait'
 import type { FrequencyCap, SendWindow } from './workflow.schemas'
 // Type-only: dispatcher.ts imports several guards from this module at
 // runtime, so a value-level import back the other way would cycle — a
@@ -259,9 +260,6 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
     .limit(1)
   return Boolean(row)
 }
-
-type AssistantWaitEvent =
-  'conversation.status_changed' | 'assistant.handed_off' | 'assistant.resolved'
 
 // A prior AI outcome or close cannot answer a newer manual AI wait. Check
 // the same boundary on interruption. With no event or cutoff, keep the
