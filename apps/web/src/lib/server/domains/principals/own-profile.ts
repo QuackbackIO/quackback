@@ -2,6 +2,7 @@ import type { UserId } from '@quackback/ids'
 import { db, eq, user } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
 import { reevaluateSegmentsForPerson } from '../segments/segment-person-change'
+import { lockPrincipalForProfile } from './profile-write-lock'
 import { syncPrincipalProfile } from './principal.service'
 
 export async function changeOwnProfile(
@@ -10,6 +11,7 @@ export async function changeOwnProfile(
 ) {
   const name = input.name?.trim()
   const updated = await db.transaction(async (tx) => {
+    if (name !== undefined) await lockPrincipalForProfile(tx, userId)
     const [row] = await tx
       .update(user)
       .set({
