@@ -444,6 +444,18 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
       )
     })
 
+    it('leaves the previous value intact if recording a teammate edit fails', async () => {
+      await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+      const conversationId = await seedConversation()
+      const previous = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'teammate')
+      dispatchConversationAttributeChanged.mockRejectedValueOnce(new Error('Cannot queue edit'))
+
+      await expect(
+        setConversationAttribute({ conversationId }, 'plan', null, 'teammate')
+      ).rejects.toThrow('Cannot queue edit')
+      expect(await conversationAttributes(conversationId)).toEqual(previous)
+    })
+
     it('emits for a teammate write, as a user actor', async () => {
       await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
       const conversationId = await seedConversation()
@@ -456,7 +468,8 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
         conversationRef(conversationId),
         'plan',
         'pro',
-        'teammate'
+        'teammate',
+        expect.objectContaining({ insert: expect.any(Function) })
       )
     })
 
@@ -519,7 +532,8 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
         conversationRef(conversationId),
         'plan',
         null,
-        'teammate'
+        'teammate',
+        expect.objectContaining({ insert: expect.any(Function) })
       )
     })
   })
