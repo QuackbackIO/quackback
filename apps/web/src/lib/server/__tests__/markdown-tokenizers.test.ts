@@ -1129,6 +1129,26 @@ describe('a numbered list that does not line up', () => {
   })
 })
 
+describe('text that goes on after a quote ending with a list', () => {
+  test.each([
+    ['letters', '> a. x\nc', 'x\nc'],
+    ['letters and a bracket', '> A) x\nc', 'x\nc'],
+    ['an empty item', '> 1. \n> b\nc', 'b\nc'],
+  ])('is read as part of the list: %s', (_name, markdown, text) => {
+    const [quote, ...after] = markdownToTiptapJson(markdown).content!
+    expect(after).toEqual([])
+    expect(quote!.type).toBe('blockquote')
+    expect(quote!.content!.map((node) => node.type)).toEqual(['orderedList'])
+    expect(textOf(quote!)).toBe(text)
+  })
+
+  test('is read in a quote inside a quote', () => {
+    const [quote] = markdownToTiptapJson('> > a. x\nc').content!
+    expect(quote!.content![0]!.type).toBe('blockquote')
+    expect(textOf(quote!)).toBe('x\nc')
+  })
+})
+
 describe('code under a numbered item', () => {
   /** The code blocks in a document, in order. */
   const codeOf = (doc: JSONContent): string[] =>
@@ -1207,6 +1227,11 @@ describe('code under a numbered item', () => {
     const doc = markdownToTiptapJson('1. a\n   - b\n      ~~~\n\n      ~~~')
     const bullet = doc.content![0].content![0].content![1].content![0]
     expect(typesOf(bullet)).toContain('codeBlock')
+  })
+
+  test('code after the item with such a bullet loses its whole indent', () => {
+    const doc = markdownToTiptapJson('1. a\n  - b\n2. c\n   ~~~\n   # d\n   ~~~')
+    expect(codeOf(doc)).toEqual(['# d'])
   })
 
   test('code in a fence left of the text of its item keeps its own indent', () => {

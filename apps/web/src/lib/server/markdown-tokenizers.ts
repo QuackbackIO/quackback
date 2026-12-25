@@ -25,6 +25,9 @@ const stockUnderline = Underline.config.markdownTokenizer!
 /** A tokenizer an extension gives the parser, or the function that tells it where one could start. */
 type ExtensionFunction = (this: unknown, ...args: unknown[]) => unknown
 
+/** The parser's own rule for lists. A quote also reads the list it ends with again through this. */
+type ListRule = (this: { lexer: unknown }, src: string) => MarkdownToken | undefined
+
 /** The parts of the parser library this module reaches into. */
 interface ParserLibrary {
   /** The options every parse is run with, replaced whenever an extension is registered. */
@@ -36,6 +39,7 @@ interface ParserLibrary {
       startInline?: ExtensionFunction[]
     }
   }
+  Tokenizer: { prototype: { list: ListRule } }
   Lexer: {
     rules: {
       block: {
@@ -1247,6 +1251,24 @@ function countRereading<T>(
       }
       restore.push(() => (list[at] = extension))
     })
+  }
+  // When text goes on after a quote that ends with a list, the parser reads
+  // that list again with its own rule, and fails if the rule finds none. That
+  // rule does not know letters, or a number with only a space after it.
+  const { prototype } = LIBRARY.Tokenizer
+  const { list: listRule } = prototype
+  if (extensions?.block) {
+    const { block } = extensions
+    prototype.list = function (src) {
+      const found = listRule.call(this, src)
+      if (found || !ORDERED_ITEM.test(src)) return found
+      for (const extension of block) {
+        const token = extension.call({ lexer: this.lexer }, src, []) as MarkdownToken | undefined
+        if (token) return token.type === 'list' ? token : undefined
+      }
+      return undefined
+    }
+    restore.push(() => (prototype.list = listRule))
   }
   try {
     return { result: parse(), reread }
