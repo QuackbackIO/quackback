@@ -197,6 +197,7 @@ for (const order of [
         await fakeAi.script({ marker: opening, json: { results: [] } })
         await fakeAi.script({
           marker: classify,
+          alsoContains: marker,
           times: 1,
           holdClassification: true,
           json: {
