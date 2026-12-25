@@ -91,9 +91,13 @@ vi.mock('@/lib/server/db', () => {
     // tx.select() has no table; .from(conversations) relabels so limit() resolves.
     c.from = (t: { __name?: string }) => chain(t?.__name ?? label)
     c.where = () => c
-    c.for = async (mode: string) => {
+    c.for = (mode: string) => {
+      if (label === 'conversations') {
+        expect(mode).toBe('no key update')
+        return existingConversation ? [existingConversation] : []
+      }
       expect(label).toBe('principal')
-      expect(mode).toBe('no key update')
+      expect(['no key update', 'share']).toContain(mode)
       return [{ id: 'principal_visitor' }]
     }
     c.limit = async () =>
@@ -122,6 +126,7 @@ vi.mock('@/lib/server/db', () => {
     db: { transaction: async (fn: (t: unknown) => Promise<unknown>) => fn(tx) },
     eq: vi.fn(),
     and: vi.fn(),
+    exists: vi.fn(),
     isNull: vi.fn(),
     conversations: { __name: 'conversations', id: 'id' },
     conversationMessages: { __name: 'conversation_messages', id: 'id' },
