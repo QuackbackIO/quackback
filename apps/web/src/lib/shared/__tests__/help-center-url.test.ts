@@ -82,6 +82,12 @@ describe('localizedHcPath', () => {
   it('prefixes an article path', () => {
     expect(localizedHcPath('fr', '/hc/articles/id-slug')).toBe('/hc/fr/articles/id-slug')
   })
+
+  it('uses an explicit non-English defaultLocale to keep its homepage unprefixed', () => {
+    expect(localizedHcPath('th', '/hc', 'th')).toBe('/hc')
+    expect(localizedHcPath('en', '/hc', 'th')).toBe('/hc/en')
+    expect(localizedHcPath('th', '/hc/collections/guides', 'th')).toBe('/hc/th/collections/guides')
+  })
 })
 
 describe('parseHcLocalePath', () => {
@@ -123,6 +129,17 @@ describe('parseHcLocalePath', () => {
     expect(parseHcLocalePath('/hc/zz/categories/billing', enabledLocales)).toEqual({
       locale: 'en',
       canonicalPath: '/hc/zz/categories/billing',
+    })
+  })
+
+  it('honors an explicit non-English defaultLocale on bare /hc and unprefixed paths', () => {
+    expect(parseHcLocalePath('/hc', ['th', 'en'], 'th')).toEqual({
+      locale: 'th',
+      canonicalPath: '/hc',
+    })
+    expect(parseHcLocalePath('/hc/categories/billing', ['th'], 'th')).toEqual({
+      locale: 'th',
+      canonicalPath: '/hc/categories/billing',
     })
   })
 })

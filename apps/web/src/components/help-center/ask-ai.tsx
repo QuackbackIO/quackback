@@ -405,6 +405,8 @@ interface AskAiAnswerPanelProps {
   state: AskAiState
   onDismiss: () => void
   onSourceClick: (source: AskAiSourceMeta) => void
+  /** Content locale for inline article citations; omitted = main language. */
+  locale?: string
 }
 
 /**
@@ -412,8 +414,14 @@ interface AskAiAnswerPanelProps {
  * question header with spinner while streaming, dismiss control, the streamed
  * answer with the shared assistant citation dots, and the source/related list.
  */
-export function AskAiAnswerPanel({ state, onDismiss, onSourceClick }: AskAiAnswerPanelProps) {
+export function AskAiAnswerPanel({
+  state,
+  onDismiss,
+  onSourceClick,
+  locale,
+}: AskAiAnswerPanelProps) {
   const mainLanguage = useHelpCenterMainLanguage()
+  const citationLocale = locale ?? mainLanguage
   const intl = useIntl()
   if (state.status === 'idle') return null
   const busy = state.status === 'loading' || state.status === 'streaming'
@@ -456,7 +464,7 @@ export function AskAiAnswerPanel({ state, onDismiss, onSourceClick }: AskAiAnswe
       {(state.status === 'streaming' || state.status === 'done') && (
         <AssistantAnswer
           text={state.answer}
-          citations={toCitations(state.citedSources, mainLanguage)}
+          citations={toCitations(state.citedSources, citationLocale)}
           caret={state.status === 'streaming'}
           onCitationOpen={openCitation}
         />
