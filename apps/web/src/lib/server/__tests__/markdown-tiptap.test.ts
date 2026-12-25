@@ -182,6 +182,66 @@ describe('markdownToTiptapJson', () => {
   })
 
   test.each([
+    ['aligned on the right', '  9. A\n 10. B\n     Text\n 11. C', [['A'], ['B Text'], ['C']]],
+    ['far apart', '       1. A\n   10. B', [['A'], ['B']]],
+    ['in a nested list', '1. A\n    9. B\n   10. C\n2. D', [['A', [['B'], ['C']]], ['D']]],
+    [
+      'with a list under a later item',
+      '  1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+    [
+      'with a list in line with the first item',
+      '   1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+    ['with a list that starts another way', '    2. A\n4) B\n   5. C', [['A'], ['B', [['C']]]]],
+    [
+      'with a list far under a later item',
+      ' 1. A\n4. B\n   70. C\n  6. D',
+      [['A'], ['B', [['C'], ['D']]]],
+    ],
+  ])('keeps every numbered item when they do not line up: %s', (_name, markdown, expected) => {
+    const items = (list: JSONContent): unknown[] =>
+      list.content!.map((item) =>
+        item.content!.map((node) =>
+          node.type === 'orderedList'
+            ? items(node)
+            : node.content!.map((child) => child.text!.replace(/\s+/g, ' ')).join('')
+        )
+      )
+    const doc = markdownToTiptapJson(markdown) as JSONContent
+    expect(doc.content).toHaveLength(1)
+    expect(items(doc.content![0])).toEqual(expected)
+  })
+
+  describe('a numbered list that does not line up reads as if it did', () => {
+    const code = (fence: string, indent: string) =>
+      [fence, 'code', '  two', '', '2. run', 'a) x', fence].map((line) => indent + line).join('\n')
+
+    test.each([
+      ['backticks later', `9. A\n 10. B\n${code('```', '     ')}\n 11. C`],
+      ['tildes later', `9. A\n 10. B\n${code('~~~', '     ')}\n 11. C`],
+      ['indented code later', '9. A\n 10. B\n\n         code\n           two\n\n 11. C'],
+      ['a fence closed at the margin', '9. A\n 10. B\n     ```\n     code\n```\n 11. C'],
+      ['text at the margin', '9. A\n 10. B\ntext\n 11. C'],
+      ['text that starts like a marker', '9. A\n 10. B\n     Total. text\nSum. text\n 11. C'],
+      ['tabs', '9. A\n 10. B\n\ttext\n\t- Inner\n 11. C'],
+    ])('%s', (_name, rest) => {
+      const doc = markdownToTiptapJson(`   ${rest}`)
+      expect(doc).toEqual(markdownToTiptapJson(` ${rest}`))
+      expect(doc.content![0].content!.length).toBeGreaterThan(1)
+    })
+
+    test.each(['```', '~~~'])('%s under the item that sets the indent', (fence) => {
+      const list = (indent: string) =>
+        markdownToTiptapJson(`${indent}9. A\n${code(fence, `${indent}   `)}\n 10. B\n 11. C`)
+      expect(list('   ')).toEqual(list(' '))
+      expect(list('   ').content![0].content).toHaveLength(3)
+    })
+  })
+
+  test.each([
     ['one space', ' ```\n code\n ```'],
     ['three spaces', '   ```\n   code\n   ```'],
     ['tildes', '  ~~~\n  code\n  ~~~'],
@@ -210,6 +270,22 @@ describe('markdownToTiptapJson', () => {
       ])
     }
   )
+
+  test.each([
+    ['ends in code', ['a', '  b'], 'a\n  b'],
+    ['ends in blank lines', ['a', '  b', '', '', ''], 'a\n  b\n\n'],
+  ])('keeps every line of an indented fence that is never closed: %s', (_name, lines, code) => {
+    const doc = markdownToTiptapJson(
+      ['```js', ...lines].map((line) => line && `  ${line}`).join('\n')
+    )
+    expect(doc.content![0].content).toEqual([{ type: 'text', text: code }])
+    expect(doc).toEqual(markdownToTiptapJson(['```js', ...lines].join('\n')))
+  })
+
+  test.each(['```', '~~~'])('takes the indent of a %s fence off a line of spaces once', (fence) => {
+    const doc = markdownToTiptapJson(` ${fence}js\n a\n    \n\n`)
+    expect(doc.content![0].content).toEqual([{ type: 'text', text: 'a\n   \n' }])
+  })
 
   test('converts blockquotes', () => {
     const result = markdownToTiptapJson('> This is a quote')
