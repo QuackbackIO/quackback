@@ -157,12 +157,10 @@ describe('OpenAPI response contracts', () => {
 
   it.each([
     ['/posts', 'maxPosts'],
-    ['/invitations/{invitationId}/resend', 'teamInvitesPerDay'],
     ['/portal/invitations/{invitationId}/resend', 'portalInvitesPerDay'],
   ] as const)('describes the plan limit response for POST %s', (path, limit) => {
-    const counts = limit === 'teamInvitesPerDay' ? ['remaining'] : []
     expect(response('post', path, 402)).toMatchObject({
-      required: expect.arrayContaining(['error', 'message', 'limit', 'current', 'max', ...counts]),
+      required: expect.arrayContaining(['error', 'message', 'limit', 'current', 'max']),
       properties: {
         error: { const: 'tier_limit_exceeded' },
         limit: { const: limit },
@@ -173,28 +171,42 @@ describe('OpenAPI response contracts', () => {
     })
   })
 
-  it('distinguishes an unavailable team seat from the daily invitation limit', () => {
+  const dailyTeamInvites = {
+    required: expect.arrayContaining(['error', 'limit', 'message', 'current', 'max', 'remaining']),
+    properties: {
+      limit: { const: 'teamInvitesPerDay' },
+      error: { const: 'tier_limit_exceeded' },
+      message: { type: 'string' },
+      current: { type: 'integer' },
+      max: { type: 'integer' },
+      remaining: { type: 'integer' },
+    },
+  }
+  const lockedCustomRole = {
+    required: ['error', 'message', 'limit'],
+    properties: {
+      limit: { const: 'maxCustomRoles' },
+      error: { const: 'tier_limit_exceeded' },
+      message: { type: 'string' },
+    },
+  }
+
+  it('distinguishes the seat limit, daily invitation limit and locked custom roles', () => {
     expect(response('post', '/invitations', 402)).toMatchObject({
       anyOf: [
         {
           required: expect.arrayContaining(['error', 'limit', 'message', 'needed', 'free']),
           properties: { limit: { const: 'maxTeamSeats' }, error: { const: 'tier_limit_exceeded' } },
         },
-        {
-          required: expect.arrayContaining([
-            'error',
-            'limit',
-            'message',
-            'current',
-            'max',
-            'remaining',
-          ]),
-          properties: {
-            limit: { const: 'teamInvitesPerDay' },
-            error: { const: 'tier_limit_exceeded' },
-          },
-        },
+        dailyTeamInvites,
+        lockedCustomRole,
       ],
+    })
+  })
+
+  it('checks the daily limit and custom role on resend without reserving another seat', () => {
+    expect(response('post', '/invitations/{invitationId}/resend', 402)).toMatchObject({
+      anyOf: [dailyTeamInvites, lockedCustomRole],
     })
   })
 

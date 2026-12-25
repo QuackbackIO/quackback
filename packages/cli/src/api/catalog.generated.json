@@ -12269,7 +12269,7 @@
   },
   "POST /invitations": {
     "summary": "Invite a teammate by email and reserve a seat",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. A seat shortage or daily invitation limit returns 402.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. The API returns 402 if no seats are available, the workspace has reached its daily team invitation limit or the plan blocks the selected custom role.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12325,7 +12325,7 @@
   },
   "POST /invitations/{invitationId}/resend": {
     "summary": "Send another invitation email and extend a pending invitation",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. The API returns 402 if the workspace has reached its daily team invitation limit or the plan blocks the custom role on this invitation.",
     "parameters": [
       {
         "name": "invitationId",

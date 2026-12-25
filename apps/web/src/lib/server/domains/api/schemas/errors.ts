@@ -30,14 +30,16 @@ export const RequestTooLargeSchema = z.object({
   error: z.string(),
 })
 
-// TierLimitError returns a flat body. Seat and team invitation limits include
-// different counts, even though both can prevent the same invitation.
-const countLimit = z.object({
+// TierLimitError returns a flat body. A locked custom role has no counts.
+const tierLimit = z.object({
   error: z.literal('tier_limit_exceeded'),
   message: z.string(),
+})
+const countLimit = tierLimit.extend({
   current: z.number().int(),
   max: z.number().int(),
 })
+export const CustomRoleLockedErrorSchema = tierLimit.extend({ limit: z.literal('maxCustomRoles') })
 export const PostLimitErrorSchema = countLimit.extend({ limit: z.literal('maxPosts') })
 export const TeamInviteLimitErrorSchema = countLimit.extend({
   limit: z.literal('teamInvitesPerDay'),
