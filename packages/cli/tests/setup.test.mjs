@@ -84,6 +84,23 @@ test('setup requires a distinct operator token, explicit approval, private exclu
   assert.equal(calls.length, 2)
 })
 
+test('a size refusal during setup points to the server and proxy limits and leaves no key', async (t) => {
+  const { cli, cwd } = await sandbox(t)
+  const { origin, calls } = await mock(t, (call, send) =>
+    call.url.pathname === '/api/cli' ? send(info) : send({}, 413)
+  )
+  const { error } = await cli([...args(origin), ...flags], { input: operator, code: 1 })
+  assert.equal(error.code, 'too_large')
+  assert.equal(error.retryable, false)
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ['GET', 'POST']
+  )
+  await assert.rejects(stat(join(cwd, 'first.key')), { code: 'ENOENT' })
+  assert.match(error.hint, /server and any proxy/)
+  assert.doesNotMatch(error.hint, /text|fewer items/)
+})
+
 test('a managed or incompatible server never receives the operator token or administrator details', async (t) => {
   const { cli, cwd } = await sandbox(t)
   let state = info,

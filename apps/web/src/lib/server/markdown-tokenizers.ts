@@ -7,8 +7,10 @@
 import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core'
 import { MarkdownManager } from '@tiptap/markdown'
 import { Table, preprocessTablePipes } from '@tiptap/extension-table'
+import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import Underline from '@tiptap/extension-underline'
+import StarterKit from '@tiptap/starter-kit'
 
 type Tokenize = MarkdownTokenizer['tokenize']
 type Tokens = Parameters<Tokenize>[1]
@@ -212,11 +214,11 @@ function firstLineWithText(src: string): number {
 }
 
 /**
- * Charge the parse under way what reading a task list will cost. With no
+ * Charge the parse under way what reading a list will cost. With no
  * parse counting, a list that costs more than a parse's flat allowance is
  * not read.
  */
-function chargeTaskList(cost: number): void {
+function chargeList(cost: number): void {
   if (chargeParse) chargeParse(cost)
   else if (cost > FREE_REREADING) throw new RereadingLimitError()
 }
@@ -278,14 +280,14 @@ function tokenizeTaskList(src: string, tokens: Tokens, helper: TokenizerHelper):
     }
     item = blankLines > 0 ? null : TASK_ITEM.exec(text)
     if (!item) {
-      chargeTaskList(cost(line + 1))
+      chargeList(cost(line + 1))
       return stockTaskList.tokenize(src.slice(0, end), tokens, helper)
     }
     itemIndent = item[1].length
     open.length = 0
     open.push(itemIndent)
   }
-  chargeTaskList(cost(line + 1))
+  chargeList(cost(line + 1))
   return stockTaskList.tokenize(src, tokens, helper)
 }
 
@@ -353,6 +355,318 @@ export const LocalUnderline = Underline.extend({
     ...stockUnderline,
     start: () => -1,
     tokenize: tokenizeUnderline,
+  },
+})
+
+/** A run of text the parser gives among blocks, holding its inline tokens. */
+function isBlockText(token: MarkdownToken): boolean {
+  return token.type === 'text' && !!token.tokens?.length
+}
+
+/**
+ * Read runs of text among a list item's blocks as paragraphs. In a tight list
+ * the parser gives the text after a nested list, a heading or a code block as
+ * a `text` token. The stock items write its source into the document as it
+ * stands.
+ */
+function textAsParagraphs(tokens: MarkdownToken[]): MarkdownToken[] {
+  return tokens.map((token) => (isBlockText(token) ? { ...token, type: 'paragraph' } : token))
+}
+
+/** Reads which lines a list takes without parsing what is in them. */
+const LINES_ONLY = {
+  inlineTokens: () => [],
+  blockTokens: () => [],
+} as unknown as TokenizerHelper
+
+/** What could be an ordered item: its indent, and its marker with the space after it. */
+const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
+
+/** A line that opens or closes a code fence, after any bullets it is the text of. */
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/
+
+/** The markers of the lists and quotes a line starts, which can be several: `- 1. > a`. */
+const CONTAINER_MARKERS = /^\s*(?:(?:[-+*]|[a-z\d]+[.)])(?:\s+|$)|>\s*)+/i
+const CONTAINER_MARKER = /[-+*>.)]/g
+
+/** A character for private use that `text` does not have, if there is one. */
+function unusedCharacter(text: string): string | undefined {
+  for (let code = 0xe000; code <= 0xf8ff; code++) {
+    const character = String.fromCharCode(code)
+    if (!text.includes(character)) return character
+  }
+  return undefined
+}
+
+/**
+ * Read an ordered list whose items do not line up, as when numbers are
+ * aligned on the right:
+ *
+ *      9. Nine
+ *     10. Ten
+ *
+ * The stock tokenizer takes the first item of a list, or of a nested list, to
+ * be the one furthest left, and loses those that are not in line with that.
+ * Indent an item further left than the first of its list to match it, along
+ * with the lines under it, and hand that to the stock tokenizer. A list it
+ * reads in full is given to it as it is.
+ *
+ * One wide indent can be added to every line that follows, and each list or
+ * quote a line is inside copies it again. Charge for all of that before adding
+ * any spaces.
+ */
+function tokenizeOrderedList(
+  stock: MarkdownTokenizer,
+  src: string,
+  tokens: Tokens,
+  helper: TokenizerHelper
+): Token {
+  // The list can end sooner than the stock tokenizer says, so only read on while it goes on.
+  let list: ListLines | undefined
+  let end = -1
+  for (let count = LIST_LINES; ; count *= 4) {
+    for (let line = 0; line < count && end < src.length; line++) end = lineEnd(src, end + 1)
+    list = readOrderedList(stock, src.slice(0, end))
+    if (!list) return undefined
+    if (end === src.length || list.lines.length < count) break
+    end = -1
+  }
+  const { lines, shifts, added, numbered, mark } = list
+  if (numbered.size === 0 && shifts.every((shift) => shift === 0))
+    return stock.tokenize(src, tokens, helper)
+  chargeList(added)
+  const aligned = lines
+    .map((line, i) => {
+      const shift = shifts[i]!
+      const moved = shift < 0 ? line.slice(-shift) : ' '.repeat(shift) + line
+      return numbered.has(i) ? hideNumber(moved, mark) : moved
+    })
+    .join('\n')
+  const unmarked = (text: string) => text.replaceAll(mark, '')
+  const reader = mark
+    ? {
+        ...helper,
+        inlineTokens: (text: string) => helper.inlineTokens(unmarked(text)),
+        blockTokens: (text: string) => helper.blockTokens(unmarked(text)),
+      }
+    : helper
+  const token = stock.tokenize(aligned, tokens, reader)
+  return token && { ...token, raw: lines.join('\n') }
+}
+
+/** How many lines of a list to read first. */
+const LIST_LINES = 16
+
+/** The lines of an ordered list, and how to give them to the stock tokenizer. */
+type ListLines = {
+  lines: string[]
+  /** How many spaces to add to each line, or to take off it. */
+  shifts: number[]
+  /** The spaces that adds, once for each copy made of them. */
+  added: number
+  /** The lines in a code fence that would be read as items, and the character that hides them. */
+  numbered: Set<number>
+  mark: string
+}
+
+/** Put `mark` before the number a line starts with, so that it does not read as an item. */
+function hideNumber(line: string, mark: string): string {
+  return line.replace(/^\s*/, (indent) => indent + mark)
+}
+
+/**
+ * Read the lines of the ordered list that `src` starts with: see `tokenizeOrderedList`.
+ * Without `fences`, a numbered line in a code fence is read as an item.
+ */
+function readOrderedList(
+  stock: MarkdownTokenizer,
+  src: string,
+  fences = true
+): ListLines | undefined {
+  const taken = stock.tokenize(src, [], LINES_ONLY)?.raw
+  if (!taken) return undefined
+  // The lists the line being read is in. An item indented further than `reach` starts a new one.
+  const open: { reach: number; indent: number; shift: number }[] = []
+  let shift = 0
+  let added = 0
+  // The most lists and quotes the line being read can be in, inside its numbered
+  // item. Only another numbered item is sure to end them. One inside another has
+  // its marker further right, so count the columns with a marker since the item
+  // began. The item's own line and the first with a marker under it lose their
+  // indent, so count each marker on those.
+  let unindented = 0
+  let underItem = false
+  const columns = new Set<number>()
+  // Where the text of the numbered item being read starts.
+  let content = 0
+  // The code fence the line being read is in, and how far a line of it is indented at least.
+  let fence: { marks: string; indent: number; deeper: number } | null = null
+  // A tab counts as one space here, so lines under an item with one in an indent stay as they are.
+  const tabbed = new Set<number>()
+  const extras: number[] = []
+  const itemOf: number[] = []
+  let current = 0
+  // Whether a list, quote or fence under the item started left of the item's text. The
+  // stock tokenizer takes the whole indent off that line, so the lines after it stay as
+  // they are, in line with it.
+  let shallow = false
+  const numbered = new Set<number>()
+  const lines = taken.split('\n')
+  const shifts = lines.map((line, i) => {
+    const blank = line.trim() === ''
+    if (fence && !blank && indentOf(line) < fence.indent) fence = null
+    const match = ORDERED_ITEM.exec(line)
+    const reads = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
+    const item = fence ? null : reads
+    if (fence && reads) numbered.add(i)
+    const from = fence
+    if (fence) {
+      const close = FENCE.exec(line)?.[1]
+      if (close?.startsWith(fence.marks) && line.trim() === close) fence = null
+    } else if (!item && fences) {
+      const marks = FENCE.exec(line)?.[1]
+      if (marks) {
+        // The stock tokenizer takes the whole indent off the first line under an item
+        // and not off the rest. Up to three spaces are the fence's own to remove.
+        const deeper = indentOf(line) - content
+        const own = unindented + columns.size === 0 && deeper > 0 && deeper <= 3
+        fence = { marks, indent: Math.min(indentOf(line), content), deeper: own ? deeper : 0 }
+      }
+    }
+    if (item) {
+      const indent = item[1].length
+      content = indent + item[2].length
+      current = i
+      while (open.length > 1 && indent <= open[open.length - 2]!.reach) open.pop()
+      const list = open[open.length - 1]
+      if (!list || indent > list.reach) {
+        shift = list?.shift ?? 0
+        open.push({ reach: indent, indent: indent + shift, shift })
+      } else {
+        shift = list.indent - indent
+        list.shift = shift
+        // From here a nested list starts where this item's text does.
+        if (shift > 0) list.reach = Math.min(indent + item[2].length - 1, list.indent)
+      }
+    }
+    const spaces = shift > 0 && (item || /^\s+\S/.test(line)) ? shift : 0
+    const markers = [...(CONTAINER_MARKERS.exec(line)?.[0] ?? '').matchAll(CONTAINER_MARKER)]
+    if (item) {
+      unindented = markers.length - 1
+      underItem = false
+      columns.clear()
+    } else if (!underItem) {
+      unindented += markers.length
+      underItem = markers.length > 0
+    } else {
+      for (const marker of markers) columns.add(marker.index)
+    }
+    added += spaces * (open.length + unindented + columns.size)
+    // The stock tokenizer takes one space too few off a line under an item: it
+    // counts the item's number and the space after it, and not the mark between.
+    const under = !item && !blank && /^ +/.test(line) ? /^ +/.exec(line)![0].length - content : -1
+    const extra = under < 0 ? 0 : 1 + Math.min(under, (from ?? fence)?.deeper ?? 0)
+    if (!item && !blank && /^\s*\t/.test(line)) tabbed.add(current)
+    if (item) shallow = false
+    else if (!from && under < 0 && line.startsWith(' ') && (markers.length > 0 || FENCE.test(line)))
+      shallow = true
+    extras.push(shallow ? 0 : extra)
+    itemOf.push(current)
+    return spaces
+  })
+  extras.forEach((extra, i) => {
+    if (!tabbed.has(itemOf[i]!)) shifts[i]! -= extra
+  })
+  if (numbered.size === 0) return { lines, shifts, added, numbered, mark: '' }
+  const mark = unusedCharacter(taken)
+  if (!mark) return readOrderedList(stock, src, false)
+  // With those lines hidden, the list can end before text it would have gone on to.
+  const hidden = lines.map((line, i) => (numbered.has(i) ? hideNumber(line, mark) : line))
+  const read = stock.tokenize(hidden.join('\n'), [], LINES_ONLY)!.raw!.split('\n').length
+  return { lines: lines.slice(0, read), shifts, added, numbered, mark }
+}
+
+/**
+ * The starter kit, with lists that keep the formatting of every run of text in
+ * an item, and code blocks that are kept when their fence is indented.
+ */
+export const LocalStarterKit = StarterKit.extend({
+  addExtensions() {
+    return this.parent!().map((extension) => {
+      if (extension.name === 'listItem') {
+        return extension.extend({
+          parseMarkdown(token, helpers) {
+            const parse = this.parent!
+            const [first, ...rest] = token.tokens ?? []
+            if (!first || !isBlockText(first)) {
+              return parse({ ...token, tokens: textAsParagraphs(token.tokens ?? []) }, helpers)
+            }
+            // The stock item keeps the formatting of the text it starts with only
+            // when no paragraph follows, so it is given that text on its own.
+            const item = parse({ ...token, tokens: [first] }, helpers) as JSONContent
+            const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
+            return { ...item, content: [...item.content!, ...parseBlocks(textAsParagraphs(rest))] }
+          },
+        })
+      }
+      if (extension.name === 'codeBlock') {
+        return extension.extend({
+          // A fence may be indented by up to three spaces, as it often is in a
+          // list. The stock node drops the block unless its source starts with
+          // the fence itself. The parser's own text has too much or none of that
+          // indent removed, so take it off the source: up to as many spaces from
+          // each line as the fence has, and never a tab.
+          parseMarkdown(token, helpers) {
+            const { raw = '', text } = token
+            const [, indent, fence] = /^( {1,3})(```|~~~)/.exec(raw) ?? []
+            if (!indent) return this.parent!(token, helpers)
+            const spaces = new RegExp(`^ {1,${indent.length}}`)
+            // Blank lines at the end of an unclosed fence can be missing from the
+            // source. Take those from the parser's own text, which has the indent
+            // removed only under backticks.
+            const source = raw.split('\n').slice(1)
+            const code =
+              text &&
+              text
+                .split('\n')
+                .map((line, i) =>
+                  source[i] === undefined && fence === '```'
+                    ? line
+                    : (source[i] ?? line).replace(spaces, '')
+                )
+                .join('\n')
+            return this.parent!({ ...token, raw: raw.trimStart(), text: code }, helpers)
+          },
+        })
+      }
+      if (extension.name === 'orderedList') {
+        const stock: MarkdownTokenizer = extension.config.markdownTokenizer!
+        const markdownTokenizer: MarkdownTokenizer = {
+          ...stock,
+          tokenize: (src, tokens, helper) => tokenizeOrderedList(stock, src, tokens, helper),
+        }
+        return extension.extend({ markdownTokenizer }).extend({
+          parseMarkdown(token, helpers) {
+            const items = token.items?.map((item) =>
+              item.tokens ? { ...item, tokens: textAsParagraphs(item.tokens) } : item
+            )
+            return this.parent!({ ...token, items }, helpers)
+          },
+        })
+      }
+      return extension
+    })
+  },
+})
+
+/** The task item, reading the text among its nested blocks as the other lists do. */
+export const LocalTaskItem = TaskItem.extend({
+  parseMarkdown(token, helpers) {
+    const { nestedTokens } = token
+    return this.parent!(
+      nestedTokens ? { ...token, nestedTokens: textAsParagraphs(nestedTokens) } : token,
+      helpers
+    )
   },
 })
 

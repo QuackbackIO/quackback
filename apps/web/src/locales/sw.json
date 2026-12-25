@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Hakuna mtu mwenye jukumu hili. Hatua hii inaliondoa kabisa.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Hamisha wanachama kwenda",
   "admin.settings.workspace.roleEditor.chooseARole": "Chagua jukumu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Chagua jukumu la msingi.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Majukumu ya msingi",
   "admin.settings.workspace.roleEditor.cancel2": "Ghairi",
   "admin.settings.workspace.roleEditor.deleting": "Inafuta…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Futa jukumu",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Baada ya siku {days}",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Litafutwa kabisa",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hadi wakati huo, unaweza kulirejesha kutoka dashibodi yako.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Hadi wakati huo, unaweza kulirejesha kutoka dashibodi yako. Ukilirejesha kabla ya mpango wako kuisha, mpango utahuishwa tena.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Mpango wako hautahuishwa. Ankara yako ambayo haijalipwa bado inapaswa kulipwa."
 }

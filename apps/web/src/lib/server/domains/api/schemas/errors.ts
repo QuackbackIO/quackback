@@ -24,6 +24,73 @@ export const ConflictErrorSchema = z
   })
   .meta({ description: 'The request conflicts with the current state of the resource' })
 
+/** The server can reject a request before its route reads the body. */
+export const RequestTooLargeSchema = z.object({
+  code: z.literal('REQUEST_TOO_LARGE'),
+  error: z.string(),
+})
+
+// TierLimitError returns a flat body. A locked custom role has no counts.
+const tierLimit = z.object({
+  error: z.literal('tier_limit_exceeded'),
+  message: z.string(),
+})
+const countLimit = tierLimit.extend({
+  current: z.number().int(),
+  max: z.number().int(),
+})
+export const CustomRoleLockedErrorSchema = tierLimit.extend({ limit: z.literal('maxCustomRoles') })
+export const CustomRoleLimitErrorSchema = countLimit.extend({ limit: z.literal('maxCustomRoles') })
+export const PostLimitErrorSchema = countLimit.extend({ limit: z.literal('maxPosts') })
+export const TeamInviteLimitErrorSchema = countLimit.extend({
+  limit: z.literal('teamInvitesPerDay'),
+  remaining: z.number().int(),
+})
+export const PortalInviteLimitErrorSchema = countLimit.extend({
+  limit: z.literal('portalInvitesPerDay'),
+})
+export const SeatLimitErrorSchema = z
+  .object({
+    error: z.literal('tier_limit_exceeded'),
+    limit: z.literal('maxTeamSeats'),
+    message: z.string(),
+    current: z.number().optional(),
+    max: z.number().optional(),
+    needed: z.number().meta({ description: 'Seats the request needs' }),
+    free: z.number().meta({ description: 'Seats free on the plan' }),
+  })
+  .meta({ description: 'Seat limit error' })
+
+export function limitResponse(schema: z.ZodType) {
+  return {
+    description: 'The workspace has reached a plan limit.',
+    content: { 'application/json': { schema } },
+  }
+}
+
+export function validationErrors(...codes: string[]) {
+  const schema = ValidationErrorSchema.extend({
+    error: ValidationErrorSchema.shape.error.extend({
+      code: z.enum([...ValidationErrorSchema.shape.error.shape.code.options, ...codes]),
+    }),
+  })
+  return {
+    400: { description: 'Invalid request', content: { 'application/json': { schema } } },
+  }
+}
+
+export function conflictErrors(...codes: string[]) {
+  const schema = ConflictErrorSchema.extend({
+    error: ConflictErrorSchema.shape.error.extend({ code: z.enum(['CONFLICT', ...codes]) }),
+  })
+  return {
+    409: {
+      description: 'Conflict with the current record',
+      content: { 'application/json': { schema } },
+    },
+  }
+}
+
 export const PreconditionErrorSchema = z
   .object({
     error: z.object({

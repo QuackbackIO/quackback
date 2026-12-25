@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Tuto roli nikdo nemá. Tímto ji trvale odstraníte.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Přesunout členy do role",
   "admin.settings.workspace.roleEditor.chooseARole": "Zvolte roli",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Zvolte vestavěnou roli.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vestavěné role",
   "admin.settings.workspace.roleEditor.cancel2": "Zrušit",
   "admin.settings.workspace.roleEditor.deleting": "Mazání…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Smazat roli",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dní",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trvale smazán",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do té doby můžete pracovní prostor obnovit z ovládacího panelu.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Do té doby můžete pracovní prostor obnovit z ovládacího panelu. Pokud ho obnovíte dřív, než tarif skončí, tarif se bude znovu obnovovat.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Váš tarif se neobnoví. Vaše neuhrazená faktura je stále splatná."
 }

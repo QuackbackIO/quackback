@@ -483,7 +483,9 @@ async function list(r: Resource, opts: Options): Promise<Result> {
           'article_locale_unavailable',
           'This server does not return article locales in lists.',
           1,
-          { hint: 'Use quackback articles get <id> --fields locale or update the server.' }
+          {
+            hint: `Set ARTICLE_ID to the article ID. Run quackback articles get "$ARTICLE_ID" --fields locale${client.profileFlag} to check the locale or update the server.`,
+          }
         )
       // A key with public article access may get published records even
       // when the endpoint was explicitly asked for drafts.

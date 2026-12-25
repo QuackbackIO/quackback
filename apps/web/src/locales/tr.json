@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Bu role sahip kimse yok. Bu işlem rolü kalıcı olarak kaldırır.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Üyelerin yeni rolü",
   "admin.settings.workspace.roleEditor.chooseARole": "Bir rol seçin",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Yerleşik bir rol seçin.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Yerleşik roller",
   "admin.settings.workspace.roleEditor.cancel2": "İptal",
   "admin.settings.workspace.roleEditor.deleting": "Siliniyor…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rolü sil",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} gün sonra",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kalıcı olarak silinir",
   "admin.settings.workspace.workspaceDangerCard.restore": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz. Planınız sona ermeden geri yüklerseniz planınız yeniden yenilenir.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Planınız yenilenmez. Açık faturanız hâlâ ödenmelidir."
 }

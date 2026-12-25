@@ -7684,6 +7684,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "یہ کردار کسی کے پاس نہیں ہے۔ اس سے یہ مستقل طور پر ہٹ جائے گا۔",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "اراکین کو اس کردار پر منتقل کریں",
   "admin.settings.workspace.roleEditor.chooseARole": "کردار منتخب کریں",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "ایک بلٹ اِن کردار منتخب کریں۔",
+  "admin.settings.workspace.roleEditor.builtInRoles": "بلٹ اِن کردار",
   "admin.settings.workspace.roleEditor.cancel2": "منسوخ کریں",
   "admin.settings.workspace.roleEditor.deleting": "حذف ہو رہا ہے…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "کردار حذف کریں",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} دن بعد",
   "admin.settings.workspace.workspaceDangerCard.permanent": "مستقل طور پر حذف ہو جائے گی",
   "admin.settings.workspace.workspaceDangerCard.restore": "تب تک آپ اسے اپنے ڈیش بورڈ سے بحال کر سکتے ہیں۔",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "تب تک آپ اسے اپنے ڈیش بورڈ سے بحال کر سکتے ہیں۔ اگر آپ پلان ختم ہونے سے پہلے اسے بحال کریں تو پلان کی دوبارہ تجدید ہو گی۔",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "آپ کے پلان کی تجدید نہیں ہو گی۔ آپ کی کھلی انوائس ابھی ادا کرنی ہے۔"
 }
