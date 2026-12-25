@@ -16,6 +16,7 @@ import {
   setPrincipalRole,
   syncPrincipalProfileById,
 } from '@/lib/server/domains/principals/principal.factory'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { getSession } from '@/lib/server/auth/session'
 import { cacheDel } from '@/lib/server/cache'
@@ -237,13 +238,6 @@ export const acceptInvitationFn = createServerFn({ method: 'POST' })
       )
     }
 
-    const existingBeforeClaim = await db.query.principal.findFirst({
-      where: eq(principal.userId, userId),
-    })
-    const alreadySeated =
-      existingBeforeClaim != null &&
-      (existingBeforeClaim.role === 'admin' || existingBeforeClaim.role === 'member')
-
     const role = (inv.role || 'member') as Role
     const displayName = name?.trim() || undefined
 
@@ -270,8 +264,16 @@ export const acceptInvitationFn = createServerFn({ method: 'POST' })
     // the signal goes out only after the commit, so a reload reads the new rows.
     const scopeChangedFor: PrincipalId[] = []
     const claimed = await db.transaction(async (tx) => {
-      if (!alreadySeated) {
-        const { enforceSeatLimit } = await import('@/lib/server/domains/principals/seat-limit')
+      const { lockSeatLedger, enforceSeatLimit } =
+        await import('@/lib/server/domains/principals/seat-limit')
+      await lockSeatLedger(tx)
+      await lockTeamRoles(tx)
+      // Removal may have finished while the person was accepting. Only an
+      // existing teammate can use the invitation without taking a new seat.
+      const existingPrincipal = await tx.query.principal.findFirst({
+        where: eq(principal.userId, userId),
+      })
+      if (existingPrincipal?.role !== 'admin' && existingPrincipal?.role !== 'member') {
         await enforceSeatLimit({ convertingInvite: true, executor: tx })
       }
 
@@ -304,10 +306,6 @@ export const acceptInvitationFn = createServerFn({ method: 'POST' })
             : 'This invitation has been cancelled. Please ask your administrator to send a new one.'
         )
       }
-
-      const existingPrincipal = await tx.query.principal.findFirst({
-        where: eq(principal.userId, userId),
-      })
 
       // A custom-role invite (row.roleId) rides role='member'; the role
       // writer records the workspace assignment in the same transaction.

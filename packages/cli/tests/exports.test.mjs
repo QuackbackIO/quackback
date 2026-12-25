@@ -40,13 +40,68 @@ test('a pending export exits 11 and keeps the ID for the next download', async (
   for (const command of [create, args]) {
     const result = await cli([...command, '--wait', '0'], { env, code: 11 })
     assert.equal(result.error.code, 'export_pending')
-    assert.ok(result.error.hint.includes('quackback exports download ' + id))
+    assert.ok(
+      result.error.hint.endsWith(
+        'quackback exports download ' + id + ' --out workspace.zip --wait 300'
+      )
+    )
     assert.equal(result.data.id, id)
     assert.equal(result.meta.complete, false)
     assert.ok(!(await readdir(cwd)).includes('data.zip'))
   }
   assert.equal(calls.filter((call) => call.method === 'POST').length, 1)
 })
+
+if (process.platform === 'linux') {
+  test('export continuation commands use the selected profile and the same archive', async (t) => {
+    const { cli, cwd } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const body = zip({ 'posts.csv': 'title\nExample\n' })
+    let ready = false
+    let damaged = true
+    const selected = await mock(t, ({ method, url }, send, res) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      if (method === 'POST') return send({ data: { id, status: 'pending' } }, 201)
+      if (url.pathname === route) {
+        res.writeHead(200, { 'content-type': 'application/zip', 'content-length': body.length })
+        return res.end(damaged ? Buffer.alloc(body.length) : body)
+      }
+      assert.equal(url.pathname, '/api/v1/exports/' + id)
+      send({ data: ready ? details(body) : { id, status: 'running' } })
+    })
+    const other = await mock(t, (_, send) =>
+      send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+    )
+    for (const [profile, server] of [
+      ['work', selected],
+      ['work.', other],
+    ])
+      await cli(['auth', 'login', '--profile', profile, '--url', server.origin, '--with-token'], {
+        input: 'qb_SYNTHETIC_LOGIN\n',
+        env,
+      })
+
+    const flag = ['--profile', 'work']
+    const { stdout } = await cli([...start, ...flag, '--human'], { env })
+    const pending = await cli([...args, '--wait', '0'], {
+      env: { ...env, QUACKBACK_PROFILE: 'work' },
+      code: 11,
+    })
+    const command =
+      'quackback exports download ' + id + ' --out workspace.zip --wait 300 --profile work'
+    assert.ok(stdout.trimEnd().endsWith(command))
+    assert.ok(pending.error.hint.endsWith(command))
+    ready = true
+    const failed = await cli([...args, ...flag], { env, code: 1 })
+    assert.equal(failed.error.code, 'invalid_archive')
+    assert.ok(failed.error.hint.includes('quackback exports get ' + id + ' --profile work '))
+    damaged = false
+    await cli(pending.error.hint.split('quackback ')[1].split(' '), { env })
+    assert.deepEqual(await readFile(join(cwd, 'workspace.zip')), body)
+    assert.equal(other.calls.length, 1)
+    assert.equal(selected.calls.filter((c) => c.method !== 'GET').length, 1)
+  })
+}
 
 test('streams archives larger than a JSON page and verifies the exact workspace bytes', async (t) => {
   const { cli, cwd } = await sandbox(t)

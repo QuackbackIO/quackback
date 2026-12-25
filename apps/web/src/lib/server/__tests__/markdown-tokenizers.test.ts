@@ -31,7 +31,7 @@ import { failOnParserFault } from './markdown-fault-log'
 const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
   Lexer: {
     rules: { block: { gfm: Record<string, RegExp> }; inline: { gfm: Record<string, RegExp> } }
-    prototype: { blockTokens: (src: string) => unknown }
+    prototype: { blockTokens: (src: string, ...rest: unknown[]) => unknown }
   }
   Tokenizer: { prototype: { emStrong: (src: string) => unknown; link: (src: string) => unknown } }
 }
@@ -950,6 +950,319 @@ describe('what the quote and table rules read', () => {
     expect(typesOf(markdownToTiptapJson(markdown.trimEnd()))).toEqual(
       Array<string>(400).fill('table')
     )
+  })
+})
+
+describe('a numbered list that does not line up', () => {
+  /** A list whose first item is indented by `indent`, and whose second has `lines` lines under it. */
+  const list = (indent: number, lines: number) =>
+    `${' '.repeat(indent)}1. a\n2. b\n${' c\n'.repeat(lines)}`
+
+  test('counts every space that lining it up adds', () => {
+    // The second item and each line under it move by the whole indent.
+    expect(measureRereading(() => markdownToTiptapJson(list(1_000, 500)))).toBeGreaterThanOrEqual(
+      1_000 * 501
+    )
+  })
+
+  test.each([
+    ['numbered lists', (depth: number) => `${' '.repeat(depth * 3)}1. s\n`],
+    ['bullets', (depth: number) => `${' '.repeat(depth * 3)}- s\n`],
+    ['task lists', (depth: number) => `${' '.repeat(depth * 3)}- [ ] s\n`],
+    ['quotes', (depth: number) => `${' '.repeat(depth * 3)}> s\n`],
+    ['lists on one line', (depth: number) => (depth === 1 ? `   ${'- 1. '.repeat(5)}s\n` : '')],
+  ])('counts those spaces again for each level a line is inside: %s', (_name, level) => {
+    const nested = Array.from({ length: 10 }, (_, i) => level(i + 1)).join('')
+    const markdown = `${' '.repeat(100)}1. a\n2. b\n${nested}${' c\n'.repeat(200)}`
+    // Each of the 200 lines is inside the second item and ten more.
+    expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+      100 * 200 * 11
+    )
+  })
+
+  test.each([
+    ['numbered lists', '1. s', ' word. c'],
+    ['numbered lists', '1. s', ' - c'],
+    ['bullets', '- s', ' word. c'],
+    ['bullets', '- s', ' - c'],
+  ])(
+    'a line further left does not end the levels it is inside: %s, %s, %s',
+    (_name, item, line) => {
+      const nested = Array.from({ length: 10 }, (_, i) => `${' '.repeat(i * 3 + 3)}${item}\n`).join(
+        ''
+      )
+      const markdown = `${' '.repeat(100)}1. a\n2. b\n${nested}${line}\n${' c\n'.repeat(200)}`
+      expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+        100 * 200 * 11
+      )
+    }
+  )
+
+  test.each([
+    ['on the numbered line', '2. - 1. > b', 4],
+    ['at one column, as the first line under an item loses its indent', '2. b\n   - s\n   - s', 3],
+  ])('counts the levels that start %s', (_name, levels, depth) => {
+    const markdown = `${' '.repeat(100)}1. a\n${levels}\n${' c\n'.repeat(200)}`
+    expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+      100 * 200 * depth
+    )
+  })
+
+  /**
+   * The spaces in the text that `parse` hands to every nested read, and in the
+   * source it keeps of every nested numbered list.
+   */
+  function spacesCopied(parse: () => unknown): number {
+    type Block = { type?: string; raw?: string; items?: { tokens?: Block[] }[] }
+    const prototype = library.Lexer.prototype
+    const { blockTokens } = prototype
+    const read = new Set<Block>()
+    let copied = 0
+    let depth = 0
+    const count = (text: string) => (copied += text.split(' ').length - 1)
+    const countNested = (list: Block): void => {
+      for (const block of (list.items ?? []).flatMap((item) => item.tokens ?? [])) {
+        // The numbered list tokenizer builds a nested list itself, without a nested read.
+        if (block.type !== 'list' || read.has(block)) continue
+        count(block.raw!)
+        countNested(block)
+      }
+    }
+    prototype.blockTokens = function (src, ...rest) {
+      if (depth > 0) count(src)
+      depth++
+      try {
+        const blocks = blockTokens.call(this, src, ...rest) as Block[]
+        for (const block of blocks) {
+          if (read.has(block)) continue
+          read.add(block)
+          countNested(block)
+        }
+        return blocks
+      } finally {
+        depth--
+      }
+    }
+    try {
+      parse()
+    } finally {
+      prototype.blockTokens = blockTokens
+    }
+    return copied
+  }
+
+  test('never counts fewer spaces than are copied, however lines are nested', () => {
+    let seed = 1
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return Math.floor((seed / 2 ** 32) * n)
+    }
+    const pick = <T>(from: readonly T[]): T => from[below(from.length)]!
+    const MARKERS = [
+      '1. ',
+      '2. ',
+      'a. ',
+      'word. ',
+      '- ',
+      '* ',
+      '> ',
+      '- [ ] ',
+      '- 1. ',
+      '-    ',
+      '',
+    ]
+    const line = (indent: number, marker: string) => `${' '.repeat(indent)}${marker}c`
+    /** Levels nested deeper and deeper, a few lines further left, then lines of one kind; and again. */
+    const randomLines = (): string =>
+      Array.from({ length: 1 + below(2) }, () => {
+        const nested = below(3) ? pick(MARKERS) : null
+        const step = 2 + below(3)
+        const levels = 2 + below(8)
+        const after = below(2) ? '' : pick(MARKERS)
+        return [
+          ...Array.from({ length: levels }, (_, i) => line(i * step + 1, nested ?? pick(MARKERS))),
+          ...Array.from({ length: below(3) }, () => line(1 + below(levels * step), pick(MARKERS))),
+          ...Array.from({ length: below(12) }, () => line(1 + below(3), after)),
+        ].join('\n')
+      }).join('\n')
+
+    let copying = 0
+    for (let i = 0; i < 400; i++) {
+      const rest = randomLines()
+      const read = (indent: number) => {
+        const markdown = `${' '.repeat(indent)}1. a\n2. b\n${rest}`
+        let counted = 0
+        const copied = spacesCopied(() => {
+          counted = measureRereading(() => markdownToTiptapJson(markdown))
+        })
+        return { copied, counted }
+      }
+      // Both read the same lists: the first item's indent only sets how far the rest is moved.
+      const near = read(60)
+      const far = read(1_060)
+      const copied = far.copied - near.copied
+      if (copied > 0) copying++
+      expect(far.counted - near.counted, rest).toBeGreaterThanOrEqual(copied)
+    }
+    expect(copying).toBeGreaterThan(200)
+  })
+
+  test('keeps the text and adds no spaces when lining it up costs too much', () => {
+    const markdown = list(10_000, 3_000)
+    const repeat = vi.spyOn(String.prototype, 'repeat')
+    const doc = markdownToTiptapJson(markdown)
+    const added = repeat.mock.calls.some(([count]) => count === 10_000)
+    repeat.mockRestore()
+    expect(added).toBe(false)
+    expect(typesOf(doc)).not.toContain('orderedList')
+    expect(textOf(doc).replace(/\s/g, '')).toBe(markdown.replace(/\s/g, ''))
+  })
+
+  test('a long list with its numbers aligned on the right stays far inside the limit', () => {
+    const markdown = Array.from(
+      { length: 2_000 },
+      (_, i) => `${i + 1}`.padStart(4) + '. item'
+    ).join('\n')
+    const reread = measureRereading(() => markdownToTiptapJson(markdown))
+    expect(reread).toBeLessThan(rereadingLimit(markdown.length) / 10)
+    expect(markdownToTiptapJson(markdown).content![0].content).toHaveLength(2_000)
+  })
+})
+
+describe('code under a numbered item', () => {
+  /** The code blocks in a document, in order. */
+  const codeOf = (doc: JSONContent): string[] =>
+    doc.type === 'codeBlock' ? [textOf(doc)] : (doc.content ?? []).flatMap(codeOf)
+  const trimmed = (code: string) => code.split('\n').map((line) => line.trim())
+
+  test.each([
+    ['', '```', '1. a', 3],
+    [' in tildes', '~~~', '1. a', 3],
+    [' under a bullet', '```', '1. a\n   - b', 5],
+    [' under a nested item', '```', '1. a\n   1. b', 6],
+    [' under an item that does not line up', '```', '   9. z\n  10. a', 6],
+  ])('numbered lines in a fence%s stay in the code', (_name, fence, first, column) => {
+    const code = ['run', '1. one', '', '  2. two', 'a. three']
+    const block = [fence, ...code, fence].map((line) => ' '.repeat(column) + line)
+    const doc = markdownToTiptapJson([first, ...block, '99. last'].join('\n'))
+    expect(codeOf(doc).map(trimmed)).toEqual([code.map((line) => line.trim())])
+    expect(textOf(doc.content![0].content!.at(-1)!)).toBe('last')
+  })
+
+  test('a numbered line further left than the text of the item ends an unclosed fence', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. one\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. one']])
+    expect(doc.content![0].content).toHaveLength(2)
+  })
+
+  test.each([
+    ['a quote', '> c'],
+    ['text', 'c'],
+    ['a heading', '# c'],
+  ])('%s that ends the list after such a fence is kept', (_name, after) => {
+    const doc = markdownToTiptapJson(`1. a\n   \`\`\`\n\n   1. b\n${after}\n1. d`)
+    expect(codeOf(doc).map(trimmed)).toEqual([['', '1. b']])
+    expect(textOf(doc).replace(/\s/g, '')).toBe('a1.bcd')
+  })
+
+  test('a list that such a fence ends early is not read to the end of the document', () => {
+    const trim = vi.spyOn(String.prototype, 'trim')
+    markdownToTiptapJson('1. a\n   ```\n\n   1. b\n> c\n'.repeat(300))
+    const looks = trim.mock.calls.length
+    trim.mockRestore()
+    expect(looks).toBeLessThan(300 * 300)
+  })
+
+  test('a character for private use in the code is kept', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. \ue000\ue001\n   ```\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. \ue000\ue001']])
+  })
+
+  const CODE = 'run\n1. one\n  2. two\n- three\n    four'
+  /** A list of two items, with a fenced block of `CODE` under the first at `column`. */
+  const list = (first: string, column: number, fence = '```') => {
+    const block = [fence, ...CODE.split('\n'), fence].map((line) => ' '.repeat(column) + line)
+    return [first, ...block, '99. last'].join('\n')
+  }
+
+  test.each([
+    ['at the text of the item', '1. a\n', 3],
+    ['with no blank line above', '1. a', 3],
+    ['under a number of two digits', '10. a\n', 4],
+    ['a space deeper', '1. a\n', 4],
+    ['three spaces deeper', '1. a\n', 6],
+    ['under a bullet', '1. a\n   - b\n', 5],
+    ['three spaces deeper than a bullet', '1. a\n   - b\n', 8],
+    ['under a nested item', '1. a\n   1. b\n', 6],
+  ])('is kept as it was written %s', (_name, first, column) => {
+    for (const fence of ['```', '~~~']) {
+      const doc = markdownToTiptapJson(list(first, column, fence))
+      expect(codeOf(doc)).toEqual([CODE])
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toHaveLength(2)
+    }
+  })
+
+  test('a fence under a bullet, with only a blank line in it, stays under the bullet', () => {
+    const doc = markdownToTiptapJson('1. a\n   - b\n      ~~~\n\n      ~~~')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(typesOf(bullet)).toContain('codeBlock')
+  })
+
+  test('code in a fence left of the text of its item keeps its own indent', () => {
+    const doc = markdownToTiptapJson('12. a\n\n   ~~~\n     b\n   ~~~')
+    expect(codeOf(doc)).toEqual(['  b'])
+  })
+
+  test('a fence four spaces deeper than the text above it is indented code', () => {
+    const doc = markdownToTiptapJson('1. a\n\n   b\n\n       ```\n       x\n       ```')
+    expect(codeOf(doc)).toEqual(['```\nx\n```'])
+  })
+
+  test('numbered lines are read as items when no character is free to hide them', () => {
+    const all = Array.from({ length: 0xfeff - 0xe000 }, (_, i) => String.fromCharCode(0xe000 + i))
+    const markdown = `1. a ${all.join('')}\n   \`\`\`\n      1. b\n   2. c\n   \`\`\`\n2. d`
+    const words = textOf(markdownToTiptapJson(markdown)).replaceAll(/\s/g, '')
+    expect(words).toBe(`a${all.join('')}bcd`)
+  })
+
+  /** The words of a document, each with the first word of the list item it is right under. */
+  const parents = (doc: JSONContent): Record<string, string> => {
+    const found: Record<string, string> = {}
+    const visit = (node: JSONContent, item: string, above: string) => {
+      const own = node.type === 'listItem' ? textOf(node).trim()[0]! : item
+      const outer = node.type === 'listItem' ? item : above
+      for (const word of node.text?.match(/\w+/g) ?? []) found[word] = word === own ? outer : own
+      for (const child of node.content ?? []) visit(child, own, outer)
+    }
+    visit(doc, '', '')
+    return found
+  }
+
+  test.each([
+    ['under a wide number', '10. a\n   - b\n     - c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['two spaces in', '1. a\n  - b\n    - c\n2. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['after a deeper one', '13. a\n      - b\n   - c\n     - d', { a: '', b: 'a', c: 'a', d: 'c' }],
+    ['with text under it', '10. a\n   - b\n\n     c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    [
+      'with code under it',
+      '10. a\n   - b\n     ```\n     c\n     ```\n11. d',
+      { a: '', b: 'a', c: 'b', d: '' },
+    ],
+  ])('what is under a bullet left of the text of its item stays there: %s', (_name, md, under) => {
+    expect(parents(markdownToTiptapJson(md))).toEqual(under)
+  })
+
+  test('code above such a bullet is still kept as it was written', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   run\n   ```\n  - b\n    - c\n2. d')
+    expect(codeOf(doc)).toEqual(['run'])
+    expect(parents(doc)).toEqual({ a: '', run: 'a', b: 'a', c: 'b', d: '' })
+  })
+
+  test('text under a bullet indented with a tab stays under it', () => {
+    const doc = markdownToTiptapJson('   10. a\n\t- b\n\n        c')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(bullet.content!.map((block) => textOf(block).trim())).toEqual(['b', 'c'])
   })
 })
 
