@@ -1076,6 +1076,9 @@ interface QuoteRead {
   linesRead: string[]
 }
 
+/** A further line of a quote with nothing on it but its `>`. */
+const EMPTY_QUOTE_LINE = /\n {0,3}>[ \t]*(?=\n|$)/y
+
 function readAgain(quote: QuoteRead, src: string, block: MarkdownToken): void {
   quote.left = src.slice(block.raw!.length)
   quote.linesRead = []
@@ -1084,7 +1087,9 @@ function readAgain(quote: QuoteRead, src: string, block: MarkdownToken): void {
 /**
  * The part of a quote its rule read. The rule only stops at the end of a
  * line, and drops the `>` of a line but never the line, so the lines it had
- * left are as many as the source has after that part.
+ * left are as many as the source has after that part. A quote in it can stop
+ * before empty lines that are still this one's: left out, they would start
+ * another quote, and take in the text after them.
  */
 function quoteSource({ text, left, linesRead }: QuoteRead): string {
   // What was left starts in the line the block stopped in, and so does the first piece read of it.
@@ -1093,6 +1098,8 @@ function quoteSource({ text, left, linesRead }: QuoteRead): string {
   let end = text.length
   while (text[end - 1] === '\n') end--
   for (; lines > 0; lines--) end = text.lastIndexOf('\n', end - 1)
+  EMPTY_QUOTE_LINE.lastIndex = end
+  while (EMPTY_QUOTE_LINE.test(text)) end = EMPTY_QUOTE_LINE.lastIndex
   return text.slice(0, end)
 }
 

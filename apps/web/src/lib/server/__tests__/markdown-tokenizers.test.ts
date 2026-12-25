@@ -1245,6 +1245,32 @@ describe('text that goes on after a quote ending with a list', () => {
     }
   )
 
+  // With two spaces or a tab after its `>`, such a line is not empty to the quote in it.
+  test.each([
+    ['two spaces', '>  '],
+    ['a tab', '>\t'],
+  ])('text after an empty line of the outer quote is not quoted: %s', (_name, empty) => {
+    for (const quote of ['>> Can you ship on Friday?', '>> a. Friday\n>> b. Monday']) {
+      const { content } = markdownToTiptapJson(`${quote}\n${empty}\nNo, we need another week.`)
+      expect(content, quote).toEqual([
+        ...markdownToTiptapJson(quote).content!,
+        ...markdownToTiptapJson('No, we need another week.').content!,
+      ])
+    }
+  })
+
+  test('text after two such lines is not quoted when a list came first', () => {
+    const { content } = markdownToTiptapJson('>  \n2. item\n>>> quoted\n>  \n>\t\nNot quoted.')
+    expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+    expect(textOf(content![1]!)).toBe('Not quoted.')
+  })
+
+  test('text after a quote read again after a list is kept', () => {
+    const { content } = markdownToTiptapJson('> 1. item\nruns on\n> > ```js\nDo not ship this.')
+    expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+    expect(textOf(content![1]!)).toBe('Do not ship this.')
+  })
+
   test('a checklist in the quote does not change where the quote ends', () => {
     const { content } = markdownToTiptapJson(
       '> - [ ] \n>   a note\n> 1. item\nruns on\n> 2. item\nruns on\n\nDo not ship this.'
