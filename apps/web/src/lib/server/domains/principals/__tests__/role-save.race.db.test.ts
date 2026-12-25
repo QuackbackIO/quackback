@@ -19,11 +19,14 @@ import {
   principal,
   principalRoleAssignments,
   roles,
+  session,
   user,
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { acceptInvitationFn } from '../../../functions/invitations'
 import { REATTRIBUTE_STEPS } from '../principal-reattribute'
+import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
+import { writeUserUpdates } from '../../users/user.identify'
 import { removePortalUser } from '../../users/user.service'
 import { setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
@@ -436,3 +439,93 @@ it.each([
   },
   45000
 )
+
+function newSession(userId: UserId) {
+  return {
+    id: randomUUID(),
+    userId,
+    token: randomUUID(),
+    expiresAt: new Date(Date.now() + 86_400_000),
+    updatedAt: new Date(),
+  }
+}
+
+it.each([
+  ['identify', 'verify'],
+  ['identify', 'remove'],
+  ['SSO', 'verify'],
+  ['SSO', 'remove'],
+])(
+  'clears old sessions when %s races portal removal with %s first',
+  async (proof, first) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    // SSO rejects reserved suffixes such as .test.
+    const email = `${userId}@example.com`
+    await db.update(user).set({ email, emailVerified: false }).where(eq(user.id, userId))
+    await db.insert(session).values(newSession(userId))
+
+    const verify = () =>
+      proof === 'identify'
+        ? writeUserUpdates(userId, { emailVerified: true }, false)
+        : vouchForEnforcedAddress({
+            registrationId: 'oidc_test',
+            accountId: randomUUID(),
+            email,
+            providers: [
+              {
+                id: 'idp_test',
+                registrationId: 'oidc_test',
+                showButton: true,
+                domains: [
+                  { name: 'example.com', enforced: true, verifiedAt: '2026-01-01T00:00:00Z' },
+                ],
+              },
+            ],
+          })
+    const erase = () => removePortalUser(target)
+    // If removal locks a session before it can update the account, it
+    // deadlocks with the verification that is waiting to clear that session.
+    const results = await queued(
+      first === 'verify' ? verify : erase,
+      first === 'verify' ? erase : verify,
+      (tx) => tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    )
+
+    expect(results).toMatchObject([ok, ok])
+    expect(
+      await db.query.principal.findFirst({ where: eq(principal.userId, userId) })
+    ).toBeUndefined()
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+      emailVerified: true,
+    })
+    expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+  },
+  30_000
+)
+
+it('revokes a session committed just before portal removal gets the account lock', async () => {
+  const { target, userId, remove } = await seedMember()
+  await remove()
+  await db.update(user).set({ emailVerified: false }).where(eq(user.id, userId))
+  await db.insert(session).values(newSession(userId))
+
+  const pending: Array<Promise<PromiseSettledResult<void>[]>> = []
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(user).set({ emailVerified: true }).where(eq(user.id, userId))
+      // Neither the verification nor this new session is visible to the remover yet.
+      await tx.insert(session).values(newSession(userId))
+      pending.push(Promise.allSettled([removePortalUser(target)]))
+      await waitForWriters(1, false)
+    })
+  } finally {
+    await Promise.all(pending)
+  }
+  expect(await pending[0]).toMatchObject([ok])
+
+  expect(
+    await db.query.principal.findFirst({ where: eq(principal.userId, userId) })
+  ).toBeUndefined()
+  expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+}, 30_000)

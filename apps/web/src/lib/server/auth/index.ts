@@ -555,11 +555,12 @@ async function createAuth() {
         if (!user.emailVerified) {
           const { clearUnprovenAccess } = await import('./clear-unproven-access')
           await db.transaction(async (tx) => {
-            await clearUnprovenAccess(tx, user.id as UserId, { keepCredential: true })
+            // Match account verification and removal. Lock the account before its sessions.
             await tx
               .update(userTable)
               .set({ emailVerified: true, updatedAt: new Date() })
               .where(eq(userTable.id, user.id as UserId))
+            await clearUnprovenAccess(tx, user.id as UserId, { keepCredential: true })
           })
           const { reevaluateSegmentsForPerson } =
             await import('@/lib/server/domains/segments/segment-person-change')
