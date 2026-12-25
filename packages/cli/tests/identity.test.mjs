@@ -264,6 +264,32 @@ if (process.platform === 'linux') {
     const unknown = await cli([...apply, ...profile, '--yes'], { env, code: 12 })
     assert.match(unknown.error.hint, /settings get messenger --profile work /)
     assert.equal(state.writes, 2)
+    const unclearUndo = await cli([...undo, ...profile, '--yes'], { env, code: 12 })
+    assert.match(unclearUndo.error.hint, /settings get messenger --profile work /)
+    assert.equal(state.undos, 1)
+  })
+
+  test('language approval points to the selected workspace', async (t) => {
+    const { cli } = await sandbox(t)
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const { origin } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      const changes = [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }]
+      return send({ data: { status: 'dry_run', area: 'languages', revision, changes } }, 200, {
+        ETag: '"' + revision + '"',
+      })
+    })
+    const flag = ['--profile', 'work']
+    await cli(['auth', 'login', ...flag, '--url', origin, '--with-token'], {
+      env,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    await cli(['settings', 'plan', 'languages', '--data', '-', '--out', 'plan.json', ...flag], {
+      env,
+      input: JSON.stringify({ extraLanguages: ['de', 'fr'] }),
+    })
+    const blocked = await cli([...apply, ...flag, '--no-input', '--human'], { env, code: 3 })
+    assert.match(blocked.stderr, /settings get languages --profile work"/)
   })
 
   test('server hints keep the selected profile and exclude server text', async (t) => {
@@ -823,7 +849,7 @@ test('named profiles switch and log out locally without storing API keys or reta
 async function settings(t) {
   const files = await sandbox(t)
   await files.file('patch.json', JSON.stringify(patch))
-  const state = { mode: 'ok', workspace: identity.workspaceId, writes: 0 }
+  const state = { mode: 'ok', workspace: identity.workspaceId, writes: 0, undos: 0 }
   const api = await mock(t, ({ method, url, body }, send, res) => {
     if (url.pathname === '/api/v1/me') {
       if (state.mode === 'old') return send({}, 404)
@@ -841,8 +867,11 @@ async function settings(t) {
       return send({ data: url.pathname === '/api/v1/settings' ? [entry] : entry }, 200, {
         ETag: tag,
       })
-    if (method === 'POST')
+    if (method === 'POST') {
+      state.undos++
+      if (state.mode === 'error') return send({ error: { requestId: 'req-457' } }, 503)
       return send({ data: { id: audit, area: 'messenger', undone: true, undoneAt: '2026-12-10' } })
+    }
     if (url.searchParams.has('dry_run')) {
       if (state.mode === 'stale') return send({ error: { code: 'STALE' } }, 412)
       if (state.mode === 'locked') return send({ error: { code: 'LOCKED' } }, 423)

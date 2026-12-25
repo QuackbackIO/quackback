@@ -32,6 +32,7 @@ import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
 import {
   diffDraft,
+  draftPlanAdvice,
   explainArticleConflict,
   validateChanges,
   updateSummary,
@@ -409,8 +410,7 @@ async function loadPlan(
   const artifact = await readArtifact(file, kind)
   const expected = artifact.destination as Target
   const saved = review(artifact.review, expected.workspaceId)
-  if (syncOnly && (saved.kind !== 'article' || !saved.updates))
-    usage('Use a draft sync review from quackback docs plan.')
+  if (syncOnly && (saved.kind !== 'article' || !saved.updates)) usage(draftPlanAdvice)
   const client = await connect(opts)
   // For apply, these reads happen before approval. A lost write response needs reconciliation.
   function readError(error: unknown): never {

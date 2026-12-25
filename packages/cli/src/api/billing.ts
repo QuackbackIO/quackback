@@ -85,7 +85,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'downgrade':
       if (!plan(id))
         usage(
-          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices. For the free plan use billing cancel.'
+          (flag) =>
+            'Choose pro, business or enterprise. Run quackback billing plans' +
+            flag +
+            ' to compare plans and prices. For the free plan use billing cancel.'
         )
       if (!period(opts.period)) usage('Choose --period monthly or --period annual explicitly.')
       return {
@@ -97,7 +100,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'trial':
       if (!plan(id))
         usage(
-          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices.'
+          (flag) =>
+            'Choose pro, business or enterprise. Run quackback billing plans' +
+            flag +
+            ' to compare plans and prices.'
         )
       return { action, planId: id }
     case 'portal':

@@ -702,7 +702,10 @@ function accessCheck(): Spec {
     async run([permission], opts) {
       if (!permission || !/^[a-z_]+(?:\.[a-z_]+)+$/.test(permission))
         usage(
-          'Specify a permission such as billing.manage. Run quackback access permissions to list permissions.'
+          (flag) =>
+            'Specify a permission such as billing.manage. Run quackback access permissions' +
+            flag +
+            ' to list permissions.'
         )
       const ep = catalog.get('GET /me/permissions')!
       const client = await connectForRead(opts)

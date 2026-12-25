@@ -127,13 +127,19 @@ function lines(before: Text, source: Text) {
     ...b.slice(b.length - suffix, b.length - suffix + 2).map(line(' ')),
   ]
 }
+export function draftPlanAdvice(flag: string) {
+  return flag
+    ? 'Run quackback docs plan' + flag + ' to create a draft sync review.'
+    : 'Use a draft sync review from quackback docs plan.'
+}
+
 export async function diffDraft(
   client: Client,
   review: ImportReview,
   opts: Options
 ): Promise<Result> {
   const pending = review.updates
-  if (!pending) usage('Use a draft sync review from quackback docs plan.')
+  if (!pending) usage(draftPlanAdvice(client.profileFlag))
   if (!pending.length) {
     if (opts.record) usage('No existing drafts will be changed by this plan.')
     return { data: { updates: [] }, human: 'No existing draft text will be replaced.' }

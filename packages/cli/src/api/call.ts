@@ -4,6 +4,7 @@ import { digest, writeJson } from '../files'
 import { confirm } from '../prompt'
 import {
   failure,
+  localProfile,
   object,
   positive,
   Problem,
@@ -369,8 +370,10 @@ export async function call(
 ): Promise<Result> {
   if (ep.dedicated)
     usage(
-      'Use quackback ' +
+      (flag) =>
+        'Use quackback ' +
         ep.dedicated +
+        flag +
         ' to review this operation. This command requires its dedicated workflow.'
     )
   if (opts.maxPages !== undefined && !opts.all) usage('Use --max-pages with --all.')
@@ -392,7 +395,8 @@ export async function call(
           .filter((name) => Object.hasOwn(ep.body?.properties ?? {}, name))
           .sort()
   if (opts.dryRun) {
-    const warnings = requestWarnings(ep, keys, body)
+    const profile = localProfile(opts)
+    const warnings = requestWarnings(ep, keys, body, profile)
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
@@ -426,6 +430,14 @@ export async function call(
     }
     return {
       data,
+      // Keep the quoted profile placeholder copyable in a terminal.
+      ...(profile.flag && warnings.some((line) => line.includes(profile.flag))
+        ? {
+            human: [JSON.stringify({ ...data, warnings: undefined }, null, 2), ...warnings].join(
+              '\n'
+            ),
+          }
+        : {}),
       meta: {
         offline: true,
         sent: false,
@@ -497,7 +509,7 @@ export async function call(
       promptFor(ep, path, client.origin, workspaceId, keys, body),
       opts,
       client,
-      requestWarnings(ep, keys, body, client.profileFlag)
+      requestWarnings(ep, keys, body, { flag: client.profileFlag })
     )
   }
   const result = await request(client, ep, path, input, opts)
