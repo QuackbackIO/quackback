@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Ολοκληρώθηκε",
   "admin.automation.runs.event.cycleStopped": "Διακοπή πριν από την επανάληψη βήματος",
   "admin.automation.runs.event.interrupted": "Διακόπηκε",
+  "admin.automation.runs.event.teammateReplied": "Η ροή εργασίας σταμάτησε επειδή απάντησε συνάδελφος",
   "admin.automation.runs.event.ratingSuperseded": "Η επακόλουθη ενέργεια διακόπηκε · Η βαθμολογία ή η συνομιλία άλλαξε",
   "admin.automation.runs.event.ratingJobUnavailable": "Η βαθμολογία αποθηκεύτηκε · Η εργασία επακόλουθης ενέργειας δεν είναι διαθέσιμη",
   "admin.automation.runs.event.sweptStale": "Εκκαθαρίστηκε (ανενεργή)",

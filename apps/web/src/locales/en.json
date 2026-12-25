@@ -5027,6 +5027,7 @@
   "admin.automation.runs.event.completed": "Completed",
   "admin.automation.runs.event.cycleStopped": "Stopped before repeating a step",
   "admin.automation.runs.event.interrupted": "Interrupted",
+  "admin.automation.runs.event.teammateReplied": "Stopped because a teammate replied",
   "admin.automation.runs.event.ratingSuperseded": "Follow-up stopped · Rating or conversation changed",
   "admin.automation.runs.event.ratingJobUnavailable": "Rating saved · Follow-up job unavailable",
   "admin.automation.runs.event.sweptStale": "Swept (stale)",

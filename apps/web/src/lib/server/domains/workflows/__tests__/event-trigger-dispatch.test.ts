@@ -758,6 +758,7 @@ describe('dispatchWorkflowsForEvent', () => {
         },
       } as unknown as EventData)
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateReply: true,
         excludeWaitKind: undefined,
       })
     })

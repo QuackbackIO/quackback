@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Dokončeno",
   "admin.automation.runs.event.cycleStopped": "Zastaveno před opakováním kroku",
   "admin.automation.runs.event.interrupted": "Přerušeno",
+  "admin.automation.runs.event.teammateReplied": "Pracovní postup se zastavil, protože odpověděl člen týmu",
   "admin.automation.runs.event.ratingSuperseded": "Následná akce zastavena · Hodnocení nebo konverzace se změnily",
   "admin.automation.runs.event.ratingJobUnavailable": "Hodnocení uloženo · Úloha následné akce není k dispozici",
   "admin.automation.runs.event.sweptStale": "Uklizeno (zastaralé)",

@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "Concluído",
   "admin.automation.runs.event.cycleStopped": "Parou antes de repetir uma etapa",
   "admin.automation.runs.event.interrupted": "Interrompidas",
+  "admin.automation.runs.event.teammateReplied": "O fluxo parou porque um colega respondeu",
   "admin.automation.runs.event.ratingSuperseded": "Acompanhamento interrompido · Avaliação ou conversa alterada",
   "admin.automation.runs.event.ratingJobUnavailable": "Avaliação salva · Tarefa de acompanhamento indisponível",
   "admin.automation.runs.event.sweptStale": "Limpa (obsoleta)",

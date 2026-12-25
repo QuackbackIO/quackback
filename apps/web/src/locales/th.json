@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "เสร็จสิ้น",
   "admin.automation.runs.event.cycleStopped": "หยุดก่อนทำขั้นตอนซ้ำ",
   "admin.automation.runs.event.interrupted": "ถูกขัดจังหวะ",
+  "admin.automation.runs.event.teammateReplied": "เวิร์กโฟลว์หยุดลงเนื่องจากเพื่อนร่วมทีมตอบกลับแล้ว",
   "admin.automation.runs.event.ratingSuperseded": "หยุดการติดตามผลแล้ว · คะแนนหรือการสนทนามีการเปลี่ยนแปลง",
   "admin.automation.runs.event.ratingJobUnavailable": "บันทึกคะแนนแล้ว · งานติดตามผลไม่พร้อมใช้งาน",
   "admin.automation.runs.event.sweptStale": "ล้างแล้ว (ค้างนาน)",

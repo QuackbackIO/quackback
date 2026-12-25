@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Lõpetatud",
   "admin.automation.runs.event.cycleStopped": "Peatus enne sammu kordamist",
   "admin.automation.runs.event.interrupted": "Katkestatud",
+  "admin.automation.runs.event.teammateReplied": "Töövoog peatus, sest meeskonnaliige vastas",
   "admin.automation.runs.event.ratingSuperseded": "Järeltegevus peatati · Hinnang või vestlus muutus",
   "admin.automation.runs.event.ratingJobUnavailable": "Hinnang salvestati · Järeltegevuse töö pole saadaval",
   "admin.automation.runs.event.sweptStale": "Puhastatud (aegunud)",

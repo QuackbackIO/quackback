@@ -4901,6 +4901,7 @@
   "admin.automation.runs.event.completed": "完了",
   "admin.automation.runs.event.cycleStopped": "ステップの繰り返しを避けるため停止",
   "admin.automation.runs.event.interrupted": "中断",
+  "admin.automation.runs.event.teammateReplied": "チームメンバーが返信したため停止しました",
   "admin.automation.runs.event.ratingSuperseded": "フォローアップを停止 · 評価または会話が変更されました",
   "admin.automation.runs.event.ratingJobUnavailable": "評価を保存しました · フォローアップジョブを利用できません",
   "admin.automation.runs.event.sweptStale": "整理済み（古い実行）",

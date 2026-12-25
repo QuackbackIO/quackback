@@ -87,6 +87,9 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'completed')).toBe('Completed')
     expect(humanizeRunEventKind(ENGLISH, 'cycle_stopped')).toBe('Stopped before repeating a step')
     expect(humanizeRunEventKind(ENGLISH, 'interrupted')).toBe('Interrupted')
+    expect(humanizeRunEventKind(ENGLISH, 'interrupted:teammate_replied')).toBe(
+      'Stopped because a teammate replied'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_expired')).toBe('Expired (customer never answered)')

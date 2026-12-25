@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Slutförd",
   "admin.automation.runs.event.cycleStopped": "Stoppades innan ett steg upprepades",
   "admin.automation.runs.event.interrupted": "Avbruten",
+  "admin.automation.runs.event.teammateReplied": "Arbetsflödet stoppades eftersom en teammedlem svarade",
   "admin.automation.runs.event.ratingSuperseded": "Uppföljningen stoppades · Betyget eller konversationen ändrades",
   "admin.automation.runs.event.ratingJobUnavailable": "Betyget sparades · Uppföljningsjobbet är inte tillgängligt",
   "admin.automation.runs.event.sweptStale": "Rensad (inaktuell)",

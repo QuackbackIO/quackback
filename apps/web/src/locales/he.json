@@ -4901,6 +4901,7 @@
   "admin.automation.runs.event.completed": "הושלמה",
   "admin.automation.runs.event.cycleStopped": "נעצר לפני חזרה על שלב",
   "admin.automation.runs.event.interrupted": "נקטעה",
+  "admin.automation.runs.event.teammateReplied": "התהליך נעצר כי חבר צוות השיב",
   "admin.automation.runs.event.ratingSuperseded": "פעולת ההמשך נעצרה · הדירוג או השיחה השתנו",
   "admin.automation.runs.event.ratingJobUnavailable": "הדירוג נשמר · משימת ההמשך אינה זמינה",
   "admin.automation.runs.event.sweptStale": "נוקתה (לא עדכנית)",

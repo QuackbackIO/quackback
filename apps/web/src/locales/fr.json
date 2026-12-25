@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "Terminée",
   "admin.automation.runs.event.cycleStopped": "Arrêt avant de répéter une étape",
   "admin.automation.runs.event.interrupted": "Interrompues",
+  "admin.automation.runs.event.teammateReplied": "Le workflow s’est arrêté car un coéquipier a répondu",
   "admin.automation.runs.event.ratingSuperseded": "Suivi arrêté · Note ou conversation modifiée",
   "admin.automation.runs.event.ratingJobUnavailable": "Note enregistrée · Tâche de suivi indisponible",
   "admin.automation.runs.event.sweptStale": "Nettoyée (périmée)",
