@@ -8,6 +8,7 @@ import { personalContext } from './personal-context'
 import { Route as types } from '@/routes/api/v1/ticket-types/index'
 import { Route as tickets } from '@/routes/api/v1/tickets/index'
 import { Route as ticketType } from '@/routes/api/v1/ticket-types/$ticketTypeId'
+import { Route as ticketStatus } from '@/routes/api/v1/ticket-statuses/$ticketStatusId'
 import { Route as order } from '@/routes/api/v1/ticket-statuses/order'
 import { listTicketStatuses } from '../../tickets/ticket-status.service'
 
@@ -62,6 +63,45 @@ describe.skipIf(!fixture.available)('ticket status order', () => {
       saved.findIndex((row) => row.id === first)
     )
     expect(saved.map((row) => row.id)).not.toContain(retired)
+  })
+  it('accepts a repeated ticket type setting but still rejects an empty patch', async () => {
+    const ticketTypeId = createId('ticket_type')
+    await testDb.insert(ticketTypes).values({
+      id: ticketTypeId,
+      name: 'Help',
+      slug: 'help_' + ticketTypeId.slice(-12),
+      category: 'customer',
+      isDefault: false,
+    })
+    const patch = (body: object, caller = manager) =>
+      requestAs(ticketType, caller, {
+        method: 'PATCH',
+        path: 'ticket-types/' + ticketTypeId,
+        params: { ticketTypeId },
+        body,
+      })
+    const repeated = await patch({ isDefault: false })
+    expect(repeated.status).toBe(200)
+    expect(await repeated.json()).toMatchObject({
+      data: { id: ticketTypeId, isDefault: false, category: 'customer' },
+    })
+    expect((await patch({})).status).toBe(400)
+    for (const caller of [
+      personalContext(['read:chat'], P.TICKET_MANAGE_TYPES),
+      personalContext(['write:chat'], P.TICKET_VIEW),
+    ]) {
+      expect((await patch({ isDefault: false }, caller)).status).toBe(403)
+    }
+  })
+  it('rejects an empty status patch before looking up the status', async () => {
+    const ticketStatusId = createId('ticket_status')
+    const res = await requestAs(ticketStatus, manager, {
+      method: 'PATCH',
+      path: 'ticket-statuses/' + ticketStatusId,
+      params: { ticketStatusId },
+      body: {},
+    })
+    expect(res.status).toBe(400)
   })
   it('lists active types and reports unavailable types consistently on lookup and ticket creation', async () => {
     const ticketTypeId = createId('ticket_type')

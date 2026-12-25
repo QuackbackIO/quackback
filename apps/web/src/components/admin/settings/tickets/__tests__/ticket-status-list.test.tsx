@@ -12,6 +12,7 @@ import { screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { renderInEnglish as render } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { TicketStatusEntity } from '@/lib/shared/db-types'
 
 const FIXTURE_STATUSES = [
   {
@@ -89,6 +90,7 @@ import {
   reorderTicketStatusesFn,
 } from '@/lib/server/functions/tickets'
 import { TicketStatusList } from '../ticket-status-list'
+import { ticketStatusesQuery } from '../queries'
 import { StageLabelsCard } from '../stage-labels-card'
 
 // Radix Select relies on these pointer/layout APIs happy-dom does not implement.
@@ -184,6 +186,13 @@ describe('TicketStatusList', () => {
 
   it('saves a customer stage change as an autosave mutation', async () => {
     const user = userEvent.setup()
+    // A new name distinguishes the server reply from the optimistic stage change.
+    const saved = {
+      ...FIXTURE_STATUSES[1]!,
+      name: 'Escalated to support',
+      publicStage: 'received',
+    } as TicketStatusEntity
+    vi.mocked(updateTicketStatusFn).mockReset().mockResolvedValueOnce(saved)
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
@@ -199,6 +208,9 @@ describe('TicketStatusList', () => {
       data: { id: 'ticket_status_3', publicStage: 'received' },
     })
     expect(queryClient.getMutationCache().getAll()[0]?.options.meta).toEqual({ autosave: true })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(ticketStatusesQuery.queryKey)).toContainEqual(saved)
+    )
   })
 
   it('rolls back the first stage change when it fails while a second save is in flight', async () => {
