@@ -511,6 +511,26 @@ async function dispatched(job: string) {
   )
 }
 
+function transferLog(): WorkflowSpec {
+  return {
+    name: 'Log the transfer',
+    live: true,
+    class: 'background',
+    triggerType: 'assistant.handed_off',
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'note',
+          type: 'action',
+          action: { type: 'add_note', body: 'A teammate was requested.' },
+        },
+      ],
+      edges: [{ from: 'start', to: 'note' }],
+    },
+  }
+}
+
 for (const order of [
   'event saved before start',
   'during classification',
@@ -560,23 +580,6 @@ for (const order of [
           ],
         },
       }
-      const onHandoff: WorkflowSpec = {
-        name: 'Log the transfer',
-        live: true,
-        class: 'background',
-        triggerType: 'assistant.handed_off',
-        graph: {
-          nodes: [
-            { id: 'start', type: 'trigger' },
-            {
-              id: 'note',
-              type: 'action',
-              action: { type: 'add_note', body: 'A teammate was requested.' },
-            },
-          ],
-          edges: [{ from: 'start', to: 'note' }],
-        },
-      }
 
       try {
         await setDetect(true)
@@ -590,7 +593,7 @@ for (const order of [
             holdClassification: true,
             json: { results: [] },
           })
-        await withWorkflows([check, onHandoff], async ([id, logId]) => {
+        await withWorkflows([check, transferLog()], async ([id, logId]) => {
           const chat = await widgetStartConversation(
             page,
             'Can you check a charge on my card? ' + marker
@@ -668,6 +671,105 @@ for (const order of [
         await app.start(request)
         await Promise.all([fakeAi.clear(marker), fakeAi.clear(classifier), fakeAi.clear(key)])
         await setDetect(depth.aiDetect)
+        await deploy(false)
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// Both AI questions belong to one run. A handoff that already selected
+// the second question must not then answer it when dispatch arrives late.
+for (const timeoutFirst of [false, true]) {
+  test(
+    'two manual AI questions with ' + (timeoutFirst ? 'timeout' : 'handoff') + ' first',
+    async ({ request, page, marker, playwright, newTeammate }) => {
+      test.setTimeout(150_000)
+      await app.start(request, { pauseDispatch: true })
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const deploy = (enabled: boolean) =>
+        fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled, respond: enabled })
+      const answer = 'You can download this receipt on the Billing page.'
+      const check: WorkflowSpec = {
+        name: 'Check the payment and receipt',
+        live: true,
+        class: 'customer_facing',
+        triggerType: 'conversation.csat_submitted',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Check the payment' },
+            { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            { id: 'receipt', type: 'let_assistant_answer', instructions: 'Find the receipt' },
+            { id: 'closed', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            { id: 'human', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          ],
+          edges: [
+            { from: 'start', to: 'ask' },
+            { from: 'ask', to: 'resolved' },
+            { from: 'ask', to: 'receipt', branch: 'escalated' },
+            { from: 'receipt', to: 'closed' },
+            { from: 'receipt', to: 'human', branch: 'escalated' },
+          ],
+        },
+      }
+      try {
+        await deploy(false)
+        await withWorkflows([check, transferLog()], async ([id, logId]) => {
+          const chat = await widgetStartConversation(
+            page,
+            'Can you check a payment on my card? ' + marker
+          )
+          await heldDispatch(chat, 'conversation.created')
+          await fakeAi.script({ marker, status: 400 })
+          await fakeAi.script({ marker: classify, json: { results: [] } })
+          await deploy(true)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const first = await waitForRun(chat, id, 'waiting')
+          expect(first.cursor.waitKind).toBe('assistant')
+          const job = await heldDispatch(chat, 'assistant.handed_off')
+          await fakeAi.clear(marker)
+          await fakeAi.script({ marker, reply: answer })
+          const restart = async () => {
+            await app.crash()
+            await app.start(request)
+          }
+          if (timeoutFirst) {
+            const expiry = Date.parse(String(first.cursor.expiresAt))
+            await runSweep(request, 'workflow-sweep', { asOf: new Date(expiry + 500) })
+          } else await restart()
+          await pollFor(
+            'AI to answer the second question',
+            async () => (await messagesOf(chat)).find((m) => m.content === answer),
+            { timeoutMs: 33000 }
+          )
+          const second = await pollFor('the second AI wait', async () =>
+            (await runsFor(chat, id)).find(
+              (r) =>
+                r.state === 'waiting' &&
+                Number(r.cursor.waitSeq) === Number(first.cursor.waitSeq) + 1
+            )
+          )
+          expect(second.id).toBe(first.id)
+          expect(second.cursor.waitKind).toBe('assistant')
+          if (timeoutFirst) {
+            expect((await heldDispatch(chat, 'assistant.handed_off')).job_id).toBe(job.job_id)
+            await restart()
+          }
+          await dispatched(job.job_id)
+          expect((await runsFor(chat, logId)).map((r) => r.state)).toEqual(['done'])
+          expect.soft((await conversationRow(chat)).priority).toBe('none')
+          const state = await runsFor(chat, id)
+          expect.soft(state).toMatchObject([{ id: first.id, state: 'waiting' }])
+          if (state[0]?.state === 'waiting') {
+            await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+            await waitForRun(chat, id, 'done')
+            expect((await conversationRow(chat)).priority).toBe('low')
+          }
+        })
+      } finally {
+        await app.start(request)
+        await Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
         await deploy(false)
         await admin.dispose()
       }
