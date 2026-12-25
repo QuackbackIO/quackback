@@ -7729,6 +7729,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Šio vaidmens niekas neturi. Jis bus pašalintas visam laikui.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Perkelti narius į",
   "admin.settings.workspace.roleEditor.chooseARole": "Pasirinkite vaidmenį",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pasirinkite integruotąjį vaidmenį.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Integruotieji vaidmenys",
   "admin.settings.workspace.roleEditor.cancel2": "Atšaukti",
   "admin.settings.workspace.roleEditor.deleting": "Trinama…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ištrinti vaidmenį",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Po {days} d.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bus ištrinta visam laikui",
   "admin.settings.workspace.workspaceDangerCard.restore": "Iki tol galite ją atkurti iš savo valdymo skydelio.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Iki tol galite ją atkurti iš savo valdymo skydelio. Jei atkursite ją prieš pasibaigiant planui, planas vėl bus pratęsiamas.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsų planas nebus pratęstas. Jūsų neapmokėta sąskaita faktūra vis dar turi būti apmokėta."
 }

@@ -71,6 +71,47 @@ test('guarded writes stay offline during dry runs and stop before sending a chan
   assert.equal(calls.length, cases.length)
 })
 
+test('stale workflow hints cover named commands and direct requests without a retry', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me')
+      return send({ data: { ...workspace, capabilities: { workflowRevisions: true } } })
+    return send({ error: { code: 'REVISION_MISMATCH' } }, 412)
+  })
+  const writes = cases.filter(([, data]) => data.revision)
+  for (const [args] of writes) {
+    const { error } = await cli([...args, '--yes'], { env, code: 1 })
+    assert.equal(error.code, 'stale_plan')
+    assert.equal(error.serverCode, 'REVISION_MISMATCH')
+    assert.match(error.message, /workflow.*revision/)
+    assert.match(error.hint, /Set WORKFLOW_ID to the workflow ID/)
+    assert.ok(error.hint.includes('quackback workflows get "$WORKFLOW_ID"'))
+    assert.match(error.hint, /status and updatedAt as JSON.*--revision.*revision field/)
+    assert.doesNotMatch(error.hint, /--profile|--yes|--show-secrets/)
+  }
+  assert.equal(calls.filter((request) => request.method !== 'GET').length, writes.length)
+})
+
+if (process.platform === 'linux') {
+  test('stale workflow hints keep the selected profile in the terminal', async (t) => {
+    const { cli } = await sandbox(t)
+    const { origin } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me')
+        return send({ data: { ...workspace, capabilities: { workflowRevisions: true } } })
+      return send({ error: { code: 'REVISION_MISMATCH' } }, 412)
+    })
+    const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    const flag = ['--profile', 'work']
+    await cli(['auth', 'login', ...flag, '--url', origin, '--with-token'], {
+      env,
+      input: 'qb_SYNTHETIC_LOGIN\n',
+    })
+    const { stderr } = await cli([...cases[0][0], ...flag, '--yes', '--human'], { env, code: 1 })
+    assert.ok(stderr.includes('quackback workflows get "$WORKFLOW_ID" --profile work'))
+    assert.doesNotMatch(stderr, /qb_SYNTHETIC_LOGIN|--yes|--show-secrets/)
+  })
+}
+
 test('explicit selectors reach the chosen server and never appear in the URL', async (t) => {
   const { cli } = await sandbox(t)
   const changes = []

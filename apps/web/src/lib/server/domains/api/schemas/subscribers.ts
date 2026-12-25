@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import {
   subscriberFilters,
   singleSubscriber,
@@ -47,6 +48,7 @@ resource('/status/subscribers', 'Status', {
   get: {
     summary: 'List current and opted-out status subscribers',
     query: subscriberFilters,
+    errors: cursorListErrors,
     data: z.array(subscriber),
   },
   post: {
@@ -64,12 +66,18 @@ resource('/status/subscribers/counts', 'Status', {
   },
 })
 resource('/status/subscribers/follows', 'Status', {
-  get: { summary: 'List open incident followers', query: subscriberPage, data: z.array(follow) },
+  get: {
+    summary: 'List open incident followers',
+    query: subscriberPage,
+    errors: cursorListErrors,
+    data: z.array(follow),
+  },
 })
 resource('/status/subscribers/pending', 'Status', {
   get: {
     summary: 'List requests waiting for email confirmation',
     query: subscriberPage,
+    errors: cursorListErrors,
     data: z.array(pending),
   },
 })

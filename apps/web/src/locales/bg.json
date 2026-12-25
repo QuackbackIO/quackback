@@ -7729,6 +7729,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Никой няма тази роля. Това я премахва окончателно.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Преместване на членовете към",
   "admin.settings.workspace.roleEditor.chooseARole": "Изберете роля",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Изберете вградена роля.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Вградени роли",
   "admin.settings.workspace.roleEditor.cancel2": "Отказ",
   "admin.settings.workspace.roleEditor.deleting": "Изтриване…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Изтриване на ролята",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "След {days} дни",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Окончателно изтрито",
   "admin.settings.workspace.workspaceDangerCard.restore": "Дотогава можете да възстановите пространството от контролния панел.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Дотогава можете да възстановите пространството от контролния панел. Ако го възстановите, преди планът ви да изтече, той ще се подновява отново.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Планът ви няма да бъде подновен. Неплатената ви фактура все още е дължима."
 }

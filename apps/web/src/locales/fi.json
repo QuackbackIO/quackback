@@ -7729,6 +7729,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Kenelläkään ei ole tätä roolia. Rooli poistetaan pysyvästi.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Siirrä jäsenet rooliin",
   "admin.settings.workspace.roleEditor.chooseARole": "Valitse rooli",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Valitse valmis rooli.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Valmiit roolit",
   "admin.settings.workspace.roleEditor.cancel2": "Peruuta",
   "admin.settings.workspace.roleEditor.deleting": "Poistetaan…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Poista rooli",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päivän kuluttua",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Poistetaan pysyvästi",
   "admin.settings.workspace.workspaceDangerCard.restore": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä. Jos palautat sen ennen pakettisi päättymistä, paketti uusiutuu taas.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Pakettiasi ei uusita. Maksamaton laskusi on yhä maksettava."
 }

@@ -30,6 +30,7 @@ import {
 } from './catalog'
 import { call } from './call'
 import { target } from './plans'
+import { connectForRead } from './identity'
 import { isId } from './types'
 import { protocolError } from './client'
 
@@ -672,7 +673,7 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
           'status_unavailable',
           'Could not identify a single ' +
             (kind === 'resolve' ? 'closed status with slug resolved' : 'default open status') +
-            '. Run quackback tickets statuses. Choose the ID and run quackback tickets status <ticket-id> --status <status-id>.'
+            `. Run quackback tickets statuses${verified.client.profileFlag} to choose a status. Set TICKET_ID and STATUS_ID to the ticket and status IDs. Run quackback tickets status "$TICKET_ID" --status "$STATUS_ID"${verified.client.profileFlag} to change the status.`
         )
       const chosen = matches[0]
       if (
@@ -704,14 +705,24 @@ function accessCheck(): Spec {
     async run([permission], opts) {
       if (!permission || !/^[a-z_]+(?:\.[a-z_]+)+$/.test(permission))
         usage(
-          'Specify a permission such as billing.manage. Run quackback access permissions to list permissions.'
+          (flag) =>
+            'Specify a permission such as billing.manage. Run quackback access permissions' +
+            flag +
+            ' to list permissions.'
         )
       const ep = catalog.get('GET /me/permissions')!
-      const result = await call(ep, ep.template, opts)
-      if (!Array.isArray(result.data)) throw protocolError()
-      const row = result.data.find((item) => object(item) && item.permission === permission)
+      const client = await connectForRead(opts)
+      const result = await client.request(ep.template)
+      if (
+        !Array.isArray(result.data) ||
+        !result.data.every((item) => object(item) && typeof item.permission === 'string')
+      )
+        throw protocolError()
+      const row = result.data.find((item) => item.permission === permission)
       if (!row)
-        usage('Unknown permission. Run quackback access permissions to see supported names.')
+        usage(
+          `Unknown permission. Run quackback access permissions${client.profileFlag} to see supported names.`
+        )
       if (
         typeof row.allowed !== 'boolean' ||
         typeof row.scope !== 'string' ||
@@ -733,7 +744,7 @@ function accessCheck(): Spec {
         (row.allowed ? 'Allowed' : 'Denied') + '  ' + permission + ' · ' + row.scope + '\n' + note
       return {
         data: row,
-        meta: { ...result.meta, note },
+        meta: { ...result.meta, ...client.destination, operation: ep.key, note },
         human,
         ...(row.allowed
           ? {}
@@ -744,7 +755,7 @@ function accessCheck(): Spec {
                 message: 'The role and key together do not grant ' + permission + '.',
                 hint:
                   missing ||
-                  'Check the role and the ' + row.scope + ' grant with quackback auth status.',
+                  `Ask a workspace administrator to check the ${permission} permission and the ${row.scope} scope for this key.`,
               },
             }),
       }

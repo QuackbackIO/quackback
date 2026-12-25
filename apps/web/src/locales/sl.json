@@ -7729,6 +7729,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Te vloge nima nihče. S tem jo trajno odstranite.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Prerazporedi člane v",
   "admin.settings.workspace.roleEditor.chooseARole": "Izberite vlogo",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Izberite vgrajeno vlogo.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vgrajene vloge",
   "admin.settings.workspace.roleEditor.cancel2": "Prekliči",
   "admin.settings.workspace.roleEditor.deleting": "Brisanje …",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Izbriši vlogo",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Čez {days} dni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno izbrisan",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do takrat ga lahko obnovite na nadzorni plošči.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Do takrat ga lahko obnovite na nadzorni plošči. Če ga obnovite, preden se paket izteče, se bo paket znova podaljševal.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš paket se ne bo podaljšal. Vaš odprti račun je treba še vedno poravnati."
 }

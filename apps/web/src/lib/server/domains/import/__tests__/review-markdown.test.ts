@@ -80,8 +80,24 @@ describe('imported code blocks', () => {
   )
 
   it.each([
-    '- Example\n\n\t~~~text\n  code\n\t~~~',
-    '- First\n\n\t~~~text\n\tcode\n\t~~~\n\n\tAfter text\n\n- Second',
+    ['- Example\n\n\t~~~text\n  code\n\t~~~', [['Example', 'code']]],
+    [
+      '- First\n\n\t~~~text\n\tcode\n\t~~~\n\n\tAfter text\n\n- Second',
+      [['First', 'code', 'After text'], ['Second']],
+    ],
+  ])('keeps a bullet fence indented by a tab, case %#', (source, expected) => {
+    const items = parseArticleMarkdown(source).content![0]!.content!
+    expect(items.map((item) => item.content!.map((block) => plainText(block).trim()))).toEqual(
+      expected
+    )
+    expect(items[0]!.content![1]).toMatchObject({
+      type: 'codeBlock',
+      attrs: { language: 'text' },
+      content: [{ text: 'code' }],
+    })
+  })
+
+  it.each([
     '1. Example\n\n  - Child\n\n      ~~~text\n      code\n      ~~~',
     '1. Example\n\n  > ~~~text\n  > quoted\n  > ~~~',
   ])('rejects missing blocks or a changed list depth, case %#', (source) => {

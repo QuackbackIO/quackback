@@ -7855,6 +7855,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Ninguém tem esta função. Ela será removida para sempre.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Reatribuir membros a",
   "admin.settings.workspace.roleEditor.chooseARole": "Escolha uma função",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Escolha uma função integrada.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Funções integradas",
   "admin.settings.workspace.roleEditor.cancel2": "Cancelar",
   "admin.settings.workspace.roleEditor.deleting": "Excluindo…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Excluir função",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Em {days} dias",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Excluído permanentemente",
   "admin.settings.workspace.workspaceDangerCard.restore": "Até lá, você pode restaurá-lo no seu painel do Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Até lá, você pode restaurá-lo no seu painel do Quackback. Se você restaurar antes do fim do plano, ele voltará a ser renovado.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Seu plano não será renovado. Sua fatura em aberto ainda precisa ser paga."
 }

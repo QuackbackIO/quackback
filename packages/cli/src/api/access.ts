@@ -141,7 +141,11 @@ async function grantsFor(opts: Options) {
     }
     return { report, scopes, permissions }
   }
-  return { assess, meta: { ...client.destination, keyKind: me.keyKind } }
+  return {
+    assess,
+    profileFlag: client.profileFlag,
+    meta: { ...client.destination, keyKind: me.keyKind },
+  }
 }
 
 const supportsCheck = (spec: Spec) =>
@@ -234,7 +238,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
         usage('Choose eligible, conditional or denied.')
       const terms = opts.search?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? []
       const selected = opts.fields === undefined ? undefined : select(fields, opts.fields)
-      const { assess, meta } = await grantsFor(opts)
+      const { assess, meta, profileFlag } = await grantsFor(opts)
       const data = specs
         .filter(supportsCheck)
         .flatMap((spec) => {
@@ -285,7 +289,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
             : []),
           summary,
           labelled('', note),
-          'Use quackback access explain <group> <action> for details.',
+          `Set GROUP and ACTION to a command from the list. Run quackback access explain "$GROUP" "$ACTION"${profileFlag} for details.`,
         ].join('\n'),
       }
     },

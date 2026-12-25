@@ -2498,6 +2498,7 @@ export const responseFields = {
   'GET /me': [
     'workspaceId',
     'workspaceName',
+    'assetUploadLimits',
     'deployment',
     'principalId',
     'scopePrincipalId',
@@ -2983,7 +2984,7 @@ export const responseFields = {
     'sdkNeedsUpdate',
   ],
   'GET /conversation-tags': ['id', 'name', 'color'],
-  'POST /conversation-tags': ['id', 'name', 'color'],
+  'POST /conversation-tags': ['id', 'name', 'color', 'description', 'createdAt', 'deletedAt'],
   'GET /conversation-tags/usage': ['id', 'name', 'color', 'archived', 'count'],
   'PATCH /conversation-tags/{labelId}': ['id', 'name', 'color'],
   'DELETE /conversation-tags/{labelId}': ['id', 'archived'],
@@ -3504,7 +3505,7 @@ export const responseFields = {
   'POST /segments/{slug}/evaluate': ['segmentId', 'added', 'removed'],
   'POST /segments/actions/evaluate-all': ['segmentId', 'added', 'removed', 'error'],
   'GET /segments/attributes/values': ['values'],
-  'GET /users/{principalId}/segments': ['id', 'name', 'color'],
+  'GET /users/{principalId}/segments': ['id', 'name', 'color', 'type'],
   'GET /user-tags': ['id', 'name', 'color'],
   'GET /users/{principalId}/tags': ['id', 'name', 'color'],
   'POST /users/{principalId}/tags': ['principalId', 'tagId'],
@@ -5019,6 +5020,11 @@ export type ReleaseInput = {
 export type IdentityResponse = {
   workspaceId: string
   workspaceName?: string
+  assetUploadLimits?: {
+    maxImageBytes?: number
+    maxHeaderSvgBytes?: number
+    maxFontBytes?: Record<string, number>
+  }
   deployment?: {
     protocol: number
     hosting: 'cloud' | 'self-hosted'

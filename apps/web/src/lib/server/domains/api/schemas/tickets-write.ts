@@ -22,7 +22,7 @@ import {
   NOTE_MENTION_DESCRIPTION,
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
-import { errorResponses } from './errors'
+import { errorResponses, validationErrors } from './errors'
 
 // Attachment ref accepted on a write: a stored file by id (upload it first
 // with POST /files, then attach the fileId it returns — url/name/contentType/
@@ -176,8 +176,8 @@ registerPath('/tickets', {
         },
       },
       400: {
-        description: 'Validation error, or the assignee cannot receive this assignment',
-        content: { 'application/json': { schema: AssignValidationErrorSchema } },
+        ...validationErrors('FILE_EXPIRED')[400],
+        description: 'Invalid request. For FILE_EXPIRED, upload the file again.',
       },
       401: {
         description: 'Unauthorized',
@@ -208,6 +208,7 @@ registerPath('/tickets/{ticketId}/reply', {
         },
       },
       ...writeErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })
@@ -235,6 +236,7 @@ registerPath('/tickets/{ticketId}/note', {
         },
       },
       ...writeErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })

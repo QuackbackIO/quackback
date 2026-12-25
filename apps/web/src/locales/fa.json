@@ -7713,6 +7713,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "هیچ‌کس این نقش را ندارد. این کار آن را برای همیشه حذف می‌کند.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "انتقال اعضا به",
   "admin.settings.workspace.roleEditor.chooseARole": "انتخاب نقش",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "یک نقش داخلی انتخاب کنید.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "نقش‌های داخلی",
   "admin.settings.workspace.roleEditor.cancel2": "لغو",
   "admin.settings.workspace.roleEditor.deleting": "در حال حذف…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "حذف نقش",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} روز دیگر",
   "admin.settings.workspace.workspaceDangerCard.permanent": "برای همیشه حذف می‌شود",
   "admin.settings.workspace.workspaceDangerCard.restore": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید. اگر پیش از پایان پلن آن را بازیابی کنید، پلن شما دوباره تمدید می‌شود.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "پلن شما تمدید نمی‌شود. فاکتور پرداخت‌نشده شما هنوز باید پرداخت شود."
 }

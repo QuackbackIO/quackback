@@ -7855,6 +7855,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Niemand heeft deze rol. Hij wordt definitief verwijderd.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Leden opnieuw toewijzen aan",
   "admin.settings.workspace.roleEditor.chooseARole": "Kies een rol",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Kies een ingebouwde rol.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Ingebouwde rollen",
   "admin.settings.workspace.roleEditor.cancel2": "Annuleren",
   "admin.settings.workspace.roleEditor.deleting": "Verwijderen…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rol verwijderen",
@@ -12029,5 +12031,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Over {days} dagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Definitief verwijderd",
   "admin.settings.workspace.workspaceDangerCard.restore": "Tot die tijd kun je hem herstellen via je Quackback-dashboard.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Tot die tijd kun je hem herstellen via je Quackback-dashboard. Herstel je hem voordat je abonnement eindigt, dan wordt je abonnement weer verlengd.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Je abonnement wordt niet verlengd. Je onbetaalde factuur moet nog steeds worden betaald."
 }
