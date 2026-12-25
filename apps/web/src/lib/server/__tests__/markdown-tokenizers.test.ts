@@ -1154,6 +1154,29 @@ describe('text that goes on after a quote ending with a list', () => {
     expect(textOf(quote!)).toBe('x\nc')
   })
 
+  test.each([
+    '> X. a\nb\n> X. c\nd',
+    '> X. a\nb\n>\n> c',
+    '> X. a\n>    X. b\nc\n> d\ne',
+    '> > X. a\nb\n> c',
+  ])('stops at the next line of the quote, as with a number: %j', (markdown) => {
+    const read = (marker: string) =>
+      markdownToTiptapJson(markdown.replaceAll('X', marker)).content!.map(
+        function shape(node): unknown {
+          return node.text ?? [node.type, ...(node.content ?? []).map(shape)]
+        }
+      )
+    expect(read('a')).toEqual(read('1'))
+  })
+
+  test('is counted against the budget each time', () => {
+    const still: DeadlineClock = { now: () => 0 }
+    const read = (quotes: number) =>
+      markdownToTiptapJsonBy('> a. x\nc\n'.repeat(quotes), still).content![0]!.type
+    expect(read(1_000)).toBe('blockquote')
+    expect(read(4_000)).toBe('paragraph')
+  })
+
   describe("puts the library's own list rule back", () => {
     const rules = library.Tokenizer.prototype
     const fail = () => {

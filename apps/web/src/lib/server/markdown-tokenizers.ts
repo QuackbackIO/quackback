@@ -386,6 +386,9 @@ const LINES_ONLY = {
 /** What could be an ordered item: its indent, and its marker with the space after it. */
 const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
 
+/** The end of a line, before one that starts with the mark of a quote. */
+const NEXT_QUOTE_LINE = /\n {0,3}>/
+
 /** A line that opens or closes a code fence, after any bullets it is the text of. */
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/
 
@@ -687,6 +690,7 @@ const QUICK_READ_DISCOUNT = 32
 const TITLE_READ_DISCOUNT = 4
 const TABLE_LINE_COST = 32
 const QUOTE_LINE_COST = 4
+const QUOTED_LIST_DISCOUNT = 4
 const LONG_QUOTE = 5_000
 const LONG_QUOTE_LINE_COST = 24
 const MANAGER_READ_DISCOUNT = 4
@@ -1231,6 +1235,9 @@ function countRereading<T>(
   attach(UNDERLINE_READ_RULE, underlineRead)
   const outer = chargeParse
   chargeParse ??= charge
+  // The text last offered to a block extension, and the list one last read.
+  let offered: unknown
+  let listRead = ''
   // The parser offers every block and every run of text to each extension's
   // tokenizer, and asks each where its next one could start: the deadline is
   // checked at every one of those calls, whichever extension it belongs to.
@@ -1247,23 +1254,36 @@ function countRereading<T>(
     list?.forEach((extension, at) => {
       list[at] = function (this: unknown, ...args: unknown[]) {
         checkDeadline()
-        return extension.apply(this, args)
+        const token = extension.apply(this, args)
+        if (list === extensions?.block) {
+          offered = args[0]
+          const { type, raw } = (token ?? {}) as Partial<MarkdownToken>
+          if (type === 'list') listRead = raw ?? ''
+        }
+        return token
       }
       restore.push(() => (list[at] = extension))
     })
   }
   // When text goes on after a quote that ends with a list, the parser reads
-  // that list again with its own rule, and fails if the rule finds none. That
-  // rule does not know letters, or a number with only a space after it.
+  // that list again, with the lines after it, by its own rule, and fails if the
+  // rule finds none. That rule does not know letters, or a number with only a
+  // space after it. The extensions do, so offer them the list up to the next
+  // line of the quote, where the rule would stop. Anywhere else they were
+  // offered the text just before the rule was, and are not asked again.
   const { prototype } = LIBRARY.Tokenizer
   const { list: listRule } = prototype
   if (extensions?.block) {
     const { block } = extensions
     prototype.list = function (src) {
       const found = listRule.call(this, src)
-      if (found || !ORDERED_ITEM.test(src)) return found
+      if (found || src === offered || !src.startsWith(listRead)) return found
+      // The parser puts all that is left of the quote together for each such list.
+      charge(Math.ceil(src.length / QUOTED_LIST_DISCOUNT))
+      const next = src.slice(listRead.length).search(NEXT_QUOTE_LINE)
+      const again = next === -1 ? src : src.slice(0, listRead.length + next)
       for (const extension of block) {
-        const token = extension.call({ lexer: this.lexer }, src, []) as MarkdownToken | undefined
+        const token = extension.call({ lexer: this.lexer }, again, []) as MarkdownToken | undefined
         if (token) return token.type === 'list' ? token : undefined
       }
       return undefined
