@@ -26,6 +26,7 @@ import {
   goOnline,
 } from '../../support/routing'
 import { fnOk, createSlaPolicy, uuidOf, slaStampOf } from '../../support/sla-csat'
+import { runSweep } from '../../support/sweeps'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -87,7 +88,8 @@ async function holdHandoff(
   page: Page,
   admin: APIRequestContext,
   workflowId: string,
-  marker: string
+  marker: string,
+  pauseAssistantTurns = false
 ) {
   await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
   await fnOk(admin, 'updateConversationRoutingFn', {
@@ -106,8 +108,8 @@ async function holdHandoff(
     { timeoutMs: 45000 }
   )
   await app.crash()
-  await app.start(request, { pauseHooks: true })
-  await pendingHook(chat, 'assistant.handed_off')
+  await app.start(request, { pauseHooks: true, pauseAssistantTurns })
+  if (!pauseAssistantTurns) await pendingHook(chat, 'assistant.handed_off')
   const parked = await waitForRun(chat, workflowId, 'waiting')
   expect(parked.cursor.waitKind).toBe('assistant')
   return chat
@@ -192,6 +194,108 @@ for (const scenario of ['agent', 'team', 'after a timer', 'explicit reopen'] as 
             await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
           }
         })
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// Hold delivery of both the transfer and the teammate's Close. The sweep
+// must use the saved decision even if neither event has reached the run.
+for (const scenario of [
+  'closed',
+  'spam',
+  'reopen',
+  'open',
+  'no transfer',
+  'previous transfer',
+] as const) {
+  test(
+    'AI wait timeout before handoff delivery (' + scenario + ')',
+    async ({ request, page, newTeammate, playwright, marker }) => {
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      try {
+        const noTransfer = scenario === 'no transfer' || scenario === 'previous transfer'
+        const team = await createTeam(marker, 'Refunds ' + marker.slice(-8))
+        const notice = 'Your refund is waiting for the team.'
+        const policy = await createSlaPolicy(admin, {
+          name: 'Refund deadline ' + marker,
+          firstResponseTargetSecs: 7200,
+        })
+        const original = await fnOk<{ policyId: string | null }>(
+          admin,
+          'fetchDefaultSlaPolicyFn',
+          undefined,
+          { method: 'GET' }
+        )
+        try {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+          const actions: GraphNode[] = []
+          if (scenario === 'reopen')
+            actions.push({ id: 'open', type: 'action', action: { type: 'reopen' } })
+          actions.push(
+            { id: 'team', type: 'action', action: { type: 'assign_team', teamId: team.id } },
+            { id: 'deadline', type: 'action', action: { type: 'apply_sla', policyId: policy.id } },
+            { id: 'reply', type: 'message', body: doc(notice) }
+          )
+          await withWorkflows([triage(actions)], async ([id]) => {
+            const chat = await holdHandoff(request, page, admin, id, marker, noTransfer)
+            const parked = await waitForRun(chat, id, 'waiting')
+            const transfers = await supportDb()`SELECT id FROM assistant_involvements
+       WHERE conversation_id=${uuidOf(chat)} AND status='handed_off'`
+            expect(transfers).toHaveLength(noTransfer ? 0 : 1)
+            // Seed a completed prior session while this turn is still queued.
+            if (scenario === 'previous transfer') {
+              await supportDb()`INSERT INTO assistant_involvements
+        (id,conversation_id,triggered_by,status,handoff_reason,created_at,ended_at)
+        VALUES (gen_random_uuid(),${uuidOf(chat)},'workflow','handed_off','explicit_request',
+        now()-interval '2 hours', now()-interval '1 hour')`
+            }
+            if (scenario === 'spam')
+              await fnOk(admin, 'endConversationFn', { conversationId: chat, reason: 'spam' })
+            else if (scenario !== 'open')
+              await fnOk(admin, 'setConversationStatusFn', {
+                conversationId: chat,
+                status: 'closed',
+              })
+            const before = await conversationRow(chat)
+            if (scenario !== 'open') expect(before.resolved_at).toBeTruthy()
+            expect(await slaStampOf(uuidOf(chat))).toBeNull()
+            const asOf = new Date(Date.parse(String(parked.cursor.expiresAt)) + 1000)
+            await runSweep(request, 'workflow-sweep', { asOf })
+            const finished = await waitForRun(chat, id, 'done')
+            const events = await runEventKinds(finished.id)
+            expect(events.filter((e) => e === 'swept_assistant_expired')).toHaveLength(1)
+            expect(events).not.toContain('block_engaged')
+            expect(events).toContain('completed')
+            if (!noTransfer) await pendingHook(chat, 'assistant.handed_off')
+            const closed = scenario === 'closed' || scenario === 'spam'
+            expect((await conversationRow(chat)).priority).toBe('high')
+            expect
+              .soft(await conversationState(chat))
+              .toMatchObject({
+                status: closed ? 'closed' : 'open',
+                assignedTeam: closed ? null : team.id,
+              })
+            if (closed) expect.soft(await slaStampOf(uuidOf(chat))).toBeNull()
+            else expect.soft((await slaStampOf(uuidOf(chat)))?.policyId).toBe(policy.id)
+            if (closed)
+              expect.soft((await conversationRow(chat)).resolved_at).toEqual(before.resolved_at)
+            expect
+              .soft((await messagesOf(chat)).filter((m) => !m.is_internal && m.content === notice))
+              .toHaveLength(closed ? 0 : 1)
+            for (const skip of [
+              'assignment_skipped:closed',
+              'sla_skipped:closed',
+              'handoff_skipped:closed:message',
+            ])
+              expect.soft(events.filter((e) => e === skip)).toHaveLength(closed ? 1 : 0)
+          })
+        } finally {
+          await fnOk(admin, 'updateDefaultSlaPolicyFn', original)
+          await fnOk(admin, 'archiveSlaPolicyFn', { id: policy.id })
+        }
       } finally {
         await admin.dispose()
       }
