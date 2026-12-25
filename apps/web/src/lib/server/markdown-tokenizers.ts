@@ -416,9 +416,14 @@ function tokenizeOrderedList(
   let shift = 0
   let shifted = false
   let added = 0
-  // The lists and quotes of any kind the line being read is in, by how far each is indented.
-  const containers: { indent: number; count: number }[] = []
-  let depth = 0
+  // The most lists and quotes the line being read can be in, inside its numbered
+  // item. Only another numbered item is sure to end them. One inside another has
+  // its marker further right, so count the columns with a marker since the item
+  // began. The item's own line and the first with a marker under it lose their
+  // indent, so count each marker on those.
+  let unindented = 0
+  let underItem = false
+  const columns = new Set<number>()
   const lines = taken.split('\n')
   const shifts = lines.map((line) => {
     const match = ORDERED_ITEM.exec(line)
@@ -439,17 +444,18 @@ function tokenizeOrderedList(
       shifted ||= shift > 0
     }
     const spaces = shift > 0 && (item || /^\s+\S/.test(line)) ? shift : 0
-    const markers = CONTAINER_MARKERS.exec(line)?.[0]
-    if (markers) {
-      const indent = spaces + indentOf(line)
-      while (containers.length > 0 && containers[containers.length - 1]!.indent >= indent) {
-        depth -= containers.pop()!.count
-      }
-      const count = markers.match(CONTAINER_MARKER)!.length
-      containers.push({ indent, count })
-      depth += count
+    const markers = [...(CONTAINER_MARKERS.exec(line)?.[0] ?? '').matchAll(CONTAINER_MARKER)]
+    if (item) {
+      unindented = markers.length - 1
+      underItem = false
+      columns.clear()
+    } else if (!underItem) {
+      unindented += markers.length
+      underItem = markers.length > 0
+    } else {
+      for (const marker of markers) columns.add(marker.index)
     }
-    added += spaces * depth
+    added += spaces * (open.length + unindented + columns.size)
     return spaces
   })
   if (!shifted) return stock.tokenize(src, tokens, helper)
