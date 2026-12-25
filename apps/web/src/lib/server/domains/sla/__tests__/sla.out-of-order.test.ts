@@ -29,6 +29,7 @@ import {
   assistantInvolvements,
   conversationMessages,
   conversations,
+  jobQueue,
   officeHoursSchedules,
   principal,
   slaEvents,
@@ -1103,6 +1104,136 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
       nextResponseDueAt: iso('12:06'),
     })
   })
+
+  it.each([
+    'snoozed',
+    'older worker',
+    'warning',
+    'report',
+    'notification',
+    'unmarked',
+    'new question',
+    'answered',
+    'changed policy',
+  ] as const)(
+    'keeps only the customer clock through two automated updates (%s)',
+    async (scenario) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      const policy = () =>
+        createSlaPolicy({
+          name: 'Receipt ' + suffix(),
+          firstResponseTargetSecs: 7200,
+          nextResponseTargetSecs: scenario === 'snoozed' ? 7200 : 3600,
+          pauseOnSnooze: true,
+        })
+      const original = await policy()
+      await applySlaToConversation(id, original.id, at('10:05'))
+      await handoff(thread)
+      await recordSlaFromEvent(await write(thread, 'agent', '10:25'))
+      await recordSlaFromEvent(await write(thread, 'visitor', '10:30'))
+      const mark = async (fields: Partial<SlaApplied>) => {
+        await testDb
+          .update(conversations)
+          .set({ slaApplied: sql`${conversations.slaApplied} || ${JSON.stringify(fields)}::jsonb` })
+          .where(eq(conversations.id, id))
+      }
+      // Reporting and workflow delivery are separate sweeps.
+      if (scenario === 'report') await sweepOverdueSlaBreaches(at('11:31'))
+      else if (scenario === 'notification')
+        await mark({ nextResponseBreachTriggerFiredAt: iso('11:31') })
+      else if (scenario !== 'unmarked') await mark({ nextResponseWarningFiredAt: iso('10:50') })
+      // An older worker replaces the question but doesn't know it
+      // needs to clear a prior displacement.
+      if (scenario === 'older worker')
+        await mark({
+          displacedNextResponse: {
+            nextResponseCycleAt: iso('10:27'),
+            nextResponseDueAt: iso('11:27'),
+            nextResponseWarningOrigin: iso('10:05'),
+            nextResponseWarningFiredAt: null,
+            nextResponseBreachTriggerFiredAt: null,
+            nextResponseBreachedAt: null,
+          },
+        })
+      const originalClock = await stampOf(id)
+      const reminder = 'job_' + suffix()
+      if (scenario === 'snoozed') {
+        await testDb.insert(jobQueue).values({
+          jobId: reminder,
+          queue: 'workflow-sla-warning',
+          runAt: at('12:15'),
+          payload: {
+            progress: {},
+            leadMinutes: 15,
+            event: {
+              type: 'sla.approaching_breach',
+              timestamp: iso('10:50'),
+              data: {
+                clock: 'next_response',
+                conversationId: id,
+                dueAt: originalClock.nextResponseDueAt,
+              },
+            },
+          },
+        })
+      }
+      if (scenario === 'report') expect(originalClock.nextResponseBreachedAt).toBeTruthy()
+      await recordSlaFromEvent(await automaticMessage(thread, '11:35'))
+      await recordSlaFromEvent(await automaticMessage(thread, '11:36'))
+      // The ordinary policy still follows the latest update.
+      expect(await stampOf(id)).toMatchObject({
+        nextResponseCycleAt: iso('11:36'),
+        nextResponseDueAt: iso(scenario === 'snoozed' ? '13:36' : '12:36'),
+        nextResponseWarningFiredAt: null,
+      })
+      // Never copy the update's own reminder onto the customer question.
+      await mark({ nextResponseWarningFiredAt: iso('11:37') })
+      if (scenario === 'new question')
+        await recordSlaFromEvent(await write(thread, 'visitor', '11:38'))
+      if (scenario === 'answered') await recordSlaFromEvent(await write(thread, 'agent', '11:38'))
+      if (scenario === 'snoozed') {
+        await recordStatusChange('conversation', id, 'open', 'snoozed', at('11:37'))
+        await testDb
+          .update(conversations)
+          .set({ status: 'snoozed' })
+          .where(eq(conversations.id, id))
+        await pauseSlaOnSnooze(id, at('11:37'))
+        await recordStatusChange('conversation', id, 'snoozed', 'open', at('11:39'))
+        await testDb.update(conversations).set({ status: 'open' }).where(eq(conversations.id, id))
+        await resumeSlaFromSnooze(id, at('11:39'))
+      }
+      const current = scenario === 'changed policy' ? await policy() : original
+      await applySlaToConversation(id, current.id, at('11:40'), { fromAssistantHandoff: true })
+      const restored = await stampOf(id)
+      expect(restored.displacedNextResponse).toBeUndefined()
+      if (scenario === 'snoozed') {
+        const [job] = await testDb.select().from(jobQueue).where(eq(jobQueue.jobId, reminder))
+        expect(job.runAt).toEqual(at('12:17'))
+        expect(job.payload).toMatchObject({ event: { data: { dueAt: iso('12:32') } } })
+      }
+      if (scenario === 'answered' || scenario === 'changed policy' || scenario === 'new question') {
+        expect(restored.nextResponseWarningFiredAt).toBeFalsy()
+        if (scenario === 'answered') expect(restored.nextResponseDueAt).toBeFalsy()
+        if (scenario === 'new question') expect(restored.nextResponseCycleAt).toBe(iso('11:38'))
+        if (scenario === 'changed policy') {
+          expect(restored.policyId).toBe(current.id)
+          expect(restored.nextResponseCycleAt).toBe(iso('10:30'))
+          expect(restored.nextResponseDueAt).toBe(iso('11:30'))
+          expect(restored.nextResponseWarningOrigin).toBeUndefined()
+        }
+        return
+      }
+      expect(restored).toMatchObject({
+        nextResponseCycleAt: iso('10:30'),
+        nextResponseDueAt: iso(scenario === 'snoozed' ? '12:32' : '11:30'),
+        nextResponseWarningOrigin: iso('10:05'),
+        nextResponseWarningFiredAt: originalClock.nextResponseWarningFiredAt ?? null,
+        nextResponseBreachedAt: originalClock.nextResponseBreachedAt ?? null,
+        nextResponseBreachTriggerFiredAt: originalClock.nextResponseBreachTriggerFiredAt ?? null,
+      })
+    }
+  )
 
   it('keeps a pending warning through repeated handoffs only for the original clock', async () => {
     const thread = await seedThread()
