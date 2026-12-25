@@ -1209,6 +1209,11 @@ describe('code under a numbered item', () => {
     expect(typesOf(bullet)).toContain('codeBlock')
   })
 
+  test('code in a fence left of the text of its item keeps its own indent', () => {
+    const doc = markdownToTiptapJson('12. a\n\n   ~~~\n     b\n   ~~~')
+    expect(codeOf(doc)).toEqual(['  b'])
+  })
+
   test('a fence four spaces deeper than the text above it is indented code', () => {
     const doc = markdownToTiptapJson('1. a\n\n   b\n\n       ```\n       x\n       ```')
     expect(codeOf(doc)).toEqual(['```\nx\n```'])
@@ -1219,6 +1224,39 @@ describe('code under a numbered item', () => {
     const markdown = `1. a ${all.join('')}\n   \`\`\`\n      1. b\n   2. c\n   \`\`\`\n2. d`
     const words = textOf(markdownToTiptapJson(markdown)).replaceAll(/\s/g, '')
     expect(words).toBe(`a${all.join('')}bcd`)
+  })
+
+  /** The words of a document, each with the first word of the list item it is right under. */
+  const parents = (doc: JSONContent): Record<string, string> => {
+    const found: Record<string, string> = {}
+    const visit = (node: JSONContent, item: string, above: string) => {
+      const own = node.type === 'listItem' ? textOf(node).trim()[0]! : item
+      const outer = node.type === 'listItem' ? item : above
+      for (const word of node.text?.match(/\w+/g) ?? []) found[word] = word === own ? outer : own
+      for (const child of node.content ?? []) visit(child, own, outer)
+    }
+    visit(doc, '', '')
+    return found
+  }
+
+  test.each([
+    ['under a wide number', '10. a\n   - b\n     - c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['two spaces in', '1. a\n  - b\n    - c\n2. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['after a deeper one', '13. a\n      - b\n   - c\n     - d', { a: '', b: 'a', c: 'a', d: 'c' }],
+    ['with text under it', '10. a\n   - b\n\n     c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    [
+      'with code under it',
+      '10. a\n   - b\n     ```\n     c\n     ```\n11. d',
+      { a: '', b: 'a', c: 'b', d: '' },
+    ],
+  ])('what is under a bullet left of the text of its item stays there: %s', (_name, md, under) => {
+    expect(parents(markdownToTiptapJson(md))).toEqual(under)
+  })
+
+  test('code above such a bullet is still kept as it was written', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   run\n   ```\n  - b\n    - c\n2. d')
+    expect(codeOf(doc)).toEqual(['run'])
+    expect(parents(doc)).toEqual({ a: '', run: 'a', b: 'a', c: 'b', d: '' })
   })
 
   test('text under a bullet indented with a tab stays under it', () => {

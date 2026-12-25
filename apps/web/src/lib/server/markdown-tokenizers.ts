@@ -506,6 +506,10 @@ function readOrderedList(
   const extras: number[] = []
   const itemOf: number[] = []
   let current = 0
+  // Whether a list, quote or fence under the item started left of the item's text. The
+  // stock tokenizer takes the whole indent off that line, so the lines after it stay as
+  // they are, in line with it.
+  let shallow = false
   const numbered = new Set<number>()
   const lines = taken.split('\n')
   const shifts = lines.map((line, i) => {
@@ -563,7 +567,10 @@ function readOrderedList(
     const under = !item && !blank && /^ +/.test(line) ? /^ +/.exec(line)![0].length - content : -1
     const extra = under < 0 ? 0 : 1 + Math.min(under, (from ?? fence)?.deeper ?? 0)
     if (!item && !blank && /^\s*\t/.test(line)) tabbed.add(current)
-    extras.push(extra)
+    if (item) shallow = false
+    else if (!from && under < 0 && line.startsWith(' ') && (markers.length > 0 || FENCE.test(line)))
+      shallow = true
+    extras.push(shallow ? 0 : extra)
     itemOf.push(current)
     return spaces
   })
