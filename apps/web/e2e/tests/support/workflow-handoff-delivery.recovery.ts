@@ -165,6 +165,12 @@ for (const [queued, at, model, edit, spam] of [
   [false, 'no restart', false, 'during'],
   [true, 'no restart', false, 'during'],
   [false, 'no restart'],
+  [false, 'during classification', false, 'unset before', true],
+  [true, 'during classification', false, 'unset before', true],
+  [false, 'during classification', false, 'unset during', true],
+  [true, 'during classification', false, 'unset during', true],
+  [false, 'during classification', false, 'unset blocked', true],
+  [true, 'during classification', false, 'unset blocked', true],
   [false, 'during classification'],
   [false, 'after dispatch'],
   [true, 'no restart'],
@@ -346,7 +352,32 @@ for (const [queued, at, model, edit, spam] of [
               : spam && edit !== 'different' && edit !== 'corrected'
                 ? prediction
                 : def.options!.find((o) => o.id !== prediction)!.id
+          const unset =
+            edit === 'unset before' || edit === 'unset during' || edit === 'unset blocked'
+          const spamChanges =
+            () => sql`SELECT j.payload#>>'{event,data,source}' AS writer FROM job_queue j
+                WHERE j.queue='workflow-dispatch' AND j.status='succeeded'
+                  AND j.payload#>>'{event,type}'='conversation.attribute_changed' AND j.payload#>>'{event,data,key}'='spam'
+                  AND j.payload#>>'{event,data,conversationId}'=${chat}`
+          const chooseSpam = (value: string | null) =>
+            fnOk(admin, 'setConversationAttributeValueFn', { conversationId: chat, key, value })
           if (at === 'during classification') {
+            if (unset) {
+              // Seed a real selection before the retry reads the chat. Settle
+              // its events before stopping the app so we isolate the AI write.
+              await chooseSpam(prediction)
+              expect(await issue()).toBe(prediction)
+              if (edit === 'unset before') {
+                await chooseSpam(null)
+                expect(await issue()).toBeNull()
+              }
+              const expected = edit === 'unset before' ? 2 : 1
+              await pollFor(
+                'manual choices through the workflow worker before the restart',
+                async () => ((await spamChanges()).length === expected ? true : null),
+                { timeoutMs: 32000 }
+              )
+            }
             await app.crash()
 
             await fakeAi.waitForHeldAnswer(fullCheck)
@@ -354,7 +385,14 @@ for (const [queued, at, model, edit, spam] of [
             await fakeAi.releaseAnswer(fullCheck)
             // The held call was consumed by the stopped server. Only the
             // recovery job can classify this thread before the branch runs.
-            await fakeAi.script({ marker: fullCheck, times: 1, json: result })
+            await fakeAi.script({
+              marker: fullCheck,
+              times: 1,
+              holdClassification: unset,
+              json: unset
+                ? { results: [{ key, optionId: null, reasoning: 'No clear indication' }] }
+                : result,
+            })
           } else {
             const release = () => fakeAi.releaseAnswer(fullCheck)
             if (edit) {
@@ -406,6 +444,18 @@ for (const [queued, at, model, edit, spam] of [
         WHERE status='running' AND queue IN ('workflow-assistant-turn',${delivery})
         AND payload->>'conversationId'=${chat}`
             await app.start(request)
+            if (unset) {
+              await fakeAi.waitForHeldAnswer(fullCheck)
+              try {
+                if (edit === 'unset during') {
+                  expect(await issue()).toBe(prediction)
+                  await chooseSpam(null)
+                  expect(await issue()).toBeNull()
+                }
+              } finally {
+                await fakeAi.releaseAnswer(fullCheck)
+              }
+            }
           }
           // Once the provider has started, a stopped assistant turn can
           // deliberately finish in review. Never mask a different failure or
@@ -466,7 +516,9 @@ for (const [queued, at, model, edit, spam] of [
           const publicCount = await count()
 
           expect(publicCount).toBe(1)
-          expect.soft(await issue()).toBe(edit ? chosen : prediction)
+          expect
+            .soft(await issue())
+            .toBe(unset && edit !== 'unset blocked' ? null : edit ? chosen : prediction)
           if (spam) {
             const edits = await sql`SELECT payload->>'source' AS writer FROM events
               WHERE entity_id=${chat} AND type='conversation.attribute_changed' AND payload->>'key'='spam'`
@@ -476,6 +528,23 @@ for (const [queued, at, model, edit, spam] of [
             const notes = await sql`SELECT id FROM conversation_messages
               WHERE conversation_id=${toUuid(chat as ConversationId)} AND is_internal
                 AND content LIKE 'Quackback AI classified this conversation:%'`
+            if (unset) {
+              const held = edit === 'unset blocked'
+              const writers = held ? ['teammate'] : ['teammate', 'teammate']
+              const dispatched = await spamChanges()
+              expect.soft(edits.map((e) => e.writer)).toEqual(writers)
+              expect.soft(dispatched.map((e) => e.writer)).toEqual(writers)
+              expect.soft(row).toMatchObject({ writer: held ? 'teammate' : null, status: 'open' })
+              expect(notes).toHaveLength(0)
+              expect(after).toMatchObject({
+                states: ['handed_off'],
+                handoffs: 1,
+                events: 1,
+                dispatch: ['succeeded'],
+                outcomes: ['done'],
+              })
+              return
+            }
             const writer = edit === 'cleared' ? null : edit ? 'teammate' : 'ai'
             expect
               .soft(edits.map((e) => e.writer).sort())

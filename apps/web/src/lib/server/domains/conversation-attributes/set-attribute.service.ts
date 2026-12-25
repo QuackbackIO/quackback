@@ -132,7 +132,7 @@ export async function setConversationAttribute(
   src: ConversationAttributeSource,
   viewer?: Actor
 ): Promise<Record<string, JsonValue>> {
-  return (await writeConversationAttribute(target, key, value, src, viewer)).attributes
+  return (await writeConversationAttribute(target, key, value, src, { viewer })).attributes
 }
 
 /** Only the classifier needs to know whether its write won. A concurrent
@@ -142,7 +142,9 @@ export async function applyAiClassification(
   key: string,
   optionId: string | null
 ): Promise<boolean> {
-  const result = await writeConversationAttribute({ conversationId }, key, optionId, 'ai')
+  const result = await writeConversationAttribute({ conversationId }, key, optionId, 'ai', {
+    skipMissingClear: true,
+  })
   return result.written
 }
 
@@ -151,7 +153,7 @@ async function writeConversationAttribute(
   key: string,
   value: unknown,
   src: ConversationAttributeSource,
-  viewer?: Actor
+  { viewer, skipMissingClear }: { viewer?: Actor; skipMissingClear?: boolean }
 ) {
   const def = await db.query.conversationAttributeDefinitions.findFirst({
     where: eq(conversationAttributeDefinitions.key, key),
@@ -191,6 +193,11 @@ async function writeConversationAttribute(
 
     // jsonb is JSON-safe by construction, hence the serializable value type.
     const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    // A classifier can finish after someone else cleared the field. Only
+    // the writer that removed it should get a change event and a note.
+    if (skipMissingClear && normalized === null && !Object.hasOwn(current, key)) {
+      return { attributes: current, written: false }
+    }
     if (src === 'ai' && attributeHasValue(current[key])) {
       // Occupied by teammate/workflow/customer or a legacy value of unknown
       // provenance: AI only overwrites its own writes.
