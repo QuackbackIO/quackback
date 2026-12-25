@@ -25,6 +25,9 @@ const stockUnderline = Underline.config.markdownTokenizer!
 /** A tokenizer an extension gives the parser, or the function that tells it where one could start. */
 type ExtensionFunction = (this: unknown, ...args: unknown[]) => unknown
 
+/** One of the parser's own rules for a block: what it finds at the start of the text. */
+type BlockRule = (this: { lexer: unknown }, src: string) => MarkdownToken | undefined
+
 /** The parts of the parser library this module reaches into. */
 interface ParserLibrary {
   /** The options every parse is run with, replaced whenever an extension is registered. */
@@ -36,7 +39,9 @@ interface ParserLibrary {
       startInline?: ExtensionFunction[]
     }
   }
+  Tokenizer: { prototype: { list: BlockRule; blockquote: BlockRule } }
   Lexer: {
+    prototype: { blockTokens: (this: unknown, ...args: unknown[]) => unknown }
     rules: {
       block: {
         gfm: {
@@ -382,6 +387,9 @@ const LINES_ONLY = {
 /** What could be an ordered item: its indent, and its marker with the space after it. */
 const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
 
+/** The end of a line, before one that starts with the mark of a quote. */
+const NEXT_QUOTE_LINE = /\n {0,3}>/
+
 /** A line that opens or closes a code fence, after any bullets it is the text of. */
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/
 
@@ -683,6 +691,7 @@ const QUICK_READ_DISCOUNT = 32
 const TITLE_READ_DISCOUNT = 4
 const TABLE_LINE_COST = 32
 const QUOTE_LINE_COST = 4
+const QUOTED_LIST_DISCOUNT = 4
 const LONG_QUOTE = 5_000
 const LONG_QUOTE_LINE_COST = 24
 const MANAGER_READ_DISCOUNT = 4
@@ -1057,6 +1066,43 @@ export function measureRereading(parse: () => unknown): number {
 const ADDRESS_RUN = /[a-zA-Z0-9.!#$%&'*+/=?_`{|}~-]*/y
 const ADDRESS_CHARACTER = /[a-zA-Z0-9.!#$%&'*+/=?_`{|}~-]/
 
+/** How far the parser's rule for quotes has read one, once it reads the block the quote ends with again. */
+interface QuoteRead {
+  /** The quote, as the rule found it in the source. */
+  text: string
+  /** What was left of it after the block last read again, or null while there is none. */
+  left: string | null
+  /** What the rule read of that since, in turn. */
+  linesRead: string[]
+}
+
+/** A further line of a quote with nothing on it but its `>`. */
+const EMPTY_QUOTE_LINE = /\n {0,3}>[ \t]*(?=\n|$)/y
+
+function readAgain(quote: QuoteRead, src: string, block: MarkdownToken): void {
+  quote.left = src.slice(block.raw!.length)
+  quote.linesRead = []
+}
+
+/**
+ * The part of a quote its rule read. The rule only stops at the end of a
+ * line, and drops the `>` of a line but never the line, so the lines it had
+ * left are as many as the source has after that part. A quote in it can stop
+ * before empty lines that are still this one's: left out, they would start
+ * another quote, and take in the text after them.
+ */
+function quoteSource({ text, left, linesRead }: QuoteRead): string {
+  // What was left starts in the line the block stopped in, and so does the first piece read of it.
+  let lines = lineCount(left!) - (linesRead.length ? 0 : 1)
+  for (const piece of linesRead) lines -= lineCount(piece)
+  let end = text.length
+  while (text[end - 1] === '\n') end--
+  for (; lines > 0; lines--) end = text.lastIndexOf('\n', end - 1)
+  EMPTY_QUOTE_LINE.lastIndex = end
+  while (EMPTY_QUOTE_LINE.test(text)) end = EMPTY_QUOTE_LINE.lastIndex
+  return text.slice(0, end)
+}
+
 function countRereading<T>(
   limit: number,
   parse: () => T,
@@ -1087,6 +1133,9 @@ function countRereading<T>(
     charge(stop.index)
     return exec.call(this, text)
   }
+  // The quote whose rule is running, unless the parser is reading the blocks in
+  // it: only then does a call of a rule come from the quote's.
+  let quoteRead: QuoteRead | null = null
   // Each of these four has a match whenever the text starts as it wants.
   // Finding none there, the engine gave up on the rule.
   function paragraph(this: RegExp, text: string): RegExpExecArray | null {
@@ -1097,6 +1146,7 @@ function countRereading<T>(
   function quote(this: RegExp, text: string): RegExpExecArray | null {
     const found = exec.call(this, text)
     if (found) {
+      if (quoteRead) quoteRead.text = found[0]
       const lines = lineCount(found[0])
       charge(
         found[0].length + lines * (lines > LONG_QUOTE ? LONG_QUOTE_LINE_COST : QUOTE_LINE_COST)
@@ -1227,6 +1277,8 @@ function countRereading<T>(
   attach(UNDERLINE_READ_RULE, underlineRead)
   const outer = chargeParse
   chargeParse ??= charge
+  // The list a block extension last read.
+  let listRead = ''
   // The parser offers every block and every run of text to each extension's
   // tokenizer, and asks each where its next one could start: the deadline is
   // checked at every one of those calls, whichever extension it belongs to.
@@ -1243,9 +1295,75 @@ function countRereading<T>(
     list?.forEach((extension, at) => {
       list[at] = function (this: unknown, ...args: unknown[]) {
         checkDeadline()
-        return extension.apply(this, args)
+        const token = extension.apply(this, args)
+        if (list === extensions?.block) {
+          const { type, raw } = (token ?? {}) as Partial<MarkdownToken>
+          if (type === 'list') listRead = raw ?? ''
+        }
+        return token
       }
       restore.push(() => (list[at] = extension))
+    })
+  }
+  // When text goes on after a quote that ends with a list, the quote's rule
+  // reads that list again, with the lines after it, by the list's rule. Two
+  // things go wrong there:
+  // - It fails if the list's rule finds none. That rule does not know letters,
+  //   or a number with only a space after it. The extensions do, so offer them
+  //   the list up to the next line of the quote, where the rule would stop.
+  // - What it says it read is then longer than what it did read. The parser goes
+  //   on after that many characters, and would leave out the start of what
+  //   follows the quote. So work it out from the lines the rule had left.
+  const tokenizer = LIBRARY.Tokenizer.prototype
+  const lexer = LIBRARY.Lexer.prototype
+  const { list: listRule, blockquote: quoteRule } = tokenizer
+  const { blockTokens } = lexer
+  if (extensions?.block) {
+    const { block } = extensions
+    lexer.blockTokens = function (...args) {
+      const around = quoteRead
+      if (around?.left != null) around.linesRead.push(args[0] as string)
+      quoteRead = null
+      try {
+        return blockTokens.apply(this, args)
+      } finally {
+        quoteRead = around
+      }
+    }
+    tokenizer.blockquote = function (src) {
+      const around = quoteRead
+      const reading: QuoteRead = (quoteRead = { text: '', left: null, linesRead: [] })
+      try {
+        const found = quoteRule.call(this, src)
+        if (found && reading.left !== null) found.raw = quoteSource(reading)
+        // A quote that ends with a quote reads that one again as well.
+        if (found && around) readAgain(around, src, found)
+        return found
+      } finally {
+        quoteRead = around
+      }
+    }
+    tokenizer.list = function (src) {
+      const found = listRule.call(this, src) ?? listByExtension(this.lexer, src)
+      if (found && quoteRead) readAgain(quoteRead, src, found)
+      return found
+    }
+    const listByExtension = (from: unknown, src: string): MarkdownToken | undefined => {
+      if (!quoteRead) return undefined
+      // The parser puts all that is left of the quote together for each such list.
+      charge(Math.ceil(src.length / QUOTED_LIST_DISCOUNT))
+      const next = src.slice(listRead.length).search(NEXT_QUOTE_LINE)
+      const again = next === -1 ? src : src.slice(0, listRead.length + next)
+      for (const extension of block) {
+        const token = extension.call({ lexer: from }, again, []) as MarkdownToken | undefined
+        if (token) return token
+      }
+      return undefined
+    }
+    restore.push(() => {
+      tokenizer.list = listRule
+      tokenizer.blockquote = quoteRule
+      lexer.blockTokens = blockTokens
     })
   }
   try {
