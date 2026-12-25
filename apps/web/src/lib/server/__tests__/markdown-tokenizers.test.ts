@@ -33,7 +33,13 @@ const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
     rules: { block: { gfm: Record<string, RegExp> }; inline: { gfm: Record<string, RegExp> } }
     prototype: { blockTokens: (src: string, ...rest: unknown[]) => unknown }
   }
-  Tokenizer: { prototype: { emStrong: (src: string) => unknown; link: (src: string) => unknown } }
+  Tokenizer: {
+    prototype: {
+      emStrong: (src: string) => unknown
+      link: (src: string) => unknown
+      list: (src: string) => unknown
+    }
+  }
 }
 
 /** Observe rule calls without retaining their arguments. */
@@ -1146,6 +1152,38 @@ describe('text that goes on after a quote ending with a list', () => {
     const [quote] = markdownToTiptapJson('> > a. x\nc').content!
     expect(quote!.content![0]!.type).toBe('blockquote')
     expect(textOf(quote!)).toBe('x\nc')
+  })
+
+  describe("puts the library's own list rule back", () => {
+    const rules = library.Tokenizer.prototype
+    const fail = () => {
+      throw new Error('stopped')
+    }
+
+    test('after an error inside a parse', () => {
+      const stock = rules.list
+      let during: unknown
+      const parse = () => {
+        during = rules.list
+        fail()
+      }
+      expect(() => withRereadingLimit(1_000, parse)).toThrow('stopped')
+      expect(during).not.toBe(stock)
+      expect(rules.list).toBe(stock)
+    })
+
+    test('after a parse inside a parse, and not before', () => {
+      const stock = rules.list
+      withRereadingLimit(1_000, () => {
+        const during = rules.list
+        expect(during).not.toBe(stock)
+        withRereadingLimit(1_000, () => {})
+        expect(rules.list).toBe(during)
+        expect(() => withRereadingLimit(1_000, fail)).toThrow('stopped')
+        expect(rules.list).toBe(during)
+      })
+      expect(rules.list).toBe(stock)
+    })
   })
 })
 
