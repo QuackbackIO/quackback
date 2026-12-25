@@ -263,10 +263,7 @@ describe('reviewed imports', () => {
   })
   const invalidArticles: [string, Partial<DocsInput['records'][number]>][] = [
     ['IMPORT_LOCALE', { locale: 'fr' }],
-    [
-      'IMPORT_CODE',
-      { content: '- Example\n\n\t~~~text\n  const title = "example"\n\t~~~\n', links: [] },
-    ],
+    ['IMPORT_CODE', { content: '1. Example\n\n  > ~~~text\n  > quoted\n  > ~~~\n', links: [] }],
     ['IMPORT_ASSET', { content: '![Diagram](https://example.test/diagram.png)', links: [] }],
     ['IMPORT_LINK', { content: '[Missing](other.md)', links: [] }],
     ['IMPORT_LINK', { content: '[Local](#missing)', links: [] }],

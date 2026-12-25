@@ -30,7 +30,14 @@ import { readMapping } from './mapping'
 import { batchLabel, batchSummary, sourceRecords } from './batches'
 import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
-import { diffDraft, validateChanges, updateSummary, updateWarnings } from './drafts'
+import {
+  diffDraft,
+  draftPlanAdvice,
+  explainArticleConflict,
+  validateChanges,
+  updateSummary,
+  updateWarnings,
+} from './drafts'
 import { selection, selectionBlockers } from './prepare'
 import { safeImportLabel } from './report'
 
@@ -115,7 +122,7 @@ function review(value: unknown, workspace: string): Review {
   return value as unknown as Review
 }
 
-function approvalWarnings(v: Review) {
+function approvalWarnings(v: Review, profileFlag: string) {
   const visibility = v.destination.visibility
   const audience =
     visibility === 'public'
@@ -128,15 +135,15 @@ function approvalWarnings(v: Review) {
   return [
     audience,
     'There is no import undo command. Check the destination and counts before you approve.',
-    ...updateWarnings(v),
+    ...updateWarnings(v, profileFlag),
   ]
 }
 
-function updateMeta(v: Review) {
-  return v.updates?.length ? { warnings: approvalWarnings(v) } : {}
+function updateMeta(v: Review, warnings: string[]) {
+  return v.updates?.length ? { warnings } : {}
 }
 
-function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
+function summary(origin: string, v: Review, warnings: string[]) {
   const d = v.destination
   return [
     'Workspace    ' + origin + ' · ' + v.workspaceId,
@@ -169,31 +176,6 @@ function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
 
 // Switching languages can swap in a translation or relabel an article (a record
 // conflict). A draft can also keep its old language and block the whole update.
-function explainArticleConflict(error: unknown, step: 'plan' | 'review', replacing: boolean) {
-  if (!(error instanceof Problem) || error.code !== 'import_target_changed') return
-
-  const language =
-    'Run quackback settings get languages and check defaultLanguage. If it changed, ask a workspace admin whether to restore the original main language.'
-  if (error.details.record !== undefined) {
-    error.details.hint = [
-      error.details.hint,
-      'A change to the main workspace language can also cause this.',
-      language,
-    ]
-      .filter(Boolean)
-      .join(' ')
-  } else if (replacing) {
-    const mapping =
-      step === 'plan'
-        ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
-        : ''
-    error.details.hint =
-      mapping +
-      'The main workspace language must match each draft you replace. A new plan cannot change the draft language. ' +
-      language
-  }
-}
-
 async function plan(source: string, opts: Options): Promise<Result> {
   if (!opts.map || !opts.out)
     usage('Use --map with a reviewed mapping and --out with a new plan filename.')
@@ -208,10 +190,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       usage(
         'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
       )
-    const website = await websitePlan(source, map, opts).catch((error: unknown) => {
-      explainArticleConflict(error, 'plan', !!opts.updateDrafts)
-      throw error
-    })
+    const website = await websitePlan(source, map, opts)
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
     const v = review(website.review, destination.workspaceId)
@@ -233,14 +212,15 @@ async function plan(source: string, opts: Options): Promise<Result> {
         meta: { planId: v.planId, snapshot: v.snapshot },
       })
     await writeJson(opts.out, { version: 1, kind, destination, review: v })
+    const warnings = approvalWarnings(v, website.profileFlag)
     return {
       data: v,
-      meta: { ...meta, planWritten: true, ...updateMeta(v) },
+      meta: { ...meta, planWritten: true, ...updateMeta(v, warnings) },
       exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
       human:
         human +
         '\n' +
-        summary(destination.origin, v) +
+        summary(destination.origin, v, warnings) +
         '\nPrivate reference saved. Nothing has been applied.',
     }
   }
@@ -282,14 +262,15 @@ async function plan(source: string, opts: Options): Promise<Result> {
       {
         hint:
           inputs.kind === 'post'
-            ? 'Check importPosts with quackback auth status. Staging needs write:settings, settings.manage and feedback permissions for reading private posts, creating posts and setting authors.'
-            : 'Check importDrafts with quackback auth status. Staging needs write:settings, settings.manage and Help Center management access.',
+            ? `Run quackback auth status${client.profileFlag} to check importPosts. Staging needs write:settings, settings.manage and feedback permissions for reading private posts, creating posts and setting authors.`
+            : `Run quackback auth status${client.profileFlag} to check importDrafts. Staging needs write:settings, settings.manage and Help Center management access.`,
       }
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
   const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
     // Add the hint before wrapping a numbered error with its source file.
-    if (inputs.kind === 'article') explainArticleConflict(error, 'plan', !!opts.updateDrafts)
+    if (inputs.kind === 'article')
+      explainArticleConflict(error, 'plan', !!opts.updateDrafts, client.profileFlag)
     // The server counts from one within the submitted plan. Use the same
     // source numbers as the offline report. Never send local paths to the server.
     if (
@@ -359,6 +340,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
   // identifies the staged changes when the caller applies this plan.
   const artifact = { version: 1, kind, destination, review: v, ...(batch ? { batch } : {}) }
   await writeJson(opts.out, artifact)
+  const warnings = approvalWarnings(v, client.profileFlag)
   return {
     data: v,
     meta: {
@@ -366,7 +348,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       uploaded: true,
       planWritten: true,
       applied: false,
-      ...updateMeta(v),
+      ...updateMeta(v, warnings),
       ...(batch ? { batch } : {}),
     },
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
@@ -375,7 +357,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       (batch && 'reordered' in batch && batch.reordered
         ? 'Linked articles stay together. New drafts can appear in a different order.\n'
         : '') +
-      summary(client.origin, v) +
+      summary(client.origin, v, warnings) +
       (batch
         ? '\nThe private plan file includes the batch ID and plan ID. This command did not apply changes.'
         : '\nPrivate reference saved. Nothing has been applied.'),
@@ -428,8 +410,7 @@ async function loadPlan(
   const artifact = await readArtifact(file, kind)
   const expected = artifact.destination as Target
   const saved = review(artifact.review, expected.workspaceId)
-  if (syncOnly && (saved.kind !== 'article' || !saved.updates))
-    usage('Use a draft sync review from quackback docs plan.')
+  if (syncOnly && (saved.kind !== 'article' || !saved.updates)) usage(draftPlanAdvice)
   const client = await connect(opts)
   // For apply, these reads happen before approval. A lost write response needs reconciliation.
   function readError(error: unknown): never {
@@ -463,7 +444,12 @@ async function loadPlan(
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
   const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
-  await confirm(summary(client.origin, current, []), opts, client, approvalWarnings(current))
+  await confirm(
+    summary(client.origin, current, []),
+    opts,
+    client,
+    approvalWarnings(current, client.profileFlag)
+  )
   try {
     const result = await client.request(runs, {
       method: 'POST',
@@ -482,7 +468,7 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
     if (problem.code === 'invalid_response') problem = uncertain()
     if (problem.exit !== 12) {
       if (current.kind === 'article')
-        explainArticleConflict(problem, 'review', !!current.updates?.length)
+        explainArticleConflict(problem, 'review', !!current.updates?.length, client.profileFlag)
       throw problem
     }
     return {
@@ -702,7 +688,7 @@ export function transferCommands(): Spec[] {
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
         return diffDraft(client, current, opts).catch((error: unknown) => {
-          explainArticleConflict(error, 'review', true)
+          explainArticleConflict(error, 'review', true, client.profileFlag)
           throw error
         })
       },

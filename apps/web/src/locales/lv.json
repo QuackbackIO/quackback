@@ -7700,6 +7700,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Šī loma nav piešķirta nevienam. Tā tiks neatgriezeniski noņemta.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Pārcelt dalībniekus uz",
   "admin.settings.workspace.roleEditor.chooseARole": "Izvēlieties lomu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Izvēlieties iebūvētu lomu.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Iebūvētās lomas",
   "admin.settings.workspace.roleEditor.cancel2": "Atcelt",
   "admin.settings.workspace.roleEditor.deleting": "Dzēš…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Dzēst lomu",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Pēc {days} dienām",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Neatgriezeniski dzēsta",
   "admin.settings.workspace.workspaceDangerCard.restore": "Līdz tam to varat atjaunot no sava Quackback paneļa.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Līdz tam to varat atjaunot no sava Quackback paneļa. Ja to atjaunosiet pirms plāna beigām, plāns atkal tiks atjaunots.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsu plāns netiks atjaunots. Jūsu neapmaksātais rēķins joprojām ir jāapmaksā."
 }

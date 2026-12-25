@@ -7780,6 +7780,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "沒有人擁有此角色。它將被永久刪除。",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "將成員重新指派至",
   "admin.settings.workspace.roleEditor.chooseARole": "選擇角色",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "請選擇內建角色。",
+  "admin.settings.workspace.roleEditor.builtInRoles": "內建角色",
   "admin.settings.workspace.roleEditor.cancel2": "取消",
   "admin.settings.workspace.roleEditor.deleting": "正在刪除…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "刪除角色",
@@ -11942,5 +11944,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天後",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久刪除",
   "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以從主控台還原。",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "在此之前，你可以從主控台還原。如果在方案到期前還原，方案將重新續訂。",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你的方案不會續訂。你未付的帳單仍需支付。"
 }
