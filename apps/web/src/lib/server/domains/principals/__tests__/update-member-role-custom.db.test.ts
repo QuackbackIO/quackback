@@ -14,6 +14,8 @@ import {
   principal,
   principalRoleAssignments,
   roles,
+  session,
+  settings,
   teams,
   user,
 } from '@/lib/server/db'
@@ -127,19 +129,45 @@ describe.skipIf(!fixture.available)('updateMemberRole — custom grants (real Po
 
     it('does not let a portal user join the team on a locked custom role', async () => {
       const acting = await seedTeammate('admin')
-      const { principalId } = await seedTeammate('user')
+      const { principalId, userId } = await seedTeammate('user')
+      // A successful promotion locks the workspace seat ledger.
+      if (!(await testDb.query.settings.findFirst({ columns: { id: true } }))) {
+        await testDb.insert(settings).values({
+          id: createId('workspace'),
+          name: 'Test',
+          slug: 'test',
+          createdAt: new Date(),
+        })
+      }
       const locked = await insertCustomRole()
-      vi.spyOn(planLimits, 'isCapEnforced').mockResolvedValue(true)
-      await expect(
+      await testDb.update(user).set({ emailVerified: true }).where(eq(user.id, userId))
+      await testDb.insert(session).values({
+        id: `sess-${suffix()}`,
+        token: `tok-${suffix()}`,
+        userId,
+        scope: 'portal',
+        expiresAt: new Date(Date.now() + 86_400_000),
+        updatedAt: new Date(),
+      })
+      const limit = vi.spyOn(planLimits, 'isCapEnforced').mockResolvedValue(true)
+      const promote = () =>
         updateMemberRole(principalId, 'member', acting.principalId, null, undefined, {
           assignRoleId: locked,
           granterPermissions: ALL_PERMISSIONS,
           granterRole: 'admin',
         })
-      ).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED', statusCode: 402 })
+      await expect(promote()).rejects.toMatchObject({
+        code: 'CUSTOM_ROLES_LOCKED',
+        statusCode: 402,
+      })
       const [row] = await testDb.select().from(principal).where(eq(principal.id, principalId))
       expect(row.role).toBe('user')
       expect(await workspaceAssignmentKeys(principalId)).toEqual([])
+
+      // The same signed-in person qualifies once the plan permits the role.
+      limit.mockResolvedValue(false)
+      await promote()
+      expect(await workspaceAssignmentKeys(principalId)).toEqual([locked])
     })
 
     it('does not turn a team-only grant into a locked workspace role', async () => {
