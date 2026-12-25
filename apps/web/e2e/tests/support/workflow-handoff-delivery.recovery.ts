@@ -57,12 +57,42 @@ async function observed(chat: string, workflowId: string, destination: string) {
     turns: turns.map((x) => [x.status, x.attempts]),
   }
 }
+
+// The application can stop with other jobs on the same chat in flight.
+// Hold the subscriber lookup so a real dispatch job still owns its lease.
+async function crashDuringEvent(chat: string, changePriority: () => Promise<unknown>) {
+  const sql = supportDb()
+  return sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='40s'`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    await tx`LOCK TABLE webhooks IN ACCESS EXCLUSIVE MODE`
+    await changePriority()
+    const job = await pollFor(
+      'the priority event to reach the subscriber lookup',
+      async () => {
+        const [row] = await sql<{ id: string; attempts: number }[]>`
+        SELECT j.job_id AS id, j.attempts FROM job_queue j
+        JOIN events e ON e.event_id=j.payload->>'eventId'
+        WHERE j.queue='event-dispatch' AND j.status='running' AND j.locked_until>now()
+          AND e.entity_id=${chat} AND e.type='conversation.priority_changed' AND e.published_at IS NULL
+          AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+            AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%webhooks%')`
+        return row
+      },
+      { timeoutMs: 15000 }
+    )
+    await app.crash()
+    return job
+  })
+}
+
 for (const [queued, at, model] of [
   [false, 'no restart'],
   [false, 'during classification'],
   [false, 'after dispatch'],
   [true, 'no restart'],
   [true, 'during classification'],
+  [true, 'with another event in flight'],
   [false, 'during classification', true],
   [true, 'during classification', true],
   [false, 'no restart', true],
@@ -219,8 +249,14 @@ for (const [queued, at, model] of [
           if (queued) expect(initialTurns.length).toBeGreaterThan(0)
           else expect(initialTurns).toHaveLength(0)
           if (unused) expect(await runsFor(chat, unused)).toHaveLength(0)
-          if (at === 'during classification') {
-            await app.crash()
+          const busy = at === 'with another event in flight'
+          let priorityEvent: Awaited<ReturnType<typeof crashDuringEvent>> | undefined
+          if (at === 'during classification' || busy) {
+            if (busy) {
+              priorityEvent = await crashDuringEvent(chat, () =>
+                fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
+              )
+            } else await app.crash()
 
             await fakeAi.waitForHeldAnswer(fullCheck)
             expect(await observed(chat, id, team.id)).toMatchObject(initial)
@@ -259,7 +295,7 @@ for (const [queued, at, model] of [
           // Once the provider has started, a stopped assistant turn can
           // deliberately finish in review. Never mask a different failure or
           // require a second call to the provider to recover the handoff.
-          const interrupted = queued && at === 'during classification'
+          const interrupted = queued && (at === 'during classification' || busy)
           const idle = async () =>
             pollFor(
               'all conversation jobs settled',
@@ -278,6 +314,15 @@ for (const [queued, at, model] of [
               { timeoutMs: 35000 }
             )
           await idle()
+          if (priorityEvent) {
+            const published =
+              await sql`SELECT j.status,j.attempts,e.published_at IS NOT NULL AS published
+              FROM job_queue j JOIN events e ON e.event_id=j.payload->>'eventId'
+              WHERE j.job_id=${priorityEvent.id}`
+            expect(published).toEqual([
+              { status: 'succeeded', attempts: priorityEvent.attempts + 1, published: true },
+            ])
+          }
           for (const minutes of [0, 65]) {
             const sweep = await runSweep(request, 'workflow-sweep', {
               asOf: new Date(Date.now() + minutes * 60_000),
