@@ -389,11 +389,13 @@ const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/
 const CONTAINER_MARKERS = /^\s*(?:(?:[-+*]|[a-z\d]+[.)])(?:\s+|$)|>\s*)+/i
 const CONTAINER_MARKER = /[-+*>.)]/g
 
-/** A character for private use that `text` does not have. */
-function unusedCharacter(text: string): string {
-  let code = 0xe000
-  while (text.includes(String.fromCharCode(code))) code++
-  return String.fromCharCode(code)
+/** A character for private use that `text` does not have, if there is one. */
+function unusedCharacter(text: string): string | undefined {
+  for (let code = 0xe000; code <= 0xf8ff; code++) {
+    const character = String.fromCharCode(code)
+    if (!text.includes(character)) return character
+  }
+  return undefined
 }
 
 /**
@@ -472,8 +474,15 @@ function hideNumber(line: string, mark: string): string {
   return line.replace(/^\s*/, (indent) => indent + mark)
 }
 
-/** Read the lines of the ordered list that `src` starts with: see `tokenizeOrderedList`. */
-function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | undefined {
+/**
+ * Read the lines of the ordered list that `src` starts with: see `tokenizeOrderedList`.
+ * Without `fences`, a numbered line in a code fence is read as an item.
+ */
+function readOrderedList(
+  stock: MarkdownTokenizer,
+  src: string,
+  fences = true
+): ListLines | undefined {
   const taken = stock.tokenize(src, [], LINES_ONLY)?.raw
   if (!taken) return undefined
   // The lists the line being read is in. An item indented further than `reach` starts a new one.
@@ -510,7 +519,7 @@ function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | und
     if (fence) {
       const close = FENCE.exec(line)?.[1]
       if (close?.startsWith(fence.marks) && line.trim() === close) fence = null
-    } else if (!item) {
+    } else if (!item && fences) {
       const marks = FENCE.exec(line)?.[1]
       if (marks) {
         // The stock tokenizer takes the whole indent off the first line under an item
@@ -562,8 +571,9 @@ function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | und
     if (!tabbed.has(itemOf[i]!)) shifts[i]! -= extra
   })
   if (numbered.size === 0) return { lines, shifts, added, numbered, mark: '' }
-  // With those lines hidden, the list can end before text it would have gone on to.
   const mark = unusedCharacter(taken)
+  if (!mark) return readOrderedList(stock, src, false)
+  // With those lines hidden, the list can end before text it would have gone on to.
   const hidden = lines.map((line, i) => (numbered.has(i) ? hideNumber(line, mark) : line))
   const read = stock.tokenize(hidden.join('\n'), [], LINES_ONLY)!.raw!.split('\n').length
   return { lines: lines.slice(0, read), shifts, added, numbered, mark }

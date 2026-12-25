@@ -1203,6 +1203,24 @@ describe('code under a numbered item', () => {
     }
   })
 
+  test('a fence under a bullet, with only a blank line in it, stays under the bullet', () => {
+    const doc = markdownToTiptapJson('1. a\n   - b\n      ~~~\n\n      ~~~')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(typesOf(bullet)).toContain('codeBlock')
+  })
+
+  test('a fence four spaces deeper than the text above it is indented code', () => {
+    const doc = markdownToTiptapJson('1. a\n\n   b\n\n       ```\n       x\n       ```')
+    expect(codeOf(doc)).toEqual(['```\nx\n```'])
+  })
+
+  test('numbered lines are read as items when no character is free to hide them', () => {
+    const all = Array.from({ length: 0xfeff - 0xe000 }, (_, i) => String.fromCharCode(0xe000 + i))
+    const markdown = `1. a ${all.join('')}\n   \`\`\`\n      1. b\n   2. c\n   \`\`\`\n2. d`
+    const words = textOf(markdownToTiptapJson(markdown)).replaceAll(/\s/g, '')
+    expect(words).toBe(`a${all.join('')}bcd`)
+  })
+
   test('text under a bullet indented with a tab stays under it', () => {
     const doc = markdownToTiptapJson('   10. a\n\t- b\n\n        c')
     const bullet = doc.content![0].content![0].content![1].content![0]
