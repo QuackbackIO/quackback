@@ -18,12 +18,17 @@ const me = {
 const grant = ['--role', 'member', '--role-id', roleId]
 const roleList = /quackback roles list/
 const memberRoles =
-  /quackback roles list.*permissions.*built-in role other than Owner.*administrator/
+  /quackback roles list.*permissions.*built-in role other than Owner.*only the access this person needs.*administrator/
 const keyRoles =
   /quackback keys roles.*isSystem.*grantable.*quackback roles get.*permissions.*only the access the key needs.*administrator/
 
 for (const [path, args, advice] of [
   ['roles/' + roleId, ['roles', 'update', roleId, '--name', 'Triage'], /keep their access/],
+  [
+    'roles/' + roleId,
+    ['roles', 'delete', roleId, '--reassign-to', 'role_01h455vb4pex5vsknk084sn02r'],
+    /quackback roles list.*permissions.*--reassign-to.*built-in role other than Owner.*isSystem.*true/,
+  ],
   ['principals/' + person, ['members', 'update', person, ...grant], memberRoles],
   [
     'members/' + person,

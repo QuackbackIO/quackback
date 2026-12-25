@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Κανείς δεν έχει αυτόν τον ρόλο. Αυτή η ενέργεια τον καταργεί οριστικά.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Μεταφορά μελών στον ρόλο",
   "admin.settings.workspace.roleEditor.chooseARole": "Επιλέξτε ρόλο",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Επιλέξτε έναν ενσωματωμένο ρόλο.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Ενσωματωμένοι ρόλοι",
   "admin.settings.workspace.roleEditor.cancel2": "Ακύρωση",
   "admin.settings.workspace.roleEditor.deleting": "Διαγραφή…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Διαγραφή ρόλου",

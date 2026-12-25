@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Túto rolu nemá nikto. Odstráni sa natrvalo.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Presunúť členov do roly",
   "admin.settings.workspace.roleEditor.chooseARole": "Vyberte rolu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Vyberte vstavanú rolu.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vstavané roly",
   "admin.settings.workspace.roleEditor.cancel2": "Zrušiť",
   "admin.settings.workspace.roleEditor.deleting": "Odstraňuje sa…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Odstrániť rolu",

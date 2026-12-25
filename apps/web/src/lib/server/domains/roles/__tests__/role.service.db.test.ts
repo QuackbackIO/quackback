@@ -24,16 +24,30 @@ import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 const hoisted = vi.hoisted(() => ({
   maxCustomRoles: null as number | null,
   recordAuditEvent: vi.fn(),
+  publishInboxScopeChanged: vi.fn(),
+  isCapEnforced: vi.fn(async (_cap: string) => false),
 }))
 
 vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
   getTierLimits: async () => ({ maxCustomRoles: hoisted.maxCustomRoles }),
+}))
+
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
+  isCapEnforced: hoisted.isCapEnforced,
+}))
+
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.copy', () => ({
+  currentPlanName: async () => null,
+}))
+
+vi.mock('@/lib/server/realtime/inbox-scope-invalidate', () => ({
+  publishInboxScopeChanged: hoisted.publishInboxScopeChanged,
 }))
 
 vi.mock('@/lib/server/audit/log', () => ({
@@ -79,6 +93,8 @@ if (fixture.available) {
   beforeEach(() => {
     hoisted.maxCustomRoles = null
     hoisted.recordAuditEvent.mockClear()
+    hoisted.publishInboxScopeChanged.mockClear()
+    hoisted.isCapEnforced.mockReset()
     return fixture.begin()
   })
   afterEach(() => fixture.rollback())
@@ -271,6 +287,88 @@ describe.skipIf(!fixture.available)('role.service (real Postgres)', () => {
     expect(
       await testDb.select().from(rolePermissions).where(eq(rolePermissions.roleId, role.id))
     ).toHaveLength(0)
+  })
+
+  describe('deleting a role while custom roles are locked', () => {
+    async function setup() {
+      const editor = ownerEditor(await seedPrincipal())
+      const { role: source } = await createRole({ name: 'Source' }, editor)
+      const { role: target } = await createRole({ name: 'Target' }, editor)
+      const holder = await seedPrincipal()
+      hoisted.isCapEnforced.mockResolvedValue(true)
+      const move = (roleId = target.id) =>
+        deleteRole(source.id, { reassignToRoleId: roleId }, editor, { actor: {} })
+      const assignments = () =>
+        testDb.select().from(principalRoleAssignments).orderBy(principalRoleAssignments.id)
+      return { source, target, holder, move, assignments }
+    }
+
+    it('rolls back the entire move if only some holders would gain the target', async () => {
+      const { source, target, holder, move, assignments } = await setup()
+      await testDb.insert(principalRoleAssignments).values([
+        { principalId: holder, roleId: source.id },
+        { principalId: holder, roleId: target.id },
+        { principalId: await seedPrincipal(), roleId: source.id },
+      ])
+      const before = await assignments()
+      await expect(move()).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED' })
+      expect(await roleByKey(source.key)).toBeDefined()
+      expect(await assignments()).toEqual(before)
+      expect(hoisted.recordAuditEvent).not.toHaveBeenCalled()
+      expect(hoisted.publishInboxScopeChanged).not.toHaveBeenCalled()
+    })
+
+    it('allows a move that leaves every target assignment unchanged', async () => {
+      const { source, target, holder, move, assignments } = await setup()
+      const second = await seedPrincipal()
+      await testDb.insert(principalRoleAssignments).values(
+        [holder, second].flatMap((principalId) => [
+          { principalId, roleId: source.id },
+          { principalId, roleId: target.id },
+        ])
+      )
+      const before = await assignments()
+      await expect(move()).resolves.toEqual({ reassignedCount: 2 })
+      expect(await assignments()).toEqual(before.filter((row) => row.roleId !== source.id))
+      expect(await roleByKey(source.key)).toBeUndefined()
+    })
+
+    it('allows deleting an unused role even if a locked target was supplied', async () => {
+      const { move } = await setup()
+      await expect(move()).resolves.toEqual({ reassignedCount: 0 })
+    })
+
+    it('allows moving a holder to a built-in role without a plan check', async () => {
+      const { source, holder, move } = await setup()
+      const target = await roleByKey(SYSTEM_ROLES.MANAGER)
+      await testDb
+        .insert(principalRoleAssignments)
+        .values({ principalId: holder, roleId: source.id })
+      await expect(move(target.id)).resolves.toEqual({ reassignedCount: 1 })
+      expect(hoisted.isCapEnforced).not.toHaveBeenCalled()
+    })
+
+    it('includes a holder added between the plan check and the row lock', async () => {
+      const { source, holder, move } = await setup()
+      hoisted.isCapEnforced.mockImplementationOnce(async () => {
+        await testDb
+          .insert(principalRoleAssignments)
+          .values({ principalId: holder, roleId: source.id })
+        return true
+      })
+      await expect(move()).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED' })
+      expect(await roleByKey(source.key)).toBeDefined()
+    })
+
+    it('keeps the existing fallback when the plan check fails', async () => {
+      const { source, holder, move } = await setup()
+      await testDb
+        .insert(principalRoleAssignments)
+        .values({ principalId: holder, roleId: source.id })
+      hoisted.isCapEnforced.mockRejectedValueOnce(new Error('plan check unavailable'))
+      await expect(move()).resolves.toEqual({ reassignedCount: 1 })
+      expect(hoisted.isCapEnforced).toHaveBeenCalledWith('maxCustomRoles')
+    })
   })
 
   it('reassignment is a grant: a limited editor cannot move holders onto a richer role', async () => {

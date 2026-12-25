@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "לאף אחד אין את התפקיד הזה. הפעולה תסיר אותו לצמיתות.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "העברת החברים לתפקיד",
   "admin.settings.workspace.roleEditor.chooseARole": "בחירת תפקיד",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "יש לבחור תפקיד מובנה.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "תפקידים מובנים",
   "admin.settings.workspace.roleEditor.cancel2": "ביטול",
   "admin.settings.workspace.roleEditor.deleting": "מוחק…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "מחיקת תפקיד",

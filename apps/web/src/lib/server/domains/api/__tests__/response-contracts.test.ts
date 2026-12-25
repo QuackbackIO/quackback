@@ -209,6 +209,7 @@ describe('OpenAPI response contracts', () => {
 
   it.each([
     ['patch', '/roles/{roleId}'],
+    ['delete', '/roles/{roleId}'],
     ['post', '/keys'],
     ['put', '/keys/{keyId}/role'],
   ] as const)('documents a locked custom role without counts on %s %s', (method, path) => {

@@ -10,6 +10,7 @@ import { createId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
+  apiKeys,
   eq,
   invitation,
   settings,
@@ -23,6 +24,7 @@ import { acceptInvitationFn } from '../../../functions/invitations'
 import { setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
 import { deleteRole } from '../../roles/role.service'
+import { createApiKey, setWorkspaceKeyRole } from '../../api-keys/api-key.service'
 import { lockTeamRoles } from '../../roles/role-write-lock'
 
 const state = vi.hoisted(() => ({ db: null as unknown, session: vi.fn() }))
@@ -88,6 +90,8 @@ beforeAll(async () => {
     'principal_role_assignments',
     'sso_recovery_code',
     'api_keys',
+    'events',
+    'job_queue',
     'invitation',
     'settings',
   ]) {
@@ -99,7 +103,7 @@ beforeAll(async () => {
   // LIKE copies the indexes, but the assignment's foreign key and cascade
   // are essential to the behaviour we want to exercise.
   await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
-})
+}, 60_000)
 afterAll(async () => {
   try {
     await pool`drop schema if exists ${pool(schema)} cascade`
@@ -190,6 +194,67 @@ it.each(['save', 'delete'])(
   30000
 )
 
+it.each(['create', 'delete'])(
+  'serializes creation of a workspace key with role deletion, %s first',
+  async (first) => {
+    const { source, replacement, editor, drop } = await seedMember()
+    const create = () =>
+      createApiKey(
+        { name: 'Reader', kind: 'workspace', roleId: source, scopes: ['read:feedback'] },
+        editor.principalId,
+        { ...editor, role: 'admin' }
+      )
+    const results = first === 'create' ? await queued(create, drop) : await queued(drop, create)
+    expect(results).toMatchObject(
+      first === 'create'
+        ? [ok, { ...ok, value: { reassignedCount: 2 } }]
+        : [{ ...ok, value: { reassignedCount: 1 } }, missing('ROLE_NOT_FOUND')]
+    )
+    const issued = await db
+      .select({ principalId: apiKeys.principalId })
+      .from(apiKeys)
+      .where(eq(apiKeys.createdById, editor.principalId))
+    expect(issued).toHaveLength(first === 'create' ? 1 : 0)
+    if (issued.length) {
+      const grants = await db
+        .select({
+          roleId: principalRoleAssignments.roleId,
+          teamId: principalRoleAssignments.teamId,
+        })
+        .from(principalRoleAssignments)
+        .where(eq(principalRoleAssignments.principalId, issued[0].principalId))
+      expect(grants).toEqual([{ roleId: replacement, teamId: null }])
+    }
+  },
+  30000
+)
+
+it.each(['edit', 'delete'])(
+  'serializes a workspace key edit with role deletion, %s first',
+  async (first) => {
+    const { source, replacement, editor, drop } = await seedMember()
+    const granter = { ...editor, role: 'admin' as const }
+    const { apiKey } = await createApiKey(
+      { name: 'Reader', kind: 'workspace', roleId: replacement, scopes: ['read:feedback'] },
+      editor.principalId,
+      granter
+    )
+    const edit = () => setWorkspaceKeyRole(apiKey.id, source, granter, editor.principalId)
+    const results = first === 'edit' ? await queued(edit, drop) : await queued(drop, edit)
+    expect(results).toMatchObject(
+      first === 'edit'
+        ? [ok, { ...ok, value: { reassignedCount: 2 } }]
+        : [{ ...ok, value: { reassignedCount: 1 } }, missing('ROLE_NOT_FOUND')]
+    )
+    const grants = await db
+      .select({ roleId: principalRoleAssignments.roleId, teamId: principalRoleAssignments.teamId })
+      .from(principalRoleAssignments)
+      .where(eq(principalRoleAssignments.principalId, apiKey.principalId))
+    expect(grants).toEqual([{ roleId: replacement, teamId: null }])
+  },
+  30000
+)
+
 it.each(['duplicate', 'opposite'])(
   'rejects a second deletion (%s) after the first one commits',
   async (variant) => {
@@ -213,6 +278,26 @@ it.each(['save', 'remove'])(
     const { save, remove, target, held } = await seedMember()
     const results = first === 'save' ? await queued(save, remove) : await queued(remove, save)
     expect(results).toMatchObject([ok, first === 'save' ? ok : missing('MEMBER_NOT_FOUND')])
+    expect((await db.query.principal.findFirst({ where: eq(principal.id, target) }))?.role).toBe(
+      'user'
+    )
+    expect(await held()).toEqual([])
+  },
+  30000
+)
+
+it.each(['promote', 'remove'])(
+  'does not restore a removed teammate as Admin with %s first',
+  async (first) => {
+    const { target, editor, remove, held } = await seedMember()
+    const promote = () =>
+      updateMemberRole(target, 'admin', editor.principalId, null, undefined, {
+        granterPermissions: ALL_PERMISSIONS,
+        granterRole: 'admin',
+      })
+    const results =
+      first === 'promote' ? await queued(promote, remove) : await queued(remove, promote)
+    expect(results).toMatchObject([ok, first === 'promote' ? ok : missing('MEMBER_NOT_FOUND')])
     expect((await db.query.principal.findFirst({ where: eq(principal.id, target) }))?.role).toBe(
       'user'
     )
