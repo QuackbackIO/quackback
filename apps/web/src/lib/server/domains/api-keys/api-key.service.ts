@@ -6,6 +6,7 @@
  */
 
 import { db, apiKeys, principal, eq, and, gt, isNull, or } from '@/lib/server/db'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { emit } from '@/lib/server/events/emit'
 import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events/catalogue'
 import type { PrincipalId } from '@quackback/ids'
@@ -245,6 +246,7 @@ export async function createApiKey(
   // transaction: a grant that fails, say because the role was just deleted,
   // must not leave a live key behind on a fallback preset.
   const apiKey = await db.transaction(async (tx) => {
+    if (workspaceRole) await lockTeamRoles(tx, workspaceRole.assignRoleId)
     const servicePrincipal = await createServicePrincipal(
       {
         role,
@@ -547,6 +549,7 @@ export async function setWorkspaceKeyRole(
   // revoke either waits and then demotes the key's principal last, or commits
   // first and this finds no live key. A revoked key is never re-promoted.
   return db.transaction(async (tx) => {
+    await lockTeamRoles(tx, role.assignRoleId)
     const [key] = await tx
       .select()
       .from(apiKeys)

@@ -1,0 +1,267 @@
+/**
+ * Role changes, team admissions and removals use independent connections.
+ * Hold the team lock until both have finished their initial reads, then
+ * release the writes in each order. A missing lock fails the queue check.
+ */
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
+import { createId } from '@quackback/ids'
+import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
+import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
+import {
+  eq,
+  invitation,
+  settings,
+  principal,
+  principalRoleAssignments,
+  roles,
+  user,
+} from '@/lib/server/db'
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import { acceptInvitationFn } from '../../../functions/invitations'
+import { setPrincipalRole } from '../principal.factory'
+import { updateMemberRole, removeTeamMember } from '../principal.service'
+import { deleteRole } from '../../roles/role.service'
+import { lockTeamRoles } from '../../roles/role-write-lock'
+
+const state = vi.hoisted(() => ({ db: null as unknown, session: vi.fn() }))
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: new Proxy(
+    {},
+    {
+      get(_, key) {
+        const pool = state.db as Record<string | symbol, unknown>
+        const value = pool[key]
+        return typeof value === 'function' ? value.bind(pool) : value
+      },
+    }
+  ),
+}))
+vi.mock('@tanstack/react-start', () => ({
+  createServerFn: () => {
+    const chain: Record<string, unknown> = {}
+    chain.validator = () => chain
+    chain.handler = (handler: (args: { data?: unknown }) => Promise<unknown>) =>
+      Object.assign((args?: { data?: unknown }) => handler(args ?? {}), chain)
+    return chain
+  },
+}))
+vi.mock('@tanstack/react-start/server', () => ({ getRequestHeaders: () => new Headers() }))
+vi.mock('@/lib/server/auth/session', () => ({ getSession: state.session }))
+vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
+  getTierLimits: async () => ({ maxTeamSeats: null }),
+}))
+vi.mock('@/lib/server/domains/teams', () => ({ addPrincipalToDefaultTeam: vi.fn() }))
+vi.mock('@/lib/server/auth/magic-link-mint', () => ({
+  revokeMagicLinkTokens: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/server/storage/s3', () => ({ getPublicUrlOrNull: () => null }))
+vi.mock('@/lib/server/cache', () => ({
+  cacheDel: vi.fn(),
+  CACHE_KEYS: { PRINCIPAL_BY_USER: (id: string) => `principal:user:${id}` },
+}))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
+  isCapEnforced: async () => false,
+}))
+vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
+
+const schema = 'role_save_' + randomUUID().replaceAll('-', '')
+const pool = postgres(requireTestDatabaseUrl(), {
+  max: 5,
+  prepare: false,
+  onnotice: () => {},
+  connection: { search_path: schema, application_name: schema },
+})
+const db = createDbFromSql(pool)
+state.db = db
+
+beforeAll(async () => {
+  await pool`create schema ${pool(schema)}`
+  for (const table of [
+    'user',
+    'principal',
+    'roles',
+    'permissions',
+    'role_permissions',
+    'principal_role_assignments',
+    'sso_recovery_code',
+    'api_keys',
+    'invitation',
+    'settings',
+  ]) {
+    await pool`create table ${pool(table)} (like public.${pool(table)} including all)`
+  }
+  await db
+    .insert(settings)
+    .values({ id: createId('workspace'), name: 'Test', slug: 'test', createdAt: new Date() })
+  // LIKE copies the indexes, but the assignment's foreign key and cascade
+  // are essential to the behaviour we want to exercise.
+  await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
+})
+afterAll(async () => {
+  try {
+    await pool`drop schema if exists ${pool(schema)} cascade`
+  } finally {
+    await pool.end()
+  }
+})
+
+async function waitForWriters(count: number) {
+  await vi.waitFor(
+    async () => {
+      const [{ waiting }] = await pool<{ waiting: number }[]>`
+      select count(*)::int as waiting from pg_locks l join pg_stat_activity a using(pid)
+      where a.application_name = ${schema} and l.locktype = 'advisory' and not l.granted`
+      expect(waiting, 'writers queued on the team lock').toBe(count)
+    },
+    { timeout: 10_000, interval: 50 }
+  )
+}
+
+// Both writers must finish their preliminary reads before either can write.
+// Wait for the real Postgres lock queue instead of assuming a fixed delay.
+async function queued(first: () => Promise<unknown>, second: () => Promise<unknown>) {
+  const pending: Array<Promise<PromiseSettledResult<unknown>>> = []
+  try {
+    await db.transaction(async (tx) => {
+      await lockTeamRoles(tx)
+      for (const write of [first, second]) {
+        pending.push(Promise.allSettled([write()]).then(([result]) => result))
+        await waitForWriters(pending.length)
+      }
+    })
+  } finally {
+    await Promise.all(pending)
+  }
+  return Promise.all(pending)
+}
+
+async function seedMember() {
+  const userId = createId('user')
+  const email = userId + '@example.test'
+  const target = createId('principal')
+  const admin = createId('principal')
+  const source = createId('role')
+  const replacement = createId('role')
+  await db.insert(user).values({ id: userId, email, emailVerified: true, name: 'Pat' })
+  await db.insert(principal).values([
+    { id: target, userId, role: 'member', type: 'user', createdAt: new Date() },
+    { id: admin, role: 'admin', type: 'user', createdAt: new Date() },
+  ])
+  await db.insert(roles).values([
+    { id: source, key: source, name: source, isSystem: false },
+    { id: replacement, key: replacement, name: replacement, isSystem: false },
+  ])
+  await db.insert(principalRoleAssignments).values({ principalId: target, roleId: source })
+  const editor = { principalId: admin, permissions: ALL_PERMISSIONS }
+  const save = () =>
+    updateMemberRole(target, 'member', admin, null, undefined, {
+      assignRoleId: source,
+      granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
+    })
+  const remove = () => removeTeamMember(target, admin, null, undefined, { granterRole: 'admin' })
+  const drop = () => deleteRole(source, { reassignToRoleId: replacement }, editor)
+  const held = async () => {
+    const rows = await db
+      .select({ roleId: principalRoleAssignments.roleId })
+      .from(principalRoleAssignments)
+      .where(eq(principalRoleAssignments.principalId, target))
+    return rows.map((row) => row.roleId)
+  }
+  return { target, userId, email, source, replacement, editor, save, remove, drop, held }
+}
+const ok = { status: 'fulfilled' }
+const missing = (code: string) => ({ status: 'rejected', reason: { code } })
+
+it.each(['save', 'delete'])(
+  'serializes role changes with %s first',
+  async (first) => {
+    const { save, drop, replacement, held } = await seedMember()
+    const results = first === 'save' ? await queued(save, drop) : await queued(drop, save)
+    const deleted = { ...ok, value: { reassignedCount: 1 } }
+    expect(results).toMatchObject(
+      first === 'save' ? [ok, deleted] : [deleted, missing('ROLE_NOT_FOUND')]
+    )
+    expect(await held()).toEqual([replacement])
+  },
+  30000
+)
+
+it.each(['duplicate', 'opposite'])(
+  'rejects a second deletion (%s) after the first one commits',
+  async (variant) => {
+    const { drop, source, replacement, editor, held } = await seedMember()
+    const again =
+      variant === 'duplicate'
+        ? drop
+        : () => deleteRole(replacement, { reassignToRoleId: source }, editor)
+    expect(await queued(drop, again)).toMatchObject([
+      { ...ok, value: { reassignedCount: 1 } },
+      missing('ROLE_NOT_FOUND'),
+    ])
+    expect(await held()).toEqual([replacement])
+  },
+  30000
+)
+
+it.each(['save', 'remove'])(
+  'does not restore a removed teammate with %s first',
+  async (first) => {
+    const { save, remove, target, held } = await seedMember()
+    const results = first === 'save' ? await queued(save, remove) : await queued(remove, save)
+    expect(results).toMatchObject([ok, first === 'save' ? ok : missing('MEMBER_NOT_FOUND')])
+    expect((await db.query.principal.findFirst({ where: eq(principal.id, target) }))?.role).toBe(
+      'user'
+    )
+    expect(await held()).toEqual([])
+  },
+  30000
+)
+
+// Accepting a pending invitation or provisioning on sign-in can admit a
+// former teammate. A record edit above must never do that.
+it.each(['accept', 'provision'] as const)(
+  'serializes %s with removal in both orders',
+  async (method) => {
+    for (const removeFirst of [true, false]) {
+      const { remove, target, source, userId, email, held } = await seedMember()
+      const invitationId = createId('invite')
+      if (method === 'accept') {
+        await db.insert(invitation).values({
+          id: invitationId,
+          email,
+          role: 'member',
+          roleId: source,
+          kind: 'team',
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 86_400_000),
+          createdAt: new Date(),
+          inviterId: userId,
+        })
+        state.session.mockResolvedValue({
+          user: { id: userId, email, emailVerified: true, name: 'Pat' },
+          session: { id: randomUUID() },
+        })
+      }
+      const admit =
+        method === 'accept'
+          ? () => acceptInvitationFn({ data: { invitationId } })
+          : () => setPrincipalRole({ userId }, 'member', { assignRoleId: source })
+      const results = removeFirst ? await queued(remove, admit) : await queued(admit, remove)
+      expect(results).toMatchObject([ok, ok])
+      expect((await db.query.principal.findFirst({ where: eq(principal.id, target) }))?.role).toBe(
+        removeFirst ? 'member' : 'user'
+      )
+      expect(await held()).toEqual(removeFirst ? [source] : [])
+      if (method === 'accept') {
+        expect(
+          (await db.query.invitation.findFirst({ where: eq(invitation.id, invitationId) }))?.status
+        ).toBe('accepted')
+      }
+    }
+  },
+  45000
+)

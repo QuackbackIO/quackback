@@ -21,8 +21,6 @@ import {
   db,
   apiKeys,
   principal,
-  principalRoleAssignments,
-  roles,
   session,
   user,
   eq,
@@ -38,11 +36,12 @@ import {
 } from '@/lib/server/db'
 import { generateId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { isTeamMember, type Role, type PrincipalType } from '@/lib/shared/roles'
-import { presetForLegacyRole } from '@/lib/shared/permissions'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { addPrincipalToDefaultTeam } from '@/lib/server/domains/teams'
 import { ForbiddenError } from '@/lib/shared/errors'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
+import { assertMemberEdit, reconcileWorkspaceAssignment } from './workspace-assignment'
 import { enqueueMembershipSync } from './membership-sync'
 import { publishInboxScopeChanged } from '@/lib/server/realtime/inbox-scope-invalidate'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
@@ -265,6 +264,8 @@ async function resolveUserId(
 }
 
 export interface SetRoleResult {
+  /** The role read under the row lock, for audit records. */
+  previousRole?: string
   /** User-keyed cache entries for a caller inside a transaction to bust on commit. */
   cacheKeysToBust: readonly string[]
   /**
@@ -275,6 +276,8 @@ export interface SetRoleResult {
 }
 
 export interface SetRoleOpts extends MutateOpts {
+  /** An edit may only change an existing teammate, never admit a new one. */
+  memberEdit?: { granterRole?: Role | null; lockedRoleError: Error | null }
   /**
    * Workspace-wide role assignment to write alongside the role column, for
    * callers granting something the legacy mapping can't express (a custom
@@ -330,8 +333,10 @@ export async function setPrincipalRole(
 
   const exec = opts.executor ?? db
   let current: { type?: string | null; role?: string | null } | undefined
+  if (typeof exec.execute === 'function') {
+    await lockTeamRoles(exec)
+  }
   if (role !== 'admin' && typeof exec.execute === 'function') {
-    await exec.execute(sql`SELECT pg_advisory_xact_lock(7061636)`)
     current = await exec.query.principal.findFirst({ where: refWhere(ref) })
     if (current?.type === 'user' && current.role === 'admin') {
       const [row] = await exec
@@ -378,6 +383,9 @@ export async function setPrincipalRole(
   }
   if (target?.type === 'support' || current?.type === 'support') {
     throw new ForbiddenError('SUPPORT_PRINCIPAL', 'Cannot change the role of a support principal')
+  }
+  if (reconcilable && opts.memberEdit) {
+    await assertMemberEdit(exec, target, opts.memberEdit, opts.assignRoleId)
   }
   await exec.update(principal).set({ role }).where(whereClause)
   // Reconcile only when the role actually changed or an explicit assignment
@@ -429,7 +437,11 @@ export async function setPrincipalRole(
   if (type === 'user') keys.push(CACHE_KEYS.PLAN_LIMITS_INPUTS)
   if (!opts.executor) for (const k of keys) await cacheDel(k)
   const scopeChanged = target !== undefined && (target.role !== role || reassign)
-  return { cacheKeysToBust: keys, scopeChangedFor: scopeChanged ? target?.id : undefined }
+  return {
+    previousRole: target?.role,
+    cacheKeysToBust: keys,
+    scopeChangedFor: scopeChanged ? target?.id : undefined,
+  }
 }
 
 /**
@@ -483,55 +495,6 @@ export async function revokeApiKeysCreatedBy(
     if (key.principalId === creatorId) continue
     await setPrincipalRole({ principalId: key.principalId }, 'user', { executor: exec })
   }
-}
-
-/**
- * Mirror the legacy role column into principal_role_assignments (workspace-wide
- * rows only; team-scoped grants are never touched). The assignment is what
- * permissionsForPrincipal reads first, so a role write that skipped this would
- * leave the old grant live: a demoted or removed teammate keeping Owner
- * permissions through every requireAuth gate.
- */
-async function reconcileWorkspaceAssignment(
-  exec: Executor,
-  principalId: PrincipalId,
-  role: Role,
-  assignRoleId?: RoleId,
-  assignGrantedBy?: PrincipalId
-): Promise<void> {
-  await exec
-    .delete(principalRoleAssignments)
-    .where(
-      and(
-        eq(principalRoleAssignments.principalId, principalId),
-        isNull(principalRoleAssignments.teamId)
-      )
-    )
-
-  let roleId: RoleId | null = assignRoleId ?? null
-  if (!roleId) {
-    const presetKey = presetForLegacyRole(role)
-    if (!presetKey) return
-    const [preset] = await exec
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.key, presetKey))
-      .limit(1)
-    // No seeded preset row (pre-seed environment): leave zero assignments and
-    // let resolution fall back to the legacy preset expansion.
-    if (!preset) return
-    roleId = preset.id
-  }
-  await exec
-    .insert(principalRoleAssignments)
-    .values({
-      principalId,
-      roleId,
-      // Only explicit grants record a grantor; preset reconciles stay NULL so
-      // the seed heal keeps owning them.
-      grantedByPrincipalId: assignRoleId != null ? (assignGrantedBy ?? null) : null,
-    })
-    .onConflictDoNothing()
 }
 
 // ---------------------------------------------- profile / type mutation ---

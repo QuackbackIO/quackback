@@ -18,7 +18,7 @@ import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 vi.mock('@/lib/server/cache', () => ({
@@ -34,7 +34,9 @@ vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
   enqueueMembershipSync: vi.fn(async () => {}),
 }))
 
-import { updateMemberRole } from '../principal.service'
+import * as factory from '../principal.factory'
+import * as planLimits from '@/lib/server/domains/plan-limits/plan-limits.service'
+import { removeTeamMember, updateMemberRole } from '../principal.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -81,6 +83,102 @@ if (fixture.available) {
 }
 
 describe.skipIf(!fixture.available)('updateMemberRole — custom grants (real Postgres)', () => {
+  describe('a competing membership change before the role save acquires its lock', () => {
+    // Advance the other write after the service has read the member but
+    // before this save enters its transaction. Both use real Postgres rows.
+    function beforeSave(change: () => Promise<void>) {
+      const write = factory.setPrincipalRole
+      vi.spyOn(factory, 'setPrincipalRole').mockImplementationOnce(async (...args) => {
+        await change()
+        return write(...args)
+      })
+    }
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it.each(['member', 'admin'] as const)(
+      'does not return a removed person as %s',
+      async (role) => {
+        const acting = await seedTeammate('admin')
+        const { principalId } = await seedTeammate('member')
+        beforeSave(async () => {
+          await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, principalId))
+        })
+        await expect(
+          updateMemberRole(principalId, role, acting.principalId, null, undefined, {
+            granterPermissions: ALL_PERMISSIONS,
+            granterRole: 'admin',
+          })
+        ).rejects.toMatchObject({ code: 'MEMBER_NOT_FOUND' })
+        const [row] = await testDb.select().from(principal).where(eq(principal.id, principalId))
+        expect(row.role).toBe('user')
+        expect(await workspaceAssignmentKeys(principalId)).toEqual([])
+      }
+    )
+
+    it('does not restore a locked role replaced with Contributor', async () => {
+      const acting = await seedTeammate('admin')
+      const { principalId } = await seedTeammate('member')
+      const locked = await insertCustomRole()
+      const [preset] = await testDb
+        .select()
+        .from(roles)
+        .where(eq(roles.key, SYSTEM_ROLES.CONTRIBUTOR))
+      await testDb.insert(principalRoleAssignments).values({ principalId, roleId: locked })
+      vi.spyOn(planLimits, 'isCapEnforced').mockResolvedValue(true)
+      beforeSave(async () => {
+        await testDb
+          .update(principalRoleAssignments)
+          .set({ roleId: preset.id })
+          .where(eq(principalRoleAssignments.principalId, principalId))
+      })
+      await expect(
+        updateMemberRole(principalId, 'member', acting.principalId, null, undefined, {
+          assignRoleId: locked,
+          granterPermissions: ALL_PERMISSIONS,
+        })
+      ).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED', statusCode: 402 })
+      expect(await workspaceAssignmentKeys(principalId)).toEqual([preset.id])
+    })
+
+    it.each(['save', 'remove'])(
+      'refuses a %s after the teammate becomes an admin',
+      async (action) => {
+        const acting = await seedTeammate('member')
+        await seedTeammate('admin')
+        const { principalId } = await seedTeammate('member')
+        beforeSave(async () => {
+          await testDb.update(principal).set({ role: 'admin' }).where(eq(principal.id, principalId))
+        })
+        const opts = { granterRole: 'member' as const, granterPermissions: ALL_PERMISSIONS }
+        await expect(
+          action === 'save'
+            ? updateMemberRole(principalId, 'member', acting.principalId, null, undefined, opts)
+            : removeTeamMember(principalId, acting.principalId, null, undefined, opts)
+        ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+        expect(
+          (await testDb.query.principal.findFirst({ where: eq(principal.id, principalId) }))?.role
+        ).toBe('admin')
+      }
+    )
+
+    it('refuses a role deleted after it was selected', async () => {
+      const acting = await seedTeammate('admin')
+      const { principalId } = await seedTeammate('member')
+      const roleId = await insertCustomRole()
+      beforeSave(async () => {
+        await testDb.delete(roles).where(eq(roles.id, roleId))
+      })
+      await expect(
+        updateMemberRole(principalId, 'member', acting.principalId, null, undefined, {
+          assignRoleId: roleId,
+          granterPermissions: ALL_PERMISSIONS,
+        })
+      ).rejects.toMatchObject({ code: 'ROLE_NOT_FOUND' })
+      expect(await workspaceAssignmentKeys(principalId)).toEqual([])
+    })
+  })
+
   it('grants a custom role: legacy column stays member, assignment carries it', async () => {
     const acting = await seedTeammate('admin')
     const target = await seedTeammate('member')
