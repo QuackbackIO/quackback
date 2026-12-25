@@ -31,7 +31,7 @@ import { failOnParserFault } from './markdown-fault-log'
 const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
   Lexer: {
     rules: { block: { gfm: Record<string, RegExp> }; inline: { gfm: Record<string, RegExp> } }
-    prototype: { blockTokens: (src: string) => unknown }
+    prototype: { blockTokens: (src: string, ...rest: unknown[]) => unknown }
   }
   Tokenizer: { prototype: { emStrong: (src: string) => unknown; link: (src: string) => unknown } }
 }
@@ -950,6 +950,182 @@ describe('what the quote and table rules read', () => {
     expect(typesOf(markdownToTiptapJson(markdown.trimEnd()))).toEqual(
       Array<string>(400).fill('table')
     )
+  })
+})
+
+describe('a numbered list that does not line up', () => {
+  /** A list whose first item is indented by `indent`, and whose second has `lines` lines under it. */
+  const list = (indent: number, lines: number) =>
+    `${' '.repeat(indent)}1. a\n2. b\n${' c\n'.repeat(lines)}`
+
+  test('counts every space that lining it up adds', () => {
+    // The second item and each line under it move by the whole indent.
+    expect(measureRereading(() => markdownToTiptapJson(list(1_000, 500)))).toBeGreaterThanOrEqual(
+      1_000 * 501
+    )
+  })
+
+  test.each([
+    ['numbered lists', (depth: number) => `${' '.repeat(depth * 3)}1. s\n`],
+    ['bullets', (depth: number) => `${' '.repeat(depth * 3)}- s\n`],
+    ['task lists', (depth: number) => `${' '.repeat(depth * 3)}- [ ] s\n`],
+    ['quotes', (depth: number) => `${' '.repeat(depth * 3)}> s\n`],
+    ['lists on one line', (depth: number) => (depth === 1 ? `   ${'- 1. '.repeat(5)}s\n` : '')],
+  ])('counts those spaces again for each level a line is inside: %s', (_name, level) => {
+    const nested = Array.from({ length: 10 }, (_, i) => level(i + 1)).join('')
+    const markdown = `${' '.repeat(100)}1. a\n2. b\n${nested}${' c\n'.repeat(200)}`
+    // Each of the 200 lines is inside the second item and ten more.
+    expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+      100 * 200 * 11
+    )
+  })
+
+  test.each([
+    ['numbered lists', '1. s', ' word. c'],
+    ['numbered lists', '1. s', ' - c'],
+    ['bullets', '- s', ' word. c'],
+    ['bullets', '- s', ' - c'],
+  ])(
+    'a line further left does not end the levels it is inside: %s, %s, %s',
+    (_name, item, line) => {
+      const nested = Array.from({ length: 10 }, (_, i) => `${' '.repeat(i * 3 + 3)}${item}\n`).join(
+        ''
+      )
+      const markdown = `${' '.repeat(100)}1. a\n2. b\n${nested}${line}\n${' c\n'.repeat(200)}`
+      expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+        100 * 200 * 11
+      )
+    }
+  )
+
+  test.each([
+    ['on the numbered line', '2. - 1. > b', 4],
+    ['at one column, as the first line under an item loses its indent', '2. b\n   - s\n   - s', 3],
+  ])('counts the levels that start %s', (_name, levels, depth) => {
+    const markdown = `${' '.repeat(100)}1. a\n${levels}\n${' c\n'.repeat(200)}`
+    expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+      100 * 200 * depth
+    )
+  })
+
+  /**
+   * The spaces in the text that `parse` hands to every nested read, and in the
+   * source it keeps of every nested numbered list.
+   */
+  function spacesCopied(parse: () => unknown): number {
+    type Block = { type?: string; raw?: string; items?: { tokens?: Block[] }[] }
+    const prototype = library.Lexer.prototype
+    const { blockTokens } = prototype
+    const read = new Set<Block>()
+    let copied = 0
+    let depth = 0
+    const count = (text: string) => (copied += text.split(' ').length - 1)
+    const countNested = (list: Block): void => {
+      for (const block of (list.items ?? []).flatMap((item) => item.tokens ?? [])) {
+        // The numbered list tokenizer builds a nested list itself, without a nested read.
+        if (block.type !== 'list' || read.has(block)) continue
+        count(block.raw!)
+        countNested(block)
+      }
+    }
+    prototype.blockTokens = function (src, ...rest) {
+      if (depth > 0) count(src)
+      depth++
+      try {
+        const blocks = blockTokens.call(this, src, ...rest) as Block[]
+        for (const block of blocks) {
+          if (read.has(block)) continue
+          read.add(block)
+          countNested(block)
+        }
+        return blocks
+      } finally {
+        depth--
+      }
+    }
+    try {
+      parse()
+    } finally {
+      prototype.blockTokens = blockTokens
+    }
+    return copied
+  }
+
+  test('never counts fewer spaces than are copied, however lines are nested', () => {
+    let seed = 1
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return Math.floor((seed / 2 ** 32) * n)
+    }
+    const pick = <T>(from: readonly T[]): T => from[below(from.length)]!
+    const MARKERS = [
+      '1. ',
+      '2. ',
+      'a. ',
+      'word. ',
+      '- ',
+      '* ',
+      '> ',
+      '- [ ] ',
+      '- 1. ',
+      '-    ',
+      '',
+    ]
+    const line = (indent: number, marker: string) => `${' '.repeat(indent)}${marker}c`
+    /** Levels nested deeper and deeper, a few lines further left, then lines of one kind; and again. */
+    const randomLines = (): string =>
+      Array.from({ length: 1 + below(2) }, () => {
+        const nested = below(3) ? pick(MARKERS) : null
+        const step = 2 + below(3)
+        const levels = 2 + below(8)
+        const after = below(2) ? '' : pick(MARKERS)
+        return [
+          ...Array.from({ length: levels }, (_, i) => line(i * step + 1, nested ?? pick(MARKERS))),
+          ...Array.from({ length: below(3) }, () => line(1 + below(levels * step), pick(MARKERS))),
+          ...Array.from({ length: below(12) }, () => line(1 + below(3), after)),
+        ].join('\n')
+      }).join('\n')
+
+    let copying = 0
+    for (let i = 0; i < 400; i++) {
+      const rest = randomLines()
+      const read = (indent: number) => {
+        const markdown = `${' '.repeat(indent)}1. a\n2. b\n${rest}`
+        let counted = 0
+        const copied = spacesCopied(() => {
+          counted = measureRereading(() => markdownToTiptapJson(markdown))
+        })
+        return { copied, counted }
+      }
+      // Both read the same lists: the first item's indent only sets how far the rest is moved.
+      const near = read(60)
+      const far = read(1_060)
+      const copied = far.copied - near.copied
+      if (copied > 0) copying++
+      expect(far.counted - near.counted, rest).toBeGreaterThanOrEqual(copied)
+    }
+    expect(copying).toBeGreaterThan(200)
+  })
+
+  test('keeps the text and adds no spaces when lining it up costs too much', () => {
+    const markdown = list(10_000, 3_000)
+    const repeat = vi.spyOn(String.prototype, 'repeat')
+    const doc = markdownToTiptapJson(markdown)
+    const added = repeat.mock.calls.some(([count]) => count === 10_000)
+    repeat.mockRestore()
+    expect(added).toBe(false)
+    expect(typesOf(doc)).not.toContain('orderedList')
+    expect(textOf(doc).replace(/\s/g, '')).toBe(markdown.replace(/\s/g, ''))
+  })
+
+  test('a long list with its numbers aligned on the right stays far inside the limit', () => {
+    const markdown = Array.from(
+      { length: 2_000 },
+      (_, i) => `${i + 1}`.padStart(4) + '. item'
+    ).join('\n')
+    const reread = measureRereading(() => markdownToTiptapJson(markdown))
+    expect(reread).toBeLessThan(rereadingLimit(markdown.length) / 10)
+    expect(markdownToTiptapJson(markdown).content![0].content).toHaveLength(2_000)
   })
 })
 
