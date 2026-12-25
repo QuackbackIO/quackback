@@ -33,14 +33,16 @@ export const fakeAi = {
     if (!res.ok) throw new Error(`fake AI script failed: ${res.status} ${await res.text()}`)
   },
 
+  async isHeld(marker: string): Promise<boolean> {
+    const res = await fetch(url(`/__fake/held?marker=${encodeURIComponent(marker)}`))
+    if (!res.ok) throw new Error(`fake AI held answer failed: ${res.status}`)
+    return (await res.json()) === true
+  },
+
   async waitForHeldAnswer(marker: string): Promise<void> {
     await pollFor(
       'the assistant request to reach the provider',
-      async () => {
-        const res = await fetch(url(`/__fake/held?marker=${encodeURIComponent(marker)}`))
-        if (!res.ok) throw new Error(`fake AI held answer failed: ${res.status}`)
-        return (await res.json()) === true ? true : null
-      },
+      async () => (await fakeAi.isHeld(marker)) || null,
       { timeoutMs: 20000 }
     )
   },

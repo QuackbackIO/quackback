@@ -1,6 +1,7 @@
 /** A teammate can close a chat after the handoff has committed but
  * before its workflow job has claimed the assistant wait. */
 import type { APIRequestContext, Page } from '@playwright/test'
+import { toUuid, type ConversationId } from '@quackback/ids'
 import {
   conversationRow,
   runEventKinds,
@@ -15,8 +16,9 @@ import { pollFor, supportDb } from '../../support/db'
 import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { clearAllPresence } from '../../support/routing'
+import { clearAllPresence, createCustomer, customerSays } from '../../support/routing'
 import { fnOk } from '../../support/sla-csat'
+import { minutesFromNow, runSweep } from '../../support/sweeps'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 
@@ -166,6 +168,31 @@ for (const order of [
         await fakeAi.clear(opening)
         await fnOk(admin, 'updateConversationAttributeFn', { id: issue.id, aiDetect: true })
         await fnOk(admin, 'updateConversationAttributeFn', { id: extra.id, aiDetect: true })
+        // An earlier chat can reach the inactivity sweep while this test
+        // has a single classification response reserved for its handoff.
+        const prior = order === 'close with two other rules' ? crypto.randomUUID() : null
+        if (prior) {
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+          const visitor = await (await createCustomer(prior)).api(playwright)
+          try {
+            await fakeAi.script({ marker: prior, reply: 'Your receipt is in Billing.' })
+            const { conversationId } = await customerSays(visitor, 'Where is my receipt? ' + prior)
+            const uuid = toUuid(conversationId as ConversationId)
+            await pollFor(
+              'the other conversation to have an AI answer',
+              async () =>
+                (
+                  await sql`SELECT id FROM assistant_involvements
+                 WHERE conversation_id=${uuid} AND status='active'
+                   AND last_assistant_answer_at IS NOT NULL`
+                )[0],
+              { timeoutMs: 20000 }
+            )
+          } finally {
+            await fakeAi.clear(prior)
+            await visitor.dispose()
+          }
+        }
         await fakeAi.script({ marker, status: 400 })
         await fakeAi.script({ marker: opening, json: { results: [] } })
         await fakeAi.script({
@@ -176,6 +203,15 @@ for (const order of [
             results: [{ key: 'issue_type', optionId: bill.id, reasoning: 'Invoice question' }],
           },
         })
+        if (prior) {
+          await runSweep(request, 'snooze-sweep', { asOf: minutesFromNow(12) })
+          const used = await pollFor('the earlier chat to be classified', async () => {
+            if (await fakeAi.isHeld(classify)) return classify
+            const calls = await fakeAi.requests({ contains: prior, endpoint: 'chat' })
+            return calls.find((call) => call.text.includes(classify))?.matched
+          })
+          expect(used, 'only the new chat should consume the held response').toBe(opening)
+        }
         const competitors =
           order === 'close with two other rules'
             ? [onClose('background'), onClose('customer_facing')]
