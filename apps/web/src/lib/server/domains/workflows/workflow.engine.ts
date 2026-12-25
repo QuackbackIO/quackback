@@ -515,24 +515,33 @@ async function teammateRepliesThrough(
   return row!.replies
 }
 
+async function parkAssistant(run: WorkflowRun, create: () => WaitCursor, deferAssistant = false) {
+  const chat = run.conversationId
+  if (!run.customerFacing || !chat) return parkRun(run, create(), deferAssistant)
+
+  // BEGIN alone takes no snapshot. Pin it before stamping the wait so a
+  // teammate reply committed while the count is blocked still interrupts.
+  const saved = await db.transaction(
+    async (tx) => {
+      await tx.execute(sql`select 1`)
+      const cursor = create()
+      const replies = await teammateRepliesThrough(tx, chat, new Date(cursor.waitStartedAt))
+      return { ...cursor, teammateRepliesAtWait: replies }
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' }
+  )
+  // The reply can hold the chat lock. Reserve the turn using a fresh view.
+  return parkRun(run, saved, deferAssistant)
+}
+
 /** A visible wait must already have both its history and its wake-up job. */
 function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
   return db.transaction(async (tx) => {
-    // A reply can already hold the chat. Take the snapshot before
-    // reserveWorkflowStep waits for that writer to commit.
-    const saved = { ...cursor }
-    if (cursor.waitKind === 'assistant' && run.customerFacing && run.conversationId) {
-      saved.teammateRepliesAtWait = await teammateRepliesThrough(
-        tx,
-        run.conversationId,
-        new Date(cursor.waitStartedAt)
-      )
-    }
     if (deferAssistant) {
       const { reserveWorkflowStep } = await import('./workflow-assistant-turn')
       await reserveWorkflowStep(tx, run, cursor.waitSeq)
     }
-    const waiting = await settleRunning(run, { state: 'waiting', cursor: saved }, tx)
+    const waiting = await settleRunning(run, { state: 'waiting', cursor: { ...cursor } }, tx)
     if (!waiting && deferAssistant) throw new Error('Lost workflow claim before recording AI wait')
     if (!waiting) return null
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
@@ -873,7 +882,7 @@ async function runPlanAndSettle(
             : requireSilence,
         })
         if (prepareAssistant && !result.assistantDeclined) {
-          return parkRun(run, prepareAssistant(null), true)
+          return parkAssistant(run, () => prepareAssistant(null), true)
         }
         if (note) {
           run.cursor = note.cursor
@@ -1036,8 +1045,12 @@ async function runPlanAndSettle(
     // Assistant turns, ratings requested elsewhere and legacy resumes
     // can wait without posting a new prompt in this transaction.
     const prepareWait = await prepareResponseWait(run, plan)
-    const cursor = prepareWait(blockMessageId, watchesRating)
-    return (await parkRun(run, cursor)) ?? currentRun(run.id)
+    const create = () => prepareWait(blockMessageId, watchesRating)
+    const waiting =
+      plan.waitKind === 'assistant'
+        ? await parkAssistant(run, create)
+        : await parkRun(run, create())
+    return waiting ?? currentRun(run.id)
   }
 
   if (plan.status === 'waiting') {
