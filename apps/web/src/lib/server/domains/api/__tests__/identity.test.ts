@@ -78,6 +78,18 @@ describe('GET /me', () => {
     })
   })
 
+  it('reports byte limits to narrow keys without revealing storage configuration', async () => {
+    for (const scope of ['write:article', 'write:account', 'read:settings']) {
+      verify.mockResolvedValueOnce({ ...key, scopes: [scope] })
+      const { data } = await (await get()).json()
+      expect(data.assetUploadLimits).toEqual({
+        maxImageBytes: 4 * 1024 * 1024,
+        maxHeaderSvgBytes: 512 * 1024,
+        maxFontBytes: { woff2: 400 * 1024, woff: 600 * 1024, ttf: 1024 * 1024, otf: 1024 * 1024 },
+      })
+    }
+  })
+
   it('returns only the identity and scope-limited authority of a personal key', async () => {
     const response = await get()
     expect(response.status).toBe(200)

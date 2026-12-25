@@ -7,12 +7,13 @@ export function changelogNotice(notify: boolean) {
     : 'Subscriber email and in-app notifications are off for this release. Webhooks for changelog.published will not run.'
 }
 
-// Used both offline and at confirmation. Include only fixed text and counts.
+// Offline warnings use a placeholder. After selection the CLI can use the verified profile.
 // Keep addresses, customer content, IDs, credentials and free-form fields out.
 export function requestWarnings(
   ep: Endpoint,
   fields: string[],
-  body: RecordData | Uint8Array | undefined
+  body: RecordData | Uint8Array | undefined,
+  { flag: profileFlag, note = '' }: { flag: string; note?: string }
 ): string[] {
   const lines: string[] = []
   if (ep.effect === 'read') return lines
@@ -142,7 +143,7 @@ export function requestWarnings(
     )
   if (ep.command === 'tickets create-issue' && object(body)) {
     lines.push(
-      'This queues a new issue in the selected tracker. Check the revision with quackback tickets issue-preview.'
+      `This queues a new issue in the selected tracker. Check the revision with quackback tickets issue-preview${profileFlag} before you continue.${note}`
     )
     lines.push(
       body.message === 'include'
@@ -243,14 +244,16 @@ export function requestWarnings(
     lines.push('The first post will be merged into the canonical post.')
   if (ep.command === 'labels purge') lines.push('This permanently deletes the archived label.')
   else if (ep.command === 'labels archive')
-    lines.push('This archives the label. You can restore it with quackback labels restore.')
+    lines.push(
+      `This archives the label. Use quackback labels restore${profileFlag} to restore it.${note}`
+    )
   else if (ep.command === 'ticket-types archive')
     lines.push(
-      'This archives the ticket type and keeps its history. Use quackback ticket-types restore to bring it back.'
+      `This archives the ticket type and keeps its history. Use quackback ticket-types restore${profileFlag} to bring it back.${note}`
     )
   else if (ep.command === 'sla archive')
     lines.push(
-      'Remove this policy from live workflows before archiving it. Use quackback sla restore to bring it back. You must reconnect workflows yourself.'
+      `Remove this policy from live workflows before archiving it. Use quackback sla restore${profileFlag} to bring it back. You must reconnect workflows yourself.${note}`
     )
   else if (ep.command === 'articles delete' || ep.command === 'categories delete')
     lines.push('You can only restore this content during the recovery window.')
