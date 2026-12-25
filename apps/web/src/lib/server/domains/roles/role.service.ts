@@ -26,6 +26,7 @@
  */
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { assertCustomRoleEditable } from './role.plan-lock'
+import { lockRoleRow, lockTeamRoles } from './role-write-lock'
 import {
   db,
   roles,
@@ -173,11 +174,6 @@ export async function permissionKeysForRole(
     .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(eq(rolePermissions.roleId, roleId))
   return new Set(rows.map((r) => r.key as PermissionKey).filter((k) => CATALOGUE_KEYS.has(k)))
-}
-
-/** Serializes concurrent edits of one role (and its permission rows). */
-async function lockRoleRow(tx: Transaction, roleId: RoleId): Promise<void> {
-  await tx.select({ id: roles.id }).from(roles).where(eq(roles.id, roleId)).limit(1).for('update')
 }
 
 /**
@@ -454,7 +450,8 @@ export async function deleteRole(
   let holders = 0
   let holderIds: PrincipalId[] = []
   await db.transaction(async (tx) => {
-    // Lock the role row: a concurrent assignment insert (updateMemberRole)
+    await lockTeamRoles(tx, reassignTo ?? undefined)
+    // Lock the role row: a concurrent assignment insert
     // takes FOR KEY SHARE on it, so the two serialize instead of a fresh
     // holder slipping in after the reassign snapshot and being cascade-lost.
     await lockRoleRow(tx, roleId)
