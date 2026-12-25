@@ -19,7 +19,14 @@ const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
   Lexer: { prototype: { blockTokens: (src: string) => unknown } }
 }
 
-const THROWN_ON = ['> 1. \nx', '>1. \n]', '> 1.　\nb']
+/** Fail as the library does where it reads a property of something it did not find. */
+function failParsing(thrown: unknown = new TypeError('no such property')) {
+  vi.spyOn(library.Lexer.prototype, 'blockTokens').mockImplementation(() => {
+    throw thrown
+  })
+}
+
+const SOURCES = ['# Title\n\n- *a*\n- b', '> 1. a\nx', '```\ncode\n```']
 
 const ENTRY_POINTS = [
   ['a post', markdownToTiptapJson],
@@ -43,13 +50,15 @@ afterEach(() => {
 
 describe('parser fallback', () => {
   describe.each(ENTRY_POINTS)('as %s', (_name, parse) => {
-    test.each(THROWN_ON)('case %# is kept as plain text', (markdown) => {
+    test.each(SOURCES)('case %# is kept as plain text', (markdown) => {
+      failParsing()
       expect(parse(markdown)).toEqual(markdownAsPlainDoc(markdown))
     })
   })
 
   test('is logged as a warning with its length and the kind of error, never its text', () => {
     const markdown = '> 1. \nsomething nobody else should read'
+    failParsing()
 
     expect(markdownToTiptapJson(markdown)).toEqual(markdownAsPlainDoc(markdown))
 
@@ -62,6 +71,7 @@ describe('parser fallback', () => {
   })
 
   test('a note keeps its mentions', () => {
+    failParsing()
     const doc = noteMarkdownToTiptapJson('> 1. \nfor [@ id="principal_1" label="Ada"] to read')
 
     expect(typesOf(doc)).toEqual(['paragraph'])
@@ -80,9 +90,7 @@ describe('parser fallback', () => {
     ['something that is no error', () => 'release notes', 'string'],
   ])('%s is kept as plain text too, and its message is not logged', (_name, thrown, kind) => {
     const markdown = '# Release notes\n\nSome *emphasis*.'
-    vi.spyOn(library.Lexer.prototype, 'blockTokens').mockImplementation(() => {
-      throw thrown()
-    })
+    failParsing(thrown())
 
     expect(markdownToTiptapJson(markdown)).toEqual(markdownAsPlainDoc(markdown))
 
@@ -93,9 +101,16 @@ describe('parser fallback', () => {
     expect(JSON.stringify(logged.warn.mock.calls).toLowerCase()).not.toContain('release')
   })
 
-  test('valid markdown is parsed without a warning', () => {
-    expect(typesOf(markdownToTiptapJson('> 1. a\nx'))).toEqual(['blockquote'])
-    expect(typesOf(markdownToTiptapJson('> 1.\nx'))).toEqual(['blockquote'])
+  test.each([
+    '> 1. a\nx',
+    '> 1.\nx',
+    // The parser's own rule finds no list in these.
+    '> 1. \nx',
+    '>1. \n]',
+    '> 1.　\nb',
+    '> a. b\nx',
+  ])('text after a quote ending with a list is parsed without a warning: %j', (markdown) => {
+    expect(typesOf(markdownToTiptapJson(markdown))).toEqual(['blockquote'])
     expect(logged.error).not.toHaveBeenCalled()
     expect(logged.warn).not.toHaveBeenCalled()
   })

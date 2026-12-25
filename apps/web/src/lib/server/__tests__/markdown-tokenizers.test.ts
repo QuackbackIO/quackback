@@ -33,7 +33,14 @@ const library = new MarkdownManager({ extensions: [] }).instance as unknown as {
     rules: { block: { gfm: Record<string, RegExp> }; inline: { gfm: Record<string, RegExp> } }
     prototype: { blockTokens: (src: string, ...rest: unknown[]) => unknown }
   }
-  Tokenizer: { prototype: { emStrong: (src: string) => unknown; link: (src: string) => unknown } }
+  Tokenizer: {
+    prototype: {
+      emStrong: (src: string) => unknown
+      link: (src: string) => unknown
+      list: (src: string) => unknown
+      blockquote: (src: string) => unknown
+    }
+  }
 }
 
 /** Observe rule calls without retaining their arguments. */
@@ -1129,6 +1136,223 @@ describe('a numbered list that does not line up', () => {
   })
 })
 
+describe('text that goes on after a quote ending with a list', () => {
+  test.each([
+    ['letters', '> a. x\nc', 'x\nc'],
+    ['letters and a bracket', '> A) x\nc', 'x\nc'],
+    ['an empty item', '> 1. \n> b\nc', 'b\nc'],
+    ['the top of a table', '> a. x | y\n| - | - |', 'x | y\n| - | - |'],
+  ])('is read as part of the list: %s', (_name, markdown, text) => {
+    const [quote, ...after] = markdownToTiptapJson(markdown).content!
+    expect(after).toEqual([])
+    expect(quote!.type).toBe('blockquote')
+    expect(quote!.content!.map((node) => node.type)).toEqual(['orderedList'])
+    expect(textOf(quote!)).toBe(text)
+  })
+
+  test('is read in a quote inside a quote', () => {
+    const [quote] = markdownToTiptapJson('> > a. x\nc').content!
+    expect(quote!.content![0]!.type).toBe('blockquote')
+    expect(textOf(quote!)).toBe('x\nc')
+  })
+
+  test.each([
+    '> X. a\nb\n> X. c\nd',
+    '> X. a\nb\n>\n> c',
+    '> X. a\n>    X. b\nc\n> d\ne',
+    '> > X. a\nb\n> c',
+  ])('stops at the next line of the quote, as with a number: %j', (markdown) => {
+    const read = (marker: string) =>
+      markdownToTiptapJson(markdown.replaceAll('X', marker)).content!.map(
+        function shape(node): unknown {
+          return node.text ?? [node.type, ...(node.content ?? []).map(shape)]
+        }
+      )
+    expect(read('a')).toEqual(read('1'))
+  })
+
+  test('is counted against the budget each time', () => {
+    const still: DeadlineClock = { now: () => 0 }
+    const read = (quotes: number) =>
+      markdownToTiptapJsonBy('> a. x\nc\n'.repeat(quotes), still).content![0]!.type
+    expect(read(1_000)).toBe('blockquote')
+    expect(read(4_000)).toBe('paragraph')
+  })
+
+  test('costs a checklist nothing', () => {
+    const markdown = '- [ ] \n  a note under an empty task\n'.repeat(50)
+    const rules = library.Tokenizer.prototype
+    const stock = rules.list
+    const cost = measureRereading(() => markdownToTiptapJson(markdown))
+    const withStockRule = measureRereading(() => {
+      rules.list = stock
+      markdownToTiptapJson(markdown)
+    })
+    expect(cost).toBe(withStockRule)
+  })
+
+  const AFTER = [
+    ['text', 'Do not ship this.'],
+    ['a heading', '## Heading'],
+    ['a code fence', '```\ncode\n```\n\nafter'],
+    ['a link', '[docs](https://e.co)'],
+    ['a quote', '> second'],
+    ['a list', '- one\n- two'],
+    ['a lettered list', 'a. one\nb. two'],
+    ['a table', '| a | b |\n| - | - |\n| c | d |'],
+  ] as const
+  const MARKERS = [
+    ['letters', ['a.', 'b.', 'c.', 'd.']],
+    ['numbers', ['1.', '2.', '3.', '4.']],
+    ['bullets', ['-', '-', '-', '-']],
+    ['letters and bullets', ['a.', '-', 'b.', '-']],
+  ] as const
+
+  describe.each(MARKERS)('what follows wrapped items is kept whole: %s', (_name, markers) => {
+    test.each(AFTER)('%s', (_after, after) => {
+      const own = markdownToTiptapJson(after).content!
+      for (const [first, rest] of [
+        ['> ', '> '],
+        ['> > ', '> > '],
+        ['- > ', '  > '],
+      ] as const) {
+        for (let items = 1; items <= markers.length; items++) {
+          const lines = markers
+            .slice(0, items)
+            .map((marker, i) => `${marker} item ${i}\nruns on ${i}`)
+          const quote = first + lines.join(`\n${rest}`)
+          for (const end of ['', `\n${rest.trimEnd()}`]) {
+            // Whole and in place: as when each is read alone.
+            const before = markdownToTiptapJson(quote + end).content!
+            // Bullets after a quote in a bulleted item go on with that list: compare the text.
+            const read = markdownToTiptapJson(`${quote}${end}\n\n${after}`).content!
+            if (first === '- > ' && after.startsWith('- ')) {
+              expect(textOf({ content: read })).toBe(textOf({ content: [...before, ...own] }))
+            } else expect(read, quote + end).toEqual([...before, ...own])
+          }
+        }
+      }
+    })
+  })
+
+  test.each(['a.', '1.', '-'])(
+    'text right after a line of only `>` is kept whole: %s',
+    (marker) => {
+      const item = `> ${marker} item\nruns on\n`
+      const { content } = markdownToTiptapJson(`${item.repeat(3)}>\nDo not ship this.`)
+      expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+      expect(textOf(content![1]!)).toBe('Do not ship this.')
+    }
+  )
+
+  // With two spaces or a tab after its `>`, such a line is not empty to the quote in it.
+  test.each([
+    ['two spaces', '>  '],
+    ['a tab', '>\t'],
+  ])('text after an empty line of the outer quote is not quoted: %s', (_name, empty) => {
+    for (const quote of ['>> Can you ship on Friday?', '>> a. Friday\n>> b. Monday']) {
+      const { content } = markdownToTiptapJson(`${quote}\n${empty}\nNo, we need another week.`)
+      expect(content, quote).toEqual([
+        ...markdownToTiptapJson(quote).content!,
+        ...markdownToTiptapJson('No, we need another week.').content!,
+      ])
+    }
+  })
+
+  test('text after two such lines is not quoted when a list came first', () => {
+    const { content } = markdownToTiptapJson('>  \n2. item\n>>> quoted\n>  \n>\t\nNot quoted.')
+    expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+    expect(textOf(content![1]!)).toBe('Not quoted.')
+  })
+
+  test('text after a quote read again after a list is kept', () => {
+    const { content } = markdownToTiptapJson('> 1. item\nruns on\n> > ```js\nDo not ship this.')
+    expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+    expect(textOf(content![1]!)).toBe('Do not ship this.')
+  })
+
+  test('a checklist in the quote does not change where the quote ends', () => {
+    const { content } = markdownToTiptapJson(
+      '> - [ ] \n>   a note\n> 1. item\nruns on\n> 2. item\nruns on\n\nDo not ship this.'
+    )
+    expect(textOf(content!.at(-1)!)).toBe('Do not ship this.')
+    expect(content).toHaveLength(2)
+  })
+
+  test('blank lines after the quote are kept as after any other', () => {
+    const after = (quote: string) => markdownToTiptapJson(`${quote}\n\n\n\nafter`).content!.slice(1)
+    expect(after('> 1. a\nb')).toEqual(after('> a'))
+  })
+
+  test('no letter is lost or read twice, however quotes and lists are mixed', () => {
+    let seed = 1
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return Math.floor((seed / 2 ** 32) * n)
+    }
+    const pick = (from: readonly string[]): string => from[below(from.length)]!
+    const STARTS = ['> ', '> ', '>', '> > ', '- > ', '1. > ', '  > ', '', '', '  ']
+    const MARKS = ['a. ', 'b) ', '1. ', '2. ', '- ', '* ', '- [ ] ', '# ', '```', '', '']
+    // Every word is in the text once. A word after a fence is its language.
+    const wordsIn = (node: JSONContent): string =>
+      `${node.attrs?.language ?? ''} ${node.text ?? ''}${(node.content ?? []).map(wordsIn).join('')} `
+    const documents = [
+      '>1. w1z\n>>```w2z\n>w3z\n> w4z\nw5z',
+      ...Array.from({ length: 1_500 }, () =>
+        Array.from({ length: 3 + below(10) }, (_, i) =>
+          below(8) ? `${pick(STARTS)}${pick(MARKS)}w${i}z` : ''
+        ).join('\n')
+      ),
+    ]
+    for (const markdown of documents) {
+      const words = wordsIn(markdownToTiptapJson(markdown)).match(/[a-z\d]*\dz/g) ?? []
+      expect(words, markdown).toEqual(markdown.match(/w\d+z/g) ?? [])
+    }
+  })
+
+  describe("puts the library's own rules back", () => {
+    const { list, blockquote } = library.Tokenizer.prototype
+    const { blockTokens } = library.Lexer.prototype
+    const inPlace = () => ({
+      list: library.Tokenizer.prototype.list,
+      blockquote: library.Tokenizer.prototype.blockquote,
+      blockTokens: library.Lexer.prototype.blockTokens,
+    })
+    const stock = { list, blockquote, blockTokens }
+    /** Whether each is the very same function. */
+    const same = (rules: ReturnType<typeof inPlace>, others: ReturnType<typeof inPlace>) =>
+      Object.entries(rules).map(([name, rule]) => rule === others[name as keyof typeof others])
+    const ALL = [true, true, true]
+    const NONE = [false, false, false]
+    const fail = () => {
+      throw new Error('stopped')
+    }
+
+    test('after an error inside a parse', () => {
+      let during = stock
+      const parse = () => {
+        during = inPlace()
+        fail()
+      }
+      expect(() => withRereadingLimit(1_000, parse)).toThrow('stopped')
+      expect(same(during, stock)).toEqual(NONE)
+      expect(same(inPlace(), stock)).toEqual(ALL)
+    })
+
+    test('after a parse inside a parse, and not before', () => {
+      withRereadingLimit(1_000, () => {
+        const during = inPlace()
+        expect(same(during, stock)).toEqual(NONE)
+        withRereadingLimit(1_000, () => {})
+        expect(same(inPlace(), during)).toEqual(ALL)
+        expect(() => withRereadingLimit(1_000, fail)).toThrow('stopped')
+        expect(same(inPlace(), during)).toEqual(ALL)
+      })
+      expect(same(inPlace(), stock)).toEqual(ALL)
+    })
+  })
+})
+
 describe('code under a numbered item', () => {
   /** The code blocks in a document, in order. */
   const codeOf = (doc: JSONContent): string[] =>
@@ -1207,6 +1431,11 @@ describe('code under a numbered item', () => {
     const doc = markdownToTiptapJson('1. a\n   - b\n      ~~~\n\n      ~~~')
     const bullet = doc.content![0].content![0].content![1].content![0]
     expect(typesOf(bullet)).toContain('codeBlock')
+  })
+
+  test('code after the item with such a bullet loses its whole indent', () => {
+    const doc = markdownToTiptapJson('1. a\n  - b\n2. c\n   ~~~\n   # d\n   ~~~')
+    expect(codeOf(doc)).toEqual(['# d'])
   })
 
   test('code in a fence left of the text of its item keeps its own indent', () => {
