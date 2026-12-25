@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { resource } from './resource'
 import {
+  CustomRoleLimitErrorSchema,
   CustomRoleLockedErrorSchema,
   limitResponse,
   SeatLimitErrorSchema,
@@ -72,8 +73,9 @@ resource('/roles', 'Access', {
   },
   post: {
     summary: 'Create or duplicate a custom role within your grant ceiling',
-    description: write,
+    description: write + ' The API returns 402 if the workspace has reached its custom role limit.',
     body: createRoleBody,
+    errors: { 402: limitResponse(CustomRoleLimitErrorSchema) },
     data: role.extend({ droppedKeys: z.array(z.string()) }),
     created: true,
   },
@@ -82,8 +84,9 @@ resource('/roles/{roleId}', 'Access', {
   get: { summary: 'Read a role and its permissions', description: read, data: role },
   patch: {
     summary: 'Change a custom role or replace its permission list',
-    description: write,
+    description: write + ' The API returns 402 if the plan locks custom roles.',
     body: updateRoleBody,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: role,
   },
   delete: {

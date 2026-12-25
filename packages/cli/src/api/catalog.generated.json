@@ -1174,7 +1174,7 @@
   },
   "PATCH /principals/{principalId}": {
     "summary": "Update a team member",
-    "description": "Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.",
+    "description": "Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "principalId",
@@ -1269,7 +1269,7 @@
   },
   "PATCH /members/{principalId}": {
     "summary": "Update a team member",
-    "description": "Deprecated alias of PATCH /principals/{principalId}; use that path instead. Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.",
+    "description": "Deprecated alias of PATCH /principals/{principalId}; use that path instead. Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "principalId",
@@ -11666,7 +11666,7 @@
   },
   "POST /roles": {
     "summary": "Create or duplicate a custom role within your grant ceiling",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if the workspace has reached its custom role limit.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -11822,7 +11822,7 @@
   },
   "PATCH /roles/{roleId}": {
     "summary": "Change a custom role or replace its permission list",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if the plan locks custom roles.",
     "parameters": [
       {
         "name": "roleId",
@@ -12355,7 +12355,7 @@
   },
   "POST /keys": {
     "summary": "Create a scoped workspace key",
-    "description": "Requires write:access on a personal key and api_key.manage. The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once.",
+    "description": "Requires write:access on a personal key and api_key.manage. The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once. The API returns 402 if the plan blocks the selected custom role.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12514,7 +12514,7 @@
   },
   "PUT /keys/{keyId}/role": {
     "summary": "Change a workspace key’s assigned role",
-    "description": "Requires write:access on a personal key and api_key.manage.",
+    "description": "Requires write:access on a personal key and api_key.manage. The API returns 402 if the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "keyId",

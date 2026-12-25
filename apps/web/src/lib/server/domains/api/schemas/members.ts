@@ -12,7 +12,12 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { errorResponses, SeatLimitErrorSchema } from './errors'
+import {
+  CustomRoleLockedErrorSchema,
+  errorResponses,
+  limitResponse,
+  SeatLimitErrorSchema,
+} from './errors'
 
 // Team Member schema
 const TeamMemberSchema = z.object({
@@ -126,7 +131,8 @@ registerMemberPath('/{principalId}', {
     description:
       "Update a team member's role, or add a portal user to the team by giving them a role. " +
       'A portal user must have signed in (a provider account or a portal session); they join ' +
-      'at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.',
+      'at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. ' +
+      'The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.',
     requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     requestBody: {
       required: true,
@@ -153,10 +159,7 @@ registerMemberPath('/{principalId}', {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
-      402: {
-        description: 'Adding a portal user needs a seat and none is free',
-        content: { 'application/json': { schema: SeatLimitErrorSchema } },
-      },
+      402: limitResponse(z.union([SeatLimitErrorSchema, CustomRoleLockedErrorSchema])),
       403: {
         description:
           'Cannot modify own role or last admin, or the role is above what the key may grant (GRANT_CEILING)',
