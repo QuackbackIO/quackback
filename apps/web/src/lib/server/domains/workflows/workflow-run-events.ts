@@ -34,16 +34,16 @@ export async function logRunEvent(
   executor: Executor = db
 ): Promise<void> {
   const id = runId as WorkflowRun['id']
-  // A visitor can sign in while a step is running. The merge moves runs
-  // before their history. Lock the run in the insert so either the merge
-  // picks up this entry or we see its new subject. A group message can
-  // belong to someone other than the conversation's visitor.
+  // A sign-in can move a run while a step is in flight. Transitions already
+  // lock the run. Read its current subject, which can be a group author.
+  // Standalone history is best effort. Locking the run here can deadlock
+  // with removing a participant, which locks the principal first.
   const subject =
     subjectPrincipalId === null
       ? null
       : sql`(
     SELECT ${workflowRuns.subjectPrincipalId} FROM ${workflowRuns}
-    WHERE ${eq(workflowRuns.id, id)} FOR NO KEY UPDATE
+    WHERE ${eq(workflowRuns.id, id)}
   )`
   await executor.insert(workflowRunEvents).values({
     runId: id,
