@@ -1140,6 +1140,7 @@ describe('text that goes on after a quote ending with a list', () => {
     ['letters', '> a. x\nc', 'x\nc'],
     ['letters and a bracket', '> A) x\nc', 'x\nc'],
     ['an empty item', '> 1. \n> b\nc', 'b\nc'],
+    ['the top of a table', '> a. x | y\n| - | - |', 'x | y\n| - | - |'],
   ])('is read as part of the list: %s', (_name, markdown, text) => {
     const [quote, ...after] = markdownToTiptapJson(markdown).content!
     expect(after).toEqual([])
@@ -1189,35 +1190,138 @@ describe('text that goes on after a quote ending with a list', () => {
     expect(cost).toBe(withStockRule)
   })
 
-  describe("puts the library's own list rule back", () => {
-    const rules = library.Tokenizer.prototype
+  const AFTER = [
+    ['text', 'Do not ship this.'],
+    ['a heading', '## Heading'],
+    ['a code fence', '```\ncode\n```\n\nafter'],
+    ['a link', '[docs](https://e.co)'],
+    ['a quote', '> second'],
+    ['a list', '- one\n- two'],
+    ['a lettered list', 'a. one\nb. two'],
+    ['a table', '| a | b |\n| - | - |\n| c | d |'],
+  ] as const
+  const MARKERS = [
+    ['letters', ['a.', 'b.', 'c.', 'd.']],
+    ['numbers', ['1.', '2.', '3.', '4.']],
+    ['bullets', ['-', '-', '-', '-']],
+    ['letters and bullets', ['a.', '-', 'b.', '-']],
+  ] as const
+
+  describe.each(MARKERS)('what follows wrapped items is kept whole: %s', (_name, markers) => {
+    test.each(AFTER)('%s', (_after, after) => {
+      const own = markdownToTiptapJson(after).content!
+      for (const [first, rest] of [
+        ['> ', '> '],
+        ['> > ', '> > '],
+        ['- > ', '  > '],
+      ] as const) {
+        for (let items = 1; items <= markers.length; items++) {
+          const lines = markers
+            .slice(0, items)
+            .map((marker, i) => `${marker} item ${i}\nruns on ${i}`)
+          const quote = first + lines.join(`\n${rest}`)
+          for (const end of ['', `\n${rest.trimEnd()}`]) {
+            // Whole and in place: as when each is read alone.
+            const before = markdownToTiptapJson(quote + end).content!
+            // Text further left does not go on with the item the quote is in.
+            const read = markdownToTiptapJson(`${quote}${end}\n\n${after}`).content!
+            if (first === '- > ' && after.startsWith('- ')) {
+              expect(textOf({ content: read })).toBe(textOf({ content: [...before, ...own] }))
+            } else expect(read, quote + end).toEqual([...before, ...own])
+          }
+        }
+      }
+    })
+  })
+
+  test.each(['a.', '1.', '-'])(
+    'text right after a line of only `>` is kept whole: %s',
+    (marker) => {
+      const item = `> ${marker} item\nruns on\n`
+      const { content } = markdownToTiptapJson(`${item.repeat(3)}>\nDo not ship this.`)
+      expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
+      expect(textOf(content![1]!)).toBe('Do not ship this.')
+    }
+  )
+
+  test('a checklist in the quote does not change where the quote ends', () => {
+    const { content } = markdownToTiptapJson(
+      '> - [ ] \n>   a note\n> 1. item\nruns on\n> 2. item\nruns on\n\nDo not ship this.'
+    )
+    expect(textOf(content!.at(-1)!)).toBe('Do not ship this.')
+    expect(content).toHaveLength(2)
+  })
+
+  test('blank lines after the quote are kept as after any other', () => {
+    const after = (quote: string) => markdownToTiptapJson(`${quote}\n\n\n\nafter`).content!.slice(1)
+    expect(after('> 1. a\nb')).toEqual(after('> a'))
+  })
+
+  test('no letter is lost or read twice, however quotes and lists are mixed', () => {
+    let seed = 1
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return Math.floor((seed / 2 ** 32) * n)
+    }
+    const pick = (from: readonly string[]): string => from[below(from.length)]!
+    const STARTS = ['> ', '> ', '>', '> > ', '- > ', '1. > ', '  > ', '', '', '  ']
+    const MARKS = ['a. ', 'b) ', '1. ', '2. ', '- ', '* ', '- [ ] ', '# ', '```', '', '']
+    // Every word is in the text once. A word after a fence is its language.
+    const wordsIn = (node: JSONContent): string =>
+      `${node.attrs?.language ?? ''} ${node.text ?? ''}${(node.content ?? []).map(wordsIn).join('')} `
+    const documents = [
+      '>1. w1z\n>>```w2z\n>w3z\n> w4z\nw5z',
+      ...Array.from({ length: 1_500 }, () =>
+        Array.from({ length: 3 + below(10) }, (_, i) =>
+          below(8) ? `${pick(STARTS)}${pick(MARKS)}w${i}z` : ''
+        ).join('\n')
+      ),
+    ]
+    for (const markdown of documents) {
+      const words = wordsIn(markdownToTiptapJson(markdown)).match(/[a-z\d]*\dz/g) ?? []
+      expect(words, markdown).toEqual(markdown.match(/w\d+z/g) ?? [])
+    }
+  })
+
+  describe("puts the library's own rules back", () => {
+    const { list, blockquote } = library.Tokenizer.prototype
+    const { blockTokens } = library.Lexer.prototype
+    const inPlace = () => ({
+      list: library.Tokenizer.prototype.list,
+      blockquote: library.Tokenizer.prototype.blockquote,
+      blockTokens: library.Lexer.prototype.blockTokens,
+    })
+    const stock = { list, blockquote, blockTokens }
+    /** Whether each is the very same function. */
+    const same = (rules: ReturnType<typeof inPlace>, others: ReturnType<typeof inPlace>) =>
+      Object.entries(rules).map(([name, rule]) => rule === others[name as keyof typeof others])
+    const ALL = [true, true, true]
+    const NONE = [false, false, false]
     const fail = () => {
       throw new Error('stopped')
     }
 
     test('after an error inside a parse', () => {
-      const stock = rules.list
-      let during: unknown
+      let during = stock
       const parse = () => {
-        during = rules.list
+        during = inPlace()
         fail()
       }
       expect(() => withRereadingLimit(1_000, parse)).toThrow('stopped')
-      expect(during).not.toBe(stock)
-      expect(rules.list).toBe(stock)
+      expect(same(during, stock)).toEqual(NONE)
+      expect(same(inPlace(), stock)).toEqual(ALL)
     })
 
     test('after a parse inside a parse, and not before', () => {
-      const stock = rules.list
       withRereadingLimit(1_000, () => {
-        const during = rules.list
-        expect(during).not.toBe(stock)
+        const during = inPlace()
+        expect(same(during, stock)).toEqual(NONE)
         withRereadingLimit(1_000, () => {})
-        expect(rules.list).toBe(during)
+        expect(same(inPlace(), during)).toEqual(ALL)
         expect(() => withRereadingLimit(1_000, fail)).toThrow('stopped')
-        expect(rules.list).toBe(during)
+        expect(same(inPlace(), during)).toEqual(ALL)
       })
-      expect(rules.list).toBe(stock)
+      expect(same(inPlace(), stock)).toEqual(ALL)
     })
   })
 })
