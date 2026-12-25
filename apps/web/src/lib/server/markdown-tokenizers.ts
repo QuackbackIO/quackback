@@ -1277,7 +1277,7 @@ function countRereading<T>(
     const { block } = extensions
     prototype.list = function (src) {
       const found = listRule.call(this, src)
-      if (found || src === offered || !src.startsWith(listRead)) return found
+      if (found || !listRead || src === offered || !src.startsWith(listRead)) return found
       // The parser puts all that is left of the quote together for each such list.
       charge(Math.ceil(src.length / QUOTED_LIST_DISCOUNT))
       const next = src.slice(listRead.length).search(NEXT_QUOTE_LINE)
