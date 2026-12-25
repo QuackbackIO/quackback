@@ -1731,7 +1731,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       }
     }
 
-    it('dispatches sla.approaching_breach for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId, claiming after the enqueue', async () => {
+    it('dispatches sla.approaching_breach for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId', async () => {
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 20 })
       const candidate = ticketCandidate()
       sweepApproachingTicketSlaBreaches.mockResolvedValue([candidate])
@@ -1750,9 +1750,14 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           dueAt: candidate.dueAt,
           ticketId: candidate.ticketId,
           ticket: candidate.ticket,
-        }
+        },
+        expect.anything()
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now)
+      const tx = dispatchSlaApproachingBreach.mock.calls[0][2]
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now, tx)
+      claimTicketSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaApproachingBreach).toHaveBeenCalledTimes(1)
     })
 
     it('dispatches sla.breached for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId', async () => {
