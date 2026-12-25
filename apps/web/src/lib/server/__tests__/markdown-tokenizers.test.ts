@@ -1265,6 +1265,13 @@ describe('text that goes on after a quote ending with a list', () => {
     expect(textOf(content![1]!)).toBe('Not quoted.')
   })
 
+  test('a line of the outer quote that opens a code block is not an empty one', () => {
+    const { content } = markdownToTiptapJson('> >  a\n>```\nb')
+    expect(content!.map((node) => node.type)).toEqual(['blockquote', 'blockquote', 'paragraph'])
+    expect(content![1]!.content!.map((node) => node.type)).toEqual(['codeBlock'])
+    expect(textOf(content![2]!)).toBe('b')
+  })
+
   test('text after a quote read again after a list is kept', () => {
     const { content } = markdownToTiptapJson('> 1. item\nruns on\n> > ```js\nDo not ship this.')
     expect(content!.map((node) => node.type)).toEqual(['blockquote', 'paragraph'])
