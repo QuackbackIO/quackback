@@ -77,18 +77,16 @@ describe('mergeAnonymousToIdentified', () => {
     ])
   })
 
-  it('deletes principal before sessions and user', async () => {
+  it('deletes the principal before the account and leaves session removal to the database', async () => {
     // Not observable on a real DB: deleting the user first would CASCADE the
     // principal away and leave the same end state, so the ordering (principal
     // references userId) is pinned here on the ops log.
     await mergeAnonymousToIdentified(defaultParams)
 
     const principalIdx = operations.indexOf('delete:principal')
-    const sessionIdx = operations.indexOf('delete:session')
-    const userIdx = operations.indexOf('delete:user')
-
-    expect(principalIdx).toBeLessThan(sessionIdx)
-    expect(principalIdx).toBeLessThan(userIdx)
+    expect(principalIdx).toBeGreaterThanOrEqual(0)
+    expect(principalIdx).toBeLessThan(operations.indexOf('delete:user'))
+    expect(operations).not.toContain('delete:session')
   })
 })
 

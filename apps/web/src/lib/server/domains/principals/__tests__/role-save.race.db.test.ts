@@ -28,7 +28,7 @@ import { REATTRIBUTE_STEPS } from '../principal-reattribute'
 import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
 import { writeUserUpdates } from '../../users/user.identify'
 import { removePortalUser } from '../../users/user.service'
-import { setPrincipalRole } from '../principal.factory'
+import { deleteAnonymousIdentity, setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
 import { deleteRole } from '../../roles/role.service'
 import { createApiKey, setWorkspaceKeyRole } from '../../api-keys/api-key.service'
@@ -529,3 +529,31 @@ it('revokes a session committed just before portal removal gets the account lock
   ).toBeUndefined()
   expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
 }, 30_000)
+
+it.each(['verify', 'delete'])(
+  'clears the anonymous account and its sessions with %s first',
+  async (first) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    await db.update(principal).set({ type: 'anonymous' }).where(eq(principal.id, target))
+    await db
+      .update(user)
+      .set({ isAnonymous: true, emailVerified: false })
+      .where(eq(user.id, userId))
+    await db.insert(session).values(newSession(userId))
+
+    const erase = () =>
+      db.transaction((tx) => deleteAnonymousIdentity({ principalId: target, userId }, tx))
+    const verify = () => writeUserUpdates(userId, { emailVerified: true }, false)
+    const results = await queued(
+      first === 'verify' ? verify : erase,
+      first === 'verify' ? erase : verify,
+      (tx) => tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    )
+    expect(results).toMatchObject([ok, ok])
+    expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toBeUndefined()
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toBeUndefined()
+    expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0)
+  },
+  30_000
+)
