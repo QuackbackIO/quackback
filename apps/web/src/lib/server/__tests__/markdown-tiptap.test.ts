@@ -331,6 +331,35 @@ describe('markdownToTiptapJson', () => {
   })
 })
 
+describe('a task with a Unicode line or paragraph separator in it', () => {
+  const task = (checked: boolean, text: string): JSONContent => ({
+    type: 'taskItem',
+    attrs: { checked },
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+
+  test.each([
+    ['line separator', '\u2028'],
+    ['paragraph separator', '\u2029'],
+  ])('keeps its text and its checkbox: %s', (_name, separator) => {
+    const line = `- [x] Send${separator}the invoice`
+    const list = { type: 'taskList', content: [task(true, 'Send the invoice')] }
+    expect(markdownToTiptapJson(line).content).toEqual([list])
+    // With a plain bullet in the list, the parser reads its tasks elsewhere.
+    expect(markdownToTiptapJson(`${line}\n- Call`).content![0]).toEqual(list)
+    expect(markdownToTiptapJson(`- Call\n${line}`).content![1]).toEqual(list)
+    expect(markdownToTiptapJson(`> ${line}`).content![0]!.content).toEqual([list])
+  })
+
+  test('other lines keep the separator', () => {
+    const text = 'one\u2028two'
+    expect(markdownToTiptapJson(`- [ ] a\u2028b\n\n${text}`).content![1]).toEqual({
+      type: 'paragraph',
+      content: [{ type: 'text', text }],
+    })
+  })
+})
+
 describe('tiptapJsonToMarkdown', () => {
   test('serializes a simple paragraph', () => {
     const json = {
