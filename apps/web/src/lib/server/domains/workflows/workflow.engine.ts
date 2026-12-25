@@ -86,6 +86,7 @@ import {
   ownsJob,
   startCheckpoint,
 } from './workflow-checkpoint'
+import { ASSISTANT_WAIT_EVENTS } from './workflow-assistant-wait'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
 import { captureArrivingRating, ratingWindow, savedRating } from './workflow-rating'
@@ -193,14 +194,17 @@ async function prepareBlocks(
 }
 
 // Start means the durable insert, not the earlier eligibility check. Include
-// messages and status events already saved when that insert takes the
-// conversation lock. Later closes can still end a wait, even on retry.
+// messages and AI outcomes already saved when that insert takes the
+// conversation lock. Later outcomes can still end a wait, even on retry.
 async function manualStartCursor(tx: Transaction, conversationId: ConversationId) {
   await tx
     .select({ id: conversations.id })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .for('no key update')
+  // Inline only the fixed event names so generic plans can use their
+  // selectivity. Both conversation IDs stay bound.
+  const cause = inArray(events.type, [...ASSISTANT_WAIT_EVENTS]).inlineParams()
   // Two index probes keep the lock short on long conversations. An OR
   // across the two entity types can fetch and sort the entire transcript.
   const result = await tx.execute(sql`
@@ -210,7 +214,7 @@ async function manualStartCursor(tx: Transaction, conversationId: ConversationId
        order by ${events.id} desc limit 1),
       (select ${events.id} from ${events}
        where ${events.entityType} = 'conversation' and ${events.entityId} = ${conversationId}
-         and ${events.type} in ('conversation.status_changed', 'assistant.handed_off')
+         and ${cause}
        order by ${events.id} desc limit 1)
     )::text as through
   `)

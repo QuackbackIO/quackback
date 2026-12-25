@@ -47,6 +47,7 @@ import {
   resumeWorkflowRun,
 } from './workflow.engine'
 import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
+import { isAssistantWaitEvent } from './workflow-assistant-wait'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
 import { statusEventToWorkflowTrigger } from './status-trigger'
@@ -426,10 +427,8 @@ async function tryResumeAssistantWait(
   progress?: DispatchProgress,
   closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
-  const run =
-    event.type === 'conversation.status_changed' || event.type === 'assistant.handed_off'
-      ? await findWaitingCustomerFacingRun(conversationId, { type: event.type, id: event.id })
-      : await findWaitingCustomerFacingRun(conversationId)
+  if (!isAssistantWaitEvent(event.type)) return null
+  const run = await findWaitingCustomerFacingRun(conversationId, { type: event.type, id: event.id })
   if (!run || run.id === closingRunId) return null
 
   const cursor = readCursor(run)

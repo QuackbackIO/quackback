@@ -1001,3 +1001,118 @@ test('AI rating reflects a correction during the confirmation write', async ({
     await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
   expect(confirmed).toHaveLength(1)
 })
+
+// Keep the customer survey real. Hold only the queue that delivers the
+// outcome, so the workflow may start on either side of the same event.
+const resolutionTest = test.extend({ holdAfterAnswer: false })
+for (const order of ['on time', 'inbox reopen', 'workflow reopen', 'new resolution'] as const) {
+  resolutionTest(
+    'a manual AI wait checks a saved resolution (' + order + ')',
+    async ({ survey, request, marker }) => {
+      const { chat, admin, visitor } = survey
+      const sql = supportDb()
+      const check: WorkflowSpec = {
+        name: 'Find a receipt',
+        live: true,
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Find the latest receipt' },
+            { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            { id: 'human', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          ],
+          edges: [
+            { from: 'start', to: 'ask' },
+            { from: 'ask', to: 'resolved' },
+            { from: 'ask', to: 'human', branch: 'escalated' },
+          ],
+        },
+      }
+      if (order === 'workflow reopen') {
+        // No later status event can advance the cutoff at manual start.
+        check.graph.nodes.push({ id: 'reopen', type: 'action', action: { type: 'reopen' } })
+        check.graph.edges[0] = { from: 'start', to: 'reopen' }
+        check.graph.edges.push({ from: 'reopen', to: 'ask' })
+      }
+      const record = onConfirmation(marker)
+      record.graph.nodes[1] = {
+        id: 'review',
+        type: 'action',
+        action: { type: 'add_note', body: 'AI resolved a request.' },
+      }
+      async function rate() {
+        await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+        return pollFor(
+          'the saved AI resolution',
+          async () =>
+            (
+              await sql<{ job_id: string }[]>`SELECT j.job_id FROM events e
+       JOIN job_queue j ON j.payload#>>'{event,id}'=e.event_id
+       WHERE e.entity_id=${chat} AND e.type='assistant.resolved'
+       AND j.queue='workflow-dispatch' AND j.status='pending'`
+            )[0],
+          { timeoutMs: 35000 }
+        )
+      }
+      async function deliver(job: string) {
+        await app.crash()
+        await app.start(request)
+        await pollFor(
+          'dispatch of the resolution',
+          async () =>
+            (await sql`SELECT 1 FROM job_queue WHERE job_id=${job} AND status='succeeded'`)[0],
+          { timeoutMs: 40000 }
+        )
+      }
+      await withWorkflows([check, record], async ([id, recordId]) => {
+        await app.crash()
+        await app.start(request, { pauseDispatch: true })
+        const earlier = order === 'new resolution' ? null : await rate()
+        if (earlier && order === 'on time') await deliver(earlier.job_id)
+        if (order !== 'workflow reopen')
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+        const answer = 'Your latest receipt is in the invoices tab.'
+        await fakeAi.clear(marker)
+        await fakeAi.script({ marker, reply: answer })
+        await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+        const waiting = await waitForRun(chat, id, 'waiting')
+        expect(waiting.cursor.waitKind).toBe('assistant')
+        await pollFor(
+          'the new answer',
+          async () => (await messagesOf(chat)).find((m) => m.content === answer),
+          { timeoutMs: 30000 }
+        )
+        expect((await conversationRow(chat)).priority).toBe('none')
+        if (!earlier) {
+          // Save a new rating. Keep Close out of the way so only the AI
+          // resolution can finish this wait.
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          const latest = await rate()
+          const held = await sql`UPDATE job_queue SET run_at=now()+interval '1 hour'
+        WHERE queue='workflow-dispatch' AND status='pending'
+        AND payload#>>'{event,type}'='conversation.status_changed'
+        AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND payload#>>'{event,data,newStatus}'='closed' RETURNING id`
+          expect(held).toHaveLength(1)
+          try {
+            await deliver(latest.job_id)
+            expect((await runsFor(chat, id)).map((r) => r.state)).toEqual(['done'])
+            expect((await conversationRow(chat)).priority).toBe('low')
+          } finally {
+            await sql`UPDATE job_queue SET run_at=now() WHERE id=${held[0].id}`
+          }
+        } else {
+          if (order !== 'on time') await deliver(earlier.job_id)
+          expect.soft(await runsFor(chat, id)).toMatchObject([{ id: waiting.id, state: 'waiting' }])
+          expect.soft((await conversationRow(chat)).priority).toBe('none')
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await waitForRun(chat, id, 'done')
+          expect((await conversationRow(chat)).priority).toBe('low')
+        }
+        expect((await runsFor(chat, recordId)).map((r) => r.state)).toEqual(['done'])
+      })
+    }
+  )
+}
