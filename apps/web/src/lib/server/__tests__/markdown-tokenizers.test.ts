@@ -1129,6 +1129,56 @@ describe('a numbered list that does not line up', () => {
   })
 })
 
+describe('code under a numbered item', () => {
+  /** The code blocks in a document, in order. */
+  const codeOf = (doc: JSONContent): string[] =>
+    doc.type === 'codeBlock' ? [textOf(doc)] : (doc.content ?? []).flatMap(codeOf)
+  const trimmed = (code: string) => code.split('\n').map((line) => line.trim())
+
+  test.each([
+    ['', '```', '1. a', 3],
+    [' in tildes', '~~~', '1. a', 3],
+    [' under a bullet', '```', '1. a\n   - b', 5],
+    [' under a nested item', '```', '1. a\n   1. b', 6],
+    [' under an item that does not line up', '```', '   9. z\n  10. a', 6],
+  ])('numbered lines in a fence%s stay in the code', (_name, fence, first, column) => {
+    const code = ['run', '1. one', '', '  2. two', 'a. three']
+    const block = [fence, ...code, fence].map((line) => ' '.repeat(column) + line)
+    const doc = markdownToTiptapJson([first, ...block, '99. last'].join('\n'))
+    expect(codeOf(doc).map(trimmed)).toEqual([code.map((line) => line.trim())])
+    expect(textOf(doc.content![0].content!.at(-1)!)).toBe('last')
+  })
+
+  test('a numbered line further left than the text of the item ends an unclosed fence', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. one\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. one']])
+    expect(doc.content![0].content).toHaveLength(2)
+  })
+
+  test.each([
+    ['a quote', '> c'],
+    ['text', 'c'],
+    ['a heading', '# c'],
+  ])('%s that ends the list after such a fence is kept', (_name, after) => {
+    const doc = markdownToTiptapJson(`1. a\n   \`\`\`\n\n   1. b\n${after}\n1. d`)
+    expect(codeOf(doc).map(trimmed)).toEqual([['', '1. b']])
+    expect(textOf(doc).replace(/\s/g, '')).toBe('a1.bcd')
+  })
+
+  test('a list that such a fence ends early is not read to the end of the document', () => {
+    const trim = vi.spyOn(String.prototype, 'trim')
+    markdownToTiptapJson('1. a\n   ```\n\n   1. b\n> c\n'.repeat(300))
+    const looks = trim.mock.calls.length
+    trim.mockRestore()
+    expect(looks).toBeLessThan(300 * 300)
+  })
+
+  test('a character for private use in the code is kept', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. \ue000\ue001\n   ```\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. \ue000\ue001']])
+  })
+})
+
 describe("a link's title", () => {
   const rule = library.Lexer.rules.inline.gfm.link!
 

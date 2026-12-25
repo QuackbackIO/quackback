@@ -382,9 +382,19 @@ const LINES_ONLY = {
 /** What could be an ordered item: its indent, and its marker with the space after it. */
 const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
 
+/** A line that opens or closes a code fence, after any bullets it is the text of. */
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/
+
 /** The markers of the lists and quotes a line starts, which can be several: `- 1. > a`. */
 const CONTAINER_MARKERS = /^\s*(?:(?:[-+*]|[a-z\d]+[.)])(?:\s+|$)|>\s*)+/i
 const CONTAINER_MARKER = /[-+*>.)]/g
+
+/** A character for private use that `text` does not have. */
+function unusedCharacter(text: string): string {
+  let code = 0xe000
+  while (text.includes(String.fromCharCode(code))) code++
+  return String.fromCharCode(code)
+}
 
 /**
  * Read an ordered list whose items do not line up, as when numbers are
@@ -409,12 +419,65 @@ function tokenizeOrderedList(
   tokens: Tokens,
   helper: TokenizerHelper
 ): Token {
+  // The list can end sooner than the stock tokenizer says, so only read on while it goes on.
+  let list: ListLines | undefined
+  let end = -1
+  for (let count = LIST_LINES; ; count *= 4) {
+    for (let line = 0; line < count && end < src.length; line++) end = lineEnd(src, end + 1)
+    list = readOrderedList(stock, src.slice(0, end))
+    if (!list) return undefined
+    if (end === src.length || list.lines.length < count) break
+    end = -1
+  }
+  const { lines, shifts, added, numbered, mark } = list
+  if (numbered.size === 0 && shifts.every((shift) => shift === 0))
+    return stock.tokenize(src, tokens, helper)
+  chargeList(added)
+  const aligned = lines
+    .map((line, i) => {
+      const moved = ' '.repeat(shifts[i]!) + line
+      return numbered.has(i) ? hideNumber(moved, mark) : moved
+    })
+    .join('\n')
+  const unmarked = (text: string) => text.replaceAll(mark, '')
+  const reader = mark
+    ? {
+        ...helper,
+        inlineTokens: (text: string) => helper.inlineTokens(unmarked(text)),
+        blockTokens: (text: string) => helper.blockTokens(unmarked(text)),
+      }
+    : helper
+  const token = stock.tokenize(aligned, tokens, reader)
+  return token && { ...token, raw: lines.join('\n') }
+}
+
+/** How many lines of a list to read first. */
+const LIST_LINES = 16
+
+/** The lines of an ordered list, and how to give them to the stock tokenizer. */
+type ListLines = {
+  lines: string[]
+  /** How many spaces to add to each line. */
+  shifts: number[]
+  /** The spaces that adds, once for each copy made of them. */
+  added: number
+  /** The lines in a code fence that would be read as items, and the character that hides them. */
+  numbered: Set<number>
+  mark: string
+}
+
+/** Put `mark` before the number a line starts with, so that it does not read as an item. */
+function hideNumber(line: string, mark: string): string {
+  return line.replace(/^\s*/, (indent) => indent + mark)
+}
+
+/** Read the lines of the ordered list that `src` starts with: see `tokenizeOrderedList`. */
+function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | undefined {
   const taken = stock.tokenize(src, [], LINES_ONLY)?.raw
   if (!taken) return undefined
   // The lists the line being read is in. An item indented further than `reach` starts a new one.
   const open: { reach: number; indent: number; shift: number }[] = []
   let shift = 0
-  let shifted = false
   let added = 0
   // The most lists and quotes the line being read can be in, inside its numbered
   // item. Only another numbered item is sure to end them. One inside another has
@@ -424,12 +487,29 @@ function tokenizeOrderedList(
   let unindented = 0
   let underItem = false
   const columns = new Set<number>()
+  // Where the text of the numbered item being read starts.
+  let content = 0
+  // The code fence the line being read is in, and how far a line of it is indented at least.
+  let fence: { marks: string; indent: number } | null = null
+  const numbered = new Set<number>()
   const lines = taken.split('\n')
-  const shifts = lines.map((line) => {
+  const shifts = lines.map((line, i) => {
+    const blank = line.trim() === ''
+    if (fence && !blank && indentOf(line) < fence.indent) fence = null
     const match = ORDERED_ITEM.exec(line)
-    const item = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
+    const reads = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
+    const item = fence ? null : reads
+    if (fence && reads) numbered.add(i)
+    if (fence) {
+      const close = FENCE.exec(line)?.[1]
+      if (close?.startsWith(fence.marks) && line.trim() === close) fence = null
+    } else if (!item) {
+      const marks = FENCE.exec(line)?.[1]
+      if (marks) fence = { marks, indent: Math.min(indentOf(line), content) }
+    }
     if (item) {
       const indent = item[1].length
+      content = indent + item[2].length
       while (open.length > 1 && indent <= open[open.length - 2]!.reach) open.pop()
       const list = open[open.length - 1]
       if (!list || indent > list.reach) {
@@ -441,7 +521,6 @@ function tokenizeOrderedList(
         // From here a nested list starts where this item's text does.
         if (shift > 0) list.reach = Math.min(indent + item[2].length - 1, list.indent)
       }
-      shifted ||= shift > 0
     }
     const spaces = shift > 0 && (item || /^\s+\S/.test(line)) ? shift : 0
     const markers = [...(CONTAINER_MARKERS.exec(line)?.[0] ?? '').matchAll(CONTAINER_MARKER)]
@@ -458,11 +537,12 @@ function tokenizeOrderedList(
     added += spaces * (open.length + unindented + columns.size)
     return spaces
   })
-  if (!shifted) return stock.tokenize(src, tokens, helper)
-  chargeList(added)
-  const aligned = lines.map((line, i) => ' '.repeat(shifts[i]!) + line).join('\n')
-  const token = stock.tokenize(aligned, tokens, helper)
-  return token && { ...token, raw: taken }
+  if (numbered.size === 0) return { lines, shifts, added, numbered, mark: '' }
+  // With those lines hidden, the list can end before text it would have gone on to.
+  const mark = unusedCharacter(taken)
+  const hidden = lines.map((line, i) => (numbered.has(i) ? hideNumber(line, mark) : line))
+  const read = stock.tokenize(hidden.join('\n'), [], LINES_ONLY)!.raw!.split('\n').length
+  return { lines: lines.slice(0, read), shifts, added, numbered, mark }
 }
 
 /**
