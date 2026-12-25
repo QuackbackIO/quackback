@@ -1,10 +1,6 @@
 /**
- * Recording a rating given in the thread is best-effort: when recordCsat
- * refuses the rating, the visitor's message still lands. The visibility check
- * recordCsat reads the conversation through is replaced to deny, so the real
- * recordCsat refuses a send the send policy allows (the two agree in
- * production, so a refusal there is rare). The send path does not call that
- * check, so only the rating is refused.
+ * A rating sent in the thread is saved before publication. A failure in
+ * the rating alone must not discard the visitor's reply.
  *
  * Real DB (rolled back). Realtime, the webhook bridge, notifications and the
  * assistant are spied, so no fire-and-forget write races the fixture's single
@@ -54,22 +50,28 @@ vi.mock('../conversation.notify', () => ({
 }))
 vi.mock('@/lib/server/domains/assistant/assistant.orchestrator', () => ({
   runAssistantTurnForConversation: vi.fn().mockResolvedValue(undefined),
+  attributeCsatIfLastHandler: vi.fn().mockResolvedValue(undefined),
 }))
-const viewPolicy = vi.hoisted(() => ({ deny: false }))
+const viewPolicy = vi.hoisted(() => ({ deny: false, failRead: false }))
 vi.mock('../conversation-visibility', async (importOriginal) => {
   const real = await importOriginal<typeof import('../conversation-visibility')>()
   const { NotFoundError } = await import('@/lib/shared/errors')
   return {
     ...real,
-    assertConversationVisible: (...args: Parameters<typeof real.assertConversationVisible>) =>
-      viewPolicy.deny
-        ? Promise.reject(new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found'))
-        : real.assertConversationVisible(...args),
+    assertConversationVisible: async (
+      ...args: Parameters<typeof real.assertConversationVisible>
+    ) => {
+      if (viewPolicy.deny)
+        throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+      if (viewPolicy.failRead && args[2]) await args[2].execute(sql`select 1 / 0`)
+      return real.assertConversationVisible(...args)
+    },
   }
 })
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, conversationMessages, principal, user, eq } from '@/lib/server/db'
+import { publishConversationMessage } from '@/lib/server/realtime/conversation-channels'
+import { conversations, conversationMessages, principal, user, eq, sql } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { sendVisitorMessage } from '../conversation.service'
 
@@ -90,8 +92,7 @@ async function seed() {
   const conversationId = createId('conversation') as ConversationId
   await testDb
     .insert(conversations)
-    // Closed: a rating tapped on an open conversation is refused before the
-    // send (csat-block-open-refusal.db.test.ts); this covers a refusal after it.
+    // Open conversations refuse the whole send in csat-block-open-refusal.db.test.ts.
     .values({
       id: conversationId,
       visitorPrincipalId: visitor,
@@ -122,14 +123,20 @@ async function seed() {
   return { visitor, conversationId, blockMessageId: block.id as ConversationMessageId }
 }
 
-describe.skipIf(!fixture.available)('a refused block rating', () => {
+describe.skipIf(!fixture.available)('a rating sent with a message', () => {
   beforeEach(fixture.begin)
   afterEach(() => {
     viewPolicy.deny = false
+    viewPolicy.failRead = false
+    vi.mocked(publishConversationMessage).mockReset()
     return fixture.rollback()
   })
 
-  it('still sends the message when the rating is refused', async () => {
+  it.each([
+    { when: 'access changes after the message commits', rating: 3 },
+    { when: 'access is refused before the rating', rating: null },
+    { when: 'the rating query fails', rating: null },
+  ])('keeps the message and records $rating when $when', async ({ when, rating }) => {
     const { visitor, conversationId, blockMessageId } = await seed()
     const actor = {
       principalId: visitor,
@@ -137,7 +144,17 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
       principalType: 'user',
       segmentIds: new Set(),
     } as Actor
-    viewPolicy.deny = true
+    if (when === 'access changes after the message commits') {
+      // The first message broadcast runs after commit. Losing access at
+      // that point must not leave an answered survey without a score.
+      vi.mocked(publishConversationMessage).mockImplementationOnce(() => {
+        viewPolicy.deny = true
+      })
+    } else if (when === 'the rating query fails') {
+      viewPolicy.failRead = true
+    } else {
+      viewPolicy.deny = true
+    }
 
     const { message } = await sendVisitorMessage(
       {
@@ -159,11 +176,11 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
       .from(conversationMessages)
       .where(eq(conversationMessages.id, message.id as ConversationMessageId))
     expect(stored).toBeDefined()
-    // The rating was refused, not recorded.
+    if (rating !== null) expect(viewPolicy.deny).toBe(true)
     const [conversation] = await testDb
       .select({ rating: conversations.csatRating })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
-    expect(conversation.rating).toBeNull()
+    expect(conversation.rating).toBe(rating)
   })
 })
