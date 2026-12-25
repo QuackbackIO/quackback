@@ -789,11 +789,13 @@ export async function dispatchAssistantHandedOff(
   conversationId: string,
   reason: string,
   routeAfterWorkflows = false,
-  tx?: Transaction
+  tx?: Transaction,
+  handoffRunId?: string | null
 ): Promise<void> {
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'assistant.handed_off',
+    ...(handoffRunId !== undefined ? { handoffRunId } : {}),
     data: {
       conversationId,
       reason,

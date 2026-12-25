@@ -422,7 +422,7 @@ async function tryResumeInputWait(
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
   outcome: AssistantOutcome,
-  eventType: EventData['type'],
+  event: EventData,
   progress?: DispatchProgress,
   closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
@@ -431,12 +431,21 @@ async function tryResumeAssistantWait(
 
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
+  // Classification can finish after a teammate starts another check.
+  // Ignore only the resume. The transfer still triggers independent rules.
+  if (
+    event.type === 'assistant.handed_off' &&
+    cursor.manualThroughEvent !== undefined &&
+    event.handoffRunId !== undefined &&
+    event.handoffRunId !== run.id
+  )
+    return null
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
-    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
+    claimEvent: event.type === 'assistant.handed_off' ? 'block_engaged' : undefined,
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
@@ -630,7 +639,7 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeAssistantWait(
           trigger.conversationId,
           assistantOutcome,
-          event.type,
+          event,
           progress,
           closingRunId
         )

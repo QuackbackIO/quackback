@@ -621,7 +621,8 @@ for (const order of [
           await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
           const waiting = await waitForRun(chat, id, 'waiting')
           expect(waiting.cursor.waitKind).toBe('assistant')
-          const through = BigInt(String(waiting.cursor.manualThroughEvent ?? '0'))
+          expect(typeof waiting.cursor.manualThroughEvent).toBe('string')
+          const through = BigInt(String(waiting.cursor.manualThroughEvent))
           if (first)
             await pollFor(
               'new answer',
@@ -635,6 +636,10 @@ for (const order of [
           // For the slow transfer the decision predates the manual check, but
           // the outbox event is newer. A cutoff on the event alone misses it.
           const prior = await heldDispatch(chat, 'assistant.handed_off')
+          const [job] =
+            await sql`SELECT payload->'event' AS event FROM job_queue WHERE job_id=${prior.job_id}`
+          expect(job.event).toHaveProperty('handoffRunId', first ? null : waiting.id)
+          expect(job.event.data).not.toHaveProperty('handoffRunId')
           if (!first || slow) expect(BigInt(prior.sequence)).toBeGreaterThan(through)
           expect(await count()).toBe(1)
           const sessions = (await records()).map((r) => r.status)

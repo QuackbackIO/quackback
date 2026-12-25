@@ -206,7 +206,9 @@ async function manualStartCursor(tx: Transaction, conversationId: ConversationId
     .where(and(eq(events.entityType, 'conversation_message'), eq(events.entityId, conversationId)))
     .orderBy(desc(events.id))
     .limit(1)
-  return last ? { manualThroughEvent: last.id.toString() } : {}
+  // A thread can outlive its message events. Zero still identifies a manual
+  // start and cannot exclude a real event from the positive sequence.
+  return { manualThroughEvent: last?.id.toString() ?? '0' }
 }
 
 export interface RunWorkflowOptions {
