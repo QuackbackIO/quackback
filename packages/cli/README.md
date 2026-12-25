@@ -61,6 +61,8 @@ The suggestions are optional commands. In an interactive terminal they appear wh
 
 ## Connect to one workspace
 
+To run an example in a saved workspace, add `--profile` followed by your profile name.
+
 Use a personal key from `/settings/api-keys` if enabled. An administrator can create a scoped workspace key under `/admin/settings/developers` for CI. Use the smallest grants needed for the job.
 
 - **Process credentials** work without a keychain. Supply `QUACKBACK_URL` and `QUACKBACK_API_KEY` together through your environment or secret manager. The URL is the workspace origin, for example `https://feedback.example.com`. Omit `/api/v1`. The only HTTP exceptions are `localhost`, `127.0.0.1` and `[::1]` for development.
@@ -219,6 +221,14 @@ quackback tickets list --fields id,reference,status,assigneePrincipalId --json
 | `settings plan/apply/undo`                                             | `write:settings` plus the permissions and additional scopes for that area. Check `settings describe <area>`                                                                                                                                                    |
 | `import plan/apply/status/verify`                                      | `settings.manage` and `write:settings` plus destination access. Posts need private feedback read, create and author assignment. Public visibility, status, tags and votes require additional permissions. Drafts need `write:article` and `help_center.manage` |
 | `changelog publish`                                                    | `write:changelog` and `changelog.manage`                                                                                                                                                                                                                       |
+
+For image and font uploads, the CLI checks the byte limits in `GET /me` before sending the file. You can see them in `quackback auth status --json` under `data.identity.assetUploadLimits`. You need only the normal grant for your upload. When you pipe a file with `--file -`, keep its extension so the CLI checks the right limit. For example, use `--file-name brand.woff2` with `quackback assets font` or `--query '{"fileName":"brand.woff2"}'` with `quackback api post /assets/font`. A dry run is offline and cannot check the workspace limit.
+
+The CLI reads up to 5 MiB for these files. Older servers can omit the workspace limits. The CLI does not repeat an upload.
+
+- `invalid_usage` (exit 2) can mean the file exceeds the local limit. Check the message and use a smaller file.
+- `too_large` (exit 1) means the file exceeds the workspace limit or the server returned HTTP 413. Use a smaller file.
+- `outcome_unknown` (exit 12) can mean the connection closed before a status arrived. Check the workspace before you try again.
 
 On a paginated list, `meta.complete` is true only when the CLI can confirm it reached the end from your starting position. A single page can succeed with exit 0 and `meta.complete: false`. Check `meta.pagination.hasMore` and the continuation before using results as a full export. If a later page fails or `--all` hits a limit, the CLI keeps the available data and exits 11.
 

@@ -25,7 +25,11 @@ resource('/conversation-tags', 'Conversations', {
     summary: 'Create or reuse a conversation label',
     body: labelBody,
     created: true,
-    data: label,
+    data: label.extend({
+      description: z.string().nullable(),
+      createdAt: z.string().datetime(),
+      deletedAt: z.string().datetime().nullable(),
+    }),
   },
 })
 resource('/conversation-tags/usage', 'Conversations', {

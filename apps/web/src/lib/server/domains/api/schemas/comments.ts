@@ -15,8 +15,8 @@ import {
   NullableTimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
-  ValidationErrorSchema,
 } from './common'
+import { validationErrors } from './errors'
 import { AttachmentSchema, AttachmentRefsSchema } from './files'
 
 const AttachmentsSchema = z
@@ -225,10 +225,7 @@ registerPath('/posts/{postId}/comments', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
@@ -309,10 +306,7 @@ registerPath('/comments/{commentId}', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },

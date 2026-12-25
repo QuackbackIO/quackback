@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict'
+import { crc32 } from 'node:zlib'
+
+// Fill an ancillary PNG chunk to exercise the exact byte limit.
+function pngAtLimit(pic, length) {
+  const chunk = Buffer.alloc(length - pic.length)
+  chunk.writeUInt32BE(chunk.length - 12)
+  chunk.write('qaQA', 4)
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  return Buffer.concat([pic.subarray(0, -12), chunk, pic.subarray(-12)])
+}
 
 export async function opportal({ check, cli, api }) {
   const key = 'portal'
@@ -287,7 +297,7 @@ export async function opassets({ check, cli, file, api, stored }) {
     async () => {
       const limits = (await cli(['assets', 'status'], { key: 'settings' })).data
       assert.equal(limits.configured, true)
-      assert.equal(limits.maxImageBytes, 5 * 1024 * 1024)
+      assert.equal(limits.maxImageBytes, 4 * 1024 * 1024)
       assert.equal(limits.fonts.woff2.maxBytes, 400 * 1024)
       for (const kind of [
         'icon',
@@ -384,6 +394,24 @@ export async function opassets({ check, cli, file, api, stored }) {
       assert.equal(asset.staged, false)
       assert.doesNotMatch(asset.url, /workspace-private/)
       assert.deepEqual(stored(asset.key), pic)
+    }
+  })
+  await check('Article and profile keys can upload an image exactly at the API limit', async () => {
+    const max = 4 * 1024 * 1024
+    const image = pngAtLimit(pic, max)
+    await file('limit.png', image)
+    await file('over.png', pngAtLimit(pic, max + 1))
+    for (const [key, group, action] of [
+      ['article', 'assets', 'article-image'],
+      ['account', 'profile', 'set-avatar'],
+    ]) {
+      const args = [group, action, '--yes', '--file']
+      const item = await cli([...args, 'limit.png'], { key })
+      assert.deepEqual(stored(item.data.key), image)
+      const { error } = await cli([...args, 'over.png'], { key, code: 1 })
+      assert.equal(error.code, 'too_large')
+      assert.equal(error.max, max)
+      assert.equal(error.current, max + 1)
     }
   })
   await check('An avatar and the messenger image can each be replaced and removed', async () => {
