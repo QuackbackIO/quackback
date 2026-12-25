@@ -435,7 +435,8 @@ function tokenizeOrderedList(
   chargeList(added)
   const aligned = lines
     .map((line, i) => {
-      const moved = ' '.repeat(shifts[i]!) + line
+      const shift = shifts[i]!
+      const moved = shift < 0 ? line.slice(-shift) : ' '.repeat(shift) + line
       return numbered.has(i) ? hideNumber(moved, mark) : moved
     })
     .join('\n')
@@ -457,7 +458,7 @@ const LIST_LINES = 16
 /** The lines of an ordered list, and how to give them to the stock tokenizer. */
 type ListLines = {
   lines: string[]
-  /** How many spaces to add to each line. */
+  /** How many spaces to add to each line, or to take off it. */
   shifts: number[]
   /** The spaces that adds, once for each copy made of them. */
   added: number
@@ -490,7 +491,12 @@ function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | und
   // Where the text of the numbered item being read starts.
   let content = 0
   // The code fence the line being read is in, and how far a line of it is indented at least.
-  let fence: { marks: string; indent: number } | null = null
+  let fence: { marks: string; indent: number; deeper: number } | null = null
+  // A tab counts as one space here, so lines under an item with one in an indent stay as they are.
+  const tabbed = new Set<number>()
+  const extras: number[] = []
+  const itemOf: number[] = []
+  let current = 0
   const numbered = new Set<number>()
   const lines = taken.split('\n')
   const shifts = lines.map((line, i) => {
@@ -500,16 +506,24 @@ function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | und
     const reads = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
     const item = fence ? null : reads
     if (fence && reads) numbered.add(i)
+    const from = fence
     if (fence) {
       const close = FENCE.exec(line)?.[1]
       if (close?.startsWith(fence.marks) && line.trim() === close) fence = null
     } else if (!item) {
       const marks = FENCE.exec(line)?.[1]
-      if (marks) fence = { marks, indent: Math.min(indentOf(line), content) }
+      if (marks) {
+        // The stock tokenizer takes the whole indent off the first line under an item
+        // and not off the rest. Up to three spaces are the fence's own to remove.
+        const deeper = indentOf(line) - content
+        const own = unindented + columns.size === 0 && deeper > 0 && deeper <= 3
+        fence = { marks, indent: Math.min(indentOf(line), content), deeper: own ? deeper : 0 }
+      }
     }
     if (item) {
       const indent = item[1].length
       content = indent + item[2].length
+      current = i
       while (open.length > 1 && indent <= open[open.length - 2]!.reach) open.pop()
       const list = open[open.length - 1]
       if (!list || indent > list.reach) {
@@ -535,7 +549,17 @@ function readOrderedList(stock: MarkdownTokenizer, src: string): ListLines | und
       for (const marker of markers) columns.add(marker.index)
     }
     added += spaces * (open.length + unindented + columns.size)
+    // The stock tokenizer takes one space too few off a line under an item: it
+    // counts the item's number and the space after it, and not the mark between.
+    const under = !item && !blank && /^ +/.test(line) ? /^ +/.exec(line)![0].length - content : -1
+    const extra = under < 0 ? 0 : 1 + Math.min(under, (from ?? fence)?.deeper ?? 0)
+    if (!item && !blank && /^\s*\t/.test(line)) tabbed.add(current)
+    extras.push(extra)
+    itemOf.push(current)
     return spaces
+  })
+  extras.forEach((extra, i) => {
+    if (!tabbed.has(itemOf[i]!)) shifts[i]! -= extra
   })
   if (numbered.size === 0) return { lines, shifts, added, numbered, mark: '' }
   // With those lines hidden, the list can end before text it would have gone on to.

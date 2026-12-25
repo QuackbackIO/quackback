@@ -1177,6 +1177,37 @@ describe('code under a numbered item', () => {
     const doc = markdownToTiptapJson('1. a\n   ```\n   1. \ue000\ue001\n   ```\n2. b')
     expect(codeOf(doc).map(trimmed)).toEqual([['1. \ue000\ue001']])
   })
+
+  const CODE = 'run\n1. one\n  2. two\n- three\n    four'
+  /** A list of two items, with a fenced block of `CODE` under the first at `column`. */
+  const list = (first: string, column: number, fence = '```') => {
+    const block = [fence, ...CODE.split('\n'), fence].map((line) => ' '.repeat(column) + line)
+    return [first, ...block, '99. last'].join('\n')
+  }
+
+  test.each([
+    ['at the text of the item', '1. a\n', 3],
+    ['with no blank line above', '1. a', 3],
+    ['under a number of two digits', '10. a\n', 4],
+    ['a space deeper', '1. a\n', 4],
+    ['three spaces deeper', '1. a\n', 6],
+    ['under a bullet', '1. a\n   - b\n', 5],
+    ['three spaces deeper than a bullet', '1. a\n   - b\n', 8],
+    ['under a nested item', '1. a\n   1. b\n', 6],
+  ])('is kept as it was written %s', (_name, first, column) => {
+    for (const fence of ['```', '~~~']) {
+      const doc = markdownToTiptapJson(list(first, column, fence))
+      expect(codeOf(doc)).toEqual([CODE])
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toHaveLength(2)
+    }
+  })
+
+  test('text under a bullet indented with a tab stays under it', () => {
+    const doc = markdownToTiptapJson('   10. a\n\t- b\n\n        c')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(bullet.content!.map((block) => textOf(block).trim())).toEqual(['b', 'c'])
+  })
 })
 
 describe("a link's title", () => {
