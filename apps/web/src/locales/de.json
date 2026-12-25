@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "Abgeschlossen",
   "admin.automation.runs.event.cycleStopped": "Vor der Wiederholung eines Schritts gestoppt",
   "admin.automation.runs.event.interrupted": "Unterbrochen",
+  "admin.automation.runs.event.teammateReplied": "Workflow gestoppt, weil ein Teammitglied geantwortet hat",
   "admin.automation.runs.event.ratingSuperseded": "Folgeaktion gestoppt · Bewertung oder Unterhaltung geändert",
   "admin.automation.runs.event.ratingJobUnavailable": "Bewertung gespeichert · Auftrag für Folgeaktion nicht verfügbar",
   "admin.automation.runs.event.sweptStale": "Bereinigt (veraltet)",

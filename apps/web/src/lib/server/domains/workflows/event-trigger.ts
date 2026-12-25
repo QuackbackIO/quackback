@@ -598,6 +598,9 @@ export async function dispatchWorkflowsForEvent(
   const closingRunId = origin && isTypeId(origin, 'workflow_run') ? origin : undefined
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
+    ...(event.type === 'message.created' && event.data.message.senderType === 'agent'
+      ? { teammateReply: true }
+      : {}),
     ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }

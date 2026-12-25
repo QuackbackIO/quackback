@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Завършено",
   "admin.automation.runs.event.cycleStopped": "Спря преди повторение на стъпка",
   "admin.automation.runs.event.interrupted": "Прекъснато",
+  "admin.automation.runs.event.teammateReplied": "Процесът спря, защото колега отговори",
   "admin.automation.runs.event.ratingSuperseded": "Последващото действие е спряно · Оценката или разговорът са променени",
   "admin.automation.runs.event.ratingJobUnavailable": "Оценката е запазена · Задачата за последващо действие не е налична",
   "admin.automation.runs.event.sweptStale": "Почистено (остаряло)",

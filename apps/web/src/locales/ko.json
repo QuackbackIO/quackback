@@ -4901,6 +4901,7 @@
   "admin.automation.runs.event.completed": "완료됨",
   "admin.automation.runs.event.cycleStopped": "단계를 반복하기 전에 중지됨",
   "admin.automation.runs.event.interrupted": "중단됨",
+  "admin.automation.runs.event.teammateReplied": "팀원이 답장하여 워크플로가 중지되었습니다",
   "admin.automation.runs.event.ratingSuperseded": "후속 작업 중지됨 · 평가 또는 대화가 변경됐어요",
   "admin.automation.runs.event.ratingJobUnavailable": "평가 저장됨 · 후속 작업을 사용할 수 없어요",
   "admin.automation.runs.event.sweptStale": "정리됨 (오래됨)",

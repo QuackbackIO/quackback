@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Selesai",
   "admin.automation.runs.event.cycleStopped": "Berhenti sebelum mengulangi langkah",
   "admin.automation.runs.event.interrupted": "Terputus",
+  "admin.automation.runs.event.teammateReplied": "Alur kerja berhenti karena rekan tim membalas",
   "admin.automation.runs.event.ratingSuperseded": "Tindak lanjut dihentikan · Penilaian atau percakapan berubah",
   "admin.automation.runs.event.ratingJobUnavailable": "Penilaian disimpan · Tugas tindak lanjut tidak tersedia",
   "admin.automation.runs.event.sweptStale": "Dibersihkan (usang)",

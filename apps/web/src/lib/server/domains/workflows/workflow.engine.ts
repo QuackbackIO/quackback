@@ -41,6 +41,7 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { watchTeam } from '../conversation/routing/team-watch'
+import { earliestHumanReplyAfter } from '../sla/sla.messages'
 import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
@@ -1316,6 +1317,46 @@ export async function resumeWorkflowRun(
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
   const claim = async (executor: typeof db | Transaction) => {
+    // The reply can already be public while its interrupt job is waiting
+    // behind the handoff. Serialize with the reply's conversation update,
+    // then read the committed transcript before claiming either branch.
+    if (
+      kind === 'assistant' &&
+      waiting.customerFacing &&
+      waiting.conversationId &&
+      previous.waitStartedAt
+    ) {
+      // Sign-in moves the conversation before its runs. Lock in that
+      // order too. Each UPDATE below can claim only this exact wait.
+      await executor
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, waiting.conversationId))
+        .for('no key update')
+      if (
+        await earliestHumanReplyAfter(
+          waiting.conversationId,
+          new Date(previous.waitStartedAt),
+          executor
+        )
+      ) {
+        const stopped = await executor
+          .update(workflowRuns)
+          .set({ state: 'interrupted', endedAt: new Date() })
+          .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
+          .returning()
+        if (stopped[0])
+          await logRunEvent(
+            stopped[0].id,
+            stopped[0].workflowId,
+            stopped[0].subjectPrincipalId,
+            'interrupted:teammate_replied',
+            executor
+          )
+        return stopped
+      }
+    }
+
     // A wait without another step has no plan to recover. Finish it
     // inside the claim so a crash cannot strand it in 'running'.
     const [run] = await executor
@@ -1467,6 +1508,7 @@ export async function interruptWaitingRuns(
     excludeWaitKind?: WaitKind
     closingRunId?: WorkflowRun['id']
     openingMessage?: boolean
+    teammateReply?: boolean
     visitorEventId?: string
     progress?: DispatchProgress
   }
@@ -1514,11 +1556,20 @@ export async function interruptWaitingRuns(
         id: workflowRuns.id,
         workflowId: workflowRuns.workflowId,
         subject: workflowRuns.subjectPrincipalId,
+        assistant: sql<boolean>`${workflowRuns.customerFacing} AND ${workflowRuns.cursor}->>'waitKind' = 'assistant'`,
         rated: sql<boolean>`${workflowRuns.cursor}->>'ratingOnFile' IS NOT NULL`,
       })
     // Only the winner can explain a stopped follow-up. A later retry
     // finds an interrupted run and cannot write the missing history.
     for (const row of rows) {
+      if (row.assistant && opts?.teammateReply)
+        await logRunEvent(
+          row.id,
+          row.workflowId,
+          row.subject,
+          'interrupted:teammate_replied',
+          executor
+        )
       if (row.rated)
         await logRunEvent(row.id, row.workflowId, row.subject, 'rating_superseded', executor)
     }

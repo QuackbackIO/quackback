@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "Voltooid",
   "admin.automation.runs.event.cycleStopped": "Gestopt voordat een stap werd herhaald",
   "admin.automation.runs.event.interrupted": "Onderbroken",
+  "admin.automation.runs.event.teammateReplied": "De workflow is gestopt omdat een teamlid heeft geantwoord",
   "admin.automation.runs.event.ratingSuperseded": "Opvolging gestopt · Beoordeling of gesprek gewijzigd",
   "admin.automation.runs.event.ratingJobUnavailable": "Beoordeling opgeslagen · Opvolgingstaak niet beschikbaar",
   "admin.automation.runs.event.sweptStale": "Opgeschoond (verouderd)",

@@ -65,6 +65,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     defaultMessage: 'Stopped before repeating a step',
   },
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
+  'interrupted:teammate_replied': {
+    id: 'admin.automation.runs.event.teammateReplied',
+    defaultMessage: 'Stopped because a teammate replied',
+  },
   rating_superseded: {
     id: 'admin.automation.runs.event.ratingSuperseded',
     defaultMessage: 'Follow-up stopped · Rating or conversation changed',

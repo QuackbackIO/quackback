@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Завршено",
   "admin.automation.runs.event.cycleStopped": "Заустављено пре понављања корака",
   "admin.automation.runs.event.interrupted": "Прекинуто",
+  "admin.automation.runs.event.teammateReplied": "Ток рада је заустављен јер је колега одговорио",
   "admin.automation.runs.event.ratingSuperseded": "Накнадна радња заустављена · Оцена или разговор је промењен",
   "admin.automation.runs.event.ratingJobUnavailable": "Оцена сачувана · Задатак накнадне радње није доступан",
   "admin.automation.runs.event.sweptStale": "Уклоњено (застарело)",

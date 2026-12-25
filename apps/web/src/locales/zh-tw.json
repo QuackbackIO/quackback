@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "已完成",
   "admin.automation.runs.event.cycleStopped": "已在重複步驟前停止",
   "admin.automation.runs.event.interrupted": "已中斷",
+  "admin.automation.runs.event.teammateReplied": "團隊成員已回覆，工作流程已停止",
   "admin.automation.runs.event.ratingSuperseded": "後續流程已停止 · 評分或對話已變更",
   "admin.automation.runs.event.ratingJobUnavailable": "評分已儲存 · 後續工作無法使用",
   "admin.automation.runs.event.sweptStale": "已清理（過期）",

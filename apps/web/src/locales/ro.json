@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Finalizată",
   "admin.automation.runs.event.cycleStopped": "Oprire înainte de repetarea unui pas",
   "admin.automation.runs.event.interrupted": "Întreruptă",
+  "admin.automation.runs.event.teammateReplied": "Fluxul s-a oprit deoarece a răspuns un coleg",
   "admin.automation.runs.event.ratingSuperseded": "Acțiune ulterioară oprită · Evaluarea sau conversația s-a modificat",
   "admin.automation.runs.event.ratingJobUnavailable": "Evaluare salvată · Sarcina ulterioară nu este disponibilă",
   "admin.automation.runs.event.sweptStale": "Curățată (inactivă)",

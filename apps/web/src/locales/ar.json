@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "مكتملة",
   "admin.automation.runs.event.cycleStopped": "توقف قبل تكرار خطوة",
   "admin.automation.runs.event.interrupted": "توقفت",
+  "admin.automation.runs.event.teammateReplied": "توقف سير العمل لأن زميلاً ردّ",
   "admin.automation.runs.event.ratingSuperseded": "تم إيقاف المتابعة · تغيّر التقييم أو المحادثة",
   "admin.automation.runs.event.ratingJobUnavailable": "تم حفظ التقييم · مهمة المتابعة غير متاحة",
   "admin.automation.runs.event.sweptStale": "أُزيل (قديم)",

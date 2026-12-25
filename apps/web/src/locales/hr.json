@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Dovršeno",
   "admin.automation.runs.event.cycleStopped": "Zaustavljeno prije ponavljanja koraka",
   "admin.automation.runs.event.interrupted": "Prekinuto",
+  "admin.automation.runs.event.teammateReplied": "Tijek rada zaustavljen je jer je član tima odgovorio",
   "admin.automation.runs.event.ratingSuperseded": "Daljnja radnja zaustavljena · Ocjena ili razgovor promijenjeni",
   "admin.automation.runs.event.ratingJobUnavailable": "Ocjena spremljena · Zadatak daljnje radnje nije dostupan",
   "admin.automation.runs.event.sweptStale": "Očišćeno (zastarjelo)",

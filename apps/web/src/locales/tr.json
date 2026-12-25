@@ -4904,6 +4904,7 @@
   "admin.automation.runs.event.completed": "Tamamlandı",
   "admin.automation.runs.event.cycleStopped": "Bir adımı tekrarlamadan önce durdu",
   "admin.automation.runs.event.interrupted": "Kesildi",
+  "admin.automation.runs.event.teammateReplied": "Bir ekip arkadaşı yanıt verdiği için iş akışı durdu",
   "admin.automation.runs.event.ratingSuperseded": "Takip işlemi durduruldu · Puan veya konuşma değişti",
   "admin.automation.runs.event.ratingJobUnavailable": "Puan kaydedildi · Takip görevi kullanılamıyor",
   "admin.automation.runs.event.sweptStale": "Temizlendi (eskimiş)",

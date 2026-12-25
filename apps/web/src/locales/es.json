@@ -4987,6 +4987,7 @@
   "admin.automation.runs.event.completed": "Completado",
   "admin.automation.runs.event.cycleStopped": "Se detuvo antes de repetir un paso",
   "admin.automation.runs.event.interrupted": "Interrumpidas",
+  "admin.automation.runs.event.teammateReplied": "El flujo se detuvo porque respondió un compañero",
   "admin.automation.runs.event.ratingSuperseded": "Seguimiento detenido · La valoración o la conversación cambió",
   "admin.automation.runs.event.ratingJobUnavailable": "Valoración guardada · Tarea de seguimiento no disponible",
   "admin.automation.runs.event.sweptStale": "Limpiada (obsoleta)",
