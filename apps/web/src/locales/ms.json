@@ -4920,6 +4920,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Keputusan tidak diketahui",
   "admin.automation.runs.event.assignmentPriority": "Penugasan dilangkau · {workflow} diberi keutamaan",
   "admin.automation.runs.event.assignmentClosed": "Penugasan dilangkau · Perbualan ditutup",
+  "admin.automation.runs.event.incidentChanged": "Kemas kini dilangkau · Insiden telah berubah",
+  "admin.automation.runs.event.silenceEnded": "Berhenti selepas balasan baharu",
   "admin.automation.runs.event.monitorRecovered": "{action} · Dilangkau · Pemantau pulih",
   "admin.automation.runs.event.assignmentKept": "Penugasan semasa dikekalkan",
   "admin.automation.runs.openConversation": "Buka perbualan",

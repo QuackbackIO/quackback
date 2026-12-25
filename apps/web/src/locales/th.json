@@ -5006,6 +5006,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ไม่ทราบผลลัพธ์",
   "admin.automation.runs.event.assignmentPriority": "ข้ามการมอบหมาย · {workflow} มีลำดับความสำคัญสูงกว่า",
   "admin.automation.runs.event.assignmentClosed": "ข้ามการมอบหมาย · ปิดการสนทนาแล้ว",
+  "admin.automation.runs.event.incidentChanged": "ข้ามการอัปเดตแล้ว · ข้อมูลเหตุขัดข้องเปลี่ยนไปแล้ว",
+  "admin.automation.runs.event.silenceEnded": "หยุดทำงานเมื่อมีการตอบกลับใหม่",
   "admin.automation.runs.event.monitorRecovered": "{action} · ข้ามแล้ว · มอนิเตอร์กลับมาใช้งานได้",
   "admin.automation.runs.event.assignmentKept": "คงการมอบหมายปัจจุบันไว้",
   "admin.automation.runs.openConversation": "เปิดการสนทนา",

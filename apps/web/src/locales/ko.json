@@ -4920,6 +4920,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 결과 알 수 없음",
   "admin.automation.runs.event.assignmentPriority": "배정 건너뜀 · {workflow} 우선 적용",
   "admin.automation.runs.event.assignmentClosed": "배정 건너뜀 · 대화를 종료했어요",
+  "admin.automation.runs.event.incidentChanged": "업데이트 건너뜀 · 인시던트가 변경되었습니다",
+  "admin.automation.runs.event.silenceEnded": "새 답장이 있어 중단됨",
   "admin.automation.runs.event.monitorRecovered": "{action} · 건너뜀 · 모니터 복구됨",
   "admin.automation.runs.event.assignmentKept": "기존 배정 유지",
   "admin.automation.runs.openConversation": "대화 열기",

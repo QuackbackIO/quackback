@@ -4923,6 +4923,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Άγνωστο αποτέλεσμα",
   "admin.automation.runs.event.assignmentPriority": "Η ανάθεση παραλείφθηκε · Προτεραιότητα είχε το {workflow}",
   "admin.automation.runs.event.assignmentClosed": "Η ανάθεση παραλείφθηκε · Η συνομιλία έκλεισε",
+  "admin.automation.runs.event.incidentChanged": "Η ενημέρωση παραλείφθηκε · Το συμβάν έχει αλλάξει",
+  "admin.automation.runs.event.silenceEnded": "Η εκτέλεση σταμάτησε μετά από νέα απάντηση",
   "admin.automation.runs.event.monitorRecovered": "{action} · Παραλείφθηκε · Ένας έλεγχος αποκαταστάθηκε",
   "admin.automation.runs.event.assignmentKept": "Διατηρήθηκε η τρέχουσα ανάθεση",
   "admin.automation.runs.openConversation": "Άνοιγμα συνομιλίας",

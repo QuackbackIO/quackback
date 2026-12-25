@@ -4920,6 +4920,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果不明",
   "admin.automation.runs.event.assignmentPriority": "割り当てをスキップ · {workflow} が優先されました",
   "admin.automation.runs.event.assignmentClosed": "割り当てをスキップ · 会話をクローズしました",
+  "admin.automation.runs.event.incidentChanged": "更新をスキップしました · インシデントの内容が変更されました",
+  "admin.automation.runs.event.silenceEnded": "新しい返信があったため停止しました",
   "admin.automation.runs.event.monitorRecovered": "{action} · スキップ済み · モニターの復旧",
   "admin.automation.runs.event.assignmentKept": "現在の割り当てを維持しました",
   "admin.automation.runs.openConversation": "会話を開く",

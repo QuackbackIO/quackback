@@ -4923,6 +4923,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ukjent resultat",
   "admin.automation.runs.event.assignmentPriority": "Tildeling hoppet over · {workflow} ble prioritert",
   "admin.automation.runs.event.assignmentClosed": "Tildeling hoppet over · Samtalen er lukket",
+  "admin.automation.runs.event.incidentChanged": "Oppdatering hoppet over · Driftsforstyrrelsen er endret",
+  "admin.automation.runs.event.silenceEnded": "Stoppet etter et nytt svar",
   "admin.automation.runs.event.monitorRecovered": "{action} · Hoppet over · Overvåker er oppe igjen",
   "admin.automation.runs.event.assignmentKept": "Gjeldende tildeling beholdt",
   "admin.automation.runs.openConversation": "Åpne samtalen",

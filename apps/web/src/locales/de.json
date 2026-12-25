@@ -5006,6 +5006,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ergebnis unbekannt",
   "admin.automation.runs.event.assignmentPriority": "Zuweisung übersprungen · {workflow} hatte Vorrang",
   "admin.automation.runs.event.assignmentClosed": "Zuweisung übersprungen · Unterhaltung geschlossen",
+  "admin.automation.runs.event.incidentChanged": "Update übersprungen · Die Störung hat sich geändert",
+  "admin.automation.runs.event.silenceEnded": "Nach einer neuen Antwort gestoppt",
   "admin.automation.runs.event.monitorRecovered": "{action} · Übersprungen · Monitor wieder erreichbar",
   "admin.automation.runs.event.assignmentKept": "Aktuelle Zuweisung beibehalten",
   "admin.automation.runs.openConversation": "Unterhaltung öffnen",

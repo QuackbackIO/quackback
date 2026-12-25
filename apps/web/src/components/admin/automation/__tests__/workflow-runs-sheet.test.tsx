@@ -97,6 +97,16 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('explains why a later incident change stopped an update', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:incident_changed')).toBe(
+      'Update skipped · The incident has changed'
+    )
+  })
+
+  it('explains why a reply ended a reminder', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'silence_ended')).toBe('Stopped after a new reply')
+  })
+
   it('names the skipped alert and the recovery that made it stale', () => {
     expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:notify_team')).toBe(
       'Notify teammates · Skipped · Monitor recovered'

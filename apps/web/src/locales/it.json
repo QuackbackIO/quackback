@@ -4923,6 +4923,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Esito sconosciuto",
   "admin.automation.runs.event.assignmentPriority": "Assegnazione saltata · {workflow} ha avuto la precedenza",
   "admin.automation.runs.event.assignmentClosed": "Assegnazione saltata · Conversazione chiusa",
+  "admin.automation.runs.event.incidentChanged": "Aggiornamento saltato · L’incidente è cambiato",
+  "admin.automation.runs.event.silenceEnded": "Esecuzione interrotta dopo una nuova risposta",
   "admin.automation.runs.event.monitorRecovered": "{action} · Saltato · Monitor ripristinato",
   "admin.automation.runs.event.assignmentKept": "Assegnazione attuale mantenuta",
   "admin.automation.runs.openConversation": "Apri conversazione",
