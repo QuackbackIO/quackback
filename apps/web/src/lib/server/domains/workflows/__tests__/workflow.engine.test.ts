@@ -20,6 +20,7 @@ import {
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   conversations,
+  conversationMessages,
   workflowRuns,
   workflowRunEvents,
   workflows,
@@ -2375,6 +2376,58 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(run?.cursor).toMatchObject({ waitKind: 'assistant' })
       expect(run?.cursor).toHaveProperty('expiresAt')
       expect(getWorkflowAbandonedAutoCloseSettings).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['earlier reply', 'done'],
+      ['private note', 'done'],
+      ['late commit', 'interrupted'],
+      ['same millisecond', 'interrupted'],
+      ['late commit on an older wait', 'done'],
+      ['new reply on an older wait', 'interrupted'],
+    ] as const)('checks for a teammate takeover on resume (%s)', async (scenario, expected) => {
+      const conversationId = await seedConversation()
+      const principalId = await seedPrincipal()
+      const reply = (createdAt: Date, isInternal = false) =>
+        testDb.insert(conversationMessages).values({
+          conversationId,
+          principalId,
+          senderType: 'agent',
+          content: 'Receipt attached',
+          createdAt,
+          isInternal,
+        })
+      await reply(new Date(Date.now() - 60_000))
+      const wf = await createWorkflow({
+        name: 'Check a receipt',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: assistantGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      applyAction.mockResolvedValueOnce({ label: 'handed to assistant' })
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      expect(waiting?.cursor).toMatchObject({ waitKind: 'assistant', teammateRepliesAtWait: 1 })
+      if (scenario.endsWith('older wait')) {
+        await testDb
+          .update(workflowRuns)
+          .set({ cursor: sql`cursor - 'teammateRepliesAtWait'` })
+          .where(eq(workflowRuns.id, waiting!.id))
+      }
+      if (scenario !== 'earlier reply') {
+        const since = Date.parse(String(waiting!.cursor.waitStartedAt))
+        await reply(
+          new Date(
+            since +
+              (scenario === 'same millisecond' ? 0 : scenario.startsWith('new reply') ? 1 : -1)
+          ),
+          scenario === 'private note'
+        )
+      }
+      applyAction.mockClear()
+      const resumed = await resumeWorkflowRun(waiting!.id, { assistantOutcome: 'escalated' })
+      expect(resumed?.state).toBe(expected)
+      expect(applyAction).toHaveBeenCalledTimes(expected === 'interrupted' ? 0 : 1)
     })
 
     it('resumes with outcome "escalated": follows the labeled escalated edge', async () => {

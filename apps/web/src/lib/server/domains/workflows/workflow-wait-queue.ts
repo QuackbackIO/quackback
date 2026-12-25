@@ -48,9 +48,7 @@ export type WaitKind = 'timer' | 'input' | 'assistant'
  * `waitKind` distinguishes a plain timed wait ('timer', the default — omitted
  * on a cursor written before this field existed, which reads the same way)
  * from an interactive block park ('input', see InputWaitCursor below) and a
- * `let_assistant_answer` park ('assistant', Phase C slice C-6 — no extra
- * fields beyond the base shape, unlike 'input': there's no block message or
- * allow-typing flag to stamp, just the node to resume at); typed as the full
+ * `let_assistant_answer` park ('assistant'). Typed as the full
  * union here (rather than just 'timer') purely so `Partial<InputWaitCursor>`
  * stays assignable wherever code still reads through the base `WaitCursor`
  * shape — every cursor-consuming call site keys off this field before
@@ -65,6 +63,9 @@ export interface WaitCursor {
   /** Completed steps in the run's pinned graph. Absent on legacy waits. */
   visitedNodeIds?: string[]
   waitStartedAt: string
+  /** Public teammate replies visible through waitStartedAt when a
+   * customer-facing AI wait began. Older waits use the timestamp alone. */
+  teammateRepliesAtWait?: number
   /** When the wait worker claimed the run back to running — merged in at claim
    *  time, not written at park time. The sweeper prefers it over the wait's
    *  scheduled fire time, which under-reports liveness when a timer fires late. */
