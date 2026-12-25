@@ -214,11 +214,11 @@ function firstLineWithText(src: string): number {
 }
 
 /**
- * Charge the parse under way what reading a task list will cost. With no
+ * Charge the parse under way what reading a list will cost. With no
  * parse counting, a list that costs more than a parse's flat allowance is
  * not read.
  */
-function chargeTaskList(cost: number): void {
+function chargeList(cost: number): void {
   if (chargeParse) chargeParse(cost)
   else if (cost > FREE_REREADING) throw new RereadingLimitError()
 }
@@ -280,14 +280,14 @@ function tokenizeTaskList(src: string, tokens: Tokens, helper: TokenizerHelper):
     }
     item = blankLines > 0 ? null : TASK_ITEM.exec(text)
     if (!item) {
-      chargeTaskList(cost(line + 1))
+      chargeList(cost(line + 1))
       return stockTaskList.tokenize(src.slice(0, end), tokens, helper)
     }
     itemIndent = item[1].length
     open.length = 0
     open.push(itemIndent)
   }
-  chargeTaskList(cost(line + 1))
+  chargeList(cost(line + 1))
   return stockTaskList.tokenize(src, tokens, helper)
 }
 
@@ -394,6 +394,9 @@ const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
  * Indent an item further left than the first of its list to match it, along
  * with the lines under it, and hand that to the stock tokenizer. A list it
  * reads in full is given to it as it is.
+ *
+ * One wide indent can be added to every line that follows, so charge for the
+ * spaces before adding any.
  */
 function tokenizeOrderedList(
   stock: MarkdownTokenizer,
@@ -407,7 +410,9 @@ function tokenizeOrderedList(
   const open: { reach: number; indent: number; shift: number }[] = []
   let shift = 0
   let shifted = false
-  const lines = taken.split('\n').map((line) => {
+  let added = 0
+  const lines = taken.split('\n')
+  const shifts = lines.map((line) => {
     const match = ORDERED_ITEM.exec(line)
     const item = match && stock.tokenize(line, [], LINES_ONLY) ? match : null
     if (item) {
@@ -425,10 +430,14 @@ function tokenizeOrderedList(
       }
       shifted ||= shift > 0
     }
-    return shift > 0 && (item || /^\s+\S/.test(line)) ? ' '.repeat(shift) + line : line
+    const spaces = shift > 0 && (item || /^\s+\S/.test(line)) ? shift : 0
+    added += spaces
+    return spaces
   })
   if (!shifted) return stock.tokenize(src, tokens, helper)
-  const token = stock.tokenize(lines.join('\n'), tokens, helper)
+  chargeList(added)
+  const aligned = lines.map((line, i) => ' '.repeat(shifts[i]!) + line).join('\n')
+  const token = stock.tokenize(aligned, tokens, helper)
   return token && { ...token, raw: taken }
 }
 
@@ -464,16 +473,22 @@ export const LocalStarterKit = StarterKit.extend({
           // each line as the fence has, and never a tab.
           parseMarkdown(token, helpers) {
             const { raw = '', text } = token
-            const indent = /^( {1,3})(?:```|~~~)/.exec(raw)?.[1].length
+            const [, indent, fence] = /^( {1,3})(```|~~~)/.exec(raw) ?? []
             if (!indent) return this.parent!(token, helpers)
-            const spaces = new RegExp(`^ {1,${indent}}`)
-            // Blank lines at the end of an unclosed fence can be missing from the source.
+            const spaces = new RegExp(`^ {1,${indent.length}}`)
+            // Blank lines at the end of an unclosed fence can be missing from the
+            // source. Take those from the parser's own text, which has the indent
+            // removed only under backticks.
             const source = raw.split('\n').slice(1)
             const code =
               text &&
               text
                 .split('\n')
-                .map((line, i) => (source[i] ?? line).replace(spaces, ''))
+                .map((line, i) =>
+                  source[i] === undefined && fence === '```'
+                    ? line
+                    : (source[i] ?? line).replace(spaces, '')
+                )
                 .join('\n')
             return this.parent!({ ...token, raw: raw.trimStart(), text: code }, helpers)
           },

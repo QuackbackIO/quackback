@@ -953,6 +953,36 @@ describe('what the quote and table rules read', () => {
   })
 })
 
+describe('a numbered list that does not line up', () => {
+  /** A list whose first item is indented by `indent`, and whose second has `lines` lines under it. */
+  const list = (indent: number, lines: number) =>
+    `${' '.repeat(indent)}1. a\n2. b\n${' c\n'.repeat(lines)}`
+
+  test('counts every space that lining it up adds, before adding any', () => {
+    // The second item and each line under it move by the whole indent.
+    expect(measureRereading(() => markdownToTiptapJson(list(1_000, 500)))).toBeGreaterThanOrEqual(
+      1_000 * 501
+    )
+  })
+
+  test('keeps the text and reads no list when lining it up costs too much', () => {
+    const markdown = list(10_000, 3_000)
+    const doc = markdownToTiptapJson(markdown)
+    expect(typesOf(doc)).not.toContain('orderedList')
+    expect(textOf(doc).replace(/\s/g, '')).toBe(markdown.replace(/\s/g, ''))
+  })
+
+  test('a long list with its numbers aligned on the right stays far inside the limit', () => {
+    const markdown = Array.from(
+      { length: 2_000 },
+      (_, i) => `${i + 1}`.padStart(4) + '. item'
+    ).join('\n')
+    const reread = measureRereading(() => markdownToTiptapJson(markdown))
+    expect(reread).toBeLessThan(rereadingLimit(markdown.length) / 10)
+    expect(markdownToTiptapJson(markdown).content![0].content).toHaveLength(2_000)
+  })
+})
+
 describe("a link's title", () => {
   const rule = library.Lexer.rules.inline.gfm.link!
 

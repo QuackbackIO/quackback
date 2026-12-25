@@ -190,6 +190,17 @@ describe('markdownToTiptapJson', () => {
       '  1. A\n2. B\n   1. C\n3. D',
       [['A'], ['B', [['C']]], ['D']],
     ],
+    [
+      'with a list in line with the first item',
+      '   1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+    ['with a list that starts another way', '    2. A\n4) B\n   5. C', [['A'], ['B', [['C']]]]],
+    [
+      'with a list far under a later item',
+      ' 1. A\n4. B\n   70. C\n  6. D',
+      [['A'], ['B', [['C'], ['D']]]],
+    ],
   ])('keeps every numbered item when they do not line up: %s', (_name, markdown, expected) => {
     const items = (list: JSONContent): unknown[] =>
       list.content!.map((item) =>
@@ -269,6 +280,11 @@ describe('markdownToTiptapJson', () => {
     )
     expect(doc.content![0].content).toEqual([{ type: 'text', text: code }])
     expect(doc).toEqual(markdownToTiptapJson(['```js', ...lines].join('\n')))
+  })
+
+  test.each(['```', '~~~'])('takes the indent of a %s fence off a line of spaces once', (fence) => {
+    const doc = markdownToTiptapJson(` ${fence}js\n a\n    \n\n`)
+    expect(doc.content![0].content).toEqual([{ type: 'text', text: 'a\n   \n' }])
   })
 
   test('converts blockquotes', () => {
