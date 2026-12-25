@@ -91,6 +91,17 @@ export function parseHcLocalePath(
   return { locale: mainLanguage, canonicalPath: pathname }
 }
 
+/**
+ * The extra languages whose help center pages visitors can open. A language
+ * added while it has no published article waits here until it has one.
+ */
+export function openHelpCenterLocales(
+  locales: { additional: readonly string[]; open?: readonly string[] } | null | undefined
+): string[] {
+  const { additional = [], open = additional } = locales ?? {}
+  return additional.filter((locale) => open.includes(locale))
+}
+
 /** The language and script a locale is written in, e.g. `pt-Latn` for `pt-pt`. */
 function writtenForm(locale: string): string | null {
   try {

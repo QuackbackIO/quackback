@@ -3,6 +3,10 @@
  * Replaces the per-integration save.ts files with a single function.
  */
 import { db, integrations, eq, sql } from '@/lib/server/db'
+import type { PermissionKey } from '@/lib/shared/permissions'
+import { assertMayResumeSync } from './sync-permissions'
+import { ConflictError } from '@/lib/shared/errors'
+import { installationRevision } from './sync/identity'
 import { encryptSecrets } from './encryption'
 import { getIntegration } from './index'
 import type { IntegrationId, PrincipalId } from '@quackback/ids'
@@ -24,6 +28,10 @@ export function mergeIntegrationConfig(
 
 export interface SaveIntegrationParams {
   principalId: PrincipalId
+  /** Optional precondition captured when an external approval link was issued. */
+  expectedInstallation?: string | null
+  /** Dashboard connects do not have a reviewed installation revision. */
+  permissions?: readonly PermissionKey[]
   accessToken?: string
   refreshToken?: string
   /** Additional provider secrets, encrypted in the same integration blob. */
@@ -59,13 +67,48 @@ export async function saveIntegration(
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext(${`integration:${integrationType}`}))`
       )
-      // Check if integration already exists (for reconnect — keep existing service
-      // principal AND overlay OAuth config onto stored config so reconnect cannot
-      // wipe channelId / webhook ids).
-      const existing = await tx.query.integrations.findFirst({
-        where: eq(integrations.integrationType, integrationType),
-        columns: { principalId: true, config: true },
-      })
+      // Field mappings and sync progress are updated under a row lock. Take
+      // that lock before reading the config to merge so a reconnect cannot
+      // resurrect recently disabled fields or discard a committed change.
+      const [locked] = await tx
+        .select({ principalId: integrations.principalId, config: integrations.config })
+        .from(integrations)
+        .where(eq(integrations.integrationType, integrationType))
+        .for('update')
+
+      const existing =
+        locked &&
+        (await tx.query.integrations.findFirst({
+          where: eq(integrations.integrationType, integrationType),
+          columns: {
+            principalId: true,
+            config: true,
+            id: true,
+            connectedAt: true,
+            updatedAt: true,
+          },
+          with: { eventMappings: { columns: { eventType: true, enabled: true } } },
+        }))
+      if (
+        params.expectedInstallation !== undefined &&
+        params.expectedInstallation !== (existing ? installationRevision(existing) : null)
+      )
+        throw new ConflictError(
+          'INTEGRATION_RECONNECTED',
+          'The connection changed during authorization. Try again.'
+        )
+      if (existing && params.expectedInstallation === undefined) {
+        // OAuth and API handoffs revalidate both authority and revision. Direct
+        // dashboard saves must check inherited subscriptions under the lock.
+        const permissions = params.permissions ?? []
+        assertMayResumeSync(existing.config, permissions)
+        const { assertCanSubscribeToEvents } =
+          await import('../domains/webhooks/webhook-event-access')
+        assertCanSubscribeToEvents(
+          existing.eventMappings.filter((m) => m.enabled).map((m) => m.eventType),
+          { permissions, scopes: null }
+        )
+      }
       reconnected = !!existing
 
       const config = mergeIntegrationConfig(
@@ -117,6 +160,16 @@ export async function saveIntegration(
         })
         .returning({ id: integrations.id })
 
+      if (config.fieldSync && getIntegration(integrationType)?.readCustomerPage) {
+        const { startCustomerFields } = await import('./sync/customer-fields')
+        await startCustomerFields(tx, {
+          id: row.id,
+          integrationType,
+          config,
+          connectedAt: now,
+          status: 'active',
+        })
+      }
       const { registerInstall } = await import('./install-registry')
       await registerInstall(integrationType, config, accessToken)
       registeredConfig = config

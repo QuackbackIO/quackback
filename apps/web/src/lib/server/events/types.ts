@@ -465,6 +465,7 @@ export interface EventMessageData {
   authorPrincipalId: string | null
   authorName: string | null
   authorEmail: string | null // realEmail()
+  /** The stored markdown, with a teammate mention written as `@Label`. */
   content: string
   createdAt: string
   /** The kind of conversation block the message answers ('csat', 'buttons',
@@ -474,9 +475,17 @@ export interface EventMessageData {
 }
 
 export interface ConversationCreatedPayload {
+  /** Internal handoff to the durable workflow job. Never part of the public webhook. */
+  routeAfterWorkflows?: true
   conversation: EventConversationData
 }
-export interface ConversationStatusChangedPayload {
+/** Internal close attribution. Omitted from webhook and app deliveries. */
+export interface ConversationStatusOrigin {
+  workflowRunId?: string
+  /** Only an executed end_conversation tool can set this. Not a billing outcome. */
+  assistantResolution?: true
+}
+export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -550,7 +559,10 @@ export interface ConversationCsatChangedPayload {
  * consumers can treat it as the final recipient set.
  */
 export interface ConversationNoteMentionedPayload {
-  conversationId: string
+  /** The note's conversation. Absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, set (instead of conversationId) for a ticket-thread note. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -708,7 +720,8 @@ export interface EventTicketMessageAttachment {
 export interface EventTicketMessageData {
   ticket: EventTicketRef
   messageId: string
-  /** Markdown-rendered content — images preserved from the stored contentJson. */
+  /** Markdown-rendered content: images preserved from the stored contentJson,
+   *  a teammate mention written as `@Label`. */
   content: string
   attachments: EventTicketMessageAttachment[] | null
   /** 'agent' for a teammate reply or internal note; 'visitor' for a requester reply. */
@@ -723,12 +736,14 @@ export interface EventTicketMessageData {
 }
 
 /**
- * Payload for assistant.handed_off — fired when Quinn escalates a conversation
+ * Payload for assistant.handed_off — fired when Quackback AI escalates a conversation
  * to the human team, once per hand-off decision.
  */
 export interface AssistantHandedOffPayload {
   conversationId: string
   reason: string
+  /** Internal. The worker must check ownership after running the handoff rules. */
+  routeAfterWorkflows?: true
 }
 
 export interface AssistantResolvedPayload {
@@ -759,12 +774,8 @@ export interface ConversationUnresponsivePayload {
 
 /**
  * Payload shared by sla.approaching_breach / sla.breached (support platform
- * §4.6, timer-driven triggers). Dispatched via the standard multi-workflow
- * fan-out (unlike the unresponsive pair above) since the SLA domain's
- * fire-once dedupe is a CAS-guarded marker scoped per (conversation, clock),
- * not per workflow — see sla.service.ts's sweepApproachingSlaBreaches /
- * sweepSlaBreachTriggers doc for the trade-off this implies when more than
- * one live workflow subscribes with different `breachLeadMinutes`.
+ * §4.6, timer-driven triggers). One public event per clock. Any shorter
+ * workflow leads use internal timers with the same deadline.
  * `conversation` carries the same ref every sibling conversation event
  * embeds — `conversationId` is kept alongside it for back-compat.
  *

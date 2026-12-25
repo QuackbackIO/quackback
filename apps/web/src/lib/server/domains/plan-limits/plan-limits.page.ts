@@ -4,6 +4,7 @@
  */
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
+import { canChangePlan } from '@/lib/shared/billing/can-change-plan'
 import { PLAN_FEATURE_LINKS, type PlanFeatureKey } from './plan-limits.features'
 import type {
   BoardChoice,
@@ -82,9 +83,9 @@ export function skippedBroadcastsNote(count: number): string {
 }
 
 /**
- * Whether the plan can be changed in the app at all, from the billing
- * projection. Where it cannot, nobody is offered an upgrade and everyone is
- * asked to find someone who manages billing.
+ * The commercial flags from the billing projection. Where
+ * neither is set, nobody is offered a plan and everyone is asked to find
+ * someone who manages billing.
  */
 export interface PlanLimitsPageBilling {
   canUpgrade: boolean
@@ -141,9 +142,8 @@ export function planLimitsPage(
     choosers,
     candidates: shown,
     lockedSeatHolderIds: shown.members ? guaranteedSeatHolders(shown.members) : [],
-    canManageBilling:
-      permissions.includes(PERMISSIONS.BILLING_MANAGE) &&
-      billing.canUpgrade &&
-      billing.canManageBilling,
+    // Either flag is enough: an ended card-free trial has no billing account
+    // yet, and a paid plan cannot "upgrade", yet both can choose a plan.
+    canManageBilling: canChangePlan({ enabled: view.enabled, ...billing }, permissions),
   }
 }

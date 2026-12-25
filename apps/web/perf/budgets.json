@@ -107,7 +107,7 @@
       "serverRequests": 3,
       "requests": 171,
       "jsRequests": 164,
-      "jsKB": 747.9,
+      "jsKB": 751,
       "htmlTransferKB": 13.1,
       "componentRenders": 295
     },
@@ -313,11 +313,11 @@
       "componentRenders": 405
     },
     "sweep:doc:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
+      "dbQueries": 16,
       "htmlKB": 80.7
     },
     "sweep:ui:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
+      "dbQueries": 16,
       "serverRequests": 1,
       "requests": 129,
       "jsRequests": 122,
@@ -516,7 +516,7 @@
       "serverRequests": 1,
       "requests": 118,
       "jsRequests": 113,
-      "jsKB": 417.3,
+      "jsKB": 425.7,
       "htmlTransferKB": 30.0,
       "componentRenders": 355
     },
@@ -542,7 +542,7 @@
       "serverRequests": 1,
       "requests": 124,
       "jsRequests": 119,
-      "jsKB": 430.7,
+      "jsKB": 439.4,
       "htmlTransferKB": 30.6,
       "componentRenders": 416
     },
@@ -744,7 +744,7 @@
       "serverRequests": 1,
       "requests": 114,
       "jsRequests": 109,
-      "jsKB": 428.9,
+      "jsKB": 429.5,
       "htmlTransferKB": 30.5,
       "componentRenders": 395
     },
@@ -757,7 +757,7 @@
       "serverRequests": 1,
       "requests": 125,
       "jsRequests": 120,
-      "jsKB": 431.5,
+      "jsKB": 440.3,
       "htmlTransferKB": 30.4,
       "componentRenders": 409
     },
@@ -926,7 +926,7 @@
       "serverRequests": 4,
       "requests": 99,
       "jsRequests": 92,
-      "jsKB": 398.4,
+      "jsKB": 399.2,
       "htmlTransferKB": 15.7,
       "componentRenders": 182
     },
@@ -1009,7 +1009,7 @@
       "componentRenders": 240
     },
     "ui:admin-inbox-send-reply": {
-      "dbQueries": 37,
+      "dbQueries": 46,
       "serverRequests": 3,
       "requests": 3,
       "jsRequests": 0,
@@ -1071,7 +1071,7 @@
       "serverRequests": 1,
       "requests": 104,
       "jsRequests": 99,
-      "jsKB": 410.4,
+      "jsKB": 410.6,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
     }

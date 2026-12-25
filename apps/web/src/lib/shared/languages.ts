@@ -1,3 +1,4 @@
+import type { IntlShape } from 'react-intl'
 import type { SupportedLocale } from './i18n'
 
 /**
@@ -542,6 +543,12 @@ export function languageOf(code: string | null | undefined): Language | undefine
   return Object.prototype.hasOwnProperty.call(LANGUAGES, code)
     ? LANGUAGES[code as SupportedLocale]
     : undefined
+}
+
+/** A language's name in the page's language, or its code when the product does not name it. */
+export function settingsLanguageName(intl: Pick<IntlShape, 'formatMessage'>, code: string): string {
+  const descriptor = languageNameDescriptor('admin.settings.language.name.', code)
+  return descriptor ? intl.formatMessage(descriptor) : code
 }
 
 /** Each language named in itself, keyed by code. */

@@ -1,7 +1,7 @@
 /**
- * Snippets — short, private facts an admin curates for Quinn to ground
+ * Snippets — short, private facts an admin curates for Quackback AI to ground
  * answers on, alongside the knowledge base and (when enabled) feedback
- * posts. Unlike a guidance rule (which steers HOW Quinn answers), a snippet
+ * posts. Unlike a guidance rule (which steers HOW Quackback AI answers), a snippet
  * IS an answerable fact, retrieved the same way a KB article is
  * (`snippets-retrieval.ts`). Pure CRUD plus embed-on-write: creating a
  * snippet, or changing its title/content, (re)generates its embedding from
@@ -137,7 +137,10 @@ export async function createSnippet(
 
 /** All snippets, enabled or not — the admin list shows every snippet. */
 export async function listSnippets(): Promise<AssistantSnippetWithAvailability[]> {
-  const rows = await db.select().from(assistantSnippets).orderBy(desc(assistantSnippets.createdAt))
+  const rows = await db
+    .select()
+    .from(assistantSnippets)
+    .orderBy(desc(assistantSnippets.createdAt), desc(assistantSnippets.id))
   return rows.map(withAvailability)
 }
 

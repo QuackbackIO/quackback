@@ -46,10 +46,11 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/help-center/',
   '/admin/help-center/articles/$articleId',
   '/admin/status',
-  // The workspace settings: General, Domains, Members & Teams with roles,
+  // The workspace settings: General, Languages, Domains, Members & Teams with roles,
   // Plan & billing, and Access & Security with single sign-on. Role, team and
   // workspace names, domains and what people wrote stay as written.
   '/admin/settings/general',
+  '/admin/settings/languages',
   '/admin/settings/domains',
   '/admin/settings/domains_/$domain',
   '/admin/settings/members',

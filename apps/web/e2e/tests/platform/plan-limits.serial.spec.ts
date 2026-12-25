@@ -3,7 +3,7 @@
  * days to fix, the deadline, an upgrade, and an install without plan billing.
  *
  * Journeys: INT-PL-01, INT-PL-02, INT-PL-04, INT-PL-06, INT-PL-07, INT-PL-10,
- * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16.
+ * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16, FBA-T-03.
  *
  * The billing projection and the clock are set from the database by
  * e2e/scripts/plan-limits-state.ts (the projection written the way the
@@ -72,6 +72,37 @@ test.afterAll(() => {
 })
 
 test(
+  'FBA-T-03 at the plan board cap New board is disabled and the server refuses a create',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ playwright, asPerson, marker }) => {
+    // begin measured the live count. No board has been added since.
+    const count = caps.boards - 1
+    planLimits.lapse({ ...caps, boards: count })
+    const admin = await asPerson('admin')
+    const api = await personApi(playwright, 'admin')
+    try {
+      await admin.goto('/admin/settings/boards')
+      const action = admin.getByRole('button', { name: 'New board' })
+      await waitForHydration(action)
+      await expect(action).toBeDisabled()
+      await expect(action).toHaveAttribute('title', new RegExp('\\b' + count + ' boards?\\b'))
+      const refused = await callServerFn(api, 'createBoardFn', {
+        name: 'Over limit ' + marker,
+        preset: 'public',
+      })
+      expect(refused.ok).toBe(false)
+      expect(refused.code).toBe('TIER_LIMIT_EXCEEDED')
+      planLimits.upgrade()
+      await admin.reload()
+      await waitForHydration(action)
+      await expect(action).toBeEnabled()
+    } finally {
+      await api.dispose()
+    }
+  }
+)
+
+test(
   'INT-PL-02 INT-PL-04 INT-PL-07 a lapsed trial over its limits: banner, page, chooser, fixes',
   { tag: ['@core', '@isolated'] },
   async ({ asPerson, playwright }) => {
@@ -131,7 +162,7 @@ test(
     const choose = boardsRow.getByRole('button', { name: 'Choose which board stays open' })
     await waitForHydration(choose)
     await choose.click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', { name: 'Choose which board stays open' })
     await dialog.getByRole('radio', { name: kept.name }).click()
     await dialog.getByRole('button', { name: `Keep ${kept.name} open` }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })
@@ -289,8 +320,10 @@ test(
     planLimits.lapse(caps)
     await openAdmin(page)
     await expect(banner(page)).toHaveAttribute('data-plan-limits-banner', 'grace')
-    const overdue = planLimits.overdue(teammate.email)
+    // Disable billing first. An admin read after the deadline would otherwise
+    // freeze the seat order before this test starts checking the stored state.
     planLimits.noPlanBilling(caps)
+    const overdue = planLimits.overdue(teammate.email)
 
     // The tier cap is in force: a new board is refused.
     await expect(async () => {

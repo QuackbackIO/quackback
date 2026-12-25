@@ -37,6 +37,17 @@ vi.mock('../inbox-scope-read', () => ({
   }),
 }))
 
+/** Owners the owner rule reads as removed teammates; `ownerRead.fails` makes that read throw. */
+const removedOwners = vi.hoisted(() => new Set<string>())
+const ownerRead = vi.hoisted(() => ({ fails: false, calls: 0 }))
+vi.mock('@/lib/server/policy/current-owner', () => ({
+  removedTeammateIds: vi.fn(async (ids: Array<string | null | undefined>) => {
+    ownerRead.calls++
+    if (ownerRead.fails) throw new Error('owner read failed')
+    return new Set(ids.filter((id): id is string => !!id && removedOwners.has(id)))
+  }),
+}))
+
 import {
   publishInboxFrame,
   publishInboxRemoval,
@@ -53,6 +64,9 @@ beforeEach(() => {
   failing.clear()
   reads.length = 0
   logged.length = 0
+  removedOwners.clear()
+  ownerRead.fails = false
+  ownerRead.calls = 0
 })
 
 describe('publishInboxFrame', () => {
@@ -110,6 +124,78 @@ describe('publishInboxFrame', () => {
       teamId: null,
       prev: { assigneePrincipalId: 'p1', teamId: null },
     })
+  })
+
+  it('reads a removed teammate as no owner, now and before the write, in one read', async () => {
+    removedOwners.add('p_removed')
+    publishInboxFrame(
+      { kind: 'conversation', id: 'conversation_c1' },
+      {},
+      {
+        assigneePrincipalId: 'p_removed',
+        teamId: null,
+        prev: { assigneePrincipalId: 'p_removed', teamId: 'team_1' },
+      }
+    )
+    publishInboxFrame(
+      { kind: 'conversation', id: 'conversation_c2' },
+      {},
+      {
+        assigneePrincipalId: 'p2',
+        teamId: null,
+        prev: { assigneePrincipalId: 'p_removed', teamId: null },
+      }
+    )
+    await inboxPublishesSettled()
+    expect(ownerRead.calls).toBe(2)
+    expect(publishAsync.mock.calls.map((c) => c[2])).toEqual([
+      {
+        kind: 'conversation',
+        id: 'conversation_c1',
+        assigneePrincipalId: null,
+        teamId: null,
+        prev: { assigneePrincipalId: null, teamId: 'team_1' },
+      },
+      {
+        kind: 'conversation',
+        id: 'conversation_c2',
+        assigneePrincipalId: 'p2',
+        teamId: null,
+        prev: { assigneePrincipalId: null, teamId: null },
+      },
+    ])
+  })
+
+  it('reads no owner when the frame names none', async () => {
+    publishInboxFrame(
+      { kind: 'ticket', id: 'ticket_t1' },
+      {},
+      {
+        assigneePrincipalId: null,
+        teamId: 'team_1',
+        prev: { assigneePrincipalId: null, teamId: null },
+      }
+    )
+    await inboxPublishesSettled()
+    expect(ownerRead.calls).toBe(0)
+    expect(publishAsync).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the stored owner and still sends when the owner read fails', async () => {
+    ownerRead.fails = true
+    publishInboxFrame(
+      { kind: 'conversation', id: 'conversation_c1' },
+      {},
+      { assigneePrincipalId: 'p1', teamId: null }
+    )
+    await inboxPublishesSettled()
+    expect(publishAsync.mock.calls[0][2]).toEqual({
+      kind: 'conversation',
+      id: 'conversation_c1',
+      assigneePrincipalId: 'p1',
+      teamId: null,
+    })
+    expect(logged.some((l) => l.level === 'warn')).toBe(true)
   })
 
   it('drops a frame whose row is gone, and one with no item, and logs both', async () => {

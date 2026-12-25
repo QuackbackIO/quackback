@@ -37,7 +37,7 @@ class ToolSpecGoneError extends DomainException {
 }
 
 /** Build the tool-execution context for an approved action. Records remain
- * attributed to Quinn, while authorization and domain writes use the approving
+ * attributed to Quackback AI, while authorization and domain writes use the approving
  * teammate's actor. */
 async function buildExecutionContext(
   pending: AssistantPendingAction,

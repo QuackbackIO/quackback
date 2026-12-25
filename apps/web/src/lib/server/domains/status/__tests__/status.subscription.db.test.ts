@@ -1,6 +1,6 @@
 /**
  * The admin subscribe paths (manual add, CSV import) against real Postgres:
- * the opt-out guard is an ON CONFLICT ... WHERE, so only the database can
+ * the opt-out guard is an ON CONFLICT DO NOTHING, so only the database can
  * prove that someone who unsubscribed stays unsubscribed.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,6 +16,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import {
   addStatusSubscriberByEmail,
+  countActiveSubscribersForComponents,
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
   subscribe,
@@ -92,6 +93,86 @@ describe('admin subscribe paths (Postgres)', () => {
     expect((await subscription(optedOut))?.unsubscribedAt).not.toBeNull()
   })
 
+  it('does not expand a component subscription to every service', async () => {
+    const id = await person('specific@example.test')
+    const service = createId('status_component')
+    await subscribe(id, 'components', [service], 'self_serve')
+    expect(await importStatusSubscribersFromEmails(['specific@example.test'])).toMatchObject({
+      imported: 1,
+    })
+    expect(await addStatusSubscriberByEmail('specific@example.test')).toEqual({ subscribed: true })
+    expect(await subscription(id)).toMatchObject({
+      source: 'self_serve',
+      scope: 'components',
+      componentIds: [service],
+    })
+  })
+
+  it('keeps an active contact subscription separate from the matching account', async () => {
+    const contact = createId('principal')
+    const email = 'active-contact@example.test'
+    await testDb.insert(principal).values({
+      id: contact,
+      type: 'anonymous',
+      role: 'user',
+      contactEmail: email,
+      createdAt: new Date(),
+    })
+    await subscribe(contact, 'page', [], 'self_serve')
+    const account = await person(email)
+    expect(await importStatusSubscribersFromEmails([email])).toEqual({
+      total: 1,
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+    })
+    expect(await subscription(account)).toMatchObject({ unsubscribedAt: null })
+    expect(await subscription(contact)).toMatchObject({
+      source: 'self_serve',
+      unsubscribedAt: null,
+    })
+  })
+
+  it('keeps a different account’s decision on that account when a secondary contact address matches', async () => {
+    const owner = await person('original@example.test')
+    const email = 'primary@example.test'
+    await testDb.update(principal).set({ contactEmail: email }).where(eq(principal.id, owner))
+    await subscribe(owner, 'page', [], 'self_serve')
+    await unsubscribe(owner)
+    const account = await person(email)
+    expect(await importStatusSubscribersFromEmails([email])).toEqual({
+      total: 1,
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+    })
+    expect(await subscription(account)).toMatchObject({ unsubscribedAt: null })
+    expect((await subscription(owner))?.unsubscribedAt).not.toBeNull()
+  })
+
+  it('honors a prior contact unsubscribe after an account is created', async () => {
+    const contact = createId('principal')
+    const email = 'prior-contact@example.test'
+    await testDb.insert(principal).values({
+      id: contact,
+      contactEmail: email,
+      role: 'user',
+      type: 'anonymous',
+      createdAt: new Date(),
+    })
+    await subscribe(contact, 'page', [], 'self_serve')
+    await unsubscribe(contact)
+    const id = await person(email)
+    expect(await importStatusSubscribersFromEmails([email])).toEqual({
+      imported: 0,
+      skipped: 0,
+      optedOut: 1,
+      total: 1,
+    })
+    expect(await addStatusSubscriberByEmail(email)).toEqual({ subscribed: false })
+    expect(await subscription(id)).toBeUndefined()
+  })
+
   it('a person can still re-subscribe themselves after opting out', async () => {
     const id = await person('back@example.com')
     await subscribe(id, 'page', [], 'self_serve')
@@ -109,6 +190,30 @@ async function activeSubscriberCount(): Promise<number> {
     .where(isNull(statusSubscriptions.unsubscribedAt))
   return rows.length
 }
+
+describe('subscriber count as of a past send (Postgres)', () => {
+  beforeEach(fixture.begin)
+  afterEach(fixture.rollback)
+
+  it('leaves out people who subscribed after the cut-off', async () => {
+    const early = await person('early@example.com')
+    const late = await person('late@example.com')
+    await subscribe(early, 'page', [], 'self_serve')
+    await subscribe(late, 'page', [], 'self_serve')
+    const cutOff = new Date('2026-12-01T10:00:00Z')
+    await testDb
+      .update(statusSubscriptions)
+      .set({ createdAt: new Date('2026-12-01T09:00:00Z') })
+      .where(eq(statusSubscriptions.principalId, early))
+    await testDb
+      .update(statusSubscriptions)
+      .set({ createdAt: new Date('2026-12-01T11:00:00Z') })
+      .where(eq(statusSubscriptions.principalId, late))
+
+    expect(await countActiveSubscribersForComponents([])).toBe(2)
+    expect(await countActiveSubscribersForComponents([], cutOff)).toBe(1)
+  })
+})
 
 describe('admin removal (Postgres)', () => {
   beforeEach(async () => {

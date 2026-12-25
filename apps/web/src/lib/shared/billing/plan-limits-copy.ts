@@ -71,7 +71,7 @@ export const PLAN_CAP_LABELS: Record<PlanCapKey | 'aiTokensPerMonth' | 'emailsPe
   maxCustomRoles: 'Custom roles',
   maxSendingDomains: 'Sending domains',
   maxInboundEmailAddresses: 'Inbound email addresses',
-  maxHelpCenterLocales: 'Help center languages',
+  maxHelpCenterLocales: 'Languages',
   maxStatusSubscribers: 'Status subscribers',
   maxStatusMonitors: 'Checked monitors',
   aiTokensPerMonth: 'AI usage',

@@ -4,7 +4,7 @@
  *
  * Every entry point (the agent composer, the widget, the portal, inbound email
  * and the public API) stores bytes through `storeFile`, which decides the type
- * from the bytes, applies the sender's policy and size cap, writes the object
+ * from the bytes, applies the policy of its source and the size cap, writes the object
  * and a `files` row, and queues the preview job. A message then attaches files
  * by id through `resolveAttachments`, which takes type, size and URL from the
  * row rather than from the request.
@@ -23,7 +23,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { ConversationAttachment, FilePreviewMeta, FileRecord } from '@/lib/server/db'
-import { sniffFile, isRefusedFromUnverifiedSender } from '@/lib/server/content/file-sniff'
+import { sniffFile, isRefusedFromCustomer } from '@/lib/server/content/file-sniff'
 import { generateStorageKey, uploadObject, getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { isTrustedAttachmentUrl, namesPipelineFile } from '@/lib/server/storage/trusted-url'
 import { storedAssetKeyFromSrc, toUserContentUrl } from '@/lib/server/storage/asset-url'
@@ -32,6 +32,10 @@ import {
   maxBytesForFamily,
   formatBytes,
   PIPELINE_FILES_PREFIX,
+  isBlockedExtension,
+  savedNameFor,
+  storedFileName,
+  typeForExtension,
   type FileFamily,
 } from '@/lib/shared/files/file-types'
 import { stripInvisible } from '@/lib/shared/files/file-name'
@@ -49,6 +53,14 @@ const log = logger.child({ component: 'files' })
 export const FILES_PREFIX = PIPELINE_FILES_PREFIX
 
 export type FileSource = 'agent' | 'visitor' | 'portal' | 'email' | 'api'
+
+/**
+ * The sources a customer's file arrives by. Whoever the customer is, signed in
+ * or anonymous, these refuse executables, scripts, shortcuts and packages
+ * (`isRefusedFromCustomer`). The others are a team member's composer and an
+ * API key, which may store any type.
+ */
+const CUSTOMER_SOURCES: ReadonlySet<FileSource> = new Set(['visitor', 'portal', 'email'])
 
 export type FileRejection = 'empty' | 'too_large' | 'blocked'
 
@@ -71,10 +83,14 @@ export interface StoreFileInput {
   source: FileSource
   uploadedById?: PrincipalId | null
   /**
-   * Anonymous widget visitors and inbound email: their identity is not
-   * verified, so executables and scripts are refused.
+   * The bytes are UTF-8 text this server wrote out itself (an email's body
+   * kept as a file), so they are stored as plain text whatever they begin
+   * with: a body that opens with "#!" or "MZ" is still a body, and reading its
+   * first bytes as a program's would refuse the one copy of the text there is.
+   * Never set for bytes a person uploaded or attached: those are read for what
+   * they are, and the customer file policy applies to them.
    */
-  unverifiedSender: boolean
+  serverWrittenText?: boolean
 }
 
 /**
@@ -115,8 +131,16 @@ export async function storeFile(input: StoreFileInput): Promise<FileRecord> {
   const size = input.bytes.byteLength
   if (size === 0) throw new FileRejectedError('empty', 'The file is empty')
 
-  const sniffed = sniffFile(input.bytes, name)
-  if (input.unverifiedSender && isRefusedFromUnverifiedSender(sniffed, name)) {
+  const sniffed: ReturnType<typeof sniffFile> = input.serverWrittenText
+    ? {
+        contentType: 'text/plain',
+        family: 'text',
+        executable: false,
+        script: false,
+        macro: false,
+      }
+    : sniffFile(input.bytes, name)
+  if (CUSTOMER_SOURCES.has(input.source) && isRefusedFromCustomer(sniffed, name)) {
     throw new FileRejectedError('blocked', "This file type can't be sent")
   }
   const cap = maxBytesForFamily(sniffed.family)
@@ -183,7 +207,10 @@ export interface AttachmentSender {
   canAttachAnyFile: boolean
 }
 
-function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
+function legacyAttachment(
+  a: ConversationAttachment,
+  sender: AttachmentSender
+): ConversationAttachment {
   if (!isTrustedAttachmentUrl(a?.url)) {
     throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
   }
@@ -194,8 +221,18 @@ function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
       'Invalid attachment: attach this file by its fileId'
     )
   }
-  const name = stripInvisible(String(a.name ?? '')).slice(0, 255)
-  const contentType = String(a.contentType ?? '').slice(0, 128)
+  // The name is the sender's to choose, the type is not: it ends in the
+  // extension of the stored object the URL names, so a stored image cannot be
+  // handed on under another type's name. A customer cannot attach an object
+  // stored under a blocked extension at all.
+  const stored = storedFileName(a.url)
+  const asked = stripInvisible(String(a.name ?? '')).slice(0, 255)
+  const name = savedNameFor(stored, asked) ?? stored
+  if (!sender.canAttachAnyFile && isBlockedExtension(name)) {
+    throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
+  }
+  // The type is the stored extension's when that is a known one, else as claimed.
+  const contentType = typeForExtension(stored)?.mime ?? String(a.contentType ?? '').slice(0, 128)
   const size = Number(a.size)
   const cap = maxBytesForFamily(familyFor(name, contentType))
   if (!Number.isFinite(size) || size < 0 || size > cap) {
@@ -260,7 +297,7 @@ export async function resolveAttachments(
   const byId = new Map(rows.map((r) => [r.id as string, r]))
 
   return raw.map((a) => {
-    if (typeof a?.fileId !== 'string') return legacyAttachment(a)
+    if (typeof a?.fileId !== 'string') return legacyAttachment(a, sender)
     const row = byId.get(a.fileId)
     if (!row) throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
     if (!sender.canAttachAnyFile && row.uploadedById !== (sender.principalId ?? null)) {

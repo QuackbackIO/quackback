@@ -1,3 +1,4 @@
+import { routingMessages as R } from './routing-messages'
 import { type MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +23,7 @@ import {
   TicketIcon,
   UserCircleIcon,
 } from '@heroicons/react/24/outline'
+import { EnvelopeIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, PrincipalId, TicketId } from '@quackback/ids'
 import {
   HANDOFF_REASON_LABELS,
@@ -32,12 +34,13 @@ import type { InboxItemRef } from '@/lib/shared/inbox/items'
 import type { TicketDTO } from '@/lib/server/domains/tickets'
 import { conversationPanelQueries } from '@/lib/client/queries/conversation-panels'
 import { FileRow } from '@/components/shared/files/file-card'
-import { useFileViewer } from '@/components/shared/files/file-viewer-context'
+import { useFileViewer } from '@/components/shared/files/use-file-viewer'
 import { toViewerFile } from '@/components/shared/files/types'
 
 import { useCopilotTabGate } from '@/lib/client/hooks/use-copilot-tab-gate'
 import { formatSlaCountdown, dueCountdownTone } from '@/lib/shared/conversation/sla'
 import { PriorityControl } from '@/components/admin/conversation/priority-control'
+import { ConversationTeamRow } from './conversation-team-row'
 import { AssigneeControl } from '@/components/admin/conversation/assignee-control'
 import { ConversationTagsEditor } from '@/components/admin/conversation/conversation-tags-editor'
 import { ConversationAttributesEditor } from '@/components/admin/conversation/conversation-attributes-editor'
@@ -45,6 +48,7 @@ import { StatusControl } from '@/components/admin/conversation/status-control'
 import { UnreachableBadge, CHANNEL_LABEL } from '@/components/admin/conversation/channel-badge'
 import { getChannelDescriptor, githubIssueRefFromUrl } from '@/lib/shared/channels'
 import { TONE_CLASSES } from '@/components/admin/conversation/sla-chip'
+import { CustomerUserSection } from './customer-fields'
 import { CompanyCard } from '@/components/admin/conversation/company-card'
 import { CopilotPanel } from '@/components/admin/conversation/copilot-panel'
 import { supportContactName } from '@/lib/shared/support-contact-name'
@@ -270,6 +274,7 @@ export interface InboxDetailPanelProps {
   item: InboxItemRef
   /** Present for a conversation item. */
   conversation?: ConversationDTO
+  receivedAt?: string
   /** The item's own ticket (a ticket item), OR the linked customer ticket of a
    *  plain conversation (unified inbox §2.1's one-row rule) — undefined/null
    *  when a conversation has no linked ticket. */
@@ -310,12 +315,13 @@ export interface InboxDetailPanelProps {
  * type), assembled from the existing per-kind pieces. Section order: Contact
  * (requester principal, hidden for back_office/tracker), Ticket card (ticket
  * properties + the create-ticket empty slot), Properties, Attributes
- * (conversation-only), Links, Quinn activity (conversation-only). Details/
+ * (conversation-only), Links, Quackback AI activity (conversation-only). Details/
  * Copilot tabs unchanged from the pre-M5 conversation-only panel.
  */
 export const InboxDetailPanel = memo(function InboxDetailPanel({
   item,
   conversation,
+  receivedAt,
   ticket,
   pairHidden = false,
   onChanged,
@@ -468,36 +474,43 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               back_office/tracker tickets (no requester concept). */}
         {!isBackOfficeOrTracker && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2.5">
-              <Avatar
-                src={principalAvatarUrl}
-                name={contactName}
-                className="size-9 shrink-0 text-sm"
-              />
-              <div className="min-w-0">
-                {principalId && isIdentified ? (
-                  <Link
-                    to="/admin/users"
-                    search={{ selected: principalId }}
-                    className="flex min-w-0 items-center gap-1 text-sm font-medium hover:underline"
-                  >
-                    <span className="min-w-0 truncate">{contactName}</span>
-                    {detail?.emailVerified && (
-                      <CheckBadgeIcon
-                        className="h-3.5 w-3.5 shrink-0 text-primary"
-                        title={intl.formatMessage({
-                          id: 'admin.inbox.inboxDetailPanel.verifiedEmail',
-                          defaultMessage: 'Verified email',
-                        })}
-                      />
-                    )}
-                  </Link>
-                ) : (
-                  <p className="truncate text-sm font-medium">{contactName}</p>
-                )}
-                {principalId ? (
+            <CustomerUserSection
+              key={principalId}
+              enabled={isVisible}
+              metadata={detail?.metadata}
+              name={
+                <div className="flex min-w-0 items-center justify-end gap-1.5">
+                  <Avatar
+                    src={principalAvatarUrl}
+                    name={contactName}
+                    className="size-5 shrink-0 text-xs"
+                  />
+                  {principalId && isIdentified ? (
+                    <Link
+                      to="/admin/users"
+                      search={{ selected: principalId }}
+                      className="flex min-w-0 items-center gap-1 text-xs font-medium hover:underline"
+                    >
+                      <span className="min-w-0 truncate">{contactName}</span>
+                      {detail?.emailVerified && (
+                        <CheckBadgeIcon
+                          className="h-3.5 w-3.5 shrink-0 text-primary"
+                          title={intl.formatMessage({
+                            id: 'admin.inbox.inboxDetailPanel.verifiedEmail',
+                            defaultMessage: 'Verified email',
+                          })}
+                        />
+                      )}
+                    </Link>
+                  ) : (
+                    <p className="truncate text-xs font-medium">{contactName}</p>
+                  )}
+                </div>
+              }
+              email={
+                principalId ? (
                   email ? (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="break-words text-xs text-muted-foreground">
                       {email}
                       {!detail?.email && !isTicketItem && conversation?.visitorEmail && (
                         <span className="ms-1 text-muted-foreground/50">
@@ -509,7 +522,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                       )}
                     </p>
                   ) : getChannelDescriptor(conversation?.channel ?? '')?.addressing === 'thread' ? (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="break-words text-xs text-muted-foreground">
                       {intl.formatMessage(
                         {
                           id: 'admin.inbox.inboxDetailPanel.channelUser',
@@ -527,17 +540,18 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                       <UnreachableBadge channel={conversation?.channel ?? 'email'} />
                     </p>
                   )
-                ) : null}
-                {contactBlocked && (
-                  <Badge variant="destructive" className="mt-1 text-[11px]">
-                    {intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.blocked',
-                      defaultMessage: 'Blocked',
-                    })}
-                  </Badge>
-                )}
-              </div>
-            </div>
+                ) : null
+              }
+            />
+            {principalId && <CompanyCard principalId={principalId} enabled={isVisible} />}
+            {contactBlocked && (
+              <Badge variant="destructive" className="mt-1 text-[11px]">
+                {intl.formatMessage({
+                  id: 'admin.inbox.inboxDetailPanel.blocked',
+                  defaultMessage: 'Blocked',
+                })}
+              </Badge>
+            )}
 
             {/* Segments (identified visitors only). */}
             {detail && detail.segments.length > 0 && (
@@ -617,9 +631,6 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                 )}
               </div>
             )}
-
-            {/* Company context (plan / MRR); renders nothing when unset. */}
-            {principalId && <CompanyCard principalId={principalId} enabled={isVisible} />}
 
             {/* Previous conversations (this principal's other threads). */}
             {previous.length > 0 && (
@@ -948,6 +959,13 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               )
             )}
           </Row>
+          {!isTicketItem && conversation && (
+            <ConversationTeamRow
+              conversationId={conversation.id}
+              assignedTeamId={conversation.assignedTeamId}
+              onChanged={onChanged}
+            />
+          )}
           <Row
             icon={UserCircleIcon}
             label={intl.formatMessage({
@@ -1023,6 +1041,16 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               </span>
             </Row>
           )}
+          {!isTicketItem && conversation?.channel === 'email' && receivedAt && (
+            <Row icon={EnvelopeIcon} label={intl.formatMessage(R.iReceived)}>
+              <bdi
+                dir="ltr"
+                className="min-w-0 select-all text-end text-[13px] font-medium [overflow-wrap:anywhere]"
+              >
+                {receivedAt}
+              </bdi>
+            </Row>
+          )}
           {!isTicketItem &&
             conversation?.channel === 'github' &&
             githubIssueRefFromUrl(conversation.customAttributes?.githubUrl) && (
@@ -1085,7 +1113,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
         {isTicketItem && ticket && (
           <div className="space-y-4 border-t border-border/30 pt-4">
             <TicketLinks ticket={ticket} onChanged={onChanged} />
-            <TicketTrackerLinks ticketId={ticket.id} onChanged={onChanged} />
+            <TicketTrackerLinks ticketId={ticket.id} title={ticket.title} onChanged={onChanged} />
           </div>
         )}
         {!isTicketItem && conversation && (
@@ -1142,7 +1170,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
           </Collapsible>
         )}
 
-        {/* 7. Quinn AI activity — conversation-only. */}
+        {/* 7. Quackback AI activity — conversation-only. */}
         {!isTicketItem && aiActivity && (
           <div className="space-y-2.5 border-t border-border/30 pt-4">
             <div className="flex items-center justify-between">

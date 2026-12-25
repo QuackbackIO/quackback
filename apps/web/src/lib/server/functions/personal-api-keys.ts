@@ -12,12 +12,10 @@ import { createServerFn } from '@tanstack/react-start'
 import type { PrincipalId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
 import { isTeamMember } from '@/lib/shared/roles'
-import { API_KEY_SCOPES, EMPTY_SCOPES_MESSAGE } from '@/lib/shared/api-key-scopes'
-import {
-  PERSONAL_KEY_EXPIRY_CHOICES,
-  personalKeyExpiresAt,
-  type ApiKeyRefusal,
-} from '@/lib/shared/api-key-refusal'
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
+import { accessGrantLevel } from '@/lib/shared/api-key-scopes'
+import { personalKeyRequest } from '@/lib/shared/personal-key-request'
+import type { ApiKeyRefusal } from '@/lib/shared/api-key-refusal'
 import type { ApiKeyFilter, ApiKeyId } from '@/lib/server/domains/api-keys/api-key.service'
 import { toApiKeyRefusal } from '@/lib/server/domains/api-keys/api-key-refusal'
 import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
@@ -28,12 +26,6 @@ const log = logger.child({ component: 'personal-api-keys' })
 
 const NOT_A_TEAMMATE = 'Access denied: Not a team member'
 
-const createSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(255, 'Name must be 255 characters or less'),
-  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE),
-  expiry: z.enum(PERSONAL_KEY_EXPIRY_CHOICES),
-})
-
 const idSchema = z.object({ id: z.string() })
 
 const renameSchema = z.object({ id: z.string(), name: z.string().min(1).max(255) })
@@ -41,11 +33,6 @@ const renameSchema = z.object({ id: z.string(), name: z.string().min(1).max(255)
 /** Only the caller's own personal keys. */
 function own(principalId: PrincipalId): ApiKeyFilter {
   return { kind: 'personal', createdById: principalId }
-}
-
-async function personalKeysAllowed(): Promise<boolean> {
-  const { getDeveloperConfig } = await import('@/lib/server/domains/settings/settings.service')
-  return (await getDeveloperConfig()).personalApiKeysEnabled
 }
 
 function refusalOr(error: unknown): ApiKeyRefusal {
@@ -60,50 +47,30 @@ export const fetchMyApiKeysFn = createServerFn({ method: 'GET' }).handler(async 
   const auth = await requireAuth()
   if (!isTeamMember(auth.principal.role)) throw new ForbiddenError('FORBIDDEN', NOT_A_TEAMMATE)
   const { listPersonalApiKeys } = await import('@/lib/server/domains/api-keys/api-key.service')
-  const [keys, canCreate] = await Promise.all([
+  const { personalKeysAllowed, canGrantBilling } =
+    await import('@/lib/server/domains/api-keys/personal-key-issue')
+  const [keys, canCreate, billing] = await Promise.all([
     listPersonalApiKeys(auth.principal.id),
     personalKeysAllowed(),
+    canGrantBilling(auth.permissions),
   ])
-  return { keys, canCreate }
+  return {
+    keys,
+    canCreate,
+    canGrantExports: canExportWorkspace(auth.permissions ?? []),
+    accessGrant: accessGrantLevel(auth.permissions ?? []),
+    canGrantBilling: billing,
+  }
 })
 
 /** Make a personal key that acts as me. The full key is returned only this once. */
 export const createMyApiKeyFn = createServerFn({ method: 'POST' })
-  .validator(createSchema)
+  .validator(personalKeyRequest)
   .handler(async ({ data }) => {
     const auth = await requireAuth()
     if (!isTeamMember(auth.principal.role)) throw new ForbiddenError('FORBIDDEN', NOT_A_TEAMMATE)
-    if (!(await personalKeysAllowed())) {
-      log.info('personal api key refused: policy off')
-      return {
-        ok: false,
-        code: 'POLICY_OFF',
-        message: 'Your admin has turned off new personal keys.',
-      } satisfies ApiKeyRefusal
-    }
-    const { createApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
-    try {
-      const result = await createApiKey(
-        {
-          name: data.name,
-          scopes: data.scopes,
-          kind: 'personal',
-          expiresAt: personalKeyExpiresAt(data.expiry),
-        },
-        auth.principal.id
-      )
-      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
-      await recordAdminChange(auth, {
-        event: 'api_key.created',
-        target: { type: 'api_key', id: result.apiKey.id },
-        after: apiKeyAuditView(result.apiKey),
-        metadata: { kind: 'personal' },
-      })
-      log.info({ api_key_id: result.apiKey.id }, 'personal api key created')
-      return { ok: true as const, ...result }
-    } catch (error) {
-      return refusalOr(error)
-    }
+    const { issuePersonalKey } = await import('@/lib/server/domains/api-keys/personal-key-issue')
+    return issuePersonalKey(auth, data)
   })
 
 export const renameMyApiKeyFn = createServerFn({ method: 'POST' })

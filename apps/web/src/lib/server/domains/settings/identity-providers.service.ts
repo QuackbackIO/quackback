@@ -14,6 +14,7 @@
  * the pattern in `settings.service.ts` (verified-domain CRUD).
  */
 
+import { DEFAULT_PROVISION_ROLE } from '@/lib/shared/sso-mapping-preview'
 import type { Role } from '@/lib/shared/roles'
 import {
   db,
@@ -37,12 +38,13 @@ import {
   mappingSaveRisks,
   mappingWouldStripUnsupported,
   roleRuleGrantsToCheck,
+  roleRulePresetsToCheck,
+  roleSectionChanged,
   storedJsonEqual,
   type ClaimMappingOperation,
   type RoleRuleGrantCheck,
 } from '@/lib/shared/sso-claim-mapping-edit'
 import { logger } from '@/lib/server/logger'
-import { isPlainRecord } from '@/lib/shared/record'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import {
@@ -55,7 +57,12 @@ import { AUTH_CREDENTIAL_PREFIX } from '@/lib/server/auth/auth-providers'
 import { verifiedDomainCount, shouldRenderPublicButton } from '@/lib/server/auth/provider-ids'
 import type { VerifiedDomain } from './settings.types'
 import { invalidateSettingsCache, wrapDbError } from './settings.helpers'
-import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import {
+  ConflictError,
+  DomainException,
+  ForbiddenError,
+  ValidationError,
+} from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'identity-providers' })
 
@@ -159,7 +166,23 @@ export interface UpsertIdentityProviderInput {
    * save without one is refused.
    */
   checkRoleGrants?: RoleRuleGrantCheck
+  /**
+   * Runs inside the save's transaction when it takes an enabled provider out
+   * of service, after the settings row is locked, with the provider as it
+   * stood before. Throw to refuse; the save rolls back.
+   */
+  assertCanTakeOutOfService?: RemovalCheck
 }
+
+/**
+ * A check on taking a provider out of service (the auth layer's
+ * `identityProviderRemovalGuard`), run inside the write's transaction once the
+ * settings row is locked, with the provider as it stood before the write.
+ */
+export type RemovalCheck = (
+  tx: Transaction,
+  before: { id: IdentityProviderId; registrationId: string; enabled: boolean }
+) => Promise<void>
 
 // ============================================================================
 // Pure predicates (no DB) — THE canonical visibility logic.
@@ -520,12 +543,21 @@ export async function upsertIdentityProvider(
     const { resetAuth } = await import('@/lib/server/auth')
 
     const saved = await db.transaction(async (tx) => {
+      // Locked, so whether this save takes the provider out of service is
+      // decided on the row as it stands, not on a copy another save is about
+      // to change. The provider row comes before the settings row, the order
+      // every provider write takes them in.
       const [existing] = input.id
-        ? await tx.select().from(identityProvider).where(eq(identityProvider.id, input.id))
+        ? await tx
+            .select()
+            .from(identityProvider)
+            .where(eq(identityProvider.id, input.id))
+            .for('no key update')
         : await tx
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.registrationId, input.registrationId))
+            .for('no key update')
 
       // An enabled provider must have a usable OAuth endpoint source, or
       // buildGenericOAuthConfigs registers a config with nowhere to send users
@@ -617,6 +649,26 @@ export async function upsertIdentityProvider(
           input.autoProvisionRole !== undefined
             ? input.autoProvisionRole
             : existing.autoProvisionRole
+        // Switching issuers or enabling a provider can put a new population
+        // in reach of every rule. A role edit can expose the fallback too.
+        const freshBinding =
+          connectionAffectingChange(input, existing) ||
+          (!existing.enabled && willBeEnabled) ||
+          (!existing.autoCreateUsers && input.autoCreateUsers === true)
+        const defaultChanges = existing.autoProvisionRole !== nextDefault
+        if (
+          freshBinding ||
+          defaultChanges ||
+          roleSectionChanged(existing.claimMapping, nextMapping)
+        ) {
+          await runRoleGrantCheck(
+            freshBinding ? null : nextMapping,
+            nextMapping,
+            input.checkRoleGrants,
+            tx,
+            nextDefault ?? DEFAULT_PROVISION_ROLE
+          )
+        }
         if (
           !storedJsonEqual(existing.claimMapping, nextMapping) ||
           existing.autoProvisionRole !== nextDefault
@@ -640,8 +692,21 @@ export async function upsertIdentityProvider(
           .where(eq(identityProvider.id, existing.id))
           .returning()
       } else {
-        if (input.claimMapping) {
-          await runRoleGrantCheck(null, input.claimMapping, input.checkRoleGrants, tx)
+        const grants = await runRoleGrantCheck(
+          null,
+          input.claimMapping,
+          input.checkRoleGrants,
+          tx,
+          input.autoProvisionRole ?? DEFAULT_PROVISION_ROLE
+        )
+        if (
+          mappingSaveRisks(null, input.claimMapping, grants).hasAdminRules &&
+          !input.acknowledgeAdminRules
+        ) {
+          throw new ValidationError(
+            'MAPPING_ADMIN_ACK_REQUIRED',
+            'Saving admin role rules requires explicit acknowledgement.'
+          )
         }
         // Insert: omit `id` so the typeIdWithDefault column generates it.
         ;[row] = await tx
@@ -670,6 +735,9 @@ export async function upsertIdentityProvider(
           .returning()
       }
       await bumpAuthConfigVersionInTx(tx)
+      if (existing?.enabled && !row.enabled) {
+        await input.assertCanTakeOutOfService?.(tx, existing)
+      }
       return row
     })
 
@@ -683,6 +751,8 @@ export async function upsertIdentityProvider(
     ])
     return rowToIdentityProvider(saved, domains, configured, redirectStyles)
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'upsert identity provider failed')
     wrapDbError('upsert identity provider', error)
   }
@@ -695,7 +765,10 @@ export async function upsertIdentityProvider(
  * version + resets auth + drops the configured-types cache). No-op when
  * the provider doesn't exist.
  */
-export async function deleteIdentityProvider(id: IdentityProviderId): Promise<void> {
+export async function deleteIdentityProvider(
+  id: IdentityProviderId,
+  options: { assertCanRemove?: RemovalCheck } = {}
+): Promise<void> {
   log.info({ id }, 'delete identity provider')
   try {
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
@@ -726,13 +799,15 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
         )
       }
 
-      const [row] = await tx
-        .delete(identityProvider)
-        .where(eq(identityProvider.id, id))
-        .returning({ registrationId: identityProvider.registrationId })
+      const [row] = await tx.delete(identityProvider).where(eq(identityProvider.id, id)).returning({
+        id: identityProvider.id,
+        registrationId: identityProvider.registrationId,
+        enabled: identityProvider.enabled,
+      })
       if (!row) return null
       await writeRedirectStyle(tx, row.registrationId, null)
       await bumpAuthConfigVersionInTx(tx)
+      await options.assertCanRemove?.(tx, row)
       return row
     })
 
@@ -742,9 +817,9 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
     // the trailing resetAuth() + cache invalidation for the whole delete.
     await deletePlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${deleted.registrationId}`)
   } catch (error) {
-    // A refusal is a decision, not a database fault — let it through intact so
-    // the admin sees why rather than a generic write error.
-    if (error instanceof ValidationError) throw error
+    // A refusal is a decision, not a database fault: let it through intact, and
+    // without an error log, so the admin sees why rather than a generic write error.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'delete identity provider failed')
     wrapDbError('delete identity provider', error)
   }
@@ -959,10 +1034,15 @@ async function runRoleGrantCheck(
   before: unknown,
   after: unknown,
   check: RoleRuleGrantCheck | undefined,
-  tx: Transaction
+  tx: Transaction,
+  defaultGrant?: Role
 ): Promise<{ adminTierRoleIds: ReadonlySet<string> }> {
-  if (check) return check(before, after, tx)
-  if (roleRuleGrantsToCheck(before, after).length > 0) {
+  if (check) return check(before, after, tx, defaultGrant)
+  if (
+    (defaultGrant && defaultGrant !== 'user') ||
+    roleRulePresetsToCheck(before, after).length > 0 ||
+    roleRuleGrantsToCheck(before, after).length > 0
+  ) {
     throw new ForbiddenError('GRANT_CEILING', 'Assigner permission set is required')
   }
   return { adminTierRoleIds: new Set() }
@@ -1000,7 +1080,14 @@ export async function saveIdentityProviderClaimMapping(
         )
       }
       const next = applyClaimMappingEdits(existing.claimMapping, args.operations)
-      const grants = await runRoleGrantCheck(existing.claimMapping, next, args.checkRoleGrants, tx)
+      const changedRoles = roleSectionChanged(existing.claimMapping, next)
+      const grants = await runRoleGrantCheck(
+        existing.claimMapping,
+        next,
+        args.checkRoleGrants,
+        tx,
+        changedRoles ? (existing.autoProvisionRole ?? DEFAULT_PROVISION_ROLE) : undefined
+      )
       const risks = mappingSaveRisks(existing.claimMapping, next, grants)
       if (risks.identifierChanged && !args.acknowledgeIdentifierChange) {
         throw new ValidationError(
@@ -1014,8 +1101,7 @@ export async function saveIdentityProviderClaimMapping(
           'Saving admin role rules requires explicit acknowledgement.'
         )
       }
-      const roleSection = (m: unknown) => (isPlainRecord(m) ? m.role : undefined)
-      if (!storedJsonEqual(roleSection(existing.claimMapping), roleSection(next))) {
+      if (changedRoles) {
         await refuseSyncLockout(id, next, existing.autoProvisionRole, tx)
       }
       const restamp =

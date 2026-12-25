@@ -10,6 +10,7 @@ import {
   hcArticlePath,
   hcCollectionPath,
   hcLocationHref,
+  openHelpCenterLocales,
 } from '../help-center-url'
 
 describe('formatHcIdSlug / parseHcIdSlug', () => {
@@ -123,6 +124,25 @@ describe('parseHcLocalePath', () => {
       locale: 'en',
       canonicalPath: '/hc/zz/categories/billing',
     })
+  })
+})
+
+describe('openHelpCenterLocales', () => {
+  it('is every extra language until a new one starts to wait', () => {
+    expect(openHelpCenterLocales({ additional: ['de', 'fr'] })).toEqual(['de', 'fr'])
+    expect(openHelpCenterLocales(undefined)).toEqual([])
+  })
+
+  it('is the open ones after that, in the order they were added', () => {
+    expect(openHelpCenterLocales({ additional: ['de', 'fr', 'es'], open: ['es', 'de'] })).toEqual([
+      'de',
+      'es',
+    ])
+    expect(openHelpCenterLocales({ additional: ['de'], open: [] })).toEqual([])
+  })
+
+  it('leaves out a language that was removed', () => {
+    expect(openHelpCenterLocales({ additional: ['fr'], open: ['de', 'fr'] })).toEqual(['fr'])
   })
 })
 

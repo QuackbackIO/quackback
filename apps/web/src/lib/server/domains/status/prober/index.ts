@@ -47,6 +47,8 @@ import {
 import { FRESH_CHECK_POLL_MS, type FreshCheckAnswer } from './prober-fresh-check'
 import { FreshCheckResponder, verifyNow } from './prober-verify'
 import { listMonitoredWorkspaces, missingProberRegistryTables } from './prober-registry'
+import { setProberRefused } from './prober-status'
+export { proberStatus } from './prober-status'
 import { ProberRuntime, RELOAD_MS } from './prober-runtime'
 
 const log = logger.child({ component: 'status-prober' })
@@ -151,13 +153,20 @@ async function startPooled(attempt: number): Promise<void> {
   }
   if (attempt !== generation) return
   if (missing.length > 0) {
+    // Logged every time, so a fleet missing the migration is never silent; and
+    // retried, so the prober starts once the migration has run. Readiness only
+    // reports it: monitor checks stopping must not take the web tier down.
+    setProberRefused(missing)
     log.error(
       { missing },
       'monitor checks are not started: the registry database lacks the prober tables; ' +
-        'run the registry database migration, then restart this process'
+        'run the registry database migration (checked again every minute)'
     )
+    preflightTimer = setTimeout(() => void startPooled(attempt), PREFLIGHT_RETRY_MS)
+    preflightTimer.unref?.()
     return
   }
+  setProberRefused(null)
 
   const discovery: IndexDiscovery = createIndexDiscovery({
     list: () => listMonitoredWorkspaces(),
@@ -252,6 +261,7 @@ async function startRemote(attempt: number, remote: { apiUrl: string; key: strin
 /** Release the leases, then stop. Safe to call when the prober never started. */
 export async function stopProber(): Promise<void> {
   started = false
+  setProberRefused(null)
   generation++
   if (preflightTimer) clearTimeout(preflightTimer)
   if (indexTimer) clearInterval(indexTimer)

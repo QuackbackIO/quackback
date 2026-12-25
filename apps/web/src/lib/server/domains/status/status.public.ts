@@ -297,7 +297,11 @@ export async function getUptimeSeries(
     options.admin ? null : planVisibleComponentIds(),
   ])
 
-  const visibleComponents = componentRows.filter(
+  // IN returns each row once, in no guaranteed order. Keep the caller's
+  // first occurrence of each id, even after updates move rows in Postgres.
+  const byId = new Map(componentRows.map((row) => [row.id, row]))
+  const ordered = [...new Set(componentIds)].flatMap((id) => byId.get(id) ?? [])
+  const visibleComponents = ordered.filter(
     (c) =>
       canViewStatusComponent(actor, { segmentIds: c.segmentIds }) &&
       (planVisible === null || planVisible.includes(c.id))

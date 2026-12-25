@@ -436,6 +436,7 @@ async function deliverEmail(
         authorName: c.authorName,
         preview: c.preview,
         conversationUrl: c.ctaUrl,
+        onTicket: Boolean(c.ticketId),
         workspaceName: c.workspaceName,
         preferencesUrl: c.preferencesUrl,
         logoUrl: c.logoUrl,
@@ -493,7 +494,8 @@ async function deliverEmail(
         impact: (c.impact as StatusUpdateImpact) ?? 'none',
         ...localizeStatusEmail(c, i18n),
         body: (c.body as string) ?? '',
-        incidentUrl: c.incidentUrl as string,
+        // Absent when the status page no longer shows the incident.
+        incidentUrl: (c.incidentUrl as string | null) ?? null,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl: unsubscribeUrl ?? '',
         preferencesUrl: cfg.preferencesUrl,

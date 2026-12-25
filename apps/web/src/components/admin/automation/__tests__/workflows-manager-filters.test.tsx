@@ -30,7 +30,21 @@ const base = {
 vi.mock('@/lib/server/functions/workflows', () => ({
   listWorkflowsFn: vi.fn().mockResolvedValue([
     { ...base, id: 'w1', name: 'Welcome tour', class: 'customer_facing', status: 'live' },
-    { ...base, id: 'w2', name: 'Billing triage', class: 'customer_facing', status: 'draft' },
+    {
+      ...base,
+      id: 'w2',
+      name: 'Billing triage',
+      class: 'customer_facing',
+      status: 'draft',
+      triggerSettings: {
+        audience: {
+          any: [
+            { field: 'conversation.inbound_address', op: 'eq', value: 'studio@folio.example' },
+            { field: 'conversation.inbound_address', op: 'neq', value: 'docs@folio.example' },
+          ],
+        },
+      },
+    },
     { ...base, id: 'w3', name: 'Nightly tidy', class: 'background', status: 'live' },
   ]),
   getWorkflowFn: vi.fn(),
@@ -66,30 +80,50 @@ function renderManager() {
 describe('WorkflowsManager toolbar', () => {
   it('has a search box and one Filter button instead of status and type selects', async () => {
     renderManager()
-    await screen.findByText('Welcome tour')
+    await screen.findByRole('button', { name: 'Welcome tour' })
     expect(screen.getByRole('textbox', { name: 'Search workflows…' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 
-  it('narrows the list to the picked status and lets the chip clear it', async () => {
+  it('narrows the list to the picked status and lets All clear it', async () => {
     const user = userEvent.setup()
     renderManager()
-    await screen.findByText('Billing triage')
-    await user.click(screen.getByRole('button', { name: 'Filter' }))
-    await user.click(await screen.findByRole('button', { name: 'Draft' }))
-    expect(screen.getByText('Billing triage')).toBeInTheDocument()
-    expect(screen.queryByText('Welcome tour')).toBeNull()
-    expect(screen.queryByText('Nightly tidy')).toBeNull()
+    await screen.findByRole('button', { name: 'Billing triage' })
+    await user.click(await screen.findByRole('button', { name: 'Draft 1' }))
+    expect(screen.getByRole('button', { name: 'Billing triage' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Welcome tour' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Nightly tidy' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: /Remove Status Draft filter/ }))
-    expect(await screen.findByText('Welcome tour')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All 3' }))
+    expect(await screen.findByRole('button', { name: 'Welcome tour' })).toBeInTheDocument()
   })
 
-  it('renders at form width under the standard page header', async () => {
+  it('shows why an address matched, while keeping drafts and filters in the same list', async () => {
+    const user = userEvent.setup()
+    renderManager()
+    const address = 'studio@folio.example'
+    await screen.findByRole('button', { name: 'Billing triage' })
+    const search = screen.getByRole('textbox', { name: 'Search workflows…' })
+    expect(screen.queryByText(address)).toBeNull()
+    await user.type(search, ' Studio ')
+    expect(screen.getByText(address)).toHaveAttribute('dir', 'ltr')
+    expect(screen.queryByRole('button', { name: 'Welcome tour' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Draft 1' }))
+    await user.clear(search)
+    await user.type(search, 'DOCS@FOLIO.EXAMPLE')
+    expect(screen.getByText('docs@folio.example')).toBeInTheDocument()
+    expect(screen.queryByText(address)).toBeNull()
+    await user.clear(search)
+    expect(screen.queryByText('docs@folio.example')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Billing triage' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Welcome tour' })).toBeNull()
+  })
+
+  it('renders at table width under the standard page header', async () => {
     const { container } = renderManager()
-    await screen.findByText('Welcome tour')
-    expect(container.querySelector('[data-settings-page-body]')?.className).toContain('max-w-3xl')
+    await screen.findByRole('button', { name: 'Welcome tour' })
+    expect(container.querySelector('[data-settings-page-body]')?.className).toContain('max-w-5xl')
     expect(screen.getByRole('heading', { level: 1, name: 'Workflows' })).toBeInTheDocument()
   })
 })

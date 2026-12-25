@@ -7,7 +7,7 @@ vi.mock('@/lib/server/config', () => ({
   config: { s3PublicUrl: undefined, baseUrl: 'http://localhost:3000' },
 }))
 
-import { sanitizeTiptapContent } from '../sanitize-tiptap'
+import { sanitizeTiptapContent, tiptapContentFitsLimits } from '../sanitize-tiptap'
 import type { TiptapContent } from '@/lib/server/db'
 
 // Alias that accepts unknown — used to test garbage input the sanitizer should handle gracefully
@@ -1183,5 +1183,41 @@ describe('sanitizeTiptapContent', () => {
     // The doc node + paragraphs + their text nodes are all counted; the tree is
     // truncated well below the 6000 paragraphs once the 5000-node budget is hit.
     expect(result.content!.length).toBeLessThan(6000)
+  })
+})
+
+describe('tiptapContentFitsLimits', () => {
+  const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'word' }] }
+  const nested = (levels: number): { type: string; content: unknown[] } => {
+    let node: { type: string; content: unknown[] } = paragraph
+    for (let i = 0; i < levels; i++) node = { type: 'blockquote', content: [node] }
+    return { type: 'doc', content: [node] }
+  }
+  const textOf = (content: unknown): string =>
+    JSON.stringify(content).split('"word"').length - 1 + ''
+
+  it('is true for a document the sanitizer keeps whole', () => {
+    // The document, 2,499 paragraphs and their text: 4,999 nodes.
+    const doc = { type: 'doc', content: Array.from({ length: 2499 }, () => paragraph) }
+    expect(tiptapContentFitsLimits(doc)).toBe(true)
+    expect(textOf(sanitizeTiptapContent(doc))).toBe('2499')
+  })
+
+  it('is false for a document with more nodes than the sanitizer keeps', () => {
+    const doc = { type: 'doc', content: Array.from({ length: 2500 }, () => paragraph) }
+    expect(tiptapContentFitsLimits(doc)).toBe(false)
+    expect(textOf(sanitizeTiptapContent(doc))).toBe('2499')
+  })
+
+  it('agrees with the sanitizer about the deepest node it keeps', () => {
+    // The text sits two levels below the innermost quote.
+    expect(tiptapContentFitsLimits(nested(18))).toBe(true)
+    expect(textOf(sanitizeTiptapContent(nested(18)))).toBe('1')
+    expect(tiptapContentFitsLimits(nested(19))).toBe(false)
+    expect(textOf(sanitizeTiptapContent(nested(19)))).toBe('0')
+  })
+
+  it('does not overflow the stack on a very deep document', () => {
+    expect(tiptapContentFitsLimits(nested(100_000))).toBe(false)
   })
 })

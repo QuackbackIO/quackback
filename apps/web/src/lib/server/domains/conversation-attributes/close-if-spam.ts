@@ -1,5 +1,5 @@
 /**
- * Close-spam harvest: when Quinn classifies a conversation as spam (select
+ * Close-spam harvest: when Quackback AI classifies a conversation as spam (select
  * key `spam`, option label `Spam`) and the workspace setting is on, close
  * via a bounded service actor — the same close a workflow `close` action
  * uses, not the inbound spam-file primitive. A service-actor close is what

@@ -9,9 +9,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
+import { createId } from '@quackback/ids'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import type { ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   assistantKnowledgeChunks,
+  principal,
   assistantWebSources,
   assistantWebsites,
   eq,
@@ -609,7 +613,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(urls).toHaveLength(2)
     })
 
-    it('edge case: an already-stored page is not duplicated on re-crawl', async () => {
+    it('edge case: adding the same site again is refused and stores nothing twice', async () => {
       fakeSite({
         'https://docs.example.com/': page('Home', 'root', ['/a']),
         'https://docs.example.com/a': page('A', 'page a', ['/']),
@@ -620,12 +624,13 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         url: 'https://docs.example.com/',
         crawl: true,
       })
-      await addWebSourceFromUrl({
+      const again = await addWebSourceFromUrl({
         availability: BOTH,
         url: 'https://docs.example.com/',
         crawl: true,
-      })
+      }).catch((err: unknown) => err)
 
+      expect(again).toBeInstanceOf(WebPageAlreadyAddedError)
       expect(await ownSources()).toHaveLength(2)
     })
 
@@ -699,6 +704,41 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         availableToCopilot: true,
       })
       expect(after.sites).toBe(before.sites)
+    })
+
+    it('the API links a new crawl to its own website when a different source holds the seed', async () => {
+      const { addSite } = await import('@/lib/server/domains/api/ai-web')
+      const url = 'https://docs.example.com/first'
+      const principalId = createId('principal')
+      await testDb
+        .insert(principal)
+        .values({ id: principalId, type: 'service', role: 'member', createdAt: new Date() })
+      const auth = {
+        principalId,
+        permissions: new Set([PERMISSIONS.AI_CUSTOMER_MANAGE]),
+        apiKey: { scopes: ['write:feedback'] },
+      } as unknown as ApiAuthContext
+      fakeSite({
+        [url]: page('First', 'Existing page owned by another site', ['/second']),
+        'https://docs.example.com/second': page('Second', 'Content of the new page'),
+      })
+      await expect(addSite(auth, { url, availability: BOTH })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      })
+      const prior = await addSite(auth, { url })
+      expect(prior.queued).toBe(false)
+      expect(prior.seedPage).toMatchObject({ availability: { agent: true, copilot: false } })
+      expect(prior.seedPage).not.toHaveProperty('content')
+      await expect(addSite(auth, { url })).rejects.toMatchObject({ code: 'CONFLICT' })
+      const created = await addSite(auth, { url, crawl: true })
+      expect(created.websiteId).not.toBe(prior.websiteId)
+      expect(created.queued).toBe(true)
+      expect(created.seedPage).toBeNull()
+      await runQueuedWebsiteSyncs(testDb)
+      expect((await holder(url)).row.websiteId).toBe(prior.websiteId)
+      expect((await holder('https://docs.example.com/second')).row.websiteId).toBe(
+        created.websiteId
+      )
     })
 
     it('a single page already added on its own is refused, naming it', async () => {

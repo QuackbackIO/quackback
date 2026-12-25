@@ -51,6 +51,8 @@ import {
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
 import { isPooledTenancy } from './mode'
+import { fleetDatabaseHostRefusal, fleetId } from './fleet-id'
+import { directoryActive, directoryFetchedAt, directoryWorkspace } from './directory'
 import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
@@ -58,7 +60,8 @@ import type { ResolvedWorkspaceSecrets } from './vendor/workspace-secret-resolut
 
 const log = logger.child({ component: 'workspace-pool-cache' })
 
-export type EvictionReason = 'idle' | 'lru' | 'revision' | 'refused' | 'shutdown' | 'manual'
+export type EvictionReason =
+  'idle' | 'lru' | 'revision' | 'refused' | 'shutdown' | 'manual' | 'left_fleet'
 
 interface PoolEntry {
   workspaceKey: string
@@ -151,6 +154,7 @@ export async function acquireWorkspacePool(workspace: WorkspaceDescriptor): Prom
   }
 
   if (!entry) {
+    assertFleetDatabaseHost(workspace)
     entry = createEntry(workspace)
     pools.set(workspace.workspaceKey, entry)
     stats.created += 1
@@ -313,7 +317,25 @@ export async function directConnection(): Promise<{
   return { url: workspace.database.directUrl, password: () => resolveWorkspacePassword(workspace) }
 }
 
+/** The code a refusal by {@link assertFleetDatabaseHost} carries. */
+export const FLEET_DATABASE_HOST_REFUSAL_CODE = 'database_host_not_in_fleet'
+
+/**
+ * Refuse, before any socket is opened, a workspace database this fleet is not
+ * allowed to reach (`QUACKBACK_FLEET_PG_HOSTS`). A no-op when no list is set.
+ * Called where a pool is built and where a password is resolved, which between
+ * them cover every path that connects to a workspace database by its record.
+ */
+function assertFleetDatabaseHost(workspace: WorkspaceDescriptor): void {
+  const refusal = fleetDatabaseHostRefusal(workspace.database)
+  if (refusal === null) return
+  throw Object.assign(new Error(`${workspace.workspaceKey}: ${refusal}`), {
+    code: FLEET_DATABASE_HOST_REFUSAL_CODE,
+  })
+}
+
 async function resolvePassword(workspace: WorkspaceDescriptor): Promise<string> {
+  assertFleetDatabaseHost(workspace)
   const ref = workspace.database.credentialRef
   const parsed = parseSecretRef(ref)
   switch (parsed.scheme) {
@@ -511,6 +533,7 @@ export async function openWorkspaceDirectPool(
   workspace: WorkspaceDescriptor,
   opts: { max?: number } = {}
 ): Promise<DirectWorkspacePool> {
+  assertFleetDatabaseHost(workspace)
   const sql = postgres(workspace.database.directUrl, {
     max: opts.max ?? 1,
     // An always-warm tier: letting the connection lapse would pay a reconnect on
@@ -565,13 +588,48 @@ export async function evict(workspaceKey: string, reason: EvictionReason): Promi
  */
 export async function sweepIdlePools(now = Date.now()): Promise<number> {
   const thresholdMs = config.workspacePoolIdleSeconds * 1000
-  const doomed: string[] = []
+  const doomed: Array<[string, EvictionReason]> = []
   for (const [workspaceKey, entry] of pools) {
-    if (isInUse(entry)) continue
-    if (now - entry.lastUsedAt >= thresholdMs) doomed.push(workspaceKey)
+    if (workspaceLeftFleet(workspaceKey, entry.createdAt)) doomed.push([workspaceKey, 'left_fleet'])
+    else if (isInUse(entry)) continue
+    else if (now - entry.lastUsedAt >= thresholdMs) doomed.push([workspaceKey, 'idle'])
   }
-  for (const workspaceKey of doomed) await evict(workspaceKey, 'idle')
+  for (const [workspaceKey, reason] of doomed) await evict(workspaceKey, reason)
+  for (const hook of sweepHooks) {
+    await hook().catch((err: unknown) => log.warn({ err }, 'pool sweep hook failed'))
+  }
   return doomed.length
+}
+
+/**
+ * Other per-workspace connections (realtime LISTEN) that must close when their
+ * workspace leaves the fleet. Each hook runs after every sweep and uses
+ * {@link workspaceLeftFleet}; registered by the module that owns them, which
+ * already imports this one.
+ */
+const sweepHooks = new Set<() => Promise<void>>()
+
+/** Run `hook` after every pool sweep. Returns a function that removes it. */
+export function onPoolSweep(hook: () => Promise<void>): () => void {
+  sweepHooks.add(hook)
+  return () => sweepHooks.delete(hook)
+}
+
+/**
+ * This fleet no longer serves the workspace: the directory holds it in a state
+ * it does not serve (suspended, say), or a pull whose snapshot was taken after
+ * `openedAt` (when the pool or connection was built) does not hold it at all (moved to another fleet,
+ * deleted). That covers every way a pool is built: from the directory, a
+ * registry fallthrough or a descriptor a job held. A workspace created since
+ * the last pull keeps its pool until a later pull has had the chance to see it.
+ * The pool is closed even while busy; the driver lets running queries finish
+ * for a few seconds first.
+ */
+export function workspaceLeftFleet(workspaceKey: string, openedAt: number): boolean {
+  if (fleetId() === null || directoryActive() === null) return false
+  const held = directoryWorkspace(workspaceKey)
+  if (held) return held.kind !== 'ok'
+  return (directoryFetchedAt() ?? 0) > openedAt
 }
 
 function ensureSweeper(): void {

@@ -30,6 +30,7 @@ import {
   widgetStartConversation,
   withWorkflows,
 } from '../../support/automation'
+import { mintVisitor, openWidget, widgetFn, widgetTab } from '../../support/widget-portal'
 import { toUuid } from '@quackback/ids'
 
 test.describe.configure({ timeout: 90_000 })
@@ -79,6 +80,29 @@ test.describe('AI agent in the widget', { tag: '@isolated' }, () => {
         return row?.last_assistant_answer_at ? row : null
       })
       expect(involvement).toMatchObject({ status: 'active', triggered_by: 'first_touch' })
+    }
+  )
+
+  test(
+    'WFL-67b an enabled, answering AI agent fronts a new widget thread',
+    { tag: '@core' },
+    async ({ page, request }) => {
+      const visitor = await mintVisitor()
+      const mine = await widgetFn<{ assistant: { name: string } | null }>(
+        request,
+        'widgetGetMyConversationFn',
+        { bearer: visitor.token, data: {} }
+      )
+      const assistant = mine.value?.assistant?.name
+      expect(assistant).toBeTruthy()
+
+      const widget = await openWidget(page, { visitorToken: visitor.token })
+      await widgetTab(widget, 'Messages').click()
+      await widget.getByRole('button', { name: /Ask a question/ }).click()
+      await expect(widget.getByText(assistant!, { exact: true }).first()).toBeVisible({
+        timeout: 15_000,
+      })
+      await expect(widget.getByText('The team can also help')).toBeVisible()
     }
   )
 

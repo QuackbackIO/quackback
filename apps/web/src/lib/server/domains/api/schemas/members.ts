@@ -6,11 +6,18 @@ import { z } from 'zod'
 import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
   PersonLanguageSchema,
+  PrincipalIdSchema,
   TimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import {
+  CustomRoleLockedErrorSchema,
+  errorResponses,
+  limitResponse,
+  SeatLimitErrorSchema,
+} from './errors'
 
 // Team Member schema
 const TeamMemberSchema = z.object({
@@ -68,18 +75,6 @@ const ForbiddenErrorSchema = z
   })
   .meta({ description: 'Forbidden error' })
 
-const SeatLimitErrorSchema = z
-  .object({
-    error: z.literal('tier_limit_exceeded'),
-    limit: z.literal('maxTeamSeats'),
-    message: z.string(),
-    current: z.number().optional(),
-    max: z.number().optional(),
-    needed: z.number().meta({ description: 'Seats the request needs' }),
-    free: z.number().meta({ description: 'Seats free on the plan' }),
-  })
-  .meta({ description: 'Seat limit error' })
-
 // Register GET /principals (and the deprecated /members alias)
 registerMemberPath('', {
   get: {
@@ -95,10 +90,7 @@ registerMemberPath('', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
     },
   },
 })
@@ -109,15 +101,7 @@ registerMemberPath('/{principalId}', {
     tags: ['Members'],
     summary: 'Get a team member',
     description: 'Get a single team member by ID',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Team member details',
@@ -147,16 +131,9 @@ registerMemberPath('/{principalId}', {
     description:
       "Update a team member's role, or add a portal user to the team by giving them a role. " +
       'A portal user must have signed in (a provider account or a portal session); they join ' +
-      'at once and take a seat. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+      'at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. ' +
+      'The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.',
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     requestBody: {
       required: true,
       content: {
@@ -182,10 +159,7 @@ registerMemberPath('/{principalId}', {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
-      402: {
-        description: 'Adding a portal user needs a seat and none is free',
-        content: { 'application/json': { schema: SeatLimitErrorSchema } },
-      },
+      402: limitResponse(z.union([SeatLimitErrorSchema, CustomRoleLockedErrorSchema])),
       403: {
         description:
           'Cannot modify own role or last admin, or the role is above what the key may grant (GRANT_CEILING)',
@@ -205,16 +179,8 @@ registerMemberPath('/{principalId}', {
     tags: ['Members'],
     summary: 'Remove a team member',
     description:
-      'Remove a team member from the workspace (converts them to a portal user). Cannot remove yourself or the last admin; only an admin key removes an admin.',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+      'Remove a team member from the workspace (converts them to a portal user). Requires an explicit write:access personal key. Cannot remove yourself or the last admin; only an admin key removes an admin.',
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       204: { description: 'Team member removed' },
       401: {

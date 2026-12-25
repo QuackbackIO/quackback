@@ -29,6 +29,8 @@ import {
   user,
 } from '@/lib/server/db'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
+import type { Actor } from '@/lib/server/policy/types'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { TiptapContent } from '@/lib/shared/db-types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -90,13 +92,11 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
       if (languageRead.fails) throw new Error('settings unavailable')
       return 'en'
     },
-    getLanguageConfig: async () => ({
-      mainLanguage: 'en',
-      translatePosts: false,
-      changelogLanguages: ['fr'],
-    }),
   }
 })
+vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
+  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: ['fr'] }),
+}))
 vi.mock('@/lib/server/events/process', () => ({ processEvent: async () => undefined }))
 vi.mock('@/lib/server/jobs/job-queue', () => ({
   enqueueJob: vi.fn(async () => ({ inserted: true, jobId: 'job_x' })),
@@ -1137,12 +1137,13 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
       const { createComment } = await import('@/lib/server/domains/comments/comment.service')
       const { ANONYMOUS_ACTOR } = await import('@/lib/server/policy')
       const author = await uploaderOf(shot.fileId)
-      const actor = {
+      const actor: Actor = {
         ...ANONYMOUS_ACTOR,
         principalId: author,
+        permissions: new Set([PERMISSIONS.COMMENT_VIEW_PRIVATE]),
         role: 'admin',
         principalType: 'user',
-      } as never
+      }
       const body = [
         `Logs at ${absolute}`,
         `See [the log](${diag.url}).`,

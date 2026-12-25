@@ -6,8 +6,7 @@ import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 /**
  * The preview in an email's sheet: the subject, the email in a frame that runs
- * nothing and opens nothing, desktop and phone widths, the plain text, a
- * picker for a row with several emails, and "Send test to me" with its toast.
+ * nothing and opens nothing, a picker for a row with several emails, and "Send test to me" with its toast.
  */
 
 type Data = { purposeId: string; templateIndex?: number }
@@ -50,7 +49,7 @@ function renderPreview(purposes: string[], name = 'New comment') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderInEnglish(
     <QueryClientProvider client={client}>
-      <EmailPreview name={name} purposes={purposes as never} />
+      <EmailPreview name={name} audience="Customers and team" purposes={purposes as never} />
     </QueryClientProvider>
   )
 }
@@ -80,21 +79,8 @@ describe('EmailPreview', () => {
     expect(doc).toContain('<base target="_blank">')
     expect(doc).toContain("default-src 'none'")
     expect(doc).toContain('Body text')
-    expect(screen.getByText('Acme <hello@acme.test>')).toBeTruthy()
-  })
-
-  it('switches to phone width and to the plain text', async () => {
-    renderPreview(['feedback.new_comment'])
-    const frame = await screen.findByTestId('email-preview-frame')
-    expect(frame.className).toContain('w-full')
-    fireEvent.click(screen.getByRole('button', { name: 'Phone' }))
-    expect(screen.getByTestId('email-preview-frame').className).toContain('w-[375px]')
-    fireEvent.click(screen.getByRole('button', { name: 'Plain text' }))
-    expect(screen.queryByTestId('email-preview-frame')).toBeNull()
-    expect(screen.getByTestId('email-preview-text').textContent).toBe('Plain words of the email')
-    expect(screen.getByRole('button', { name: 'Plain text' }).getAttribute('aria-pressed')).toBe(
-      'true'
-    )
+    expect(screen.getByTestId('email-preview-from').textContent).toBe('Acme <hello@acme.test>')
+    expect(screen.getByText(/Customers and team/)).toBeTruthy()
   })
 
   it('picks between the emails of a row that sends more than one', async () => {

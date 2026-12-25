@@ -9,11 +9,17 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { generateId, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { conversationReplyAddress } from '../../support/inbound-email'
 import { linksIn } from '../../support/mailpit'
-import { apiAs as sessionApiAs, withLiveWorkflow, workflowRuns } from '../../support/sla-csat'
+import {
+  apiAs as sessionApiAs,
+  waitForWorkflowDispatch,
+  withLiveWorkflow,
+  workflowRuns,
+} from '../../support/sla-csat'
 import {
   agentReply,
   apiAs,
@@ -106,8 +112,10 @@ function choice(page: Page, rating: number) {
 
 /** Pick a rating on the page and send it. */
 async function rateOnPage(page: Page, rating: number) {
+  const sendButton = page.getByRole('button', { name: /^(Send|Update) rating$/ })
+  await waitForHydration(sendButton)
   await choice(page, rating).check({ force: true })
-  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+  await sendButton.click()
   await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
 }
 
@@ -235,6 +243,9 @@ test.describe('rating request emails', () => {
       test.setTimeout(90_000)
       await seedCustomer(customerEmail, 'Oren Open')
       const thread = await coldThread(request, customerEmail, marker)
+      // The first email's message.created is dispatched by jobs. Let them
+      // finish before the workflow goes live, or a late one starts a second run.
+      await waitForWorkflowDispatch(thread.id, 'message.created')
       const prompt = `How was your help today ${marker}?`
       const reached = `Reached the rating step ${marker}`
       const admin = await sessionApiAs(playwright, 'admin')

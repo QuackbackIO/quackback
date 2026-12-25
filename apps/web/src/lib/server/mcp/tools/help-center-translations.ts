@@ -89,7 +89,9 @@ export async function articleDetailsResult(
   locale?: string
 ): Promise<CallToolResult> {
   const article = await getArticleById(articleId)
-  const translations = await listArticleTranslationSummaries(articleId, article.textRevision)
+  const translations = await listArticleTranslationSummaries(articleId, article.textRevision, {
+    includeDrafts: true,
+  })
   if (!locale) return articleResult({ ...article, translations })
   const text = await readArticleInLanguage(article, parseTranslationLocale(locale), {
     includeDrafts: true,

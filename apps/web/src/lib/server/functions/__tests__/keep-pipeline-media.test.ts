@@ -38,7 +38,6 @@ describe('server functions keep uploaded media for promotion', () => {
   it.each([
     ['posts.ts', 3],
     ['public-posts.ts', 2],
-    ['post-status-bulk.ts', 1],
     ['changelog.ts', 2],
     ['changelog-translations.ts', 1],
     ['help-center.ts', 2],

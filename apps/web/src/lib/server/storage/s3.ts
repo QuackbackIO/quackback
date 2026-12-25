@@ -94,7 +94,11 @@ import {
   sniffVideoMime,
 } from '@/lib/server/content/magic-bytes'
 import { resolveVideoMimeType } from '@/lib/shared/storage-config'
-import { OWNED_FILES_PREFIX, PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import {
+  OWNED_FILES_PREFIX,
+  PIPELINE_FILES_PREFIX,
+  nameForMediaType,
+} from '@/lib/shared/files/file-types'
 import {
   getCurrentWorkspace,
   getWorkspaceStorageCredential,
@@ -1377,7 +1381,8 @@ export async function uploadImageFromFormData(
   try {
     const ext = file.type.split('/')[1] || 'png'
     const filename = file.name || `paste-${Date.now()}.${ext}`
-    const key = generateStorageKey(storagePrefix, filename)
+    // The key ends in the extension of the type the bytes are checked against below.
+    const key = generateStorageKey(storagePrefix, nameForMediaType(filename, file.type))
     const body = Buffer.from(await file.arrayBuffer())
     // The multipart type label is caller-controlled and becomes the stored
     // Content-Type, so verify it against the actual bytes before storing —
@@ -1427,7 +1432,8 @@ export async function uploadMediaFromFormData(
               ? 'm4v'
               : contentType.split('/')[1] || 'bin'
     const filename = file.name || `upload-${Date.now()}.${ext}`
-    const key = generateStorageKey(storagePrefix, filename)
+    // The key ends in the extension of the type the bytes are checked against below.
+    const key = generateStorageKey(storagePrefix, nameForMediaType(filename, contentType))
     const body = Buffer.from(await file.arrayBuffer())
     const video = isAllowedVideoType(contentType)
     const sniffed = video ? sniffVideoMime(body) : sniffImageMime(body)

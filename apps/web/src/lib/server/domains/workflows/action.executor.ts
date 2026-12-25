@@ -10,11 +10,7 @@
  * services and returns an ActionResult (a short label of what happened, null
  * label = a deferred no-op; blockMessageId set only for a block-sending action).
  * It THROWS on failure so the caller owns the policy: macros apply best-effort
- * (catch + skip), the engine can fail-fast or continue per its run semantics —
- * this is how the write-once attribute refusal (set-attribute.service.ts) and a
- * failed block send both surface: they throw, the engine's per-action try/catch
- * logs and moves on to the next planned action/edge (the routing decision was
- * already made by the pure walker before any action runs).
+ * (catch + skip). Workflows record the error and decide whether to proceed.
  *
  * `set_attribute` writes through the shared domain writer, with provenance
  * derived from the actor by default: a macro runs as the invoking agent (src
@@ -24,12 +20,12 @@
  * even though they execute under the engine's service actor.
  *
  * Block-sending (`send_block`) posts an assistant-persona message through the
- * SAME write path Quinn's own replies use (conversation.service.ts's
+ * SAME write path Quackback AI's own replies use (conversation.service.ts's
  * appendAssistantReply) — reused, not duplicated — with the resolved rich body
  * (variables interpolated server-side; see workflow-variables.ts +
  * lib/shared/workflows/interpolate.ts) as contentJson and an honest plain-text
  * fallback as content, plus the metadata.block payload the DTO projects.
- * `let_assistant_answer` hands the turn to Quinn via the same out-of-band seam
+ * `let_assistant_answer` hands the turn to Quackback AI via the same out-of-band seam
  * sendVisitorMessage uses for an ordinary customer message
  * (assistant.orchestrator's runAssistantTurnForConversation) — see that case's
  * comment for why it's a dynamic import. `record_csat` writes through
@@ -90,6 +86,7 @@ import type {
   WorkflowBlockAttributeOption,
   Principal,
   TranslatedFromMetadata,
+  Transaction,
 } from '@/lib/server/db'
 import {
   db,
@@ -106,6 +103,8 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
+import type { Owners } from './workflow-assignment'
+import type { TeamSkip, TeamWatch } from '../conversation/routing/team-watch'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
 
 import * as conversationService from '@/lib/server/domains/conversation/conversation.service'
@@ -121,6 +120,7 @@ import {
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
 import { logRunEvent } from './workflow-run-events'
+import { WorkflowRequestOutcomeUnknown } from './workflow-failure'
 import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
@@ -191,6 +191,15 @@ export interface BlockTranslationTarget {
  *  only need these two, plus the run id a block-sending action stamps onto
  *  its posted message. */
 export interface WorkflowContext {
+  /** A background rule may only write fields that still match its snapshot. */
+  assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
+  /** A newly arrived email must never displace a teammate's later triage. */
+  initialTeamAssignment?: boolean
+  /** This segment is responding to a submitted workflow rating. */
+  afterRating?: boolean
+  teamWatch?: Omit<TeamWatch, 'onSkip'>
+  /** An inbound route can transfer its own team but cannot take another team's chat. */
+  keepTeam?: boolean
   conversationId: ConversationId
   actor: Actor
   /** The workflow run applying this action, when there is one (never set for
@@ -217,6 +226,11 @@ export interface WorkflowContext {
    *  sendBlock falls back to resolving lazily itself in that case, exactly
    *  as it always has. */
   resolvedBlockDeps?: ResolvedBlockDeps
+  onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  /** The engine parks the wait and queues this turn together. */
+  deferAssistant?: boolean
+  beforeClose?: (tx: Transaction) => Promise<void>
+  onNoteInserted?: (tx: Transaction) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
    *  check, so a later action still applies after an earlier one moved the
@@ -330,13 +344,15 @@ export type StatusWorkflowAction =
     }
 
 export interface ActionResult {
+  assigned?: Partial<Owners>
+  assignmentSkipped?: 'closed' | TeamSkip
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
    *  can stamp it onto the InputWaitCursor as blockMessageId when the plan
    *  parks right after. */
   blockMessageId?: ConversationMessageId
-  /** Set by `let_assistant_answer` when Quinn will not run (greet-only,
+  /** Set by `let_assistant_answer` when Quackback AI will not run (greet-only,
    *  unconfigured, token budget, silence). The engine resumes escalated. */
   assistantDeclined?: boolean
   /** Set by `send_block` when it posted nothing (a csat ask on a conversation
@@ -418,7 +434,7 @@ function buildBlockPayload(
 }
 
 /**
- * Post a block message through the same write path Quinn's own replies use
+ * Post a block message through the same write path Quackback AI's own replies use
  * (appendAssistantReply). Resolves variables server-side (a raw `{token}`
  * never reaches storage) and derives the honest content fallback. Returns the
  * posted message's id for the caller to stamp onto an InputWaitCursor.
@@ -430,12 +446,17 @@ function buildBlockPayload(
  * asking on both would otherwise ask the same customer twice on one pair.
  */
 async function sendBlock(
-  conversationId: ConversationId,
-  runId: string,
+  ctx: WorkflowContext,
   nodeId: string,
-  block: BlockSendSpec,
-  resolvedDeps?: ResolvedBlockDeps
+  block: BlockSendSpec
 ): Promise<ConversationMessageId | null> {
+  const {
+    conversationId,
+    runId,
+    resolvedBlockDeps: resolvedDeps,
+    onBlockInserted: onInserted,
+  } = ctx
+  if (!runId) throw new Error('send_block requires a workflow run context')
   // Cheap early decline before any setup. The locked check inside the post
   // stays the guard against two asks racing.
   if (block.kind === 'csat' && (await isCsatAlreadyRequested(conversationId))) return null
@@ -511,9 +532,11 @@ async function sendBlock(
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
   const blockOpts = {
+    ...(ctx.afterRating && block.kind === 'message' ? { ratingReply: true } : {}),
+    ...(onInserted ? { onInserted } : {}),
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
-    // send path) — same as Quinn's normal (non-handover) answer.
+    // send path) — same as Quackback AI's normal (non-handover) answer.
     waiting: false,
     contentJson: block.kind === 'replyTime' ? null : resolvedBody,
     metadata: {
@@ -575,7 +598,7 @@ export async function deliverWorkflowWebhook(
   deliveryId: string,
   data: Record<string, unknown>
 ): Promise<void> {
-  const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
+  const [transport, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
     import('@/lib/server/content/ssrf-guard'),
     import('@/lib/server/domains/webhooks/signing'),
   ])
@@ -585,21 +608,28 @@ export async function deliverWorkflowWebhook(
     createdAt: new Date().toISOString(),
     data,
   })
-  const res = await safeFetch(url, {
-    // Only takes effect for the e2e suite's own sink, behind the harness
-    // gate (same allowance as events/handlers/webhook.ts).
-    allowE2eWebhookSink: true,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
-      'X-Quackback-Event': 'workflow.send_webhook',
-      'X-Quackback-Delivery-Id': deliveryId,
-      'Idempotency-Key': deliveryId,
-    },
-    body,
-    timeoutMs: 5000,
-  })
+  const res = await transport
+    .safeFetch(url, {
+      // Only takes effect for the e2e suite's own sink, behind the harness
+      // gate (same allowance as events/handlers/webhook.ts).
+      allowE2eWebhookSink: true,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
+        'X-Quackback-Event': 'workflow.send_webhook',
+        'X-Quackback-Delivery-Id': deliveryId,
+        'Idempotency-Key': deliveryId,
+      },
+      body,
+      timeoutMs: 5000,
+    })
+    .catch((cause: unknown) => {
+      // A rejected URL never leaves the server. A disconnected or timed-out
+      // request may have reached the recipient before the response was lost.
+      if (cause instanceof transport.SsrfError) throw cause
+      throw new WorkflowRequestOutcomeUnknown('Webhook response unavailable', { cause })
+    })
   if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
 }
 
@@ -614,24 +644,70 @@ export async function applyAction(
   // Forwarded as given: only a macro run sets it (see WorkflowContext).
   const writeOpts = { systemCascade: ctx.systemCascade }
   switch (action.type) {
-    case 'assign_agent':
-      await conversationService.assignConversation(
+    case 'assign_agent': {
+      const updated = await conversationService.assignConversation(
         conversationId,
         action.principalId,
         actor,
         attribution,
-        writeOpts
+        ctx.assignment
+          ? {
+              ...writeOpts,
+              expectedAgentId: ctx.assignment.expected.agent,
+              unlessClosed: ctx.assignment.unlessClosed,
+            }
+          : writeOpts
       )
-      return label('assigned')
-    case 'assign_team':
-      await conversationService.assignTeam(
+      if (!ctx.assignment) return label('assigned')
+      if (ctx.assignment.unlessClosed && updated.status === 'closed')
+        return { label: null, assignmentSkipped: 'closed' }
+      return updated.assignedAgentPrincipalId === action.principalId
+        ? { label: 'assigned', assigned: { agent: action.principalId } }
+        : label(null)
+    }
+    case 'assign_team': {
+      const assigned: Partial<Owners> = { team: action.teamId }
+      let skipped: TeamSkip | undefined
+      const updated = await conversationService.assignTeam(
         conversationId,
         action.teamId,
         actor,
         attribution,
-        writeOpts
+        {
+          ...writeOpts,
+          ...(ctx.initialTeamAssignment ? { onlyIfUnassigned: true } : {}),
+          ...(ctx.keepTeam ? { onlyIfNoTeam: true } : {}),
+          ...(ctx.teamWatch
+            ? {
+                teamWatch: {
+                  ...ctx.teamWatch,
+                  onSkip: (reason: TeamSkip) => {
+                    skipped = reason
+                  },
+                },
+              }
+            : {}),
+          ...(ctx.assignment
+            ? {
+                expectedTeamId: ctx.assignment.expected.team,
+                expectedAgentId: ctx.assignment.expected.agent,
+                keepAgent: ctx.assignment.keepAgent,
+                unlessClosed: ctx.assignment.unlessClosed,
+                onDistributed: (id: PrincipalId) => {
+                  assigned.agent = id
+                },
+              }
+            : {}),
+        }
       )
-      return label('assigned to team')
+      if (ctx.assignment?.unlessClosed && updated.status === 'closed')
+        return { label: null, assignmentSkipped: 'closed' }
+      if (skipped) return { label: null, assignmentSkipped: skipped }
+      // A first assignment that found the conversation already owned changed
+      // nothing, and must not say it did.
+      if (updated.assignedTeamId !== action.teamId) return label(null)
+      return ctx.assignment ? { label: 'assigned to team', assigned } : label('assigned to team')
+    }
     case 'add_tag':
       await tagService.attachTag(conversationId, action.tagId)
       return label('tagged')
@@ -661,9 +737,9 @@ export async function applyAction(
         conversationId,
         'closed',
         actor,
-        attribution,
+        ctx.runId ? { ...attribution, workflowRunId: ctx.runId } : attribution,
         action.lifecycle === 'auto_closed' ? 'auto_closed' : 'closed',
-        writeOpts
+        ctx.beforeClose ? { ...writeOpts, beforeClose: ctx.beforeClose } : writeOpts
       )
       return label('closed')
     case 'reopen':
@@ -711,8 +787,7 @@ export async function applyAction(
     case 'send_webhook': {
       // EVENTING-V2 WO-10: outbound webhook action. Delivered through safeFetch
       // (SSRF chokepoint, no redirects, IP-pinned); dynamic import keeps the
-      // executor's static graph unchanged. A non-2xx / network error throws so
-      // the engine's retry handles it, same as any other failing action.
+      // executor's static graph unchanged. The engine records the outcome.
       if (!ctx.runId || !ctx.workflowId || !action.nodeId) {
         throw new Error('send_webhook requires workflow run and action identity')
       }
@@ -725,18 +800,7 @@ export async function applyAction(
       return label('webhook sent')
     }
     case 'send_block': {
-      if (!ctx.runId) {
-        // Structurally unreachable (only the engine, which always has a run,
-        // produces this action) — defensive rather than a silent no-op.
-        throw new Error('send_block requires a workflow run context')
-      }
-      const messageId = await sendBlock(
-        conversationId,
-        ctx.runId,
-        action.nodeId,
-        action.block,
-        ctx.resolvedBlockDeps
-      )
+      const messageId = await sendBlock(ctx, action.nodeId, action.block)
       // A csat ask on a conversation already asked or rated, or still open,
       // posts nothing: skip, and tell the engine not to park on it.
       if (!messageId) {
@@ -745,16 +809,9 @@ export async function applyAction(
           blockSkipped: true,
         }
       }
-      // Funnel: one `block_sent` event per successful post — never suffixed
-      // with the block kind (keeps cardinality low; the funnel counts
-      // distinct runs, not kinds). Macros never reach this branch (ctx.runId
-      // is required above), so this is engine-only, exactly like send_block
-      // itself. workflowId is threaded onto ctx by the engine alongside
-      // runId (see WorkflowContext's doc), so this needs no run-row read to
-      // recover it; guarded on both being present, and best-effort like
-      // every other reporting-ledger write in this module — a failure here
-      // must never fail the block send that already succeeded.
-      if (ctx.runId && ctx.workflowId) {
+      // Queued sends and direct prompts record this inside the message
+      // transaction. A standalone message without a receipt has already committed.
+      if (ctx.runId && ctx.workflowId && !ctx.onBlockInserted) {
         try {
           await logRunEvent(ctx.runId, ctx.workflowId, ctx.subjectPrincipalId ?? null, 'block_sent')
         } catch (err) {
@@ -774,6 +831,7 @@ export async function applyAction(
       if (eligibility === 'declined') {
         return { label: 'assistant declined', assistantDeclined: true }
       }
+      if (ctx.deferAssistant) return label('handed to assistant')
       void orchestrator
         .runAssistantTurnForConversation(conversationId, {
           surface: 'workflow_step',
@@ -809,12 +867,22 @@ export async function applyAction(
       // principalId-less service actor, since addAgentNote needs a real
       // principal to attribute the note to.
       const assistant = await ensureAssistantPrincipal()
-      await conversationService.addAgentNote(
-        conversationId,
-        action.body,
-        { principalId: assistant.id, displayName: assistant.displayName },
-        actor
-      )
+      const author = { principalId: assistant.id, displayName: assistant.displayName }
+      if (ctx.onNoteInserted) {
+        // Workflow notes are plain text, without attachments or ticket metadata.
+        await conversationService.addAgentNote(
+          conversationId,
+          action.body,
+          author,
+          actor,
+          null,
+          undefined,
+          undefined,
+          ctx.onNoteInserted
+        )
+      } else {
+        await conversationService.addAgentNote(conversationId, action.body, author, actor)
+      }
       return label('note added')
     }
     case 'set_ticket_status': {
@@ -852,7 +920,8 @@ export async function applyAction(
           ).ticketTypeId
         : ((await resolveCategoryDefaultType('customer'))?.id ?? null)
       const ticket = await ticketService.createTicketCore(
-        { ticketTypeId, title, requesterPrincipalId },
+        // Recheck the category under the same lock as the ticket insert.
+        { type: 'customer', ticketTypeId, title, requesterPrincipalId },
         linkActor
       )
       await linkTicketToConversation(ticket.id, conversationId, linkActor)

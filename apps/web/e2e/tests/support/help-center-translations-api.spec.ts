@@ -174,7 +174,7 @@ test.describe('help center translations through the API', () => {
   )
 
   test(
-    'API-HC-L3 with Translate automatically on, an article change brings an update waiting for review and a draft for a missing language',
+    'API-HC-L3 with the articles switch on, an article change brings an update waiting for review and a draft for a missing language',
     { tag: ['@core', '@isolated'] },
     async ({ playwright, baseURL, people, marker }) => {
       const { articleId } = await seedArticle(marker)

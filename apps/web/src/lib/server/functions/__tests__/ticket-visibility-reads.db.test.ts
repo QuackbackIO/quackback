@@ -118,7 +118,9 @@ import {
   getTicketLinksFn,
   getTicketProvenanceConversationsFn,
   listTicketMessagesFn,
+  listEligibleTicketWatcherIdsFn,
 } from '../tickets'
+import { exportConversationTranscriptFn } from '../conversation'
 import { getConversationTicketLinkFn } from '../inbox'
 import { setConversationAttributeValueFn } from '../conversation-attributes'
 import { loadAgentConversationPanels } from '../conversation-panels'
@@ -252,6 +254,21 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
       await expect(read(visible)).resolves.toBeTruthy()
     }
   )
+
+  it('only lists potential watchers for assigners with directory and ticket access', async () => {
+    const w = await seedWorld()
+    const visible = await w.ticket(w.teamX)
+    const hidden = await w.ticket(w.teamY)
+    const read = (ticketId: TicketId) => listEligibleTicketWatcherIdsFn({ data: { ticketId } })
+    const both = [PERMISSIONS.TICKET_ASSIGN, PERMISSIONS.MEMBER_VIEW]
+    for (const single of both) {
+      session.actor = { ...session.actor, permissions: new Set([...SCOPED_PERMISSIONS, single]) }
+      await expect(read(visible)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    }
+    session.actor = { ...session.actor, permissions: new Set([...SCOPED_PERMISSIONS, ...both]) }
+    await expect(read(hidden)).rejects.toMatchObject(TICKET_NOT_FOUND)
+    await expect(read(visible)).resolves.toEqual([w.teammate])
+  })
 
   it('listTicketMessagesFn returns the thread of a visible ticket', async () => {
     const w = await seedWorld()
@@ -393,6 +410,30 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
       expect(contents).not.toContain(note)
       expect(contents).not.toContain('Acme cannot sign in')
     })
+
+    it.each(['another team', 'my team', 'conversation only'])(
+      'exports the ticket body and internal note only when the viewer can read the pair (%s)',
+      async (scope) => {
+        const w = await seedWorld()
+        const pair = await w.pair(scope === 'another team' ? w.teamY : w.teamX)
+        const note = await noteOn(pair.ticketId, w.teammate)
+        session.actor =
+          scope === 'conversation only'
+            ? { ...w.actor, permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]) }
+            : w.actor
+        const { content } = (await exportConversationTranscriptFn({
+          data: { conversationId: pair.conversationId },
+        })) as { content: string }
+        expect(content).toContain(pair.conversationId)
+        if (scope === 'my team') {
+          expect(content).toContain(note)
+          expect(content).toContain('Acme cannot sign in')
+        } else {
+          expect(content).not.toContain(note)
+          expect(content).not.toContain('Acme cannot sign in')
+        }
+      }
+    )
 
     it('still merges the paired ticket I can see', async () => {
       const w = await seedWorld()

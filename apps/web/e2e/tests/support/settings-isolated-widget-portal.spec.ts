@@ -798,3 +798,74 @@ test.describe('the help center in the widget', { tag: '@isolated' }, () => {
     }
   )
 })
+
+test(
+  'Widget Home samples follow the preview theme and preserve custom colours',
+  { tag: ['@core', '@isolated'] },
+  async ({ asPerson }) => {
+    await withSettings(
+      {
+        branding_config: {
+          themeMode: 'user',
+          'light.primary': '#df285b',
+          'dark.primary': '#21c7bd',
+        },
+        widget_config: {
+          ...WIDGET_BASELINE,
+          'tabs.home': true,
+          'home.headerStyle': 'gradient',
+          'home.gradient': {},
+          'home.pattern': 'waves',
+        },
+      },
+      async () => {
+        const admin = await asPerson('admin')
+        await admin.goto('/admin/settings/widget')
+        const group = admin.getByRole('radiogroup', { name: 'Home background style' })
+        const frame = admin.frameLocator('iframe[title="Widget preview"]')
+        const toggle = admin.getByRole('button', { name: 'Dark preview' })
+        const from = group.getByRole('button', { name: 'From', exact: true })
+        const to = group.getByRole('button', { name: 'To', exact: true })
+        const swatch = (button: typeof from) =>
+          button
+            .locator('span[aria-hidden]')
+            .evaluate((node) => getComputedStyle(node).backgroundColor)
+        const sample = async (style: 'Gradient' | 'Pattern') => {
+          const tile = group.getByRole('radio', { name: style }).locator('span[aria-hidden]')
+          const hero = frame.locator('[style*="gradient("]').first()
+          await expect(hero).toBeVisible()
+          await expect(async () => {
+            const image = await hero.evaluate((node) => getComputedStyle(node).backgroundImage)
+            expect(image).toContain('gradient(')
+            expect(await tile.evaluate((node) => getComputedStyle(node).backgroundImage)).toBe(
+              image
+            )
+          }).toPass({ timeout: 12_000 })
+        }
+        await expect(from).toBeVisible()
+        await sample('Gradient')
+        const initial = await swatch(from)
+        expect(await swatch(to)).toBe(initial)
+        await toggle.click()
+        await expect.poll(() => swatch(from)).not.toBe(initial)
+        expect(await swatch(to)).toBe(await swatch(from))
+        await sample('Gradient')
+
+        await from.click()
+        await admin.getByPlaceholder('#000000').fill('#2f67ed')
+        await admin.keyboard.press('Escape')
+        await expect(from).toBeEnabled()
+        await expect.poll(() => swatch(from)).toBe('rgb(47, 103, 237)')
+        await group.getByRole('radio', { name: 'Pattern' }).click()
+        await sample('Pattern')
+        await admin.reload()
+        await sample('Pattern')
+        expect(await swatch(from)).toBe('rgb(47, 103, 237)')
+        await group.getByRole('button', { name: 'Use brand color' }).click()
+        await expect(from).toBeEnabled()
+        await expect.poll(() => swatch(from)).toBe(initial)
+        await sample('Pattern')
+      }
+    )
+  }
+)

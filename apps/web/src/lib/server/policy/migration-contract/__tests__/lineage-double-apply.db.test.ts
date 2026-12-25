@@ -53,8 +53,7 @@ import { upgradeDatabase } from '@quackback/db/migrate'
 import { BUNDLED_MIGRATIONS, MIGRATIONS_DIR } from '@quackback/db/schema-version'
 import { REPLAY_OVERRIDES, assessReplaySafety } from '../replay-safety'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SUFFIX = randomUUID().replace(/-/g, '').slice(0, 10)
 const TEMPLATE = `qb_replay_tpl_${SUFFIX}`
 

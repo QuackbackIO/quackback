@@ -1,3 +1,4 @@
+import { createId, toUuid } from '@quackback/ids'
 import { useCallback, useRef, useState } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
 import { useWidgetAuth } from './widget-auth-provider'
@@ -32,6 +33,10 @@ interface WidgetUser {
 // Kept local so this file loads no extra module.
 const isBlockedRefusal = (err: unknown): boolean =>
   (err as { code?: unknown } | null)?.code === 'BLOCKED'
+// A private portal's refusal of a visitor it does not let in
+// (portal-access-refusal.ts), matched by its code.
+const isPortalAccessRefusal = (err: unknown): boolean =>
+  (err as { code?: unknown } | null)?.code === 'PORTAL_ACCESS_REQUIRED'
 
 interface WidgetCommentFormProps {
   isIdentified: boolean
@@ -39,7 +44,8 @@ interface WidgetCommentFormProps {
   onSubmit: (
     content: string,
     contentJson: TiptapContent | null,
-    attachments?: Array<{ fileId: string }>
+    attachments: Array<{ fileId: string }> | undefined,
+    attemptId: string
   ) => Promise<void>
   onImageUpload?: (file: File) => Promise<string>
 }
@@ -56,20 +62,22 @@ export function WidgetCommentForm({
   onImageUpload,
 }: WidgetCommentFormProps) {
   const intl = useIntl()
+  const attemptId = useRef<string | undefined>(undefined)
   const { ensureSessionThen } = useWidgetAuth()
   const [commentText, setCommentText] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editorJsonRef = useRef<TiptapContent | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
-  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit
+  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit && !mediaPending
 
   const handleSubmit = useCallback(async () => {
     const content = commentText.trim()
-    if (!content || isSubmitting || attach.holdSubmit) return
+    if (!content || isSubmitting || attach.holdSubmit || mediaPending) return
 
     setIsSubmitting(true)
     setError(null)
@@ -80,8 +88,10 @@ export function WidgetCommentForm({
         await onSubmit(
           content,
           editorJsonRef.current,
-          isIdentified && attach.attachments?.length ? attach.attachments : undefined
+          isIdentified && attach.attachments?.length ? attach.attachments : undefined,
+          (attemptId.current ??= toUuid(createId('post_comment')))
         )
+        attemptId.current = undefined
         attach.reset()
         setCommentText('')
         editorJsonRef.current = null
@@ -99,18 +109,32 @@ export function WidgetCommentForm({
               id: 'widget.blocked',
               defaultMessage: "You can't post, vote or comment here.",
             })
-          : errorText(
-              err,
-              intl.formatMessage({
-                id: 'widget.commentForm.errorPost',
-                defaultMessage: 'Could not post comment. Please try again.',
+          : isPortalAccessRefusal(err)
+            ? intl.formatMessage({
+                id: 'widget.postDetail.commentNoAccess',
+                defaultMessage: "You don't have access to comment on this board",
               })
-            )
+            : errorText(
+                err,
+                intl.formatMessage({
+                  id: 'widget.commentForm.errorPost',
+                  defaultMessage: 'Could not post comment. Please try again.',
+                })
+              )
       )
     } finally {
       setIsSubmitting(false)
     }
-  }, [commentText, isSubmitting, ensureSessionThen, onSubmit, intl, attach, isIdentified])
+  }, [
+    commentText,
+    isSubmitting,
+    mediaPending,
+    ensureSessionThen,
+    onSubmit,
+    intl,
+    attach,
+    isIdentified,
+  ])
 
   return (
     <div className="mb-3">
@@ -133,6 +157,7 @@ export function WidgetCommentForm({
           features={COMMENT_EDITOR_FEATURES}
           onImageUpload={onImageUpload}
           onVideoUpload={onImageUpload}
+          onMediaPendingChange={setMediaPending}
           disabled={isSubmitting}
           placeholder={intl.formatMessage({
             id: 'widget.commentForm.placeholder',

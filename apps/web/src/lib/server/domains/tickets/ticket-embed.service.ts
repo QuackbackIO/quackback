@@ -1,6 +1,6 @@
 /**
  * Viewer-scoped read backing the `ticket` link embed (the live ticket card
- * Quinn drops into a widget conversation). Loads a ticket + its status,
+ * Quackback AI drops into a widget conversation). Loads a ticket + its status,
  * projects the status to its customer-facing stage label (never the internal
  * status name), and applies {@link scopeTicketEmbed}: the card resolves only for
  * a team member whose ticket filter admits the ticket, or the ticket's own

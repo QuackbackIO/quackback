@@ -44,7 +44,7 @@ const {
   previewAssistantTurnForConversation,
 } = vi.hoisted(() => ({
   assignConversation: vi.fn(),
-  assignTeam: vi.fn(),
+  assignTeam: vi.fn(async (_id: unknown, teamId: unknown) => ({ assignedTeamId: teamId })),
   setConversationPriority: vi.fn(),
   snoozeConversation: vi.fn(),
   setConversationStatus: vi.fn(),
@@ -369,7 +369,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      undefined,
+      { workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
@@ -392,7 +392,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      { workflowName: 'Auto-close after CSAT' },
+      { workflowName: 'Auto-close after CSAT', workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
@@ -417,6 +417,31 @@ describe('applyAction', () => {
       { workflowName: 'Auto-close after CSAT' },
       WORKFLOW_WRITE
     )
+  })
+
+  it('does not report a first team assignment that found the conversation already owned', async () => {
+    const first = { ...ctx, initialTeamAssignment: true }
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: null })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: null,
+    })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfUnassigned: true,
+    })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: 'assigned to team',
+    })
+  })
+
+  it('keeps a team chosen while a resumed route waited', async () => {
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: 'team_2' })
+    const route = { type: 'assign_team', teamId: 'team_1' as TeamId } as const
+    expect(await applyAction(route, { ...ctx, keepTeam: true })).toEqual({ label: null })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfNoTeam: true,
+    })
   })
 
   describe('reopen (SF4)', () => {
@@ -1104,7 +1129,7 @@ describe('applyAction', () => {
       expect(actorArg).toBe(actor)
     })
 
-    it('throws when the conversation has no linked ticket (the engine logs action_failed and continues)', async () => {
+    it('throws when the conversation has no linked ticket', async () => {
       getLinkedCustomerTicket.mockResolvedValue(null)
       await expect(
         applyAction({ type: 'set_ticket_status', statusId: 'ticket_status_1' as never }, ctx)
@@ -1149,6 +1174,7 @@ describe('applyAction', () => {
       // existing graphs convert exactly as before.
       expect(createTicketCore).toHaveBeenCalledWith(
         {
+          type: 'customer',
           ticketTypeId: 'ticket_type_cust_default',
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
@@ -1174,7 +1200,7 @@ describe('applyAction', () => {
         category: 'customer',
       })
       expect(createTicketCore).toHaveBeenCalledWith(
-        expect.objectContaining({ ticketTypeId: 'ticket_type_bug' }),
+        expect.objectContaining({ type: 'customer', ticketTypeId: 'ticket_type_bug' }),
         expect.anything()
       )
     })

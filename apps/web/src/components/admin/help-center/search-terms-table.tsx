@@ -21,7 +21,7 @@ import { helpCenterQueries } from '@/lib/client/queries/help-center'
  * Terms whose searches all missed are flagged -- those are the articles
  * visitors looked for and never found.
  */
-export function SearchTermsTable() {
+export function SearchTermsTable({ onDraft }: { onDraft?: (term: string) => void } = {}) {
   const intl = useIntl()
   const formatNumber = useFormatNumber()
   const { data: rows, isLoading } = useQuery(helpCenterQueries.searchTerms())
@@ -121,6 +121,35 @@ export function SearchTermsTable() {
                         </Badge>
                       )}
                     </div>
+                    {!!row.zeroResultSearches && (
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="h-1.5 w-16 rounded-full bg-muted" aria-hidden="true">
+                          <span
+                            className="block h-full rounded-full bg-primary"
+                            style={{ width: `${(100 * row.zeroResultSearches) / row.searches}%` }}
+                          />
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          <FormattedMessage
+                            id="admin.helpCenter.misses.missed"
+                            defaultMessage="{missed} of {total} missed"
+                            values={{ missed: row.zeroResultSearches, total: row.searches }}
+                          />
+                        </span>
+                        {onDraft && (
+                          <button
+                            type="button"
+                            className="text-xs font-medium hover:underline"
+                            onClick={() => onDraft(row.term.slice(0, 120))}
+                          >
+                            <FormattedMessage
+                              id="admin.helpCenter.misses.start"
+                              defaultMessage="Start an article"
+                            />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-end tabular-nums text-foreground">
                     {formatNumber(row.searches)}

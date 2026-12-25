@@ -62,12 +62,24 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
         ),
     },
     {
+      name: 'fleet-state-check',
+      run: () =>
+        import('./domains/status/status.fleet-state-check').then(({ stopFleetStateChecks }) =>
+          stopFleetStateChecks()
+        ),
+    },
+    {
       name: 'job-wake-publisher',
       run: () => import('./jobs/wake').then(({ stopJobWakePublisher }) => stopJobWakePublisher()),
     },
     {
       name: 'job-worker',
       run: () => import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker()),
+    },
+    {
+      // After the job worker, which reads the directory while it drains.
+      name: 'fleet-directory',
+      run: () => import('./workspaces/directory').then(({ stopDirectory }) => stopDirectory()),
     },
     {
       name: 'pubsub',
@@ -282,6 +294,16 @@ export function logStartupBanner(): void {
     return
   }
 
+  // A pooled process with a fleet id serves from its fleet directory, pulled
+  // every 30 seconds (workspaces/directory.ts); readiness waits for the first
+  // pull. Without a fleet id this starts nothing. A one-shot job above does not
+  // need it: its listing reads the registry, narrowed to the fleet.
+  if (config.isPooledTenancy) {
+    import('@/lib/server/workspaces/directory')
+      .then(({ startDirectory }) => startDirectory())
+      .catch((err) => log.error({ err }, 'failed to start the fleet directory'))
+  }
+
   // Surface a mail domain that names no domain, for the same reason as the AI
   // check below: the failure is otherwise entirely silent. Every reader treats
   // an unusable value as absent, which is the safe behaviour — nothing is minted
@@ -412,6 +434,15 @@ export function logStartupBanner(): void {
   import('./jobs/wake')
     .then(({ startJobWakePublisher }) => startJobWakePublisher())
     .catch((err) => log.error({ err }, 'failed to start job-wake publisher'))
+
+  // With a fleet id, uptime state is kept per fleet in tables the registry
+  // migration creates; every pooled process looks for them each minute so
+  // readiness reports a missing one (a no-op without a fleet id).
+  if (config.isPooledTenancy) {
+    import('./domains/status/status.fleet-state-check')
+      .then(({ startFleetStateChecks }) => startFleetStateChecks())
+      .catch((err) => log.error({ err }, 'failed to start the per-fleet uptime table check'))
+  }
 
   // Processes that serve user traffic accept heartbeat pings, and stamp that
   // they do, so a miss during our own outage is held rather than confirmed.

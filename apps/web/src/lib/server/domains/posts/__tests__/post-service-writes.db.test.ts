@@ -29,6 +29,8 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { DEFAULT_PORTAL_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
 const dispatchPostStatusChanged = vi.hoisted(() => vi.fn())
+const queuePostLanguageNaming = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/lib/server/domains/posts/post-language.queue', () => ({ queuePostLanguageNaming }))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -41,8 +43,13 @@ vi.mock('@/lib/server/events/dispatch', async (original) => ({
   dispatchPostVoted: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/activity/activity.service', () => ({ createActivity: vi.fn() }))
-vi.mock('@/lib/server/content/rehost-images', () => ({
-  rehostExternalImages: async (json: unknown) => json,
+const uploadImageBuffer = vi.hoisted(() => vi.fn())
+const deleteObject = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/storage/s3', async (original) => ({
+  ...(await original<typeof import('@/lib/server/storage/s3')>()),
+  isS3Usable: () => true,
+  uploadImageBuffer,
+  deleteObject,
 }))
 vi.mock('@/lib/server/domains/posts/post.autotag', () => ({ autoTagPost: async () => [] }))
 vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
@@ -54,6 +61,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (original) => ({
 }))
 
 import { createPost, updatePost } from '../post.service'
+import { withFeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { addVoteOnBehalf } from '../post.voting'
 
 const fixture = await createDbTestFixture()
@@ -87,6 +95,9 @@ beforeEach(async () => {
   expect(fixture.available).toBe(true)
   await fixture.begin()
   dispatchPostStatusChanged.mockReset()
+  uploadImageBuffer.mockReset()
+  deleteObject.mockReset()
+  queuePostLanguageNaming.mockClear()
   admin = createId('principal')
   const adminUser = createId('user')
   await testDb.insert(user).values({ id: adminUser, name: 'Admin', email: 'admin@example.com' })
@@ -127,6 +138,102 @@ afterEach(fixture.rollback)
 afterAll(fixture.close)
 
 // ---------------------------------------------------------------- createPost
+
+function withImage() {
+  return {
+    boardId,
+    title: 'Dark mode',
+    statusId: open,
+    contentJson: {
+      type: 'doc' as const,
+      content: [{ type: 'image', attrs: { src: 'data:image/png;base64,AQID' } }],
+    },
+  }
+}
+
+it('discards only the fresh image of a rolled-back post', async () => {
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/kept', url: '/kept.png' })
+  await createPost(withImage(), teamAuthor(), { skipDispatch: true })
+  const before = await postsOnBoard()
+  const failure = new Error('write refused')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/discard', url: '/discard.png' })
+  await expect(
+    createPost(withImage(), teamAuthor(), {
+      skipDispatch: true,
+      afterInsert: async () => {
+        throw failure
+      },
+    })
+  ).rejects.toBe(failure)
+  expect(await postsOnBoard()).toEqual(before)
+  expect(uploadImageBuffer).toHaveBeenCalledTimes(2)
+  expect(deleteObject.mock.calls).toEqual([['post-images/discard']])
+})
+
+it('preserves the refusal even if deleting a new image fails', async () => {
+  const refusal = new Error('post refused')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/failed', url: '/failed.png' })
+  deleteObject.mockRejectedValueOnce(new Error('storage unavailable'))
+  await expect(
+    createPost(withImage(), teamAuthor(), {
+      skipDispatch: true,
+      afterInsert: async () => {
+        throw refusal
+      },
+    })
+  ).rejects.toBe(refusal)
+  expect(deleteObject).toHaveBeenCalledWith('post-images/failed')
+})
+
+it('keeps a committed image if a later task fails', async () => {
+  const failure = new Error('queue unavailable')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/saved', url: '/saved.png' })
+  queuePostLanguageNaming.mockRejectedValueOnce(failure)
+  const before = await postsOnBoard()
+  await expect(createPost(withImage(), teamAuthor(), { skipDispatch: true })).rejects.toBe(failure)
+  expect(await postsOnBoard()).toHaveLength(before.length + 1)
+  expect(uploadImageBuffer).toHaveBeenCalledOnce()
+  expect(deleteObject).not.toHaveBeenCalled()
+})
+
+it('queues naming the language of a new post, and of edited words only', async () => {
+  const post = await createPost({ boardId, title: 'Dark mode', statusId: open }, teamAuthor(), {
+    skipDispatch: true,
+  })
+  expect(queuePostLanguageNaming.mock.calls).toEqual([[post.id]])
+  queuePostLanguageNaming.mockClear()
+  await updatePost(postId, { statusId: done }, actor(), { notifySubscribers: false })
+  expect(queuePostLanguageNaming).not.toHaveBeenCalled()
+  await updatePost(postId, { title: 'A better idea' }, actor())
+  expect(queuePostLanguageNaming.mock.calls).toEqual([[postId]])
+})
+
+it('keeps one post when a saved draft is sent again, and adds one when it was edited', async () => {
+  const draft = { attemptId: crypto.randomUUID(), boardId, title: 'Dark mode', statusId: open }
+  const send = (data = draft) =>
+    withFeedbackReceipt('post', admin, data, (receipt) =>
+      createPost(
+        { boardId: data.boardId, title: data.title, statusId: data.statusId },
+        teamAuthor(),
+        { skipDispatch: true, ...(receipt && { receipt }) }
+      )
+    )
+  const before = (await postsOnBoard()).length
+  const first = await send()
+  expect((await send()).id).toBe(first.id)
+  expect(await postsOnBoard()).toHaveLength(before + 1)
+  const votes = await testDb.select().from(postVotes).where(eq(postVotes.postId, first.id))
+  expect(votes).toHaveLength(1)
+
+  const edited = await send({ ...draft, title: 'Dark mode, please' })
+  expect(edited.id).not.toBe(first.id)
+  expect(await postsOnBoard()).toHaveLength(before + 2)
+
+  // A retry reads the post it saved, never one deleted since.
+  await testDb.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, first.id))
+  await expect(send()).rejects.toMatchObject({ code: 'POST_NOT_FOUND' })
+  expect(await postsOnBoard()).toHaveLength(before + 2)
+})
 
 it('refuses an unknown tag on create without leaving a post', async () => {
   const before = await postsOnBoard()

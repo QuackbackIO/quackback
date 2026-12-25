@@ -14,10 +14,14 @@ const compose = parse(readFileSync(resolve(root, 'docker-compose.prod.yml'), 'ut
   services: Record<string, { ports?: string[] }>
 }
 
-/** Expand `${NAME:-default}` the way Compose does, for the names given. */
+/** Expand defaults and conditional values the way Compose does, for the names given. */
 function interpolate(value: string, env: Record<string, string>): string {
-  return value.replace(/\$\{(\w+):-([^}]*)\}/g, (_match, name: string, fallback: string) =>
-    env[name] ? env[name] : fallback
+  return value.replace(
+    /\$\{(\w+):([-+])([^}]*)\}/g,
+    (_match, name: string, op: string, word: string) => {
+      if (op === '+') return env[name] ? word : ''
+      return env[name] || word
+    }
   )
 }
 
@@ -26,8 +30,13 @@ describe('production Compose app port', () => {
 
   it('publishes one port, on every interface and port 3000 by default', () => {
     expect(others).toEqual([])
-    // An empty host address is Docker's "all interfaces", IPv4 and IPv6 alike.
-    expect(interpolate(mapping!, {})).toBe(':3000:3000')
+    expect(interpolate(mapping!, {})).toBe('3000:3000')
+  })
+
+  it('keeps a bind address supplied in APP_PORT before APP_BIND existed', () => {
+    for (const APP_PORT of ['127.0.0.1:8080', '[::1]:3000']) {
+      expect(interpolate(mapping!, { APP_BIND: '', APP_PORT })).toBe(`${APP_PORT}:3000`)
+    }
   })
 
   it('binds only the interface and port the operator names', () => {

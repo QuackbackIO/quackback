@@ -4,28 +4,11 @@
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { requireAuth } from './auth-helpers'
-import { db, integrations, eq } from '@/lib/server/db'
-import { getIntegrationAuth } from '@/lib/server/integrations/token-refresh'
-import {
-  generateWebhookSecret,
-  buildWebhookCallbackUrl,
-  storeWebhookConfig,
-  clearWebhookConfig,
-} from '@/lib/server/integrations/webhook-registration'
+import { integrationIdSchema, boardIdSchema } from '@quackback/ids/zod'
+import { statusRuleSchema } from '@/lib/shared/status-rules'
+import { policyActorFromAuth, requireAuth, assertPermission } from './auth-helpers'
 import type { IntegrationId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { logger } from '@/lib/server/logger'
-import { ConflictError, NotFoundError, ValidationError, DomainException } from '@/lib/shared/errors'
-
-const log = logger.child({ component: 'status-sync' })
-
-// NOTE: the registry (`@/lib/server/integrations`) is imported DYNAMICALLY
-// inside the handlers below — a top-level import would pull the whole
-// provider graph (and its db/kv/jobs packages) into the client bundle
-// via the createServerFn client stub, which import-protection rejects. The
-// webhook-setup split is derived from the registry directly in the coverage
-// test, so nothing outside a handler references it here.
 
 const enableStatusSyncSchema = z.object({
   integrationId: z.string(),
@@ -37,9 +20,9 @@ const disableStatusSyncSchema = z.object({
   integrationType: z.string(),
 })
 
-const updateStatusMappingsSchema = z.object({
-  integrationId: z.string(),
-  statusMappings: z.record(z.string(), z.string().nullable()),
+const updateStatusRulesSchema = z.object({
+  integrationId: integrationIdSchema,
+  rules: z.array(statusRuleSchema.extend({ id: z.uuid() })).max(500),
 })
 
 const updateTicketStatusMappingsSchema = z.object({
@@ -47,290 +30,96 @@ const updateTicketStatusMappingsSchema = z.object({
   ticketStatusMappings: z.record(z.string(), z.string().nullable()),
 })
 
-// Outbound (IF WO-15): Quackback statusId -> remote status name to push. Keyed
-// by Quackback status id (stable) rather than name; unmapped statuses (value
-// omitted) simply don't push.
+// Ticket mappings remain independent of post rules.
 const updatePushStatusMappingsSchema = z.object({
   integrationId: z.string(),
-  /** posts: `pushStatusMappings`; tickets: `ticketPushStatusMappings`. */
-  target: z.enum(['post', 'ticket']),
+  target: z.literal('ticket'),
   pushStatusMappings: z.record(z.string(), z.string()),
 })
 
-/**
- * Enable status sync by registering an inbound webhook with the external platform.
- */
 export const enableStatusSyncFn = createServerFn({ method: 'POST' })
   .validator(enableStatusSyncSchema)
   .handler(async ({ data }) => {
-    log.debug(
-      { integration_id: data.integrationId, integration_type: data.integrationType },
-      'enable status sync'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-    })
-
-    if (!integration || integration.integrationType !== data.integrationType)
-      throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-    if (integration.status !== 'active')
-      throw new ConflictError('INTEGRATION_NOT_ACTIVE', 'Integration must be active')
-
-    const { getIntegration } = await import('@/lib/server/integrations')
-    const registration = getIntegration(data.integrationType)?.webhookRegistration
-    if (!registration)
-      throw new ValidationError(
-        'NOT_SUPPORTED',
-        'Status sync is not supported for this integration'
-      )
-    let secret = generateWebhookSecret()
-    const callbackUrl = buildWebhookCallbackUrl(data.integrationType)
-    const credentials = await getIntegrationAuth(integration.id)
-    const config = credentials.config
-
-    let externalWebhookId: string | undefined
-    let secretFromProvider = false
-
-    const accessToken = credentials.accessToken
-
-    // Auto-register webhook for platforms whose definition provides a
-    // registration capability; 'manual' providers skip (the UI shows the
-    // callback URL instead).
-    if (registration !== 'manual') {
-      if (!accessToken)
-        throw new ConflictError(
-          'INTEGRATION_RECONNECT_REQUIRED',
-          'Reconnect the integration before enabling status sync'
-        )
-      try {
-        const result = await registration.register({
-          accessToken,
-          config,
-          callbackUrl,
-          secret,
-        })
-        externalWebhookId = result.externalWebhookId
-        if (result.webhookSecret) {
-          secret = result.webhookSecret
-          secretFromProvider = true
-        }
-      } catch (error) {
-        log.error(
-          { err: error, integration_type: data.integrationType },
-          'webhook registration failed'
-        )
-        const { recordIntegrationLastError } =
-          await import('@/lib/server/integrations/webhook-registration')
-        const raw = error instanceof Error ? error.message : 'Unknown error'
-        await recordIntegrationLastError(integrationId, `Failed to register webhook: ${raw}`).catch(
-          () => {}
-        )
-        // A refusal written for the admin (pick a project first, the account
-        // needs admin rights) goes back as it is.
-        if (error instanceof DomainException && error.statusCode < 500) throw error
-        // Providers reject a second webhook at the same callback URL (Linear:
-        // "url not unique"; GitHub: "Hook already exists"). This means a prior
-        // status-sync webhook was left registered — surface an actionable
-        // message instead of the raw provider text.
-        const isDuplicate = /not unique|already exists|already registered|duplicate/i.test(raw)
-        if (isDuplicate) {
-          throw new ConflictError(
-            'STATUS_SYNC_WEBHOOK_EXISTS',
-            'A status-sync webhook is already registered with this provider for this workspace. ' +
-              'Turn status sync off, then on again to replace it, or remove the existing webhook in the provider first.',
-            error
-          )
-        }
-        throw new Error(`Failed to register webhook: ${raw}`, { cause: error })
-      }
-    }
-
-    // The registered callback URL is kept for providers whose signature covers it.
-    await storeWebhookConfig(
-      integrationId,
-      secret,
-      externalWebhookId,
-      registration === 'manual' ? undefined : callbackUrl,
-      secretFromProvider
-    )
-
-    return {
-      success: true,
-      callbackUrl,
-      // For manual platforms, return the URL so the UI can display it
-      isManual: registration === 'manual',
-    }
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { assertStatusAuthority } = await import('@/lib/server/integrations/sync-permissions')
+    assertStatusAuthority(auth.permissions)
+    const sync = await import('@/lib/server/integrations/status-sync')
+    const id = data.integrationId as IntegrationId
+    const { callbackUrl, isManual } = await sync.switchSync(id, true, data.integrationType)
+    return { success: true, callbackUrl, isManual }
   })
 
-/**
- * Disable status sync by removing the webhook from the external platform.
- */
 export const disableStatusSyncFn = createServerFn({ method: 'POST' })
   .validator(disableStatusSyncSchema)
   .handler(async ({ data }) => {
-    log.debug(
-      { integration_id: data.integrationId, integration_type: data.integrationType },
-      'disable status sync'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-    })
-
-    if (!integration || integration.integrationType !== data.integrationType)
-      throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-
-    const credentials = await getIntegrationAuth(integration.id)
-    const config = credentials.config
-    if (data.integrationType === 'github') {
-      const { getLiveGitHubConnectionAccount } =
-        await import('@/lib/server/domains/channel-accounts/github-connection')
-      if (await getLiveGitHubConnectionAccount()) {
-        await db
-          .update(integrations)
-          .set({
-            config: { ...config, statusSyncEnabled: false },
-            updatedAt: new Date(),
-          })
-          .where(eq(integrations.id, integrationId))
-        return { success: true }
-      }
-    }
-    const externalWebhookId = config.externalWebhookId as string | undefined
-
-    // Clean up external webhook if one was registered
-    if (externalWebhookId && integration.secrets) {
-      try {
-        const secrets = credentials
-        if (secrets.accessToken) {
-          const { getIntegration } = await import('@/lib/server/integrations')
-          const registration = getIntegration(data.integrationType)?.webhookRegistration
-          if (registration && registration !== 'manual') {
-            await registration.unregister({
-              accessToken: secrets.accessToken,
-              config,
-              externalWebhookId,
-            })
-          }
-        }
-      } catch (error) {
-        log.error({ err: error, integration_type: data.integrationType }, 'webhook deletion failed')
-        // Continue with cleanup even if external deletion fails
-      }
-    }
-
-    await clearWebhookConfig(integrationId)
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { assertStatusAuthority } = await import('@/lib/server/integrations/sync-permissions')
+    assertStatusAuthority(auth.permissions)
+    const sync = await import('@/lib/server/integrations/status-sync')
+    const id = data.integrationId as IntegrationId
+    await sync.switchSync(id, false, data.integrationType)
     return { success: true }
   })
 
-/**
- * Update status mappings for an integration.
- */
-export const updateStatusMappingsFn = createServerFn({ method: 'POST' })
-  .validator(updateStatusMappingsSchema)
+const labelBase = z.object({
+  integrationId: integrationIdSchema,
+  integrationType: z.enum(['linear', 'jira']),
+})
+export const saveLabelToPostFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.discriminatedUnion('enabled', [
+      labelBase.extend({ enabled: z.literal(false) }),
+      labelBase.extend({
+        enabled: z.literal(true),
+        label: z.string().trim().min(1).max(80),
+        boardId: boardIdSchema,
+      }),
+    ])
+  )
   .handler(async ({ data }) => {
-    log.debug(
-      {
-        integration_id: data.integrationId,
-        mapping_count: Object.keys(data.statusMappings).length,
-      },
-      'update status mappings'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-      columns: { config: true },
-    })
-
-    if (!integration) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-
-    const existingConfig = (integration.config ?? {}) as Record<string, unknown>
-    await db
-      .update(integrations)
-      .set({
-        config: { ...existingConfig, statusMappings: data.statusMappings },
-        updatedAt: new Date(),
-      })
-      .where(eq(integrations.id, integrationId))
-
-    return { success: true }
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    if (data.enabled) assertPermission(auth, PERMISSIONS.POST_CREATE)
+    const { saveLabelSettings } = await import('@/lib/server/integrations/label-settings')
+    return saveLabelSettings(data, await policyActorFromAuth(auth))
   })
 
-/**
- * Update ticket status mappings for an integration — the ticket-side sibling
- * of updateStatusMappingsFn (external status name -> ticket_statuses id),
- * consumed by the inbound webhook handler's ticket branch.
- */
+export const fetchStatusRuleBoardsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+  const { statusRuleBoards } = await import('@/lib/server/integrations/status-rules.service')
+  return statusRuleBoards(await policyActorFromAuth(auth))
+})
+
+/** A single save replaces both post mapping directions together. */
+export const updateStatusRulesFn = createServerFn({ method: 'POST' })
+  .validator(updateStatusRulesSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { assertStatusAuthority } = await import('@/lib/server/integrations/sync-permissions')
+    assertStatusAuthority(auth.permissions)
+    const { saveStatusRules } = await import('@/lib/server/integrations/status-rules.service')
+    return saveStatusRules(data.integrationId, data.rules, await policyActorFromAuth(auth))
+  })
+
 export const updateTicketStatusMappingsFn = createServerFn({ method: 'POST' })
   .validator(updateTicketStatusMappingsSchema)
   .handler(async ({ data }) => {
-    log.debug(
-      {
-        integration_id: data.integrationId,
-        mapping_count: Object.keys(data.ticketStatusMappings).length,
-      },
-      'update ticket status mappings'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-      columns: { config: true },
-    })
-
-    if (!integration) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-
-    const existingConfig = (integration.config ?? {}) as Record<string, unknown>
-    await db
-      .update(integrations)
-      .set({
-        config: { ...existingConfig, ticketStatusMappings: data.ticketStatusMappings },
-        updatedAt: new Date(),
-      })
-      .where(eq(integrations.id, integrationId))
-
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { assertStatusAuthority } = await import('@/lib/server/integrations/sync-permissions')
+    assertStatusAuthority(auth.permissions)
+    const sync = await import('@/lib/server/integrations/status-sync')
+    const id = data.integrationId as IntegrationId
+    await sync.changeMappings(id, { ticketStatusMappings: data.ticketStatusMappings })
     return { success: true }
   })
 
-/**
- * Update the OUTBOUND push mappings for an integration (IF WO-15, two-way
- * status sync). Stores the per-Quackback-status → remote-status map under
- * `pushStatusMappings` (posts) or `ticketPushStatusMappings` (tickets); the
- * remote-status-push resolver reads it when an entity status changes.
- */
 export const updatePushStatusMappingsFn = createServerFn({ method: 'POST' })
   .validator(updatePushStatusMappingsSchema)
   .handler(async ({ data }) => {
-    log.debug(
-      { integration_id: data.integrationId, target: data.target },
-      'update push status mappings'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-      columns: { config: true },
-    })
-    if (!integration) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-
-    const key = data.target === 'ticket' ? 'ticketPushStatusMappings' : 'pushStatusMappings'
-    const existingConfig = (integration.config ?? {}) as Record<string, unknown>
-    await db
-      .update(integrations)
-      .set({
-        config: { ...existingConfig, [key]: data.pushStatusMappings },
-        updatedAt: new Date(),
-      })
-      .where(eq(integrations.id, integrationId))
-
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { assertStatusAuthority } = await import('@/lib/server/integrations/sync-permissions')
+    assertStatusAuthority(auth.permissions)
+    const sync = await import('@/lib/server/integrations/status-sync')
+    const id = data.integrationId as IntegrationId
+    await sync.changeMappings(id, { ticketPushStatusMappings: data.pushStatusMappings })
     return { success: true }
   })

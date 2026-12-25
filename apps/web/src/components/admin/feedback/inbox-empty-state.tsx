@@ -48,6 +48,7 @@ export function InboxEmptyState({ type, onClearFilters }: InboxEmptyStateProps) 
       <div data-tour="feedback-empty">
         <EmptyState
           icon={SparklesIcon}
+          illustration={<img alt="" src="/illustrations/feedback.svg" className="mb-3 w-16" />}
           title={intl.formatMessage({
             id: 'onboarding.feedback.empty',
             defaultMessage: 'No posts yet',

@@ -67,6 +67,10 @@ const KIND: Record<string, MessageDescriptor> = defineMessages({
     defaultMessage: 'Update content',
   },
   status: { id: 'admin.settings.integrations.sync.kind.status', defaultMessage: 'Update status' },
+  'label-post': {
+    id: 'admin.settings.integrations.label.summary',
+    defaultMessage: 'Posts from label',
+  },
   'receive-status': {
     id: 'admin.settings.integrations.sync.kind.receiveStatus',
     defaultMessage: 'Status received',
@@ -78,6 +82,10 @@ const KIND: Record<string, MessageDescriptor> = defineMessages({
   membership: {
     id: 'admin.settings.integrations.sync.kind.membership',
     defaultMessage: 'Segment membership',
+  },
+  'customer-fields': {
+    id: 'admin.settings.integrations.customerFields.title',
+    defaultMessage: 'Customer fields',
   },
   identify: { id: 'admin.settings.integrations.sync.kind.identify', defaultMessage: 'Update user' },
   archive: { id: 'admin.settings.integrations.sync.kind.archive', defaultMessage: 'Archive item' },

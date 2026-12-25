@@ -207,6 +207,23 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
       expect(mine?.fingerprint).not.toContain('s3cret')
     })
 
+    it('exposes only the origin and header names of a request retained on a heartbeat', async () => {
+      const row = await createStatusComponent({ name: 'API', monitor: HTTP }, deps())
+      const push = await updateStatusComponent(
+        row.id,
+        { monitor: { checkType: 'heartbeat' } },
+        deps()
+      )
+      expect(push.checkConfig).toBeNull()
+      expect(push.retainedHttpAuth).toEqual({
+        origin: 'https://example.com',
+        secretHeaderNames: ['Authorization'],
+      })
+      expect(push.automaticGrace).toBe(true)
+      expect(JSON.stringify(push)).not.toContain('s3cret')
+      expect(JSON.stringify(push)).not.toContain('/health')
+    })
+
     it('a manual monitor is created as before and reads no limits', async () => {
       const row = await createStatusComponent(
         { name: 'Acme Website', status: 'degraded_performance' },
@@ -447,6 +464,26 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
       expect(await openDowntimes(row.id)).toHaveLength(1)
     })
 
+    it('closes a downtime and clears the check when a rename also pauses the monitor', async () => {
+      const row = await createStatusComponent({ name: 'Acme API', monitor: HTTP }, deps())
+      await verdict(row.id, 'down')
+      expect(await openDowntimes(row.id)).toHaveLength(1)
+
+      const changed = await updateStatusComponent(
+        row.id,
+        { name: 'Renamed', paused: true, source: 'api' },
+        deps()
+      )
+      expect(changed).toMatchObject({
+        name: 'Renamed',
+        status: 'operational',
+        pausedAt: expect.any(Date),
+      })
+      expect(await openDowntimes(row.id)).toEqual([])
+      expect((await closedDowntime(row.id)).endReason).toBe('paused')
+      expect((await monitorState(row.id)).state).toBe('pending')
+    })
+
     it('a paused line shows the status a person set', async () => {
       const row = await createStatusComponent({ name: 'Acme API' })
       await updateStatusComponent(row.id, { monitor: HTTP }, deps())
@@ -466,6 +503,21 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
         setStatusMonitorPaused(row.id, false, 'manual', deps({ maxStatusMonitors: 1 }))
       ).rejects.toBeInstanceOf(TierLimitError)
       await setStatusMonitorPaused(row.id, false, 'manual', deps({ maxStatusMonitors: 2 }))
+    })
+
+    it('keeps the original settings when a combined edit cannot resume the monitor', async () => {
+      const row = await createStatusComponent({ name: 'One', monitor: HTTP }, deps())
+      await createStatusComponent({ name: 'Two', monitor: HTTP }, deps())
+      await setStatusMonitorPaused(row.id, true, 'api', deps())
+      const before = await stored(row.id)
+      const edit = { name: 'Renamed', paused: false, source: 'api' as const }
+      await expect(
+        updateStatusComponent(row.id, edit, deps({ maxStatusMonitors: 1 }))
+      ).rejects.toBeInstanceOf(TierLimitError)
+      expect(await stored(row.id)).toEqual(before)
+
+      await updateStatusComponent(row.id, edit, deps({ maxStatusMonitors: 2 }))
+      expect(await stored(row.id)).toMatchObject({ name: 'Renamed', pausedAt: null })
     })
 
     it('a manual monitor has nothing to pause', async () => {

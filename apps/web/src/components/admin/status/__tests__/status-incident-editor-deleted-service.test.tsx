@@ -121,12 +121,8 @@ function renderEditor() {
   )
 }
 
-/** The checkbox on a service's row in the (first) affected-services list. */
-function serviceBox(name: string) {
-  let row: HTMLElement | null = screen.getAllByText(name)[0]
-  while (row && !row.querySelector('[role="checkbox"]')) row = row.parentElement
-  return row!.querySelector('[role="checkbox"]') as HTMLElement
-}
+/** A service's row in the affected-services list. */
+const row = (id: string) => document.querySelector(`[data-affected-service="${id}"]`)
 
 beforeEach(() => {
   detail = incident(both)
@@ -139,9 +135,9 @@ afterEach(() => {
 })
 
 describe('incident editor, service deleted elsewhere', () => {
-  it('unticks it and says so when a refetch no longer has it, without saving', () => {
+  it('drops it and says so when a refetch no longer has it, without saving', () => {
     const view = renderEditor()
-    expect(serviceBox('Webhooks').getAttribute('aria-checked')).toBe('true')
+    expect(row(WEBHOOKS)).not.toBeNull()
 
     detail = incident(apiOnly)
     view.rerender(
@@ -155,17 +151,18 @@ describe('incident editor, service deleted elsewhere', () => {
     ).toBeGreaterThan(0)
     // The picker reloads, so the deleted service isn't offered again.
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['status', 'components'] })
-    expect(serviceBox('Webhooks').getAttribute('aria-checked')).toBe('false')
-    expect(serviceBox('API').getAttribute('aria-checked')).toBe('true')
+    expect(row(WEBHOOKS)).toBeNull()
+    expect(row(API)).not.toBeNull()
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it('unticks it and says so when a save comes back without it', async () => {
+  it('drops it and says so when a save comes back without it', async () => {
     vi.useFakeTimers()
     mockUpdate.mockResolvedValue(incident(apiOnly, { title: 'Elevated errors on the API' }))
     renderEditor()
 
-    const title = screen.getAllByDisplayValue('Elevated errors')[0]
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    const title = screen.getByDisplayValue('Elevated errors')
     fireEvent.change(title, { target: { value: 'Elevated errors on the API' } })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000)
@@ -178,7 +175,7 @@ describe('incident editor, service deleted elsewhere', () => {
     expect(
       screen.getAllByText('Webhooks was deleted and removed from this incident.').length
     ).toBeGreaterThan(0)
-    expect(serviceBox('Webhooks').getAttribute('aria-checked')).toBe('false')
+    expect(row(WEBHOOKS)).toBeNull()
   })
 })
 

@@ -1,7 +1,7 @@
 import { assistantGateEnvelopeSchema, withGateEnvelope } from './tool-output'
 
 /**
- * Quinn's tool catalogue: one spec per tool, describing what it does, who can
+ * Quackback AI's tool catalogue: one spec per tool, describing what it does, who can
  * use it, and how it runs, alongside the model-facing definition and its
  * server implementation. `assistant.tools.ts` assembles the catalogue into
  * TanStack AI server tools; nothing here talks to the model runtime directly.
@@ -47,6 +47,7 @@ import {
   type AssistantKnowledgeSnapshot,
 } from './retrieval-sources'
 import { ASSISTANT_CITATION_TYPES, type AssistantCitationType } from './citation-types'
+import { ArticleReferences } from './article-references'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { TICKET_TYPES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
@@ -128,7 +129,7 @@ export interface AssistantToolOutcome {
   outcome: 'read' | 'simulated' | 'proposed' | 'executed' | 'failed'
 }
 
-/** A handoff Quinn explicitly requested through the handoff tool this attempt. */
+/** A handoff Quackback AI explicitly requested through the handoff tool this attempt. */
 export interface AssistantHandoffRequest {
   reason: AssistantHandoffReason
   customerNeed: string
@@ -140,6 +141,10 @@ export const ASSISTANT_INABILITY_REASONS = [
   'no_relevant_sources',
   'tool_unavailable',
   'insufficient_context',
+  // A request the active role's scope rule declines (today: the
+  // customer-support Agent, for a request unrelated to its workspace). Kept
+  // apart from no_relevant_sources so a decline never reads as a knowledge gap.
+  'out_of_scope',
 ] as const
 
 export type AssistantInabilityReason = (typeof ASSISTANT_INABILITY_REASONS)[number]
@@ -164,6 +169,7 @@ export type AssistantWriteToolPolicy = 'simulate' | 'execute' | 'propose'
 export interface AssistantToolLedger {
   /** Sources surfaced by search this run, keyed by id, for citation assembly. */
   sources: Map<string, AssistantCitation>
+  articleReferences: ArticleReferences
   /**
    * Tool names actually invoked this attempt, in call order. Completion
    * validation and durable tracing use this observed ledger instead of
@@ -198,6 +204,7 @@ export interface AssistantToolLedger {
 export function makeAssistantToolLedger(): AssistantToolLedger {
   return {
     sources: new Map<string, AssistantCitation>(),
+    articleReferences: new ArticleReferences(),
     toolCalls: [],
     toolOutcomes: [],
     handoffRequest: null,
@@ -210,7 +217,7 @@ export function makeAssistantToolLedger(): AssistantToolLedger {
 
 /**
  * Request-local context threaded to server tools (and middleware). Carries the
- * workspace db handle, Quinn's service principal, the viewer audience for
+ * workspace db handle, Quackback AI's service principal, the viewer audience for
  * retrieval scoping, the linked conversation (null in the sandbox), and a
  * mutable `ledger` of sources surfaced and decisions emitted this run. It is
  * passed to `chat({ context })` and NEVER serialized into the model prompt.
@@ -300,7 +307,7 @@ export interface AssistantToolContext {
    * in the loop.
    * 'propose' (P2-C.4, the copilot Q&A surface) resolves every write to a
    * pending-action proposal. From a Copilot chat the proposal card itself is
-   * the confirmation UX, so nothing fires without a human decision. Quinn must
+   * the confirmation UX, so nothing fires without a human decision. Quackback AI must
    * never act in the conversation from a teammate's Q&A about it, only ever
    * suggest an action for a human to approve.
    * See `resolveEffectiveToolMode` in assistant.tools.ts.
@@ -316,14 +323,14 @@ export interface AssistantToolContext {
   /** The customer message this turn answers, keying the write-tool idempotency key. Null in the sandbox. */
   latestCustomerMessageId: string | null
   /**
-   * The bounded actor the pipeline authorizes and executes as. Quinn's actor
+   * The bounded actor the pipeline authorizes and executes as. Quackback AI's actor
    * by default; a future teammate-facing surface substitutes an
    * on-behalf-of-teammate actor without touching the pipeline or executors.
    */
   actor: Actor
   /**
    * The teammate this turn answers (the copilot's asker, the workspace
-   * assistant's requester). Separate from `actor`: Quinn still executes as its
+   * assistant's requester). Separate from `actor`: Quackback AI still executes as its
    * own bounded actor, but team-scoped retrieval is bounded by what this
    * teammate can see. Undefined on customer-facing turns.
    */
@@ -344,7 +351,7 @@ export interface AssistantToolContext {
 
 /**
  * Build a tool context with the shared defaults (fresh source ledger, zeroed
- * search budget, Quinn's bounded actor, sandbox-derived simulate). The single
+ * search budget, Quackback AI's bounded actor, sandbox-derived simulate). The single
  * construction point: the turn runtime and the approved-action executor both
  * use it, so a new context field lands everywhere at once.
  */
@@ -438,7 +445,7 @@ type AssistantGateEnvelope = z.infer<typeof assistantGateEnvelopeSchema>
 type ToolSuccessOutput<TDef> = Exclude<InferToolOutput<TDef>, AssistantGateEnvelope>
 
 /**
- * One entry in Quinn's tool catalogue. Bundles the model-facing `definition`
+ * One entry in Quackback AI's tool catalogue. Bundles the model-facing `definition`
  * with the admin-facing metadata (label/description/risk/permissions) needed
  * to list, gate, and audit the tool, plus the actual `execute` body kept
  * separate from `definition` so the execution pipeline can wrap it without
@@ -617,7 +624,12 @@ async function executeSearchKnowledge(
   }
   return {
     results: items.map((item) => ({
-      id: item.id,
+      // Keep real entity IDs for tools that act on a result, such as voting
+      // on a post. Support uses the article ID only for citations.
+      id:
+        ctx.role === 'customer_support' && item.sourceType === 'article'
+          ? ctx.ledger.articleReferences.add(item.id)
+          : item.id,
       kind: item.sourceType,
       title: item.title,
       url: item.citation.url,
@@ -833,7 +845,9 @@ export const reportInabilityTool = toolDefinition({
   inputSchema: z.object({
     reason: z
       .enum(ASSISTANT_INABILITY_REASONS)
-      .describe('Why the request cannot be completed in this turn.'),
+      .describe(
+        'Why the request cannot be completed in this turn. Use out_of_scope only when your active role has a scope rule that tells you to decline the request.'
+      ),
   }),
   outputSchema: withGateEnvelope(reportInabilityOutputSchema),
 })
@@ -1064,7 +1078,7 @@ async function executeEndConversation(
   if (row?.status === 'closed') {
     return { closed: true, note: 'Conversation was already closed.' }
   }
-  await setConversationStatus(conversationId, 'closed', ctx.actor)
+  await setConversationStatus(conversationId, 'closed', ctx.actor, { assistantResolution: true })
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1): one
   // of the "job done" moments. Flag-gated and non-blocking inside the
   // service itself; the extra catch here is defense in depth so a
@@ -1547,7 +1561,7 @@ const SPECS: readonly AssistantToolSpec[] = [
 ]
 
 /**
- * Static registry of Quinn's built-in tools, keyed by name: the read tools
+ * Static registry of Quackback AI's built-in tools, keyed by name: the read tools
  * plus the write tools that act on the conversation, a ticket, or a feedback
  * post.
  */
@@ -1556,7 +1570,7 @@ export const ASSISTANT_TOOL_SPECS: Record<string, AssistantToolSpec> = Object.fr
 )
 
 /**
- * Return Quinn's built-in tool catalogue. The registry is code-defined and
+ * Return Quackback AI's built-in tool catalogue. The registry is code-defined and
  * never reads workspace data.
  */
 export function resolveToolSpecs(): AssistantToolSpec[] {

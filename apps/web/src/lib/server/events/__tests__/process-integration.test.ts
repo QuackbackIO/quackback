@@ -91,7 +91,7 @@ function makeEvent(overrides: Partial<PostCreatedEvent> = {}): PostCreatedEvent 
 async function enqueueViaRelay(
   event: PostCreatedEvent,
   targets: Array<{ type: string; target: unknown; config: Record<string, unknown> }>
-): Promise<void> {
+): Promise<string[]> {
   const jobs = targets.map((t, i) => {
     const jobId = `${event.id}:${t.type}:${i}`
     keys.push(jobId)
@@ -102,6 +102,7 @@ async function enqueueViaRelay(
     }
   })
   await enqueueHookJobsWithIds(jobs)
+  return jobs.map((job) => job.jobId)
 }
 
 /** Drain repeatedly until nothing more is claimable, or the budget runs out. */
@@ -217,37 +218,58 @@ describe('hook delivery, end to end on Postgres', () => {
   })
 
   it('retries on retryable failure then succeeds, on the real backoff curve', async () => {
-    let attempts = 0
-    mockHookRun.mockImplementation(() => {
-      attempts++
-      if (attempts < 3) {
-        return Promise.resolve({
+    const event = makeEvent({ id: `evt-${RUN}-retry` })
+    const [key] = await enqueueViaRelay(event, [{ type: 'test-hook', target: {}, config: {} }])
+    const dueAtClaim: boolean[] = []
+    mockHookRun.mockImplementation(async () => {
+      // The claim stamps updated_at with the same database clock that
+      // checked run_at. Read it before the handler settles this attempt.
+      const [row] = await testSql()`
+        SELECT run_at <= updated_at AS due FROM job_queue
+        WHERE queue = ${EVENTS_QUEUE} AND dedupe_key = ${key} AND status = 'running'
+      `
+      dueAtClaim.push(row.due)
+      if (dueAtClaim.length < 3) {
+        return {
           success: false,
           shouldRetry: true,
-          error: `Attempt ${attempts} failed`,
-        })
+          error: `Attempt ${dueAtClaim.length} failed`,
+        }
       }
-      return Promise.resolve({ success: true })
+      return { success: true }
     })
     mockGetHook.mockReturnValue({ run: mockHookRun })
 
-    const event = makeEvent({ id: `evt-${RUN}-retry` })
-    await enqueueViaRelay(event, [{ type: 'test-hook', target: {}, config: {} }])
+    const config = { ...runnerConfig(), batchSize: 5 }
+    await drainOnce(config)
 
-    // The first two retries of this queue's curve are 1s and 2s, so the job is
-    // not claimable again until its `run_at` moves. Draining in a tight loop
-    // proves that: without the wait the row is simply not runnable.
-    await drainUntilIdle()
-    expect(attempts).toBe(1)
-    await new Promise((r) => setTimeout(r, 1200))
-    await drainUntilIdle()
-    expect(attempts).toBe(2)
-    await new Promise((r) => setTimeout(r, 2200))
-    await drainUntilIdle()
-    expect(attempts).toBe(3)
+    // The first retries have 0.5–1.5x jitter. Check the actual delay saved
+    // by the lease update, then let the real runner claim each retry as it
+    // becomes due. A fixed sleep can miss a valid draw near the upper bound.
+    for (const attempt of [1, 2]) {
+      expect(dueAtClaim).toHaveLength(attempt)
+      const [pending] = await testSql()`
+        SELECT status, attempts, (EXTRACT(EPOCH FROM (run_at - updated_at)) * 1000)::int AS delay_ms
+        FROM job_queue WHERE queue = ${EVENTS_QUEUE} AND dedupe_key = ${key}
+      `
+      expect(pending).toMatchObject({ status: 'pending', attempts: attempt })
+      expect(pending.delay_ms).toBeGreaterThanOrEqual(500 * attempt)
+      expect(pending.delay_ms).toBeLessThanOrEqual(1500 * attempt)
+      await vi.waitUntil(
+        async () => {
+          await drainOnce(config)
+          return dueAtClaim.length > attempt
+        },
+        { interval: 100, timeout: 6000 }
+      )
+    }
+    expect(dueAtClaim).toEqual([true, true, true])
 
-    const rows = await rowsForRun()
-    expect(rows.some((r) => r.status === 'succeeded' && r.attempts === 3)).toBe(true)
+    const [done] = await testSql()`
+      SELECT status, attempts FROM job_queue
+      WHERE queue = ${EVENTS_QUEUE} AND dedupe_key = ${key}
+    `
+    expect(done).toMatchObject({ status: 'succeeded', attempts: 3 })
   }, 20000)
 
   it('does not retry a non-retryable failure', async () => {

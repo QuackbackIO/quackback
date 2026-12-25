@@ -1,5 +1,7 @@
 import { useRouteContext } from '@tanstack/react-router'
 import { useMemo } from 'react'
+import { useIntl } from 'react-intl'
+import { sameLanguage } from '@/lib/shared/content-language'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { isProductEnabled, type FeatureFlags, type ProductId } from '@/lib/shared/types/settings'
 import { expandSectionLinks } from '@/lib/shared/section-links'
@@ -54,9 +56,19 @@ export function useGithubStarPrompt(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.githubStarPrompt })
 }
 
-/** Feedback posts are translated for readers on the portal (`BootstrapData.postTranslation`). */
+/**
+ * Whether feedback posts are translated for this reader: the language of
+ * the page they read is one posts are translated into
+ * (`BootstrapData.postTranslationLanguages`). The widget's page language is
+ * its host's, so this reads the page's, not the visitor's.
+ */
 export function usePostTranslationOn(): boolean {
-  return useRouteContext({ from: '__root__', select: (context) => !!context.postTranslation })
+  const { locale } = useIntl()
+  return useRouteContext({
+    from: '__root__',
+    select: (context) =>
+      !!context.postTranslationLanguages?.some((language) => sameLanguage(language, locale)),
+  })
 }
 
 export function useCloudEnabled(): boolean {

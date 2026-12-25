@@ -272,6 +272,17 @@ describe('slugify', () => {
     expect(slugify('🎉🎉')).toBe('')
     expect(slugify('...')).toBe('')
   })
+
+  it('cuts a slug to maxLength without leaving a trailing hyphen', () => {
+    const long = 'word '.repeat(40)
+    expect(slugify(long)).toHaveLength(199)
+    const capped = slugify(long, { maxLength: 100 })
+    expect(capped.length).toBeLessThanOrEqual(100)
+    expect(capped).toMatch(/^[a-z-]+[a-z]$/)
+    expect(slugify('abcdefghij', { maxLength: 5 })).toBe('abcde')
+    expect(slugify('abcd efgh', { maxLength: 5 })).toBe('abcd')
+    expect(slugify('Feature Requests', { maxLength: 100 })).toBe('feature-requests')
+  })
 })
 
 describe('truncate', () => {

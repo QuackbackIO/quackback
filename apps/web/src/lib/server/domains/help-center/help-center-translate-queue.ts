@@ -23,7 +23,7 @@
  *
  * A job that finds the allowance used up does not translate and does not fail.
  * It parks a pending row (`paused: true`) that runs when the allowance window
- * ends, one row per article and locale per window. The hourly resume sweep
+ * ends, one row per article or changelog entry and locale per window. The hourly resume sweep
  * releases parked rows early once allowance is back, for example after an
  * upgrade (`help-center-translate-resume.ts`). The parked rows are also what
  * the editor reads to show an item as paused.
@@ -34,6 +34,10 @@ import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { TerminalJobError } from '@/lib/server/jobs/definitions'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
+import {
+  runChangelogDraft,
+  type ChangelogDraftJob,
+} from '@/lib/server/domains/changelog/changelog-upkeep'
 import {
   translateArticleForLocale,
   type ParkedTranslationGuard,
@@ -75,9 +79,9 @@ export async function enqueueHelpCenterTranslateJob(
   })
 }
 
-/** Translate one article into one locale. */
+/** Translate one article, or draft one changelog entry, into one locale. */
 export async function runHelpCenterTranslate(job: ClaimedJob): Promise<void> {
-  const data = job.payload as unknown as HelpCenterTranslateJob
+  const data = job.payload as unknown as HelpCenterTranslateJob | ChangelogDraftJob
   switch (data.type) {
     case 'translate-article': {
       // The baseline a park would protect is read before anything else, so
@@ -93,6 +97,8 @@ export async function runHelpCenterTranslate(job: ClaimedJob): Promise<void> {
       }
       return
     }
+    case 'translate-changelog':
+      return runChangelogDraft(data, job.jobId)
     default:
       // Retrying cannot turn an unknown type into a known one.
       log.error({ type: (data as { type: string }).type }, 'unknown help-center-translate job type')

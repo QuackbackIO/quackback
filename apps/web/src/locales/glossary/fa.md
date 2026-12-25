@@ -37,11 +37,11 @@ Read with the glossary (`fa.json`). Glossary terms win over your own preference,
 
 ## Numbers and dates
 
-- Numbers and dates arrive formatted through placeholders (Intl gives Persian digits and the Solar Hijri calendar, e.g. ۱۲ آذر ۱۴۰۵). Keep each placeholder and its format (`{n, number}`, `{date}`, `#`). Do not write month names or a calendar yourself.
-- Digits you write in text yourself: Persian digits ۰۱۲۳۴۵۶۷۸۹ (e.g. "۲۴ ساعت"). Keep Latin digits in code, versions, URLs, keys, HTTP codes, DNS records and examples the user must type.
-- Percent: Persian sign after the placeholder, no space: `{pct}٪`. Decimal separator ٫ and thousands ٬ only when writing numbers by hand.
+- Numbers and dates arrive formatted through placeholders. The app pins Latin digits (0-9) and the Gregorian calendar in every language, so Persian gets e.g. "12 دسامبر 2026", never Persian digits or the Solar Hijri calendar. Keep each placeholder and its format (`{n, number}`, `{date}`, `#`). Do not write month names or a calendar yourself.
+- Digits you write in text yourself: Latin digits 0-9 (e.g. "24 ساعت"), so they match the formatted numbers. Never write Persian digits ۰۱۲۳۴۵۶۷۸۹ (a catalogue test fails on them).
+- Percent: Latin sign after the placeholder, no space: `{pct}%`. Thousands separator "," and decimal "." when writing numbers by hand.
 - Around dates: "در {date}", "از {date}", "تا {date}", "ساعت {time}". "Renews {date}" = "تمدید در {date}". "{time} ago" = "{time} پیش". "in {time}" = "{time} دیگر".
-- Durations: دقیقه، ساعت، روز، هفته. Abbreviate only where the English abbreviates, then with the full short word ("۵ دقیقه" stays readable; "د" is not an abbreviation).
+- Durations: دقیقه، ساعت، روز، هفته. Abbreviate only where the English abbreviates, then with the full short word ("5 دقیقه" stays readable; "د" is not an abbreviation).
 
 ## Plurals
 
@@ -49,7 +49,7 @@ Read with the glossary (`fa.json`). Glossary terms win over your own preference,
 - **In fa, `one` covers 0 and 1.** So the `one` branch must always use `#`, never a literal "1", "یک" or a singular phrase like "A post". If the English `one` says "1 vote" or "One post", write `one {# رأی}`. Put "یک" only in an `=1` branch.
 - A noun after a number stays singular in Persian: `{count, plural, one {# پست} other {# پست}}`, `{count, plural, one {# گفت‌وگو} other {# گفت‌وگو}}`. Never "# پست‌ها". Both branches are usually identical; that is correct.
 - The verb after a counted noun is singular too: "# پست منتشر شد".
-- `select` branches: keep every key exactly. `selectordinal` in fa has only `other`; write it as `#م` (e.g. "۳م"), keeping the English branches.
+- `select` branches: keep every key exactly. `selectordinal` in fa has only `other`; write it as `#م` (e.g. "3م"), keeping the English branches.
 
 ## Words that stay in English
 

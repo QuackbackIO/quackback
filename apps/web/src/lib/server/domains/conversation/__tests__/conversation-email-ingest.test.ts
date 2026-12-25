@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { inboundReplyToAddress, inboundTicketReplyToAddress } from '../conversation.email-channel'
-import { NotFoundError } from '@/lib/shared/errors'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 
 // Inbound signing must be configured for the plus-address to verify (the real,
 // un-mocked conversation.email-channel signs + checks the conversation id).
@@ -29,6 +29,7 @@ const uploadObject = vi.fn()
 // sender policy are covered by files.service tests. Here the seam is what the
 // inbound path hands it and what it does with the answer.
 const storeFile = vi.fn()
+const recordInboundEmailLog = vi.fn<(entry: Record<string, unknown>) => Promise<void>>()
 // Ticket reply branch (D9) seams: the ticket load + the requester-reply append
 // core are mocked (the append core is exercised for real in the tickets domain's
 // requester.service.test.ts); the cold-inbound channel resolver is spied so a
@@ -85,6 +86,10 @@ vi.mock('../conversation.email-store', () => ({
   resolvePrincipalIdByEmail: (...a: unknown[]) => resolvePrincipalIdByEmail(...a),
 }))
 
+vi.mock('@/lib/server/email/email-log.sink', () => ({
+  recordInboundEmailLog: (entry: Record<string, unknown>) => recordInboundEmailLog(entry),
+}))
+
 vi.mock('../conversation.service', () => ({
   sendVisitorMessage: (...a: unknown[]) => sendVisitorMessage(...a),
 }))
@@ -93,6 +98,19 @@ vi.mock('@quackback/email', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@quackback/email')>()),
   getReceivedEmail: (...a: unknown[]) => getReceivedEmail(...a),
 }))
+
+// The real conversion, with a record of each body it was given.
+const convertedHtml = vi.fn<(html: string) => void>()
+vi.mock('@/lib/server/content/email-html-to-content', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/content/email-html-to-content')>()
+  return {
+    ...real,
+    emailHtmlToContent: (html: string) => {
+      convertedHtml(html)
+      return real.emailHtmlToContent(html)
+    },
+  }
+})
 
 // No importOriginal spread: this factory REPLACES the module, so every export
 // the ingest path calls has to be listed here or it is undefined at call time.
@@ -391,6 +409,60 @@ describe('ingestInboundEmail', () => {
     ).rejects.toThrow('received-email fetch failed')
 
     expect(sendVisitorMessage).not.toHaveBeenCalled()
+  })
+
+  describe('a refusal no retry changes', () => {
+    // Every front door reads a throw as "deliver it again", so a write that
+    // refuses the same message every time was redelivered until the provider
+    // gave up, and never left an IMAP mailbox's unseen set.
+    it.each([
+      [
+        'a body the write rejects',
+        new ValidationError('VALIDATION_ERROR', 'Message cannot be empty'),
+      ],
+      [
+        'a thread the sender may not write to',
+        new ForbiddenError('FORBIDDEN', 'No access for jane@example.com'),
+      ],
+      [
+        'a thread that is gone',
+        new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found'),
+      ],
+    ])('acks %s instead of throwing', async (_name, refusal) => {
+      sendVisitorMessage.mockRejectedValue(refusal)
+
+      const result = await ingestInboundEmail(baseEvent)
+
+      expect(result).toEqual({ status: 'unstorable', reason: refusal.code })
+      await vi.waitFor(() => expect(recordInboundEmailLog).toHaveBeenCalledTimes(1))
+      // Once, with the reason: the team's email log is where it shows up.
+      expect(recordInboundEmailLog.mock.calls[0]![0]).toMatchObject({
+        status: 'rejected',
+        address: 'jane@example.com',
+        error: `unstorable: ${refusal.code}`,
+        messageId: '<m-1@x>',
+      })
+      // The code, never the error's own words: those can quote the sender.
+      const line = logLines.filter((l) => l.level === 'error').at(-1)
+      expect(line?.fields).toEqual({ reason: refusal.code })
+      expect(JSON.stringify(logLines)).not.toContain('jane@example.com')
+    })
+
+    it('still throws a typed error from before the write, which an operator may be able to fix', async () => {
+      resolvePrincipalIdByEmail.mockRejectedValue(
+        new NotFoundError('SETTINGS_NOT_FOUND', 'Workspace settings not found')
+      )
+      principalRow = { ...principalRow, contactEmail: 'someone-else@example.com' }
+
+      await expect(ingestInboundEmail(baseEvent)).rejects.toThrow('Workspace settings not found')
+      expect(recordInboundEmailLog).not.toHaveBeenCalled()
+    })
+
+    it('still throws anything else, so an outage is retried', async () => {
+      sendVisitorMessage.mockRejectedValue(new Error('connection terminated'))
+
+      await expect(ingestInboundEmail(baseEvent)).rejects.toThrow('connection terminated')
+    })
   })
 
   it('drops a payload whose recipients have no plus-address', async () => {
@@ -1022,7 +1094,6 @@ describe('ingestInboundEmail', () => {
         declaredType: 'application/pdf',
         source: 'email',
         uploadedById: 'principal_v',
-        unverifiedSender: true,
       })
       expect(input.attachments).toHaveLength(1)
       expect(input.attachments![0]).toMatchObject({
@@ -1114,6 +1185,58 @@ describe('ingestInboundEmail', () => {
       expect(result.status).toBe('ingested')
       // Bounded by MAX_INBOUND_UPLOADS (25), never all 40.
       expect(uploadImageBuffer.mock.calls.length).toBeLessThanOrEqual(25)
+    })
+
+    it('ingests a message whose inline image has an oversized Content-ID', async () => {
+      // Long enough that a pattern built from it is refused by the runtime.
+      const contentId = `${'.'.repeat(600_000)}@x`
+      const result = await ingestParsedEmail(
+        reply({
+          html: `<p>see <img src="cid:${contentId}"></p>`,
+          attachments: [
+            part({
+              contentType: 'image/png',
+              filename: 'big-id.png',
+              contentId,
+              disposition: 'inline',
+              bytes: PNG,
+            }),
+          ],
+        })
+      )
+      expect(result.status).toBe('ingested')
+      // Not inlined: it is kept as an ordinary attachment instead.
+      expect(uploadImageBuffer).not.toHaveBeenCalled()
+      expect(lastSend()[0].attachments).toHaveLength(1)
+      expect(lastSend()[0].attachments![0]).toMatchObject({ name: 'big-id.png' })
+    })
+
+    it.each([
+      [100, 'inlines'],
+      [101, 'carries as an attachment'],
+    ])('a Content-ID of %i characters: %s', async (length) => {
+      const contentId = `${'a'.repeat(length - 2)}@x`
+      const result = await ingestParsedEmail(
+        reply({
+          html: `<p>see <img src="cid:${contentId}"></p>`,
+          attachments: [
+            part({
+              contentType: 'image/png',
+              filename: 'edge-id.png',
+              contentId,
+              disposition: 'inline',
+              bytes: PNG,
+            }),
+          ],
+        })
+      )
+      expect(result.status).toBe('ingested')
+      if (length <= 100) {
+        expect(uploadImageBuffer).toHaveBeenCalledTimes(1)
+      } else {
+        expect(uploadImageBuffer).not.toHaveBeenCalled()
+        expect(lastSend()[0].attachments![0]).toMatchObject({ name: 'edge-id.png' })
+      }
     })
 
     it('carries a cid image NOT referenced in the html as a discrete attachment', async () => {
@@ -1653,6 +1776,8 @@ describe('an HTML body longer than the conversion limit', () => {
   const underLimit = bodyOf(20_000, para(LAST))
 
   const limitLines = () => logLines.filter((line) => 'htmlChars' in line.fields)
+  /** Words the server once wrote into a cut message. None may be stored now. */
+  const NOTICE_WORDS = /too long to show|left out|not kept/i
 
   beforeEach(() => {
     logLines.length = 0
@@ -1678,6 +1803,7 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(content).toContain(FIRST)
     expect(content).toContain(LAST)
     expect(JSON.stringify(contentJson)).toContain(LAST)
+    expect((input as { metadata: object }).metadata).not.toHaveProperty('emailBodyCut')
     expect(limitLines()).toEqual([])
   })
 
@@ -1694,6 +1820,11 @@ describe('an HTML body longer than the conversion limit', () => {
     const json = JSON.stringify(contentJson)
     expect(json).toContain(FIRST)
     expect(json).not.toContain(LAST)
+    // The reader is told that the message goes on past what is shown, by a
+    // mark the inbox words and not by words written into the message.
+    expect((input as { metadata: object }).metadata).toMatchObject({ emailBodyCut: 'html' })
+    expect(content).not.toMatch(NOTICE_WORDS)
+    expect(json).not.toMatch(NOTICE_WORDS)
   })
 
   it('logs the size of the body once, and none of its content', async () => {
@@ -1725,6 +1856,8 @@ describe('an HTML body longer than the conversion limit', () => {
     const json = JSON.stringify(contentJson)
     expect(json).toContain(FIRST)
     expect(json).not.toContain(LAST)
+    expect((input as { metadata: object }).metadata).toMatchObject({ emailBodyCut: 'html' })
+    expect(json).not.toMatch(NOTICE_WORDS)
   })
 
   it('stores the converted start of a longer body on a new conversation', async () => {
@@ -1746,9 +1879,13 @@ describe('an HTML body longer than the conversion limit', () => {
     const created = createEmailConversation.mock.calls[0][0] as {
       content: string
       contentJson: unknown
+      htmlCut?: string
     }
     expect(created.content).toContain(FIRST)
     expect(created.content).not.toContain(LAST)
+    // The write is told, so it can mark the message: the text came from the cut HTML.
+    expect(created.htmlCut).toBe('text')
+    expect(created.content).not.toMatch(NOTICE_WORDS)
     expect(JSON.stringify(created.contentJson)).not.toContain(LAST)
     expect(limitLines()).toHaveLength(1)
   })
@@ -1785,6 +1922,8 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(input.content).toContain(FIRST)
     expect(input.content).not.toContain(LAST)
     expect(JSON.stringify(appendInboundTicketReply.mock.calls[0])).not.toContain(LAST)
+    expect(appendInboundTicketReply.mock.calls[0][4]).toBe('text')
+    expect(input.content).not.toMatch(NOTICE_WORDS)
     expect(limitLines()).toHaveLength(1)
   })
 
@@ -1836,5 +1975,83 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(JSON.stringify(contentJson)).toContain('/api/storage/chat-images')
     expect(input.attachments).toHaveLength(1)
     expect(input.attachments![0]).toMatchObject({ name: 'late@x.png' })
+  })
+})
+
+// Converting a body is the costly step of taking a message in, so a sender who
+// is over their limit must be turned away before it, on every path in.
+describe('a sender over their limit', () => {
+  const HTML = '<p>Hello <b>there</b></p>'
+  const TICKET_ID = 'ticket_01h455vb4pex5vsknk084sn02q'
+  const event = (to: string, id: string) => ({
+    type: 'email.received',
+    data: {
+      to: [to],
+      from: 'jane@example.com',
+      subject: 'Re: ticket',
+      text: 'Hello there',
+      html: HTML,
+      headers: [{ name: 'Message-ID', value: `<${id}@x>` }],
+    },
+  })
+  const PATHS: Array<[string, string, typeof assertConversationSendRate]> = [
+    ['a reply to a conversation', REPLY_TO, assertConversationSendRate],
+    [
+      'a reply to a ticket',
+      inboundTicketReplyToAddress(TICKET_ID, SLUG)!,
+      assertConversationSendRate,
+    ],
+    ['a first message', `${SLUG}@tenaevexeo.resend.app`, assertColdInboundRate],
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    dupeRowsByKey = new Map()
+    dedupeKeysQueried = []
+    principalRow = { id: 'principal_req', contactEmail: 'jane@example.com', blockedAt: null }
+    ensurePlatformInboundRoute.mockResolvedValue({ id: 'channel_account_1', role: 'inbound' })
+  })
+
+  it.each(PATHS)('has the body of %s converted when within the limit', async (_name, to) => {
+    const result = await ingestInboundEmail(event(to, 'within'))
+
+    expect(result.status).not.toBe('rate_limited')
+    expect(convertedHtml).toHaveBeenCalledWith(HTML)
+  })
+
+  it.each(PATHS)('is turned away before the body of %s is converted', async (_name, to, limit) => {
+    const { ConversationRateLimitError } = await import('../conversation.ratelimit')
+    limit.mockRejectedValueOnce(new ConversationRateLimitError(5))
+
+    const result = await ingestInboundEmail(event(to, 'over'))
+
+    expect(result).toEqual({ status: 'rate_limited' })
+    expect(convertedHtml).not.toHaveBeenCalled()
+    expect(uploadImageBuffer).not.toHaveBeenCalled()
+  })
+})
+
+// The log row goes into the same database as the message, which refuses a NUL.
+describe('the log of a message that holds a NUL', () => {
+  it('records the sender, subject and message id as they were stored', async () => {
+    vi.clearAllMocks()
+    recordInboundEmailLog.mockResolvedValue()
+
+    await ingestInboundEmail({
+      type: 'email.received',
+      data: {
+        to: [REPLY_TO],
+        from: 'Ja\u0000ne <jane@example.com>',
+        subject: 'Re:\u0000 ticket',
+        text: 'This is my reply.',
+        headers: [{ name: 'Message-ID', value: '<m-\u0000nul@x>' }],
+      },
+    })
+
+    await vi.waitFor(() => expect(recordInboundEmailLog).toHaveBeenCalledTimes(1))
+    const entry = recordInboundEmailLog.mock.calls[0][0]
+    expect(JSON.stringify(entry)).not.toContain('\\u0000')
+    expect(entry.subject).toBe('Re: ticket')
+    expect(entry.address).toBe('Ja\ufffdne <jane@example.com>')
   })
 })

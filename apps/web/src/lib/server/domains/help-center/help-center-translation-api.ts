@@ -7,10 +7,12 @@
 import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import { chooseContentVersion, readsAsPageLanguage } from '@/lib/shared/content-language'
 import { contentJsonToMarkdown, markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
   assertNotOwnLanguage,
   deleteArticleTranslation,
@@ -68,13 +70,29 @@ export function summarizeTranslation(
   }
 }
 
-/** Every translation an article has, with whether it needs an update. */
+/**
+ * The languages articles are read in: the supported ones for a caller that
+ * manages the help center, the ones open to visitors for any other.
+ */
+async function readableLanguages(manages: boolean): Promise<string[]> {
+  const { defaultLanguage, extra } = await getSupportedLanguages()
+  const others = manages ? extra : openHelpCenterLocales((await getHelpCenterConfig()).locales)
+  return [defaultLanguage, ...others]
+}
+
+/**
+ * An article's translations, with whether each needs an update: every one for
+ * a caller that manages the help center, the ones visitors read for any other.
+ */
 export async function listArticleTranslationSummaries(
   articleId: KbArticleId,
-  articleRevision: number
+  articleRevision: number,
+  opts: { includeDrafts: boolean }
 ): Promise<ArticleTranslationSummary[]> {
   const rows = await listArticleTranslations(articleId)
+  const readable = opts.includeDrafts ? null : await readableLanguages(false)
   return rows
+    .filter((row) => !readable || (row.status === 'published' && readable.includes(row.locale)))
     .sort((a, b) => a.locale.localeCompare(b.locale))
     .map((row) => summarizeTranslation(row, articleRevision))
 }
@@ -92,9 +110,9 @@ export interface ArticleTextInLanguage {
 }
 
 /**
- * The article's text in `locale`: its translation when there is one a reader
- * gets (published), or any translation for a caller that manages the help
- * center; otherwise the article's own text, marked as the fallback.
+ * The article's text in `requested`: its translation when that language is
+ * one the caller reads and the translation is published (a caller that manages
+ * the help center also reads a draft); otherwise the article's own text, marked as the fallback.
  */
 export async function readArticleInLanguage(
   article: {
@@ -119,7 +137,12 @@ export async function readArticleInLanguage(
   const row = readsAsPageLanguage(article.locale, requested)
     ? null
     : await getArticleTranslation(article.id, requested)
-  const readable = row && (opts.includeDrafts || row.status === 'published') ? [row] : []
+  const readable =
+    row &&
+    (opts.includeDrafts || row.status === 'published') &&
+    (await readableLanguages(opts.includeDrafts)).includes(requested)
+      ? [row]
+      : []
   const choice = chooseContentVersion<{ locale: string; row: typeof row }>(
     { locale: article.locale, row: null },
     readable.map((r) => ({ locale: r.locale, row: r })),

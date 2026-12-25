@@ -22,6 +22,9 @@ export function SnoozeNaturalInput({ onResolve, disabled }: SnoozeNaturalInputPr
   const [resolved, setResolved] = useState<Date | null>(null)
   const [failed, setFailed] = useState(false)
 
+  const preview =
+    resolved ??
+    (text.trim() && !failed ? parseSnoozeTime(text, { locale: navigator.language }) : null)
   function submit() {
     const date = parseSnoozeTime(text, { locale: navigator.language })
     if (!date) {
@@ -73,17 +76,33 @@ export function SnoozeNaturalInput({ onResolve, disabled }: SnoozeNaturalInputPr
           )}
         </p>
       )}
-      {resolved && (
-        <p className="text-xs text-muted-foreground">
+      {preview && (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <svg
+            aria-hidden="true"
+            className="size-7 shrink-0"
+            viewBox="0 0 32 32"
+            stroke="#171717"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          >
+            <circle cx="16" cy="16" r="14" fill="#ffe180" />
+            <path
+              d="M16 16V9"
+              transform={`rotate(${preview.getHours() * 30 + preview.getMinutes() / 2} 16 16)`}
+            />
+            <path d="M16 16V5" transform={`rotate(${preview.getMinutes() * 6} 16 16)`} />
+          </svg>
           {intl.formatMessage(
             { id: 'admin.inbox.snoozeNaturalInput.until', defaultMessage: 'Snoozes until {date}' },
             {
               date: (
                 <LocalDate
                   key="date"
-                  date={resolved}
+                  date={preview}
                   options={{
                     weekday: 'short',
+                    timeZoneName: 'short',
                     month: 'short',
                     day: 'numeric',
                     hour: 'numeric',

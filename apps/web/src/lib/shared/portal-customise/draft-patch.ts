@@ -11,7 +11,7 @@
 import { z } from 'zod'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { BUTTON_SHAPES } from '@/lib/shared/schemas/settings'
-import { helpCenterHeaderLinkSchema } from '@/lib/shared/schemas/help-center'
+import { helpCenterHeaderLinkSchema } from '@/lib/shared/schemas/help-center-settings'
 import { BRANDING_FONTS, type BrandingFontId } from '@/lib/shared/theme/fonts'
 import { CARD_STYLES } from '@/lib/shared/theme/types'
 import type { PortalNavItemConfig } from '@/lib/server/domains/settings'

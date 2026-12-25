@@ -59,6 +59,7 @@ import {
   withGroupDraft,
 } from './status.monitor-group'
 import { monitorPublicWords } from './status.monitor-words'
+import { shownHold, type MonitorFacts } from './status.monitor-held'
 import { PUSH_SOURCE_IDS } from './status.monitor-sources'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusIncidentWithDetails } from './status.types'
@@ -93,6 +94,11 @@ export interface DowntimeSummary {
   endReason: StatusDowntimeEndReason | null
   rootCause: string | null
   postAt: string | null
+  /**
+   * Why it does not post by itself: the unattended post guard's hold, or,
+   * while it is ongoing, the one it will get at its deadline when it can only
+   * wait for a person.
+   */
   postBlockedReason: StatusPostBlockedReason | null
   snoozedUntil: string | null
   snoozedByName: string | null
@@ -163,6 +169,7 @@ const downtimeColumns = {
   publishMode: statusComponents.publishMode,
   downStatus: statusComponents.downStatus,
   checkType: statusComponents.checkType,
+  firstUpAt: statusComponents.firstUpAt,
   groupDraftId: statusMonitorDowntimes.groupDraftId,
   groupName: statusComponentGroups.name,
 }
@@ -236,20 +243,42 @@ function groupMonitorOf(row: DowntimeRead): DowntimeGroupMonitor {
   }
 }
 
-/** Every monitor of these group drafts, first to go Down first, by draft. */
-async function groupMonitorsOf(
-  draftIds: StatusGroupDraftId[]
-): Promise<Map<string, DowntimeGroupMonitor[]>> {
-  const out = new Map<string, DowntimeGroupMonitor[]>()
+interface GroupReads {
+  /** Every monitor of each draft, first to go Down first. */
+  monitors: Map<string, DowntimeGroupMonitor[]>
+  /** The monitors still waiting in each draft: what a Post would publish. */
+  waiting: Map<string, MonitorFacts[]>
+}
+
+/** The monitors of these group drafts, by draft. */
+async function groupMonitorsOf(draftIds: StatusGroupDraftId[]): Promise<GroupReads> {
+  const out: GroupReads = { monitors: new Map(), waiting: new Map() }
   if (draftIds.length === 0) return out
   const rows = await selectDowntimes(inArray(statusMonitorDowntimes.groupDraftId, draftIds))
   rows.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
   for (const row of rows) {
-    const list = out.get(row.groupDraftId!) ?? []
-    list.push(groupMonitorOf(row))
-    out.set(row.groupDraftId!, list)
+    const id = row.groupDraftId!
+    out.monitors.set(id, [...(out.monitors.get(id) ?? []), groupMonitorOf(row)])
+    if (row.state === 'not_posted' && row.endedAt === null) {
+      out.waiting.set(id, [...(out.waiting.get(id) ?? []), row])
+    }
   }
   return out
+}
+
+/**
+ * An ongoing Not posted incident with the hold the team is shown
+ * (`shownHold`): one that waits for a person says so from the moment it goes
+ * Down, never when it posts, and offers no Snooze.
+ */
+function withShownHold<T extends DowntimeSummary>(
+  summary: T,
+  row: DowntimeRead,
+  groups: GroupReads
+): T {
+  if (summary.state !== 'not_posted' || summary.endedAt !== null) return summary
+  const waiting = row.groupDraftId ? (groups.waiting.get(row.groupDraftId) ?? []) : [row]
+  return { ...summary, postBlockedReason: shownHold(row.postBlockedReason, waiting) }
 }
 
 /** Counts a group's shared incident once. */
@@ -314,11 +343,13 @@ export async function listOpenNotPosted(now = new Date()): Promise<{
       ),
   ])
   const rows = oneByGroup(allRows)
-  const [names, monitors] = await Promise.all([
+  const [names, groups] = await Promise.all([
     namesOf(rows.map((r) => r.snoozedBy)),
     groupMonitorsOf(rows.flatMap((r) => (r.groupDraftId ? [r.groupDraftId] : []))),
   ])
-  const summaries = rows.map((row) => withMonitors(summaryOf(row, names), monitors))
+  const summaries = rows.map((row) =>
+    withShownHold(withMonitors(summaryOf(row, names), groups.monitors), row, groups)
+  )
   const counts = await subscriberCountFor(summaries.map(postedComponentIds))
   const items = rows
     .map((row, i) => ({
@@ -386,13 +417,13 @@ export async function getDowntimeIncident(
     includeDeleted: true,
   })
   if (!row) return null
-  const [names, monitors, lastLatencyMs, words] = await Promise.all([
+  const [names, groups, lastLatencyMs, words] = await Promise.all([
     namesOf([row.snoozedBy, row.dismissedBy, row.postedBy]),
     groupMonitorsOf(row.groupDraftId ? [row.groupDraftId] : []),
     lastLatencyOf(row.componentId),
     monitorPublicWords(),
   ])
-  const summary = withMonitors(summaryOf(row, names), monitors)
+  const summary = withShownHold(withMonitors(summaryOf(row, names), groups.monitors), row, groups)
   const [[subscriberCount], alerts, groupWords] = await Promise.all([
     subscriberCountFor([postedComponentIds(summary)]),
     alertsSentFor(summary.group ? summary.group.monitors.map((m) => m.downtimeId) : [row.id]),

@@ -309,10 +309,15 @@
 
 /* Fields with no edge of their own (the command palette's search, the editor body, a field
    marked data-bare-field inside a bordered box) sit inside a panel or box that already shows
-   where focus is. input[data-bare-field] ties the text-field rule above, so this rule wins by
+   where focus is. A data-bare-field field ties the text-field rule above, so this rule wins by
    coming after it. */
 :root:has([data-admin-shell])
-  :is([data-slot='command-input'], [contenteditable='true'], input[data-bare-field]):focus-visible {
+  :is(
+    [data-slot='command-input'],
+    [contenteditable='true'],
+    input[data-bare-field],
+    textarea[data-bare-field]
+  ):focus-visible {
   outline: none;
   box-shadow: none;
 }

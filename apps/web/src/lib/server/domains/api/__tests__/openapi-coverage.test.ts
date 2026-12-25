@@ -72,4 +72,106 @@ describe('OpenAPI coverage', () => {
     const phantom = [...documented].filter((op) => !served.has(op)).sort()
     expect(phantom, `Documented operations with no route:\n${phantom.join('\n')}`).toEqual([])
   })
+
+  it('documents unavailable types in ticket creation and type lookups without changing unrelated 404s', async () => {
+    const { generateOpenAPISpec } = await import('../openapi')
+    await import('../schemas')
+    const spec = generateOpenAPISpec()
+    const expectCode = (
+      path: string,
+      method: 'post' | 'get' | 'patch' | 'delete',
+      code: object
+    ) => {
+      expect(spec.paths?.[path]?.[method]?.responses?.['404'], method + ' ' + path).toMatchObject({
+        content: {
+          'application/json': { schema: { properties: { error: { properties: { code } } } } },
+        },
+      })
+    }
+    const missingType = { const: 'TICKET_TYPE_NOT_FOUND' }
+    for (const method of ['get', 'patch', 'delete'] as const)
+      expectCode('/ticket-types/{ticketTypeId}', method, missingType)
+    expectCode('/ticket-types/{ticketTypeId}/restore', 'post', missingType)
+    expectCode('/tickets', 'post', { enum: ['NOT_FOUND', 'TICKET_TYPE_NOT_FOUND'] })
+    expectCode('/tickets/{ticketId}', 'get', { const: 'NOT_FOUND' })
+  })
+
+  it('documents the board limit on create without adding it to reads', async () => {
+    const { generateOpenAPISpec } = await import('../openapi')
+    await import('../schemas')
+    const boards = generateOpenAPISpec().paths?.['/boards']
+    expect(boards?.post?.responses?.['402']).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            properties: {
+              error: { const: 'tier_limit_exceeded' },
+              limit: { const: 'maxBoards' },
+              message: { type: 'string' },
+              current: { type: 'integer' },
+              max: { type: 'integer' },
+            },
+            required: expect.arrayContaining(['error', 'message', 'limit', 'current', 'max']),
+          },
+        },
+      },
+    })
+    expect(boards?.get?.responses).not.toHaveProperty('402')
+  })
+
+  it('documents size and storage errors on asset uploads only', async () => {
+    const { requestBodyLimit } = await import('@/lib/server/request-body-limit')
+    const { generateOpenAPISpec } = await import('../openapi')
+    await import('../schemas')
+    const paths = generateOpenAPISpec().paths
+    for (const path of [
+      '/assets/icon',
+      '/assets/favicon',
+      '/assets/header-logo',
+      '/assets/font',
+      '/assets/agent-avatar',
+      '/assets/article-image',
+      '/assets/changelog-image',
+      '/assets/post-image',
+      '/profile/avatar',
+      '/widget/hero',
+    ]) {
+      const responses = paths?.[path]?.post?.responses
+      const maxMiB = requestBodyLimit('/api/v1' + path) / (1024 * 1024)
+      expect(responses?.['413'], path).toMatchObject({
+        description: expect.stringContaining(`${maxMiB} MiB`),
+        content: {
+          'application/json': {
+            schema: {
+              anyOf: [
+                { properties: { code: { const: 'REQUEST_TOO_LARGE' }, error: { type: 'string' } } },
+                { properties: { error: { properties: { code: { const: 'PAYLOAD_TOO_LARGE' } } } } },
+              ],
+            },
+          },
+        },
+      })
+      expect(responses?.['503'], path).toMatchObject({
+        content: {
+          'application/json': {
+            schema: {
+              properties: {
+                error: {
+                  properties: {
+                    code: { enum: ['STORAGE_NOT_CONFIGURED', 'SERVICE_UNAVAILABLE'] },
+                    message: { type: 'string' },
+                    requestId: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      })
+    }
+    for (const response of [paths?.['/assets/status']?.get, paths?.['/profile/avatar']?.delete]) {
+      expect(response?.responses).not.toHaveProperty('413')
+      expect(response?.responses).not.toHaveProperty('503')
+    }
+  })
 })

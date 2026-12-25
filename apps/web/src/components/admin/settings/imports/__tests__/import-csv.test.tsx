@@ -190,6 +190,46 @@ describe('<ImportCsv>', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'boards', 'with-counts'] })
   })
 
+  it('uses the full skipped total when the preview only includes the first 100 errors', async () => {
+    const errors = Array.from({ length: 100 }, (_, i) => ({
+      row: i + 1,
+      message: 'Title is required',
+    }))
+    const preview = { ...PREVIEW, totalRows: 108, skipped: 106, errors, updatedCount: 1 }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(preview)))
+    )
+
+    renderCsv()
+    chooseCsvFile()
+
+    expect(await screen.findByText(/108 rows: 1 new post, 1 update, 106 skipped/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import 1 post' })).toBeTruthy()
+    const messages = screen.getAllByText('Title is required')
+    expect(messages).toHaveLength(5)
+    expect(messages[4].parentElement?.textContent).toBe('Row 5: Title is required')
+    expect(screen.queryByText(/full list available/)).toBeNull()
+  })
+
+  it('keeps the history hint when all 100 errors fit the report', async () => {
+    const errors = Array.from({ length: 100 }, (_, i) => ({
+      row: i + 1,
+      message: 'Title is required',
+    }))
+    const preview = { ...PREVIEW, totalRows: 102, skipped: 100, errors }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(preview)))
+    )
+
+    renderCsv()
+    chooseCsvFile()
+
+    expect(await screen.findByText(/102 rows: 2 new posts, 0 updates, 100 skipped/)).toBeTruthy()
+    expect(screen.getByText(/95 more .*full list available/)).toBeTruthy()
+  })
+
   it('stays on the upload step and toasts when the dry run is rejected', async () => {
     vi.stubGlobal(
       'fetch',

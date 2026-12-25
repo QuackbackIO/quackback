@@ -49,6 +49,9 @@ async function serve(
   }) as Promise<Response | string>
 }
 
+/** Every response header, names and values, to check what a refusal gives away. */
+const headerText = (res: Response) => JSON.stringify([...res.headers])
+
 describe('resolveWorkspaceAndContinue', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -252,6 +255,147 @@ describe('resolveWorkspaceAndContinue', () => {
     }
   )
 
+  describe('an integration webhook on an obsolete host', () => {
+    const redirect = {
+      kind: 'redirect',
+      workspaceKey: 'inst_a',
+      hostname: 'old.example.com',
+      location: 'https://new.example.com',
+    }
+    const webhook = {
+      method: 'POST',
+      url: 'http://old.example.com/api/integrations/github/webhook',
+    }
+
+    const handle = { label: 'the destination' }
+
+    async function destinationIs(workspaceKey: string): Promise<void> {
+      const { createWorkspaceScope } = await import('../workspace-context')
+      const scope = createWorkspaceScope({
+        workspace: { workspaceKey },
+        db: handle,
+        sql: {},
+        origin: 'request',
+        secrets: { secretKey: 'd'.repeat(64), storage: null, storageProblem: 'not read here' },
+      } as never)
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { kind: 'ok', scope } : redirect
+      )
+    }
+
+    it.each(['', '/'])('is served in the scope the host moved to (path end %j)', async (end) => {
+      await destinationIs('inst_a')
+      const { getScopedDatabase } = await import('../workspace-context')
+      const { resolveWorkspaceAndContinue } = await import('../request-scope')
+      const seen: unknown[] = []
+      const result = await resolveWorkspaceAndContinue({
+        request: new Request(webhook.url + end, {
+          method: 'POST',
+          headers: { host: 'old.example.com:8443' },
+        }),
+        next: async () => {
+          seen.push(getScopedDatabase())
+          return 'served'
+        },
+        log: silentLog as never,
+      })
+      expect(result).toBe('served')
+      expect(seen).toEqual([handle])
+    })
+
+    it('is refused when the destination is another workspace', async () => {
+      await destinationIs('inst_b')
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('is refused when nothing is at the destination', async () => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { kind: 'unknown_host', hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+    })
+
+    it('is refused when the destination redirects again', async () => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(acquireScopeForHost).toHaveBeenCalledTimes(2)
+    })
+
+    // With a fleet id the destination can be a workspace this process does not
+    // serve, or one it cannot look up. Without one the resolver gives neither
+    // answer, and the cases around this one are all there is.
+    it.each([
+      ['on another fleet', { kind: 'other_fleet', workspaceKey: 'inst_a' }],
+      ['not in the directory while the registry is unreachable', { kind: 'registry_unavailable' }],
+      [
+        'looked up by id while the registry is unreachable',
+        { kind: 'registry_unavailable', workspaceKey: 'inst_a' },
+      ],
+    ])('keeps the 409 when the destination is %s', async (_label, outcome) => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { ...outcome, hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(res.headers.get('retry-after')).toBeNull()
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('still answers 503 for a webhook sent straight to a host on another fleet', async () => {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'other_fleet',
+        workspaceKey: 'inst_a',
+        hostname: 'new.example.com',
+      })
+      const res = (await serve('new.example.com', {
+        method: 'POST',
+        url: 'http://new.example.com/api/integrations/github/webhook',
+      })) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after')).toBe('60')
+    })
+
+    it('is refused as the destination would refuse it', async () => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com'
+          ? {
+              kind: 'suspended',
+              workspaceKey: 'inst_a',
+              hostname: 'new.example.com',
+              reason: 'nonpayment',
+            }
+          : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(503)
+    })
+
+    it.each([
+      '/api/integrations/github/webhook/extra',
+      '/api/integrations/webhook',
+      '/api/integrations/github/identify',
+      '/x/api/integrations/github/webhook',
+    ])('does not extend to %s', async (path) => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', {
+        method: 'POST',
+        url: `http://old.example.com${path}`,
+      })) as Response
+      expect(res.status).toBe(409)
+      expect(acquireScopeForHost).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['PUT', 'PATCH', 'DELETE'])('does not extend to %s', async (method) => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', { ...webhook, method })) as Response
+      expect(res.status).toBe(409)
+    })
+  })
+
   it('503s a paused workspace and never names the reason to the visitor', async () => {
     // The visitor is the workspace's customer. A billing or moderation reason
     // is the control plane's business, not theirs to read.
@@ -265,7 +409,7 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.status).toBe(503)
     expect(res.headers.get('retry-after')).toBe('3600')
     const body = await res.text()
-    expect(body).toBe('This workspace is paused')
+    expect(body).toBe('This workspace is offline for now')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(body).not.toContain('nonpayment')
   })
@@ -282,8 +426,8 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(await res.text()).not.toContain('deleted)')
   })
 
-  it.each(['fraud', 'spam', 'prohibited_content', 'legal'])(
-    '404s a workspace taken down for %s as if it were gone, with no retry hint and no reason',
+  it.each(['fraud', 'spam', 'prohibited_content'])(
+    'shows the suspended page with a 404, no retry hint and no reason for %s',
     async (reason) => {
       acquireScopeForHost.mockResolvedValue({
         kind: 'suspended',
@@ -294,12 +438,58 @@ describe('resolveWorkspaceAndContinue', () => {
       const res = (await serve('t1.localhost')) as Response
       expect(res.status).toBe(404)
       expect(res.headers.get('retry-after')).toBeNull()
-      const body = await res.text()
-      expect(body).not.toContain(reason)
-      // Not the deleted page: the team did not delete it and cannot restore it.
-      expect(body).not.toMatch(/deleted|restore/i)
+      expect(await res.text()).toBe('This workspace is suspended')
+      expect(headerText(res)).not.toContain(reason)
+      const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
+      const html = await page.text()
+      expect(html).toContain(
+        'Quackback has suspended t1.localhost for violating its terms of service.'
+      )
+      expect(html).not.toContain(reason)
+      expect(headerText(page)).not.toContain(reason)
+      expect(html).not.toMatch(/deleted|restore/i)
     }
   )
+
+  it('serves the very same page for every policy reason', async () => {
+    const pages = new Set<string>()
+    for (const reason of ['fraud', 'spam', 'prohibited_content']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'suspended',
+        workspaceKey: 'inst_a',
+        hostname: 't1.localhost',
+        reason,
+      })
+      const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
+      pages.add(await page.text())
+    }
+    expect(pages.size).toBe(1)
+    expect([...pages][0]).toContain('class="warning"')
+  })
+
+  it('reads a legal removal as not available, with no reason', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'suspended',
+      workspaceKey: 'inst_a',
+      hostname: 't1.localhost',
+      reason: 'legal',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(404)
+    expect(res.headers.get('retry-after')).toBeNull()
+    const body = await res.text()
+    expect(body).toBe("This workspace isn't available")
+    expect(body).not.toMatch(/legal|deleted|restore|suspended/i)
+    expect(headerText(res)).not.toContain('legal')
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(404)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'unavailable' },
+    })
+    expect(headerText(json)).not.toContain('legal')
+  })
 
   it.each([
     'security_hold',
@@ -318,6 +508,28 @@ describe('resolveWorkspaceAndContinue', () => {
     const res = (await serve('t1.localhost')) as Response
     expect(res.status).toBe(503)
     expect(res.headers.get('retry-after')).toBe('3600')
+  })
+
+  it('503s a workspace down for maintenance with a one-minute retry, not as paused', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'suspended',
+      workspaceKey: 'inst_a',
+      hostname: 't1.localhost',
+      reason: 'maintenance',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(await res.text()).toBe('This workspace will be back in a few minutes')
+
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(503)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'maintenance' },
+    })
   })
 
   it('serves a browser the branded page, with the host escaped and no reason', async () => {
@@ -392,6 +604,38 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(silentLog.error).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'self_reported_workspace_id_mismatch' }),
       expect.any(String)
+    )
+  })
+
+  it('answers 503 with a Retry-After when the registry cannot be asked, never 404', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'registry_unavailable',
+      hostname: 'n.example.com',
+    })
+    const res = (await serve('n.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('answers 503 with a short Retry-After for a host another fleet serves, never 404', async () => {
+    // The record exists; this fleet is just not the one that serves it, and a
+    // routing layer that sent the request here will catch up. 404 would tell the
+    // visitor the workspace is gone.
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'other_fleet',
+      workspaceKey: 'inst_b',
+      hostname: 'b.example.com',
+    })
+    const res = (await serve('b.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.text()
+    expect(body).not.toContain('inst_b')
+    expect(silentLog.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceKey: 'inst_b' }),
+      expect.stringContaining('another fleet')
     )
   })
 
@@ -501,6 +745,35 @@ describe('resolveWorkspaceAndContinue', () => {
       const [, message] = silentLog.error.mock.calls.at(-1)!
       expect(message, `code ${code}`).not.toContain('fingerprint')
       expect(message).toContain('could not open a verified connection')
+    }
+  })
+
+  it('says when to come back when the workspace database is restarting', async () => {
+    for (const code of ['database_unavailable', '57P03', '57P01', 'ECONNREFUSED']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'refused',
+        workspaceKey: 'inst_a',
+        code,
+        detail: 'the database system is starting up',
+      })
+      const res = (await serve('t1.localhost')) as Response
+      expect(res.status, code).toBe(503)
+      expect(res.headers.get('retry-after'), code).toBe('5')
+      expect(await res.text()).toBe('This workspace is temporarily unavailable.')
+    }
+  })
+
+  it('gives no Retry-After for a refusal that waiting does not fix', async () => {
+    for (const code of ['pool_unavailable', '28P01']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'refused',
+        workspaceKey: 'inst_a',
+        code,
+        detail: 'password authentication failed',
+      })
+      const res = (await serve('t1.localhost')) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after'), code).toBeNull()
     }
   })
 

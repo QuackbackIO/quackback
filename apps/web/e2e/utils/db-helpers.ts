@@ -144,9 +144,10 @@ export function seedConversation(
 }
 
 /**
- * Clear the magic-link sign-in rate-limit buckets (signin:magiclink:*) so
- * repeated e2e runs from one machine don't 429 the sign-in POST. The script
- * is the single owner of that key prefix.
+ * Clear the magic-link and password sign-in rate-limit buckets
+ * (signin:magiclink:*, signin:credential:*) so repeated e2e runs from one
+ * machine don't refuse the sign-in. The script is the single owner of those
+ * key prefixes.
  */
 export function clearSigninRateLimit(): void {
   runScript('clear-signin-rate-limit.ts', [], 'clear signin rate limit')
@@ -202,4 +203,9 @@ export function createSupportApiKey(
   kind: 'personal' | 'workspace' = 'personal'
 ): string {
   return runScript('create-support-api-key.ts', [creatorEmail, kind], 'create support API key')
+}
+
+/** Exercise retention against the recovery suite's isolated database. */
+export function cleanupSupportLogs(): void {
+  runScript('cleanup-support-logs.ts', [], 'run support log retention')
 }

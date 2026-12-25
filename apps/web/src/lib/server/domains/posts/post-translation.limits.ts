@@ -6,7 +6,10 @@
  */
 import { db, and, eq, gte, sql, postTranslations } from '@/lib/server/db'
 import { translationModelFor } from '@/lib/server/domains/ai/translate-call'
+import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
+import { getTranslatedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
+import { sameLanguage } from '@/lib/shared/content-language'
 import { config } from '@/lib/server/config'
 import { incrementBucket } from '@/lib/server/utils/rate-bucket'
 
@@ -51,6 +54,23 @@ export async function countPostsTranslatedThisMonth(): Promise<number> {
 }
 
 /**
+ * Whether this workspace can make post translations at all: an AI model on
+ * the post translation dial and the AI translation plan feature. Without
+ * them the setting may still be on, and nothing is translated.
+ */
+export async function translationsCanBeMade(): Promise<boolean> {
+  if (!translationModelFor('postTranslation')) return false
+  return isFeatureLive('aiArticleTranslation')
+}
+
+/** Whether posts are translated for readers of `locale`: the setting is on and the language is one posts are translated into. */
+export async function postsTranslatedFor(locale: string): Promise<boolean> {
+  if (!(await getLanguageConfig()).translatePosts) return false
+  const { defaultLanguage, extra } = await getTranslatedLanguages()
+  return [defaultLanguage, ...extra].some((language) => sameLanguage(language, locale))
+}
+
+/**
  * Whether new translations may be made for `needed` more posts now. `off`
  * means the reader is simply shown the original; `limit` that they may ask
  * again later.
@@ -59,8 +79,7 @@ export async function newTranslationsAllowed(
   needed: number,
   clientIp: string | null
 ): Promise<'open' | 'off' | 'limit'> {
-  if (!translationModelFor('postTranslation')) return 'off'
-  if (!(await isFeatureLive('aiArticleTranslation'))) return 'off'
+  if (!(await translationsCanBeMade())) return 'off'
   if ((await countTranslationsToday()) + needed > dailyLimit()) return 'limit'
   if (clientIp) {
     const { count } = await incrementBucket({

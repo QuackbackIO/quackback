@@ -23,7 +23,6 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { requireAuth, policyActorFromAuth } from './auth-helpers'
 import { can } from '@/lib/server/policy/authorize'
-import { db, eq, posts } from '@/lib/server/db'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { getMemberById } from '@/lib/server/domains/principals/principal.service'
 import { createPost, updatePost } from '@/lib/server/domains/posts/post.service'
@@ -54,7 +53,7 @@ import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { withAttachmentRefusals } from '@/lib/server/domains/files/files.refusal'
-import { postIdSchema } from '@quackback/ids/zod'
+import { postIdSchema, typeIdSchema } from '@quackback/ids/zod'
 import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 
@@ -345,6 +344,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
     const [result, commentsPage, voted, panels, mergedPosts] = await Promise.all([
       getPostWithDetails(postId),
       getPaginatedCommentsWithReplies(postId, {
+        permissions: auth.permissions,
         principalId: auth.principal.id,
         cursor: data.commentsCursor ?? null,
         limit: data.commentsLimit,
@@ -636,10 +636,10 @@ export const fetchPostExternalLinksFn = createServerFn({ method: 'GET' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
     log.debug({ post_id: data.id }, 'fetch post external links')
-    await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
-    const links = await getPostExternalLinks(data.id as PostId)
-    log.debug({ count: links.length }, 'fetch post external links result')
-    return links
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
+    const panel = await getPostExternalLinks(data.id as PostId, auth.permissions)
+    log.debug({ count: panel.links.length }, 'fetch post external links result')
+    return panel
   })
 
 /**
@@ -852,17 +852,63 @@ export const toggleCommentsLockFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id, locked: data.locked }, 'toggle comments lock')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_EDIT })
 
-    await db
-      .update(posts)
-      .set({ isCommentsLocked: data.locked })
-      .where(eq(posts.id, data.id as PostId))
+    const { setCommentsLocked } = await import('@/lib/server/domains/posts/post.comments-lock')
+    return setCommentsLocked(data.id as PostId, data.locked, auth.principal.id)
+  })
 
-    createActivity({
-      postId: data.id as PostId,
-      principalId: auth.principal.id,
-      type: data.locked ? 'comments.locked' : 'comments.unlocked',
-    })
+const postTrackerSchema = z.object({
+  postId: postIdSchema,
+  integrationType: z.string().min(1).max(50),
+  scope: z.string().max(200),
+})
 
-    log.info({ post_id: data.id }, 'comments lock toggled')
-    return { id: data.id, isCommentsLocked: data.locked }
+export const searchPostIssuesFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ query: z.string().trim().min(1).max(160) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const actor = await policyActorFromAuth(auth)
+    const { assertPostLinkAccess } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    await assertPostLinkAccess(data.postId, actor)
+    const { searchTracker } = await import('@/lib/server/integrations/manual-links')
+    return searchTracker(data.integrationType, data.query, data.scope)
+  })
+
+export const linkPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ issue: z.string().trim().min(1).max(500) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { linkPostToIssue } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return linkPostToIssue(
+      data.postId,
+      data.integrationType,
+      data.issue,
+      await policyActorFromAuth(auth),
+      data.scope
+    )
+  })
+
+export const createPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ title: z.string().trim().min(1).max(200) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { createIssueForPost } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return createIssueForPost(
+      data.postId,
+      data.integrationType,
+      data.title,
+      await policyActorFromAuth(auth),
+      data.scope
+    )
+  })
+
+export const unlinkPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ postId: postIdSchema, linkId: typeIdSchema('post_external_link') }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { unlinkPostIssue } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return unlinkPostIssue(data.postId, data.linkId, await policyActorFromAuth(auth))
   })

@@ -4,11 +4,26 @@
  *
  * Real Postgres and real commits, like the shared backfill suite: the walk
  * runs its own short transactions. Each backfill runs under a name of its own
- * with small batches, so this suite shares no lock, cursor or marker with the
- * registered ones, and every row it seeds carries a unique marker.
+ * with small batches, so each test has its own lock, cursor and marker, and
+ * every row it seeds carries a unique marker.
+ *
+ * On a database of this suite's own: the step chunks every unchunked document
+ * or page in the table, so on the shared test database it would chunk the rows
+ * other suites stored (and fail when one of them is deleted mid-batch).
  */
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { closeHarness } from '@/lib/server/jobs/__tests__/harness'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
+
+// The suite's own database (see own-database).
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('knowledge_chunks')
+})
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
   const { testDb } = await import('@/lib/server/jobs/__tests__/harness')
@@ -35,19 +50,13 @@ import {
   assistantKnowledgeChunks,
   assistantWebSources,
   eq,
-  like,
 } from '@/lib/server/db'
 import {
   __setBackfillsForTests,
   walkBackfill,
   type BatchedBackfill,
 } from '@/lib/server/backfills/batched'
-import {
-  cleanupBackfill,
-  testDb,
-  testSql,
-  uniqueName,
-} from '@/lib/server/backfills/__tests__/harness'
+import { testDb, testSql, uniqueName } from '@/lib/server/backfills/__tests__/harness'
 import {
   assistantDocumentChunksBackfill,
   assistantWebSourceChunksBackfill,
@@ -55,43 +64,23 @@ import {
 import { writeKnowledgeChunks } from '../knowledge-chunks.service'
 import { documentsKnowledgeSource } from '../documents-retrieval'
 
-const names: string[] = []
-const markers: string[] = []
-
+beforeAll(() => createOwnDatabase(own), OWN_DATABASE_TIMEOUT_MS)
 afterEach(() => __setBackfillsForTests(null))
 afterAll(async () => {
-  for (const name of names) await cleanupBackfill(name)
-  for (const m of markers) {
-    // The embed jobs the walks queued, keyed by each parent's TypeID.
-    const docs = await testDb()
-      .select({ id: assistantDocuments.id })
-      .from(assistantDocuments)
-      .where(like(assistantDocuments.title, `${m}%`))
-    const pages = await testDb()
-      .select({ id: assistantWebSources.id })
-      .from(assistantWebSources)
-      .where(like(assistantWebSources.title, `${m}%`))
-    const keys = [...docs.map((d) => `document:${d.id}`), ...pages.map((p) => `webpage:${p.id}`)]
-    await testSql()`DELETE FROM job_queue WHERE queue = 'assistant-knowledge-embed' AND dedupe_key = ANY(${keys}::text[])`
-    await testSql()`DELETE FROM assistant_documents WHERE title LIKE ${`${m}%`}`
-    await testSql()`DELETE FROM assistant_web_sources WHERE title LIKE ${`${m}%`}`
-  }
   await closeHarness()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 /** A copy of a registered backfill under its own name, two rows a batch. */
 function named(base: BatchedBackfill, label: string): BatchedBackfill {
   const name = uniqueName(label)
-  names.push(name)
   const entry = { ...base, name, batchSize: 2, pauseMs: 0 }
   __setBackfillsForTests([entry])
   return entry
 }
 
 function marker(label: string): string {
-  const m = `kc-${label}-${crypto.randomUUID()}`
-  markers.push(m)
-  return m
+  return `kc-${label}-${crypto.randomUUID()}`
 }
 
 const DEEP_FACT = 'The obsidianite valve must be closed before draining the tank.'

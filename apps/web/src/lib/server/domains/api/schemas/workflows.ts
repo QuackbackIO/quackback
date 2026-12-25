@@ -1,0 +1,147 @@
+import { resource } from './resource'
+import {
+  workflowCreate,
+  workflowPatch,
+  workflowStatus,
+  workflowRestore,
+  workflowOrder,
+  workflowRun,
+  workflowWebhookSecret,
+} from '../workflows-contract'
+import { z } from 'zod'
+import { TypeIdSchema as id } from '../openapi'
+const revisionErrors = {
+  412: {
+    description:
+      'The workflow changed. Reload it and review your changes. Send the current status and updatedAt as revision in the request body.',
+    content: {
+      'application/json': {
+        schema: z.object({
+          error: z.object({ code: z.literal('REVISION_MISMATCH'), message: z.string() }),
+        }),
+      },
+    },
+  },
+}
+const lifecycle = z.enum(['draft', 'live', 'paused'])
+const json = z.record(z.string(), z.unknown())
+const runnable = z.object({
+  id,
+  name: z.string(),
+  class: z.enum(['customer_facing', 'background']),
+  triggerType: z.string(),
+})
+const workflow = runnable.extend({
+  status: lifecycle,
+  sortOrder: z.number().int(),
+  createdBy: id.nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  deletedAt: z.string().nullable(),
+})
+
+resource('/workflows', 'Workflows', {
+  get: { summary: 'List workflow summaries by priority', data: z.array(workflow) },
+  post: { summary: 'Create a draft workflow', body: workflowCreate, created: true, data: workflow },
+})
+resource('/workflows/{workflowId}', 'Workflows', {
+  get: {
+    summary: 'Get a workflow including graph and trigger settings',
+    description:
+      'Requires both read:chat and read:settings. Use --show-secrets in the CLI to include the graph and trigger settings, which may contain private URLs.',
+    data: workflow.extend({ graph: json, triggerSettings: json }),
+  },
+  patch: {
+    summary: 'Edit a workflow and record a version',
+    body: workflowPatch,
+    errors: revisionErrors,
+    data: workflow,
+  },
+  delete: { summary: 'Delete a workflow, preserving run history', data: z.object({ id }) },
+})
+resource('/workflows/{workflowId}/status', 'Workflows', {
+  put: {
+    summary: 'Set a workflow to draft, live or paused',
+    body: workflowStatus,
+    errors: revisionErrors,
+    data: workflow,
+  },
+})
+resource('/workflows/order', 'Workflows', {
+  put: {
+    summary: 'Order workflows in one class',
+    body: workflowOrder,
+    data: z.object({ ids: z.array(id) }),
+  },
+})
+resource('/workflows/{workflowId}/versions', 'Workflows', {
+  get: {
+    summary: 'List saved versions newest first',
+    data: z.array(
+      z.object({
+        id,
+        workflowId: id,
+        name: z.string(),
+        triggerType: z.string(),
+        nodeCount: z.number(),
+        edgeCount: z.number(),
+        createdBy: id.nullable(),
+        createdByName: z.string().nullable(),
+        createdAt: z.string(),
+      })
+    ),
+  },
+})
+resource('/workflows/{workflowId}/versions/{versionId}/restore', 'Workflows', {
+  post: {
+    summary: 'Restore a version without changing live status',
+    description:
+      'Supply the current status and updatedAt in revision to stop if the workflow has changed.',
+    body: workflowRestore,
+    errors: revisionErrors,
+    optionalBody: true,
+    data: workflow,
+  },
+})
+resource('/workflows/{workflowId}/preview/{conversationId}', 'Workflows', {
+  get: {
+    summary: 'Trace a workflow against a visible conversation without side effects',
+    description: 'Requires read:chat and all corresponding workspace permissions.',
+    data: z.object({
+      workflowId: id,
+      workflowStatus: lifecycle,
+      audienceConfigured: z.boolean(),
+      audienceMatched: z.boolean(),
+      trace: z.array(
+        z.object({
+          nodeId: z.string(),
+          kind: z.string(),
+          summary: z.string(),
+          outcome: z.enum(['planned', 'parked', 'end']),
+        })
+      ),
+      finalStatus: z.enum(['completed', 'waiting', 'halted']),
+    }),
+  },
+})
+resource('/workflows/runnable', 'Workflows', {
+  get: { summary: 'List live workflows available in the inbox', data: z.array(runnable) },
+})
+resource('/workflows/{workflowId}/run', 'Workflows', {
+  post: {
+    summary: 'Run a live workflow on a conversation, ignoring trigger filters',
+    description:
+      'This can send messages and webhooks. Like the inbox action it skips trigger targeting, audience and frequency limits. Preview first.',
+    body: workflowRun,
+    data: z.object({ ok: z.literal(true), runId: id, state: z.string() }),
+  },
+})
+resource('/workflows/webhook-secret', 'Workflows', {
+  post: {
+    summary: 'Get the signing secret for a workflow webhook destination',
+    description:
+      'Requires write:chat + write:settings and all corresponding workspace permissions.',
+    body: workflowWebhookSecret,
+    data: z.object({ secret: z.string() }),
+  },
+})

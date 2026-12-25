@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { IntegrationFooter } from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
-import { useIntl, type MessageDescriptor } from 'react-intl'
+import { useIntl } from 'react-intl'
 import {
   FEEDBACK_EVENTS,
   PROVIDER_WORDS,
 } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
+import { EventSections } from '@/components/admin/settings/integrations/shared/event-sections'
 import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 interface EventMapping {
@@ -22,13 +24,6 @@ interface NtfyConfigProps {
   initialEventMappings: EventMapping[]
   enabled: boolean
 }
-
-const WORDS = {
-  chooseEvents: {
-    id: 'admin.integrationProviders.ntfy.chooseEvents',
-    defaultMessage: 'Choose which events trigger ntfy notifications',
-  },
-} satisfies Record<string, MessageDescriptor>
 
 export function NtfyConfig({ integrationId, initialEventMappings, enabled }: NtfyConfigProps) {
   const intl = useIntl()
@@ -72,47 +67,19 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'ntfy' })}
-          </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
-        <div className="space-y-3 pt-2">
-          {events.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
-            >
-              <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
-              </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
+    <div className="space-y-4">
+      <EventSections
+        events={events}
+        active={(event) => !!eventSettings[event.id]}
+        renderControl={(event) => (
+          <Switch
+            aria-label={event.label}
+            checked={eventSettings[event.id] ?? false}
+            onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+            disabled={saving || !integrationEnabled}
+          />
+        )}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -125,6 +92,24 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'ntfy' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

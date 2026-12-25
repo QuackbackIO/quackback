@@ -15,7 +15,9 @@ Every path that upgrades a database runs one routine, `upgradeDatabase()` in
 `src/upgrade.ts`: the container's boot migration, the fleet migrator and a
 pooled replica catching a workspace up. The boot holds its mutex in a
 transaction on a second connection, so it is correct through a transaction-mode
-pooler and needs two connections while it runs. See §11 of
+pooler and needs two connections while it runs, three while it builds an index,
+and a pool of four if a container on an older version starts in the middle of
+it (that one holds a connection while it waits). See §11 of
 `apps/web/src/lib/server/fleet/FLEET-MIGRATIONS.md`.
 
 ## The rule

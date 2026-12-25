@@ -253,6 +253,20 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
+  it('removes a slow original copy if its thumbnail copy fails first', async () => {
+    const file = await upload({ meta: { thumbKey: 'files/review-thumb.webp' } })
+    objects.delete(file.meta!.thumbKey!)
+    const { copyObject } = await import('@/lib/server/storage/s3')
+    vi.mocked(copyObject).mockImplementationOnce(async (_from, to) => {
+      await new Promise<void>((done) => setImmediate(done))
+      objects.add(to)
+    })
+    await expect(prepareAttachments([{ fileId: file.id }], TEAM, null)).rejects.toThrow()
+    await new Promise<void>((done) => setImmediate(done))
+    await sweepFileRetention({ now: later(2 * DAY) })
+    expect([...objects].filter((key) => key.startsWith('attachments/'))).toEqual([])
+  })
+
   describe('taking a staged upload', () => {
     it('keeps the file id and moves the row and its objects out of the staging prefix', async () => {
       const staged = await upload()

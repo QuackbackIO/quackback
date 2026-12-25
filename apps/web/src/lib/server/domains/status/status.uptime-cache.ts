@@ -25,7 +25,7 @@
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import { readUptimeSeries, type UptimeComponent } from './status.uptime'
 import { windowStartMs } from './status.uptime-measured'
-import type { UptimeSeries } from './status.types'
+import type { UptimeRanges, UptimeSeries } from './status.types'
 
 /** How long a built series is served. */
 export const UPTIME_CACHE_TTL_MS = 60_000
@@ -108,16 +108,17 @@ function expire(filled: Array<[string, Entry]>, settled: Promise<unknown>, ttl: 
 /** `series` (built for a longer window) as it reads over the last `windowDays`. */
 function narrow(series: UptimeSeries, windowDays: number, now: Date): UptimeSeries {
   const first = new Date(windowStartMs(windowDays, now)).toISOString().slice(0, 10)
-  const { h24, d7, d30, d90 } = series.uptime
+  const cut = ({ h24, d7, d30, d90 }: UptimeRanges): UptimeRanges => ({
+    h24,
+    d7: windowDays >= 7 ? d7 : null,
+    d30: windowDays >= 30 ? d30 : null,
+    d90: windowDays >= 90 ? d90 : null,
+  })
   return {
     componentId: series.componentId,
     days: series.days.filter((d) => d.date >= first),
-    uptime: {
-      h24,
-      d7: windowDays >= 7 ? d7 : null,
-      d30: windowDays >= 30 ? d30 : null,
-      d90: windowDays >= 90 ? d90 : null,
-    },
+    uptime: cut(series.uptime),
+    measuredMs: cut(series.measuredMs),
   }
 }
 

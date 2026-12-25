@@ -103,7 +103,8 @@ export interface MonitorAlertLink {
 /**
  * The links an alert offers. A Down alert that still waits on someone links
  * Post, Snooze and Not an outage (each opens the incident page on that
- * action); every alert links the page itself.
+ * action), without Snooze for a monitor never Up, which does not post by
+ * itself; every alert links the page itself.
  */
 export function monitorAlertLinks(alert: MonitorAlert, rootUrl: string): MonitorAlertLink[] {
   const page = `${rootUrl.replace(/\/$/, '')}${alert.path}`
@@ -111,7 +112,7 @@ export function monitorAlertLinks(alert: MonitorAlert, rootUrl: string): Monitor
   if (alert.kind !== 'down' || alert.posted || alert.hidden) return [open]
   return [
     { label: 'Review and post', url: `${page}?action=post`, primary: true },
-    { label: 'Snooze', url: `${page}?action=snooze` },
+    ...(alert.neverUp ? [] : [{ label: 'Snooze', url: `${page}?action=snooze` }]),
     { label: 'Not an outage', url: `${page}?action=dismiss` },
     open,
   ]

@@ -1,0 +1,48 @@
+import type { ConversationId, TicketId } from '@quackback/ids'
+import { sql, type Transaction } from '@/lib/server/db'
+import { noteInsertedWork } from '@/lib/server/jobs/job-queue'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import { SLA_CLOCKS } from './sla-clock-fields'
+
+/** Move only a private timer for this exact clock. An earlier, already
+ * delivered window and the public event keep their original timestamps.
+ * Commit with the pause ledger, so a restart cannot leave the old wake
+ * time attached to the new deadline. */
+export async function shiftWarningTimers(
+  tx: Transaction,
+  subject: { conversationId: ConversationId } | { ticketId: TicketId },
+  stamp: Record<string, unknown>,
+  patch: Record<string, unknown>
+) {
+  const ticket = 'ticketId' in subject
+  const clocks = ticket
+    ? [{ clock: 'time_to_resolve', dueField: 'timeToResolveDueAt' }]
+    : SLA_CLOCKS
+  for (const { clock, dueField } of clocks) {
+    const before = stamp[dueField]
+    const after = patch[dueField]
+    if (typeof before !== 'string' || typeof after !== 'string' || before === after) continue
+    const who = ticket
+      ? sql`payload #>> '{event,data,ticketId}'=${subject.ticketId}`
+      : sql`payload #>> '{event,data,conversationId}'=${subject.conversationId}`
+    const result = await tx.execute(sql`
+      UPDATE job_queue SET
+        run_at=${after}::timestamptz - (payload->>'leadMinutes')::int * interval '1 minute',
+        payload=jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${after}::text)),
+        updated_at=now()
+      WHERE queue='workflow-sla-warning' AND status='pending'
+        AND NOT (payload->'progress' ? 'remaining')
+        AND ${who} AND payload #>> '{event,data,clock}'=${clock}
+        AND payload #>> '{event,data,dueAt}'=${before}
+        AND payload #>> '{event,timestamp}' >= ${stamp.appliedAt}::text
+        AND payload ? 'leadMinutes'
+      RETURNING job_id
+    `)
+    const rows = getExecuteRows<{ job_id: string }>(result)
+    if (rows.length)
+      noteInsertedWork(
+        tx,
+        rows.map((row) => row.job_id)
+      )
+  }
+}

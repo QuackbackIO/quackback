@@ -156,8 +156,8 @@ export function requireTeamRole(auth: McpAuthContext): CallToolResult | null {
 }
 
 /**
- * The caller's resolved permission set: an API key's role preset intersected
- * with its creator's current permissions, or an OAuth or in-app caller's own
+ * The caller's resolved permission set: an API key's grants at issue
+ * intersected with its creator's current permissions, or an OAuth or in-app caller's own
  * assignment-derived set. A context built without one (a synthetic actor)
  * falls back to its role's preset, as the policy layer's can() does.
  */

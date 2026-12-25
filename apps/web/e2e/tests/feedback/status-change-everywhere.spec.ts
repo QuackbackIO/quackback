@@ -419,7 +419,9 @@ test(
       await pickStatus(page, sidebarStatus(page).getByRole('button', { name: 'Open' }), 'Planned')
 
       const toast = toastWith(page, 'Status updated')
-      await expect(toast).toContainText('2 followers will be notified in 30 seconds.')
+      await expect(toast).toContainText(
+        /2 followers will be notified in (?:[1-9]|[12]\d|30) seconds?\./
+      )
       await expect.poll(async () => (await heldNotices(fp.postId)).length).toBe(1)
       await toast.getByRole('button', { name: 'Undo' }).click()
       await expect(sidebarStatus(page).getByRole('button', { name: 'Open' })).toBeVisible()
@@ -479,7 +481,9 @@ test(
       await pickStatus(page, card.getByRole('button', { name: 'Open' }), 'Planned')
 
       const toast = toastWith(page, 'Status updated to Planned')
-      await expect(toast).toContainText('2 followers will be notified in 30 seconds.')
+      await expect(toast).toContainText(
+        /2 followers will be notified in (?:[1-9]|[12]\d|30) seconds?\./
+      )
       await expect.poll(async () => (await heldNotices(fp.postId)).length).toBe(1)
       await allEventsHandled(fp.postId)
       for (const { who } of followersOf(fp)) {

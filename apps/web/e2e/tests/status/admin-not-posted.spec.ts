@@ -6,9 +6,9 @@
  *
  * Journeys: STA-M-06, STA-M-07, STA-M-08.
  *
- * The Not posted incidents are written straight to the database on manual
- * monitors (`createNotPosted`): no prober runs against them and the
- * escalation sweep never posts them by itself. Posting from the Open row
+ * The Not posted incidents are written straight to the database on Heartbeat
+ * monitors nothing pings (`createNotPosted`): no prober runs against them and
+ * the escalation sweep never posts them by itself. Posting from the Open row
  * would email every subscriber in the workspace, so Post is clicked on the
  * incident page with Notify off; the row's label is checked, not clicked.
  */

@@ -42,7 +42,14 @@ import { updatePortalUserProfile } from '@/lib/server/domains/users/user.update'
 import { createPortalUser } from '@/lib/server/domains/users/user.create'
 import { attachPrincipal, detachPrincipal } from '@/lib/server/domains/companies/company.service'
 import { mergeUserAttributes } from '@/lib/server/integrations/user-sync-handler'
-import { setPrincipalRole } from '@/lib/server/domains/principals/principal.factory'
+import {
+  createServicePrincipal,
+  ensurePrincipalForUser,
+  setPrincipalRole,
+} from '@/lib/server/domains/principals/principal.factory'
+import { deleteCompany } from '@/lib/server/domains/companies/company.service'
+import * as personEvaluation from '../segment-person.evaluation'
+import { sql } from '@/lib/server/db'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -164,6 +171,118 @@ describe.skipIf(!fixture.available)('person-detail writers re-evaluate (real DB)
 
     await setPrincipalRole({ principalId: person.principalId }, 'member')
     expect(await isMember(person.principalId, seg)).toBe(false)
+  })
+
+  it('a person whose principal is made again joins the segments they match', async () => {
+    const domain = `${suffix()}.example`
+    const seg = await dynamicSegment({
+      match: 'all',
+      conditions: [{ attribute: 'email', operator: 'ends_with', value: `@${domain}` }],
+    })
+    // What an admin's removal leaves: the user row, with no principal.
+    const userId = createId('user') as UserId
+    await testDb.insert(user).values({ id: userId, name: 'Back', email: `back@${domain}` })
+
+    const { principal: made, created } = await ensurePrincipalForUser({ userId, role: 'user' })
+    expect(created).toBe(true)
+    expect(await isMember(made.id as PrincipalId, seg)).toBe(true)
+
+    // Found, not made: nothing to evaluate.
+    const evaluate = vi.spyOn(personEvaluation, 'evaluateDynamicSegmentsForPrincipal')
+    try {
+      expect((await ensurePrincipalForUser({ userId, role: 'user' })).created).toBe(false)
+      expect(evaluate).not.toHaveBeenCalled()
+    } finally {
+      evaluate.mockRestore()
+    }
+  })
+
+  it('a principal made inside a transaction is evaluated after the commit', async () => {
+    const domain = `${suffix()}.example`
+    const seg = await dynamicSegment({
+      match: 'all',
+      conditions: [{ attribute: 'email', operator: 'ends_with', value: `@${domain}` }],
+    })
+    const userId = createId('user') as UserId
+    await testDb.insert(user).values({ id: userId, name: 'Back', email: `back@${domain}` })
+
+    let principalId: PrincipalId | null = null
+    await guardedTestDb.transaction(async (tx) => {
+      principalId = (await ensurePrincipalForUser({ userId, role: 'user' }, tx)).principal
+        .id as PrincipalId
+      expect(
+        (await tx.select().from(userSegments).where(eq(userSegments.segmentId, seg))).length
+      ).toBe(0)
+    })
+    expect(await isMember(principalId!, seg)).toBe(true)
+  })
+
+  it('a teammate or a visitor made this way is not evaluated', async () => {
+    const evaluate = vi.spyOn(personEvaluation, 'evaluateDynamicSegmentsForPrincipal')
+    try {
+      for (const input of [
+        { role: 'member' as const },
+        { role: 'user' as const, type: 'anonymous' as const },
+      ]) {
+        const userId = createId('user') as UserId
+        await testDb
+          .insert(user)
+          .values({ id: userId, name: 'Other', email: `${suffix()}@example.com` })
+        expect((await ensurePrincipalForUser({ userId, ...input })).created).toBe(true)
+      }
+      expect(evaluate).not.toHaveBeenCalled()
+    } finally {
+      evaluate.mockRestore()
+    }
+  })
+
+  it("a service principal's role change evaluates nothing", async () => {
+    const service = await createServicePrincipal({
+      role: 'admin',
+      displayName: 'Key',
+      serviceMetadata: { kind: 'api_key' } as never,
+    })
+    const evaluate = vi.spyOn(personEvaluation, 'evaluateDynamicSegmentsForPrincipal')
+    try {
+      await setPrincipalRole({ principalId: service.id as PrincipalId }, 'user')
+      expect(evaluate).not.toHaveBeenCalled()
+    } finally {
+      evaluate.mockRestore()
+    }
+  })
+
+  it('deleting a company queues a full evaluation of the segments that read the company', async () => {
+    const companyId = createId('company') as CompanyId
+    await testDb.insert(companies).values({ id: companyId, name: `Acme ${suffix()}`, plan: 'pro' })
+    const byCompany = await dynamicSegment({
+      match: 'all',
+      conditions: [{ attribute: 'company_plan', operator: 'eq', value: 'pro' }],
+    })
+    const byEmail = await dynamicSegment({
+      match: 'all',
+      conditions: [{ attribute: 'email', operator: 'ends_with', value: '@example.com' }],
+    })
+    const queued = async () =>
+      (
+        (await testDb.execute(sql`
+          SELECT payload->>'segmentId' AS segment_id, max_attempts
+          FROM job_queue WHERE queue = 'segment-evaluation' AND status = 'pending'
+        `)) as unknown as Array<{ segment_id: string; max_attempts: number }>
+      ).filter((row) => row.segment_id === byCompany || row.segment_id === byEmail)
+    expect(await queued()).toEqual([])
+
+    // A company nobody belongs to changes nobody.
+    const empty = createId('company') as CompanyId
+    await testDb.insert(companies).values({ id: empty, name: `Empty ${suffix()}` })
+    await deleteCompany(empty)
+    expect(await queued()).toEqual([])
+
+    const member = await seedPerson()
+    await testDb.update(principal).set({ companyId }).where(eq(principal.id, member.principalId))
+    await deleteCompany(companyId)
+
+    // Only the segment whose rules read the company, with the queue's attempts.
+    expect(await queued()).toEqual([{ segment_id: byCompany, max_attempts: 3 }])
   })
 
   it('a CDP attribute sync inside its transaction re-evaluates after the commit', async () => {

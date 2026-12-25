@@ -1,12 +1,14 @@
 /**
  * The admin list's languages against the real database (rolled back): each
- * article's state per language, and the "Needs update" and "Missing a
+ * article's state per language, and the "To review" and "Missing a
  * language" filters, which run inside the relational query builder.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type KbArticleId, type KbCategoryId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  eq,
+  sql,
   helpCenterArticleTranslations,
   helpCenterArticles,
   helpCenterCategories,
@@ -24,7 +26,8 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 }))
 
 const { listArticles } = await import('../help-center.article.query')
-const { listArticleLanguageSummaries } = await import('../help-center-translation-list')
+const { countTranslationsToReview, listArticleLanguageSummaries } =
+  await import('../help-center-translation-list')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -80,6 +83,26 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
+  it('keeps articles one microsecond apart on consecutive pages in both directions', async () => {
+    const older = await seedArticle('Older')
+    const newer = await seedArticle('Newer')
+    await testDb
+      .update(helpCenterArticles)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000001+00'` })
+      .where(eq(helpCenterArticles.id, older))
+    await testDb
+      .update(helpCenterArticles)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000002+00'` })
+      .where(eq(helpCenterArticles.id, newer))
+    for (const sort of ['newest', 'oldest'] as const) {
+      const first = await listArticles({ categoryId, sort, limit: 1 })
+      expect(first.nextCursor).toBe(sort === 'newest' ? newer : older)
+      const next = await listArticles({ categoryId, sort, limit: 1, cursor: first.nextCursor! })
+      expect(next.items.map((item) => item.id)).toEqual([sort === 'newest' ? older : newer])
+      expect(next.nextCursor).toBeNull()
+    }
+  })
+
   it('gives each article the state of each other language', async () => {
     const complete = await seedArticle('Complete')
     await translate(complete, 'de')
@@ -105,7 +128,7 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
     ])
   })
 
-  it('filters to articles with a language that needs an update, or a language missing', async () => {
+  it('filters to articles with a language to review, or a language missing', async () => {
     const complete = await seedArticle('Complete')
     await translate(complete, 'de')
     await translate(complete, 'fr')
@@ -118,8 +141,15 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
     const missing = await seedArticle('Missing')
     await translate(missing, 'de')
 
-    const needsUpdate = await listArticles({ languages: 'needs_update' })
-    expect(needsUpdate.items.map((a) => a.id).sort()).toEqual([behind, waiting].sort())
+    const draft = await seedArticle('Draft')
+    await translate(draft, 'de', { status: 'draft' })
+    await translate(draft, 'fr')
+
+    const toReview = async (language?: string) =>
+      (await listArticles({ languages: 'to_review', language })).items.map((a) => a.id).sort()
+    expect(await toReview()).toEqual([behind, waiting, draft].sort())
+    expect(await toReview('fr')).toEqual([])
+    expect(await toReview('de')).toHaveLength((await countTranslationsToReview()).get('de')!)
 
     const missingOne = await listArticles({ languages: 'missing' })
     expect(missingOne.items.map((a) => a.id)).toEqual([missing])

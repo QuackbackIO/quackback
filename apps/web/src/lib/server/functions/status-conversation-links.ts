@@ -8,6 +8,7 @@
  *   Incidents read needs: Not posted incidents are team-only.
  * - Linking, unlinking and writing the planned reply also need
  *   conversation.reply, because the link schedules a reply to the customer.
+ * - Editing or retrying the shared reply additionally needs conversation.view_all.
  * - The incident page lists only the linked conversations the caller may
  *   open; the rest are counted.
  *
@@ -57,6 +58,7 @@ export const linkConversationToIncidentFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_REPLY })
     assertPermission(ctx, PERMISSIONS.STATUS_PAGE_PUBLISH)
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW)
     await requireVisibleConversation(ctx, data.conversationId as ConversationId)
     const target = (await links()).parseLinkTarget(data.targetId)
     if (!target) return { ok: false as const, reason: 'not_found' as const }
@@ -73,6 +75,7 @@ export const unlinkConversationFromIncidentFn = createServerFn({ method: 'POST' 
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_REPLY })
     assertPermission(ctx, PERMISSIONS.STATUS_PAGE_PUBLISH)
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW)
     if (!isValidTypeId(data.linkId, 'status_link')) return { ok: true as const }
     const m = await writes()
     const link = await m.getLink(data.linkId as StatusIncidentConversationId)
@@ -87,6 +90,9 @@ export const setLinkedReplyFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
     assertPermission(ctx, PERMISSIONS.CONVERSATION_REPLY)
+    // The shared plan covers every linked conversation, including future links.
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW)
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW_ALL)
     const target = (await links()).parseLinkTarget(data.targetId)
     if (!target) return { ok: false as const, reason: 'not_found' as const }
     return (await writes()).setPlannedReply({ target, body: data.body, by: ctx.principal.id })
@@ -115,6 +121,9 @@ export const retryLinkedRepliesFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
     assertPermission(ctx, PERMISSIONS.CONVERSATION_REPLY)
+    // The shared plan covers every linked conversation, including future links.
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW)
+    assertPermission(ctx, PERMISSIONS.CONVERSATION_VIEW_ALL)
     const target = (await links()).parseLinkTarget(data.targetId)
     if (!target) return { ok: false as const, reason: 'not_resolved' as const }
     const { retryLinkedReplies } = await import('@/lib/server/domains/status/status.linked-replies')

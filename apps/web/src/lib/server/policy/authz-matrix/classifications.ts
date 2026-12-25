@@ -19,6 +19,7 @@
  * matching site fails too. That is the "every surface has an explicit auth
  * expectation" gate from the feature request.
  */
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import {
@@ -29,15 +30,30 @@ import {
 import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
 import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
 
+// Service conditions supplement the scanned route gates. These notes do not
+// grant permission or replace the runtime checks for the selected provider.
+export const SERVICE_CONDITIONS: Readonly<Record<string, string>> = {
+  'routes/api/v1/integrations/authorize.ts::POST':
+    'personal key with write:feedback, plus access to existing events and status sync',
+  'routes/api/v1/integrations/connect.ts::POST':
+    'personal key with write:feedback, plus access to existing events and status sync. Segment also needs people.manage and segment.manage',
+}
+
 export type SurfaceIntent =
   /** Bare `requireAuth()`: any authenticated principal (team, portal, or widget). */
   | 'END_USER'
   /** Bare `withApiKeyAuth(req)`: any valid API key, no permission; public-tier data. */
   | 'PUBLIC_DATA'
+  /** A general API key may inspect its own identity and authority. */
+  | 'KEY_IDENTITY'
   /** The MCP handler's bare `withApiKeyAuth(req)`: a valid key enters; per-tool scopes authorize. */
   | 'MCP_ENTRY'
   /** Bare `withApiKeyAuth(req)` followed by `assertApiScope` / `assertApiReadAccess`: the key must hold a read scope and, when listed, its creator one of `resolvesToAny`. Used where the matching permission's verb is not a read, so a permission gate would demand the write scope. */
   | 'SCOPED_READ'
+  /** A write scope followed by the service's resource visibility check. */
+  | 'SCOPED_WRITE'
+  /** One explicit scope and all listed permissions on the same principal. */
+  | 'SCOPED_ALL'
   /** Bare gate whose required permission is computed from the request (a field-scoped PATCH): a valid key authenticates, then `assertApiPermissions` enforces the permission for each field touched. No single static permission covers it. */
   | 'DYNAMIC_PERMISSION'
   /** An inline role check that IS the access decision for a surface without a requireAuth/key gate. */
@@ -53,8 +69,11 @@ export interface Classification {
   resolvesTo?: PermissionKey
   /** For DYNAMIC_PERMISSION: the closed set of permissions the runtime check may require (one per patchable field). For SCOPED_READ: the permissions of which the key's creator must hold one (empty = any teammate). */
   resolvesToAny?: readonly PermissionKey[]
-  /** For SCOPED_READ: the read scope the key must hold. */
+  requiredPermissions?: readonly PermissionKey[]
+  /** For scoped reads and writes: the scope the key must hold. */
   scope?: ApiKeyScope
+  /** Extra requirements for an optional view, in addition to the scoped read. */
+  conditionalRead?: string
   why: string
 }
 
@@ -90,8 +109,9 @@ export const ALIAS_RESOLUTIONS: Record<string, PermissionKey> = {
 const END_USER = (why: string): Classification => ({ intent: 'END_USER', why })
 const DYNAMIC_PERMISSION = (
   resolvesToAny: readonly PermissionKey[],
-  why: string
-): Classification => ({ intent: 'DYNAMIC_PERMISSION', resolvesToAny, why })
+  why: string,
+  requiredPermissions?: readonly PermissionKey[]
+): Classification => ({ intent: 'DYNAMIC_PERMISSION', resolvesToAny, requiredPermissions, why })
 const SCOPED_READ = (
   scope: ApiKeyScope,
   resolvesToAny: readonly PermissionKey[],
@@ -111,13 +131,725 @@ const SETTINGS_REGISTRY_PERMISSIONS = [
   PERMISSIONS.SETTINGS_BRANDING,
   PERMISSIONS.OFFICE_HOURS_MANAGE,
   PERMISSIONS.CHANGELOG_MANAGE,
+  PERMISSIONS.STATUS_PAGE_MANAGE,
+  PERMISSIONS.ROUTING_MANAGE,
+  PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+  PERMISSIONS.WORKFLOW_MANAGE,
+  PERMISSIONS.SLA_MANAGE,
+  PERMISSIONS.HELP_CENTER_MANAGE,
 ]
 
 export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
+  'routes/api/v1/roles/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for roles list'
+  ),
+  'routes/api/v1/roles/$roleId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for roles get'
+  ),
+  'routes/api/v1/teams/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams list'
+  ),
+  'routes/api/v1/teams/$teamId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams get'
+  ),
+  'routes/api/v1/teams/$teamId.members.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams members'
+  ),
+  'routes/api/v1/invitations/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_MANAGE],
+    'Requires read:access and a live permission for invitations list'
+  ),
+  'routes/api/v1/keys/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys list'
+  ),
+  'routes/api/v1/keys/roles.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys roles'
+  ),
+  'routes/api/v1/keys/$keyId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys get'
+  ),
+  'routes/api/v1/conversation-tags/usage.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_MANAGE_TAGS],
+    'Requires read:chat and a live permission for labels usage'
+  ),
+  'routes/api/v1/ticket-types/usage.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.TICKET_MANAGE_TYPES],
+    'Requires read:chat and a live permission for ticket-types usage'
+  ),
+  'routes/api/v1/macros/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros list'
+  ),
+  'routes/api/v1/macros/$macroId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros get'
+  ),
+  'routes/api/v1/macros/$macroId.preview.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros preview'
+  ),
+  'routes/api/v1/sla-policies/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla list'
+  ),
+  'routes/api/v1/sla-policies/office-hours.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla office-hours'
+  ),
+  'routes/api/v1/sla-policies/$policyId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla get'
+  ),
+  'routes/api/v1/workflows/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows list'
+  ),
+  'routes/api/v1/workflows/$workflowId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat + read:settings and a live permission for workflows get'
+  ),
+  'routes/api/v1/workflows/$workflowId.versions.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows versions'
+  ),
+  'routes/api/v1/workflows/$workflowId.preview.$conversationId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows preview'
+  ),
+  'routes/api/v1/workflows/runnable.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for workflows runnable'
+  ),
+  'routes/api/v1/comments/$commentId.reactions.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:feedback',
+    why: 'Only on comments the service actor can see. The domain checks post visibility, private notes and blocked access.',
+  },
+  'routes/api/v1/widget/install.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [],
+    'Scope required for widget install-status before checking visibility of individual results'
+  ),
+  'routes/api/v1/boards/$boardId.access.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.BOARD_MANAGE],
+    'Requires read:access and a live permission for boards access'
+  ),
+  'routes/api/v1/exports/index.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/index.ts::POST': {
+    intent: 'SCOPED_ALL',
+    scope: 'write:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/$exportId.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/$exportId.download.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/domains/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.AUTH_MANAGE],
+    'Requires read:settings and a live permission for domains list'
+  ),
+  'routes/api/v1/domains/detail.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.AUTH_MANAGE],
+    'Requires read:settings and a live permission for domains get'
+  ),
+  'routes/api/v1/domains/sending.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for domains sending'
+  ),
+  'routes/api/v1/domains/sign-in.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for domains sign-in'
+  ),
+  'routes/api/v1/domains/sections.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN],
+    'Requires read:settings and a live permission for domains sections'
+  ),
+  'routes/api/v1/identity/methods.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity methods'
+  ),
+  'routes/api/v1/identity/providers/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity providers'
+  ),
+  'routes/api/v1/identity/providers/$identityProviderId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity get-provider'
+  ),
+  'routes/api/v1/identity/domains/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity domains'
+  ),
+  'routes/api/v1/developers/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for developers get'
+  ),
+  'routes/api/v1/keys/policy.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys policy'
+  ),
+  'routes/api/v1/identity/oauth.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity oauth'
+  ),
+  'routes/api/v1/inbox/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for inbox list'
+  ),
+  'routes/api/v1/inbox/counts.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for inbox counts'
+  ),
+  'routes/api/v1/ai/tools/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for ai tools'
+  ),
+  'routes/api/v1/ai/skills/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for skills list'
+  ),
+  'routes/api/v1/ai/skills/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/skills/$skillId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for skills get'
+  ),
+  'routes/api/v1/ai/skills/$skillId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/skills/$skillId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/guidance/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for guidance list'
+  ),
+  'routes/api/v1/ai/guidance/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/guidance/stats.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for guidance stats'
+  ),
+  'routes/api/v1/ai/guidance/order.ts::PUT': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/guidance/$guidanceId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/guidance/$guidanceId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for websites list'
+  ),
+  'routes/api/v1/ai/websites/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/websites/notices/dismiss.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'An AI manager can dismiss shared website notices with write:feedback'
+  ),
+  'routes/api/v1/ai/websites/$websiteId.sync.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/$websiteId.availability.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/$websiteId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for web-pages list'
+  ),
+  'routes/api/v1/ai/pages/$webPageId.enabled.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/$webPageId.availability.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/$webPageId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/agent/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for agent get'
+  ),
+  'routes/api/v1/ai/copilot/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for copilot get'
+  ),
+  'routes/api/v1/ai/agent/deployment.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for agent deployment'
+  ),
+  'routes/api/v1/ai/connectors/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback + read:settings and a live permission for connectors list'
+  ),
+  'routes/api/v1/ai/connectors/index.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback + read:settings and a live permission for connectors get'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.token.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.authorize.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.refresh.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/integration-sync/$operationId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integration-sync inspect'
+  ),
+  'routes/api/v1/integrations/$integrationId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations get'
+  ),
+  'routes/api/v1/integrations/$integrationId.destinations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations destinations'
+  ),
+  'routes/api/v1/integrations/credentials.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations credentials'
+  ),
+  'routes/api/v1/settings/email/configuration.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],
+    'Requires read:settings + read:access and a live permission for email configuration'
+  ),
+  'routes/api/v1/settings/email/log.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],
+    'Requires read:chat and a live permission for email log'
+  ),
+  'routes/api/v1/settings/email/sender.ts::GET': SCOPED_READ(
+    'read:settings',
+    [
+      PERMISSIONS.SETTINGS_MANAGE,
+      PERMISSIONS.BOARD_MANAGE,
+      PERMISSIONS.CHANGELOG_MANAGE,
+      PERMISSIONS.STATUS_PAGE_MANAGE,
+    ],
+    'Requires read:settings and a live permission for email sender'
+  ),
+  'routes/api/v1/settings/email/preview.ts::GET': SCOPED_READ(
+    'read:settings',
+    [
+      PERMISSIONS.SETTINGS_MANAGE,
+      PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+      PERMISSIONS.BOARD_MANAGE,
+      PERMISSIONS.CHANGELOG_MANAGE,
+      PERMISSIONS.STATUS_PAGE_MANAGE,
+      PERMISSIONS.SETTINGS_MODERATION,
+    ],
+    'Requires read:settings + read:account and a live permission for email preview'
+  ),
+  'routes/api/v1/settings/email/test.ts::POST': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'Write account scope plus permission and scope for the specific purpose. Test messages go only to the approving teammate.'
+  ),
+  'routes/api/v1/integrations/issue-search.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations search-issues'
+  ),
+  'routes/api/v1/integrations/issue-statuses.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations issue-statuses'
+  ),
+  'routes/api/v1/widget/configuration.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for widget get'
+  ),
+  'routes/api/v1/languages/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages summary'
+  ),
+  'routes/api/v1/languages/preview.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages preview'
+  ),
+  'routes/api/v1/languages/help-center.ts::GET': SCOPED_READ(
+    'read:article',
+    [PERMISSIONS.HELP_CENTER_MANAGE],
+    'Requires read:article and a live permission for languages help-center'
+  ),
+  'routes/api/v1/languages/messenger.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages messenger'
+  ),
+  'routes/api/v1/integrations/$integrationId.status-sync.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:chat + read:settings + read:access and a live permission for integrations status-sync'
+  ),
+  'routes/api/v1/profile/index.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for profile get before checking visibility of individual results'
+  ),
+  'routes/api/v1/profile/index.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/preferences.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications preferences before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/preferences.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/index.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications list before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/unread.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications unread before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/$notificationId.read.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/read.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/$notificationId.archive.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/archive.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/status/subscribers/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers list'
+  ),
+  'routes/api/v1/status/subscribers/counts.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers counts'
+  ),
+  'routes/api/v1/status/subscribers/follows.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers follows'
+  ),
+  'routes/api/v1/status/subscribers/pending.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers pending'
+  ),
+  'routes/api/v1/profile/changelog.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for profile changelog before checking visibility of individual results'
+  ),
+  'routes/api/v1/profile/changelog.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'A personal key only changes the changelog subscription of its own user.',
+  },
+  'routes/api/v1/status/overview.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for status overview'
+  ),
+  'routes/api/v1/status/groups/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for monitor-groups list'
+  ),
+  'routes/api/v1/status/monitors/$monitorId.uptime.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for monitors uptime'
+  ),
+  'routes/api/v1/status/templates/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for incident-templates list'
+  ),
+  'routes/api/v1/status/incidents/linkable.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for incidents linkable'
+  ),
+  'routes/api/v1/conversations/$conversationId.incident.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for conversations incident'
+  ),
+  'routes/api/v1/status/incidents/$incidentId.conversations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for incidents conversations'
+  ),
+  'routes/api/v1/status/downtimes/$downtimeId.conversations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for downtimes conversations'
+  ),
+  'routes/api/v1/portal/access.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:access and a live permission for portal access'
+  ),
+  'routes/api/v1/portal/appearance.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_BRANDING],
+    'Requires read:settings and a live permission for portal appearance'
+  ),
+  'routes/api/v1/moderation/default.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.SETTINGS_MODERATION],
+    'Requires read:feedback and a live permission for moderation default'
+  ),
+  'routes/api/v1/portal/invitations.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:access and a live permission for portal-invitations list'
+  ),
+  'routes/api/v1/assets/status.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for assets status'
+  ),
+  'routes/api/v1/profile/avatar.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/profile/avatar.ts::DELETE': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/posts/owners.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.POST_SET_OWNER],
+    'Requires read:feedback and a live permission for posts owners'
+  ),
+  'routes/api/v1/posts/$postId.status-audience.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.POST_SET_STATUS],
+    'Requires read:feedback and a live permission for posts status-audience'
+  ),
+  'routes/api/v1/workspace/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for workspace get'
+  ),
+  'routes/api/v1/workspace/owned.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:account + read:access and a live permission for workspace owned'
+  ),
+  'routes/api/v1/widget/snippet.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for widget snippet'
+  ),
+  'routes/api/v1/imports/runs/index.ts::GET': {
+    ...SCOPED_READ(
+      'read:settings',
+      [PERMISSIONS.SETTINGS_MANAGE],
+      'Requires read:settings and a live permission for import history'
+    ),
+    conditionalRead: 'view=workspace also requires admin, audit.view and read:access',
+  },
+  'routes/api/v1/settings/email/spam-filter.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:chat + read:access and a live permission for email spam-filter'
+  ),
+  'routes/api/v1/messages/$messageId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for messages get'
+  ),
+  'routes/api/v1/messages/$messageId.ts::PATCH': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_NOTE,
+      PERMISSIONS.CONVERSATION_REPLY,
+      PERMISSIONS.TICKET_NOTE,
+      PERMISSIONS.TICKET_REPLY,
+    ],
+    'Personal write:account and write:chat. The visible parent and note status select the required author permission.'
+  ),
+  'routes/api/v1/messages/$messageId.ts::DELETE': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_NOTE,
+      PERMISSIONS.CONVERSATION_REPLY,
+      PERMISSIONS.TICKET_NOTE,
+      PERMISSIONS.TICKET_REPLY,
+      PERMISSIONS.CONVERSATION_MANAGE,
+    ],
+    'Personal write:account and write:chat. The visible parent and note status select the required author permission. Moderation can remove other messages.'
+  ),
+  'routes/api/v1/tickets/bulk.ts::POST': DYNAMIC_PERMISSION(
+    [PERMISSIONS.TICKET_ASSIGN, PERMISSIONS.TICKET_SET_STATUS],
+    'Requires write:chat, ticket visibility and the same action permissions as individual updates.',
+    [PERMISSIONS.TICKET_VIEW]
+  ),
+  'routes/api/v1/conversations/bulk.ts::POST': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_ASSIGN,
+      PERMISSIONS.CONVERSATION_SET_STATUS,
+      PERMISSIONS.CONVERSATION_SET_TAGS,
+      PERMISSIONS.CONVERSATION_MANAGE,
+      PERMISSIONS.CONVERSATION_REPLY,
+    ],
+    'Requires write:chat, conversation visibility and the same action permissions as individual updates.',
+    [PERMISSIONS.CONVERSATION_VIEW]
+  ),
+  'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for members seats'
+  ),
+  'routes/api/v1/billing/limits.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Requires read:billing and a live permission for billing limits'
+  ),
+  'routes/api/v1/workspace/limits.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for workspace limits'
+  ),
+  'routes/api/v1/me.ts::GET': {
+    intent: 'KEY_IDENTITY',
+    why: 'Only the calling key’s workspace and actor IDs, scopes and capabilities. Internal-only grants are refused.',
+  },
+  'routes/api/v1/me.permissions.ts::GET': {
+    intent: 'KEY_IDENTITY',
+    why: 'Only the calling key’s effective permissions. Internal-only grants are refused.',
+  },
   // Personal API keys: any teammate manages their own keys. A personal key acts
   // as its creator, so it can never hold more than they do.
   'lib/server/functions/personal-api-keys.ts::fetchMyApiKeysFn': END_USER(
     'self-service: lists personal API keys of the caller; team members only (inline isTeamMember), and the key is filtered to kind personal and createdById = caller'
+  ),
+  'lib/server/functions/cli-login.ts::approveCliLoginFn': END_USER(
+    'A signed-in teammate approves personal access for their own terminal. The workspace rechecks the session, team membership, policy and requested scopes at collection.'
   ),
   'lib/server/functions/personal-api-keys.ts::createMyApiKeyFn': END_USER(
     'self-service: creates a personal API key for the caller, refused while the workspace policy is off; team members only (inline isTeamMember), and the key is filtered to kind personal and createdById = caller'
@@ -344,6 +1076,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'
   ),
+  'lib/server/functions/assistant-website-notices.ts::dismissWebsiteDropNoticeFn':
+    DYNAMIC_PERMISSION(
+      [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+      'shared AI settings: a holder of either AI permission may use them'
+    ),
   'lib/server/functions/assistant-web-sources.ts::setWebsiteAvailabilityFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the website or any of its pages is on now or is put on'
@@ -406,6 +1143,26 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // scope by hand). A change takes the AI permission of every assistant the
   // item is on now and every one it is put on, within the key's scopes
   // (domains/api/ai-knowledge.ts), checked again under the row lock.
+  'routes/api/v1/billing/index.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/invoices.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/plans.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/usage.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
   'routes/api/v1/ai/documents/index.ts::GET': SCOPED_READ(
     'read:feedback',
     AI_ANY_PERMISSIONS,
@@ -930,6 +1687,9 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // Cloud-workspace wipe: reachable self-hosted too, where the fn no-ops
   // without a control plane. The gate is identity, not role: only the owner
   // address may wipe, and the control plane re-checks when configured.
+  'lib/server/functions/workspace-wipe.ts::previewWorkspaceDeletionFn': END_USER(
+    'requires a verified workspace owner before reading the deletion preview'
+  ),
   'lib/server/functions/workspace-wipe.ts::wipeCloudWorkspaceFn': END_USER(
     'refuses unless the caller own session address equals the current owner; the control plane re-checks'
   ),
@@ -954,6 +1714,11 @@ export const INLINE_CLASSIFICATIONS: Record<string, Classification> = {
     intent: 'SECONDARY_GATE',
     roleBar: 'team',
     why: 'personal API keys are for team members only; a portal user is refused',
+  },
+  'lib/server/functions/cli-login.ts::approveCliLoginFn::isTeamMember': {
+    intent: 'SECONDARY_GATE',
+    roleBar: 'team',
+    why: 'Only teammates can approve a personal key for the CLI.',
   },
   'lib/server/functions/personal-api-keys.ts::createMyApiKeyFn::isTeamMember': {
     intent: 'SECONDARY_GATE',

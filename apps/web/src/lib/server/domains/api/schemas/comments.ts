@@ -15,9 +15,8 @@ import {
   NullableTimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
-  ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, validationErrors } from './errors'
 import { AttachmentSchema, AttachmentRefsSchema } from './files'
 
 const AttachmentsSchema = z
@@ -31,6 +30,10 @@ const ReactionCountSchema = z.object({
   hasReacted: z
     .boolean()
     .meta({ description: 'Whether the authenticated user has reacted with this emoji' }),
+  reactors: z.array(z.string()).optional().meta({
+    description:
+      'A limited list of display labels, which can be anonymous. Use count for the total.',
+  }),
 })
 
 // Comment list item schema (GET /posts/:id/comments) - threaded with replies
@@ -119,6 +122,14 @@ const CommentResponseSchema = z.object({
 const CreateCommentSchema = z
   .object({
     content: z.string().min(1).max(5000).meta({ description: 'Comment content' }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description:
+        "Original author. Requires an admin key with post.set_author. Defaults to the API key's own principal and cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
+    }),
+    createdAt: z.string().datetime().optional().meta({
+      description:
+        'Original timestamp: ISO 8601 in UTC, between the years 0100 and 9999. Requires an admin key with post.set_author. Defaults to now.',
+    }),
     parentId: TypeIdSchema.optional()
       .nullable()
       .meta({ description: 'Parent comment ID for replies' }),
@@ -128,16 +139,6 @@ const CreateCommentSchema = z
       .meta({ description: 'Mark comment as private (team-only). Defaults to false.' }),
     attachments: AttachmentRefsSchema.optional().meta({
       description: 'Files to attach, uploaded with POST /files. At most 10',
-    }),
-    authorPrincipalId: TypeIdSchema.optional().meta({
-      description:
-        "Principal to post the comment as. Admin keys only; ignored otherwise. Defaults to the API key's own principal. Cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
-      example: 'principal_01h455vb4pex5vsknk084sn02q',
-    }),
-    createdAt: z.string().datetime().optional().meta({
-      description:
-        'Creation time to record, for imports: an ISO 8601 UTC timestamp between the years 0100 and 9999. Admin keys only; ignored otherwise, though a malformed value is still rejected. Defaults to now.',
-      example: '2024-01-15T10:30:00.000Z',
     }),
   })
   .meta({ description: 'Create comment request body' })
@@ -224,17 +225,14 @@ registerPath('/posts/{postId}/comments', {
           },
         },
       },
-      400: {
-        description: 'Validation error, or authorPrincipalId names a service principal',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
       403: {
         description:
-          'The key lacks the comment.moderate permission, the post does not accept the comment, or a private comment names an author who is not a team member',
+          'The key lacks comment.moderate, an author or date override comes without an admin key with post.set_author, the post does not accept the comment, or a private comment names an author who is not a team member',
         content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
       404: {
@@ -313,10 +311,7 @@ registerPath('/comments/{commentId}', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },

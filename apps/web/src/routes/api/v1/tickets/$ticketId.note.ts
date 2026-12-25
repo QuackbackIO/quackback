@@ -10,12 +10,7 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeTicketMessage } from './-serialize'
-import {
-  messageContentSchema,
-  attachmentsSchema,
-  toAttachments,
-  markdownToSanitizedJson,
-} from './-validation'
+import { messageContentSchema, attachmentsSchema, toAttachments } from './-validation'
 import type { TicketId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
@@ -48,12 +43,15 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/note')({
           // scope (a personal key acts as its creator).
           const { addTicketNote } =
             await import('@/lib/server/domains/tickets/ticket-message.service')
+          const { noteMarkdownToContentJson } =
+            await import('@/lib/server/domains/conversation/note-markdown')
           const { message } = await addTicketNote(actor, {
             ticketId,
             content: parsed.data.content,
             // Derive a sanitized rich doc from the markdown so the note renders
-            // richly in the admin inbox (D3) — matches the MCP note tool.
-            contentJson: markdownToSanitizedJson(parsed.data.content),
+            // richly in the admin inbox, mentions of teammates included; matches
+            // the MCP note tool.
+            contentJson: await noteMarkdownToContentJson(parsed.data.content),
             attachments: toAttachments(parsed.data.attachments),
           })
 

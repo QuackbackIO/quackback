@@ -10,6 +10,7 @@ vi.mock('nodemailer', () => ({
 
 import { sendTicketEventEmail, ticketEmailPurpose, type TicketEmailKind } from '../index'
 import { sendingAs } from './brands'
+import type { EmailLocale } from '../i18n'
 
 const ENV_KEYS = [
   'EMAIL_SMTP_HOST',
@@ -50,6 +51,26 @@ describe('sendTicketEventEmail', () => {
         delete process.env[key]
       }
     }
+  })
+
+  it("words a close with no public stage in the reader's language", async () => {
+    const french: EmailLocale = {
+      lang: 'fr',
+      dir: 'ltr',
+      t: (message) =>
+        message.id === 'portal.tickets.stage.closed' ? 'Fermé' : message.defaultMessage,
+    }
+    await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'status_resolved',
+      purpose: ticketEmailPurpose('status_resolved', 'customers'),
+      closedGeneric: true,
+      statusChange: { previousLabel: 'Received', newLabel: null },
+      i18n: french,
+    })
+    const call = sendMailMock.mock.calls[0][0]
+    expect(call.html).toContain('Received → Fermé')
+    expect(call.html).not.toContain('→ Closed')
   })
 
   it.each<[TicketEmailKind, string]>([

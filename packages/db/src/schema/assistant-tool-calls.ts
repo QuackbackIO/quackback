@@ -79,7 +79,7 @@ export const assistantToolCalls = pgTable(
       table.conversationId,
       table.createdAt
     ),
-    // Drives the Quinn performance dashboard's succeeded-actions date-range scan.
+    // Drives the Quackback AI performance dashboard's succeeded-actions date-range scan.
     index('assistant_tool_calls_status_created_at_idx').on(table.status, table.createdAt),
     // Plain created_at: quinn-tools.ts's per-tool breakdown filters ONLY on
     // created_at (status is a FILTER inside the aggregate, not a WHERE

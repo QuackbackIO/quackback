@@ -7,6 +7,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const updateWidgetConfig = vi.fn()
 
+// The languages are read from the cache each test fills.
+vi.mock('@/lib/server/functions/settings-texts', () => ({
+  getMessengerTextLanguagesFn: () => new Promise(() => {}),
+}))
+vi.mock('@/lib/server/functions/settings-texts-drafts', () => ({
+  draftMessengerTextsFn: vi.fn(),
+}))
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
   useRouter: () => ({ invalidate: vi.fn() }),
@@ -20,14 +28,33 @@ vi.mock('@/components/admin/settings/settings-page', () => ({
 }))
 
 const { MessengerChannelPage } = await import('../messenger-channel-page')
+const { settingsTextsQueries } = await import('@/lib/client/queries/settings-texts')
 const { settingsQueries } = await import('@/lib/client/queries/settings')
 
 let client: QueryClient
 
-function renderPage(messenger: Record<string, unknown>) {
+function renderPage(
+  messenger: Record<string, unknown>,
+  {
+    translations,
+    defaultLanguage = 'en',
+    extra = [],
+  }: {
+    translations?: Record<string, Record<string, string>>
+    defaultLanguage?: string
+    extra?: string[]
+  } = {}
+) {
+  client.setQueryData(settingsTextsQueries.messenger().queryKey, {
+    defaultLanguage,
+    extra,
+    held: [],
+    canTranslate: true,
+  })
   client.setQueryData(settingsQueries.widgetConfig().queryKey, {
     enabled: true,
     messenger: { enabled: true, ...messenger },
+    translations,
   } as never)
   client.setQueryData(settingsQueries.portalConfig().queryKey, {} as never)
   return renderInEnglish(
@@ -102,5 +129,82 @@ describe('MessengerChannelPage usual reply time', () => {
       key: 'ArrowLeft',
     })
     expect(checked()).toEqual(["Don't show"])
+  })
+})
+
+describe('MessengerChannelPage texts by language', () => {
+  const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
+  const welcome = () => screen.getByLabelText<HTMLTextAreaElement>('Welcome message')
+
+  function write(text: string) {
+    fireEvent.change(welcome(), { target: { value: text } })
+    fireEvent.blur(welcome())
+  }
+
+  beforeEach(() => updateWidgetConfig.mockResolvedValue({}))
+
+  it('offers the languages it is given, and says where to add one', () => {
+    renderPage({ welcomeMessage: 'Hi' }, { extra: [] })
+    expect(tabs()).toEqual(['EnglishDefault'])
+    expect(screen.getByRole('link', { name: 'Add a language' })).toBeTruthy()
+    cleanup()
+    renderPage({ welcomeMessage: 'Hi' }, { extra: ['de'] })
+    expect(tabs()).toEqual(['EnglishDefault', 'Deutsch'])
+  })
+
+  it("saves the default language's texts to the messenger itself", () => {
+    renderPage({ welcomeMessage: 'Hi', offlineMessage: 'Away' }, { extra: ['de'] })
+    write(' Hello ')
+    expect(updateWidgetConfig).toHaveBeenCalledExactlyOnceWith({
+      messenger: { welcomeMessage: 'Hello', offlineMessage: 'Away' },
+    })
+  })
+
+  it("saves another language's texts and keeps those of the other languages", () => {
+    renderPage(
+      { welcomeMessage: 'Hi' },
+      {
+        extra: ['de'],
+        translations: { de: { offlineMessage: 'Weg' }, fr: { welcomeMessage: 'Salut' } },
+      }
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Deutsch' }))
+    write('Hallo')
+    expect(updateWidgetConfig).toHaveBeenCalledExactlyOnceWith({
+      translations: {
+        fr: { welcomeMessage: 'Salut' },
+        de: { welcomeMessage: 'Hallo', offlineMessage: 'Weg' },
+      },
+    })
+  })
+
+  it('forgets a language whose texts are all cleared', () => {
+    renderPage(
+      {},
+      {
+        extra: ['de'],
+        translations: { de: { welcomeMessage: 'Hallo' }, fr: { welcomeMessage: 'Salut' } },
+      }
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Deutsch' }))
+    write('')
+    expect(updateWidgetConfig).toHaveBeenCalledExactlyOnceWith({
+      translations: { fr: { welcomeMessage: 'Salut' } },
+    })
+  })
+
+  // The entry is from when another language was the default; it is what
+  // readers of the new default see.
+  it('shows and then folds in a translation stored for the default language', () => {
+    renderPage(
+      { welcomeMessage: 'Hi', offlineMessage: 'Away' },
+      { defaultLanguage: 'de', extra: ['en'], translations: { de: { welcomeMessage: 'Hallo' } } }
+    )
+    expect(welcome().value).toBe('Hallo')
+    write('Guten Tag')
+    expect(updateWidgetConfig).toHaveBeenCalledExactlyOnceWith({
+      messenger: { welcomeMessage: 'Guten Tag', offlineMessage: 'Away' },
+      translations: {},
+    })
   })
 })

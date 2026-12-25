@@ -28,6 +28,7 @@ import {
 } from '@/lib/server/db'
 import type { KbArticleId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { refreshOpenHelpCenterLanguages } from './help-center-open-languages'
 import type { HelpCenterArticleTranslation, TranslationStatus } from './help-center.types'
 import { announceTranslationUpdated } from './help-center-translation-events'
 import { sourceTextOf } from '@/lib/server/translation/text-revision'
@@ -276,6 +277,7 @@ export async function publishPendingTranslationUpdate(
       'There is no update waiting for this language'
     )
   }
+  if (row.status === 'published') await refreshOpenHelpCenterLanguages()
   void announceTranslationUpdated(articleId, locale, row.title, row.status)
   return row
 }

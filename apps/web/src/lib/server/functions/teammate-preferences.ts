@@ -51,30 +51,28 @@ export interface MyLanguagePreference {
 // Server Functions
 // ============================================
 
-/**
- * A teammate's preferred language, or null when they have not set one. The
- * caller decides whose row it may read.
- */
-export const readPreferredLanguage = createServerOnlyFn(async function readPreferredLanguage(
+/** The language a teammate reads and writes in. The caller decides whose row it may read. */
+export const readTeammateLanguage = createServerOnlyFn(async function readTeammateLanguage(
   userId: UserId
-): Promise<string | null> {
+): Promise<string> {
   const record = await db.query.user.findFirst({
     where: eq(user.id, userId),
-    columns: { preferredLanguage: true },
+    columns: { preferredLanguage: true, detectedLocale: true },
   })
-  return record?.preferredLanguage ?? null
+  const { teammateLanguageOf } = await import('@/lib/server/domains/settings/teammate-language')
+  return teammateLanguageOf(record)
 })
 
 /**
- * Get the current teammate's language preference. Self-scoped: reads only
- * the caller's own `user` row.
+ * The language the current teammate reads and writes in. Self-scoped: reads
+ * only the caller's own `user` row.
  */
 export const getMyLanguagePreferenceFn = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<MyLanguagePreference> => {
+  async (): Promise<{ language: string }> => {
     log.debug('get my language preference')
     const auth = await requireAuth()
 
-    return { language: await readPreferredLanguage(auth.user.id) }
+    return { language: await readTeammateLanguage(auth.user.id) }
   }
 )
 

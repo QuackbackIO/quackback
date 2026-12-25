@@ -37,7 +37,7 @@ afterEach(() => {
 
 function withIntl(node: React.ReactNode) {
   return render(
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       {node}
     </IntlProvider>
   )
@@ -299,7 +299,7 @@ describe('BlockCsatRow', () => {
   it('drops the refusal line once the conversation closes', async () => {
     const onRate = vi.fn().mockResolvedValue('refused')
     const row = (closed: boolean) => (
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <BlockCsatRow
           block={csatBlock}
           state="pending"
@@ -370,7 +370,7 @@ describe('BlockCsatRow', () => {
     // The rating's own SSE echo lands, flipping the derived state — the row
     // must not collapse to nothing while the send is still out.
     rerender(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <BlockCsatRow
           block={csatBlock}
           state="chosen"

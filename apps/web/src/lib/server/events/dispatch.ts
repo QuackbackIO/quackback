@@ -6,6 +6,7 @@
  * Errors are caught and logged rather than propagated to the caller.
  */
 
+import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
 import type {
   BoardId,
   ChangelogId,
@@ -21,6 +22,7 @@ import type {
   EventAttachment,
   EventConversationData,
   EventConversationRef,
+  ConversationStatusOrigin,
   EventData,
   EventMessageData,
   EventPostRef,
@@ -30,6 +32,7 @@ import type {
   EventTicketRef,
   SlaTimerPayload,
 } from './types.js'
+import type { Transaction } from '@/lib/server/db'
 import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -404,9 +407,12 @@ export interface ChangelogPublishedInput {
 export async function dispatchChangelogPublished(
   actor: EventActor,
   changelog: ChangelogPublishedInput,
-  opts?: { rethrow?: boolean }
+  tx: Transaction
 ): Promise<void> {
-  await dispatchEvent(
+  // The first-publication claim and the outbox write must commit together.
+  // Let a failed write abort the caller's transaction.
+  const { processEvent } = await import('./process')
+  await processEvent(
     {
       ...eventEnvelope(actor),
       type: 'changelog.published',
@@ -421,32 +427,61 @@ export async function dispatchChangelogPublished(
         },
       },
     },
-    opts
+    tx
   )
 }
 
 export async function dispatchConversationCreated(
   actor: EventActor,
-  conversation: EventConversationData
+  conversation: EventConversationData,
+  routeAfterWorkflows = false
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'conversation.created',
-    data: { conversation },
-  })
+  await dispatchEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'conversation.created',
+      data: {
+        conversation,
+        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
+      },
+    },
+    { rethrow: routeAfterWorkflows }
+  )
 }
 
 export async function dispatchConversationStatusChanged(
   actor: EventActor,
   conversation: EventConversationRef,
   previousStatus: string,
-  newStatus: string
+  newStatus: string,
+  origin?: ConversationStatusOrigin,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
-    data: { conversation, previousStatus, newStatus },
-  })
+    data: {
+      conversation,
+      previousStatus,
+      newStatus,
+      // Pick only the internal fields. The producer can also carry a notice name.
+      ...(origin?.workflowRunId
+        ? { workflowRunId: origin.workflowRunId }
+        : actor.type === 'service' && newStatus === 'closed' && origin?.assistantResolution
+          ? { assistantResolution: true as const }
+          : {}),
+    },
+  }
+  await dispatchConversationEvent(event, tx)
+}
+
+/** A producer that owns a transaction must persist its event before commit. */
+async function dispatchConversationEvent(event: EventData, tx?: Transaction) {
+  if (!tx) return dispatchEvent(event)
+  const { writeEventToOutbox } = await import('./outbox-dispatch')
+  if (!(await writeEventToOutbox(event, tx))) {
+    throw new Error(`Missing event definition for ${event.type}`)
+  }
 }
 
 export async function dispatchConversationAssigned(
@@ -455,9 +490,10 @@ export async function dispatchConversationAssigned(
   assignedAgentPrincipalId: string | null,
   previousAgentPrincipalId: string | null,
   assignedTeamId: string | null,
-  previousTeamId: string | null
+  previousTeamId: string | null,
+  collect?: CollectEvent
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.assigned',
     data: {
@@ -467,7 +503,9 @@ export async function dispatchConversationAssigned(
       assignedTeamId,
       previousTeamId,
     },
-  })
+  }
+  if (collect) return collect(event)
+  await dispatchEvent(event)
 }
 
 export async function dispatchConversationPriorityChanged(
@@ -541,7 +579,10 @@ export async function dispatchConversationCsatChanged(
 }
 
 export interface ConversationNoteMentionedInput {
-  conversationId: string
+  /** The note's conversation; absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, for a note on a ticket's own thread. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -556,7 +597,7 @@ export async function dispatchConversationNoteMentioned(
     ...eventEnvelope(actor),
     type: 'conversation.note_mentioned',
     data: {
-      conversationId: input.conversationId,
+      ...(input.ticketId ? { ticketId: input.ticketId } : { conversationId: input.conversationId }),
       conversationMessageId: input.conversationMessageId,
       mentionedPrincipalIds: input.mentionedPrincipalIds,
       authorName: input.authorName,
@@ -569,25 +610,30 @@ export async function dispatchMessageCreated(
   actor: EventActor,
   message: EventMessageData,
   conversation: EventConversationRef,
-  isFirstMessage: boolean
+  isFirstMessage: boolean,
+  collect?: CollectEvent
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'message.created',
     data: { message, conversation, isFirstMessage },
-  })
+  }
+  if (collect) return collect(event)
+  await dispatchEvent(event)
 }
 
 export async function dispatchMessageNoteCreated(
   actor: EventActor,
   message: EventMessageData,
-  conversation: EventConversationRef
+  conversation: EventConversationRef,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'message.note_created',
     data: { message, conversation },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchMessageDeleted(
@@ -730,13 +776,21 @@ export async function dispatchTicketNoteAdded(
 export async function dispatchAssistantHandedOff(
   actor: EventActor,
   conversationId: string,
-  reason: string
+  reason: string,
+  routeAfterWorkflows = false
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'assistant.handed_off',
-    data: { conversationId, reason },
-  })
+  await dispatchEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'assistant.handed_off',
+      data: {
+        conversationId,
+        reason,
+        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
+      },
+    },
+    { rethrow: routeAfterWorkflows }
+  )
 }
 
 export async function dispatchAssistantResolved(
@@ -756,7 +810,7 @@ export async function dispatchAssistantResolved(
 // raised by workflow-sweep.ts's 5-minute tick or the SLA domain's deadline
 // scan, never by a human/system action. No human or service PRINCIPAL causes
 // these — the actor is a fixed, non-attributable marker, distinct from a real
-// service actor (Quinn, an integration) which always carries a principalId.
+// service actor (Quackback AI, an integration) which always carries a principalId.
 // ---------------------------------------------------------------------------
 
 /** The fixed actor every timer-driven trigger carries — there is no
@@ -793,11 +847,14 @@ export async function dispatchConversationCustomerUnresponsive(
   id: string,
   payload: ConversationUnresponsivePayload
 ): Promise<void> {
-  await dispatchEvent({
-    ...timerEventEnvelope(id),
-    type: 'conversation.customer_unresponsive',
-    data: payload,
-  })
+  await dispatchEvent(
+    {
+      ...timerEventEnvelope(id),
+      type: 'conversation.customer_unresponsive',
+      data: payload,
+    },
+    { rethrow: true }
+  )
 }
 
 /** Fire conversation.teammate_unresponsive — mirrors
@@ -806,11 +863,14 @@ export async function dispatchConversationTeammateUnresponsive(
   id: string,
   payload: ConversationUnresponsivePayload
 ): Promise<void> {
-  await dispatchEvent({
-    ...timerEventEnvelope(id),
-    type: 'conversation.teammate_unresponsive',
-    data: payload,
-  })
+  await dispatchEvent(
+    {
+      ...timerEventEnvelope(id),
+      type: 'conversation.teammate_unresponsive',
+      data: payload,
+    },
+    { rethrow: true }
+  )
 }
 
 /**

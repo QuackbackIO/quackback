@@ -118,7 +118,7 @@ function isEnglishIntl(intl: IntlShape): boolean {
 /** The values the seat sentences fill in, with the billing link as `link`. */
 type SeatValues = { link: (chunks: ReactNode[]) => ReactNode }
 
-/** "Adding 3 people needs 12 seats and the plan has 10. Remove 2, or add seats in Plan & billing." */
+/** "Adding 3 people needs 12 seats and the plan has 10. Remove 2, or upgrade your plan." */
 export function seatOverMessage(
   intl: IntlShape,
   adding: number,
@@ -129,7 +129,7 @@ export function seatOverMessage(
     {
       id: 'admin.settings.workspace.addPeople.seatOver',
       defaultMessage:
-        'Adding {people} needs {needed} seats and the plan has {limit}. Remove {excess}, or <link>add seats in Plan & billing</link>.',
+        'Adding {people} needs {needed} seats and the plan has {limit}. Remove {excess}, or <link>upgrade your plan</link>.',
     },
     {
       people: peopleCount(adding, intl),
@@ -141,7 +141,7 @@ export function seatOverMessage(
   )
 }
 
-/** "Adding 3 people needs 3 seats, and 1 is free. Remove 2, or add seats in Plan & billing." */
+/** "Adding 3 people needs 3 seats, and 1 is free. Remove 2, or upgrade your plan." */
 export function seatRefusalMessage(
   intl: IntlShape,
   needed: number,
@@ -152,7 +152,7 @@ export function seatRefusalMessage(
     {
       id: 'admin.settings.workspace.addPeople.seatRefusal',
       defaultMessage:
-        'Adding {people} needs {needed, plural, one {# seat} other {# seats}}, and {free, plural, one {# is} other {# are}} free. Remove {remove}, or <link>add seats in Plan & billing</link>.',
+        'Adding {people} needs {needed, plural, one {# seat} other {# seats}}, and {free, plural, one {# is} other {# are}} free. Remove {remove}, or <link>upgrade your plan</link>.',
     },
     {
       people: peopleCount(needed, intl),

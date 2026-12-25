@@ -1,26 +1,19 @@
 'use client'
 
-import { getIntegrationDisplayName } from './integration-ui'
+import { getIntegrationDisplayName, INTEGRATION_UI } from './integration-ui'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
-import { Label } from '@/components/ui/label'
+import { useBaseUrl } from '@/lib/client/hooks/use-root-context'
+import { normaliseStatusRules, type StatusRule } from '@/lib/shared/status-rules'
+import { StatusRuleEditor } from './status-rule-editor'
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { CopyButton } from '@/components/shared/copy-button'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { adminQueries } from '@/lib/client/queries/admin'
-import {
   useEnableStatusSync,
   useDisableStatusSync,
-  useUpdateStatusMappings,
+  useUpdateStatusRules,
 } from '@/lib/client/mutations'
 import { errorText } from '@/lib/client/error-text'
 
@@ -41,8 +34,6 @@ interface StatusSyncConfigProps {
   isManual?: boolean
 }
 
-const IGNORE_VALUE = '__ignore__'
-
 export function StatusSyncConfig({
   integrationId,
   integrationType,
@@ -53,19 +44,18 @@ export function StatusSyncConfig({
 }: StatusSyncConfigProps) {
   const intl = useIntl()
   const statusSyncEnabled = (config.statusSyncEnabled as boolean) ?? false
-  const existingMappings = (config.statusMappings ?? {}) as Record<string, string | null>
+  const reviewInbound = !!INTEGRATION_UI[integrationType]?.reviewInboundStatus
   const webhookSecret = config.webhookSecret as string | undefined
-
-  const [mappings, setMappings] = useState<Record<string, string | null>>(existingMappings)
-
-  const statusesQuery = useSuspenseQuery(adminQueries.statuses())
-  const quackbackStatuses = statusesQuery.data
+  const baseUrl = useBaseUrl()
+  const [draft, setDraft] = useState<StatusRule[] | null>(null)
+  const [refusal, setRefusal] = useState<{ ruleId: string | null; message: string } | null>(null)
+  const rules = draft ?? normaliseStatusRules(config)
 
   const enableSync = useEnableStatusSync()
   const disableSync = useDisableStatusSync()
-  const updateMappings = useUpdateStatusMappings()
+  const updateRules = useUpdateStatusRules()
 
-  const saving = enableSync.isPending || disableSync.isPending || updateMappings.isPending
+  const saving = enableSync.isPending || disableSync.isPending || updateRules.isPending
 
   const handleSyncToggle = (checked: boolean) => {
     if (checked) {
@@ -75,16 +65,45 @@ export function StatusSyncConfig({
     }
   }
 
-  const handleMappingChange = (externalStatusName: string, quackbackStatusId: string) => {
-    const value = quackbackStatusId === IGNORE_VALUE ? null : quackbackStatusId
-    const newMappings = { ...mappings, [externalStatusName]: value }
-    setMappings(newMappings)
-    updateMappings.mutate({ integrationId, statusMappings: newMappings })
+  const edit = (value: StatusRule[] | null) => {
+    setRefusal(null)
+    setDraft(value)
+  }
+  const save = () => {
+    // Keep legacy rows stable through hydration. The first save makes their
+    // generated UUIDs durable, including across validation and retry.
+    const next = rules.map((rule) =>
+      rule.id.startsWith('legacy:') ? { ...rule, id: crypto.randomUUID() } : rule
+    )
+    edit(next)
+    updateRules.mutate(
+      { integrationId, rules: next },
+      {
+        onSuccess(result) {
+          if (result.ok) {
+            edit(null)
+            return
+          }
+          const message =
+            result.code === 'duplicate'
+              ? intl.formatMessage(
+                  {
+                    id: 'admin.settings.integrations.statusRules.duplicate',
+                    defaultMessage: '{status} already has a rule for this board.',
+                  },
+                  { status: result.externalStatus }
+                )
+              : intl.formatMessage({
+                  id: 'admin.settings.integrations.statusRules.unavailable',
+                  defaultMessage: 'Check the statuses and board, then try again.',
+                })
+          setRefusal({ ruleId: result.ruleId, message })
+        },
+      }
+    )
   }
 
-  const webhookUrl = webhookSecret
-    ? `${window.location.origin}/api/integrations/${integrationType}/webhook`
-    : null
+  const webhookUrl = webhookSecret ? `${baseUrl}/api/integrations/${integrationType}/webhook` : null
 
   return (
     <div className="space-y-6 border-t border-border/50 pt-6">
@@ -94,19 +113,38 @@ export function StatusSyncConfig({
           defaultMessage: 'Status sync',
         })}
         htmlFor="status-sync-toggle"
-        description={intl.formatMessage(
-          {
-            id: 'admin.settings.integrations.statusSyncConfig.description',
-            defaultMessage: 'Apply verified status changes from {name} to linked posts.',
-          },
-          { name: getIntegrationDisplayName(integrationType) }
-        )}
+        badge={
+          statusSyncEnabled && (
+            <span className="text-xs tabular-nums text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.integrations.statusRules.count"
+                defaultMessage="{count, plural, one {# rule} other {# rules}}"
+                values={{ count: rules.length }}
+              />
+            </span>
+          )
+        }
+        description={
+          reviewInbound
+            ? intl.formatMessage({
+                id: 'admin.settings.integrations.statusRules.review',
+                defaultMessage:
+                  'Review incoming changes in Sync history. Posts never change automatically.',
+              })
+            : intl.formatMessage(
+                {
+                  id: 'admin.settings.integrations.statusSyncConfig.description',
+                  defaultMessage: 'Apply verified status changes from {name} to linked posts.',
+                },
+                { name: getIntegrationDisplayName(integrationType) }
+              )
+        }
         control={
           <Switch
             id="status-sync-toggle"
             checked={statusSyncEnabled}
             onCheckedChange={handleSyncToggle}
-            disabled={saving || !enabled}
+            disabled={saving || !enabled || !!draft}
           />
         }
       />
@@ -149,58 +187,18 @@ export function StatusSyncConfig({
         </div>
       )}
 
-      {statusSyncEnabled && externalStatuses.length > 0 && (
-        <div className="space-y-3">
-          <div>
-            <Label className="text-base font-medium">
-              <FormattedMessage
-                id="admin.settings.integrations.statusSyncConfig.statusMapping"
-                defaultMessage="Status mapping"
-              />
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              <FormattedMessage
-                id="admin.settings.integrations.statusSyncConfig.mapExternalStatusesTo"
-                defaultMessage="Map external statuses to Quackback statuses. Unmapped statuses are ignored."
-              />
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            {externalStatuses.map((ext) => (
-              <div
-                key={ext.id}
-                className="flex items-center justify-between gap-4 rounded-lg border border-border/50 p-3"
-              >
-                <span className="text-sm font-medium min-w-0 truncate">{ext.name}</span>
-                <Select
-                  value={mappings[ext.name] ?? IGNORE_VALUE}
-                  onValueChange={(value) => handleMappingChange(ext.name, value)}
-                  disabled={saving || !enabled}
-                >
-                  <SelectTrigger className="w-48">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={IGNORE_VALUE}>
-                      <span className="text-muted-foreground">
-                        <FormattedMessage
-                          id="admin.settings.integrations.statusSyncConfig.ignore"
-                          defaultMessage="Ignore"
-                        />
-                      </span>
-                    </SelectItem>
-                    {quackbackStatuses.map((status) => (
-                      <SelectItem key={status.id} value={status.id}>
-                        {status.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ))}
-          </div>
-        </div>
+      {statusSyncEnabled && (
+        <StatusRuleEditor
+          rules={rules}
+          reviewInbound={reviewInbound}
+          dirty={!!draft}
+          name={getIntegrationDisplayName(integrationType)}
+          externalStatuses={externalStatuses}
+          disabled={saving || !enabled}
+          onEdit={edit}
+          onSave={save}
+          refusal={refusal}
+        />
       )}
 
       {saving && (
@@ -215,10 +213,10 @@ export function StatusSyncConfig({
         </div>
       )}
 
-      {(enableSync.isError || disableSync.isError || updateMappings.isError) && (
+      {(enableSync.isError || disableSync.isError || updateRules.isError) && (
         <div className="text-sm text-destructive">
           {errorText(
-            enableSync.error ?? disableSync.error ?? updateMappings.error,
+            enableSync.error ?? disableSync.error ?? updateRules.error,
             intl.formatMessage({
               id: 'admin.settings.integrations.statusSyncConfig.saveFailed',
               defaultMessage: 'Failed to save changes',

@@ -71,8 +71,7 @@ function pausedCapSentence(intl: IntlShape, issue: { key: string; used: number; 
       return intl.formatMessage(
         {
           id: 'admin.planLimits.paused.helpCenterLanguages',
-          defaultMessage:
-            '{count, plural, one {# help center language is} other {# help center languages are}} locked.',
+          defaultMessage: '{count, plural, one {# language is} other {# languages are}} locked.',
         },
         { count }
       )

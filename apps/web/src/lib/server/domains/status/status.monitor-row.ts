@@ -9,7 +9,7 @@ import type { MonitorCheckInput } from '@/lib/shared/status-monitor-config'
 import { decodeCheckSecrets, type CheckSecrets } from './prober/prober-assignments'
 import { heartbeatPingUrl } from './status.heartbeat'
 import { inboundMappingOf, inboundWebhookUrl } from './status.inbound-alert'
-import { heartbeatGraceSeconds } from './status.monitor-config'
+import { heartbeatGraceSeconds, monitorHttpOrigin } from './status.monitor-config'
 import type { StatusComponentRow } from './status.types'
 
 const log = logger.child({ component: 'status-monitors' })
@@ -34,8 +34,10 @@ export function toComponentRow(row: ComponentRecord): StatusComponentRow {
   // A heartbeat's config holds only its grace period and an inbound alert
   // monitor's only its mapping, each returned on its own; an HTTP check kept
   // from before a switch is not shown.
-  const { graceSeconds: _grace, inbound: _mapping, ...check } = row.checkConfig ?? {}
+  const { graceSeconds, inbound: _mapping, ...check } = row.checkConfig ?? {}
   const mapping = inbound ? inboundMappingOf(row.checkConfig) : null
+  const secrets = openSecrets(row)
+  const secretHeaderNames = (secrets?.headers ?? []).map((h) => h.name)
   return {
     id: row.id,
     groupId: row.groupId,
@@ -64,12 +66,19 @@ export function toComponentRow(row: ComponentRecord): StatusComponentRow {
       !heartbeat && !inbound && row.checkConfig
         ? {
             ...(check as MonitorCheckInput),
-            secretHeaderNames: (openSecrets(row)?.headers ?? []).map((h) => h.name),
+            secretHeaderNames,
           }
         : null,
+    // The previous URL, path, query, body and secret values stay off the push
+    // monitor. Its editor needs the origin and names to test the same request
+    // that saving a switch back to HTTP would run.
+    ...((heartbeat || inbound) && secretHeaderNames.length > 0
+      ? { retainedHttpAuth: { origin: monitorHttpOrigin(check), secretHeaderNames } }
+      : {}),
     graceSeconds: heartbeat ? heartbeatGraceSeconds(row) : null,
+    ...(heartbeat ? { automaticGrace: graceSeconds == null } : {}),
     inboundAlert: mapping
-      ? { ...mapping, hasSigningSecret: Boolean(openSecrets(row)?.signingSecret) }
+      ? { ...mapping, hasSigningSecret: Boolean(secrets?.signingSecret) }
       : null,
   }
 }

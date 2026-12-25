@@ -59,6 +59,7 @@ const SWEEP = [
   '/admin/settings/ai/actions',
   '/admin/settings/workflows',
   '/admin/settings/general',
+  '/admin/settings/languages',
   '/admin/settings/domains',
   '/admin/settings/members',
   '/admin/settings/members/roles/new',
@@ -325,6 +326,9 @@ test.describe('the admin pages in the teammate language', { tag: '@isolated' }, 
           // Portuguese "Use" (as in "Use o código") starts a sentence split
           // around code, and reads the same as the English button.
           ...(locale === 'pt-br' ? ['Use'] : []),
+          // The Russian integration catalogue uses this complete compound.
+          // Standalone English "push" should still fail the scan.
+          ...(locale === 'ru' ? ['push-уведомления'] : []),
           MADE_NAMES,
           PROVIDER_NAMES,
           ...PROVIDER_TERMS,

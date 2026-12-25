@@ -39,6 +39,11 @@ export const EMAIL_CAP_WINDOW_MS = 24 * 60 * MINUTE_MS
  */
 const VERIFIABLE_CHECK_TYPES: readonly string[] = [...PROBED_CHECK_TYPES, 'heartbeat', 'inbound']
 
+/** Whether the posting process has a fresh check for a monitor of this check type. */
+export function hasFreshCheck(checkType: string): boolean {
+  return VERIFIABLE_CHECK_TYPES.includes(checkType)
+}
+
 /** What the sweep needs besides this database: sources, leases, ingest, the fresh check, the cap. */
 export interface EscalationDeps extends GuardFactDeps {
   /** The workspace's daily auto-post email cap. */
@@ -64,7 +69,7 @@ export function guardMonitor(monitor: ComponentRow): NonNullable<PostGuardFacts[
     pausedAt: monitor.pausedAt,
     deletedAt: monitor.deletedAt,
     hidden: monitor.visibility === 'hidden',
-    verifiable: VERIFIABLE_CHECK_TYPES.includes(monitor.checkType),
+    verifiable: hasFreshCheck(monitor.checkType),
     configRevision: monitor.configRevision,
     firstUpAt: monitor.firstUpAt,
   }

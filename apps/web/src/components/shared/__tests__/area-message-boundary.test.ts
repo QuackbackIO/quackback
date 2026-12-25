@@ -29,7 +29,6 @@ const NEVER_SHOWN = new Set<string>([
 const SHOWN_BY: { area: MessageArea; marker: RegExp }[] = [
   { area: 'twoFactor', marker: /<(ChallengeStep|EnrollSteps)\b/ },
   { area: 'notificationText', marker: /<NotificationItem\b/ },
-  { area: 'languageSettings', marker: /<(LanguageCard|MainLanguageRow)\b/ },
 ]
 
 /**

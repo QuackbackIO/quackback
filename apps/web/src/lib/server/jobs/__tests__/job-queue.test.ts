@@ -6,8 +6,10 @@
  * constraint on lease shape are all *database* behaviour; a test double would
  * assert that the strings I wrote are the strings I wrote.
  *
- * The suite is scoped to unique queue names because `DATABASE_URL` points every
- * worktree on this machine at one shared `quackback_test`.
+ * Queue names are unique per test, and the suite runs on a database of its
+ * own: the reaper and the prune act on every queue's rows, so on the shared
+ * test database they would requeue, fail or delete the rows of the suites
+ * running beside this one.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -20,6 +22,13 @@ import {
   testSql,
   uniqueQueue,
 } from './harness'
+import { OWN_DATABASE_TIMEOUT_MS, createOwnDatabase, dropOwnDatabase } from './own-database'
+
+// The suite's own database (see ./own-database).
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('./own-database')
+  return claimOwnDatabase('job_queue')
+})
 
 // The primitive resolves `db` through the app's proxy; point it at the
 // harness's own committing connection. Lazily, via a proxy of the same shape as
@@ -80,8 +89,9 @@ const signaled: string[] = []
 let unsubCommit: (() => void) | undefined
 
 beforeAll(async () => {
+  await createOwnDatabase(own)
   await ensureJobQueueSchema()
-})
+}, OWN_DATABASE_TIMEOUT_MS)
 
 beforeEach(() => {
   signaled.length = 0
@@ -97,7 +107,8 @@ afterEach(() => {
 afterAll(async () => {
   await cleanupQueues(created)
   await closeHarness()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 const LEASE = 30_000
 

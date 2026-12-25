@@ -19,7 +19,9 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
   AssignValidationErrorSchema,
+  NOTE_MENTION_DESCRIPTION,
 } from './common'
+import { validationErrors } from './errors'
 import { CONVERSATION_STATUSES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import { ConversationSchema, MessageSchema, ConversationTagSchema } from './conversations'
 
@@ -113,6 +115,7 @@ registerPath('/conversations/{conversationId}/reply', {
         },
       },
       ...convWriteErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })
@@ -122,7 +125,8 @@ registerPath('/conversations/{conversationId}/note', {
   post: {
     tags: ['Conversations'],
     summary: 'Add an internal note to a conversation',
-    description: 'Add an agent-only internal note (never visible to the visitor).',
+    description:
+      'Add an agent-only internal note (never visible to the visitor). ' + NOTE_MENTION_DESCRIPTION,
     parameters: [conversationIdParam],
     requestBody: {
       required: true,
@@ -136,6 +140,7 @@ registerPath('/conversations/{conversationId}/note', {
         },
       },
       ...convWriteErrorResponses,
+      ...validationErrors('FILE_EXPIRED'),
     },
   },
 })
@@ -171,7 +176,7 @@ registerPath('/conversations/{conversationId}/assign', {
     tags: ['Conversations'],
     summary: 'Assign a conversation',
     description:
-      'Assign to a teammate, or pass null to unassign. An assignee who is not a teammate is refused with 400 INVALID_ASSIGNEE.',
+      'Assign to a teammate, or pass null to unassign. Choose an active teammate who can view assigned conversations. Other assignees are refused with 400 INVALID_ASSIGNEE.',
     parameters: [conversationIdParam],
     requestBody: {
       required: true,
@@ -188,7 +193,7 @@ registerPath('/conversations/{conversationId}/assign', {
       },
       ...convWriteErrorResponses,
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
     },

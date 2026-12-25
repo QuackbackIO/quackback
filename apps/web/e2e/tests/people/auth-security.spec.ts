@@ -63,7 +63,7 @@ test.describe('recovery codes', () => {
       expect(listed.raw).not.toContain(first[0])
 
       const audit = (await audits('sso.recovery_codes.generated', { email: mate.email, since }))[0]
-      expect(audit.metadata).toEqual({ count: 10 })
+      expect(audit.metadata).toEqual({ count: 10, actorRoleName: 'Admin' })
       expect(audit.target_type).toBe('user')
 
       // A second batch replaces the unused first one.

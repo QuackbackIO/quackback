@@ -278,7 +278,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
       changelog: flags.changelog,
       feedback: flags.feedback,
       integrations: tierLimits.features.integrations,
-      // Quinn can answer only on a plan that includes it and with a model configured.
+      // Quackback AI can answer only on a plan that includes it and with a model configured.
       assistant: assistantEntitled && isAssistantConfigured(),
     },
   }

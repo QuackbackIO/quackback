@@ -146,6 +146,9 @@ describe.skipIf(!fixture.available)('public uptime cache (execution-level)', () 
     expect(build).toHaveBeenCalledTimes(1)
     for (const read of reads) expect(read).toEqual(reads[0])
     expect(reads[0].map((s) => s.componentId)).toEqual([manual, heartbeat])
+    // A different request order still reuses both cached series.
+    const reversed = await getUptimeSeries(ANONYMOUS_ACTOR, [heartbeat, manual])
+    expect(reversed.map((s) => s.componentId)).toEqual([heartbeat, manual])
     // A subset is served from the same build.
     await getUptimeSeries(ANONYMOUS_ACTOR, [heartbeat])
     expect(build).toHaveBeenCalledTimes(1)

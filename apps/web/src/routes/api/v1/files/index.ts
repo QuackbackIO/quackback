@@ -4,6 +4,7 @@ import {
   createdResponse,
   errorResponse,
   handleDomainError,
+  internalErrorResponse,
 } from '@/lib/server/domains/api/responses'
 import { FILE_UPLOAD_PERMISSIONS } from '@/lib/shared/files/upload-permissions'
 import type { FileRejection } from '@/lib/server/domains/files/files.service'
@@ -43,7 +44,6 @@ export const Route = createFileRoute('/api/v1/files/')({
           const uploadResponse = await handleFileUploadRequest(request, {
             source: 'api',
             uploadedById: auth.principalId,
-            unverifiedSender: false,
           })
 
           const body = (await uploadResponse.json().catch(() => null)) as
@@ -61,6 +61,7 @@ export const Route = createFileRoute('/api/v1/files/')({
           if (uploadResponse.status === 201) {
             return createdResponse({ ...body, expiresAt })
           }
+          if (uploadResponse.status === 500) return internalErrorResponse('Upload failed')
 
           const message =
             body && typeof body === 'object' && 'error' in body ? body.error : 'Upload failed'

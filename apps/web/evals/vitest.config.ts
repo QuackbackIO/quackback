@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testDatabaseEnv } from '../src/lib/server/__tests__/test-database'
 
 /**
  * Minimal .env loader so the app config (validated on first access) is populated
@@ -28,7 +29,7 @@ function loadDotenv(file: string): Record<string, string> {
 }
 
 /**
- * Standalone Vitest project for the Quinn golden eval set (QUINN-TWO-AGENT-SPEC
+ * Standalone Vitest project for the Quackback AI golden eval set (QUINN-TWO-AGENT-SPEC
  * §7). Deliberately NOT picked up by `bun run test`:
  *
  *  - The root and app vitest configs glob `**\/*.test.ts`; eval scenarios use
@@ -42,6 +43,15 @@ function loadDotenv(file: string): Record<string, string> {
  * populated:
  *
  *   bun --env-file=.env vitest run --config apps/web/evals/vitest.config.ts
+ *
+ * The scenarios run in the database TEST_DATABASE_URL names (never the
+ * development database), which must be migrated and seeded. Seeding puts demo
+ * rows in it, and the unit suites expect empty tables, so give this run a
+ * test database of its own instead of the one `bun run test` uses:
+ *
+ *   export TEST_DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/quackback_test_evals
+ *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate
+ *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:seed
  *
  * Filter to a subset with `-t`, e.g. `-t "01"` or `-t "customer_support"`.
  */
@@ -75,6 +85,9 @@ export default defineConfig({
           .map((key) => [key, process.env[key]!])
       ),
       BASE_URL: process.env.BASE_URL ?? dotenv.BASE_URL ?? 'http://localhost:3000',
+      // The fixture runs the scenarios in TEST_DATABASE_URL. DATABASE_URL in
+      // the workers is that database too, never the development one.
+      ...testDatabaseEnv({ ...dotenv, ...process.env }),
     },
   },
   esbuild: {

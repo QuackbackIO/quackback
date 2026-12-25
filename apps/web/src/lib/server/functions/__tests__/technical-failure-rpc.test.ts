@@ -10,7 +10,12 @@ import './_server-fn-rpc'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { ConflictError, ServiceUnavailableError } from '@/lib/shared/errors'
-import { UNEXPECTED_ERROR_MESSAGE, errorReferenceOf } from '@/lib/shared/error-reference'
+import {
+  DATABASE_UNAVAILABLE_MESSAGE,
+  UNEXPECTED_ERROR_MESSAGE,
+  errorReferenceOf,
+} from '@/lib/shared/error-reference'
+import { trackDatabaseAvailability } from '@/lib/server/database-unavailable'
 
 const { createServerFnRpc } = await import('./_server-fn-rpc')
 
@@ -44,6 +49,17 @@ beforeAll(async () => {
       syscall: 'connect',
     })
   })
+  define('restart', () => {
+    throw new DrizzleQueryError(
+      'select "email" from "principals" where "email" = $1',
+      ['dana@acme.com'],
+      Object.assign(new Error('connect ECONNREFUSED 10.0.4.17:5432'), {
+        code: 'ECONNREFUSED',
+        errno: -111,
+        syscall: 'connect',
+      })
+    )
+  })
   define('bug', () => {
     const missing = undefined as unknown as { settings: { name: string } }
     throw new Error(missing.settings.name)
@@ -75,6 +91,22 @@ describe('a failing server function, as the browser sees it in production', () =
       expect(errorReferenceOf(error)).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
     }
   )
+
+  it('says the service is briefly unavailable while the database restarts', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const tracked = await trackDatabaseAvailability(() => failure('restart'))
+    expect(tracked.result).toBeInstanceOf(Error)
+    expect(tracked.result?.message).toBe(DATABASE_UNAVAILABLE_MESSAGE)
+    expect(errorReferenceOf(tracked.result)).toBeNull()
+    // Noted on the request, which is what lets the server entry answer 503.
+    expect(tracked.databaseUnavailable).toBe(true)
+  })
+
+  it('notes nothing for a failure that is not the database restarting', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const tracked = await trackDatabaseAvailability(() => failure('network'))
+    expect(tracked.databaseUnavailable).toBe(false)
+  })
 
   it('delivers a message written for a person as written', async () => {
     vi.stubEnv('NODE_ENV', 'production')

@@ -57,8 +57,14 @@ import {
   type PersonChip,
   type RoleChoice,
 } from '@/components/admin/settings/team/add-people'
-import { RoleNotes, RoleSelect, useRoleChoice } from '@/components/admin/settings/team/role-select'
+import {
+  RoleNotes,
+  RoleSelect,
+  useCanGrantRole,
+  useRoleChoice,
+} from '@/components/admin/settings/team/role-select'
 import { toastError } from '@/lib/client/error-notice'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { addRefusalText, type AddRefusalShown } from './add-refusal-words'
 
 const SEARCH_DEBOUNCE_MS = 250
@@ -172,7 +178,8 @@ function AddPeopleForm({
     initialPerson ? [{ kind: 'person', ...initialPerson }] : []
   )
   const [query, setQuery] = useState('')
-  const [roleValue, setRoleValue] = useState<string>('member')
+  const canGrant = useCanGrantRole(canGrantAdmin)
+  const [roleValue, setRoleValue] = useState(() => (canGrant('member') ? 'member' : ''))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<
     | (AddRefusalShown & {
@@ -187,6 +194,7 @@ function AddPeopleForm({
   )
 
   const role = useRoleChoice(roleValue)
+  const roleUnavailable = !canGrant(roleValue)
 
   const { data: seats } = useQuery({
     queryKey: ['settings', 'team', 'seats'],
@@ -225,7 +233,7 @@ function AddPeopleForm({
   }
 
   const submit = async () => {
-    if (chips.length === 0 || seatCheck?.over) return
+    if (roleUnavailable || chips.length === 0 || seatCheck?.over) return
     setSubmitting(true)
     setError(null)
     try {
@@ -246,6 +254,7 @@ function AddPeopleForm({
           principalId: result.principalId,
           needed: result.needed,
           free: result.free,
+          remaining: result.remaining,
         })
         return
       }
@@ -293,7 +302,7 @@ function AddPeopleForm({
 
   const over = seatCheck?.over ?? false
   const seatError = error?.code === 'SEAT_LIMIT'
-  const roleError = error?.code === 'GRANT_CEILING'
+  const roleError = (roleValue !== '' && roleUnavailable) || error?.code === 'GRANT_CEILING'
 
   return (
     <form
@@ -329,10 +338,10 @@ function AddPeopleForm({
             setRoleValue(v)
             if (roleError) setError(null)
           }}
-          canGrantAdmin={canGrantAdmin}
+          canGrant={canGrant}
           invalid={roleError}
         />
-        <RoleNotes role={role} refused={roleError} />
+        {roleValue && <RoleNotes role={role} refused={roleError} />}
       </div>
 
       {seatCheck && (
@@ -343,7 +352,7 @@ function AddPeopleForm({
         />
       )}
 
-      {chips.length > 0 && !over && (
+      {roleValue && chips.length > 0 && !over && (
         <ul
           aria-label={intl.formatMessage({
             id: 'admin.settings.workspace.addPeopleDialog.whatHappens',
@@ -364,7 +373,10 @@ function AddPeopleForm({
             defaultMessage="Cancel"
           />
         </Button>
-        <Button type="submit" disabled={chips.length === 0 || over || submitting}>
+        <Button
+          type="submit"
+          disabled={roleUnavailable || chips.length === 0 || over || submitting}
+        >
           {submitting
             ? intl.formatMessage({
                 id: 'admin.settings.workspace.addPeopleDialog.adding',
@@ -442,6 +454,8 @@ function SeatMeter({
   serverRefused: { needed?: number; free?: number } | null
 }) {
   const intl = useIntl()
+  // Plan & billing opens only for billing.manage: others read the words, no link.
+  const link = useCanChangePlan() ? billingLink : plainChunks
   const over = check.over
   const percent =
     check.limit != null && check.limit > 0 ? Math.min(100, (check.needed / check.limit) * 100) : 0
@@ -493,27 +507,31 @@ function SeatMeter({
       </div>
       {over ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
-          {seatOverMessage(intl, adding, check, { link: billingLink })}
+          {seatOverMessage(intl, adding, check, { link })}
         </p>
       ) : serverRefused ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
           {serverRefused.needed != null && serverRefused.free != null ? (
             seatRefusalMessage(intl, serverRefused.needed, serverRefused.free, {
-              link: billingLink,
+              link,
             })
           ) : (
             <FormattedMessage
               id="admin.settings.workspace.addPeopleDialog.noSeatsLeft"
               defaultMessage={
-                'The plan has no seats left for {people}. Remove someone, or <link>add seats in Plan & billing</link>.'
+                'The plan has no seats left for {people}. Remove someone, or <link>upgrade your plan</link>.'
               }
-              values={{ people: peopleCount(adding, intl), link: billingLink }}
+              values={{ people: peopleCount(adding, intl), link }}
             />
           )}
         </p>
       ) : null}
     </div>
   )
+}
+
+function plainChunks(chunks: ReactNode[]) {
+  return <>{chunks}</>
 }
 
 function billingLink(chunks: ReactNode[]) {

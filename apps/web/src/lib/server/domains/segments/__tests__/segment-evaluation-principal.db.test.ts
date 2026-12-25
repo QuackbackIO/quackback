@@ -23,10 +23,20 @@ import {
   type SegmentRules,
 } from '@/lib/server/db'
 
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
-}))
+// Counts the transactions the code under test opens on the global `db`.
+const opened = vi.hoisted(() => ({ transactions: 0 }))
+vi.mock('@/lib/server/db', async (importOriginal) => {
+  const { guardedTestDb } = await import('@/lib/server/__tests__/db-test-fixture')
+  return {
+    ...(await importOriginal<typeof import('@/lib/server/db')>()),
+    db: new Proxy(guardedTestDb, {
+      get(target, prop) {
+        if (prop === 'transaction') opened.transactions += 1
+        return Reflect.get(target, prop)
+      },
+    }),
+  }
+})
 
 const notify = vi.hoisted(() => ({ calls: [] as unknown[][] }))
 vi.mock('@/lib/server/integrations/user-sync-notify', () => ({
@@ -59,7 +69,6 @@ vi.mock('@/lib/server/logger', () => {
 
 import { evaluateDynamicSegmentsForPrincipal } from '../segment-person.evaluation'
 import { EVERY_PERSON_FIELD, type PersonField } from '../segment-person-fields'
-import * as segmentService from '../segment.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -111,6 +120,14 @@ const planIs = (value: string): SegmentRules => ({
   match: 'all',
   conditions: [{ attribute: 'plan', operator: 'eq', value }],
 })
+
+async function addMembership(
+  principalId: PrincipalId,
+  segmentId: SegmentId,
+  addedBy: 'dynamic' | 'manual'
+): Promise<void> {
+  await testDb.insert(userSegments).values({ principalId, segmentId, addedBy })
+}
 
 async function membership(principalId: PrincipalId, segmentId: SegmentId) {
   const rows = await testDb
@@ -373,29 +390,80 @@ describe.skipIf(!fixture.available)('evaluateDynamicSegmentsForPrincipal (real D
       ).resolves.toEqual({ added: [], removed: [], deferred: [] })
       for (const id of bad) expect(await membership(principalId, id)).toBe('dynamic')
     })
+  })
 
-    it('skips a segment whose rules went wrong between the first read and the lock', async () => {
+  describe('many segments for one person', () => {
+    it('settles them all in one transaction', async () => {
       const plan = `pro-${suffix()}`
-      const seg = await seedSegment(planIs(plan))
+      const joins: SegmentId[] = []
+      const leaves: SegmentId[] = []
+      const stays: SegmentId[] = []
+      for (let i = 0; i < 6; i++) joins.push(await seedSegment(planIs(plan)))
+      for (let i = 0; i < 6; i++) leaves.push(await seedSegment(planIs(`other-${suffix()}`)))
+      for (let i = 0; i < 6; i++) stays.push(await seedSegment(planIs(plan)))
       const { principalId } = await seedPerson({ metadata: { plan } })
-      const realGetSegment = segmentService.getSegment
-      const spy = vi
-        .spyOn(segmentService, 'getSegment')
-        .mockImplementation(async (id, executor) => {
-          const segment = await realGetSegment(id, executor)
-          return segment && { ...segment, rules: { match: 'all', conditions: 'oops' } as never }
-        })
-      try {
-        await expect(
-          evaluateDynamicSegmentsForPrincipal(principalId, ['metadata_key:plan'])
-        ).resolves.toEqual({ added: [], removed: [], deferred: [] })
-      } finally {
-        spy.mockRestore()
-      }
-      expect(logged.warn.map((args) => args[0])).toEqual([{ segment_id: seg }])
+      for (const id of leaves) await addMembership(principalId, id, 'dynamic')
+      for (const id of stays) await addMembership(principalId, id, 'manual')
+
+      opened.transactions = 0
+      const result = await evaluateDynamicSegmentsForPrincipal(principalId, ['metadata_key:plan'])
+      expect([...result.added].sort()).toEqual([...joins].sort())
+      expect([...result.removed].sort()).toEqual([...leaves].sort())
+      expect(result.deferred).toEqual([])
+      expect(opened.transactions).toBe(1)
+      for (const id of joins) expect(await membership(principalId, id)).toBe('dynamic')
+      for (const id of leaves) expect(await membership(principalId, id)).toBeNull()
+      for (const id of stays) expect(await membership(principalId, id)).toBe('manual')
+      expect(notify.calls).toHaveLength(12)
       expect(logged.error).toEqual([])
     })
+
+    it('still settles the rest when one rule cannot be evaluated for this person', async () => {
+      // A numeric comparison on a key where this person holds text fails in the
+      // database, for this person, on every write.
+      const secret = `tier-${suffix()}`
+      const bad = await seedSegment({
+        match: 'all',
+        conditions: [{ attribute: 'metadata_key', metadataKey: 'plan', operator: 'gt', value: 5 }],
+      })
+      const good = [await seedSegment(planIs(secret)), await seedSegment(planIs(secret))]
+      const gone = await seedSegment(planIs(`other-${suffix()}`))
+      const { principalId } = await seedPerson({ metadata: { plan: secret } })
+      await addMembership(principalId, gone, 'dynamic')
+
+      const result = await evaluateDynamicSegmentsForPrincipal(principalId, ['metadata_key:plan'])
+      expect([...result.added].sort()).toEqual([...good].sort())
+      expect(result.removed).toEqual([gone])
+      expect(result.deferred).toEqual([])
+      expect(await membership(principalId, bad)).toBeNull()
+
+      // One line, for the bad segment, saying what kind of failure and nothing
+      // of what the person holds or the rule compares.
+      expect(logged.error).toHaveLength(1)
+      expect(logged.error[0]![0]).toEqual({
+        error_name: expect.any(String),
+        error_code: expect.stringMatching(/^22/),
+        segment_id: bad,
+        principal_id: principalId,
+      })
+      expect(JSON.stringify(logged.error)).not.toContain(secret)
+      // And one line saying the person's segments went one at a time, which
+      // is what the whole write then costs.
+      expect(logged.warn).toEqual([
+        [
+          {
+            error_name: expect.any(String),
+            error_code: expect.stringMatching(/^22/),
+            principal_id: principalId,
+            segments: 4,
+          },
+          'segments for person could not be evaluated together; evaluating one at a time',
+        ],
+      ])
+      expect(JSON.stringify(logged.warn)).not.toContain(secret)
+    })
   })
+
   describe('stored rules that name something the evaluator does not know', () => {
     // Names every object inherits: a lookup that is not own-key-only finds a function.
     const inherited = ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']

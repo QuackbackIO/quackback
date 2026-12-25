@@ -6,10 +6,21 @@ import {
   createCommentSchema,
   reactionSchema,
 } from '@/lib/shared/schemas/comments'
+import { PORTAL_ACCESS_REFUSAL } from '@/lib/shared/widget/portal-access-refusal'
+
+/**
+ * The widget's portal gate, loaded on the server only: a private portal
+ * refuses these writes, as a value, for a caller it turns away.
+ */
+async function widgetPortalOpen(): Promise<boolean> {
+  const { isPortalOpenToWidgetRequest } = await import('@/lib/server/widget/portal-gate')
+  return isPortalOpenToWidgetRequest()
+}
 
 export const widgetCreateCommentFn = createServerFn({ method: 'POST' })
   .validator(createCommentSchema)
   .handler(async ({ data }) => {
+    if (!(await widgetPortalOpen())) return PORTAL_ACCESS_REFUSAL
     const { requireWidgetAuth } = await import('../widget-auth')
     const { runCreateComment } = await import('../comments')
     return runCreateComment(await requireWidgetAuth(), data)
@@ -18,6 +29,7 @@ export const widgetCreateCommentFn = createServerFn({ method: 'POST' })
 export const widgetAddReactionFn = createServerFn({ method: 'POST' })
   .validator(addReactionSchema)
   .handler(async ({ data }) => {
+    if (!(await widgetPortalOpen())) return PORTAL_ACCESS_REFUSAL
     const { requireWidgetAuth } = await import('../widget-auth')
     const { runAddReaction } = await import('../comments')
     return runAddReaction(await requireWidgetAuth(), data)
@@ -26,6 +38,7 @@ export const widgetAddReactionFn = createServerFn({ method: 'POST' })
 export const widgetRemoveReactionFn = createServerFn({ method: 'POST' })
   .validator(reactionSchema)
   .handler(async ({ data }) => {
+    if (!(await widgetPortalOpen())) return PORTAL_ACCESS_REFUSAL
     const { requireWidgetAuth } = await import('../widget-auth')
     const { runRemoveReaction } = await import('../comments')
     return runRemoveReaction(await requireWidgetAuth(), data)

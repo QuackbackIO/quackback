@@ -131,7 +131,7 @@ export interface CreateTicketCoreOptions {
  *   | conversation.created webhooks   | FIRE     | (both ride emitConversationCreated below)
  *   | notifyConversationStarted       | SUPPRESS | the requester just filed the ticket — noise
  *   | auto-routing                    | SUPPRESS | the ticket's born-owned assignee rules govern
- *   | Quinn (assistant turn)          | SUPPRESS | pair conversations are gated out of the
+ *   | Quackback AI (assistant turn)          | SUPPRESS | pair conversations are gated out of the
  *   |                                 |          | assistant at the dispatch site
  *   |                                 |          | (conversation.service.ts), at intake AND on
  *   |                                 |          | every later visitor message
@@ -174,14 +174,6 @@ export async function createTicketCore(
     throw new InternalError('NO_DEFAULT_STATUS', 'No default ticket status is configured')
   }
 
-  // CONVERGENCE PHASE 4 derivation: when a registry type is chosen, its
-  // category IS tickets.type (a mismatched explicit category is rejected);
-  // without one the legacy explicit-category path stands.
-  const resolvedType = await resolveTicketTypeForCreate({
-    ticketTypeId: input.ticketTypeId,
-    category: input.type,
-  })
-
   // Same sanitize/validate idioms as insertTicketMessage (ticket-message.service):
   // sanitize the doc, cap/validate attachments, derive the plaintext mirror from
   // the doc when the raw description is blank, and let a text-less rich doc
@@ -205,25 +197,31 @@ export async function createTicketCore(
   const hasOpeningMessage =
     !!resolvedDescription.trim() || openingAttachments.length > 0 || !!fallbackLabel
 
-  // CONVERGENCE PHASE 1b (see the doc header for the full contract + gating
-  // table): only the flagged customer-intake paths, and only a CUSTOMER ticket
-  // WITH a requester, gain a backing conversation. Everything else (agent
-  // standalone create, back-office/tracker, requester-less API/MCP creates)
-  // takes the legacy shape unchanged.
-  const wantsBackingConversation =
-    input.withBackingConversation === true &&
-    resolvedType.category === 'customer' &&
-    !!input.requesterPrincipalId
-  // The opening message rides the Phase 1a redirect onto the backing
-  // conversation AFTER commit — except the un-attributable edge: an
-  // agent-authored opening whose actor carries no principal id (a bare service
-  // actor; every real API/MCP actor resolves one) can't be attributed by the
-  // redirect's delegates, so it keeps the legacy in-transaction ticket-parented
-  // insert, which the union loader reads identically.
-  const openingViaRedirect =
-    wantsBackingConversation && hasOpeningMessage && (filedByRequester || !!actor.principalId)
-
   const created = await db.transaction(async (tx) => {
+    // Read and hold the type before choosing the category or creating its
+    // conversation. A concurrent move must finish first or see this ticket.
+    const resolvedType = await resolveTicketTypeForCreate(
+      { ticketTypeId: input.ticketTypeId, category: input.type },
+      tx
+    )
+    // CONVERGENCE PHASE 1b (see the doc header for the full contract + gating
+    // table): only the flagged customer-intake paths, and only a CUSTOMER ticket
+    // WITH a requester, gain a backing conversation. Everything else (agent
+    // standalone create, back-office/tracker, requester-less API/MCP creates)
+    // takes the legacy shape unchanged.
+    const wantsBackingConversation =
+      input.withBackingConversation === true &&
+      resolvedType.category === 'customer' &&
+      !!input.requesterPrincipalId
+    // The opening message rides the Phase 1a redirect onto the backing
+    // conversation AFTER commit — except the un-attributable edge: an
+    // agent-authored opening whose actor carries no principal id (a bare service
+    // actor; every real API/MCP actor resolves one) can't be attributed by the
+    // redirect's delegates, so it keeps the legacy in-transaction ticket-parented
+    // insert, which the union loader reads identically.
+    const openingViaRedirect =
+      wantsBackingConversation && hasOpeningMessage && (filedByRequester || !!actor.principalId)
+
     // PHASE 1b (1/3): the backing conversation FIRST, so the pair is
     // identity-consistent by construction — visitorPrincipalId IS the ticket's
     // requester. (Legacy edge, NOT this phase: a pre-1a pair can have
@@ -232,7 +230,7 @@ export async function createTicketCore(
     // 'ticket_form': the row arrived on a ticket intake form — the
     // non-widget source keeps shouldConsiderAssistant's widget-source gate
     // from matching, a defense-in-depth layer under the primary pair-link
-    // Quinn gate (conversation.service.ts). waitingSince/visitorLastReadAt start at the
+    // Quackback AI gate (conversation.service.ts). waitingSince/visitorLastReadAt start at the
     // intake instant — the requester just acted and is waiting on the team;
     // the opening-message pipeline below overwrites both with its own
     // message-time stamps when there is one.
@@ -337,7 +335,7 @@ export async function createTicketCore(
         .limit(1)
       if (creator) await subscribeToTicket(creatorWatcher, ticket.id, 'manual', { tx })
     }
-    return { ticket, backingConversation }
+    return { ticket, backingConversation, openingViaRedirect }
   })
 
   // PHASE 1b post-commit, backing conversations only — the side-effect gating
@@ -345,13 +343,13 @@ export async function createTicketCore(
   // conversation.created handler dispatched below finds the full opening
   // context, the same guarantee the native messenger flow's ordering gives),
   // then emitConversationCreated (default SLA, then workflows + webhooks
-  // FIRE), then the SLA handoff. The suppressed three (started-notify, auto-routing, Quinn) are
-  // simply never invoked here; Quinn is additionally gated at the
+  // FIRE), then the SLA handoff. The suppressed three (started-notify, auto-routing, Quackback AI) are
+  // simply never invoked here; Quackback AI is additionally gated at the
   // conversation.service dispatch site for every later visitor message.
   let ticket: Ticket = created.ticket
   if (created.backingConversation) {
     const backingConversation = created.backingConversation
-    if (openingViaRedirect) {
+    if (created.openingViaRedirect) {
       // The opening message through the insertTicketMessage choke point: the
       // Phase 1a redirect lands it on the conversation with the full write
       // pipeline (last-message denorm, wait clock, read stamps,

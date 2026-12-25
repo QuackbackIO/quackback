@@ -44,6 +44,7 @@ export function HelpCenterList() {
       search: filters.search,
       sort: filters.sort,
       languages: filters.languages,
+      language: filters.language,
     }),
     enabled: false,
   })

@@ -143,12 +143,20 @@ const setWebsiteAvailabilitySchema = z.object({
   availability: assistantAvailabilitySchema,
 })
 
-/** The websites, each with its page count, failed pages and last sync. */
+/**
+ * The websites, each with its page count, failed pages and last sync, and the
+ * notices for new websites removed because their crawl found nothing new.
+ */
 export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug('list websites')
   assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
-  const { listWebsites } = await import('@/lib/server/domains/assistant/web-source.service')
-  return listWebsites()
+  const [{ listWebsites }, { listWebsiteDropNotices }] = await Promise.all([
+    import('@/lib/server/domains/assistant/web-source.service'),
+    import('@/lib/server/domains/assistant/website-drop-notices'),
+  ])
+  // One read, so a website and the notice saying why it left change together.
+  const [websites, dropNotices] = await Promise.all([listWebsites(), listWebsiteDropNotices()])
+  return { websites, dropNotices }
 })
 
 /** Sync now. Takes what changing the website takes: every assistant it or a page is on. */

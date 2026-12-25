@@ -8,6 +8,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CopyButton } from '@/components/shared/copy-button'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
+import { usePermissions, useUserRole } from '@/lib/client/hooks/use-root-context'
+import { canGrantPreset } from '@/lib/shared/team-presets'
+import { isAdmin } from '@/lib/shared/roles'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { addTeamMembersFn } from '@/lib/server/functions/team-people'
@@ -71,11 +75,16 @@ export function InviteTeamSheet({
 
 function InviteTeamBody({ onDone }: { onDone: () => void }) {
   const intl = useIntl()
+  const canChangePlan = useCanChangePlan()
   const queryClient = useQueryClient()
   const reasonId = useId()
   const [draft, setDraft] = useState('')
   const [emails, setEmails] = useState<string[]>([])
+  const held = usePermissions()
+  const admin = isAdmin(useUserRole())
+  const canGrant = (value: InviteRole) => canGrantPreset(value, held, admin)
   const [role, setRole] = useState<InviteRole>('member')
+  const roleAllowed = canGrant(role)
   const [results, setResults] = useState<InviteResult[]>([])
   const team = useQuery(settingsQueries.teamMembersAndInvitations())
   const seats = team.data?.seatUsage
@@ -241,16 +250,16 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
             <FormattedMessage id="onboarding.live.invite.role" defaultMessage="Role" />
           </legend>
           <RadioGroup
-            value={role}
+            value={roleAllowed ? role : ''}
             onValueChange={(value) => setRole(value as InviteRole)}
             className="gap-2"
           >
             {(['member', 'admin'] as const).map((value) => (
               <label
                 key={value}
-                className="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:opacity-60"
               >
-                <RadioGroupItem value={value} className="mt-0.5" />
+                <RadioGroupItem value={value} disabled={!canGrant(value)} className="mt-0.5" />
                 <span className="space-y-0.5">
                   <span className="block text-sm font-medium">
                     {value === 'member' ? (
@@ -311,28 +320,30 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   values={{ used: seats.used, limit: seats.limit }}
                 />
               </span>
-              <Link
-                to="/admin/settings/billing"
-                search={{ checkout: undefined, billing_error: undefined }}
-                className="shrink-0 underline underline-offset-2"
-              >
-                <FormattedMessage
-                  id="onboarding.live.invite.manageSeats"
-                  defaultMessage="Manage seats"
-                />
-              </Link>
+              {canChangePlan ? (
+                <Link
+                  to="/admin/settings/billing"
+                  search={{ checkout: undefined, billing_error: undefined }}
+                  className="shrink-0 underline underline-offset-2"
+                >
+                  <FormattedMessage
+                    id="onboarding.live.invite.comparePlans"
+                    defaultMessage="Compare plans"
+                  />
+                </Link>
+              ) : null}
             </div>
             {overSeats && (
               <p role="alert" className="text-destructive">
                 {seatsLeft === 0 ? (
                   <FormattedMessage
                     id="onboarding.live.invite.noSeatsLeft"
-                    defaultMessage="No seats left. Remove an address or add seats."
+                    defaultMessage="No seats left. Remove an address or upgrade your plan."
                   />
                 ) : (
                   <FormattedMessage
                     id="onboarding.live.invite.overSeats"
-                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or add seats."
+                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or upgrade your plan."
                     values={{ left: seatsLeft }}
                   />
                 )}
@@ -355,7 +366,7 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   ) : r.seatLimit ? (
                     <FormattedMessage
                       id="onboarding.live.invite.noSeat"
-                      defaultMessage="No seat left for {email}. Add seats to invite them."
+                      defaultMessage="No seat left for {email}. Upgrade your plan to invite them."
                       values={{ email: r.email }}
                     />
                   ) : (
@@ -380,8 +391,9 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
           </Button>
         )}
         <Button
-          disabled={valid.length === 0 || overSeats || invite.isPending}
+          disabled={!roleAllowed || valid.length === 0 || overSeats || invite.isPending}
           onClick={() => {
+            if (!roleAllowed) return
             addFrom(draft)
             invite.mutate(valid)
           }}

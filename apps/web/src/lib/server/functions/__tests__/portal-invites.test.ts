@@ -84,12 +84,28 @@ vi.mock('@/lib/server/db', () => {
       }
     },
   }
+  // The send log is written beside every send. It has a chain of its own, so
+  // the invitation insert these tests assert on stays the only one they see.
+  const portalInviteSends = { invitationId: 'invitationId', sentAt: 'sentAt' }
+  const insert = (table: unknown) =>
+    table === portalInviteSends ? { values: vi.fn() } : insertChain
+  const remove = () => ({ where: vi.fn() })
   return {
     db: {
+      transaction: (run: (tx: unknown) => Promise<unknown>) =>
+        run({
+          execute: vi.fn(),
+          query: hoisted.mockDbQuery,
+          insert,
+          update: () => updateChain,
+          delete: remove,
+        }),
       query: hoisted.mockDbQuery,
-      insert: () => insertChain,
+      insert,
       update: () => updateChain,
+      delete: remove,
     },
+    portalInviteSends,
     invitation: {
       id: 'id',
       email: 'email',
@@ -102,7 +118,9 @@ vi.mock('@/lib/server/db', () => {
     eq: vi.fn((col, val) => ({ col, val })),
     and: vi.fn((...args: unknown[]) => args),
     or: vi.fn((...args: unknown[]) => args),
+    inArray: vi.fn((col, values) => ({ col, values })),
     gt: vi.fn((col, val) => ({ col, val })),
+    lt: vi.fn((col, val) => ({ col, val })),
     isNull: vi.fn((col) => ({ col, isNull: true })),
     sql: vi.fn((parts: TemplateStringsArray) => parts.raw[0]),
   }
@@ -133,6 +151,13 @@ vi.mock('@/lib/server/storage/s3', () => ({
 
 vi.mock('@/lib/server/email/email-locale', () => ({
   recipientEmailLocale: hoisted.mockRecipientEmailLocale,
+}))
+
+// No daily invitation limit: the default, and what these tests cover. The
+// limit itself is tested against Postgres in
+// domains/principals/__tests__/portal-invitation-daily-limit.db.test.ts.
+vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
+  getTierLimits: async () => ({ portalInvitesPerDay: null }),
 }))
 
 /** What the invitee's language resolves to in these tests. */
@@ -260,13 +285,17 @@ describe('sendPortalInviteFn — validation (per-email, single)', () => {
     expect(r.results[0]).toMatchObject({ ok: false, code: 'ALREADY_MEMBER' })
   })
 
-  it('keeps any other error to its sentence, without a code', async () => {
+  it('returns a safe message for an unexpected error without a code', async () => {
     const driverError = Object.assign(new Error('duplicate key value'), { code: '23505' })
     hoisted.mockDbQuery.user.findFirst.mockRejectedValue(driverError)
 
     const result = await sendHandler({ data: { emails: ['someone@example.com'] } })
     const r = result as { results: Array<{ ok: boolean; error?: string; code?: string }> }
-    expect(r.results[0]).toMatchObject({ ok: false, error: 'duplicate key value' })
+    expect(r.results[0]).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('could not be confirmed'),
+    })
+    expect(r.results[0].error).not.toContain('duplicate key value')
     expect(r.results[0]).not.toHaveProperty('code')
   })
 })
@@ -362,6 +391,7 @@ describe('sendPortalInviteFn — bulk', () => {
     // b@acme.com has a pending invite; a@acme.com is clean
     hoisted.mockDbQuery.invitation.findFirst
       .mockResolvedValueOnce(null) // a@acme.com: no pending invite
+      .mockResolvedValueOnce(null) // Still available under the per-address lock
       .mockResolvedValueOnce({
         id: 'invite_existing',
         status: 'pending',
@@ -873,7 +903,7 @@ describe('fetchPortalInvitesFn', () => {
     await expect((fetchHandler as () => Promise<unknown>)()).rejects.toThrow('Access denied')
   })
 
-  it('returns only kind=portal rows (findMany is called)', async () => {
+  it('requests recent portal invitations including expired rows', async () => {
     const mockRows = [
       {
         id: 'invite_1',
@@ -893,6 +923,15 @@ describe('fetchPortalInvitesFn', () => {
     expect(items).toHaveLength(1)
     expect(items[0].id).toBe('invite_1')
     expect(items[0].kind).toBe('portal')
+    expect(hoisted.mockDbQuery.invitation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: [
+          { col: 'kind', val: 'portal' },
+          { col: 'status', values: expect.arrayContaining(['expired']) },
+        ],
+        limit: 100,
+      })
+    )
   })
 
   it('serializes dates to ISO strings', async () => {
@@ -1043,9 +1082,17 @@ describe('resendPortalInviteFn — extends expiresAt', () => {
     await resendHandler({ data: { inviteId: 'invite_1' } })
     const after = Date.now()
 
-    const setPayload = hoisted.mockDbSet.mock.calls[0][0] as { lastSentAt: Date }
-    expect(setPayload.lastSentAt.getTime()).toBeGreaterThanOrEqual(before)
-    expect(setPayload.lastSentAt.getTime()).toBeLessThanOrEqual(after + 100)
+    // The stamp is an expression: now, or just after the last send if that
+    // was this same instant. Its first value is the time of this resend.
+    const setPayload = hoisted.mockDbSet.mock.calls[0][0] as { lastSentAt: string }
+    expect(setPayload.lastSentAt).toContain('greatest(')
+    const { sql } = await import('@/lib/server/db')
+    const stamp = vi
+      .mocked(sql as unknown as (...args: unknown[]) => unknown)
+      .mock.calls.find(([parts]) => (parts as TemplateStringsArray).raw[0].includes('greatest('))
+    const sentAt = new Date(stamp![1] as string).getTime()
+    expect(sentAt).toBeGreaterThanOrEqual(before)
+    expect(sentAt).toBeLessThanOrEqual(after + 100)
   })
 })
 

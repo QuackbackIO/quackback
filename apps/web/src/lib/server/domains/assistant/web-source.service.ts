@@ -1,5 +1,5 @@
 /**
- * Web sources — public pages an admin adds by URL for Quinn to ground
+ * Web sources — public pages an admin adds by URL for Quackback AI to ground
  * answers on, alongside the knowledge base and snippets (see
  * `./web-sources-retrieval` for the retrieval half). An admin adds a website
  * (`assistant_websites`): a seed address, read alone or with its same-origin
@@ -21,9 +21,8 @@ import {
   assistantWebSources,
   assistantWebsites,
   type AssistantWebSource,
-  type AssistantWebsiteMode,
+  type AssistantWebsite,
   type Transaction,
-  type WebPageFailureReason,
 } from '@/lib/server/db'
 import type { AssistantWebSourceId, AssistantWebsiteId, PrincipalId } from '@quackback/ids'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
@@ -37,7 +36,19 @@ import {
   websitesWithActiveSync,
 } from './website-sync-jobs'
 import { WebsiteReadError, canonicalPageUrl, readPage, seedQueryParams } from './web-page-fetch'
-import { hostAndPath, hostOf, webPageAlreadyAdded, websiteLabel } from './web-page-holder'
+import {
+  hostAndPath,
+  hostOf,
+  pageHolder,
+  webPageAlreadyAdded,
+  websiteLabel,
+} from './web-page-holder'
+import { type WebSourceListItem, type WebsiteListItem } from './web-source.types'
+export {
+  type WebSourceListItem,
+  type FailedWebPage,
+  type WebsiteListItem,
+} from './web-source.types'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -102,6 +113,29 @@ export interface AddWebSourceInput {
   maxPages?: number
 }
 
+const sameGlobs = (a: string[], b: string[] = []) =>
+  a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n')
+
+/**
+ * Whether a whole site added at `seedUrl` would read what `holder` already
+ * reads: the same seed and filters, a website that follows links and has not
+ * stopped at its page cap.
+ */
+function crawlsSameSite(
+  holder: AssistantWebsite,
+  seedUrl: string,
+  input: Pick<AddWebSourceInput, 'includePaths' | 'excludePaths'>
+): boolean {
+  return (
+    holder.mode === 'site' &&
+    holder.seedUrl === seedUrl &&
+    !holder.refreshOnly &&
+    !holder.pageLimitReached &&
+    sameGlobs(holder.includePaths, input.includePaths) &&
+    sameGlobs(holder.excludePaths, input.excludePaths)
+  )
+}
+
 /**
  * Add a website: read its address now and queue the rest. The address is read first, following up to
  * `MAX_REDIRECTS` redirects (each hop through the SSRF guard), and the
@@ -118,10 +152,17 @@ export interface AddWebSourceInput {
  * A crawl can take minutes, longer than a request may. An address another
  * website already holds stays with it, and a website that would hold no
  * page of its own is not kept (a crawl's run removes it if it finds none).
- * A single page another website already holds is refused with
- * `WebPageAlreadyAddedError`, naming that website. Returns the seed's page.
+ * A single page is refused with `WebPageAlreadyAddedError`, naming its
+ * holder, and so is a whole site that its holder already reads in full (same
+ * seed and filters, not stopped at its page cap). Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
+  return (await addWebsiteFromUrl(input)).seedPage
+}
+
+/** A new crawl can begin at a page already held by another website. Its
+ * website ID is the one to use when following the queued crawl. */
+export async function addWebsiteFromUrl(input: AddWebSourceInput) {
   let requested: string
   let requestedParams: string[]
   try {
@@ -173,9 +214,18 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
     throw result.seedFailure.error
   }
   const added = result?.added ?? 0
+  let queued = false
   if (result && !result.superseded) {
-    if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
-    else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
+    if (input.crawl) {
+      // The same site again, with nothing the holder's crawl would miss: its
+      // crawl would find only pages the holder has.
+      const holder = added === 0 ? (await pageHolder(seedUrl))?.site : null
+      if (holder && crawlsSameSite(holder, seedUrl, input)) {
+        await drop()
+        throw await webPageAlreadyAdded(seedUrl)
+      }
+      queued = (await db.transaction((tx) => claimWebsiteSync(tx, site.id))) !== null
+    } else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
     else {
       // The insert found the page already held: it stays with its holder.
       await drop()
@@ -189,11 +239,8 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
     .where(eq(assistantWebSources.url, seedUrl))
   if (!seedPage) throw new NotFoundError('NOT_FOUND', 'Web source not found')
   log.info({ website_id: site.id, url: seedUrl, pages: added }, 'website added')
-  return seedPage
+  return { websiteId: site.id, seedPage, queued }
 }
-
-/** A web source as the admin list shows it: everything but the stored page text. */
-export type WebSourceListItem = Omit<AssistantWebSource, 'content'>
 
 /**
  * All web sources, enabled or not, newest first. The page text stays out:
@@ -257,42 +304,6 @@ export async function deleteWebSource(
     throw err
   }
   log.info({ id }, 'web source deleted')
-}
-
-// ---------------------------------------------------------------- websites
-
-/** A page that failed its last read, as a website's row menu lists it. */
-export interface FailedWebPage {
-  id: AssistantWebSourceId
-  url: string
-  reason: WebPageFailureReason
-  failedAt: Date | null
-}
-
-/** One website as the Websites list shows it. */
-export interface WebsiteListItem {
-  /**
-   * Null for the pages of a host stored before websites existed, until the
-   * startup backfill gives them a website: shown, but not yet changeable.
-   */
-  id: AssistantWebsiteId | null
-  key: string
-  /** The host, with the seed's path unless it is a whole host of older pages. */
-  label: string
-  mode: AssistantWebsiteMode
-  pageCount: number
-  /**
-   * The page cap, when a whole-site website's last crawl stopped at it with
-   * links left unread. Null otherwise, and for a refresh-only website, which
-   * never adds pages.
-   */
-  pageLimit: number | null
-  failedPages: FailedWebPage[]
-  lastSyncedAt: Date | null
-  syncing: boolean
-  /** Every assistant the website or any of its pages is on: what a change to it touches. */
-  availability: AssistantAvailability
-  createdAt: Date
 }
 
 /** All websites, newest first, with their page counts and failed pages. */
@@ -412,16 +423,21 @@ async function withLockedWebsite<T>(
       .where(eq(assistantWebsites.id, id))
       .for('update')
     if (!site) throw new NotFoundError('NOT_FOUND', 'Website not found')
-    const [pages] = await tx
+    // The site lock keeps the sync writer out. Lock the page rows too.
+    // Individual availability changes lock only the page, and may have
+    // assigned a second assistant since this transaction began.
+    const pages = await tx
       .select({
-        agent: sql<boolean>`coalesce(bool_or(${assistantWebSources.availableToAgent}), false)`,
-        copilot: sql<boolean>`coalesce(bool_or(${assistantWebSources.availableToCopilot}), false)`,
+        availableToAgent: assistantWebSources.availableToAgent,
+        availableToCopilot: assistantWebSources.availableToCopilot,
       })
       .from(assistantWebSources)
       .where(eq(assistantWebSources.websiteId, id))
+      .orderBy(assistantWebSources.id)
+      .for('update')
     const current = {
-      agent: site.availableToAgent || Boolean(pages?.agent),
-      copilot: site.availableToCopilot || Boolean(pages?.copilot),
+      agent: site.availableToAgent || pages.some((p) => p.availableToAgent),
+      copilot: site.availableToCopilot || pages.some((p) => p.availableToCopilot),
     }
     authorize?.(current)
     return work(tx, current)

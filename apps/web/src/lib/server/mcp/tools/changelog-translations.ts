@@ -30,7 +30,7 @@ const translateChangelogSchema = {
   locale: z
     .string()
     .describe(
-      `The language to act on: the main language or one of the changelog's languages, not the entry's own. ${LOCALE_DESCRIBE}`
+      `The language to act on: the default language or one of the supported languages, not the entry's own. ${LOCALE_DESCRIBE}`
     ),
   action: z
     .enum(ACTIONS)
@@ -38,7 +38,11 @@ const translateChangelogSchema = {
       '"put" writes the version from title and content (Markdown); a new one is a draft unless publish is true. "publish" and "unpublish" change who sees it. "delete" removes it. "ai_draft" has AI draft a language the entry has no version in (never published, never replacing one). "mark_current" says the version already matches the entry.'
     ),
   title: z.string().max(200).optional().describe('put: the title in this language'),
-  content: z.string().optional().describe('put: the body in this language, as Markdown'),
+  content: z
+    .string()
+    .max(50000)
+    .optional()
+    .describe('put: the body in this language, as Markdown (max 50,000 characters)'),
   publish: z.boolean().optional().describe('put: publish it now (true) or keep it a draft'),
 }
 

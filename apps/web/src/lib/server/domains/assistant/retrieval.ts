@@ -2,7 +2,7 @@
  * Shared knowledge-base retrieval for AI answers.
  *
  * The single retrieval module behind help-center Ask AI (and, later, the
- * assistant's search tool). Audience-scoped whole-article top-k:
+ * assistant's search tool). Audience-scoped article and passage retrieval:
  * semantic (pgvector cosine over kb_articles.embedding) when a query
  * embedding is available, keyword (tsvector) otherwise; a question's
  * Chinese, Japanese, Thai or Korean words also match as substrings of the article
@@ -15,6 +15,8 @@
  * discoverable through AI answers.
  */
 
+import { nativePassageSearch } from './native-passage-search'
+import { keywordSearch } from './keyword-search'
 import { db, helpCenterArticles, helpCenterCategories, and, sql } from '@/lib/server/db'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
@@ -197,17 +199,24 @@ async function hybridQuery(
   )
   const combined = sql<number>`(${KEYWORD_WEIGHT} * ${keyword} + ${SEMANTIC_WEIGHT} * ${semantic})`
 
+  const passages = nativePassageSearch(
+    'article',
+    helpCenterArticles.id,
+    keywordSearch(query),
+    vectorStr,
+    minScore
+  )
   return db
     .select({
       id: helpCenterArticles.id,
       urlId: helpCenterArticles.urlId,
       slug: helpCenterArticles.slug,
       title: helpCenterArticles.title,
-      content: trimmedContent(),
+      content: passages.excerpt(trimmedContent()),
       categoryId: helpCenterArticles.categoryId,
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
-      score: combined.as('score'),
+      score: passages.rank(combined).as('score'),
       isPublic: isPublicRow().as('is_public_row'),
       updatedAt: helpCenterArticles.updatedAt,
     })
@@ -230,7 +239,7 @@ async function hybridQuery(
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
             AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${minScore}
-          )
+          ) OR ${passages.hit}
         )`
       )
     )
@@ -252,17 +261,18 @@ async function keywordQuery(
     unspaced
   )
 
+  const passages = nativePassageSearch('article', helpCenterArticles.id, keywordSearch(query))
   return db
     .select({
       id: helpCenterArticles.id,
       urlId: helpCenterArticles.urlId,
       slug: helpCenterArticles.slug,
       title: helpCenterArticles.title,
-      content: trimmedContent(),
+      content: passages.excerpt(trimmedContent()),
       categoryId: helpCenterArticles.categoryId,
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
-      score: rank.as('score'),
+      score: passages.rank(rank).as('score'),
       isPublic: isPublicRow().as('is_public_row'),
       updatedAt: helpCenterArticles.updatedAt,
     })
@@ -274,7 +284,7 @@ async function keywordQuery(
     .where(
       and(
         ...helpCenterVisibilityConditions(audience, viewer),
-        ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, rankFloor)
+        sql`(${and(...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, rankFloor))} OR ${passages.hit})`
       )
     )
     .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))

@@ -35,7 +35,7 @@ vi.mock('@/lib/client/mutations', async (importOriginal) => ({
     },
   }),
 }))
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 vi.mock('@/lib/client/hooks/use-file-upload', () => {
@@ -148,7 +148,7 @@ function seededClient(attachments: ReturnType<typeof file>[]) {
   client.setQueryData(adminQueries.boards().queryKey, [])
   client.setQueryData(postOwnerQueries.candidates().queryKey, [])
   client.setQueryData(mergeSuggestionQueries.forPost(POST).queryKey, [])
-  client.setQueryData(postExternalLinksQuery(POST).queryKey, [])
+  client.setQueryData(postExternalLinksQuery(POST).queryKey, { links: [], trackers: [] })
   return client
 }
 

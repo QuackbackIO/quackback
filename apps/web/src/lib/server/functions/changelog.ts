@@ -64,6 +64,7 @@ export const createChangelogFn = createServerFn({ method: 'POST' })
 
     const entry = await createChangelog(
       {
+        ...(data.attemptId && { attemptId: data.attemptId }),
         title: data.title,
         content: data.content,
         contentJson: data.contentJson
@@ -107,6 +108,7 @@ export const updateChangelogFn = createServerFn({ method: 'POST' })
     const entry = await updateChangelog(
       data.id as ChangelogId,
       {
+        expectedNotify: data.expectedNotify,
         title: data.title,
         content: data.content,
         contentJson: data.contentJson
@@ -184,6 +186,7 @@ export const listChangelogsFn = createServerFn({ method: 'GET' })
 
     const result = await listChangelogs({
       status: data.status,
+      filterText: data.filterText,
       cursor: data.cursor,
       limit: data.limit,
       sort: data.sort,

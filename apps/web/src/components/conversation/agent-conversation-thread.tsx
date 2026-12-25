@@ -47,11 +47,10 @@ import { canDeleteAgentMessage, canEditAgentMessage } from '@/components/convers
 import {
   PaperAirplaneIcon,
   PaperClipIcon,
-  PencilSquareIcon,
+  LockClosedIcon,
   ChevronLeftIcon,
   ChevronDownIcon,
   EllipsisHorizontalIcon,
-  LanguageIcon,
   XMarkIcon,
   CheckIcon,
   BookmarkIcon as BookmarkSolidIcon,
@@ -68,13 +67,16 @@ import {
   UserPlusIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline'
+import { LanguageIcon } from '@heroicons/react/16/solid'
 import { toast } from 'sonner'
-import type {
-  ConversationId,
-  ConversationMessageId,
-  PrincipalId,
-  TicketId,
-  TicketStatusId,
+import {
+  createId,
+  toUuid,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type TicketId,
+  type TicketStatusId,
 } from '@quackback/ids'
 import {
   sendAgentMessageFn,
@@ -184,6 +186,7 @@ import {
   TicketAssigneeControl,
   TicketPriorityControl,
 } from '@/components/admin/inbox/ticket-controls'
+import { routingMessages as R } from '@/components/admin/inbox/routing-messages'
 import { InboxDetailPanel } from '@/components/admin/inbox/inbox-detail-panel'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { CreateTicketDialog } from '@/components/admin/inbox/create-ticket-dialog'
@@ -378,6 +381,33 @@ function ThreadMessages({
   const [hasNewBelow, setHasNewBelow] = useState(false)
   const wasAtEndRef = useRef(true)
   const prevLastIdRef = useRef(lastMessageId)
+
+  // Rotation and draft growth can shrink the viewport without adding a row
+  // or changing the virtual range. Remember where the reader was before
+  // the resize, when the bottom was still visible.
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+    let height = viewport.clientHeight
+    const atBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1
+    let pinned = atBottom()
+    const track = () => {
+      pinned = atBottom()
+    }
+    const observer = new ResizeObserver(() => {
+      const next = viewport.clientHeight
+      if (next > 0 && next < height && pinned && !skipInitialScroll()) virtualizer.scrollToEnd()
+      height = next
+      if (next >= viewport.scrollHeight) pinned = true
+    })
+    observer.observe(viewport)
+    viewport.addEventListener('scroll', track)
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', track)
+    }
+  }, [skipInitialScroll, virtualizer])
+
   // Surface the "new messages" pill when a message lands while the agent was
   // scrolled up. Declared BEFORE the at-end effect on purpose: React runs effects
   // in declaration order, so this reads wasAtEndRef while it still holds the
@@ -394,11 +424,10 @@ function ThreadMessages({
     wasAtEndRef.current = atEnd
   }, [atEnd])
 
-  // Messages: min-h-0 so this scrolls and the composer stays pinned. The
-  // wrapper is `relative` so the scroll-to-bottom pill can float over the
-  // thread.
+  // Keep a little reading space even when a wrapped header and the composer
+  // take up most of a landscape phone. The outer pane can scroll if needed.
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col short:min-h-24">
       <ThreadViewport
         virtualizer={virtualizer}
         rows={rows}
@@ -1137,6 +1166,11 @@ export function AgentConversationThread({
     if (notifyChanged) onChanged()
   }
 
+  // The id of the reply being sent, kept until a send is confirmed. A send
+  // that fails puts the draft back, and sending it again repeats the id, so a
+  // reply the server did store is not stored, or emailed, a second time.
+  const replyAttemptId = useRef<string | undefined>(undefined)
+
   const sendMutation = useMutation({
     // Keyed by conversation so the inbox can hold this send's own echo until
     // the response lands (thread-echo.ts). A ticket send has no key.
@@ -1151,6 +1185,8 @@ export function AgentConversationThread({
       // TRANSLATION_FAILED error — bypasses translation for this one send.
       // Conversation-only; the ticket send path never throws these errors.
       skipTranslation?: boolean
+      // This send's id, the same on a retry (see replyAttemptId).
+      attemptId?: string
       // PP-6: restores the composer to the exact draft snapshotted at send time.
       // The composer clears optimistically on mutate; on any failure this puts
       // the typed reply back so a failed send never loses the draft. Not sent to
@@ -1166,6 +1202,7 @@ export function AgentConversationThread({
               attachments: vars.attachments,
               // A tracker's only reply is Reply all.
               ...(isTracker ? { replyAll: true } : {}),
+              attemptId: vars.attemptId,
             },
           })
         : sendAgentMessageFn({
@@ -1175,9 +1212,12 @@ export function AgentConversationThread({
               contentJson: vars.contentJson,
               attachments: vars.attachments,
               skipTranslation: vars.skipTranslation,
+              attemptId: vars.attemptId,
             },
           }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      // Confirmed: the next reply is a new one, even with the same words.
+      if (replyAttemptId.current === vars.attemptId) replyAttemptId.current = undefined
       clearAttachments()
       // Our own send always lands at the bottom (followOnAppend only follows
       // when already at end); the layout effect scrolls once the row exists.
@@ -2052,11 +2092,13 @@ export function AgentConversationThread({
       // focus back once the new instance commits.
       requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
     }
+    if (!useNote) replyAttemptId.current ??= toUuid(createId('conversation_message'))
     mutation.mutate({
       content: draft.markdown.trim(),
       contentJson: empty ? null : draft.json,
       attachments: hasAttachments ? pendingAttachments : undefined,
       restoreDraft,
+      ...(useNote ? {} : { attemptId: replyAttemptId.current }),
     })
     // Clear in place (no key bump): remounting would destroy the focused node
     // and drop focus to <body>. The view clears imperatively, the draft mirrors
@@ -2108,6 +2150,10 @@ export function AgentConversationThread({
   const setComposerMode = useStableCallback((mode: string) => switchNoteMode(mode === 'note'))
 
   const activeMode: ComposerMode = noteMode || !capabilities.reply ? 'note' : 'reply'
+  const addNoteLabel = intl.formatMessage({
+    id: 'admin.inbox.agentConversationThread.addNote',
+    defaultMessage: 'Add note',
+  })
   // Re-renders the thread only when the active draft turns empty or not.
   const activeDraftEmpty = useComposerDraftValue(drafts, activeMode, isEmptyDraft)
   const activePending =
@@ -2301,7 +2347,7 @@ export function AgentConversationThread({
     <button
       type="button"
       onClick={onBack}
-      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden"
+      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden md:max-xl:short:flex"
       aria-label={intl.formatMessage({
         id: 'admin.inbox.agentConversationThread.backToList',
         defaultMessage: 'Back to list',
@@ -2454,7 +2500,7 @@ export function AgentConversationThread({
 
   const header: ReactNode =
     isTicket && ticket ? (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <div className="min-w-0">
@@ -2474,7 +2520,7 @@ export function AgentConversationThread({
         {headerActions}
       </div>
     ) : (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <Avatar
@@ -2538,7 +2584,7 @@ export function AgentConversationThread({
 
   return (
     <div className="flex h-full flex-1 min-w-0">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col short:overflow-y-auto">
         {header}
 
         {/* Conversation labels: 1680px+ shows them in the detail panel. Tickets
@@ -2619,7 +2665,7 @@ export function AgentConversationThread({
             continuation of the thread, not a separate panel. Horizontal
             padding matches the message rows' `px-5` so the composer and the
             thread above it share the same width. */}
-        <div className="px-5 py-3">
+        <div className="px-5 py-3 short:max-h-[45dvh] short:shrink-0 short:overflow-y-auto short:px-3 short:py-1 short:[--thread-input-height:1.5rem]">
           {/* Composer: the Reply/Note switcher gets its own row on top, then the
               editor, the pending attachment tray, then the actions (attach,
               emoji, saved replies) and send — one bordered box, one unified
@@ -2631,7 +2677,7 @@ export function AgentConversationThread({
             // modes and every control that can hold focus alongside them.
             data-inbox-composer=""
             className={cn(
-              'rounded-lg border px-3 py-2 transition-colors',
+              'rounded-lg border px-3 py-2 transition-colors short:py-1',
               noteMode || !capabilities.reply
                 ? 'border-amber-400/50 bg-amber-400/5 focus-within:ring-1 focus-within:ring-ring'
                 : 'border-border bg-background focus-within:border-ring/60'
@@ -2644,14 +2690,35 @@ export function AgentConversationThread({
                 switcher and force note mode (styled as today's note mode,
                 per §2.5). */}
             {capabilities.reply && (
-              <div className="mb-1.5 flex items-center gap-2">
+              <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <ComposerModeMenu
+                  drafts={drafts}
+                  recipient={
+                    trackerReplyAll ? undefined : (conversation?.visitor.displayName ?? undefined)
+                  }
                   noteMode={noteMode}
                   onModeChange={setComposerMode}
                   replyLabel={intl.formatMessage(
                     trackerReplyAll ? COMPOSER_WORDS.replyAll : COMPOSER_WORDS.reply
                   )}
                 />
+                {!isTicket && !noteMode && convThread?.email && (
+                  <span
+                    className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
+                    title={convThread.email.replyFrom ?? undefined}
+                  >
+                    {convThread.email.replyFrom ? (
+                      <>
+                        {intl.formatMessage(R.iReplyFrom)}{' '}
+                        <bdi dir="ltr" className="select-all">
+                          {convThread.email.replyFrom}
+                        </bdi>
+                      </>
+                    ) : (
+                      intl.formatMessage(R.iUnavailable)
+                    )}
+                  </span>
+                )}
                 {replyAllMode && trackerHiddenCount > 0 && (
                   <span className="text-xs text-muted-foreground">
                     {intl.formatMessage(
@@ -2695,13 +2762,13 @@ export function AgentConversationThread({
                 features={CONVERSATION_NOTE_FEATURES}
                 mentionItem={item}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={noteKey > 0 ? 'end' : false}
                 placeholder={intl.formatMessage({
                   id: 'admin.inbox.agentConversationThread.addAnInternalNote',
                   defaultMessage: 'Add an internal note for your team…',
                 })}
-                className="max-h-64 overflow-y-auto"
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onNoteChange}
                 onSubmit={onSend}
               />
@@ -2712,7 +2779,7 @@ export function AgentConversationThread({
                 value={drafts.get('reply').json ?? ''}
                 features={CONVERSATION_EDITOR_FEATURES}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={replyKey > 0 ? 'end' : false}
                 placeholder={
                   replyAllMode
@@ -2724,7 +2791,7 @@ export function AgentConversationThread({
                         })
                       )
                 }
-                className="max-h-64 overflow-y-auto"
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onReplyChange}
                 onSubmit={onSend}
               />
@@ -2739,7 +2806,12 @@ export function AgentConversationThread({
             {linkPreviewsEnabled && (
               <ComposerLinkPreviews drafts={drafts} mode={noteMode ? 'note' : 'reply'} />
             )}
-            <div className="flex flex-wrap items-center gap-0.5 pt-1">
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-0.5 pt-1',
+                activeMode === 'note' ? '@container/note-tools' : '@container/reply-tools'
+              )}
+            >
               {/* Attach is available in reply and note mode, for both kinds.
                   A tracker's Reply all carries text only. */}
               {!replyAllMode && (
@@ -2818,26 +2890,27 @@ export function AgentConversationThread({
                 onClick={onSend}
                 disabled={sendDisabled}
                 className={cn(
-                  'flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-primary-foreground disabled:opacity-40 transition-opacity',
-                  noteMode || !capabilities.reply ? 'bg-amber-500 text-white' : 'bg-primary',
-                  replyFirst && !noteMode && capabilities.reply
-                    ? 'rounded-full px-4 text-[13px] font-medium'
-                    : 'w-8'
+                  'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
+                  activeMode === 'note'
+                    ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
+                    : 'ms-auto h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                  activeMode === 'reply' &&
+                    (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
                 aria-label={
-                  noteMode || !capabilities.reply
-                    ? intl.formatMessage({
-                        id: 'admin.inbox.agentConversationThread.addNote',
-                        defaultMessage: 'Add note',
-                      })
+                  activeMode === 'note'
+                    ? addNoteLabel
                     : intl.formatMessage({
                         id: 'admin.inbox.agentConversationThread.sendReply',
                         defaultMessage: 'Send reply',
                       })
                 }
               >
-                {noteMode || !capabilities.reply ? (
-                  <PencilSquareIcon className="h-4 w-4" />
+                {activeMode === 'note' ? (
+                  <>
+                    <LockClosedIcon aria-hidden className="size-4 shrink-0" strokeWidth={2} />
+                    <span className="[overflow-wrap:anywhere]">{addNoteLabel}</span>
+                  </>
                 ) : replyFirst ? (
                   intl.formatMessage({
                     id: 'admin.inbox.agentConversationThread.send',
@@ -2961,6 +3034,7 @@ export function AgentConversationThread({
         <InboxDetailPanel
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}
@@ -2979,6 +3053,7 @@ export function AgentConversationThread({
           onOpenChange={setDetailsSheetOpen}
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}
@@ -3205,10 +3280,14 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
 })
 
 const ComposerModeMenu = memo(function ComposerModeMenu({
+  drafts,
+  recipient,
   noteMode,
   onModeChange,
   replyLabel: replyLabelProp,
 }: {
+  drafts: ComposerDrafts
+  recipient?: string
   noteMode: boolean
   onModeChange: (mode: string) => void
   /** The customer-facing mode's name: Reply, or Reply all on a tracker. */
@@ -3216,34 +3295,106 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
 }) {
   const intl = useOptionalIntl()
   const replyLabel = replyLabelProp ?? intl.formatMessage(COMPOSER_WORDS.reply)
+  const other = noteMode ? 'reply' : 'note'
+  const empty = useComposerDraftValue(drafts, other, isEmptyDraft)
+  const caption = noteMode
+    ? intl.formatMessage({
+        id: 'admin.inbox.composerMode.internal',
+        defaultMessage: 'Internal note',
+      })
+    : recipient
+      ? intl.formatMessage(
+          { id: 'admin.inbox.composerMode.to', defaultMessage: 'Reply to {name}' },
+          { name: recipient }
+        )
+      : replyLabel
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={caption}
+            className={cn(
+              'flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+              noteMode
+                ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
+                : 'bg-muted text-foreground hover:bg-muted/80'
+            )}
+          >
+            {noteMode ? (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                aria-hidden="true"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="#171719"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path fill="#ffe58a" d="M5 5h38v26L31 43H5Z" />
+                <path d="M31 43V31h12M12 15h23M12 22h16" />
+              </svg>
+            ) : (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                viewBox="0 0 88 76"
+                fill="none"
+                stroke="#111"
+                strokeWidth="3.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#f6f6f7"
+                  d="M45 38q1-17 19-15 19 3 17 21-1 10-11 15l1 10-12-8q-17-3-14-23Z"
+                ></path>
+                <path
+                  fill="#f7cc29"
+                  d="M11 31Q11 8 37 7q30-1 31 23 2 23-27 26L23 67l2-13Q10 49 11 31Z"
+                ></path>
+                <path strokeWidth="4" d="M24 28h30M24 38h20"></path>
+              </svg>
+            )}
+            <span className="truncate max-w-44">{caption}</span>
+            <ChevronDownIcon className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
+            <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="note">
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.note',
+                defaultMessage: 'Note',
+              })}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {!empty && (
         <button
           type="button"
-          className={cn(
-            'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-            noteMode
-              ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
-              : 'bg-muted text-foreground hover:bg-muted/80'
-          )}
+          className="ms-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => onModeChange(other)}
         >
-          {noteMode ? intl.formatMessage(COMPOSER_WORDS.note) : replyLabel}
-          <ChevronDownIcon className="h-3 w-3" />
+          <span className="size-1.5 shrink-0 rounded-full bg-violet-400" />
+          <span className="truncate">
+            {noteMode
+              ? intl.formatMessage({
+                  id: 'admin.inbox.composerMode.replyDraft',
+                  defaultMessage: 'Reply draft',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.composerMode.noteDraft',
+                  defaultMessage: 'Note draft',
+                })}
+          </span>
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
-          <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="note">
-            {intl.formatMessage({
-              id: 'admin.inbox.agentConversationThread.note',
-              defaultMessage: 'Note',
-            })}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </>
   )
 })
 
@@ -3419,7 +3570,7 @@ const ConversationTriageFallback = memo(function ConversationTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <PriorityControl conversationId={conversationId} value={priority} onChanged={onChanged} />
       <AssigneeControl
         conversationId={conversationId}
@@ -3445,7 +3596,7 @@ const TicketTriageFallback = memo(function TicketTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <TicketPriorityControl ticket={ticket} onChanged={onChanged} />
       <TicketAssigneeControl ticket={ticket} onChanged={onChanged} />
     </div>
@@ -3457,7 +3608,7 @@ const ThreadTagsFallback = memo(function ThreadTagsFallback({
   tags,
 }: ComponentProps<typeof ConversationTagsEditor>) {
   return (
-    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden">
+    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden short:hidden">
       <ConversationTagsEditor conversationId={conversationId} tags={tags} />
     </div>
   )

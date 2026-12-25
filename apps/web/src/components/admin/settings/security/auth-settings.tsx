@@ -27,7 +27,7 @@ interface AuthSettingsProps {
   tabs?: readonly AuthTab[]
   /** Team-side auth config from settings.authConfig. */
   teamAuthConfig: AuthConfig
-  /** Full portal config, for the visibility card inside PortalAuthTab; read only with that tab. */
+  /** Full portal config; the Portal access tab shows only once it has loaded. */
   portalConfig?: PortalConfig
   credentialStatus: Record<string, boolean> & { _emailConfigured?: boolean }
   /** Tier flag for portal custom OIDC — passed through to <SignInProvidersTab>. */
@@ -108,13 +108,12 @@ export function AuthSettings({
 
       {tabs.includes('portal-access') && portalConfig && (
         <TabsContent value="portal-access">
-          <PortalAuthTab portalConfig={portalConfig} teamOpenSignup={teamAuthConfig.openSignup} />
+          <PortalAuthTab teamOpenSignup={teamAuthConfig.openSignup} />
         </TabsContent>
       )}
 
       <TabsContent value="sign-in">
         <SignInProvidersTab
-          initialTeamAuthConfig={teamAuthConfig}
           credentialStatus={credentialStatus}
           customOidcProviderTier={customOidcProviderTier}
           ssoLive={ssoLive}

@@ -1,7 +1,7 @@
 /**
- * The Change status dialog: every admin status change goes through it, for one
- * post (the post modal's and roadmap modal's status picker) or many (the inbox
- * bulk bar). This file is the light part pages carry: the dialog itself and
+ * The Change status dialog: every admin status change of one post goes through
+ * it (the post modal's and roadmap modal's status picker, and a roadmap move's
+ * "Add comment"). This file is the light part pages carry: the dialog itself and
  * its open/close rules. The content (comment, "Notify N followers", the
  * change) is change-status-dialog-content.tsx, loaded when a status is first
  * picked, or earlier with `preloadChangeStatusDialog` from the trigger's hover
@@ -12,7 +12,6 @@ import { defineMessages, useIntl } from 'react-intl'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LoadBoundary, lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { toastError } from '@/lib/client/error-notice'
-import type { BulkPostStatusSummary } from '@/lib/client/mutations/post-bulk-status'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
 import type { PostId, PostStatusId } from '@quackback/ids'
 
@@ -34,17 +33,12 @@ export interface ChangeStatusDialogPost {
 export interface ChangeStatusDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** One post, or the bulk selection. */
-  posts: ChangeStatusDialogPost[]
+  post: ChangeStatusDialogPost
   /** The status picked. */
   statusId: PostStatusId
   statuses: PostStatusEntity[]
-  /** After the change finished, with which posts changed (also on partial failure). */
-  onDone?: (
-    summary: BulkPostStatusSummary,
-    /** What the change carried: whether a comment went with it, and notify. */
-    sent: { comment: boolean; notifySubscribers: boolean }
-  ) => void
+  /** After the change went through, with what it carried: a comment, and notify. */
+  onDone?: (sent: { comment: boolean; notifySubscribers: boolean }) => void
 }
 
 function loadContent() {

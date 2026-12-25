@@ -19,8 +19,8 @@ import { enqueueHookJobsWithIds } from './process'
 import { hydrateEvent, MAX_DEPTH, MAX_STRICT_RESOLVE_ATTEMPTS } from './outbox'
 import { registerAllResolvers, resolveTargets } from './resolvers'
 import { toLegacyEvent } from './to-legacy-event'
-import crypto from 'crypto'
-import type { HookTarget } from './hook-types'
+import { recordNotifiedRecipientCount } from '@/lib/server/domains/status/status.notified-count'
+import { eventHookJobId } from './event-job-keys'
 
 const log = logger.child({ component: 'event-dispatch' })
 
@@ -114,14 +114,6 @@ async function convertRelayOwnedBatch(
   })
 }
 
-function targetKey(target: HookTarget): string {
-  return crypto
-    .createHash('sha256')
-    .update(target.deliveryKey ?? JSON.stringify(target.target ?? null))
-    .digest('hex')
-    .slice(0, 24)
-}
-
 export interface EventDispatchDeps {
   resolve?: typeof resolveTargets
   enqueue?: typeof enqueueHookJobsWithIds
@@ -185,16 +177,19 @@ export async function runEventDispatch(
   try {
     const targets = await resolve(event, degraded ? { bestEffort: true } : undefined)
 
+    const legacy = toLegacyEvent(event)
     await db.transaction(async (tx) => {
       if (targets.length > 0) {
-        const legacy = toLegacyEvent(event)
         const jobs = targets.map((t) => ({
           name: `${event.type}:${t.type}`,
           data: { hookType: t.type, event: legacy, target: t.target, config: t.config },
-          jobId: `${event.eventId}:${t.type}:${targetKey(t)}`,
+          jobId: eventHookJobId(event.eventId, t),
         }))
         await enqueue(jobs, { executor: tx })
       }
+      // A best-effort pass may have dropped the subscriber fan-out, so its
+      // email count would be wrong: the row keeps no count instead.
+      if (!degraded) await recordNotifiedRecipientCount(legacy, targets, tx)
       await tx.update(events).set({ publishedAt: new Date() }).where(eq(events.id, row.id))
     })
 

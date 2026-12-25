@@ -1,5 +1,5 @@
 /**
- * The launcher, the Emails search, the Messenger's incident banner and its
+ * The launcher, the Emails tab, the Messenger's incident banner and its
  * rating faces in the teammate's or visitor's language (area
  * LANG-ADMIN-LAUNCHER), Languages plan phase 4, area A12.
  *
@@ -11,8 +11,8 @@
  * the page carries the teammate's lang and dir and never scrolls sideways.
  * Picking Dot changes the line under the choice.
  *
- * LANG-ADMIN-LAUNCHER-2: Settings > Email's Emails tab search names what it
- * finds, and what it does not, in the language.
+ * LANG-ADMIN-LAUNCHER-2: Settings > Email's Emails tab, with its Always sent
+ * list open, reads in the language.
  *
  * LANG-ADMIN-LAUNCHER-3: with an open incident, the Messenger's home shows
  * the incident banner in the visitor's language, with the incident's title
@@ -27,7 +27,7 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
 import { supportDb } from '../../support/db'
-import { catalogue, openWidgetAt, snap, visitorContext, words } from '../../support/languages'
+import { catalogue, openWidgetAt, snap, visitorContext } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { SUPPORT_PEOPLE } from '../../support/people'
@@ -172,40 +172,30 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
       }
     )
 
-    test(`LANG-ADMIN-LAUNCHER-2-${locale} the Emails tab search names what it finds in ${locale}`, async ({
+    test(`LANG-ADMIN-LAUNCHER-2-${locale} the Emails tab and its Always sent list read in ${locale}`, async ({
       browser,
       newTeammate,
     }) => {
       test.setTimeout(120_000)
       const w = catalogue(locale)
+      const signInLink = w['admin.settings.workspace.email.security.magicLink']
       const workspace = await workspaceName()
       const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
       const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES, ...EXAMPLE_NAMES]
       try {
         await openAdminIn(page, '/admin/settings/email', locale)
-        const search = page.getByRole('searchbox', {
-          name: w['admin.settings.workspace.email.tab.searchEmails'],
+        const always = page.getByRole('button', {
+          name: w['admin.settings.workspace.email.alwaysSent'],
         })
-        await expect(search).toBeVisible({ timeout: 20_000 })
+        await expect(always).toBeVisible({ timeout: 20_000 })
         await expectReads(page, locale, allow, 'emails tab')
         await snap(page, `launcher-${locale}-emails-tab`)
 
-        const nothing = 'zzqx'
-        await search.fill(nothing)
-        await expect(
-          page.getByText(
-            words(locale, 'admin.settings.workspace.email.tab.noMatch', { query: nothing })
-          )
-        ).toBeVisible()
-        await expectReads(page, locale, [...allow, nothing], 'emails search, no match')
-        await snap(page, `launcher-${locale}-emails-no-match`)
-
-        await search.fill('')
-        await expect(
-          page.getByText(
-            words(locale, 'admin.settings.workspace.email.tab.noMatch', { query: nothing })
-          )
-        ).toHaveCount(0)
+        await expect(page.getByText(signInLink, { exact: true })).toHaveCount(0)
+        await always.click()
+        await expect(page.getByText(signInLink, { exact: true })).toBeVisible()
+        await expectReads(page, locale, allow, 'emails tab, always sent')
+        await snap(page, `launcher-${locale}-emails-always-sent`)
       } finally {
         await context.close()
       }

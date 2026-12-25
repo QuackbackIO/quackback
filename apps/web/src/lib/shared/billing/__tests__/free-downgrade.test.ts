@@ -93,16 +93,16 @@ describe('planDowngradeIssues', () => {
     ])
   })
 
-  it('flags help center languages over the Business cap of 3', () => {
+  it('flags languages over the Business cap of 3', () => {
     const issues = planDowngradeIssues({ maxHelpCenterLocales: 5 }, 'business')
     expect(issues).toEqual([
       {
         key: 'maxHelpCenterLocales',
         used: 5,
         cap: 3,
-        message: 'You have 5 out of 3 help center languages',
-        actionLabel: 'Remove 2 help center languages',
-        href: '/admin/settings/help-center?tab=domains-languages',
+        message: 'You have 5 out of 3 languages',
+        actionLabel: 'Remove 2 languages',
+        href: '/admin/settings/languages',
       },
     ])
   })
@@ -124,7 +124,7 @@ describe('planDowngradeIssues', () => {
   it('allows usage exactly at the inbound, locale and subscriber caps of each paid plan', () => {
     expect(
       planDowngradeIssues(
-        { maxInboundEmailAddresses: 1, maxHelpCenterLocales: 1, maxStatusSubscribers: 250 },
+        { maxInboundEmailAddresses: 1, maxHelpCenterLocales: 3, maxStatusSubscribers: 250 },
         'pro'
       )
     ).toEqual([])
@@ -145,13 +145,13 @@ describe('planDowngradeIssues', () => {
     ).toEqual([])
   })
 
-  it('blocks a downgrade to Free while more than one help center language is enabled', () => {
+  it('blocks a downgrade to Free while more than one language is listed', () => {
     const issues = freeDowngradeIssues({ maxHelpCenterLocales: 2 })
     expect(issues[0]).toMatchObject({
       key: 'maxHelpCenterLocales',
       cap: 1,
-      message: 'You have 2 out of 1 help center languages',
-      actionLabel: 'Remove 1 help center language',
+      message: 'You have 2 out of 1 languages',
+      actionLabel: 'Remove 1 language',
     })
   })
 })

@@ -9,7 +9,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import { AgentMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
 import de from '@/locales/de.json'
 import { canDeleteAgentMessage, canEditAgentMessage } from '../message-edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -253,7 +254,7 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
         message={baseMessage({ senderType: 'agent', content: 'Bonjour, comment puis-je aider?' })}
         translation={{
           label: 'Translated to French',
-          translatedContent: 'Bonjour, comment puis-je aider?',
+          translatedContent: null,
           originalContent: 'Hi, how can I help?',
           showingOriginal: false,
           onToggleOriginal: () => {},
@@ -262,6 +263,41 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
     )
     expect(screen.getByText('Bonjour, comment puis-je aider?')).toBeInTheDocument()
     expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+})
+
+describe('AgentMessageBubble — a formatted customer message shown translated', () => {
+  const message = baseMessage({
+    content: 'Bonjour',
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Bonjour', marks: [{ type: 'bold' }] }],
+        },
+      ],
+    },
+  })
+  const display = (showingOriginal: boolean) => ({
+    label: 'Translated from French',
+    translatedContent: 'Hello',
+    originalContent: null,
+    showingOriginal,
+    onToggleOriginal: () => {},
+  })
+
+  it('shows the translation in place of its body', () => {
+    render(<AgentMessageBubble message={message} translation={display(false)} />)
+    expect(screen.getByText('Hello')).toBeInTheDocument()
+    expect(screen.queryByText('Bonjour')).not.toBeInTheDocument()
+    expect(screen.getByText('Translated from French · Show original')).toBeInTheDocument()
+  })
+
+  it('shows the original as it was written', () => {
+    render(<AgentMessageBubble message={message} translation={display(true)} />)
+    expect(screen.getByText('Bonjour').tagName).toBe('STRONG')
+    expect(screen.getByText('Show translation')).toBeInTheDocument()
   })
 })
 
@@ -279,7 +315,7 @@ describe('AgentMessageBubble — a workflow message sent translated', () => {
   })
   const display = (showingOriginal: boolean) => ({
     label: 'Translated to French',
-    translatedContent: sent.content,
+    translatedContent: null,
     originalContent: 'How can we help?',
     showingOriginal,
     onToggleOriginal: () => {},
@@ -473,7 +509,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("gives an internal note's attachments the note's amber border treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -489,7 +525,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("leaves a regular reply's attachments without the amber treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -507,7 +543,7 @@ describe('AgentMessageBubble — note attachments', () => {
 describe('AgentMessageBubble — via API mark', () => {
   function renderAgentMessage(author: AgentConversationMessageDTO['author']) {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({ senderType: 'agent', content: 'Your order shipped.', author })}
         />

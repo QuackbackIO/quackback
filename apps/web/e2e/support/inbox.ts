@@ -450,8 +450,8 @@ export async function sendFromComposer(page: Page, text: string, mode: 'reply' |
 
 /** Switch the composer between Reply and Note. */
 export async function setComposerMode(page: Page, mode: 'reply' | 'note'): Promise<void> {
-  const current = mode === 'note' ? 'Reply' : 'Note'
-  await page.getByRole('button', { name: current, exact: true }).click()
+  const current = mode === 'note' ? /^Reply(?: to .+)?$/ : /^Internal note$/
+  await page.getByRole('button', { name: current }).click()
   await page.getByRole('menuitemradio', { name: mode === 'note' ? 'Note' : 'Reply' }).click()
 }
 

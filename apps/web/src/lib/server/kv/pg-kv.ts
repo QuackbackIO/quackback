@@ -324,6 +324,42 @@ export async function kvSetMemberTouch(
   `)
 }
 
+/**
+ * SADD + EXPIRE on the member: add it, or renew its window when it is already
+ * there. One statement, so a member written twice is one row with the later
+ * expiry. Takes an executor so the write can commit with the caller's own work.
+ */
+export async function kvSetMemberPut(
+  setKey: string,
+  member: string,
+  seconds: number,
+  opts: KvOptions = {}
+): Promise<void> {
+  await (opts.executor ?? db).execute(sql`
+    INSERT INTO kv_set_member (workspace_key, set_key, member, expires_at)
+    VALUES (
+      ${currentWorkspaceNamespace()},
+      ${setKey},
+      ${member},
+      now() + make_interval(secs => ${ttlSeconds(seconds)})
+    )
+    ON CONFLICT (workspace_key, set_key, member) DO UPDATE
+      SET expires_at = EXCLUDED.expires_at
+  `)
+}
+
+/** SMEMBERS: the live members, the latest to expire first. */
+export async function kvSetMembers(setKey: string): Promise<string[]> {
+  const result = await db.execute(sql`
+    SELECT member FROM kv_set_member
+    WHERE workspace_key = ${currentWorkspaceNamespace()}
+      AND set_key = ${setKey}
+      AND expires_at > now()
+    ORDER BY expires_at DESC
+  `)
+  return getExecuteRows<{ member: string }>(result).map((row) => row.member)
+}
+
 /** SREM. */
 export async function kvSetMemberRemove(setKey: string, member: string): Promise<void> {
   await db.execute(sql`
@@ -356,8 +392,11 @@ export interface BucketState {
  * extending it. Redis achieved the same with `EXPIRE … NX` and an absent key;
  * here the row survives its window, so "expired" has to be said explicitly.
  */
-export async function incrementRateBucket(spec: BucketIncrement): Promise<BucketState> {
-  const result = await db.execute(sql`
+export async function incrementRateBucket(
+  spec: BucketIncrement,
+  opts: KvOptions = {}
+): Promise<BucketState> {
+  const result = await (opts.executor ?? db).execute(sql`
     INSERT INTO rate_bucket (workspace_key, key, count, window_expires_at)
     VALUES (
       ${currentWorkspaceNamespace()},
@@ -435,6 +474,22 @@ export async function incrementRateBuckets(
       retryAfterSeconds: Number(row?.retry_after ?? spec.windowSeconds),
     }
   })
+}
+
+/** Seconds until every full bucket can admit work again, or zero if none is full. */
+export async function rateBucketWait(
+  limits: readonly { key: string; limit: number }[],
+  opts: KvOptions = {}
+): Promise<number> {
+  if (!limits.length) return 0
+  const full = limits.map(({ key, limit }) => sql`(key = ${key} AND count >= ${limit})`)
+  const result = await (opts.executor ?? db).execute(sql`
+    SELECT COALESCE(CEIL(EXTRACT(EPOCH FROM (MAX(window_expires_at) - now()))), 0)::int AS seconds
+    FROM rate_bucket
+    WHERE workspace_key = ${currentWorkspaceNamespace()} AND window_expires_at > now()
+      AND (${sql.join(full, sql` OR `)})
+  `)
+  return Number(getExecuteRows<{ seconds: number }>(result)[0]?.seconds ?? 0)
 }
 
 /** Live count for a window that has not expired. Missing or expired is 0. */

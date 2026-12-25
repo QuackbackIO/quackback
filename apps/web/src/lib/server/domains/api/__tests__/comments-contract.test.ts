@@ -14,13 +14,15 @@ type Operation = {
 }
 
 describe('comments OpenAPI contract', () => {
-  it('documents the admin-only author and creation time overrides', () => {
+  it('documents the author and creation time overrides', () => {
     const create = generateOpenAPISpec().paths?.['/posts/{postId}/comments']
       ?.post as unknown as Operation
     const body = create.requestBody.content['application/json'].schema
 
     for (const field of ['authorPrincipalId', 'createdAt']) {
-      expect(body.properties[field]?.description).toContain('Admin keys only; ignored otherwise')
+      expect(body.properties[field]?.description).toContain(
+        'Requires an admin key with post.set_author'
+      )
       expect(body.required).not.toContain(field)
     }
     expect(create.description).toContain('authorPrincipalId')

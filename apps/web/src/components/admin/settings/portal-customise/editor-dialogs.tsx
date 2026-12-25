@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { UpgradeModal } from '@/components/admin/upgrade'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import type { BrandAsset } from '@/lib/shared/theme/brand-import'
 import { cn } from '@/lib/shared/utils'
 import type { ImportedBrand } from './portal-draft'
@@ -33,6 +34,7 @@ export function PortalEditorDialogs({
   onPublishAssets: (keep: BrandAsset[], drop: BrandAsset[]) => void
 }) {
   const intl = useIntl()
+  const canChangePlan = useCanChangePlan()
   const { blocker, conflict, planRefusal, assetCheck } = editor
   const count = editor.changes.length
   return (
@@ -174,17 +176,19 @@ export function PortalEditorDialogs({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <Button variant="outline" asChild>
-              <Link
-                to="/admin/settings/billing"
-                search={{ checkout: undefined, billing_error: undefined }}
-              >
-                <FormattedMessage
-                  id="admin.settings.portal.editorDialogs.seeBusinessPlan"
-                  defaultMessage="See Business plan"
-                />
-              </Link>
-            </Button>
+            {canChangePlan ? (
+              <Button variant="outline" asChild>
+                <Link
+                  to="/admin/settings/billing"
+                  search={{ checkout: undefined, billing_error: undefined }}
+                >
+                  <FormattedMessage
+                    id="admin.settings.portal.editorDialogs.seeBusinessPlan"
+                    defaultMessage="See Business plan"
+                  />
+                </Link>
+              </Button>
+            ) : null}
             <AlertDialogAction onClick={() => void editor.publishRest()}>
               <FormattedMessage
                 id="admin.settings.portal.editorDialogs.publishTheRest"

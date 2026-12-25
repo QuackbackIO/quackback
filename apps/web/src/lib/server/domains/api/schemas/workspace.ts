@@ -8,7 +8,9 @@
 import 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema } from '../openapi'
-import { TimestampSchema } from './common'
+import type { apiIdentity } from '../identity'
+import { PrincipalIdSchema, TimestampSchema } from './common'
+import { errorResponses } from './errors'
 
 // Either cookie name, depending on whether the deployment serves HTTPS.
 const sessionSecurity: Array<Record<string, string[]>> = [
@@ -92,15 +94,7 @@ registerPath('/users/{principalId}/card', {
     description:
       'Small profile payload for an @-mention chip: name, avatar, role and join date, with no email. Authenticated by the signed-in session cookie, not an API key.',
     security: sessionSecurity,
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Profile card',
@@ -160,7 +154,7 @@ const SetupResponseSchema = z.object({
       name: z.string(),
       key: z.string().meta({
         description:
-          'A workspace API key with the Owner role and every scope. Shown only in this response; store it now.',
+          'A workspace API key with the Owner role and all shared scopes. Personal account, access, export and billing scopes are excluded. Shown only in this response; store it now.',
       }),
     }),
     reusedExistingAccount: z.boolean().meta({
@@ -186,7 +180,7 @@ registerPath('/setup', {
     tags: ['Workspace'],
     summary: 'Set up a new workspace without the browser',
     description:
-      "Creates the workspace and its first admin, and returns the workspace's first API key, once: a workspace key with the Owner role and every scope, so replies sent with it count as automated, never as the admin's own. The key outlives the first admin, so rotate or revoke it under Settings → Developers → Keys once setup is done. Authenticated with the setup token, sent as a bearer token: the SETUP_TOKEN environment variable, or the token the server writes to its log once on first boot. It exists only while the workspace has no admin; at any other time, and on hosted workspaces, it answers 404 without a trace. An existing account with that email is reused only if its address is verified (409 otherwise). API keys are not accepted. Limited to 10 requests per minute per address.",
+      "Creates the workspace and its first admin, and returns the workspace's first API key, once: a workspace key with the Owner role and all shared scopes. Personal account, access, export and billing scopes are excluded. Replies sent with it count as automated, never as the admin's own. The key outlives the first admin, so rotate or revoke it under Settings → Developers → Keys once setup is done. Authenticated with the setup token, sent as a bearer token: the SETUP_TOKEN environment variable, or the token the server writes to its log once on first boot. It exists only while the workspace has no admin; at any other time, and on hosted workspaces, it answers 404 without a trace. An existing account with that email is reused only if its address is verified (409 otherwise). API keys are not accepted. Limited to 10 requests per minute per address.",
     security: [{ setupToken: [] }],
     requestBody: {
       required: true,
@@ -208,6 +202,79 @@ registerPath('/setup', {
         'SETUP_ALREADY_COMPLETE'
       ),
       429: setupError('Too many requests', 'RATE_LIMITED'),
+    },
+  },
+})
+
+registerPath('/me', {
+  get: {
+    tags: ['Workspace'],
+    summary: 'Identify the current API key and workspace',
+    description:
+      'Available to a verified key. The principal is the key actor. scopePrincipalId identifies the teammate whose row visibility applies, when present. Null scopes denote a legacy key. Deployment details describe hosting, browser sign-in and plan entitlements. Capabilities describe the actor’s authority. Both must allow an operation. Older servers omit the name and deployment. Feature settings, row access, quotas and locks still apply.',
+    responses: {
+      ...errorResponses(404),
+      200: {
+        description: 'Authenticated workspace and key authority',
+        content: {
+          'application/json': {
+            schema: z.object({
+              data: z.object({
+                workspaceId: TypeIdSchema,
+                workspaceName: z.string().optional(),
+                assetUploadLimits: z
+                  .object({
+                    maxImageBytes: z.number().int().positive().optional(),
+                    maxHeaderSvgBytes: z.number().int().positive().optional(),
+                    maxFontBytes: z.record(z.string(), z.number().int().positive()).optional(),
+                  })
+                  .describe(
+                    'Upload limits in bytes for API images, header SVG files and fonts by extension. Older servers can omit these limits. A limit grants no access and does not indicate that storage is available.'
+                  )
+                  .optional(),
+                deployment: z
+                  .object({
+                    protocol: z.number().int().positive(),
+                    hosting: z.enum(['cloud', 'self-hosted']),
+                    browserLogin: z.boolean(),
+                    billing: z.boolean(),
+                    canUpgrade: z.boolean(),
+                    canManageBilling: z.boolean(),
+                    entitlements: z.record(z.string(), z.boolean()),
+                  })
+                  .optional(),
+                principalId: TypeIdSchema,
+                scopePrincipalId: TypeIdSchema.nullable(),
+                keyKind: z.enum(['personal', 'workspace']),
+                scopes: z.array(z.string()).nullable(),
+                capabilities: z.object({
+                  exportRead: z.boolean(),
+                  exportCreate: z.boolean(),
+                  billingRead: z.boolean(),
+                  billingManage: z.boolean(),
+                  feedbackRead: z.boolean(),
+                  ticketRead: z.boolean(),
+                  changelogRead: z.boolean(),
+                  workflowRevisions: z.boolean(),
+                  inboundAddresses: z.boolean(),
+                  changelogDelivery: z.boolean(),
+                  articleTargeting: z.boolean(),
+                  changelogPublish: z.boolean(),
+                  articleRead: z.boolean(),
+                  articleManage: z.boolean(),
+                  messengerChange: z.boolean(),
+                  importPosts: z.boolean(),
+                  importDrafts: z.boolean(),
+                  importWebsite: z.boolean(),
+                } satisfies Record<
+                  keyof Awaited<ReturnType<typeof apiIdentity>>['capabilities'],
+                  z.ZodBoolean
+                >),
+              }),
+            }),
+          },
+        },
+      },
     },
   },
 })

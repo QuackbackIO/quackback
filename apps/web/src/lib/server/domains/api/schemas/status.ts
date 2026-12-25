@@ -292,6 +292,10 @@ const StatusIncidentSchema = z.object({
 
 const CreateStatusIncidentSchema = z
   .object({
+    templateId: TypeIdSchema.optional().meta({
+      description:
+        'Record which incident template you used. Supply the actual title and body separately.',
+    }),
     kind: z.enum(['incident', 'maintenance']),
     title: z.string().min(1).max(200),
     status: IncidentLifecycleStatusSchema,
@@ -319,6 +323,10 @@ const CreateStatusIncidentSchema = z
 
 const PostIncidentUpdateSchema = z
   .object({
+    templateId: TypeIdSchema.optional().meta({
+      description:
+        'Record which incident template you used. Supply the actual title and body separately.',
+    }),
     status: IncidentLifecycleStatusSchema,
     body: z.string().min(1),
     skipRestore: z.boolean().optional().meta({
@@ -408,7 +416,8 @@ const PublicStatusSummarySchema = z
     }),
     status: ComponentStatusSchema.meta({ description: 'Worst-of status across the services' }),
     uptime: UptimeRangesSchema.meta({
-      description: "The mean of the services' uptime over each range",
+      description:
+        "The mean of the services' uptime over each range, leaving out services with under 24 hours of measured history unless every service is that new",
     }),
     components: z.array(
       z.object({

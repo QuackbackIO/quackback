@@ -1,6 +1,6 @@
 /**
  * Knowledge documents: admin-uploaded files (PDFs and Word documents) whose
- * extracted text grounds Quinn's answers.
+ * extracted text grounds Quackback AI's answers.
  *
  * An upload is stored and answered at once; reading it happens in the
  * background. Every upload path (`stageAssistantDocument`) writes the

@@ -25,10 +25,22 @@ export function PingUrlDialog({
   kind?: 'ping' | 'webhook'
   onClose: () => void
 }) {
+  return url ? <IssuedUrl kind={kind} url={url} onClose={onClose} /> : null
+}
+
+function IssuedUrl({
+  url,
+  kind,
+  onClose,
+}: {
+  url: string
+  kind: 'ping' | 'webhook'
+  onClose: () => void
+}) {
   const intl = useIntl()
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
-    <Dialog open={url !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
@@ -47,7 +59,7 @@ export function PingUrlDialog({
               ? intl.formatMessage({
                   id: 'admin.status.monitors.inbound.once',
                   defaultMessage:
-                    'Have your monitoring tool POST its alerts to this URL. Copy it now: it is shown only once.',
+                    'Copy this private URL now. It appears only once. Configure your tool to POST JSON here for both Down and Up events.',
                 })
               : intl.formatMessage({
                   id: 'admin.status.monitors.ping.once',
@@ -59,19 +71,23 @@ export function PingUrlDialog({
         <div className="flex gap-2">
           <Input
             readOnly
-            value={url ?? ''}
+            value={url}
             className="font-mono text-xs"
             onFocus={(e) => e.target.select()}
           />
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              if (!url) return
-              void navigator.clipboard?.writeText(url).then(() => setCopied(true))
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(url)
+                setCopyState('copied')
+              } catch {
+                setCopyState('failed')
+              }
             }}
           >
-            {copied
+            {copyState === 'copied'
               ? intl.formatMessage({
                   id: 'admin.status.monitors.ping.copied',
                   defaultMessage: 'Copied',
@@ -82,6 +98,14 @@ export function PingUrlDialog({
                 })}
           </Button>
         </div>
+        {copyState === 'failed' && (
+          <p role="alert" className="text-sm text-destructive">
+            {intl.formatMessage({
+              id: 'admin.status.monitors.ping.copyFailed',
+              defaultMessage: 'Copy failed. Select the URL and copy it manually before closing.',
+            })}
+          </p>
+        )}
         <DialogFooter>
           <Button type="button" onClick={onClose}>
             {intl.formatMessage({ id: 'admin.status.monitors.ping.done', defaultMessage: 'Done' })}

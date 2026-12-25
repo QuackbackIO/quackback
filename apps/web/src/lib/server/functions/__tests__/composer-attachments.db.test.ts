@@ -141,7 +141,6 @@ async function upload(by: AuthContext, name: string, body: Uint8Array | string =
     name,
     source: 'portal',
     uploadedById: by.principal.id,
-    unverifiedSender: by.principal.type !== 'user',
   })
   return row.id as FileId
 }

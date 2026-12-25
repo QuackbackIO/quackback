@@ -7,12 +7,15 @@ import { SettingsPage } from '@/components/admin/settings/settings-page'
 import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature-notice-body'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { IntegrationsSettingsBody } from '@/components/admin/settings/integrations/integrations-settings-body'
+import { IntegrationSearch } from '@/components/admin/settings/integrations/integration-list'
 import { readBatch } from '@/lib/client/queries/read-batch'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/integrations/')({
   head: adminPageHead('Integrations settings'),
+  // Keep provider setup and its data dependencies outside the public entry bundle.
+  codeSplitGroupings: [['loader', 'component']],
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/integrations')
     const { queryClient } = context
@@ -46,11 +49,16 @@ function IntegrationsPage() {
   // Map to simplified status format for the catalog
   const integrations = integrationsQuery.data.map((i) => ({
     id: i.integrationType,
-    status: i.status as 'active' | 'paused' | 'error',
+    status: i.status,
+    summary: i.summary,
   }))
 
   return (
-    <SettingsPage page="/admin/settings/integrations" width="wide">
+    <SettingsPage
+      page="/admin/settings/integrations"
+      width="wide"
+      actions={integrationsEnabled && <IntegrationSearch />}
+    >
       <PlanFeatureNotice feature="integrations" />
       <IntegrationsSettingsBody
         enabled={integrationsEnabled}

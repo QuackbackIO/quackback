@@ -311,7 +311,8 @@ export async function userEditPost(
     await announceAuthorEdit(updatedPost, before, actor)
   }
 
-  // Regenerate embedding (and cascade to merge check) after user edit
+  // Name its language on the worker; regenerate its embedding (and merge check)
+  await import('./post-language.queue').then((m) => m.queuePostLanguageNaming(postId))
   import('@/lib/server/domains/embeddings/embedding.service')
     .then(({ generatePostEmbedding }) =>
       generatePostEmbedding(postId, updatedPost.title, updatedPost.content)

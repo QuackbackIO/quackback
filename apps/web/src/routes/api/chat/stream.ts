@@ -425,7 +425,7 @@ export const Route = createFileRoute('/api/chat/stream')({
             }
             unsubscribe = unsub
 
-            // Replay Quinn's in-flight activity trace, if any: a subscriber
+            // Replay Quackback AI's in-flight activity trace, if any: a subscriber
             // connecting mid-turn (most visibly a brand-new conversation,
             // where the stream opens after the turn already started) would
             // otherwise miss every "thinking" / "searching" frame published

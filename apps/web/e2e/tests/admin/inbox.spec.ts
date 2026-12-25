@@ -80,7 +80,7 @@ test.describe('Admin Support Inbox', { tag: '@smoke' }, () => {
 
       // Internal note: Reply vs Note is a composer dropdown (the trigger
       // reads the current mode), not a standalone toggle.
-      await page.getByRole('button', { name: 'Reply', exact: true }).click()
+      await page.getByRole('button', { name: /^Reply(?: to .+)?$/ }).click()
       await page.getByRole('menuitemradio', { name: 'Note' }).click()
       const noteText = `Internal note from e2e ${Date.now()}`
       const noteComposer = page.locator('.ProseMirror[contenteditable="true"]')

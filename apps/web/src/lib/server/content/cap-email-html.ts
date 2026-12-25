@@ -8,10 +8,18 @@
  * content and loses the rest. The plain-text part, when the message has one,
  * is not affected.
  *
+ * What the limit counts is the HTML the conversion reads. A body over the
+ * limit first has left out what is read from nowhere (comments, style and
+ * script content, embedded `data:` images), so that a pasted screenshot or a
+ * long style sheet ahead of the words does not push the words past the cut.
+ * Only what is still too long is cut.
+ *
  * The cut lands on a boundary the HTML parser reads cleanly: before a tag that
  * the limit would split, before a character reference that it would split, and
  * never between the two halves of a surrogate pair.
  */
+
+import { withoutUnreadHtml } from './email-html-scan'
 
 /** Longest HTML body converted, in UTF-16 code units (1 MB of ASCII markup). */
 export const MAX_INBOUND_HTML_CHARS = 1024 * 1024
@@ -29,7 +37,7 @@ const ENTITY_LOOKBACK_CHARS = 40
 
 export interface CappedEmailHtml {
   html: string
-  /** True when the input was longer than the limit and `html` is a prefix of it. */
+  /** True when part of the readable HTML was cut off, so `html` is the start of the body only. */
   truncated: boolean
 }
 
@@ -82,11 +90,16 @@ function safeCutIndex(html: string, limit: number): number {
 
 /**
  * Bound an HTML body to `limit` code units. Shorter input is returned as is.
+ * Longer input is returned without the parts no conversion reads, and cut
+ * only when that is still longer than the limit.
  */
 export function capEmailHtml(
   html: string,
   limit: number = MAX_INBOUND_HTML_CHARS
 ): CappedEmailHtml {
   if (html.length <= limit) return { html, truncated: false }
-  return { html: html.slice(0, safeCutIndex(html, limit)), truncated: true }
+  // No further than the cut needs: a body can be many times the limit.
+  const readable = withoutUnreadHtml(html, limit)
+  if (readable.length <= limit) return { html: readable, truncated: false }
+  return { html: readable.slice(0, safeCutIndex(readable, limit)), truncated: true }
 }

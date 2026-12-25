@@ -19,6 +19,7 @@ import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
+import { refreshOpenHelpCenterLanguages } from './help-center-open-languages'
 import { cancelPendingAutoTranslations } from './help-center-translate-jobs'
 import { clearTranslationFailure } from './help-center-translation-failures'
 import {
@@ -228,6 +229,7 @@ export async function upsertArticleTranslation(
       .returning()
     return written
   })
+  if (input.status === 'published') await refreshOpenHelpCenterLanguages()
   if (manual) {
     void announceTranslationUpdated(row.articleId, row.locale, row.title, row.status)
     if (input.status === 'published') {
@@ -306,7 +308,10 @@ export async function setArticleTranslationStatus(
       'Save the translation before publishing it'
     )
   }
-  if (status === 'published') void announceTranslationPublished(articleId, locale, row.title)
+  if (status === 'published') {
+    await refreshOpenHelpCenterLanguages()
+    void announceTranslationPublished(articleId, locale, row.title)
+  }
   return row
 }
 

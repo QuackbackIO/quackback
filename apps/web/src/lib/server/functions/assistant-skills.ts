@@ -1,5 +1,5 @@
 /**
- * Agent skills CRUD. All gate on either AI permission.
+ * Skills are shared. Changes require the grants of all old and new assignments.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
@@ -12,6 +12,7 @@ import {
 } from '@/lib/shared/assistant/skills'
 import { logger } from '@/lib/server/logger'
 import { recordAuditEvent, actorFromAuth } from '@/lib/server/audit/log'
+import { assertCanChangeAiItem } from './ai-item-access'
 import { requireAuth, assertAnyPermission, assertPermission } from './auth-helpers'
 import { AI_ANY_PERMISSIONS, aiPermissionsForAssignments } from '@/lib/shared/ai-permissions'
 
@@ -57,7 +58,9 @@ export const updateSkillFn = createServerFn({ method: 'POST' })
     const { updateSkill, toSkillDTO } =
       await import('@/lib/server/domains/assistant/skills.service')
     const { id, ...input } = data
-    const row = await updateSkill(id as SkillId, input)
+    const row = await updateSkill(id as SkillId, input, (current, next) =>
+      assertCanChangeAiItem(ctx, current, next)
+    )
     await recordAuditEvent({
       event: 'assistant.skill.updated',
       actor: actorFromAuth(ctx),
@@ -75,7 +78,7 @@ export const deleteSkillFn = createServerFn({ method: 'POST' })
     const ctx = await requireAuth()
     assertAnyPermission(ctx, AI_ANY_PERMISSIONS)
     const { deleteSkill } = await import('@/lib/server/domains/assistant/skills.service')
-    await deleteSkill(data.id as SkillId)
+    await deleteSkill(data.id as SkillId, (current) => assertCanChangeAiItem(ctx, current, null))
     await recordAuditEvent({
       event: 'assistant.skill.deleted',
       actor: actorFromAuth(ctx),

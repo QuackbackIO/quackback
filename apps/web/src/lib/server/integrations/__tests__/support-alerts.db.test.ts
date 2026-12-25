@@ -207,3 +207,31 @@ describe('refreshConversationSyncEvent: opening message', () => {
     expect(event.data.conversation.openingMessage).toBe('My login fails on the tablet')
   })
 })
+
+describe('refreshConversationSyncEvent: a teammate mention', () => {
+  it('posts the message to the chat channel with the mention as @Label, never its principal id', async () => {
+    const { agent, conversation } = await seed()
+    const [message] = await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId: conversation.id,
+        principalId: agent.id,
+        senderType: 'agent',
+        content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
+      })
+      .returning()
+    const event = {
+      id: createId('event'),
+      type: 'message.created',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: agent.id },
+      data: {
+        isFirstMessage: false,
+        conversation: { id: conversation.id },
+        message: { id: message.id },
+      },
+    } as unknown as MessageCreatedEvent
+    expect(await refreshConversationSyncEvent(event)).toBe(true)
+    expect(event.data.message.content).toBe('Asking @Ben Agent now')
+  })
+})

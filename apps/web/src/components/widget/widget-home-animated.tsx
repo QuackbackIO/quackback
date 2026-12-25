@@ -25,7 +25,10 @@ import {
 import { EASE, FadeInOnMount, HeightPresence, usePresence } from './widget-presence'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl, FormattedMessage } from 'react-intl'
-import { widgetListPublicPostsFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetCreatePublicPostFn,
+  widgetListPublicPostsFn,
+} from '@/lib/server/functions/widget/posts'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { WidgetVoteButton } from './widget-vote-button'
 import { WidgetPostListSkeleton } from './widget-skeletons'
@@ -38,7 +41,7 @@ import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { cn } from '@/lib/shared/utils'
 import { useWidgetAuth } from './widget-auth-provider'
 import { sendToHost } from '@/lib/client/widget-bridge'
-import type { PostId } from '@quackback/ids'
+import { createId, toUuid, type PostId } from '@quackback/ids'
 import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
@@ -165,6 +168,10 @@ const isBlockedRefusal = (err: unknown): boolean =>
 // (CUSTOM_FIELDS_INVALID in post-custom-fields.ts), matched by its code.
 const isFieldsRefusal = (err: unknown): boolean =>
   err instanceof Error && (err as { code?: unknown }).code === 'CUSTOM_FIELDS_INVALID'
+// A private portal's refusal of a visitor it does not let in
+// (portal-access-refusal.ts), matched by its code.
+const isPortalAccessRefusal = (err: unknown): boolean =>
+  err instanceof Error && (err as { code?: unknown }).code === 'PORTAL_ACCESS_REQUIRED'
 
 const SIMILAR_SEARCH_CACHE_LIMIT = 40
 /** Shorter titles match too much to be similar to anything, as in the portal composer. */
@@ -692,9 +699,12 @@ export function WidgetHomeAnimated({
   const submitNoAccess = isIdentified && !!selectedBoardId && !canPost
   const signInRequired = !isIdentified && !!selectedBoardId && !canPost
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const attemptId = useRef<string | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
+  const submitPending = isSubmitting || attach.holdSubmit || mediaPending
   const canAttach = isIdentified && canPost
 
   // The editor swallows onImageUpload rejections, so a failed session mint
@@ -857,6 +867,7 @@ export function WidgetHomeAnimated({
   }, [popularSearchOpen])
 
   function collapseForm() {
+    attemptId.current = undefined
     setExpanded(false)
     title.set('')
     detailsRef.current = null
@@ -878,7 +889,7 @@ export function WidgetHomeAnimated({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const typedTitle = title.get()
-    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.holdSubmit) return
+    if (!typedTitle.trim() || !selectedBoardId || submitPending) return
     // The server refuses a post without the board's required answers.
     if (canPost && !fieldAnswers.check()) return
 
@@ -923,12 +934,10 @@ export function WidgetHomeAnimated({
         }
       }
 
-      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }, { throwIfAttachmentRefusal }] =
-        await Promise.all([
-          import('@/lib/client/widget-auth'),
-          import('@/lib/server/functions/widget/posts'),
-          import('@/lib/shared/files/attachment-refusal'),
-        ])
+      const [{ throwIfAttachmentRefusal }, { throwIfPortalAccessRefusal }] = await Promise.all([
+        import('@/lib/shared/files/attachment-refusal'),
+        import('@/lib/shared/widget/portal-access-refusal'),
+      ])
       // Headers and session version are captured together: the vote the
       // server casts belongs to whichever principal made this request, even
       // if the host identifies or clears the visitor while it is in flight.
@@ -936,18 +945,23 @@ export function WidgetHomeAnimated({
       const votedPostsKey = widgetQueryKeys.votedPosts.bySession(getSessionVersion())
       const details = detailsRef.current
       const result = throwIfAttachmentRefusal(
-        await widgetCreatePublicPostFn({
-          data: {
-            boardId: selectedBoardId,
-            title: typedTitle.trim(),
-            content: (details?.html() ?? '').trim(),
-            contentJson: details?.json() as TiptapContent | undefined,
-            metadata: metadata ?? undefined,
-            ...fieldAnswers.payload,
-            ...(canAttach && attach.attachments?.length ? { attachments: attach.attachments } : {}),
-          },
-          headers,
-        })
+        throwIfPortalAccessRefusal(
+          await widgetCreatePublicPostFn({
+            data: {
+              boardId: selectedBoardId,
+              attemptId: (attemptId.current ??= toUuid(createId('post'))),
+              title: typedTitle.trim(),
+              content: (details?.html() ?? '').trim(),
+              contentJson: details?.json() as TiptapContent | undefined,
+              metadata: metadata ?? undefined,
+              ...fieldAnswers.payload,
+              ...(canAttach && attach.attachments?.length
+                ? { attachments: attach.attachments }
+                : {}),
+            },
+            headers,
+          })
+        )
       )
 
       emitEvent('post:created', {
@@ -1003,21 +1017,26 @@ export function WidgetHomeAnimated({
               id: 'widget.blocked',
               defaultMessage: "You can't post, vote or comment here.",
             })
-          : isReadOnlyRefusal(err)
+          : isPortalAccessRefusal(err)
             ? intl.formatMessage({
-                id: 'widget.readOnly',
-                defaultMessage: "This board isn't taking new feedback right now.",
+                id: 'widget.home.form.noAccess',
+                defaultMessage: "You don't have access to post on this board",
               })
-            : isFieldsRefusal(err)
+            : isReadOnlyRefusal(err)
               ? intl.formatMessage({
-                  id: 'widget.home.form.errorFieldsChanged',
-                  defaultMessage:
-                    "This board's questions may have changed. Check them and try again.",
+                  id: 'widget.readOnly',
+                  defaultMessage: "This board isn't taking new feedback right now.",
                 })
-              : intl.formatMessage({
-                  id: 'widget.home.form.errorNetwork',
-                  defaultMessage: 'Network error. Please try again.',
-                })
+              : isFieldsRefusal(err)
+                ? intl.formatMessage({
+                    id: 'widget.home.form.errorFieldsChanged',
+                    defaultMessage:
+                      "This board's questions may have changed. Check them and try again.",
+                  })
+                : intl.formatMessage({
+                    id: 'widget.home.form.errorNetwork',
+                    defaultMessage: 'Network error. Please try again.',
+                  })
       )
     } finally {
       setIsSubmitting(false)
@@ -1119,6 +1138,7 @@ export function WidgetHomeAnimated({
                     }}
                     onImageUpload={uploadMedia}
                     onVideoUpload={uploadMedia}
+                    onMediaPendingChange={setMediaPending}
                     // Each paragraph reads in its own direction, like the title.
                     className="typed-field text-sm"
                   />
@@ -1216,7 +1236,7 @@ export function WidgetHomeAnimated({
                     {!selectedReadOnly && (
                       <button
                         type="submit"
-                        disabled={!canSubmitForm || isSubmitting || attach.holdSubmit}
+                        disabled={!canSubmitForm || submitPending}
                         className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         {isSubmitting ? (

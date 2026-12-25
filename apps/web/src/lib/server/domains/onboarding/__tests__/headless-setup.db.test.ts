@@ -261,8 +261,12 @@ describe.skipIf(!fixture.available)('POST /api/v1/setup (real DB, rolled back)',
       await isAutomatedAuthor(key!.principalId, { type: 'service', principalId: key!.principalId })
     ).toBe(true)
 
-    // The key's creation is audited, with its scopes, as coming from the setup token.
-    const [created] = await auditEvents('apikey.created')
+    // The key's creation is audited once, with its scopes, as coming from the setup token.
+    const created = (await auditEvents('api_key.created')).at(0)
+    expect(await auditEvents('api_key.created')).toHaveLength(1)
+    expect(await auditEvents('apikey.created')).toHaveLength(0)
+    expect(created?.actorEmail).toBe(BODY.adminEmail.toLowerCase())
+    expect(created?.actorType).toBe('user')
     expect((created?.metadata as { source: string | null }).source).toBe('setup_token')
     expect((created?.afterValue as { scopes: unknown }).scopes).toEqual(key?.scopes)
   })
@@ -370,6 +374,19 @@ describe.skipIf(!fixture.available)('POST /api/v1/setup (real DB, rolled back)',
     const res = await handleSetupRequest(setupRequest())
     const { data } = (await res.json()) as { data: { reusedExistingAccount: boolean } }
     expect(data.reusedExistingAccount).toBe(false)
+  })
+
+  it('also stays closed on dedicated Cloud while the billing projection is pending', async () => {
+    await testDb.insert(settings).values({
+      id: createId('workspace'),
+      name: 'Managed',
+      slug: 'managed',
+      createdAt: new Date(),
+      cloud: { enabled: true },
+    })
+    expect((await handleSetupRequest(setupRequest())).status).toBe(404)
+    expect(await auditEvents('workspace.setup.rejected')).toHaveLength(0)
+    expect(await testDb.select().from(principal)).toHaveLength(0)
   })
 
   it('is not there for a workspace a control plane provisioned', async () => {

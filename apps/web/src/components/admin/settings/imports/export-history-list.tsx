@@ -1,3 +1,5 @@
+import { useReducer, useEffect } from 'react'
+import { useHydrated } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
@@ -34,6 +36,33 @@ function isExpired(run: ExportRunListItem): boolean {
   return run.expiresAt != null && new Date(run.expiresAt).getTime() < Date.now()
 }
 
+function ExportExpiry({ expiresAt }: { expiresAt: string }) {
+  const intl = useIntl()
+  const hydrated = useHydrated()
+  const expiry = new Date(expiresAt)
+  if (!Number.isFinite(expiry.getTime())) return null
+
+  // Even the same zone can be spelled differently by the server and the
+  // browser (GMT vs GMT+0). Keep a readable UTC value until hydration.
+  const date = hydrated
+    ? intl.formatDate(expiry, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+    : `${expiry.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+  return (
+    <FormattedMessage
+      id="admin.settings.imports.archive.until"
+      defaultMessage="Available until {date}"
+      values={{ date }}
+    />
+  )
+}
+
 export function ExportHistoryList() {
   const intl = useIntl()
   const statusLabel = (status: ExportRunListItem['status']) =>
@@ -46,6 +75,21 @@ export function ExportHistoryList() {
     },
   })
 
+  const [tick, refresh] = useReducer((i: number) => i + 1, 0)
+  const nextExpiry = Math.min(
+    ...(runs ?? [])
+      .filter((r) => r.status === 'completed' && r.expiresAt && !isExpired(r))
+      .map((r) => new Date(r.expiresAt!).getTime())
+  )
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    const timer = setTimeout(
+      () => refresh(),
+      Math.min(2147483647, Math.max(0, nextExpiry - Date.now() + 50))
+    )
+    return () => clearTimeout(timer)
+  }, [nextExpiry, tick])
+  const newest = runs?.find((r) => r.status === 'completed' && !isExpired(r))
   if (isLoading) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -151,12 +195,26 @@ export function ExportHistoryList() {
               </TableCell>
               <TableCell className="text-end">
                 {run.status === 'completed' && !isExpired(run) ? (
-                  <Button variant="ghost" size="sm" asChild>
-                    <a href={`/api/export/runs/${run.id}/download`}>
-                      <ArrowDownTrayIcon className="size-4" />
-                      ZIP
-                    </a>
-                  </Button>
+                  <>
+                    <Button variant="ghost" size="sm" asChild>
+                      <a href={`/api/export/runs/${run.id}/download`}>
+                        {run === newest ? (
+                          <img alt="" src="/illustrations/zip.svg" className="size-6" />
+                        ) : (
+                          <ArrowDownTrayIcon className="size-4" />
+                        )}
+                        <FormattedMessage
+                          id="admin.settings.imports.archive.zip"
+                          defaultMessage="Download ZIP"
+                        />
+                      </a>
+                    </Button>
+                    {run.expiresAt && (
+                      <div className="text-xs text-muted-foreground">
+                        <ExportExpiry expiresAt={run.expiresAt} />
+                      </div>
+                    )}
+                  </>
                 ) : run.status === 'completed' && isExpired(run) ? (
                   <span className="text-sm text-muted-foreground">
                     <FormattedMessage
