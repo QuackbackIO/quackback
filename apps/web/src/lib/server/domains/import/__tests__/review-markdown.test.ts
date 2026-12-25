@@ -32,6 +32,16 @@ describe('imported code blocks', () => {
     ['leading tabs in a list', '- Example\n\n  ```ts\n  \tconst x = 1\n  ```', '\tconst x = 1'],
     ['container markers on the fence', '> - ```\n>   \tvalue\n>   ```', '\tvalue'],
     ['empty code', '- ```\n  ```', ''],
+    [
+      'a line separator in a task',
+      '1. List\n\n   ```\n   - [ ] Send\u2028it\n   ```',
+      '- [ ] Send\u2028it',
+    ],
+    [
+      'a paragraph separator in a quoted task',
+      '> ```\n> - [ ] Send\u2029it\n> ```',
+      '- [ ] Send\u2029it',
+    ],
     ['inline backticks', '   ````md\n   ```\n   \ttext\n   ```\n   ````', '```\n\ttext\n```'],
     [
       'multiple tab stops',
