@@ -530,13 +530,15 @@ export async function dispatchConversationAttributeChanged(
   conversation: EventConversationRef,
   key: string,
   value: JsonValue | null,
-  source: ConversationAttributeSource
+  source: ConversationAttributeSource,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.attribute_changed',
     data: { conversationId: conversation.id, conversation, key, value, source },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchConversationCsatSubmitted(

@@ -1,4 +1,4 @@
-/** An inbox ownership change and its automation must survive the same
+/** An inbox edit and its automation must survive the same
  * failure. Use the real inbox mutations, outbox and workflow worker. */
 import { toUuid, type ConversationId, type TeamId } from '@quackback/ids'
 import {
@@ -13,6 +13,7 @@ import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence, conversationState, goOnline } from '../../support/routing'
 import { fnOk } from '../../support/sla-csat'
+import { createSupportApiKey } from '../../utils/db-helpers'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -304,4 +305,131 @@ for (const [fault, title] of [
       await supportDb()`UPDATE teams SET deleted_at=now() WHERE id=${toUuid(team.id)}`
     }
   })
+}
+
+for (const action of ['set', 'clear'] as const) {
+  for (const [phase, source] of [
+    ['normal', 'inbox'],
+    ['restart', 'inbox'],
+    ['write error', 'inbox'],
+    ['write error', 'API'],
+  ] as const) {
+    test(
+      'an ' + source + ' attribute and its workflow on ' + action + ' during ' + phase,
+      async ({ request, page, marker, newTeammate, playwright }) => {
+        const sql = supportDb()
+        const member = await newTeammate({ roleKey: 'admin' })
+        const admin = await member.api(playwright)
+        const type = 'conversation.attribute_changed'
+        const key = 'issue_type'
+        const body = 'Check this invoice ' + marker
+        try {
+          const definitions = await fnOk<
+            Array<{ key: string; options: Array<{ label: string; id: string }> | null }>
+          >(admin, 'listConversationAttributesFn', {}, { method: 'GET' })
+          const billing = definitions
+            .find((d) => d.key === key)!
+            .options!.find((o) => o.label === 'Billing')!.id
+          await withWorkflows([{ ...record(body), triggerType: type }], async ([id]) => {
+            const chat = await widgetStartConversation(page, 'Where is my receipt? ' + marker)
+            await dispatched(chat, 'message.created', 1)
+            const bearer = source === 'API' ? createSupportApiKey(member.email) : null
+            const select = async (value: string | null) => {
+              if (!bearer)
+                return fnOk(admin, 'setConversationAttributeValueFn', {
+                  conversationId: chat,
+                  key,
+                  value,
+                })
+              const response = await request.patch(
+                '/api/v1/conversations/' + chat + '/attributes',
+                {
+                  headers: { authorization: 'Bearer ' + bearer },
+                  data: { key, value },
+                }
+              )
+              if (!response.ok())
+                throw new Error('API edit failed with status ' + response.status())
+            }
+            const current = async () => {
+              const [row] =
+                await sql`SELECT custom_attributes->${key}::text->>'v' AS choice FROM conversations
+            WHERE id=${toUuid(chat as ConversationId)}`
+              return row.choice
+            }
+            const changes =
+              () => sql`SELECT payload->>'source' AS source, payload->>'value' AS value FROM events
+          WHERE type=${type} AND entity_id=${chat} AND payload->>'key'=${key} ORDER BY id`
+            const clearing = action === 'clear'
+            if (clearing) {
+              await select(billing)
+              await dispatched(chat, type, 1)
+            }
+            const before = clearing ? billing : null
+            const wanted = clearing ? null : billing
+            expect(await current()).toBe(before)
+            const initial = await changes()
+            expect(initial).toHaveLength(clearing ? 1 : 0)
+            if (phase !== 'normal') {
+              await sql.begin(async (tx) => {
+                await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+                await tx`SET LOCAL lock_timeout='9s'`
+                await tx`LOCK TABLE events IN SHARE MODE`
+                const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+                const submitted = select(wanted).then(
+                  () => true,
+                  () => false
+                )
+                const [writer] = await pollFor(
+                  'the attribute event insert',
+                  async () => {
+                    const rows =
+                      await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                  AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+                  AND query ILIKE '%insert into%events%'`
+                    return rows.length ? rows : null
+                  },
+                  { timeoutMs: 15000 }
+                )
+                expect
+                  .soft(await current(), 'the edit became visible before its event')
+                  .toBe(before)
+                if (phase === 'restart') await app.crash()
+                else {
+                  const [row] =
+                    await sql`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
+                  WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+                    AND query ILIKE '%insert into%events%'`
+                  expect(row?.cancelled).toBe(true)
+                }
+                expect.soft(await submitted, 'the failed edit was confirmed').toBe(false)
+              })
+              if (phase === 'restart') await app.start(request)
+              expect.soft(await changes()).toEqual(initial)
+              expect.soft(await current(), 'failed edit survived').toBe(before)
+            }
+            // Retry only an uncommitted edit, as a client would after reload.
+            if ((await current()) === before) {
+              await select(wanted)
+              await dispatched(chat, type, initial.length + 1)
+            }
+            expect(await current()).toBe(wanted)
+            const events = await changes()
+            expect
+              .soft(events.slice(initial.length))
+              .toEqual([{ source: 'teammate', value: wanted }])
+            if (events.length > initial.length) await dispatched(chat, type, initial.length + 1)
+            expect
+              .soft((await runsFor(chat, id)).map((r) => r.state))
+              .toEqual(clearing ? ['done', 'done'] : ['done'])
+            expect(
+              (await messagesOf(chat)).filter((m) => m.is_internal && m.content === body)
+            ).toHaveLength(initial.length + 1)
+          })
+        } finally {
+          await admin.dispose()
+        }
+      }
+    )
+  }
 }

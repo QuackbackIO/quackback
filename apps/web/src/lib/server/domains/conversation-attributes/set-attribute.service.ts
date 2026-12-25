@@ -231,60 +231,43 @@ async function writeConversationAttribute(
 
     return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
-  const result = protectChoice ? await db.transaction(save) : await save(db)
-  if (!result.written) return result
 
-  // Fire conversation.attribute_changed so a workflow can trigger directly off
-  // an AI classification (or a teammate/customer edit) instead of only being
-  // able to branch on it at handoff. CRITICAL LOOP RULE: never emit for
-  // src === 'workflow' — a workflow's own set_attribute action writes through
-  // this exact function, and re-firing this event for that write would let a
-  // workflow retrigger itself (directly, or transitively through another
-  // workflow on this same trigger) forever. 'ai', 'teammate', and 'customer'
-  // are all real, non-workflow-originated writes and DO emit. This is the
-  // only gate the loop needs: the trigger side (event-trigger.ts) separately
-  // sets `allowServiceActor: true` for this trigger, but that is ONLY about
-  // letting an AI (service-actored) write reach the dispatcher at all — it is
-  // not a second copy of the loop rule, which lives here, once, upstream of
-  // every caller. Scoped to conversations: a ticket target has no
-  // conversationId for the payload, and ticket-scoped triggers don't exist
-  // yet (see event-trigger.ts's module doc).
-  if (src !== 'workflow' && 'conversationId' in target) {
-    // The actor is resolved (awaited) inline — a cheap settings read only for
-    // src 'ai', a same-tick resolve otherwise — so the dispatch call below is
-    // invoked synchronously relative to this function's own return, exactly
-    // as it was before this was a lookup: only the dispatch ITSELF stays
-    // fire-and-forget (void), same as ever.
+  const emitChange = async (conversationId: ConversationId, tx?: Transaction) => {
     const actor = await attributeChangeActor(src)
-    // A small extra SELECT (scoped to this branch only) to build the
-    // EventConversationRef every sibling conversation event embeds — the
-    // update above only returned customAttributes, not the ref fields, and
-    // `table` above is generic over conversations/tickets (tickets has no
-    // `channel` column), so it can't be widened for both branches at once.
-    const [convRow] = await db
+    const [conversation] = await (tx ?? db)
       .select({
+        id: conversations.id,
         status: conversations.status,
         channel: conversations.channel,
         priority: conversations.priority,
         assignedTeamId: conversations.assignedTeamId,
       })
       .from(conversations)
-      .where(eq(conversations.id, target.conversationId))
-    if (convRow) {
-      void dispatchConversationAttributeChanged(
-        actor,
-        {
-          id: target.conversationId,
-          status: convRow.status,
-          channel: convRow.channel,
-          priority: convRow.priority,
-          assignedTeamId: convRow.assignedTeamId ?? null,
-        },
-        key,
-        normalized as JsonValue | null,
-        src
-      )
+      .where(eq(conversations.id, conversationId))
+    if (!conversation) {
+      if (tx) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+      return
     }
+    const change = [actor, conversation, key, normalized as JsonValue | null, src] as const
+    if (tx) await dispatchConversationAttributeChanged(...change, tx)
+    else void dispatchConversationAttributeChanged(...change)
+  }
+
+  // The inbox and API acknowledge a teammate's edit only once its event
+  // and dispatch jobs can survive a restart. Keep ticket writes separate.
+  if (src === 'teammate' && 'conversationId' in target) {
+    return db.transaction(async (tx) => {
+      const result = await save(tx)
+      if (result.written) await emitChange(target.conversationId, tx)
+      return result
+    })
+  }
+
+  const result = protectChoice ? await db.transaction(save) : await save(db)
+  // Workflow writes must never trigger themselves. AI and customer edits
+  // keep their existing post-write dispatch and actor lookup.
+  if (result.written && src !== 'workflow' && 'conversationId' in target) {
+    await emitChange(target.conversationId)
   }
 
   return result
