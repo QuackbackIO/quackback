@@ -7712,6 +7712,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "কেউ এই ভূমিকায় নেই। এটি স্থায়ীভাবে মুছে যাবে।",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "সদস্যদের যে ভূমিকায় সরাবেন",
   "admin.settings.workspace.roleEditor.chooseARole": "একটি ভূমিকা বেছে নিন",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "একটি বিল্ট-ইন ভূমিকা বেছে নিন।",
+  "admin.settings.workspace.roleEditor.builtInRoles": "বিল্ট-ইন ভূমিকা",
   "admin.settings.workspace.roleEditor.cancel2": "বাতিল করুন",
   "admin.settings.workspace.roleEditor.deleting": "মুছে ফেলা হচ্ছে…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ভূমিকা মুছুন",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} দিন পরে",
   "admin.settings.workspace.workspaceDangerCard.permanent": "স্থায়ীভাবে মুছে যাবে",
   "admin.settings.workspace.workspaceDangerCard.restore": "ততদিন আপনি ড্যাশবোর্ড থেকে এটি ফিরিয়ে আনতে পারবেন।",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "ততদিন আপনি ড্যাশবোর্ড থেকে এটি ফিরিয়ে আনতে পারবেন। আপনার প্ল্যান শেষ হওয়ার আগে ফিরিয়ে আনলে প্ল্যানটি আবার নবায়ন হবে।",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "আপনার প্ল্যান নবায়ন হবে না। আপনার অপরিশোধিত ইনভয়েসটি এখনও পরিশোধ করতে হবে।"
 }

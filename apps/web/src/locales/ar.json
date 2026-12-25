@@ -7822,6 +7822,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "لا أحد يحمل هذا الدور. سيُزال نهائيًا.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "إعادة تعيين الأعضاء إلى",
   "admin.settings.workspace.roleEditor.chooseARole": "اختر دورًا",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "اختر دورًا مدمجًا.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "الأدوار المدمجة",
   "admin.settings.workspace.roleEditor.cancel2": "إلغاء",
   "admin.settings.workspace.roleEditor.deleting": "جارٍ الحذف…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "حذف الدور",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "خلال {days} يومًا",
   "admin.settings.workspace.workspaceDangerCard.permanent": "تُحذف نهائيًا",
   "admin.settings.workspace.workspaceDangerCard.restore": "حتى ذلك الحين يمكنك التراجع عن الحذف من لوحة Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "حتى ذلك الحين يمكنك التراجع عن الحذف من لوحة Quackback. إذا تراجعت عن الحذف قبل انتهاء خطتك، فستتجدد خطتك مجددًا.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "لن تتجدد خطتك. فاتورتك غير المسددة ما زالت مستحقة الدفع."
 }

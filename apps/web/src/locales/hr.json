@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nitko nema ovu ulogu. Ovime se trajno uklanja.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Premjesti članove na ulogu",
   "admin.settings.workspace.roleEditor.chooseARole": "Odaberite ulogu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Odaberite ugrađenu ulogu.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Ugrađene uloge",
   "admin.settings.workspace.roleEditor.cancel2": "Odustani",
   "admin.settings.workspace.roleEditor.deleting": "Brisanje…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Izbriši ulogu",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dana",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno se briše",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tada ga možete vratiti s nadzorne ploče.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Do tada ga možete vratiti s nadzorne ploče. Ako ga vratite prije završetka paketa, paket će se ponovno obnavljati.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaš se paket neće obnoviti. Vaš neplaćeni račun i dalje treba platiti."
 }

@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Κανείς δεν έχει αυτόν τον ρόλο. Αυτή η ενέργεια τον καταργεί οριστικά.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Μεταφορά μελών στον ρόλο",
   "admin.settings.workspace.roleEditor.chooseARole": "Επιλέξτε ρόλο",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Επιλέξτε έναν ενσωματωμένο ρόλο.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Ενσωματωμένοι ρόλοι",
   "admin.settings.workspace.roleEditor.cancel2": "Ακύρωση",
   "admin.settings.workspace.roleEditor.deleting": "Διαγραφή…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Διαγραφή ρόλου",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Σε {days} ημέρες",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Διαγράφεται οριστικά",
   "admin.settings.workspace.workspaceDangerCard.restore": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας. Αν τον επαναφέρετε πριν λήξει το πρόγραμμά σας, το πρόγραμμα θα ανανεώνεται ξανά.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Το πρόγραμμά σας δεν θα ανανεωθεί. Το ανεξόφλητο τιμολόγιό σας πρέπει ακόμη να εξοφληθεί."
 }

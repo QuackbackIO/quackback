@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Ingen har den här rollen. Den tas bort permanent.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Flytta medlemmar till",
   "admin.settings.workspace.roleEditor.chooseARole": "Välj en roll",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Välj en inbyggd roll.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Inbyggda roller",
   "admin.settings.workspace.roleEditor.cancel2": "Avbryt",
   "admin.settings.workspace.roleEditor.deleting": "Tar bort…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ta bort roll",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dagar",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Raderas permanent",
   "admin.settings.workspace.workspaceDangerCard.restore": "Tills dess kan du återställa den från din instrumentpanel.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Tills dess kan du återställa den från din instrumentpanel. Om du återställer den innan ditt abonnemang slutar förnyas abonnemanget igen.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ditt abonnemang förnyas inte. Din obetalda faktura måste fortfarande betalas."
 }

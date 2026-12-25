@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nimeni nu are acest rol. Acțiunea îl elimină definitiv.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Mutați membrii în rolul",
   "admin.settings.workspace.roleEditor.chooseARole": "Alegeți un rol",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Alegeți un rol predefinit.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Roluri predefinite",
   "admin.settings.workspace.roleEditor.cancel2": "Anulați",
   "admin.settings.workspace.roleEditor.deleting": "Se șterge…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ștergeți rolul",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Peste {days} de zile",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Ștergere definitivă",
   "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Până atunci îl puteți restaura din tabloul de bord. Dacă îl restaurați înainte de încheierea abonamentului, abonamentul se va reînnoi din nou.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Abonamentul dvs. nu se va reînnoi. Factura dvs. neachitată trebuie achitată în continuare."
 }

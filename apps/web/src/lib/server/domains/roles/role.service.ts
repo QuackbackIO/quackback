@@ -25,7 +25,8 @@
  * edit.
  */
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { assertCustomRoleEditable } from './role.plan-lock'
+import { assertCustomRoleEditable, customRoleAssignmentError } from './role.plan-lock'
+import { lockRoleRow, lockTeamRoles } from './role-write-lock'
 import {
   db,
   roles,
@@ -173,11 +174,6 @@ export async function permissionKeysForRole(
     .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(eq(rolePermissions.roleId, roleId))
   return new Set(rows.map((r) => r.key as PermissionKey).filter((k) => CATALOGUE_KEYS.has(k)))
-}
-
-/** Serializes concurrent edits of one role (and its permission rows). */
-async function lockRoleRow(tx: Transaction, roleId: RoleId): Promise<void> {
-  await tx.select({ id: roles.id }).from(roles).where(eq(roles.id, roleId)).limit(1).for('update')
 }
 
 /**
@@ -428,6 +424,7 @@ export async function deleteRole(
   await assertNotHeldByEditor(roleId, editor, 'delete')
 
   let reassignTo: RoleId | null = null
+  let assignmentError: Error | null = null
   if (input.reassignToRoleId) {
     const target = await loadRole(input.reassignToRoleId)
     if (target.id === roleId) {
@@ -448,13 +445,17 @@ export async function deleteRole(
       new Set(editor.permissions),
       "You can't reassign members to a role with permissions you don't hold"
     )
+    // The plan check needs the shared pool. Only the locked assignment
+    // snapshot below can tell us whether anyone would gain the target.
+    assignmentError = await customRoleAssignmentError(target)
     reassignTo = target.id
   }
 
   let holders = 0
   let holderIds: PrincipalId[] = []
   await db.transaction(async (tx) => {
-    // Lock the role row: a concurrent assignment insert (updateMemberRole)
+    await lockTeamRoles(tx, reassignTo ?? undefined)
+    // Lock the role row: a concurrent assignment insert
     // takes FOR KEY SHARE on it, so the two serialize instead of a fresh
     // holder slipping in after the reassign snapshot and being cascade-lost.
     await lockRoleRow(tx, roleId)
@@ -469,7 +470,7 @@ export async function deleteRole(
     }
 
     if (reassignTo && holders > 0) {
-      await tx
+      const granted = await tx
         .insert(principalRoleAssignments)
         .values(
           held.workspaceWide.map((principalId) => ({
@@ -479,6 +480,10 @@ export async function deleteRole(
           }))
         )
         .onConflictDoNothing()
+        .returning({ id: principalRoleAssignments.id })
+      // Existing grants conflict and stay untouched. Roll back the whole
+      // move if even one member would gain a locked custom role.
+      if (assignmentError && granted.length > 0) throw assignmentError
     }
     // Cascade clears role_permissions and any remaining assignment rows.
     await tx.delete(roles).where(eq(roles.id, roleId))

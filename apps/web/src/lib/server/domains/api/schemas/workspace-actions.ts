@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import { instructionEmail, importRunPage } from '../workspace-actions-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -66,6 +67,7 @@ resource('/imports/runs', 'Imports', {
     description:
       'Shows imports by this credential by default. Workspace history requires an admin with read:access and audit.view. For your own reviewed runs, use import status and import verify.',
     query: importRunPage,
+    errors: cursorListErrors,
     data: z.array(run),
   },
 })

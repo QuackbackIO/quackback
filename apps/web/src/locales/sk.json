@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Túto rolu nemá nikto. Odstráni sa natrvalo.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Presunúť členov do roly",
   "admin.settings.workspace.roleEditor.chooseARole": "Vyberte rolu",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Vyberte vstavanú rolu.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vstavané roly",
   "admin.settings.workspace.roleEditor.cancel2": "Zrušiť",
   "admin.settings.workspace.roleEditor.deleting": "Odstraňuje sa…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Odstrániť rolu",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dní",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Natrvalo odstránené",
   "admin.settings.workspace.workspaceDangerCard.restore": "Dovtedy ho môžete obnoviť vo svojom prehľade.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Dovtedy ho môžete obnoviť vo svojom prehľade. Ak ho obnovíte pred koncom plánu, plán sa bude znova obnovovať.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Váš plán sa neobnoví. Vaša nezaplatená faktúra sa musí ešte uhradiť."
 }

@@ -1157,7 +1157,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1169,14 +1174,19 @@
   },
   "PATCH /principals/{principalId}": {
     "summary": "Update a team member",
-    "description": "Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.",
+    "description": "Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "principalId",
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1217,7 +1227,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1236,7 +1251,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1249,14 +1269,19 @@
   },
   "PATCH /members/{principalId}": {
     "summary": "Update a team member",
-    "description": "Deprecated alias of PATCH /principals/{principalId}; use that path instead. Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.",
+    "description": "Deprecated alias of PATCH /principals/{principalId}; use that path instead. Update a team member's role, or add a portal user to the team by giving them a role. A portal user must have signed in (a provider account or a portal session); they join at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "principalId",
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1298,7 +1323,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1527,7 +1557,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1546,7 +1581,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -1667,7 +1707,12 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
         "description": "Principal ID"
       }
@@ -11703,7 +11748,7 @@
   },
   "POST /roles": {
     "summary": "Create or duplicate a custom role within your grant ceiling",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if the workspace has reached its custom role limit.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -11859,7 +11904,7 @@
   },
   "PATCH /roles/{roleId}": {
     "summary": "Change a custom role or replace its permission list",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if the plan locks custom roles.",
     "parameters": [
       {
         "name": "roleId",
@@ -12000,7 +12045,7 @@
   },
   "DELETE /roles/{roleId}": {
     "summary": "Delete a custom role and optionally reassign its holders",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if a member would gain a locked custom role. Choose a built-in role other than Owner.",
     "parameters": [
       {
         "name": "roleId",
@@ -12306,7 +12351,7 @@
   },
   "POST /invitations": {
     "summary": "Invite a teammate by email and reserve a seat",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. The API returns 402 if no seats are available, the workspace has reached its daily team invitation limit or the plan blocks the selected custom role.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12362,7 +12407,7 @@
   },
   "POST /invitations/{invitationId}/resend": {
     "summary": "Send another invitation email and extend a pending invitation",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. The API returns 402 if the workspace has reached its daily team invitation limit or the plan blocks the custom role on this invitation.",
     "parameters": [
       {
         "name": "invitationId",
@@ -12392,7 +12437,7 @@
   },
   "POST /keys": {
     "summary": "Create a scoped workspace key",
-    "description": "Requires write:access on a personal key and api_key.manage. The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once.",
+    "description": "Requires write:access on a personal key and api_key.manage. The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once. The API returns 402 if the plan blocks the selected custom role.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12551,7 +12596,7 @@
   },
   "PUT /keys/{keyId}/role": {
     "summary": "Change a workspace key’s assigned role",
-    "description": "Requires write:access on a personal key and api_key.manage.",
+    "description": "Requires write:access on a personal key and api_key.manage. The API returns 402 if the plan blocks the selected custom role.",
     "parameters": [
       {
         "name": "keyId",
@@ -19227,10 +19272,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -19248,10 +19296,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -19281,10 +19332,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -19302,10 +19356,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20343,10 +20400,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20373,10 +20433,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20394,10 +20457,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20429,10 +20495,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       },
       {
         "name": "userTagId",
@@ -20461,10 +20530,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -20494,10 +20566,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20515,10 +20590,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -20536,10 +20614,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25295,10 +25376,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25351,10 +25435,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "success": [
@@ -25372,10 +25459,13 @@
         "required": true,
         "schema": {
           "type": "string",
-          "description": "TypeID - a type-prefixed UUID",
-          "example": "post_01h455vb4pex5vsknk084sn02q"
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+          "description": "Principal ID",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
         },
-        "description": "TypeID - a type-prefixed UUID"
+        "description": "Principal ID"
       }
     ],
     "body": {
@@ -31004,7 +31094,7 @@
   },
   "POST /assets/font": {
     "summary": "Upload a staged portal font",
-    "description": "Use --file with a local file, or --file - and --file-name for stdin. The uploaded image or font will be public by URL. WOFF2, WOFF, TTF or OTF. Run assets status for file limits. Use the key when publishing your theme.",
+    "description": "Use --file with a local file, or --file - and --file-name for stdin. The uploaded image or font will be public by URL. WOFF2, WOFF, TTF or OTF. Check assetUploadLimits in GET /me for file limits. Use the key when publishing your theme.",
     "parameters": [
       {
         "name": "fileName",

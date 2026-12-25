@@ -81,16 +81,20 @@ export async function sandbox(t) {
 export async function mock(t, handler) {
   const calls = []
   const server = createServer(async (req, res) => {
-    let body = ''
-    // A multibyte character can span two chunks of a large JSON request.
-    req.setEncoding('utf8')
-    for await (const chunk of req) body += chunk
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
     const url = new URL(req.url, 'http://localhost')
     const call = {
       method: req.method,
       url,
       headers: req.headers,
-      body: body ? JSON.parse(body) : null,
+      body:
+        req.headers['content-type'] === 'application/octet-stream'
+          ? body
+          : body.length
+            ? JSON.parse(body.toString('utf8'))
+            : null,
     }
     calls.push(call)
     const send = (data, status = 200, headers = {}) => {

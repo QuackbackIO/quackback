@@ -7712,6 +7712,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Walang may hawak ng tungkuling ito. Permanente itong aalisin.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Ilipat ang mga miyembro sa",
   "admin.settings.workspace.roleEditor.chooseARole": "Pumili ng tungkulin",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pumili ng built-in na tungkulin.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Mga built-in na tungkulin",
   "admin.settings.workspace.roleEditor.cancel2": "Kanselahin",
   "admin.settings.workspace.roleEditor.deleting": "Dine-delete…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "I-delete ang tungkulin",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Sa loob ng {days} araw",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Permanenteng na-delete",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hanggang doon, puwede mo itong ibalik mula sa dashboard mo.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Hanggang doon, puwede mo itong ibalik mula sa dashboard mo. Kung ibabalik mo ito bago matapos ang plan mo, magre-renew ulit ang plan.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Hindi na magre-renew ang plan mo. Ang hindi pa nababayarang invoice mo ay kailangan pa ring bayaran."
 }

@@ -7728,6 +7728,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Ningú té aquest rol. Això el suprimeix per sempre.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Reassigna els membres a",
   "admin.settings.workspace.roleEditor.chooseARole": "Tria un rol",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Tria un rol integrat.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Rols integrats",
   "admin.settings.workspace.roleEditor.cancel2": "Cancel·la",
   "admin.settings.workspace.roleEditor.deleting": "S’està suprimint…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Suprimeix el rol",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "D’aquí a {days} dies",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Suprimit per sempre",
   "admin.settings.workspace.workspaceDangerCard.restore": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament. Si el restaures abans que acabi el teu pla, el pla es tornarà a renovar.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "El teu pla no es renovarà. La teva factura pendent encara s’ha de pagar."
 }

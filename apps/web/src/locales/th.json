@@ -7822,6 +7822,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "ไม่มีใครมีบทบาทนี้ บทบาทจะถูกนำออกถาวร",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "มอบหมายสมาชิกใหม่ให้",
   "admin.settings.workspace.roleEditor.chooseARole": "เลือกบทบาท",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "เลือกบทบาทในตัว",
+  "admin.settings.workspace.roleEditor.builtInRoles": "บทบาทในตัว",
   "admin.settings.workspace.roleEditor.cancel2": "ยกเลิก",
   "admin.settings.workspace.roleEditor.deleting": "กำลังลบ…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ลบบทบาท",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "อีก {days} วัน",
   "admin.settings.workspace.workspaceDangerCard.permanent": "ลบถาวร",
   "admin.settings.workspace.workspaceDangerCard.restore": "ก่อนถึงตอนนั้น คุณกู้คืนได้จากแดชบอร์ดของคุณ",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "ก่อนถึงตอนนั้น คุณกู้คืนได้จากแดชบอร์ดของคุณ หากกู้คืนก่อนแพ็กเกจสิ้นสุด แพ็กเกจจะต่ออายุอีกครั้ง",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "แพ็กเกจของคุณจะไม่ต่ออายุ ใบแจ้งหนี้ที่ค้างอยู่ของคุณยังต้องชำระ"
 }

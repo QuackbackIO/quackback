@@ -7712,6 +7712,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Tiada sesiapa memegang peranan ini. Tindakan ini mengalih keluarnya secara kekal.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Tugaskan semula ahli kepada",
   "admin.settings.workspace.roleEditor.chooseARole": "Pilih peranan",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pilih peranan terbina dalam.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Peranan terbina dalam",
   "admin.settings.workspace.roleEditor.cancel2": "Batal",
   "admin.settings.workspace.roleEditor.deleting": "Memadam…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Padam peranan",
@@ -11992,5 +11994,6 @@
   "admin.settings.workspace.workspaceDangerCard.grace": "Dalam {days} hari",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Dipadam secara kekal",
   "admin.settings.workspace.workspaceDangerCard.restore": "Sehingga itu, anda boleh memulihkannya dari papan pemuka anda.",
+  "admin.settings.workspace.workspaceDangerCard.restorePaid": "Sehingga itu, anda boleh memulihkannya dari papan pemuka anda. Jika anda memulihkannya sebelum pelan tamat, pelan akan diperbaharui semula.",
   "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Pelan anda tidak akan diperbaharui. Invois anda yang belum dibayar masih perlu dijelaskan."
 }
