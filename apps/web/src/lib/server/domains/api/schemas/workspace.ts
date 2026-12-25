@@ -9,7 +9,7 @@ import 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema } from '../openapi'
 import type { apiIdentity } from '../identity'
-import { TimestampSchema } from './common'
+import { PrincipalIdSchema, TimestampSchema } from './common'
 import { errorResponses } from './errors'
 
 // Either cookie name, depending on whether the deployment serves HTTPS.
@@ -94,15 +94,7 @@ registerPath('/users/{principalId}/card', {
     description:
       'Small profile payload for an @-mention chip: name, avatar, role and join date, with no email. Authenticated by the signed-in session cookie, not an API key.',
     security: sessionSecurity,
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Profile card',
@@ -230,6 +222,16 @@ registerPath('/me', {
               data: z.object({
                 workspaceId: TypeIdSchema,
                 workspaceName: z.string().optional(),
+                assetUploadLimits: z
+                  .object({
+                    maxImageBytes: z.number().int().positive().optional(),
+                    maxHeaderSvgBytes: z.number().int().positive().optional(),
+                    maxFontBytes: z.record(z.string(), z.number().int().positive()).optional(),
+                  })
+                  .describe(
+                    'Upload limits in bytes for API images, header SVG files and fonts by extension. Older servers can omit these limits. A limit grants no access and does not indicate that storage is available.'
+                  )
+                  .optional(),
                 deployment: z
                   .object({
                     protocol: z.number().int().positive(),

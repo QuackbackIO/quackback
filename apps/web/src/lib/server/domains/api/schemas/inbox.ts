@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import { inboxQuery, createInboxView, updateInboxView, createPostView } from '../inbox-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -37,6 +38,7 @@ resource('/inbox', 'Inbox', {
     description:
       'The open queue is the default. Select facet all for all states. Each branch, linked preview and count follows its own permissions. A linked customer ticket appears once as its conversation. Use tickets list for a ticket-only inventory including linked tickets. Mentions and my assignments require a personal key.',
     query: inboxQuery,
+    errors: cursorListErrors,
     data: z.array(item),
   },
 })

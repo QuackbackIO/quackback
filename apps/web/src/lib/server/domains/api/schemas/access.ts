@@ -1,5 +1,12 @@
 import { z } from 'zod'
 import { resource } from './resource'
+import {
+  CustomRoleLimitErrorSchema,
+  CustomRoleLockedErrorSchema,
+  limitResponse,
+  SeatLimitErrorSchema,
+  TeamInviteLimitErrorSchema,
+} from './errors'
 import { TypeIdSchema as id } from '../openapi'
 import {
   createRoleBody,
@@ -66,8 +73,9 @@ resource('/roles', 'Access', {
   },
   post: {
     summary: 'Create or duplicate a custom role within your grant ceiling',
-    description: write,
+    description: write + ' The API returns 402 if the workspace has reached its custom role limit.',
     body: createRoleBody,
+    errors: { 402: limitResponse(CustomRoleLimitErrorSchema) },
     data: role.extend({ droppedKeys: z.array(z.string()) }),
     created: true,
   },
@@ -76,14 +84,18 @@ resource('/roles/{roleId}', 'Access', {
   get: { summary: 'Read a role and its permissions', description: read, data: role },
   patch: {
     summary: 'Change a custom role or replace its permission list',
-    description: write,
+    description: write + ' The API returns 402 if the plan locks custom roles.',
     body: updateRoleBody,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: role,
   },
   delete: {
     summary: 'Delete a custom role and optionally reassign its holders',
-    description: write,
+    description:
+      write +
+      ' The API returns 402 if a member would gain a locked custom role. Choose a built-in role other than Owner.',
     body: deleteRoleBody,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: removed.extend({ reassignedCount: z.number() }),
   },
 })
@@ -145,8 +157,13 @@ resource('/invitations', 'Access', {
     summary: 'Invite a teammate by email and reserve a seat',
     description:
       write +
-      ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
+      ' A fallback invitation link is private. The API returns 402 if no seats are available, the workspace has reached its daily team invitation limit or the plan blocks the selected custom role.',
     body: inviteTeamMemberBody,
+    errors: {
+      402: limitResponse(
+        z.union([SeatLimitErrorSchema, TeamInviteLimitErrorSchema, CustomRoleLockedErrorSchema])
+      ),
+    },
     data: sent.extend({ email: z.string() }),
     created: true,
   },
@@ -163,7 +180,10 @@ resource('/invitations/{invitationId}/resend', 'Access', {
     summary: 'Send another invitation email and extend a pending invitation',
     description:
       write +
-      ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
+      ' A fallback invitation link is private. The API returns 402 if the workspace has reached its daily team invitation limit or the plan blocks the custom role on this invitation.',
+    errors: {
+      402: limitResponse(z.union([TeamInviteLimitErrorSchema, CustomRoleLockedErrorSchema])),
+    },
     data: sent,
   },
 })
