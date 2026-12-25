@@ -1177,6 +1177,18 @@ describe('text that goes on after a quote ending with a list', () => {
     expect(read(4_000)).toBe('paragraph')
   })
 
+  test('costs a checklist nothing', () => {
+    const markdown = '- [ ] \n  a note under an empty task\n'.repeat(50)
+    const rules = library.Tokenizer.prototype
+    const stock = rules.list
+    const cost = measureRereading(() => markdownToTiptapJson(markdown))
+    const withStockRule = measureRereading(() => {
+      rules.list = stock
+      markdownToTiptapJson(markdown)
+    })
+    expect(cost).toBe(withStockRule)
+  })
+
   describe("puts the library's own list rule back", () => {
     const rules = library.Tokenizer.prototype
     const fail = () => {
