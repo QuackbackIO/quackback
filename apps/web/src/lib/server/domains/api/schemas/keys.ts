@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { resource } from './resource'
 import { TypeIdSchema as id } from '../openapi'
 import { keyCreate, keyRole, keyRename } from '../key-contract'
+import { CustomRoleLockedErrorSchema, limitResponse } from './errors'
 
 const key = z.object({
   id,
@@ -25,6 +26,7 @@ const managed = key.extend({
 const issued = key.extend({ secret: z.string() })
 const read = 'Requires read:access on a personal key and api_key.manage.'
 const write = 'Requires write:access on a personal key and api_key.manage.'
+const roleLimit = ' The API returns 402 if the plan blocks the selected custom role.'
 const mint =
   write +
   ' The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once.'
@@ -36,8 +38,9 @@ resource('/keys', 'API keys', {
   },
   post: {
     summary: 'Create a scoped workspace key',
-    description: mint,
+    description: mint + roleLimit,
     body: keyCreate,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: issued,
     created: true,
   },
@@ -77,8 +80,9 @@ resource('/keys/{keyId}/rotate', 'API keys', {
 resource('/keys/{keyId}/role', 'API keys', {
   put: {
     summary: 'Change a workspace key’s assigned role',
-    description: write,
+    description: write + roleLimit,
     body: keyRole,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: key,
   },
 })

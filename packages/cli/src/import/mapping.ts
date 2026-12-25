@@ -14,7 +14,8 @@ export function destinationId(map: Mapping, field: keyof typeof destinations) {
   const id = map[field]
   if (!isId(id, prefix))
     usage(
-      `Run quackback ${resource} list and set ${field} to a full ${prefix}_… ID in the mapping.`
+      (flag) =>
+        `Run quackback ${resource} list${flag} and set ${field} to a full ${prefix}_… ID in the mapping.`
     )
   return id
 }
