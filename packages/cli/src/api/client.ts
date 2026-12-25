@@ -391,7 +391,7 @@ function serverError(
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
   const requestId = safe(error.requestId ?? headers.get('x-request-id'))
   if (status === 402) {
-    const problem = planLimitProblem(body, requestId, profileFlag)
+    const problem = planLimitProblem(body, requestId, profileFlag, path)
     if (problem) return problem
   }
   const record =
@@ -541,6 +541,8 @@ function serverError(
     else if (
       !hasContent ||
       policy?.effect === 'read' ||
+      path === '/billing/reviews' ||
+      path === '/billing/changes' ||
       path === '/imports/runs' ||
       path === '/imports/websites' ||
       path === '/setup'

@@ -92,6 +92,9 @@ function entitlementProblem(
 }
 
 function limitHint(limit: string | undefined, max: number | undefined, profileFlag: string) {
+  if (limit === 'maxCustomRoles') {
+    return `Run quackback roles list${profileFlag} to review existing roles or ask a billing administrator to check the plan.`
+  }
   // Billing usage does not list the rolling limits for invitation emails.
   if (limit === 'teamInvitesPerDay' || limit === 'portalInvitesPerDay') {
     if (max === 0 || max === undefined) {
@@ -105,10 +108,25 @@ function limitHint(limit: string | undefined, max: number | undefined, profileFl
   return `Check quackback billing usage${profileFlag} or ask a billing administrator to review the plan.`
 }
 
+// A resend keeps the original role. Editing a role and assigning one have different remedies.
+function lockedRoleHint(path: string, profileFlag: string) {
+  if (path.startsWith('/roles/')) {
+    return 'People who already have this role keep their access. Ask a billing administrator to review the plan.'
+  }
+  if (path.startsWith('/invitations/') && path.endsWith('/resend')) {
+    return `Run quackback invitations list${profileFlag} to check the pending invitation. Resending cannot change its role. Ask an administrator to review the plan. Canceling stops all existing links. A new invitation counts toward the daily limit.`
+  }
+  if (path === '/keys' || path.startsWith('/keys/')) {
+    return `Run quackback keys roles${profileFlag} --json to find built-in roles with isSystem and grantable set to true. Set ROLE_ID to a role ID. Run quackback roles get "$ROLE_ID"${profileFlag} --json to check its permissions. Choose a role that grants only the access the key needs. If you cannot check permissions, ask an administrator.`
+  }
+  return `Run quackback roles list${profileFlag} --json to check permissions. Choose a built-in role other than Owner. If you cannot see the permissions, ask an administrator.`
+}
+
 export function planLimitProblem(
   body: unknown,
   requestId: string | undefined,
-  profileFlag: string
+  profileFlag: string,
+  path: string
 ) {
   if (!object(body)) return
   if (body.error === 'entitlement_required') return entitlementProblem(body, requestId, profileFlag)
@@ -117,8 +135,12 @@ export function planLimitProblem(
     typeof body.limit === 'string' && Object.hasOwn(counters, body.limit) ? body.limit : undefined
   const max = limit ? count(body.max) : undefined
   const current = limit ? count(body.current) : undefined
+  const locked =
+    limit === 'maxCustomRoles' && path !== '/roles' && current === undefined && max === undefined
   let message = 'The workspace plan does not allow this action.'
-  if (limit) {
+  if (locked) {
+    message = 'The workspace plan locks custom roles.'
+  } else if (limit) {
     message = `This action exceeds the workspace’s ${counters[limit]} limit`
     message += max === undefined ? '.' : ` of ${max}.`
     if (current !== undefined) message += ` Current usage is ${current}.`
@@ -134,7 +156,7 @@ export function planLimitProblem(
       max,
       current,
       retryable: false,
-      hint: limitHint(limit, max, profileFlag),
+      hint: locked ? lockedRoleHint(path, profileFlag) : limitHint(limit, max, profileFlag),
     },
     402
   )

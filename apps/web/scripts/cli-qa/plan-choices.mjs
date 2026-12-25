@@ -1,5 +1,61 @@
 import assert from 'node:assert/strict'
 
+export async function oprolelimits({ api, cli, check, accessMember }) {
+  const key = 'access'
+  const run = async (...args) => (await cli(args, { key })).data
+  const spec = await api('openapi/json', { key: null })
+  const roles = await run('roles', 'list')
+  const roleId = roles.find((row) => row.name === 'Triage').id
+  const preset = roles.find((row) => row.key === 'contributor').id
+  const invitationId = (await run('invitations', 'list'))[0].id
+  const { id: keyId } = await run(
+    'keys',
+    'create',
+    '--name',
+    'Reader',
+    '--role-id',
+    preset,
+    '--scopes',
+    'read:feedback',
+    '--yes'
+  )
+  const ids = { roleId, principalId: accessMember, keyId, invitationId }
+  const grant = { role: 'member', roleId }
+  for (const [method, path, body] of [
+    ['POST', '/roles', { name: 'Another role', permissionKeys: ['post.create'] }],
+    ['PATCH', '/roles/{roleId}', { name: 'Renamed' }],
+    ['PATCH', '/principals/{principalId}', grant],
+    ['PATCH', '/members/{principalId}', grant],
+    ['POST', '/keys', { name: 'Another key', roleId, scopes: ['read:feedback'] }],
+    ['PUT', '/keys/{keyId}/role', { roleId }],
+    ['POST', '/invitations', { ...grant, email: 'new@example.test' }],
+    ['POST', '/invitations/{invitationId}/resend'],
+  ]) {
+    await check(method + ' ' + path + ' returns the documented custom role limit', async () => {
+      const url = path.slice(1).replace(/\{(\w+)\}/g, (_, param) => ids[param])
+      const result = await api(url, { key, method, body, status: 402 })
+      assert.equal(result.error, 'tier_limit_exceeded')
+      assert.equal(result.limit, 'maxCustomRoles')
+      assert.ok(result.message)
+      const response = spec.paths[path][method.toLowerCase()].responses['402']
+      const schema = response?.content['application/json'].schema
+      const match = (schema?.anyOf ?? [schema]).find(
+        (s) => s?.properties.limit.const === result.limit
+      )
+      assert.ok(match, 'Missing custom role limit in the API description')
+      assert.equal(match.properties.error.const, result.error)
+      assert.deepEqual([...match.required].sort(), Object.keys(result).sort())
+      if (path === '/roles') {
+        assert.equal(result.current, 1)
+        assert.equal(result.max, 0)
+      } else {
+        assert.equal(result.current, undefined)
+        assert.equal(result.max, undefined)
+      }
+    })
+  }
+}
+
 export async function oplimits({ cli, check, authorId, closedId, publicId, signedId }) {
   const show = async (key = 'billing', area = 'billing') =>
     (await cli([area, 'limits'], { key })).data

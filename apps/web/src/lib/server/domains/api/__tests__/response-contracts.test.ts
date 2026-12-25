@@ -190,17 +190,41 @@ describe('OpenAPI response contracts', () => {
       message: { type: 'string' },
     },
   }
+  const seatLimit = {
+    required: expect.arrayContaining(['error', 'limit', 'message', 'needed', 'free']),
+    properties: { limit: { const: 'maxTeamSeats' }, error: { const: 'tier_limit_exceeded' } },
+  }
+
+  it('includes counts when a workspace cannot create another role', () => {
+    expect(response('post', '/roles', 402)).toMatchObject({
+      required: expect.arrayContaining(['error', 'message', 'limit', 'current', 'max']),
+      properties: {
+        limit: { const: 'maxCustomRoles' },
+        error: { const: 'tier_limit_exceeded' },
+        current: { type: 'integer' },
+        max: { type: 'integer' },
+      },
+    })
+  })
+
+  it.each([
+    ['patch', '/roles/{roleId}'],
+    ['post', '/keys'],
+    ['put', '/keys/{keyId}/role'],
+  ] as const)('documents a locked custom role without counts on %s %s', (method, path) => {
+    expect(response(method, path, 402)).toMatchObject(lockedCustomRole)
+  })
+
+  it.each(['/principals/{principalId}', '/members/{principalId}'])(
+    'keeps the seat error and the locked role error on PATCH %s',
+    (path) => {
+      expect(response('patch', path, 402)).toMatchObject({ anyOf: [seatLimit, lockedCustomRole] })
+    }
+  )
 
   it('distinguishes the seat limit, daily invitation limit and locked custom roles', () => {
     expect(response('post', '/invitations', 402)).toMatchObject({
-      anyOf: [
-        {
-          required: expect.arrayContaining(['error', 'limit', 'message', 'needed', 'free']),
-          properties: { limit: { const: 'maxTeamSeats' }, error: { const: 'tier_limit_exceeded' } },
-        },
-        dailyTeamInvites,
-        lockedCustomRole,
-      ],
+      anyOf: [seatLimit, dailyTeamInvites, lockedCustomRole],
     })
   })
 

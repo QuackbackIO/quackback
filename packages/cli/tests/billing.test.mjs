@@ -99,6 +99,8 @@ async function billing(t) {
           brandingRemoval: { monthlyCents: 100, annualCents: 1000 },
         },
       })
+    if (path === 'POST /api/v1/billing/reviews' && response.status === 413)
+      return send({ error: { code: 'UNAVAILABLE' } }, 413)
     if (path === 'POST /api/v1/billing/reviews' && response.reviewError)
       return send({ error: { code: response.reviewError } }, 409)
     if (path === 'GET /api/v1/billing/invoices') return send({ data: response.invoices })
@@ -535,6 +537,30 @@ test('the first active trial cancellation receipt in text describes that change 
     first,
     /stays active|still billed|previous result|Trial ends |2031-04-04|moved to Free|downgraded/i
   )
+  assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
+})
+
+test('a billing review size refusal does not suggest shortening the selection', async (t) => {
+  const { run, response, posts } = await billing(t)
+  response.status = 413
+  const { error } = await run([...upgrade, '--out', 'review.json'], 1)
+  assert.equal(error.code, 'too_large')
+  assert.match(error.hint, /server.*proxy/)
+  assert.doesNotMatch(error.hint, /shorten|fewer items/i)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews']
+  )
+})
+
+test('a billing apply size refusal points to the server and proxy limits', async (t) => {
+  const { run, response, posts, save } = await billing(t)
+  await save()
+  response.status = 413
+  const { error } = await run([...apply, '--yes'], 1)
+  assert.equal(error.code, 'too_large')
+  assert.match(error.hint, /server.*proxy/)
+  assert.doesNotMatch(error.hint, /shorten|fewer items/i)
   assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
 })
 

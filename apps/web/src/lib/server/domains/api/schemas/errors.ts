@@ -40,6 +40,7 @@ const countLimit = tierLimit.extend({
   max: z.number().int(),
 })
 export const CustomRoleLockedErrorSchema = tierLimit.extend({ limit: z.literal('maxCustomRoles') })
+export const CustomRoleLimitErrorSchema = countLimit.extend({ limit: z.literal('maxCustomRoles') })
 export const PostLimitErrorSchema = countLimit.extend({ limit: z.literal('maxPosts') })
 export const TeamInviteLimitErrorSchema = countLimit.extend({
   limit: z.literal('teamInvitesPerDay'),
