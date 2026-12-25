@@ -26,7 +26,8 @@ import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { acceptInvitationFn } from '../../../functions/invitations'
 import { REATTRIBUTE_STEPS } from '../principal-reattribute'
 import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
-import { writeUserUpdates } from '../../users/user.identify'
+import { identifyPortalUser, updatePortalUser, writeUserUpdates } from '../../users/user.identify'
+import { reevaluateSegmentsForPerson } from '../../segments/segment-person-change'
 import { removePortalUser } from '../../users/user.service'
 import { deleteAnonymousIdentity, setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
@@ -77,6 +78,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
 vi.mock('../../segments/segment-person-change', () => ({
   reevaluateSegmentsForPerson: vi.fn(),
   reevaluateSegmentsForAudience: vi.fn(),
+  reevaluateSegmentsForNewcomer: vi.fn(),
 }))
 vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
 
@@ -557,3 +559,60 @@ it.each(['verify', 'delete'])(
   },
   30_000
 )
+
+it.each(['remove', 'promote'])(
+  'applies an edit by portal ID only while the person is still a portal user (%s)',
+  async (action) => {
+    for (const editFirst of [true, false]) {
+      const { target, userId, remove } = await seedMember()
+      await remove()
+      await db.update(user).set({ emailVerified: false }).where(eq(user.id, userId))
+      const externalId = randomUUID()
+      const edit = () =>
+        updatePortalUser(target, { name: 'Renamed', emailVerified: true, externalId })
+      const change =
+        action === 'remove'
+          ? () => removePortalUser(target)
+          : () => setPrincipalRole({ principalId: target }, 'member')
+      vi.mocked(reevaluateSegmentsForPerson).mockClear()
+      const results = await queued(editFirst ? edit : change, editFirst ? change : edit, (tx) =>
+        tx
+          .select({ id: principal.id })
+          .from(principal)
+          .where(eq(principal.id, target))
+          .for('update')
+      )
+      expect(results).toMatchObject([ok, editFirst ? ok : missing('USER_NOT_FOUND')])
+      const signals = vi
+        .mocked(reevaluateSegmentsForPerson)
+        .mock.calls.filter(([, , source]) => source === 'api_update')
+      expect(signals).toHaveLength(editFirst ? 1 : 0)
+      const saved = await db.query.user.findFirst({ where: eq(user.id, userId) })
+      expect(saved).toMatchObject({ name: editFirst ? 'Renamed' : 'Pat', emailVerified: editFirst })
+      // An edit must never restore the external key on a removed account.
+      expect(JSON.parse(saved?.metadata || '{}')._externalUserId).toBe(
+        editFirst && action === 'promote' ? externalId : undefined
+      )
+      const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+      if (action === 'remove') expect(person).toBeUndefined()
+      else
+        expect(person).toMatchObject({ role: 'member', displayName: editFirst ? 'Renamed' : null })
+    }
+  },
+  45_000
+)
+
+it('allows a fresh identify by email after removal but refuses an edit by the old ID', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  await removePortalUser(target)
+  const joined = await identifyPortalUser({ email, name: 'Returned' })
+  expect(joined).toMatchObject({ created: true, userId, name: 'Returned' })
+  expect(joined.principalId).not.toBe(target)
+  await expect(updatePortalUser(target, { name: 'Old request' })).rejects.toMatchObject({
+    code: 'USER_NOT_FOUND',
+  })
+  expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+    name: 'Returned',
+  })
+})
