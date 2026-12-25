@@ -74,10 +74,24 @@ async function involvement(id: AssistantInvolvementId) {
   return row!
 }
 
+async function seedAnswer(conversationId: ConversationId) {
+  const inv = await seedInvolvement(conversationId)
+  const assistant = await ensureAssistantPrincipal(testDb)
+  await testDb.insert(conversationMessages).values({
+    conversationId,
+    principalId: assistant.id,
+    senderType: 'agent',
+    content: 'The invoice is available under Billing.',
+    isInternal: false,
+    createdAt: inv.lastAssistantAnswerAt!,
+  })
+  return inv
+}
+
 describe('a changed rating and the AI outcome', () => {
   it('a change to a low rating takes back a confirmed resolution', async () => {
     const conversationId = await seedConversation()
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     const submittedAt = new Date()
     await confirmResolutionFromCsat(conversationId, 5, submittedAt)
     expect((await involvement(inv.id)).status).toBe('resolved_confirmed')
@@ -89,7 +103,7 @@ describe('a changed rating and the AI outcome', () => {
 
   it('a change back up leaves a taken-back resolution assumed', async () => {
     const conversationId = await seedConversation()
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     const submittedAt = new Date()
     await confirmResolutionFromCsat(conversationId, 5, submittedAt)
     await setRating(conversationId, 1)
@@ -102,7 +116,7 @@ describe('a changed rating and the AI outcome', () => {
 
   it('an assumed resolution the rating never confirmed stays assumed on a low change', async () => {
     const conversationId = await seedConversation()
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     await testDb
       .update(assistantInvolvements)
       .set({ status: 'resolved_assumed', endedAt: new Date() })
@@ -115,14 +129,14 @@ describe('a changed rating and the AI outcome', () => {
     // First rating 5, changed to 2 before the queued confirm ran: the queued
     // job still carries the 5, but the rating on file is what counts.
     const conversationId = await seedConversation(2)
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     await confirmResolutionFromCsat(conversationId, 5, new Date())
     expect((await involvement(inv.id)).status).toBe('active')
   })
 
   it('a change to a high rating confirms, as a first high rating would', async () => {
     const conversationId = await seedConversation()
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     const submittedAt = new Date()
     await confirmResolutionFromCsat(conversationId, 2, submittedAt)
     expect((await involvement(inv.id)).status).toBe('active')
@@ -133,7 +147,7 @@ describe('a changed rating and the AI outcome', () => {
 
   it('a change between low ratings leaves an active involvement active', async () => {
     const conversationId = await seedConversation()
-    const inv = await seedInvolvement(conversationId)
+    const inv = await seedAnswer(conversationId)
     await reconcileResolutionAfterCsatChange(conversationId, 1, new Date())
     expect((await involvement(inv.id)).status).toBe('active')
   })
@@ -142,13 +156,17 @@ describe('a changed rating and the AI outcome', () => {
 describe('a confirmation without a retained submission event', () => {
   for (const scenario of [
     'same answer',
+    'no answer in transcript',
     'later question',
     'later answer',
     'different survey',
   ] as const) {
     it(scenario, async () => {
       const chat = await seedConversation(5)
-      const session = await seedInvolvement(chat)
+      const session =
+        scenario === 'no answer in transcript'
+          ? await seedInvolvement(chat)
+          : await seedAnswer(chat)
       const submittedAt = new Date()
       const later = new Date(submittedAt.getTime() + 1000)
       const [conversation] = await testDb
@@ -296,28 +314,56 @@ describe('attribution at the time of a saved survey', () => {
     await setRating(conversationId, 5)
     await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
     expect((await involvement(inv.id)).status).toBe(
-      responder === 'teammate' ? 'active' : 'resolved_confirmed'
+      expected === null ? 'active' : 'resolved_confirmed'
     )
   })
 
-  it('still retracts an earlier confirmation of a teammate’s answer', async () => {
-    const { conversationId, inv } = await answered()
-    await testDb.insert(events).values({
-      eventId: createId('event'),
-      entityType: 'conversation',
-      entityId: conversationId,
-      type: 'conversation.csat_submitted',
-      actorType: 'user',
-      payload: { submittedAt: submittedAt.toISOString() },
-      context: { surveyMessageCount: 1, surveyLastResponder: 'teammate' },
-    })
-    await testDb
-      .update(assistantInvolvements)
-      .set({ status: 'resolved_confirmed', endedAt: submittedAt })
-      .where(eq(assistantInvolvements.id, inv.id))
-    await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
-    expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_assumed', rating: null })
-  })
+  it.each(['saved', 'pruned'])(
+    'keeps credit for an answer removed after submission (%s)',
+    async (evidence) => {
+      const { conversationId, inv } = await answered()
+      if (evidence === 'saved') {
+        await testDb.insert(events).values({
+          eventId: createId('event'),
+          entityType: 'conversation',
+          entityId: conversationId,
+          type: 'conversation.csat_submitted',
+          actorType: 'user',
+          payload: { submittedAt: submittedAt.toISOString() },
+          context: { surveyMessageCount: 1, surveyLastResponder: 'assistant' },
+        })
+      }
+      await testDb
+        .update(conversationMessages)
+        .set({ deletedAt: after })
+        .where(eq(conversationMessages.conversationId, conversationId))
+      await setRating(conversationId, 5)
+      await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
+      expect(await involvement(inv.id)).toMatchObject({ rating: 5, status: 'resolved_confirmed' })
+    }
+  )
+
+  it.each(['teammate', 'none'] as const)(
+    'still retracts an earlier confirmation (%s)',
+    async (responder) => {
+      const { conversationId, inv } = await answered()
+      await testDb.insert(events).values({
+        eventId: createId('event'),
+        entityType: 'conversation',
+        entityId: conversationId,
+        type: 'conversation.csat_submitted',
+        actorType: 'user',
+        payload: { submittedAt: submittedAt.toISOString() },
+        context: { surveyMessageCount: 1, surveyLastResponder: responder },
+      })
+      await testDb
+        .update(assistantInvolvements)
+        .set({ status: 'resolved_confirmed', endedAt: submittedAt })
+        .where(eq(assistantInvolvements.id, inv.id))
+      await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
+      expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_assumed', rating: null })
+    }
+  )
 
   it.each([
     ['statusIncidentLinkId', 2],
