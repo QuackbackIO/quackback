@@ -87,7 +87,8 @@ async function holdHandoff(
   page: Page,
   admin: APIRequestContext,
   workflowId: string,
-  marker: string
+  marker: string,
+  pending?: { agent: PrincipalId; body: string }
 ) {
   await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
   await fnOk(admin, 'updateConversationRoutingFn', {
@@ -105,12 +106,69 @@ async function holdHandoff(
     },
     { timeoutMs: 45000 }
   )
+  if (pending) {
+    await parkDuringReply(request, admin, chat, workflowId, pending)
+    return chat
+  }
   await app.crash()
   await app.start(request, { pauseHooks: true })
   await pendingHook(chat, 'assistant.handed_off')
   const parked = await waitForRun(chat, workflowId, 'waiting')
   expect(parked.cursor.waitKind).toBe('assistant')
   return chat
+}
+
+// The message gets its timestamp before the principal FK check. Hold
+// that check until the workflow has parked, then let the reply commit
+// before delivering either the handoff or the teammate's message.
+async function parkDuringReply(
+  request: APIRequestContext,
+  admin: APIRequestContext,
+  chat: string,
+  id: string,
+  { agent, body }: { agent: PrincipalId; body: string }
+) {
+  const sql = supportDb()
+  const delayed = await sql`UPDATE job_queue SET run_at=now()+interval '20 minutes'
+    WHERE queue='workflow-dispatch' AND status='pending'
+      AND payload#>>'{event,data,conversation,id}'=${chat}
+      AND (payload#>>'{event,type}'='conversation.created' OR payload#>>'{event,data,isFirstMessage}'='true')
+    RETURNING job_id`
+  expect(delayed).toHaveLength(2)
+  await app.crash()
+  await app.start(request, { pauseHooks: true })
+  let reply: Promise<unknown> | undefined
+  try {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='80s'`
+      await tx`SET LOCAL lock_timeout='10s'`
+      const [gate] =
+        await tx`SELECT pg_backend_pid() AS pid FROM principal WHERE id=${toUuid(agent)} FOR UPDATE`
+      reply = fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: body })
+      void reply.catch(() => undefined)
+      await pollFor(
+        'the teammate reply to reach its principal',
+        async () => {
+          const [writer] =
+            await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%insert%conversation_messages%'`
+          return writer
+        },
+        { timeoutMs: 15000 }
+      )
+      const released = await sql`UPDATE job_queue SET run_at=now()
+        WHERE job_id IN (${delayed[0].job_id},${delayed[1].job_id}) AND status='pending'
+        RETURNING job_id`
+      expect(released).toHaveLength(2)
+      const parked = await waitForRun(chat, id, 'waiting', 25000)
+      expect(parked.cursor.waitKind).toBe('assistant')
+      expect((await messagesOf(chat)).some((m) => m.content === body)).toBe(false)
+      await pendingHook(chat, 'assistant.handed_off')
+    })
+  } finally {
+    await reply
+  }
 }
 
 async function deliverHandoff(request: APIRequestContext, chat: string) {
@@ -1008,6 +1066,8 @@ for (const entry of ['resumed', 'trigger'] as const) {
 for (const scenario of [
   'human, handoff first',
   'human, message first',
+  'human overlap, handoff first',
+  'human overlap, message first',
   'note',
   'no reply',
 ] as const) {
@@ -1015,7 +1075,8 @@ for (const scenario of [
     'a public takeover at a saved handoff (' + scenario + ')',
     async ({ request, page, playwright, newTeammate, marker }) => {
       test.setTimeout(170000)
-      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const person = await newTeammate({ roleKey: 'admin' })
+      const admin = await person.api(playwright)
       const sql = supportDb()
       try {
         const previous = await fnOk<{ policyId: string | null }>(
@@ -1078,7 +1139,16 @@ for (const scenario of [
             { from: 'pick', branch: 'other', to: 'other' }
           )
           await withWorkflows([wf, background], async ([id, bg]) => {
-            const chat = await holdHandoff(request, page, admin, id, marker)
+            const overlap = scenario.startsWith('human overlap')
+            const answer = 'I have refunded the order. Allow three working days.'
+            const chat = await holdHandoff(
+              request,
+              page,
+              admin,
+              id,
+              marker,
+              overlap ? { agent: person.principalId as PrincipalId, body: answer } : undefined
+            )
             const uuid = uuidOf(chat)
             const menus = async () =>
               (await messagesOf(chat)).filter(
@@ -1089,14 +1159,19 @@ for (const scenario of [
             expect(await menus()).toHaveLength(0)
             const answered = scenario.startsWith('human')
             if (answered) {
-              const answer = 'I have refunded the order. Allow three working days.'
               const order = scenario.endsWith('handoff first') ? 'handoff first' : 'message first'
-              await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+              if (!overlap)
+                await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
               const [a] =
                 await sql`SELECT created_at FROM conversation_messages WHERE conversation_id=${uuid} AND sender_type='agent' AND NOT is_internal AND content=${answer}`
               const [h] =
                 await sql`SELECT ended_at FROM assistant_involvements WHERE conversation_id=${uuid} AND status='handed_off'`
-              expect(a.created_at.getTime()).toBeGreaterThan(h.ended_at.getTime())
+              if (overlap) {
+                const run = await waitForRun(chat, id, 'waiting')
+                expect(a.created_at.getTime()).toBeLessThan(
+                  Date.parse(String(run.cursor.waitStartedAt))
+                )
+              } else expect(a.created_at.getTime()).toBeGreaterThan(h.ended_at.getTime())
 
               await pendingHook(chat, 'message.created')
               const first = order === 'handoff first' ? 'assistant.handed_off' : 'message.created'

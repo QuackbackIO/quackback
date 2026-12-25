@@ -16,6 +16,9 @@
 import {
   db,
   and,
+  count,
+  lte,
+  conversationMessages,
   eq,
   ne,
   desc,
@@ -41,6 +44,7 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { watchTeam } from '../conversation/routing/team-watch'
+import { humanReply } from '@/lib/server/messages/reply-rule'
 import { earliestHumanReplyAfter } from '../sla/sla.messages'
 import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
@@ -489,14 +493,46 @@ function canRetryTransition(run: WorkflowRun) {
   )
 }
 
+// A teammate can start writing before the wait but commit afterwards.
+// Compare just that older part of the transcript. Newer replies still
+// interrupt by time, even if an older reply has since disappeared.
+async function teammateRepliesThrough(
+  executor: typeof db | Transaction,
+  chat: ConversationId,
+  through: Date
+) {
+  const [row] = await executor
+    .select({ replies: count() })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, chat),
+        eq(conversationMessages.isInternal, false),
+        humanReply,
+        lte(conversationMessages.createdAt, through)
+      )
+    )
+  return row!.replies
+}
+
 /** A visible wait must already have both its history and its wake-up job. */
 function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
   return db.transaction(async (tx) => {
+    // A reply can already hold the chat. Take the snapshot before
+    // reserveWorkflowStep waits for that writer to commit.
+    const saved = { ...cursor }
+    if (cursor.waitKind === 'assistant' && run.customerFacing && run.conversationId) {
+      saved.teammateRepliesAtWait = await teammateRepliesThrough(
+        tx,
+        run.conversationId,
+        new Date(cursor.waitStartedAt)
+      )
+    }
     if (deferAssistant) {
       const { reserveWorkflowStep } = await import('./workflow-assistant-turn')
       await reserveWorkflowStep(tx, run, cursor.waitSeq)
     }
-    const waiting = await settleRunning(run, { state: 'waiting', cursor: { ...cursor } }, tx)
+    const waiting = await settleRunning(run, { state: 'waiting', cursor: saved }, tx)
     if (!waiting && deferAssistant) throw new Error('Lost workflow claim before recording AI wait')
     if (!waiting) return null
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
@@ -1333,12 +1369,12 @@ export async function resumeWorkflowRun(
         .from(conversations)
         .where(eq(conversations.id, waiting.conversationId))
         .for('no key update')
+      const since = new Date(previous.waitStartedAt)
+      const replies = previous.teammateRepliesAtWait
       if (
-        await earliestHumanReplyAfter(
-          waiting.conversationId,
-          new Date(previous.waitStartedAt),
-          executor
-        )
+        (await earliestHumanReplyAfter(waiting.conversationId, since, executor)) ||
+        (typeof replies === 'number' &&
+          (await teammateRepliesThrough(executor, waiting.conversationId, since)) > replies)
       ) {
         const stopped = await executor
           .update(workflowRuns)
