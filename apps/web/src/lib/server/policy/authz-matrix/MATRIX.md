@@ -981,7 +981,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-wipe.ts`::previewWorkspaceDeletionFn | END_USER (any authenticated) |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 635 surfaces
+### Public REST API (`withApiKeyAuth`) — 636 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1213,6 +1213,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/reembed.ts`::POST | help_center.manage |
 | `routes/api/v1/identity/domains/$domainId.ts`::PATCH | auth.manage + write:settings |
 | `routes/api/v1/identity/domains/$domainId.ts`::DELETE | auth.manage + write:settings |
 | `routes/api/v1/identity/domains/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
