@@ -382,6 +382,10 @@ const LINES_ONLY = {
 /** What could be an ordered item: its indent, and its marker with the space after it. */
 const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
 
+/** The markers of the lists and quotes a line starts, which can be several: `- 1. > a`. */
+const CONTAINER_MARKERS = /^\s*(?:(?:[-+*]|[a-z\d]+[.)])(?:\s+|$)|>\s*)+/i
+const CONTAINER_MARKER = /[-+*>.)]/g
+
 /**
  * Read an ordered list whose items do not line up, as when numbers are
  * aligned on the right:
@@ -395,8 +399,9 @@ const ORDERED_ITEM = /^(\s*)([a-z\d]+[.)]\s)/i
  * with the lines under it, and hand that to the stock tokenizer. A list it
  * reads in full is given to it as it is.
  *
- * One wide indent can be added to every line that follows, so charge for the
- * spaces before adding any.
+ * One wide indent can be added to every line that follows, and each list or
+ * quote a line is inside copies it again. Charge for all of that before adding
+ * any spaces.
  */
 function tokenizeOrderedList(
   stock: MarkdownTokenizer,
@@ -411,6 +416,9 @@ function tokenizeOrderedList(
   let shift = 0
   let shifted = false
   let added = 0
+  // The lists and quotes of any kind the line being read is in, by how far each is indented.
+  const containers: { indent: number; count: number }[] = []
+  let depth = 0
   const lines = taken.split('\n')
   const shifts = lines.map((line) => {
     const match = ORDERED_ITEM.exec(line)
@@ -431,7 +439,17 @@ function tokenizeOrderedList(
       shifted ||= shift > 0
     }
     const spaces = shift > 0 && (item || /^\s+\S/.test(line)) ? shift : 0
-    added += spaces
+    const markers = CONTAINER_MARKERS.exec(line)?.[0]
+    if (markers) {
+      const indent = spaces + indentOf(line)
+      while (containers.length > 0 && containers[containers.length - 1]!.indent >= indent) {
+        depth -= containers.pop()!.count
+      }
+      const count = markers.match(CONTAINER_MARKER)!.length
+      containers.push({ indent, count })
+      depth += count
+    }
+    added += spaces * depth
     return spaces
   })
   if (!shifted) return stock.tokenize(src, tokens, helper)

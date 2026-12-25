@@ -958,16 +958,35 @@ describe('a numbered list that does not line up', () => {
   const list = (indent: number, lines: number) =>
     `${' '.repeat(indent)}1. a\n2. b\n${' c\n'.repeat(lines)}`
 
-  test('counts every space that lining it up adds, before adding any', () => {
+  test('counts every space that lining it up adds', () => {
     // The second item and each line under it move by the whole indent.
     expect(measureRereading(() => markdownToTiptapJson(list(1_000, 500)))).toBeGreaterThanOrEqual(
       1_000 * 501
     )
   })
 
-  test('keeps the text and reads no list when lining it up costs too much', () => {
+  test.each([
+    ['numbered lists', (depth: number) => `${' '.repeat(depth * 3)}1. s\n`],
+    ['bullets', (depth: number) => `${' '.repeat(depth * 3)}- s\n`],
+    ['task lists', (depth: number) => `${' '.repeat(depth * 3)}- [ ] s\n`],
+    ['quotes', (depth: number) => `${' '.repeat(depth * 3)}> s\n`],
+    ['lists on one line', (depth: number) => (depth === 1 ? `   ${'- 1. '.repeat(5)}s\n` : '')],
+  ])('counts those spaces again for each level a line is inside: %s', (_name, level) => {
+    const nested = Array.from({ length: 10 }, (_, i) => level(i + 1)).join('')
+    const markdown = `${' '.repeat(100)}1. a\n2. b\n${nested}${' c\n'.repeat(200)}`
+    // Each of the 200 lines is inside the second item and ten more.
+    expect(measureRereading(() => markdownToTiptapJson(markdown))).toBeGreaterThanOrEqual(
+      100 * 200 * 11
+    )
+  })
+
+  test('keeps the text and adds no spaces when lining it up costs too much', () => {
     const markdown = list(10_000, 3_000)
+    const repeat = vi.spyOn(String.prototype, 'repeat')
     const doc = markdownToTiptapJson(markdown)
+    const added = repeat.mock.calls.some(([count]) => count === 10_000)
+    repeat.mockRestore()
+    expect(added).toBe(false)
     expect(typesOf(doc)).not.toContain('orderedList')
     expect(textOf(doc).replace(/\s/g, '')).toBe(markdown.replace(/\s/g, ''))
   })
