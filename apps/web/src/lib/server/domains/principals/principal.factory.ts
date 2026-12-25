@@ -21,7 +21,6 @@ import {
   db,
   apiKeys,
   principal,
-  session,
   user,
   eq,
   ne,
@@ -527,9 +526,9 @@ export async function updatePrincipalFields(
 // -------------------------------------------------------- identity teardown ---
 
 /**
- * Delete a merged or absorbed identity: principal first (it references
- * user_id), then any remaining sessions and the user row. `principalId` is
- * optional because an absorbed signup may never have received a principal.
+ * Delete the principal before its account. A signup may not have a principal.
+ * The session FK cascades on account deletion, so the database locks the
+ * account before its sessions, in the same order as email verification.
  *
  * The caller owns re-pointing that principal's activity BEFORE this runs
  * (repointPrincipalActivity in principal-repoint.ts); a missed re-point either
@@ -542,10 +541,7 @@ export async function deleteAnonymousIdentity(
   if (ref.principalId) {
     await exec.delete(principal).where(eq(principal.id, ref.principalId))
   }
-  await Promise.all([
-    exec.delete(session).where(eq(session.userId, ref.userId)),
-    exec.delete(user).where(eq(user.id, ref.userId)),
-  ])
+  await exec.delete(user).where(eq(user.id, ref.userId))
 }
 
 // -------------------------------------------- back-compat profile wrappers ---
