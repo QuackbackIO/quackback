@@ -25,7 +25,7 @@
  * auth/merge-anonymous.ts. Identity teardown afterwards is the factory's
  * deleteAnonymousIdentity.
  */
-import { toUuid, type PrincipalId } from '@quackback/ids'
+import { toUuid, type PrincipalId, type UserId } from '@quackback/ids'
 import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
 import { withdrawThreadVotes } from '@/lib/server/domains/posts/post.merge-ids'
 import {
@@ -63,11 +63,39 @@ import {
   principal,
   eq,
   and,
+  inArray,
   ne,
   isNull,
   sql,
   type Transaction,
 } from '@/lib/server/db'
+
+/**
+ * Removal takes the principal before touching votes and conversations.
+ * Lock both sides in the same order for every merge, before any activity
+ * moves. A new signup may only have an account at this point.
+ */
+export async function lockMergePrincipals(
+  tx: Transaction,
+  keys: { principalIds: PrincipalId[] } | { userIds: UserId[] }
+) {
+  return tx
+    .select({
+      id: principal.id,
+      userId: principal.userId,
+      type: principal.type,
+      role: principal.role,
+      displayName: principal.displayName,
+    })
+    .from(principal)
+    .where(
+      'principalIds' in keys
+        ? inArray(principal.id, keys.principalIds)
+        : inArray(principal.userId, keys.userIds)
+    )
+    .orderBy(principal.id)
+    .for('update')
+}
 
 export interface RepointOptions {
   /**
