@@ -2,6 +2,17 @@ import type { RoleId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { eq, roles, sql, type Database, type Transaction } from '@/lib/server/db'
 
+const TEAM_ROLE_LOCK = 7061636
+
+/**
+ * Removing a former teammate can clear a block or a chat assignment on
+ * someone else's row. Exclude removals while merging people, before either
+ * side locks a person. Independent merges can still run together.
+ */
+export async function lockTeamRolesForMerge(tx: Transaction): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${TEAM_ROLE_LOCK})`)
+}
+
 /**
  * All team role changes, including promotions to Admin, share the last-admin
  * lock. Take any bootstrap or seat ledger lock first, then team roles,
@@ -13,7 +24,7 @@ export async function lockTeamRoles(
   tx: Transaction | Database,
   selectedRoleId?: RoleId
 ): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(7061636)`)
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${TEAM_ROLE_LOCK})`)
   // Deletion takes the same lock. A role selected before the wait might
   // have disappeared. Report that before writing keys, people or invitations.
   if (selectedRoleId) {
