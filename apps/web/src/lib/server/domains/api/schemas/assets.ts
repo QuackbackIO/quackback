@@ -14,7 +14,7 @@ const upload = {
     ...validationErrors('ASSET_FILE_TYPE'),
     413: {
       description:
-        'Use a smaller file. The request limit is 4 MiB. Check GET /assets/status for lower limits on specific file types.',
+        'Use a smaller file. Check assetUploadLimits in GET /me for the byte limit. The request limit is 4 MiB. Some file types have a lower limit.',
       content: {
         'application/json': {
           schema: z.union([
@@ -82,7 +82,7 @@ resource('/assets/font', 'Assets', {
   post: {
     summary: 'Upload a staged portal font',
     description:
-      'Use --file with a local file, or --file - and --file-name for stdin. The uploaded image or font will be public by URL. WOFF2, WOFF, TTF or OTF. Run assets status for file limits. Use the key when publishing your theme.',
+      'Use --file with a local file, or --file - and --file-name for stdin. The uploaded image or font will be public by URL. WOFF2, WOFF, TTF or OTF. Check assetUploadLimits in GET /me for file limits. Use the key when publishing your theme.',
     ...upload,
   },
 })

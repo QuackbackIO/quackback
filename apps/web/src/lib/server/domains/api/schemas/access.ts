@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { resource } from './resource'
+import { limitResponse, SeatLimitErrorSchema, TeamInviteLimitErrorSchema } from './errors'
 import { TypeIdSchema as id } from '../openapi'
 import {
   createRoleBody,
@@ -145,8 +146,9 @@ resource('/invitations', 'Access', {
     summary: 'Invite a teammate by email and reserve a seat',
     description:
       write +
-      ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
+      ' A fallback invitation link is private. A seat shortage or daily invitation limit returns 402.',
     body: inviteTeamMemberBody,
+    errors: { 402: limitResponse(z.union([SeatLimitErrorSchema, TeamInviteLimitErrorSchema])) },
     data: sent.extend({ email: z.string() }),
     created: true,
   },
@@ -164,6 +166,7 @@ resource('/invitations/{invitationId}/resend', 'Access', {
     description:
       write +
       ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
+    errors: { 402: limitResponse(TeamInviteLimitErrorSchema) },
     data: sent,
   },
 })

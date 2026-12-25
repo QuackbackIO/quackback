@@ -1,5 +1,5 @@
 import { resource } from './resource'
-import { cursorListErrors } from './errors'
+import { conflictErrors, cursorListErrors } from './errors'
 import { syncPage, syncReference, syncRecovery } from '../integration-sync-contract'
 import { z } from 'zod'
 const text = z.string(),
@@ -68,6 +68,7 @@ resource('/integration-sync/{operationId}/recover', 'Integrations', {
     description:
       'Use a new actionId UUID per decision. Reuse it only to confirm that same decision. For link_existing, verify the reference first and supply its externalId as expectedRemoteId.',
     body: syncRecovery,
+    errors: conflictErrors('SYNC_CHANGED'),
     data: z.object({ success: z.boolean() }),
   },
 })

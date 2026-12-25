@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { permissionNames } from './wire.generated'
 import { checkOperation, listForDetail } from './contract'
 import { planLimitProblem } from './plan-limit'
+import { assetPath } from './asset-uploads'
 import pkg from '../../package.json'
 import { object, Problem, usage, type RecordData } from '../result'
 
@@ -116,9 +117,11 @@ function interruptedRead(error: unknown, response?: Response) {
   )
 }
 
-async function bodyOf(response: Response): Promise<unknown> {
+async function bodyOf(response: Response, signal?: AbortSignal): Promise<unknown> {
   if (!response.body) return null
   const reader = response.body.getReader()
+  const cancel = () => void reader.cancel().catch(() => {})
+  signal?.addEventListener('abort', cancel)
   const parts: Uint8Array[] = []
   let size = 0
   try {
@@ -135,8 +138,10 @@ async function bodyOf(response: Response): Promise<unknown> {
       parts.push(value)
     }
   } finally {
+    signal?.removeEventListener('abort', cancel)
     await reader.cancel().catch(() => {})
   }
+  // A proxy may have sent complete error details without closing the stream.
   try {
     return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(Buffer.concat(parts)))
   } catch {
@@ -253,8 +258,7 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
   ASSET_FILE_TYPE: [
     'The file contents or extension are unsupported for this asset.',
-    (profileFlag) =>
-      `Use quackback assets status${profileFlag} to check upload limits. Only header logos accept SVG.`,
+    'For images, use PNG, JPG, JPEG, GIF, WebP, AVIF or ICO. Only header logos accept SVG. For fonts, use WOFF2, WOFF, TTF or OTF.',
   ],
   SVG_NOT_SAFE: ['This logo could not be sanitized.', 'Use a simpler SVG or a PNG file.'],
   WEBHOOK_CHANGED: [
@@ -359,6 +363,7 @@ function serverError(
   path: string,
   source: KeySource,
   profileFlag: string,
+  hasContent: boolean,
   key?: string,
   policy?: ReturnType<typeof checkOperation>,
   validation?: Request['validation']
@@ -371,7 +376,16 @@ function serverError(
     !/^qb_/i.test(raw)
       ? raw
       : undefined
-  const serverCode = safe(error.code)
+  // The request size check can reject an upload before the route builds its error envelope.
+  const sizeCode =
+    status === 413 &&
+    assetPath(path) &&
+    object(body) &&
+    typeof body.error === 'string' &&
+    body.code === 'REQUEST_TOO_LARGE'
+      ? body.code
+      : undefined
+  const serverCode = safe(error.code ?? sizeCode)
   const replaceHint =
     ' To change a saved key, run quackback auth login --replace --profile NAME --url ORIGIN'
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
@@ -522,8 +536,19 @@ function serverError(
     } else message = 'The destination changed. Review a new plan.'
   } else if (status === 413) {
     code = 'too_large'
-    message =
-      'The server refused the size of this request. Use a smaller file or select fewer items.'
+    message = 'The request is too large for this server.'
+    if (policy && 'binary' in policy && policy.binary) hint = 'Use a smaller file.'
+    else if (
+      !hasContent ||
+      policy?.effect === 'read' ||
+      path === '/imports/runs' ||
+      path === '/imports/websites' ||
+      path === '/setup'
+    )
+      hint = 'Ask an administrator to check the request size limits on the server and any proxy.'
+    else
+      hint =
+        'Shorten the text or send fewer items. For a small request, check the server and proxy limits.'
   } else if (status === 423) {
     code = 'locked'
     message = 'This change is locked by the workspace.'
@@ -829,7 +854,12 @@ export class Client {
           }
           return { body: response, headers: response.headers, status: response.status, stage }
         }
-        parsed = await bodyOf(response)
+        // HTTP 413 already tells us the request failed. Give optional error details one
+        // second to arrive, even if a proxy leaves the response open.
+        parsed =
+          response.status === 413
+            ? await bodyOf(response, AbortSignal.timeout(1000)).catch(() => null)
+            : await bodyOf(response)
       } catch (e) {
         // A redirect can follow a successful write. Refuse the redirect in
         // every case, and preserve the uncertain outcome for reconciliation.
@@ -862,10 +892,27 @@ export class Client {
           path,
           this.#keySource,
           this.profileFlag,
+          body !== undefined && body !== '{}',
           this.#key,
           policy,
           opts.validation
         )
+        if (response.status === 413 && opts.body instanceof Uint8Array && assetPath(path)) {
+          const bytes = opts.body.byteLength
+          throw new Problem(
+            'too_large',
+            'The server rejected this upload of ' + bytes + ' bytes.',
+            1,
+            {
+              requestId: error.details.requestId,
+              serverCode: error.details.serverCode,
+              current: bytes,
+              hint: 'Use a smaller file.',
+              retryable: false,
+            },
+            413
+          )
+        }
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)
         if (mutates && (response.status >= 500 || response.status === 408)) {

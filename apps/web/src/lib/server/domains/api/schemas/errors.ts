@@ -30,6 +30,41 @@ export const RequestTooLargeSchema = z.object({
   error: z.string(),
 })
 
+// TierLimitError returns a flat body. Seat and team invitation limits include
+// different counts, even though both can prevent the same invitation.
+const countLimit = z.object({
+  error: z.literal('tier_limit_exceeded'),
+  message: z.string(),
+  current: z.number().int(),
+  max: z.number().int(),
+})
+export const PostLimitErrorSchema = countLimit.extend({ limit: z.literal('maxPosts') })
+export const TeamInviteLimitErrorSchema = countLimit.extend({
+  limit: z.literal('teamInvitesPerDay'),
+  remaining: z.number().int(),
+})
+export const PortalInviteLimitErrorSchema = countLimit.extend({
+  limit: z.literal('portalInvitesPerDay'),
+})
+export const SeatLimitErrorSchema = z
+  .object({
+    error: z.literal('tier_limit_exceeded'),
+    limit: z.literal('maxTeamSeats'),
+    message: z.string(),
+    current: z.number().optional(),
+    max: z.number().optional(),
+    needed: z.number().meta({ description: 'Seats the request needs' }),
+    free: z.number().meta({ description: 'Seats free on the plan' }),
+  })
+  .meta({ description: 'Seat limit error' })
+
+export function limitResponse(schema: z.ZodType) {
+  return {
+    description: 'The workspace has reached a plan limit.',
+    content: { 'application/json': { schema } },
+  }
+}
+
 export function validationErrors(...codes: string[]) {
   const schema = ValidationErrorSchema.extend({
     error: ValidationErrorSchema.shape.error.extend({

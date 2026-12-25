@@ -9,7 +9,7 @@ import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
 
-// The directory routes parse this parameter as a principal TypeID.
+// This checks the format only. The server also parses the principal TypeID.
 export const PrincipalIdSchema = z
   .string()
   .length(36)
