@@ -351,6 +351,15 @@ describe('a task with a Unicode line or paragraph separator in it', () => {
     expect(markdownToTiptapJson(`> ${line}`).content![0]!.content).toEqual([list])
   })
 
+  test.each(['- [X] ', '+ [x] ', '* [x] ', '>- [x] '])(
+    'is read with every way to write a task, and every separator in it: %s',
+    (marker) => {
+      const [node] = markdownToTiptapJson(`${marker}a\u2028b\u2029c`).content!
+      const list = marker.startsWith('>') ? node!.content![0] : node
+      expect(list).toEqual({ type: 'taskList', content: [task(true, 'a b c')] })
+    }
+  )
+
   test('reads the same again after it is written as Markdown', () => {
     const doc = markdownToTiptapJson('> - [ ] a\u2028b\n>   - [x] c\u2029d\n> - e')
     const markdown = tiptapJsonToMarkdown(doc)
