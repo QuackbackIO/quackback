@@ -361,6 +361,7 @@ function serverError(
   body: unknown,
   headers: Headers,
   path: string,
+  method: string,
   source: KeySource,
   profileFlag: string,
   hasContent: boolean,
@@ -391,7 +392,7 @@ function serverError(
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
   const requestId = safe(error.requestId ?? headers.get('x-request-id'))
   if (status === 402) {
-    const problem = planLimitProblem(body, requestId, profileFlag, path)
+    const problem = planLimitProblem(body, requestId, profileFlag, path, method)
     if (problem) return problem
   }
   const record =
@@ -892,6 +893,7 @@ export class Client {
           parsed,
           response.headers,
           path,
+          method,
           this.#keySource,
           this.profileFlag,
           body !== undefined && body !== '{}',

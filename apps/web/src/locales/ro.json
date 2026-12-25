@@ -7666,6 +7666,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Nimeni nu are acest rol. Acțiunea îl elimină definitiv.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Mutați membrii în rolul",
   "admin.settings.workspace.roleEditor.chooseARole": "Alegeți un rol",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Alegeți un rol predefinit.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Roluri predefinite",
   "admin.settings.workspace.roleEditor.cancel2": "Anulați",
   "admin.settings.workspace.roleEditor.deleting": "Se șterge…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ștergeți rolul",

@@ -25,7 +25,7 @@
  * edit.
  */
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { assertCustomRoleEditable } from './role.plan-lock'
+import { assertCustomRoleEditable, customRoleAssignmentError } from './role.plan-lock'
 import { lockRoleRow, lockTeamRoles } from './role-write-lock'
 import {
   db,
@@ -424,6 +424,7 @@ export async function deleteRole(
   await assertNotHeldByEditor(roleId, editor, 'delete')
 
   let reassignTo: RoleId | null = null
+  let assignmentError: Error | null = null
   if (input.reassignToRoleId) {
     const target = await loadRole(input.reassignToRoleId)
     if (target.id === roleId) {
@@ -444,6 +445,9 @@ export async function deleteRole(
       new Set(editor.permissions),
       "You can't reassign members to a role with permissions you don't hold"
     )
+    // The plan check needs the shared pool. Only the locked assignment
+    // snapshot below can tell us whether anyone would gain the target.
+    assignmentError = await customRoleAssignmentError(target)
     reassignTo = target.id
   }
 
@@ -466,7 +470,7 @@ export async function deleteRole(
     }
 
     if (reassignTo && holders > 0) {
-      await tx
+      const granted = await tx
         .insert(principalRoleAssignments)
         .values(
           held.workspaceWide.map((principalId) => ({
@@ -476,6 +480,10 @@ export async function deleteRole(
           }))
         )
         .onConflictDoNothing()
+        .returning({ id: principalRoleAssignments.id })
+      // Existing grants conflict and stay untouched. Roll back the whole
+      // move if even one member would gain a locked custom role.
+      if (assignmentError && granted.length > 0) throw assignmentError
     }
     // Cascade clears role_permissions and any remaining assignment rows.
     await tx.delete(roles).where(eq(roles.id, roleId))

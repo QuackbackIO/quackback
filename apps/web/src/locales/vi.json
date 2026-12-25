@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Không ai giữ vai trò này. Thao tác này sẽ xóa vai trò vĩnh viễn.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Chuyển thành viên sang",
   "admin.settings.workspace.roleEditor.chooseARole": "Chọn vai trò",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Chọn một vai trò có sẵn.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Vai trò có sẵn",
   "admin.settings.workspace.roleEditor.cancel2": "Hủy",
   "admin.settings.workspace.roleEditor.deleting": "Đang xóa…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Xóa vai trò",

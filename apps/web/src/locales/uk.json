@@ -7704,6 +7704,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Цієї ролі ніхто не має. Її буде видалено назавжди.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Перевести учасників на роль",
   "admin.settings.workspace.roleEditor.chooseARole": "Виберіть роль",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Виберіть вбудовану роль.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Вбудовані ролі",
   "admin.settings.workspace.roleEditor.cancel2": "Скасувати",
   "admin.settings.workspace.roleEditor.deleting": "Видалення…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Видалити роль",

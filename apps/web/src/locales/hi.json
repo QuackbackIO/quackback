@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "यह भूमिका किसी के पास नहीं है। इससे यह हमेशा के लिए हट जाएगी।",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "सदस्यों को यह भूमिका दें",
   "admin.settings.workspace.roleEditor.chooseARole": "भूमिका चुनें",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "एक बिल्ट-इन भूमिका चुनें।",
+  "admin.settings.workspace.roleEditor.builtInRoles": "बिल्ट-इन भूमिकाएं",
   "admin.settings.workspace.roleEditor.cancel2": "रद्द करें",
   "admin.settings.workspace.roleEditor.deleting": "मिटाई जा रही है…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "भूमिका मिटाएं",

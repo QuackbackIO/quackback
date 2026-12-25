@@ -11963,7 +11963,7 @@
   },
   "DELETE /roles/{roleId}": {
     "summary": "Delete a custom role and optionally reassign its holders",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if a member would gain a locked custom role. Choose a built-in role other than Owner.",
     "parameters": [
       {
         "name": "roleId",

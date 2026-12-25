@@ -7744,6 +7744,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "6fe95711",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "b1fc1fd9",
   "admin.settings.workspace.roleEditor.chooseARole": "a49c49b0",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "cf9e31cc",
+  "admin.settings.workspace.roleEditor.builtInRoles": "cc8484f1",
   "admin.settings.workspace.roleEditor.cancel2": "19766ed6",
   "admin.settings.workspace.roleEditor.deleting": "43b5894c",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ac18d11a",

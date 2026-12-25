@@ -1039,7 +1039,15 @@ if (name === 'oprolelimits') {
   const projection = parseBillingProjection(planBillingOn().projection)
   if (!projection) throw Error('Invalid role limit fixture')
   const roleId = createId('role')
-  await db.insert(roles).values({ id: roleId, key: 'triage', name: 'Triage', isSystem: false })
+  const previousRoleId = createId('role')
+  await db.insert(roles).values([
+    { id: roleId, key: 'triage', name: 'Triage', isSystem: false },
+    { id: previousRoleId, key: 'previous', name: 'Previous', isSystem: false },
+  ])
+  if (!accessMember) throw Error('Missing member for role reassignment')
+  await db
+    .insert(principalRoleAssignments)
+    .values({ principalId: accessMember, roleId: previousRoleId })
   await db.insert(invitation).values({
     email: 'pending@example.test',
     role: 'member',

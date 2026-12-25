@@ -7650,6 +7650,8 @@
   "admin.settings.workspace.roleEditor.nobodyHolds": "Walang may hawak ng tungkuling ito. Permanente itong aalisin.",
   "admin.settings.workspace.roleEditor.reassignMembersTo": "Ilipat ang mga miyembro sa",
   "admin.settings.workspace.roleEditor.chooseARole": "Pumili ng tungkulin",
+  "admin.settings.workspace.roleEditor.chooseBuiltInRole": "Pumili ng built-in na tungkulin.",
+  "admin.settings.workspace.roleEditor.builtInRoles": "Mga built-in na tungkulin",
   "admin.settings.workspace.roleEditor.cancel2": "Kanselahin",
   "admin.settings.workspace.roleEditor.deleting": "Dine-delete…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "I-delete ang tungkulin",

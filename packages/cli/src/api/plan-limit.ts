@@ -109,8 +109,11 @@ function limitHint(limit: string | undefined, max: number | undefined, profileFl
 }
 
 // A resend keeps the original role. Editing a role and assigning one have different remedies.
-function lockedRoleHint(path: string, profileFlag: string) {
+function lockedRoleHint(path: string, method: string, profileFlag: string) {
   if (path.startsWith('/roles/')) {
+    if (method === 'DELETE') {
+      return `Run quackback roles list${profileFlag} --json to check permissions. For --reassign-to, use the ID of a built-in role other than Owner. Look for isSystem set to true. Choose only the access these members need. If you cannot check permissions, ask an administrator.`
+    }
     return 'People who already have this role keep their access. Ask a billing administrator to review the plan.'
   }
   if (path.startsWith('/invitations/') && path.endsWith('/resend')) {
@@ -119,14 +122,15 @@ function lockedRoleHint(path: string, profileFlag: string) {
   if (path === '/keys' || path.startsWith('/keys/')) {
     return `Run quackback keys roles${profileFlag} --json to find built-in roles with isSystem and grantable set to true. Set ROLE_ID to a role ID. Run quackback roles get "$ROLE_ID"${profileFlag} --json to check its permissions. Choose a role that grants only the access the key needs. If you cannot check permissions, ask an administrator.`
   }
-  return `Run quackback roles list${profileFlag} --json to check permissions. Choose a built-in role other than Owner. If you cannot see the permissions, ask an administrator.`
+  return `Run quackback roles list${profileFlag} --json to check permissions. Use a built-in role other than Owner. Choose one that grants only the access this person needs. If you cannot see the permissions, ask an administrator.`
 }
 
 export function planLimitProblem(
   body: unknown,
   requestId: string | undefined,
   profileFlag: string,
-  path: string
+  path: string,
+  method: string
 ) {
   if (!object(body)) return
   if (body.error === 'entitlement_required') return entitlementProblem(body, requestId, profileFlag)
@@ -156,7 +160,7 @@ export function planLimitProblem(
       max,
       current,
       retryable: false,
-      hint: locked ? lockedRoleHint(path, profileFlag) : limitHint(limit, max, profileFlag),
+      hint: locked ? lockedRoleHint(path, method, profileFlag) : limitHint(limit, max, profileFlag),
     },
     402
   )
