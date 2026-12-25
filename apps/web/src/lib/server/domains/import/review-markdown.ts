@@ -112,6 +112,9 @@ export function parseArticleMarkdown(markdown: string): TiptapContent {
 
 type SourceBlock = { value: string; listDepth: number }
 
+/** What the converter may change in code: indents, and a line separator it reads as a space. */
+const CODE_SPACING = /[ \t\u2028\u2029]/g
+
 export function reconcileCodeBlocks(doc: TiptapContent, expected: SourceBlock[]) {
   let index = 0
   const stack = [{ node: doc, listDepth: 0 }]
@@ -122,7 +125,7 @@ export function reconcileCodeBlocks(doc: TiptapContent, expected: SourceBlock[])
       if (!block || block.listDepth !== listDepth) changedCode()
       const original = block.value
       const actual = plainText(node)
-      if (original.replace(/[ \t]/g, '') !== actual.replace(/[ \t]/g, '')) changedCode()
+      if (original.replace(CODE_SPACING, '') !== actual.replace(CODE_SPACING, '')) changedCode()
       if (original !== actual) node.content = original ? [{ type: 'text', text: original }] : []
     }
     if (node.content) {
