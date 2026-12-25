@@ -36,9 +36,9 @@ const feedback = z.object({
 const dashboard = feedback.extend({
   csat: object,
   conversationVolume: object,
-  firstResponse: timing,
+  firstResponse: timing.extend({ responded: n }),
   responseDistribution: object,
-  timeToClose: timing,
+  timeToClose: timing.extend({ closed: n }),
   teammatePerformance: list,
 })
 const metric = z.object({ current: n, delta: maybe })

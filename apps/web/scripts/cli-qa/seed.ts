@@ -11,6 +11,7 @@ import {
   sql,
   user,
   principal,
+  invitation,
   settings,
   boards,
   integrations,
@@ -345,10 +346,14 @@ if (name === 'oprunlog') {
     }))
   )
 }
-if (name === 'opassets')
+if (name === 'opassets') {
+  keys.article = (
+    await createApiKey({ name: 'Article editor', scopes: ['write:article'] }, authorId)
+  ).plainTextKey
   keys.account = (
     await createApiKey({ name: 'Profile editor', scopes: ['write:account'] }, authorId)
   ).plainTextKey
+}
 if (name === 'opaccount') {
   keys.account = (
     await createApiKey({ name: 'Account only', scopes: ['write:account'] }, authorId)
@@ -917,7 +922,7 @@ if (['opcheck', 'opaccess', 'opinvitations', 'opkeys', 'opgrants', 'opaudit'].in
     keys[key] = (await createApiKey({ name: key, scopes: [...scopes] }, authorId)).plainTextKey
   }
 }
-if (['integration', 'opaccess', 'opgrants', 'opkeys'].includes(name)) {
+if (['integration', 'opaccess', 'opgrants', 'opkeys', 'oprolelimits'].includes(name)) {
   const memberUser = createId('user')
   const memberId = createId('principal')
   await db.insert(user).values({
@@ -1024,6 +1029,47 @@ if (full) {
   await db
     .insert(helpCenterCategories)
     .values({ id: categoryId, slug: 'help', name: 'Help ' + name, locale, isPublic: true })
+}
+if (name === 'oprolelimits') {
+  const { OSS_TIER_LIMITS } = await import('@/lib/server/domains/settings/tier-limits.types')
+  const { planBillingOn } = await import('@/lib/server/domains/plan-limits/__tests__/plan-billing')
+  const { parseBillingProjection } =
+    await import('@/lib/server/domains/settings/cloud/billing-projection')
+  const { getPlanLimits } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
+  const projection = parseBillingProjection(planBillingOn().projection)
+  if (!projection) throw Error('Invalid role limit fixture')
+  const roleId = createId('role')
+  const previousRoleId = createId('role')
+  await db.insert(roles).values([
+    { id: roleId, key: 'triage', name: 'Triage', isSystem: false },
+    { id: previousRoleId, key: 'previous', name: 'Previous', isSystem: false },
+  ])
+  if (!accessMember) throw Error('Missing member for role reassignment')
+  await db
+    .insert(principalRoleAssignments)
+    .values({ principalId: accessMember, roleId: previousRoleId })
+  await db.insert(invitation).values({
+    email: 'pending@example.test',
+    role: 'member',
+    roleId,
+    inviterId: userId,
+    expiresAt: new Date(now.getTime() + 86_400_000),
+  })
+  keys.access = (
+    await createApiKey(
+      { name: 'Team manager', scopes: ['write:access', 'read:feedback'] },
+      authorId
+    )
+  ).plainTextKey
+  await db
+    .update(settings)
+    .set({
+      cloud: { enabled: true, projection },
+      tierLimits: JSON.stringify({ ...OSS_TIER_LIMITS, maxCustomRoles: 0 }),
+    })
+    .where(eq(settings.id, workspaceId))
+  // Start grace in the past so the real server sees a locked role on its first request.
+  await getPlanLimits(new Date(now.getTime() - 30 * 86_400_000))
 }
 if (name === 'oplimits') {
   const { OSS_TIER_LIMITS } = await import('@/lib/server/domains/settings/tier-limits.types')

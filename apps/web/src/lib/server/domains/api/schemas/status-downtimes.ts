@@ -17,7 +17,7 @@ import {
   UnauthorizedErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { cursorListErrors, ForbiddenErrorSchema } from './errors'
 
 const DowntimeSchema = z
   .object({
@@ -157,6 +157,7 @@ registerPath('/status/monitors/{monitorId}/downtimes', {
           },
         },
       },
+      400: cursorListErrors[400],
       401: errors[401],
       403: errors[403],
       404: { ...errors[404], description: 'Monitor not found' },

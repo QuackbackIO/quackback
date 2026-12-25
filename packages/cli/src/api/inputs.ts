@@ -1,4 +1,7 @@
 import { basename } from 'node:path'
+import { lstat } from 'node:fs/promises'
+import { assetPath, assetLimit, oversizedAsset } from './asset-uploads'
+import type { IdentityResponse } from './wire.generated'
 import { decode, parseFileJson, readFileBytes } from '../files'
 import { object, Problem, usage, type Options, type RecordData } from '../result'
 import {
@@ -39,23 +42,44 @@ export function parseJson(text: string, label: string) {
 
 export function inputReader() {
   let consumed = false
-  const bytes = async (file: string, cap = bodyLimit) => {
+  const bytes = async (
+    file: string,
+    cap = bodyLimit,
+    asset?: () => Promise<number | undefined>
+  ) => {
+    const snapshot = file !== '-' && asset ? await lstat(file).catch(() => undefined) : undefined
+    if (asset && file !== '-' && !snapshot?.isFile())
+      usage('Cannot read this input. Supply a regular file that you have permission to read.')
+    if (file === '-' && (consumed || process.stdin.isTTY))
+      usage('Pipe one input to the command when using - for stdin.')
+    if (snapshot?.size === 0) usage('Upload a non-empty file.')
+    const advertised = await asset?.()
+    const local = advertised === undefined || advertised > cap
+    if (!local) cap = advertised
+    if (snapshot && snapshot.size > cap) oversizedAsset(snapshot.size, cap, false, local)
     try {
-      if (file !== '-') return await readFileBytes(file, cap)
-      if (consumed || process.stdin.isTTY)
-        usage('Pipe one input to the command when using - for stdin.')
+      if (file !== '-') return await readFileBytes(file, cap, snapshot)
       consumed = true
       let total = 0
       const buffers: Buffer[] = []
       for await (const chunk of process.stdin) {
         const buf = Buffer.from(chunk)
         total += buf.length
+        if (total > cap && asset) oversizedAsset(total, cap, true, local)
         if (total > cap) usage('Input exceeds the size limit of ' + cap + ' bytes.')
         buffers.push(buf)
       }
       return Buffer.concat(buffers)
     } catch (e) {
-      if (e instanceof Problem && e.code === 'invalid_usage') throw e
+      if (
+        snapshot &&
+        e instanceof Problem &&
+        (e.code === 'invalid_file' || e.code === 'changed_file')
+      )
+        usage('The file changed before the upload. Check the file and run the command again.')
+      if (e instanceof Problem && (e.code === 'invalid_usage' || e.code === 'too_large')) throw e
+      if (file !== '-' && object(e) && (e.code === 'EACCES' || e.code === 'EPERM'))
+        usage('Cannot read this file. Check that you have permission to read it.')
       usage('Cannot read this input. Supply a regular file of at most ' + cap + ' bytes.')
     }
   }
@@ -332,7 +356,8 @@ export async function prepareInputs(
   ep: Endpoint,
   opts: Options,
   named: boolean,
-  defaults: RecordData = {}
+  defaults: RecordData = {},
+  limits?: () => Promise<IdentityResponse['assetUploadLimits']>
 ) {
   const reader = inputReader()
   const body: RecordData = Object.create(null)
@@ -392,21 +417,11 @@ export async function prepareInputs(
       usage('Select an assignee or explicitly unassign the item.')
   }
   const field = textField(ep)
-  let binary: Buffer | undefined
   if (ep.binary) {
     if (!opts.file) usage('Supply the upload with --file <path>.')
     const name = ep.template === '/files' ? 'name' : 'fileName'
     if (opts.file === '-' && !q[name]) usage('Supply a file name for piped bytes.')
     q[name] ??= basename(opts.file)
-    const asset =
-      ep.template.startsWith('/assets/') ||
-      ep.template === '/profile/avatar' ||
-      ep.template === '/widget/hero'
-    binary = await reader.bytes(
-      opts.file,
-      (asset ? 5 : ep.template === '/files' ? 100 : 50) * 1024 * 1024
-    )
-    if (!binary.length) usage('Upload a non-empty file.')
   } else if (subscriberFile) {
     const { subscriberEmails } = await import('./subscriber-csv')
     set('emails', subscriberEmails(await reader.text(opts.file!)), 'body')
@@ -449,7 +464,19 @@ export async function prepareInputs(
     if (!Number.isFinite(width) || width <= 0 || width > 366 * 86400000)
       usage('Choose a positive report window up to 366 days.')
   }
-  if (!ep.body || ep.binary) return { query, body: binary, validation }
+  if (ep.binary) {
+    const asset = assetPath(ep.template)
+    // The local read cap also applies to offline previews and older servers.
+    const cap = (asset ? 5 : ep.template === '/files' ? 100 : 50) * 1024 * 1024
+    const binary = await reader.bytes(
+      opts.file!,
+      cap,
+      asset ? async () => assetLimit(ep.template, query.fileName!, await limits?.()) : undefined
+    )
+    if (!binary.length) usage('Upload a non-empty file.')
+    return { query, body: binary, validation }
+  }
+  if (!ep.body) return { query, body: undefined, validation }
   if (
     ep.command === 'email set-forwarding' &&
     body.add !== undefined &&
@@ -526,19 +553,31 @@ export async function prepareInputs(
     if (body.statusId === undefined) {
       if (body.comment !== undefined || body.notifySubscribers !== undefined)
         usage(
-          named
-            ? 'Use --comment and --notify only with --status. Run quackback statuses list to find the ID.'
-            : 'Set statusId when using comment or notifySubscribers. Run quackback statuses list to find the ID.'
+          (profile) =>
+            (named
+              ? 'Use --comment and --notify only with --status.'
+              : 'Set statusId when using comment or notifySubscribers.') +
+            ' Run quackback statuses list' +
+            profile +
+            ' to find the ID.'
         )
     } else {
       if (!isId(body.statusId, 'post_status'))
-        usage('Use a post_status_… ID for the new status. Run quackback statuses list to find it.')
+        usage(
+          (profile) =>
+            'Use a post_status_… ID for the new status. Run quackback statuses list' +
+            profile +
+            ' to find it.'
+        )
       if (typeof body.notifySubscribers !== 'boolean')
         usage(
-          (named
-            ? 'Choose --notify true or --notify false'
-            : 'Set notifySubscribers to true or false in --data') +
-            ' to decide whether to notify followers. Run quackback posts status-audience <post-id> to check the audience.'
+          (profile) =>
+            (named
+              ? 'Choose --notify true or --notify false'
+              : 'Set notifySubscribers to true or false in --data') +
+            ' to decide whether to notify followers. Run quackback posts status-audience <post-id>' +
+            profile +
+            ' to check the audience.'
         )
     }
     if (Array.isArray(body.postIds) && new Set(body.postIds).size !== body.postIds.length)
@@ -556,9 +595,12 @@ export async function prepareInputs(
     Date.parse(body.publishedAt) > Date.now()
   )
     usage(
-      'Articles cannot be scheduled. Save your edits without ' +
+      (profile) =>
+        'Articles cannot be scheduled. Save your edits without ' +
         (named ? '--published-at' : 'publishedAt') +
-        '. To publish now, run quackback articles publish <article-id>.'
+        '. To publish now, run quackback articles publish <article-id>' +
+        profile +
+        (profile ? ' with the article ID.' : '.')
     )
   if (ep.command === 'integration-sync recover') {
     if (
