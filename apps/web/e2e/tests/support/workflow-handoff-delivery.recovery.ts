@@ -151,6 +151,7 @@ for (const [queued, at, model] of [
         await fakeAi.script({ marker: classify, json: { results: [] } })
         await fakeAi.script({
           marker: fullCheck,
+          alsoContains: marker,
           times: 1,
           holdClassification: true,
           json: result,
@@ -226,7 +227,7 @@ for (const [queued, at, model] of [
             await fakeAi.releaseAnswer(fullCheck)
             // The held call was consumed by the stopped server. Only the
             // recovery job can classify this thread before the branch runs.
-            await fakeAi.script({ marker: fullCheck, times: 1, json: result })
+            await fakeAi.script({ marker: fullCheck, alsoContains: marker, times: 1, json: result })
           } else {
             await fakeAi.releaseAnswer(fullCheck)
             await pollFor(
@@ -387,6 +388,7 @@ for (const outcome of [
         await scriptAssistantOutcome(marker, 'explicit_request', { holdAnswer: true })
         await fakeAi.script({
           marker: classify,
+          alsoContains: marker,
           times: 1,
           holdClassification: true,
           json: { results: [] },

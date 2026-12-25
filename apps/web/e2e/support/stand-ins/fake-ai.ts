@@ -35,6 +35,8 @@ import { supportEnv } from '../env'
 export interface FakeAiRule {
   /** Text that must appear in the request (any message, any role, or embedding input). */
   marker: string
+  /** Require this text too, e.g. the conversation's unique marker in a classifier prompt. */
+  alsoContains?: string
   /** Assistant text to answer with. */
   reply?: string
   /** Assistant text = JSON.stringify(json), for structured-output callers. */
@@ -150,6 +152,7 @@ export function createFakeAi() {
     for (let i = rules.length - 1; i >= 0; i--) {
       const rule = rules[i]
       if (!text.includes(rule.marker)) continue
+      if (rule.alsoContains !== undefined && !text.includes(rule.alsoContains)) continue
       if (rule.times !== undefined && rule.uses >= rule.times) continue
       return rule
     }
@@ -319,6 +322,12 @@ export function createFakeAi() {
       const rule = (await request.json()) as FakeAiRule
       if (!rule || typeof rule.marker !== 'string' || rule.marker.length < 4) {
         return Response.json({ error: 'marker (4+ chars) is required' }, { status: 400 })
+      }
+      if (
+        rule.alsoContains !== undefined &&
+        (typeof rule.alsoContains !== 'string' || rule.alsoContains.length < 4)
+      ) {
+        return Response.json({ error: 'alsoContains must be 4+ chars' }, { status: 400 })
       }
       rules.push({ ...rule, uses: 0 })
       return Response.json({ ok: true, rules: rules.length })
