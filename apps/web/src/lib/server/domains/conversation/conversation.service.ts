@@ -586,7 +586,11 @@ export async function sendVisitorMessage(
         // mailbox as a side channel and silently drops replies. Bidirectional on
         // purpose: moving back into the widget must restore the presence gate,
         // otherwise they would get an in-app message AND a redundant email.
-        channel: channelFromVisitorTransport(messageMetadata?.source),
+        // A relayed message says nothing about where the customer is, so the
+        // thread keeps its surface.
+        channel: messageMetadata?.relayedBy
+          ? conversation.channel
+          : channelFromVisitorTransport(messageMetadata?.source),
       })
       .where(eq(conversations.id, conversation.id))
       .returning()

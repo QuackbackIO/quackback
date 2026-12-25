@@ -262,4 +262,11 @@ describe('RBAC permission catalogue', () => {
   it('does not expose the removed data-connector permission', () => {
     expect(ALL_PERMISSIONS).not.toContain('connector.manage')
   })
+
+  it('keeps writing in a customer name to Owner and Admin', () => {
+    const holders = Object.entries(SYSTEM_ROLE_PERMISSIONS)
+      .filter(([, keys]) => keys.includes(PERMISSIONS.CONVERSATION_SEND_ON_BEHALF))
+      .map(([role]) => role)
+    expect(holders).toEqual(['owner', 'admin'])
+  })
 })

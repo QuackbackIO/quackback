@@ -3079,6 +3079,61 @@
     ],
     "result": "object"
   },
+  "POST /conversations/{conversationId}/visitor-messages": {
+    "summary": "Add a visitor's message",
+    "description": "Adds a message the visitor wrote elsewhere, for example in your own support inbox. It is stored as the visitor's message, marked as sent through the API, and handled like one they sent themselves: the thread reopens, the team is notified and the visitor is not. Requires the conversation.send_on_behalf permission, which only the Owner and Admin roles include.",
+    "parameters": [
+      {
+        "name": "conversationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Conversation ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Message body as markdown"
+        },
+        "attachments": {
+          "description": "Files uploaded with this API key and not sent yet, or files the customer uploaded. File types customers may not send are refused.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileId": {
+                "type": "string",
+                "description": "Id returned by POST /files",
+                "example": "post_01h455vb4pex5vsknk084sn02q"
+              }
+            },
+            "required": [
+              "fileId"
+            ]
+          }
+        },
+        "visitorPrincipalId": {
+          "description": "Optional check: the request is refused unless this is the conversation's visitor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "success": [
+      201
+    ],
+    "result": "object"
+  },
   "POST /conversations/{conversationId}/note": {
     "summary": "Add an internal note to a conversation",
     "description": "Add an agent-only internal note (never visible to the visitor). To @mention a teammate, write `[@ id=\"principal_...\" label=\"Name\"]` in `content`, with the teammate's principal id (from GET /principals). The teammate is notified as for a mention written in the inbox, and the notice names the note author shown in the inbox. An id that is not a current teammate is kept as the plain text `@Name`.",
@@ -3664,6 +3719,61 @@
               }
             }
           }
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "success": [
+      201
+    ],
+    "result": "object"
+  },
+  "POST /tickets/{ticketId}/requester-messages": {
+    "summary": "Add a requester's message",
+    "description": "Adds a message the requester wrote elsewhere, for example in your own support inbox. It is stored as the requester's message, marked as sent through the API, and handled like one they sent themselves: the thread reopens, the team is notified and the requester is not. Requires the conversation.send_on_behalf permission, which only the Owner and Admin roles include.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Message body as markdown"
+        },
+        "attachments": {
+          "description": "Files uploaded with this API key and not sent yet, or files the customer uploaded. File types customers may not send are refused.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileId": {
+                "type": "string",
+                "description": "Id returned by POST /files",
+                "example": "post_01h455vb4pex5vsknk084sn02q"
+              }
+            },
+            "required": [
+              "fileId"
+            ]
+          }
+        },
+        "requesterPrincipalId": {
+          "description": "Optional check: the request is refused unless this is the ticket's requester",
+          "type": "string"
         }
       },
       "required": [
@@ -11752,6 +11862,7 @@
               "conversation.view",
               "conversation.view_all",
               "conversation.reply",
+              "conversation.send_on_behalf",
               "conversation.note",
               "conversation.assign",
               "conversation.manage",
@@ -11920,6 +12031,7 @@
               "conversation.view",
               "conversation.view_all",
               "conversation.reply",
+              "conversation.send_on_behalf",
               "conversation.note",
               "conversation.assign",
               "conversation.manage",
