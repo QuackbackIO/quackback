@@ -1,6 +1,16 @@
 import { resolve } from 'node:path'
 import { batchLabel, batchSummary, type Batch } from './batches'
-import { failure, labelled, Problem, usage, type Options, type Result } from '../result'
+import {
+  failure,
+  labelled,
+  Problem,
+  usage,
+  localHint,
+  localProfile,
+  usageMessage,
+  type Options,
+  type Result,
+} from '../result'
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
 import { people, peopleTables } from './people'
@@ -194,10 +204,17 @@ export function planning(
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
   if (!map) {
-    const destination =
+    const destination = localHint(opts, (flag) =>
       scan.unit === 'articles'
-        ? 'Run quackback categories list for targetCategoryId and quackback members list for authorId.'
-        : 'Run quackback boards list for targetBoardId. For private visibility, choose a board with audience.kind set to team.'
+        ? 'Run quackback categories list' +
+          flag +
+          ' for targetCategoryId and quackback members list' +
+          flag +
+          ' for authorId.'
+        : 'Run quackback boards list' +
+          flag +
+          ' for targetBoardId. For private visibility, choose a board with audience.kind set to team.'
+    )
     return {
       status: 'needs_mapping',
       message:
@@ -214,23 +231,34 @@ export function planning(
         status: 'needs_review',
         code: 'unsupported_selection',
         batches,
-        message:
-          batchSummary(batches) +
-          ' Run quackback import plan with the same source and mapping.' +
-          (scan.unit === 'articles'
-            ? ' To update existing drafts, use quackback docs plan with the same batch ID.'
-            : '') +
-          (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
-          ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan before planning the next batch.',
+        message: localHint(
+          opts,
+          (flag) =>
+            batchSummary(batches) +
+            ' Run quackback import plan' +
+            flag +
+            ' with the same source and mapping.' +
+            (scan.unit === 'articles'
+              ? ' To update existing drafts, use quackback docs plan' +
+                flag +
+                ' with the same batch ID.'
+              : '') +
+            (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
+            ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan before planning the next batch.'
+        ),
       }
   } catch (e) {
     const error = failure(e)
-    return { status: 'needs_review', code: error.code, message: error.message }
+    return { status: 'needs_review', code: error.code, message: usageMessage(error, opts) }
   }
   return {
     status: 'ready',
-    message:
-      'Use import plan with this mapping and a new --out file. Planning uploads the selected content.',
+    message: localHint(
+      opts,
+      (flag) =>
+        (flag ? 'Run quackback import plan' + flag : 'Use import plan') +
+        ' with this mapping and a new --out file. Planning uploads the selected content.'
+    ),
   }
 }
 
@@ -277,7 +305,14 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
   if (next.batches)
     result.human +=
       '\n\n' + next.batches.map((b) => batchLabel(b) + ' · --batch ' + b.id).join('\n')
-  result.human += '\n' + labelled('Next', next.message, 6)
+  // A hard line break before --profile can turn a pasted suggestion into a
+  // command for the default workspace. Let the terminal wrap these lines.
+  const { flag } = localProfile(opts)
+  result.human +=
+    '\n' +
+    (flag && next.message.includes(flag)
+      ? 'Next  ' + next.message
+      : labelled('Next', next.message, 6))
   if (
     opts.destinations ||
     ((next.status === 'ready' || next.status === 'needs_mapping') &&

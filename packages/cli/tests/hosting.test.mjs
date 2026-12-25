@@ -319,7 +319,7 @@ test('denied commands show full reasons without changing JSON, chosen columns or
   })
   assert.ok(narrow.stdout.replace(/\s+/g, ' ').includes(row.restriction))
   assert.match(narrow.stdout, /Missing\n/)
-  assert.ok(narrow.stdout.includes('quackback access explain <group> <action>'))
+  assert.ok(narrow.stdout.includes('quackback access explain "$GROUP" "$ACTION" for details.'))
   const custom = await words('--fields', 'command,status')
   assert.match(custom, /webhooks create denied/)
   assert.doesNotMatch(custom, /Missing|outside/)
