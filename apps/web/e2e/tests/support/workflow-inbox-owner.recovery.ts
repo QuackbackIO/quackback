@@ -13,6 +13,7 @@ import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence, conversationState, goOnline } from '../../support/routing'
 import { fnOk } from '../../support/sla-csat'
+import { createSupportApiKey } from '../../utils/db-helpers'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -307,12 +308,18 @@ for (const [fault, title] of [
 }
 
 for (const action of ['set', 'clear'] as const) {
-  for (const phase of ['normal', 'restart', 'write error'] as const) {
+  for (const [phase, source] of [
+    ['normal', 'inbox'],
+    ['restart', 'inbox'],
+    ['write error', 'inbox'],
+    ['write error', 'API'],
+  ] as const) {
     test(
-      'an inbox attribute and its workflow on ' + action + ' during ' + phase,
+      'an ' + source + ' attribute and its workflow on ' + action + ' during ' + phase,
       async ({ request, page, marker, newTeammate, playwright }) => {
         const sql = supportDb()
-        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        const member = await newTeammate({ roleKey: 'admin' })
+        const admin = await member.api(playwright)
         const type = 'conversation.attribute_changed'
         const key = 'issue_type'
         const body = 'Check this invoice ' + marker
@@ -326,8 +333,24 @@ for (const action of ['set', 'clear'] as const) {
           await withWorkflows([{ ...record(body), triggerType: type }], async ([id]) => {
             const chat = await widgetStartConversation(page, 'Where is my receipt? ' + marker)
             await dispatched(chat, 'message.created', 1)
-            const select = (value: string | null) =>
-              fnOk(admin, 'setConversationAttributeValueFn', { conversationId: chat, key, value })
+            const bearer = source === 'API' ? createSupportApiKey(member.email) : null
+            const select = async (value: string | null) => {
+              if (!bearer)
+                return fnOk(admin, 'setConversationAttributeValueFn', {
+                  conversationId: chat,
+                  key,
+                  value,
+                })
+              const response = await request.patch(
+                '/api/v1/conversations/' + chat + '/attributes',
+                {
+                  headers: { authorization: 'Bearer ' + bearer },
+                  data: { key, value },
+                }
+              )
+              if (!response.ok())
+                throw new Error('API edit failed with status ' + response.status())
+            }
             const current = async () => {
               const [row] =
                 await sql`SELECT custom_attributes->${key}::text->>'v' AS choice FROM conversations
@@ -385,7 +408,7 @@ for (const action of ['set', 'clear'] as const) {
               expect.soft(await changes()).toEqual(initial)
               expect.soft(await current(), 'failed edit survived').toBe(before)
             }
-            // Retry only an uncommitted edit, as an inbox user would after reload.
+            // Retry only an uncommitted edit, as a client would after reload.
             if ((await current()) === before) {
               await select(wanted)
               await dispatched(chat, type, initial.length + 1)
