@@ -12,7 +12,7 @@
  * just the attributes that gate actually references, never the full
  * catalogue.
  *
- * Writes go through the shared `setConversationAttribute` writer with
+ * Writes go through the shared attribute writer with
  * `src: 'ai'`, so the existing precedence rule (AI never overwrites a
  * non-AI value) applies unchanged. A result that would just reproduce the
  * value already on record is skipped before ever calling the writer (churn
@@ -54,7 +54,7 @@ import { authorFromInput } from '@/lib/server/domains/conversation/conversation.
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { logger } from '@/lib/server/logger'
 import { listConversationAttributes } from './conversation-attribute.service'
-import { setConversationAttribute } from './set-attribute.service'
+import { applyAiClassification } from './set-attribute.service'
 import { maybeCloseConversationIfSpamClassified } from './close-if-spam'
 import type { ConversationAttribute } from './conversation-attribute.types'
 import {
@@ -142,12 +142,8 @@ async function recordClassificationNote(
   applied: readonly AppliedChange[]
 ): Promise<void> {
   try {
-    // Bounded Quackback AI identity (never a raw, role-inheriting service
-    // principal) — mirrors the workflow engine's boundedServiceActor
-    // pattern. Nothing in this flow is permission-checked (setConversationAttribute
-    // takes no actor, and this note insert is the same unchecked shape
-    // appendAssistantHandoffNote already uses), but the AUTHOR identity is
-    // still Quackback AI's bounded actor, not an ambient admin-equivalent principal.
+    // Classification runs without a teammate session. Attribute the note to
+    // the bounded Quackback AI actor, as we do for assistant handoff notes.
     const assistantPrincipal = await ensureAssistantPrincipal()
     const actor = quinnActor(assistantPrincipal.id)
     const author = { principalId: actor.principalId!, displayName: 'Quackback AI' }
@@ -246,12 +242,9 @@ export async function classifyConversationAttributes(
       const current = readAttributeValue(currentAttributes[def.key])
       if ((current?.v ?? null) === optionId) continue
 
-      const updated = await setConversationAttribute({ conversationId }, def.key, optionId, 'ai')
-      const applied =
-        optionId === null
-          ? updated[def.key] === undefined
-          : readAttributeValue(updated[def.key])?.v === optionId
-      if (!applied) continue // precedence rule blocked it (a human/workflow already owns the slot)
+      // Equal values do not prove AI wrote the field. Only a successful
+      // write can add a classification note or trigger automatic closing.
+      if (!(await applyAiClassification(conversationId, def.key, optionId))) continue
 
       outcomes.push({ key: def.key, applied: true, reasoning })
       const optionLabel =

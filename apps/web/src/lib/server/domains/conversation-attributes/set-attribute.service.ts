@@ -132,6 +132,27 @@ export async function setConversationAttribute(
   src: ConversationAttributeSource,
   viewer?: Actor
 ): Promise<Record<string, JsonValue>> {
+  return (await writeConversationAttribute(target, key, value, src, viewer)).attributes
+}
+
+/** Only the classifier needs to know whether its write won. A concurrent
+ * teammate may have chosen exactly the same option. */
+export async function applyAiClassification(
+  conversationId: ConversationId,
+  key: string,
+  optionId: string | null
+): Promise<boolean> {
+  const result = await writeConversationAttribute({ conversationId }, key, optionId, 'ai')
+  return result.written
+}
+
+async function writeConversationAttribute(
+  target: SetAttributeTarget,
+  key: string,
+  value: unknown,
+  src: ConversationAttributeSource,
+  viewer?: Actor
+) {
   const def = await db.query.conversationAttributeDefinitions.findFirst({
     where: eq(conversationAttributeDefinitions.key, key),
   })
@@ -210,8 +231,8 @@ export async function setConversationAttribute(
 
     return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
-  const { attributes, written } = protectChoice ? await db.transaction(save) : await save(db)
-  if (!written) return attributes
+  const result = protectChoice ? await db.transaction(save) : await save(db)
+  if (!result.written) return result
 
   // Fire conversation.attribute_changed so a workflow can trigger directly off
   // an AI classification (or a teammate/customer edit) instead of only being
@@ -266,5 +287,5 @@ export async function setConversationAttribute(
     }
   }
 
-  return attributes
+  return result
 }
