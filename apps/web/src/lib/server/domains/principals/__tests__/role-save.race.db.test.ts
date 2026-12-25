@@ -1,15 +1,17 @@
 /**
  * Role changes, team admissions and removals use independent connections.
- * Hold the team lock until both have finished their initial reads, then
- * release the writes in each order. A missing lock fails the queue check.
+ * Hold the team or account lock until both writers have queued, then
+ * release the writes. A missing lock fails the queue check.
  */
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
-import { createId } from '@quackback/ids'
+import { createId, type UserId, type InviteId, type RoleId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
+  type Transaction,
+  account,
   apiKeys,
   eq,
   invitation,
@@ -21,6 +23,8 @@ import {
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { acceptInvitationFn } from '../../../functions/invitations'
+import { REATTRIBUTE_STEPS } from '../principal-reattribute'
+import { removePortalUser } from '../../users/user.service'
 import { setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
 import { deleteRole } from '../../roles/role.service'
@@ -67,6 +71,10 @@ vi.mock('@/lib/server/cache', () => ({
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   isCapEnforced: async () => false,
 }))
+vi.mock('../../segments/segment-person-change', () => ({
+  reevaluateSegmentsForPerson: vi.fn(),
+  reevaluateSegmentsForAudience: vi.fn(),
+}))
 vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
 
 const schema = 'role_save_' + randomUUID().replaceAll('-', '')
@@ -94,15 +102,20 @@ beforeAll(async () => {
     'job_queue',
     'invitation',
     'settings',
+    'session',
+    'account',
+    'audit_log',
+    'post_votes',
+    ...new Set(REATTRIBUTE_STEPS.map((step) => step.table)),
   ]) {
     await pool`create table ${pool(table)} (like public.${pool(table)} including all)`
   }
   await db
     .insert(settings)
     .values({ id: createId('workspace'), name: 'Test', slug: 'test', createdAt: new Date() })
-  // LIKE copies the indexes, but the assignment's foreign key and cascade
-  // are essential to the behaviour we want to exercise.
+  // LIKE copies indexes but leaves out these cascades.
   await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
+  await pool`alter table session add foreign key (user_id) references "user" (id) on delete cascade`
 }, 60_000)
 afterAll(async () => {
   try {
@@ -112,13 +125,13 @@ afterAll(async () => {
   }
 })
 
-async function waitForWriters(count: number) {
+async function waitForWriters(count: number, teamLock = true) {
   await vi.waitFor(
     async () => {
       const [{ waiting }] = await pool<{ waiting: number }[]>`
-      select count(*)::int as waiting from pg_locks l join pg_stat_activity a using(pid)
-      where a.application_name = ${schema} and l.locktype = 'advisory' and not l.granted`
-      expect(waiting, 'writers queued on the team lock').toBe(count)
+      select count(distinct pid)::int as waiting from pg_locks l join pg_stat_activity a using(pid)
+      where a.application_name = ${schema} and not l.granted and (not ${teamLock} or l.locktype = 'advisory')`
+      expect(waiting, teamLock ? 'writers queued on the team lock' : 'blocked writers').toBe(count)
     },
     { timeout: 10_000, interval: 50 }
   )
@@ -126,14 +139,19 @@ async function waitForWriters(count: number) {
 
 // Both writers must finish their preliminary reads before either can write.
 // Wait for the real Postgres lock queue instead of assuming a fixed delay.
-async function queued(first: () => Promise<unknown>, second: () => Promise<unknown>) {
+async function queued(
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+  hold?: (tx: Transaction) => Promise<unknown>
+) {
   const pending: Array<Promise<PromiseSettledResult<unknown>>> = []
   try {
     await db.transaction(async (tx) => {
-      await lockTeamRoles(tx)
+      if (hold) await hold(tx)
+      else await lockTeamRoles(tx)
       for (const write of [first, second]) {
         pending.push(Promise.allSettled([write()]).then(([result]) => result))
-        await waitForWriters(pending.length)
+        await waitForWriters(pending.length, !hold)
       }
     })
   } finally {
@@ -306,6 +324,27 @@ it.each(['promote', 'remove'])(
   30000
 )
 
+async function invite(
+  { userId, email, source }: { userId: UserId; email: string; source: RoleId },
+  invitationId: InviteId
+) {
+  await db.insert(invitation).values({
+    id: invitationId,
+    email,
+    role: 'member',
+    roleId: source,
+    kind: 'team',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 86_400_000),
+    createdAt: new Date(),
+    inviterId: userId,
+  })
+  state.session.mockResolvedValue({
+    user: { id: userId, email, emailVerified: true, name: 'Pat' },
+    session: { id: randomUUID() },
+  })
+}
+
 // Accepting a pending invitation or provisioning on sign-in can admit a
 // former teammate. A record edit above must never do that.
 it.each(['accept', 'provision'] as const)(
@@ -314,23 +353,7 @@ it.each(['accept', 'provision'] as const)(
     for (const removeFirst of [true, false]) {
       const { remove, target, source, userId, email, held } = await seedMember()
       const invitationId = createId('invite')
-      if (method === 'accept') {
-        await db.insert(invitation).values({
-          id: invitationId,
-          email,
-          role: 'member',
-          roleId: source,
-          kind: 'team',
-          status: 'pending',
-          expiresAt: new Date(Date.now() + 86_400_000),
-          createdAt: new Date(),
-          inviterId: userId,
-        })
-        state.session.mockResolvedValue({
-          user: { id: userId, email, emailVerified: true, name: 'Pat' },
-          session: { id: randomUUID() },
-        })
-      }
+      if (method === 'accept') await invite({ userId, email, source }, invitationId)
       const admit =
         method === 'accept'
           ? () => acceptInvitationFn({ data: { invitationId } })
@@ -346,6 +369,69 @@ it.each(['accept', 'provision'] as const)(
           (await db.query.invitation.findFirst({ where: eq(invitation.id, invitationId) }))?.status
         ).toBe('accepted')
       }
+    }
+  },
+  45000
+)
+
+it.each(['member', 'admin'] as const)(
+  'keeps a portal user promoted to %s while deletion waits',
+  async (role) => {
+    const { target, userId, remove } = await seedMember()
+    await remove()
+    const results = await queued(
+      () => setPrincipalRole({ principalId: target }, role),
+      () => removePortalUser(target)
+    )
+    expect(results).toMatchObject([ok, missing('USER_NOT_FOUND')])
+    expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toMatchObject({
+      userId,
+      role,
+    })
+  },
+  30000
+)
+
+it.each([
+  ['member', 'without'],
+  ['admin', 'without'],
+  ['member', 'with'],
+  ['admin', 'with'],
+] as const)(
+  'serializes admission as %s and portal removal in either order, %s a previous personal key',
+  async (role, history) => {
+    for (const removeFirst of [false, true]) {
+      const { target, userId, editor, remove } = await seedMember()
+      if (history === 'with')
+        await createApiKey({ kind: 'personal', name: 'Own', scopes: ['read:feedback'] }, target)
+      await remove()
+      const keys = await db
+        .select({ kind: apiKeys.kind, revokedAt: apiKeys.revokedAt })
+        .from(apiKeys)
+        .where(eq(apiKeys.createdById, target))
+      expect(keys).toEqual(
+        history === 'without' ? [] : [{ kind: 'personal', revokedAt: expect.any(Date) }]
+      )
+      await db.insert(account).values({
+        userId,
+        accountId: randomUUID(),
+        providerId: 'github',
+        updatedAt: new Date(),
+      })
+      const admit = () =>
+        updateMemberRole(target, role, editor.principalId, null, undefined, {
+          granterRole: 'admin',
+          granterPermissions: ALL_PERMISSIONS,
+        })
+      const erase = () => removePortalUser(target)
+      const results = await queued(removeFirst ? erase : admit, removeFirst ? admit : erase)
+      expect(results).toMatchObject([
+        ok,
+        missing(removeFirst ? 'ALREADY_MEMBER' : 'USER_NOT_FOUND'),
+      ])
+      const saved = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+      if (removeFirst) expect(saved).toBeUndefined()
+      else expect(saved).toMatchObject({ userId, role })
     }
   },
   45000

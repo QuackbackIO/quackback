@@ -45,6 +45,7 @@ import { ForbiddenError, NotFoundError, InternalError } from '@/lib/shared/error
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import { withdrawThreadVotes } from '@/lib/server/domains/posts/post.merge-ids'
 import { EXTERNAL_ID_KEY } from '@/lib/server/domains/users/user.attributes'
@@ -406,45 +407,38 @@ export async function listPortalUsers(
  */
 export async function removePortalUser(principalId: PrincipalId): Promise<void> {
   try {
-    const existingPrincipal = await db.query.principal.findFirst({
-      where: and(
-        eq(principal.id, principalId),
-        eq(principal.role, 'user'),
-        // The placeholder shares role='user' but is not a person. Removing it
-        // would re-attribute its content to itself and then strand every
-        // earlier removal's content on a deleted row.
-        ne(principal.id, DELETED_USER_PRINCIPAL_ID)
-      ),
-    })
+    const [{ purgeTestCustomerOf }, { revokeApiKeysCreatedBy }] = await Promise.all([
+      import('@/lib/server/test-customer'),
+      import('@/lib/server/domains/principals/principal.factory'),
+    ])
+    const userId = await db.transaction(async (tx) => {
+      // A pending invitation can turn a portal user into a teammate. Take
+      // the team lock before the person and any keys, as role changes do.
+      await lockTeamRoles(tx)
+      const [person] = await tx
+        .select({ userId: principal.userId })
+        .from(principal)
+        .where(
+          and(
+            eq(principal.id, principalId),
+            eq(principal.role, 'user'),
+            // The placeholder also has role='user'. It owns the content
+            // kept from previous removals and must never be deleted.
+            ne(principal.id, DELETED_USER_PRINCIPAL_ID)
+          )
+        )
+        .limit(1)
+        .for('update')
+      if (!person) {
+        throw new NotFoundError(
+          'USER_NOT_FOUND',
+          `Portal user with principal ID ${principalId} not found`
+        )
+      }
 
-    if (!existingPrincipal) {
-      throw new NotFoundError(
-        'USER_NOT_FOUND',
-        `Portal user with principal ID ${principalId} not found`
-      )
-    }
-
-    const userId = existingPrincipal.userId
-
-    await db.transaction(async (tx) => {
-      // A former teammate's test customer and its test data go first: its
-      // threads and ideas hold RESTRICT references the cascade cannot clear.
-      const { purgeTestCustomerOf } = await import('@/lib/server/test-customer')
-      await purgeTestCustomerOf(tx, principalId)
-      // A former teammate's API keys act for them; revoke them before the
-      // delete below detaches the keys from their creator.
-      const { revokeApiKeysCreatedBy } =
-        await import('@/lib/server/domains/principals/principal.factory')
-      await revokeApiKeysCreatedBy(tx, principalId)
-      // Clear the visitor email while the conversations still name this
-      // person: re-attribution moves them to the placeholder.
-      await tx
-        .update(conversations)
-        .set({ visitorEmail: null })
-        .where(eq(conversations.visitorPrincipalId, principalId))
-      await reattributeAuthoredContent(tx, principalId)
-      if (userId) {
-        await tx.delete(session).where(eq(session.userId, userId))
+      // Verification and password reset update the account before they clear
+      // sessions. Take the same lock here, then revoke sessions after the wait.
+      if (person.userId) {
         // Release widget identity keys so a later ssoToken with this `sub`
         // cannot resolve the husk. Email stays for a same-address portal re-join.
         await tx
@@ -454,7 +448,24 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
             metadata: sql`(coalesce(nullif(${user.metadata}, ''), '{}')::jsonb - ${EXTERNAL_ID_KEY}::text)::text`,
             updatedAt: new Date(),
           })
-          .where(eq(user.id, userId))
+          .where(eq(user.id, person.userId))
+      }
+
+      // A former teammate's test customer and its test data go first: its
+      // threads and ideas hold RESTRICT references the cascade cannot clear.
+      await purgeTestCustomerOf(tx, principalId)
+      // A former teammate's API keys act for them; revoke them before the
+      // delete below detaches the keys from their creator.
+      await revokeApiKeysCreatedBy(tx, principalId)
+      // Clear the visitor email while the conversations still name this
+      // person: re-attribution moves them to the placeholder.
+      await tx
+        .update(conversations)
+        .set({ visitorEmail: null })
+        .where(eq(conversations.visitorPrincipalId, principalId))
+      await reattributeAuthoredContent(tx, principalId)
+      if (person.userId) {
+        await tx.delete(session).where(eq(session.userId, person.userId))
       }
       // Their votes cascade away with the principal; the stored counts on the
       // posts they voted on drop with them.
@@ -462,6 +473,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
       // Delete principal record (user record is retained; the FK cascades the
       // other way, from user to principal)
       await tx.delete(principal).where(eq(principal.id, principalId))
+      return person.userId
     })
 
     if (userId) {
