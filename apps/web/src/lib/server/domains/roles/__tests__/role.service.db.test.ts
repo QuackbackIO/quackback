@@ -16,6 +16,7 @@ import {
   principalRoleAssignments,
   rolePermissions,
   roles,
+  teams,
   user,
 } from '@/lib/server/db'
 import { PERMISSIONS, SYSTEM_ROLES, ALL_PERMISSIONS } from '@/lib/shared/permissions'
@@ -331,6 +332,37 @@ describe.skipIf(!fixture.available)('role.service (real Postgres)', () => {
       await expect(move()).resolves.toEqual({ reassignedCount: 2 })
       expect(await assignments()).toEqual(before.filter((row) => row.roleId !== source.id))
       expect(await roleByKey(source.key)).toBeUndefined()
+    })
+
+    it('does not grant a workspace role to a team-only source holder', async () => {
+      const { source, holder, move, assignments } = await setup()
+      const [team] = await testDb.insert(teams).values({ name: 'Support' }).returning()
+      await testDb.insert(principalRoleAssignments).values({
+        principalId: holder,
+        roleId: source.id,
+        teamId: team.id,
+      })
+      const before = await assignments()
+
+      await expect(move()).resolves.toEqual({ reassignedCount: 0 })
+      expect(await roleByKey(source.key)).toBeUndefined()
+      expect(await assignments()).toEqual(before.filter((row) => row.roleId !== source.id))
+      expect(hoisted.publishInboxScopeChanged).toHaveBeenCalledWith([holder])
+    })
+
+    it('does not turn an existing team-only target grant into workspace access', async () => {
+      const { source, target, holder, move, assignments } = await setup()
+      const [team] = await testDb.insert(teams).values({ name: 'Support' }).returning()
+      await testDb.insert(principalRoleAssignments).values([
+        { principalId: holder, roleId: source.id },
+        { principalId: holder, roleId: target.id, teamId: team.id },
+      ])
+      const before = await assignments()
+
+      await expect(move()).rejects.toMatchObject({ code: 'CUSTOM_ROLES_LOCKED' })
+      expect(await roleByKey(source.key)).toBeDefined()
+      expect(await assignments()).toEqual(before)
+      expect(hoisted.publishInboxScopeChanged).not.toHaveBeenCalled()
     })
 
     it('allows deleting an unused role even if a locked target was supplied', async () => {
