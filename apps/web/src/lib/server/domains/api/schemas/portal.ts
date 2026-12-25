@@ -1,5 +1,10 @@
 import { resource } from './resource'
-import { conflictErrors } from './errors'
+import {
+  conflictErrors,
+  validationErrors,
+  limitResponse,
+  PortalInviteLimitErrorSchema,
+} from './errors'
 import {
   accessPolicy,
   appearanceChange,
@@ -120,5 +125,10 @@ resource('/portal/invitations/{invitationId}/resend', 'Portal', {
     description:
       'Resend only a pending invitation before it expires. If the daily limit has been reached, you get 402. A held invitation returns 409. The system sends it automatically if the limit allows before it expires. Once the daily job marks an invitation as expired, resend returns 404.',
     data: z.object({ inviteId: id, emailSent: b }),
+    errors: {
+      ...validationErrors('INVITE_EXPIRED'),
+      402: limitResponse(PortalInviteLimitErrorSchema),
+      ...conflictErrors('INVITE_HELD', 'INVITE_EXPIRED'),
+    },
   },
 })

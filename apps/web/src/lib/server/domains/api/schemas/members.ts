@@ -12,7 +12,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { errorResponses } from './errors'
+import { errorResponses, SeatLimitErrorSchema } from './errors'
 
 // Team Member schema
 const TeamMemberSchema = z.object({
@@ -69,18 +69,6 @@ const ForbiddenErrorSchema = z
     }),
   })
   .meta({ description: 'Forbidden error' })
-
-const SeatLimitErrorSchema = z
-  .object({
-    error: z.literal('tier_limit_exceeded'),
-    limit: z.literal('maxTeamSeats'),
-    message: z.string(),
-    current: z.number().optional(),
-    max: z.number().optional(),
-    needed: z.number().meta({ description: 'Seats the request needs' }),
-    free: z.number().meta({ description: 'Seats free on the plan' }),
-  })
-  .meta({ description: 'Seat limit error' })
 
 // Register GET /principals (and the deprecated /members alias)
 registerMemberPath('', {

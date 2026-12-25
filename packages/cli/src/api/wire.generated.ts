@@ -2467,6 +2467,7 @@ export const responseFields = {
   'GET /me': [
     'workspaceId',
     'workspaceName',
+    'assetUploadLimits',
     'deployment',
     'principalId',
     'scopePrincipalId',
@@ -4949,6 +4950,11 @@ export type ReleaseInput = {
 export type IdentityResponse = {
   workspaceId: string
   workspaceName?: string
+  assetUploadLimits?: {
+    maxImageBytes?: number
+    maxHeaderSvgBytes?: number
+    maxFontBytes?: Record<string, number>
+  }
   deployment?: {
     protocol: number
     hosting: 'cloud' | 'self-hosted'

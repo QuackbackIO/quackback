@@ -386,7 +386,19 @@ export async function call(
   if ((opts.all || opts.maxPages !== undefined) && ep.pagination === 'none')
     usage('Use --all only with a paginated list.')
   const fields = selectedFields(ep, opts)
-  const input = await prepareInputs(ep, opts, named, defaults)
+  const input = await prepareInputs(
+    ep,
+    opts,
+    named,
+    defaults,
+    opts.dryRun
+      ? undefined
+      : async () => {
+          // Read the limits from the same identity check used for the write.
+          selectedTarget ??= await target(opts)
+          return selectedTarget.me.assetUploadLimits
+        }
+  )
   const { query, body } = input
   const keys =
     body instanceof Uint8Array || !body

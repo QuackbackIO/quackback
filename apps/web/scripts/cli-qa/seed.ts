@@ -345,10 +345,14 @@ if (name === 'oprunlog') {
     }))
   )
 }
-if (name === 'opassets')
+if (name === 'opassets') {
+  keys.article = (
+    await createApiKey({ name: 'Article editor', scopes: ['write:article'] }, authorId)
+  ).plainTextKey
   keys.account = (
     await createApiKey({ name: 'Profile editor', scopes: ['write:account'] }, authorId)
   ).plainTextKey
+}
 if (name === 'opaccount') {
   keys.account = (
     await createApiKey({ name: 'Account only', scopes: ['write:account'] }, authorId)
