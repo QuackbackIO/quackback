@@ -1129,6 +1129,143 @@ describe('a numbered list that does not line up', () => {
   })
 })
 
+describe('code under a numbered item', () => {
+  /** The code blocks in a document, in order. */
+  const codeOf = (doc: JSONContent): string[] =>
+    doc.type === 'codeBlock' ? [textOf(doc)] : (doc.content ?? []).flatMap(codeOf)
+  const trimmed = (code: string) => code.split('\n').map((line) => line.trim())
+
+  test.each([
+    ['', '```', '1. a', 3],
+    [' in tildes', '~~~', '1. a', 3],
+    [' under a bullet', '```', '1. a\n   - b', 5],
+    [' under a nested item', '```', '1. a\n   1. b', 6],
+    [' under an item that does not line up', '```', '   9. z\n  10. a', 6],
+  ])('numbered lines in a fence%s stay in the code', (_name, fence, first, column) => {
+    const code = ['run', '1. one', '', '  2. two', 'a. three']
+    const block = [fence, ...code, fence].map((line) => ' '.repeat(column) + line)
+    const doc = markdownToTiptapJson([first, ...block, '99. last'].join('\n'))
+    expect(codeOf(doc).map(trimmed)).toEqual([code.map((line) => line.trim())])
+    expect(textOf(doc.content![0].content!.at(-1)!)).toBe('last')
+  })
+
+  test('a numbered line further left than the text of the item ends an unclosed fence', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. one\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. one']])
+    expect(doc.content![0].content).toHaveLength(2)
+  })
+
+  test.each([
+    ['a quote', '> c'],
+    ['text', 'c'],
+    ['a heading', '# c'],
+  ])('%s that ends the list after such a fence is kept', (_name, after) => {
+    const doc = markdownToTiptapJson(`1. a\n   \`\`\`\n\n   1. b\n${after}\n1. d`)
+    expect(codeOf(doc).map(trimmed)).toEqual([['', '1. b']])
+    expect(textOf(doc).replace(/\s/g, '')).toBe('a1.bcd')
+  })
+
+  test('a list that such a fence ends early is not read to the end of the document', () => {
+    const trim = vi.spyOn(String.prototype, 'trim')
+    markdownToTiptapJson('1. a\n   ```\n\n   1. b\n> c\n'.repeat(300))
+    const looks = trim.mock.calls.length
+    trim.mockRestore()
+    expect(looks).toBeLessThan(300 * 300)
+  })
+
+  test('a character for private use in the code is kept', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   1. \ue000\ue001\n   ```\n2. b')
+    expect(codeOf(doc).map(trimmed)).toEqual([['1. \ue000\ue001']])
+  })
+
+  const CODE = 'run\n1. one\n  2. two\n- three\n    four'
+  /** A list of two items, with a fenced block of `CODE` under the first at `column`. */
+  const list = (first: string, column: number, fence = '```') => {
+    const block = [fence, ...CODE.split('\n'), fence].map((line) => ' '.repeat(column) + line)
+    return [first, ...block, '99. last'].join('\n')
+  }
+
+  test.each([
+    ['at the text of the item', '1. a\n', 3],
+    ['with no blank line above', '1. a', 3],
+    ['under a number of two digits', '10. a\n', 4],
+    ['a space deeper', '1. a\n', 4],
+    ['three spaces deeper', '1. a\n', 6],
+    ['under a bullet', '1. a\n   - b\n', 5],
+    ['three spaces deeper than a bullet', '1. a\n   - b\n', 8],
+    ['under a nested item', '1. a\n   1. b\n', 6],
+  ])('is kept as it was written %s', (_name, first, column) => {
+    for (const fence of ['```', '~~~']) {
+      const doc = markdownToTiptapJson(list(first, column, fence))
+      expect(codeOf(doc)).toEqual([CODE])
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toHaveLength(2)
+    }
+  })
+
+  test('a fence under a bullet, with only a blank line in it, stays under the bullet', () => {
+    const doc = markdownToTiptapJson('1. a\n   - b\n      ~~~\n\n      ~~~')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(typesOf(bullet)).toContain('codeBlock')
+  })
+
+  test('code in a fence left of the text of its item keeps its own indent', () => {
+    const doc = markdownToTiptapJson('12. a\n\n   ~~~\n     b\n   ~~~')
+    expect(codeOf(doc)).toEqual(['  b'])
+  })
+
+  test('a fence four spaces deeper than the text above it is indented code', () => {
+    const doc = markdownToTiptapJson('1. a\n\n   b\n\n       ```\n       x\n       ```')
+    expect(codeOf(doc)).toEqual(['```\nx\n```'])
+  })
+
+  test('numbered lines are read as items when no character is free to hide them', () => {
+    const all = Array.from({ length: 0xfeff - 0xe000 }, (_, i) => String.fromCharCode(0xe000 + i))
+    const markdown = `1. a ${all.join('')}\n   \`\`\`\n      1. b\n   2. c\n   \`\`\`\n2. d`
+    const words = textOf(markdownToTiptapJson(markdown)).replaceAll(/\s/g, '')
+    expect(words).toBe(`a${all.join('')}bcd`)
+  })
+
+  /** The words of a document, each with the first word of the list item it is right under. */
+  const parents = (doc: JSONContent): Record<string, string> => {
+    const found: Record<string, string> = {}
+    const visit = (node: JSONContent, item: string, above: string) => {
+      const own = node.type === 'listItem' ? textOf(node).trim()[0]! : item
+      const outer = node.type === 'listItem' ? item : above
+      for (const word of node.text?.match(/\w+/g) ?? []) found[word] = word === own ? outer : own
+      for (const child of node.content ?? []) visit(child, own, outer)
+    }
+    visit(doc, '', '')
+    return found
+  }
+
+  test.each([
+    ['under a wide number', '10. a\n   - b\n     - c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['two spaces in', '1. a\n  - b\n    - c\n2. d', { a: '', b: 'a', c: 'b', d: '' }],
+    ['after a deeper one', '13. a\n      - b\n   - c\n     - d', { a: '', b: 'a', c: 'a', d: 'c' }],
+    ['with text under it', '10. a\n   - b\n\n     c\n11. d', { a: '', b: 'a', c: 'b', d: '' }],
+    [
+      'with code under it',
+      '10. a\n   - b\n     ```\n     c\n     ```\n11. d',
+      { a: '', b: 'a', c: 'b', d: '' },
+    ],
+  ])('what is under a bullet left of the text of its item stays there: %s', (_name, md, under) => {
+    expect(parents(markdownToTiptapJson(md))).toEqual(under)
+  })
+
+  test('code above such a bullet is still kept as it was written', () => {
+    const doc = markdownToTiptapJson('1. a\n   ```\n   run\n   ```\n  - b\n    - c\n2. d')
+    expect(codeOf(doc)).toEqual(['run'])
+    expect(parents(doc)).toEqual({ a: '', run: 'a', b: 'a', c: 'b', d: '' })
+  })
+
+  test('text under a bullet indented with a tab stays under it', () => {
+    const doc = markdownToTiptapJson('   10. a\n\t- b\n\n        c')
+    const bullet = doc.content![0].content![0].content![1].content![0]
+    expect(bullet.content!.map((block) => textOf(block).trim())).toEqual(['b', 'c'])
+  })
+})
+
 describe("a link's title", () => {
   const rule = library.Lexer.rules.inline.gfm.link!
 
