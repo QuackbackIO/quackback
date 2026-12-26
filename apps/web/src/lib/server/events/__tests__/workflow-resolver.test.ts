@@ -18,6 +18,7 @@ vi.mock('@/lib/server/domains/workflows/workflow-dispatch-queue', () => ({
 import { createId } from '@quackback/ids'
 import { workflowTriggerResolver } from '../resolvers/workflow.resolver'
 import { webhookEventData } from '../hook-utils'
+import { toLegacyEvent } from '../to-legacy-event'
 import { workflowHook } from '../handlers/workflow'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -79,6 +80,34 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(webhookEventData(event)).toEqual({ conversation: data.conversation })
     await workflowHook.run(event, {}, {})
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
+  })
+
+  it.each([null, createId('workflow_run')])(
+    'keeps the active slot (%s) private to workflow jobs',
+    async (handoffRunId) => {
+      h.eventToWorkflowTrigger.mockReturnValue({ triggerType: 'assistant.handed_off' })
+      h.hasAnyLiveWorkflow.mockResolvedValue(true)
+      const data = { conversationId: createId('conversation'), reason: 'explicit_request' }
+      const event: DomainEvent = {
+        ...evt('assistant.handed_off'),
+        payload: data,
+        context: { depth: 0, handoffRunId },
+      }
+      const publicEvent = toLegacyEvent(event)
+      expect(publicEvent).not.toHaveProperty('handoffRunId')
+      expect(webhookEventData(publicEvent)).toEqual(data)
+      const job = toLegacyEvent(event, 'workflow')
+      expect(job).toHaveProperty('handoffRunId', handoffRunId)
+      expect(job.data).toEqual(data)
+      await workflowHook.run(job, {}, {})
+      expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(job)
+    }
+  )
+
+  it('leaves the active slot unknown for a pre-upgrade handoff', () => {
+    expect(toLegacyEvent(evt('assistant.handed_off'), 'workflow')).not.toHaveProperty(
+      'handoffRunId'
+    )
   })
 
   it('keeps a deferred handoff routable if the last rule is paused before delivery', async () => {

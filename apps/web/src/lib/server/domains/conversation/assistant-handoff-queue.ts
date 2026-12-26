@@ -1,5 +1,14 @@
-import type { AssistantInvolvementId, ConversationId, TeamId } from '@quackback/ids'
-import { and, conversations, db, eq, sql, type Transaction } from '@/lib/server/db'
+import type { AssistantInvolvementId, ConversationId, TeamId, WorkflowRunId } from '@quackback/ids'
+import {
+  and,
+  conversations,
+  db,
+  eq,
+  inArray,
+  sql,
+  workflowRuns,
+  type Transaction,
+} from '@/lib/server/db'
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
@@ -24,6 +33,8 @@ type Handoff = {
   reason: string
   actor: ReturnType<typeof buildEventActor>
   deferRouting: boolean
+  /** Missing on older jobs. Null means the slot was vacant at transfer. */
+  handoffRunId?: WorkflowRunId | null
   dispatched?: true
 }
 
@@ -37,7 +48,21 @@ export async function enqueueHandoff(
   reason: string,
   author: ConversationAuthorInput
 ) {
+  // The transfer and a manual start both lock the chat before this point.
+  // Read the unique active slot without taking a run lock in reverse order.
+  const [active] = await tx
+    .select({ id: workflowRuns.id })
+    .from(workflowRuns)
+    .where(
+      and(
+        eq(workflowRuns.conversationId, conversationId),
+        eq(workflowRuns.customerFacing, true),
+        inArray(workflowRuns.state, ['running', 'waiting'])
+      )
+    )
+    .limit(1)
   const payload: Handoff = {
+    handoffRunId: active?.id ?? null,
     conversationId,
     involvementId,
     originalTeam,
@@ -147,7 +172,14 @@ export async function runAssistantHandoff(job: ClaimedJob) {
       }
       // A later close or handoff stops routing, not the announcement
       // of the handoff that took place. Workflows check current state.
-      await dispatchAssistantHandedOff(actor, conversationId, reason, deferRouting, tx)
+      await dispatchAssistantHandedOff(
+        actor,
+        conversationId,
+        reason,
+        deferRouting,
+        tx,
+        input.handoffRunId
+      )
     })
   } catch (err) {
     if (deferRouting && job.attempts >= job.maxAttempts) await routeIfNeeded(job, input, true)

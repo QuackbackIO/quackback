@@ -592,6 +592,34 @@ describe('dispatchWorkflowsForEvent', () => {
       cursor: { waitKind: 'assistant', waitSeq: 4 },
     }
 
+    it.each([
+      ['vacant at handoff', '7', null, false],
+      ['another run', '7', 'workflow_run_older', false],
+      ['empty history', '0', null, false],
+      ['same run', '7', assistantWaitingRun.id, true],
+      ['previous producer', '7', undefined, true],
+      ['automatic workflow', undefined, null, true],
+    ] as const)(
+      'checks which manual workflow was active at handoff: %s',
+      async (_, manualThroughEvent, handoffRunId, resume) => {
+        findWaitingCustomerFacingRun.mockResolvedValue({
+          ...assistantWaitingRun,
+          cursor: { ...assistantWaitingRun.cursor, manualThroughEvent },
+        })
+        resumeWorkflowRun.mockResolvedValue(null)
+        await dispatchWorkflowsForEvent({
+          ...base,
+          type: 'assistant.handed_off',
+          actor: { type: 'service', principalId: 'principal_assistant' },
+          ...(handoffRunId !== undefined ? { handoffRunId } : {}),
+          data: { conversationId: 'conversation_1', reason: 'frustration' },
+        } as unknown as EventData)
+        expect(resumeWorkflowRun).toHaveBeenCalledTimes(resume ? 1 : 0)
+        expect(interruptWaitingRuns).not.toHaveBeenCalled()
+        expect(order).toEqual(['dispatch'])
+      }
+    )
+
     it('assistant.handed_off resumes the parked assistant-wait down the escalated edge, without interrupting, and logs the funnel block_engaged event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
       resumeWorkflowRun.mockResolvedValue({

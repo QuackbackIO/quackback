@@ -135,6 +135,38 @@ describe('runEventDispatch', () => {
     expect(row.publishedAt).toBeNull()
   })
 
+  it.each([null, createId('workflow_run')])(
+    'gives only the workflow job the private run at handoff (%s)',
+    async (handoffRunId) => {
+      const eventId = await insertEvent({ owner: 'job', type: 'assistant.handed_off' })
+      const conversationId = createId('conversation')
+      const payload = { conversationId, reason: 'explicit_request' }
+      await db
+        .update(events)
+        .set({
+          entityType: 'conversation',
+          entityId: conversationId,
+          payload,
+          context: { depth: 0, handoffRunId },
+        })
+        .where(eq(events.eventId, eventId))
+      let deliveries: unknown
+      await runEventDispatch(job(eventId), {
+        resolve: webhookAndWorkflow,
+        enqueue: async (jobs) => {
+          deliveries = jobs.map((j) => j.data)
+        },
+      })
+      expect(deliveries).toMatchObject([
+        { hookType: 'webhook', event: { data: payload } },
+        { hookType: 'workflow', event: { data: payload, handoffRunId } },
+      ])
+      expect(deliveries).not.toHaveProperty('0.event.handoffRunId')
+      expect(deliveries).not.toHaveProperty('0.event.data.handoffRunId')
+      expect(deliveries).not.toHaveProperty('1.event.data.handoffRunId')
+    }
+  )
+
   it('is idempotent: a second run enqueues nothing', async () => {
     const eventId = await insertEvent({ owner: 'job' })
     const enqueued: string[] = []

@@ -105,7 +105,7 @@ export async function needsReminderReview(
     cursor.silenceReplies !== undefined ||
     cursor.fromConversationCreated ||
     cursor.fromAssistantHandoff ||
-    cursor.manualThroughEvent
+    (cursor.manualThroughEvent && cursor.manualThroughEvent !== '0')
   )
     return false
   // A node can be visited even if its question is skipped or the

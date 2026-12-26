@@ -828,7 +828,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(new Date(resumedAt!).getTime()).toBeGreaterThanOrEqual(before - 1000)
   })
 
-  async function parkBeforeClose() {
+  async function parkBeforeClose(manual = false) {
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
       name: 'wait then close',
@@ -847,10 +847,24 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       },
     })
     await setWorkflowStatus(wf.id, 'live')
-    const waiting = await runWorkflow(wf, ctx(), { conversationId })
+    const waiting = await runWorkflow(wf, ctx(), { conversationId, manual })
     expect(waiting?.state).toBe('waiting')
     return { conversationId, wf, run: waiting! }
   }
+
+  it('recognises a manual start without message history and preserves timer review', async () => {
+    const { wf, run } = await parkBeforeClose(true)
+    expect(run.cursor.manualThroughEvent).toBe('0')
+    // Simulate a timer whose explicit origin was lost on an older worker.
+    await testDb
+      .update(workflowRuns)
+      .set({ cursor: sql`cursor - 'reminderReview'` })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+    await updateWorkflow(wf.id, { triggerType: 'conversation.created' })
+    expect((await resumeWorkflowRun(run.id))?.cursor.reminderReview).toBe('verify_trigger')
+    expect(applyAction).not.toHaveBeenCalled()
+  })
 
   it('does not turn an ordinary timer into a reminder after a trigger edit', async () => {
     const { wf, run } = await parkBeforeClose()

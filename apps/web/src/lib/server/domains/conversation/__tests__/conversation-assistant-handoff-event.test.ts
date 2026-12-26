@@ -157,7 +157,8 @@ describe('assistant handoff event', () => {
       convId,
       'explicit_request',
       true,
-      expect.objectContaining({ execute: expect.any(Function) })
+      expect.objectContaining({ execute: expect.any(Function) }),
+      null
     )
   })
 
