@@ -26,6 +26,8 @@ import {
   reconcileResolutionAfterCsatChange,
 } from '../assistant.involvement'
 import { attributeCsatIfLastHandler } from '../assistant.orchestrator'
+import { postEmbedDoc, ticketEmbedDoc } from '../../conversation/conversation.cards'
+import { captureSurvey, readSurvey } from '../assistant.survey'
 import { ensureAssistantPrincipal } from '../assistant.principal'
 
 const fixture = await createDbTestFixture()
@@ -345,6 +347,76 @@ describe('attribution at the time of a saved survey', () => {
     expect((await involvement(inv.id)).status).toBe(
       expected === null ? 'active' : 'resolved_confirmed'
     )
+  })
+
+  it.each([
+    'share',
+    'caption',
+    'file',
+    'image',
+    'ticket',
+    'no document',
+    'empty document',
+    'missing id',
+  ] as const)('distinguishes a standalone post share from a reply (%s)', async (variant) => {
+    const { conversationId } = await answered()
+    const [person] = await testDb
+      .insert(principal)
+      .values({ role: 'user', type: 'anonymous', createdAt: before })
+      .returning()
+    const doc = postEmbedDoc(createId('post'))
+    if (variant === 'image') doc.content!.push({ type: 'image', attrs: { src: '/receipt.png' } })
+    if (variant === 'missing id') delete doc.content![0].attrs!.id
+    const contentJson =
+      variant === 'ticket'
+        ? ticketEmbedDoc(createId('ticket'))
+        : variant === 'no document'
+          ? null
+          : variant === 'empty document'
+            ? { type: 'doc' }
+            : doc
+    await testDb.insert(conversationMessages).values({
+      conversationId,
+      principalId: person.id,
+      senderType: 'agent',
+      isInternal: false,
+      createdAt: new Date(submittedAt.getTime() - 1000),
+      content: variant === 'caption' ? 'I have refunded that charge.' : '',
+      contentJson,
+      attachments:
+        variant === 'file'
+          ? [
+              {
+                url: '/invoice.pdf',
+                name: 'invoice.pdf',
+                contentType: 'application/pdf',
+                size: 305,
+              },
+            ]
+          : null,
+    })
+    await testDb.transaction(async (tx) => {
+      const saved = await captureSurvey(tx, conversationId)
+      expect(saved).toMatchObject({
+        surveyLastResponder: variant === 'share' ? 'assistant' : 'teammate',
+        surveyMessageCount: 1,
+      })
+      // An earlier survey without a receipt keeps its transcript fallback.
+      expect((await readSurvey(tx, conversationId, submittedAt)).responder).toBe('teammate')
+      expect((await readSurvey(tx, conversationId)).responder).toBe('teammate')
+      await tx.insert(events).values({
+        eventId: createId('event'),
+        entityType: 'conversation',
+        entityId: conversationId,
+        type: 'conversation.csat_submitted',
+        actorType: 'user',
+        payload: { submittedAt: submittedAt.toISOString() },
+        context: saved,
+      })
+      expect((await readSurvey(tx, conversationId, submittedAt)).responder).toBe(
+        saved.surveyLastResponder
+      )
+    })
   })
 
   it('looks past a workflow prompt when the submission event has been pruned', async () => {
