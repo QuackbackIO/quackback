@@ -14,8 +14,9 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/err
 const insertedConversations: Record<string, unknown>[] = []
 const insertedMessages: Record<string, unknown>[] = []
 
+const releaseEvents = vi.hoisted(() => vi.fn(async () => {}))
 const emit = vi.hoisted(() => ({
-  emitConversationCreated: vi.fn(),
+  recordTeammateOpening: vi.fn(async () => releaseEvents),
   emitMessageCreated: vi.fn(),
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),
@@ -289,7 +290,7 @@ describe('startAgentConversation happy path', () => {
     })
   })
 
-  it('publishes the conversation + message and fires created/message webhooks', async () => {
+  it('publishes the conversation and saves its events once', async () => {
     await startAgentConversation(
       { targetPrincipalId, content: 'Hello from support' },
       agent,
@@ -306,8 +307,18 @@ describe('startAgentConversation happy path', () => {
       { conversationUpdated: true },
       expect.objectContaining({ teamId: null }) // the item scope envelope
     )
-    expect(emit.emitConversationCreated).toHaveBeenCalledTimes(1)
-    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(emit.recordTeammateOpening).toHaveBeenCalledTimes(1)
+    expect(releaseEvents).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells nobody when the events cannot be saved', async () => {
+    emit.recordTeammateOpening.mockRejectedValueOnce(new Error('write failed'))
+    await expect(
+      startAgentConversation({ targetPrincipalId, content: 'Hello' }, agent, agentActor)
+    ).rejects.toThrow('write failed')
+    expect(notify.notifyConversationStarted).not.toHaveBeenCalled()
+    expect(publish.publishConversationUpdate).not.toHaveBeenCalled()
+    expect(publish.publishConversationMessage).not.toHaveBeenCalled()
   })
 
   it('always emails the first message via notifyConversationStarted', async () => {

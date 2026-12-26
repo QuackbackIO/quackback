@@ -140,7 +140,7 @@ import {
 } from './conversation.query'
 import {
   recordVisitorEvents,
-  emitConversationCreated,
+  recordTeammateOpening,
   emitMessageCreated,
   emitMessageNoteCreated,
   emitMessageDeleted,
@@ -854,6 +854,9 @@ export async function startAgentConversation(
     )
   }
 
+  const authored = await resolveAuthorAudiences(agent)
+  // Events carry the name the customer saw (a personal key shows its creator).
+  const eventAuthor = withShownName(agent, authored.publicAuthor)
   const txResult = await db.transaction(async (tx) => {
     const [createdConv] = await tx
       .insert(conversations)
@@ -892,10 +895,11 @@ export async function startAgentConversation(
       .where(eq(conversations.id, createdConv.id))
       .returning()
 
-    return { conversation: updated, message }
+    // Save both events with the conversation, so a crash cannot skip its rules.
+    const releaseEvents = await recordTeammateOpening(tx, actor, eventAuthor, message, updated)
+    return { conversation: updated, message, releaseEvents }
   })
 
-  const authored = await resolveAuthorAudiences(agent)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor)
   // Agent-side DTO for the inbox stream; publishConversationUpdate strips
   // agent-only fields from the visitor's copy.
@@ -925,12 +929,7 @@ export async function startAgentConversation(
     attachments,
   })
 
-  // Events carry the name the customer saw (a personal key shows its creator).
-  const eventAuthor = withShownName(agent, authored.publicAuthor)
-  void emitConversationCreated(actor, eventAuthor, txResult.conversation)
-  // isFirstMessage only matters for a VISITOR message (the team bell's
-  // anti-spam gate) — this is an agent-composed opening message, so false.
-  void emitMessageCreated(actor, eventAuthor, txResult.message, txResult.conversation, false)
+  await txResult.releaseEvents()
 
   return { conversation: agentDTO, message: messageDTO, created: true }
 }
