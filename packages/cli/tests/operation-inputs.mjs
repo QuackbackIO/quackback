@@ -123,6 +123,7 @@ const examples = {
   startTime: '14:00',
   durationMinutes: 30,
   until: '2030-11-10T10:15:00Z',
+  dueAt: '2030-11-10T10:15:00Z',
 }
 function exampleValue(name, schema, ep) {
   if (ep.template.endsWith('/bulk')) {
