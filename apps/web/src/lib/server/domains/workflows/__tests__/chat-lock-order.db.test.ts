@@ -36,6 +36,7 @@ let engine: typeof import('../workflow.engine')
 let recovery: typeof import('../workflow-recovery')
 let links: typeof import('../../tickets/ticket-conversation-link.service')
 let messages: typeof import('../../conversation/conversation.service')
+let edits: typeof import('../../conversation/conversation.edit')
 let sync: typeof import('../../tickets/ticket-status-sync')
 
 const mocks: Record<string, () => object | Promise<object>> = {
@@ -80,6 +81,7 @@ beforeAll(async () => {
   recovery = await import('../workflow-recovery')
   links = await import('../../tickets/ticket-conversation-link.service')
   messages = await import('../../conversation/conversation.service')
+  edits = await import('../../conversation/conversation.edit')
   sync = await import('../../tickets/ticket-status-sync')
 })
 beforeEach(() => {
@@ -298,6 +300,31 @@ it('deletes a message without holding it while a workflow has the chat', async (
     .from(conversationMessages)
     .where(eq(conversationMessages.id, message!.id))
   expect(deleted!.deletedAt).not.toBeNull()
+})
+
+it('edits the newest reply without holding it while it is being deleted', async () => {
+  const chat = await seedChat({ lastMessagePreview: 'Your refund is on its wya' })
+  const [author] = await db
+    .insert(principal)
+    .values({ role: 'admin', type: 'user', createdAt: new Date() })
+    .returning()
+  const [reply] = await db
+    .insert(conversationMessages)
+    .values({
+      conversationId: chat.id,
+      principalId: author!.id,
+      senderType: 'agent',
+      content: 'Your refund is on its wya',
+    })
+    .returning()
+  await whileChatIsHeld(chat.id, () =>
+    edits.editConversationMessage(reply!.id, 'Your refund is on its way', null, {
+      ...admin,
+      principalId: author!.id,
+    })
+  )
+  const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+  expect(after!.lastMessagePreview).toBe('Your refund is on its way')
 })
 
 it('lets a ticket sync finish while the same pair is linked again', async () => {
