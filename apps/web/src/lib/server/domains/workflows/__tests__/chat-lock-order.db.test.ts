@@ -378,6 +378,88 @@ it('deletes test conversations without holding their tickets', async () => {
   expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
 })
 
+it('lets an in-flight reply finish before removing the owner of a test chat', async () => {
+  const [former] = await db
+    .insert(principal)
+    .values({ role: 'user', type: 'user', createdAt: new Date() })
+    .returning()
+  const chat = await seedChat()
+  await db
+    .update(principal)
+    .set({ testOwnerPrincipalId: former!.id })
+    .where(eq(principal.id, chat.visitorPrincipalId))
+
+  let removal!: Promise<void>
+  try {
+    await db.transaction(async (tx) => {
+      // The message foreign key holds key share until the preview is updated.
+      await tx.insert(conversationMessages).values({
+        conversationId: chat.id,
+        principalId: admin.principalId,
+        senderType: 'agent',
+        content: 'Thanks for checking',
+      })
+      const [me] = getExecuteRows<{ pid: number }>(
+        await tx.execute(sql`select pg_backend_pid() pid`)
+      )
+      removal = people.removePortalUser(former!.id)
+      removal.catch(() => {})
+      await blockedBy(me!.pid, 1)
+      await tx
+        .update(conversations)
+        .set({ lastMessageAt: new Date() })
+        .where(eq(conversations.id, chat.id))
+    })
+  } finally {
+    await removal
+  }
+  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
+})
+
+it('lets a status sync post its notice before deleting the paired test chat', async () => {
+  const chat = await seedChat()
+  await db
+    .update(principal)
+    .set({ testOwnerPrincipalId: createId('principal') })
+    .where(eq(principal.id, chat.visitorPrincipalId))
+  const ticket = await seedTicket(chat, true)
+  const [closed] = await db
+    .insert(ticketStatuses)
+    .values({ name: 'Closed', slug: randomUUID(), category: 'closed', position: 2 })
+    .returning()
+
+  let change!: Promise<void>
+  let deletion!: Promise<number>
+  try {
+    await db.transaction(async (gate) => {
+      // Stop the real sync after the ticket update, before the notice.
+      await gate.execute(sql`lock table ticket_activity in share mode`)
+      const [me] = getExecuteRows<{ pid: number }>(
+        await gate.execute(sql`select pg_backend_pid() pid`)
+      )
+      let syncPid = 0
+      change = db.transaction(async (tx) => {
+        const [writer] = getExecuteRows<{ pid: number }>(
+          await tx.execute(sql`select pg_backend_pid() pid`)
+        )
+        syncPid = writer!.pid
+        await sync.applySyncedTicketStatus(tx, ticket, closed!.id, admin.principalId!)
+      })
+      change.catch(() => {})
+      await blockedBy(me!.pid, 1)
+      deletion = testData.deleteTestConversations(admin)
+      deletion.catch(() => {})
+      await blockedBy(syncPid, 1)
+    })
+  } finally {
+    await Promise.allSettled([change, deletion])
+  }
+  await change
+  expect(await deletion).toBeGreaterThan(0)
+  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
+  expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
+})
+
 it('lets a ticket sync finish while the same pair is linked again', async () => {
   const chat = await seedChat()
   const ticket = await seedTicket(chat, true)
