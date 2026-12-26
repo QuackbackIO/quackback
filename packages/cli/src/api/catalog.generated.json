@@ -600,7 +600,7 @@
   },
   "POST /posts/{postId}/comments": {
     "summary": "Add a comment to a post",
-    "description": "Create a new comment on a post. The comment is attributed to the authenticated API key holder.",
+    "description": "Create a new comment on a post. Requires the comment.moderate permission. The comment is attributed to the API key's own principal, unless an admin key names another author with authorPrincipalId.",
     "parameters": [
       {
         "name": "postId",
@@ -622,15 +622,15 @@
           "description": "Comment content"
         },
         "authorPrincipalId": {
-          "description": "Original author. Requires an admin key with post.set_author.",
+          "description": "Original author. Requires an admin key with post.set_author. Defaults to the API key's own principal and cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
           "type": "string",
           "example": "post_01h455vb4pex5vsknk084sn02q"
         },
         "createdAt": {
-          "description": "Original timestamp. Requires an admin key with post.set_author.",
+          "description": "Original timestamp: ISO 8601 in UTC, between the years 0100 and 9999. Requires an admin key with post.set_author. Defaults to now.",
           "type": "string",
           "format": "date-time",
-          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
         },
         "parentId": {
           "anyOf": [
