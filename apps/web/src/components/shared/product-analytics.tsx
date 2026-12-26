@@ -8,6 +8,7 @@ import { analyticsDistinctId } from '@/lib/shared/analytics-identity'
 import {
   browserOptedOutOfTracking,
   scrubEventUrls,
+  scrubReplayRequest,
   setAnalyticsClient,
 } from '@/lib/client/analytics'
 import {
@@ -114,6 +115,7 @@ export function ProductAnalytics() {
             mask_all_element_attributes: true,
             disable_session_recording: !config.sessionRecording,
             session_recording: {
+              maskCapturedNetworkRequestFn: scrubReplayRequest,
               maskAllInputs: config.maskInputs,
               maskInputOptions: { password: true },
               ...(config.maskText

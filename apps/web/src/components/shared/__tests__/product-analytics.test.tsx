@@ -47,7 +47,7 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
 }))
 
 import { ProductAnalytics } from '../product-analytics'
-import { setAnalyticsClient, track } from '@/lib/client/analytics'
+import { scrubReplayRequest, setAnalyticsClient, track } from '@/lib/client/analytics'
 import { maskReplayAttribute } from '@/lib/client/replay-mask'
 
 /** The options the component passed to `posthog.init`. */
@@ -113,6 +113,7 @@ describe('ProductAnalytics', () => {
       mask_all_text: true,
       mask_all_element_attributes: true,
       session_recording: {
+        maskCapturedNetworkRequestFn: scrubReplayRequest,
         maskAllInputs: true,
         maskInputOptions: { password: true },
         maskTextSelector: '*',
@@ -126,6 +127,7 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: true,
       maskInputOptions: { password: true },
     })
@@ -136,6 +138,7 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: false,
       maskInputOptions: { password: true },
     })

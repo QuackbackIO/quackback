@@ -67,3 +67,12 @@ export function scrubEventUrls<T extends { properties?: Record<string, unknown> 
   }
   return { ...event, properties }
 }
+
+/**
+ * The same rule for a session replay, which keeps the page's address and the
+ * addresses it fetched outside any event property. A search on an admin screen
+ * puts what was typed, often a customer's name, in the query string.
+ */
+export function scrubReplayRequest<T extends { name?: string }>(request: T): T {
+  return { ...request, name: withoutQuery(request.name) }
+}
