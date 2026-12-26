@@ -194,7 +194,7 @@ export async function recoverExhaustedHandoffs() {
     page = getExecuteRows<(typeof page)[number]>(
       await db.execute(sql`
         select id::text, job_id from job_queue where ${eligible} and id > ${after}::bigint
-        order by id limit ${RECOVERY_PAGE}
+        order by job_queue.id limit ${RECOVERY_PAGE}
       `)
     )
     for (const job of page) if (await recoverEvent(job.job_id, eligible)) recovered++
