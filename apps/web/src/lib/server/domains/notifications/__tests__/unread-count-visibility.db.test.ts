@@ -253,6 +253,29 @@ describe.skipIf(!fixture.available)('unread badge visibility (real DB)', () => {
     expect(await titles(actor)).toEqual([])
   })
 
+  it('shows due-date bells to the assigned agent until the ticket moves on', async () => {
+    const { seedTicket } = await import('@/lib/server/__tests__/scope-seed')
+    const ticket = await seedTicket({ requester: me, assignee: me })
+    await testDb.insert(inAppNotifications).values(
+      (['ticket_due_soon', 'ticket_overdue'] as const).map((type) => ({
+        principalId: me,
+        type,
+        title: type,
+        metadata: { ticketId: ticket.id, audience: 'admin' },
+      }))
+    )
+    const member: Actor = {
+      ...actor,
+      role: 'member',
+      permissions: new Set([PERMISSIONS.TICKET_VIEW]),
+    }
+    expect(await getUnreadCount(me, member)).toBe(4)
+    // A due-date bell is for teammates: being the requester does not open it.
+    expect(await getUnreadCount(me, actor)).toBe(2)
+    await testDb.update(tickets).set({ assigneePrincipalId: null }).where(eq(tickets.id, ticket.id))
+    expect(await getUnreadCount(me, member)).toBe(2)
+  })
+
   it('rechecks both the entry segment and its category on each changelog read', async () => {
     const id = createId('changelog')
     const segment = createId('segment')

@@ -218,6 +218,18 @@ const DESCRIPTIONS = defineMessages({
     defaultMessage:
       'When a tracker issue linked to a ticket changes status on the external platform',
   },
+  'ticket.due_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueChanged.description',
+    defaultMessage: 'When a ticket due date is set, moved, or cleared',
+  },
+  'ticket.due_soon': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueSoon.description',
+    defaultMessage: 'When an open ticket is due within the next 24 hours',
+  },
+  'ticket.overdue': {
+    id: 'admin.settings.developers.webhookEvents.ticketOverdue.description',
+    defaultMessage: 'When an open ticket passes its due date',
+  },
 })
 
 /** What an event means, or nothing for one the page has no words for. */

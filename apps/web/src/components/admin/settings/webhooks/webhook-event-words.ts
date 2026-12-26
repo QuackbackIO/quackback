@@ -214,6 +214,18 @@ const LABELS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.ticketExternalStatusChanged.label',
     defaultMessage: 'Linked Issue Status Changed',
   },
+  'ticket.due_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueChanged.label',
+    defaultMessage: 'Ticket Due Date Changed',
+  },
+  'ticket.due_soon': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueSoon.label',
+    defaultMessage: 'Ticket Due Soon',
+  },
+  'ticket.overdue': {
+    id: 'admin.settings.developers.webhookEvents.ticketOverdue.label',
+    defaultMessage: 'Ticket Overdue',
+  },
 })
 
 /** An event's name, or its id for one the page has no words for. */

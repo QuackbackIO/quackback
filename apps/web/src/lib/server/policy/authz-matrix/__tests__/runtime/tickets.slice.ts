@@ -76,6 +76,9 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w) => ({ ...(await ticket(w)), assigneePrincipalId: w.manager.principalId }),
   }),
   fn('setTicketPriorityFn', { input: async (w) => ({ ...(await ticket(w)), priority: 'high' }) }),
+  fn('setTicketDueAtFn', {
+    input: async (w) => ({ ...(await ticket(w)), dueAt: '2030-01-15T09:00:00Z' }),
+  }),
   fn('bulkUpdateTicketsFn', {
     input: async (w) => ({
       ticketIds: [(await w.newTicket()).ticketId],
@@ -331,6 +334,12 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w): Promise<RouteCall> => ({
       ...(await ticketParams(w)),
       body: { priority: 'high' },
+    }),
+  }),
+  route('tickets/$ticketId.due.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await ticketParams(w)),
+      body: { dueAt: '2030-01-15T09:00:00Z' },
     }),
   }),
   route('tickets/$ticketId.links.ts', 'GET', { input: ticketParams, answersWithRows: true }),

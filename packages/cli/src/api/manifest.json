@@ -616,6 +616,13 @@
     "pagination": "none",
     "command": "tickets priority"
   },
+  "POST /tickets/{ticketId}/due": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets due"
+  },
   "GET /moderation/pending": {
     "effect": "read",
     "scope": "write:feedback",
