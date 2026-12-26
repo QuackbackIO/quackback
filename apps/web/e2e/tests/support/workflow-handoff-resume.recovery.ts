@@ -203,6 +203,8 @@ for (const scenario of ['agent', 'team', 'after a timer', 'explicit reopen'] as 
 
 // Hold delivery of both the transfer and the teammate's Close. The sweep
 // must use the saved decision even if neither event has reached the run.
+// The two cases without a transfer record today's behaviour, not a decision
+// that an undelivered Close should be ignored.
 for (const scenario of [
   'closed',
   'spam',
@@ -289,6 +291,15 @@ for (const scenario of [
               'handoff_skipped:closed:message',
             ])
               expect.soft(events.filter((e) => e === skip)).toHaveLength(closed ? 1 : 0)
+            if (scenario === 'closed') {
+              // The late event finds a finished run and changes nothing.
+              const settled = await conversationRow(chat)
+              await app.crash()
+              await deliverHandoff(request, chat)
+              expect(await runsFor(chat, id)).toHaveLength(1)
+              expect(await runEventKinds(finished.id)).toEqual(events)
+              expect(await conversationRow(chat)).toEqual(settled)
+            }
           })
         } finally {
           await fnOk(admin, 'updateDefaultSlaPolicyFn', original)
