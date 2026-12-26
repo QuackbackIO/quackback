@@ -17,6 +17,7 @@ import {
   db,
   and,
   eq,
+  gte,
   ne,
   desc,
   events,
@@ -25,6 +26,7 @@ import {
   workflowRuns,
   workflows,
   isNull,
+  assistantInvolvements,
   conversations,
   type Transaction,
   type Conversation,
@@ -1316,6 +1318,48 @@ export async function resumeWorkflowRun(
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
   const claim = async (executor: typeof db | Transaction) => {
+    let resumedHandoff = opts?.resumedHandoff
+    if (
+      kind === 'assistant' &&
+      opts?.claimEvent === 'swept_assistant_expired' &&
+      waiting.customerFacing &&
+      waiting.conversationId &&
+      !previous.resumedHandoff &&
+      typeof prepared !== 'string'
+    ) {
+      // A transfer can be saved while its event is still pending. Sign-in
+      // moves the conversation before its runs. Lock in that order too. The
+      // update below rechecks the exact wait.
+      await executor
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, waiting.conversationId))
+        .for('no key update')
+
+      // Read after taking the lock. A timeout is still a timeout in the
+      // timeline, but its actions need the same checks as a handoff.
+      // An answer to the run's first wait can arrive before it is saved.
+      const since = new Date(
+        (previous.waitSeq ?? 1) > 1 && previous.waitStartedAt
+          ? previous.waitStartedAt
+          : waiting.startedAt
+      )
+      if (Number.isFinite(since.getTime())) {
+        const [transfer] = await executor
+          .select({ id: assistantInvolvements.id })
+          .from(assistantInvolvements)
+          .where(
+            and(
+              eq(assistantInvolvements.conversationId, waiting.conversationId),
+              eq(assistantInvolvements.status, 'handed_off'),
+              gte(assistantInvolvements.endedAt, since)
+            )
+          )
+          .limit(1)
+        resumedHandoff = !!transfer
+      }
+    }
+
     // A wait without another step has no plan to recover. Finish it
     // inside the claim so a crash cannot strand it in 'running'.
     const [run] = await executor
@@ -1326,7 +1370,7 @@ export async function resumeWorkflowRun(
           : { state: 'running' as const }),
         cursor: {
           ...waiting.cursor,
-          ...(kind === 'assistant' && opts?.resumedHandoff && !previous.resumedHandoff
+          ...(kind === 'assistant' && resumedHandoff && !previous.resumedHandoff
             ? {
                 resumedHandoff: {
                   waitStartedAt: previous.waitStartedAt ?? waiting.startedAt.toISOString(),
