@@ -114,7 +114,15 @@ export function ProductAnalytics() {
             mask_all_text: true,
             mask_all_element_attributes: true,
             disable_session_recording: !config.sessionRecording,
+            // Settings kept in the analytics project can turn on more than this
+            // page asks for. What these three would record, nothing here masks.
+            enable_recording_console_log: false,
             session_recording: {
+              // The SDK stops redacting bodies itself once it is given a function
+              // for the addresses, so bodies must stay off.
+              recordBody: false,
+              recordHeaders: false,
+              captureCanvas: { recordCanvas: false },
               maskCapturedNetworkRequestFn: scrubReplayRequest,
               maskAllInputs: config.maskInputs,
               maskInputOptions: { password: true },

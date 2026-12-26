@@ -43,8 +43,12 @@ describe('maskReplayAttribute', () => {
   it('leaves what a field holds to the recorder only when the operator shows inputs', () => {
     expect(replayAttributeMask({ inputs: true })('value', 'Ada')).toBe('')
     const shown = replayAttributeMask({ inputs: false })
-    expect(shown('value', 'Ada')).toBe('Ada')
-    expect(shown('aria-label', 'Ada')).toBe('')
+    for (const field of ['input', 'textarea', 'select', 'option']) {
+      expect(shown('value', 'Ada', document.createElement(field))).toBe('Ada')
+    }
+    expect(shown('value', 'Ada', document.createElement('button'))).toBe('')
+    expect(shown('value', 'Ada')).toBe('')
+    expect(shown('aria-label', 'Ada', document.createElement('input'))).toBe('')
   })
 
   it('keeps an address only on a style sheet', () => {

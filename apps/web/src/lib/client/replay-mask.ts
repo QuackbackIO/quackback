@@ -80,14 +80,19 @@ export function maskReplayAttribute(name: string, value: string, element?: Eleme
   return ''
 }
 
+const FIELDS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'])
+
 /**
  * The mask for this operator's settings. With inputs shown, what a field holds
- * is left to the recorder, which still hides password fields.
+ * is left to the recorder, which still hides password fields. A `value` on
+ * anything else, such as a button, is not something typed.
  */
 export function replayAttributeMask({ inputs }: { inputs: boolean }): typeof maskReplayAttribute {
   if (inputs) return maskReplayAttribute
   return (name, value, element) =>
-    name === 'value' ? value : maskReplayAttribute(name, value, element)
+    name === 'value' && element && FIELDS.has(element.tagName)
+      ? value
+      : maskReplayAttribute(name, value, element)
 }
 
 function isStyleSheet(element: Element | undefined): boolean {

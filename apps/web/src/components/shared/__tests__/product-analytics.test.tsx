@@ -50,6 +50,13 @@ import { ProductAnalytics } from '../product-analytics'
 import { scrubReplayRequest, setAnalyticsClient, track } from '@/lib/client/analytics'
 import { maskReplayAttribute } from '@/lib/client/replay-mask'
 
+/** Off whatever the analytics project's own settings say. */
+const NEVER_RECORDED = {
+  recordBody: false,
+  recordHeaders: false,
+  captureCanvas: { recordCanvas: false },
+}
+
 /** The options the component passed to `posthog.init`. */
 const initOptions = () =>
   (posthog.init.mock.calls[0] as unknown as [string, Record<string, unknown>])[1]
@@ -110,9 +117,11 @@ describe('ProductAnalytics', () => {
       capture_pageview: 'history_change',
       person_profiles: 'identified_only',
       disable_session_recording: false,
+      enable_recording_console_log: false,
       mask_all_text: true,
       mask_all_element_attributes: true,
       session_recording: {
+        ...NEVER_RECORDED,
         maskCapturedNetworkRequestFn: scrubReplayRequest,
         maskAllInputs: true,
         maskInputOptions: { password: true },
@@ -127,6 +136,7 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      ...NEVER_RECORDED,
       maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: true,
       maskInputOptions: { password: true },
@@ -138,6 +148,7 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      ...NEVER_RECORDED,
       maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: false,
       maskInputOptions: { password: true },
@@ -149,9 +160,9 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     const { maskAttributeFn } = initOptions().session_recording as {
-      maskAttributeFn: (name: string, value: string) => string
+      maskAttributeFn: (name: string, value: string, element?: Element) => string
     }
-    expect(maskAttributeFn('value', 'Ada')).toBe('Ada')
+    expect(maskAttributeFn('value', 'Ada', document.createElement('input'))).toBe('Ada')
     expect(maskAttributeFn('title', 'Ada')).toBe('')
   })
 
