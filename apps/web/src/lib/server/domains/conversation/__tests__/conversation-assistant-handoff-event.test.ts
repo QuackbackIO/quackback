@@ -2,9 +2,9 @@
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantInvolvements, conversations, eq, principal, sql } from '@/lib/server/db'
+import { assistantInvolvements, conversations, eq, principal, sql, jobQueue } from '@/lib/server/db'
 import { completeJob } from '@/lib/server/jobs/job-queue'
-import { runAssistantHandoff } from '../assistant-handoff-queue'
+import { recoverExhaustedHandoffs, runAssistantHandoff } from '../assistant-handoff-queue'
 import { claimHandoff, deliverHandoff } from './assistant-handoff-fixture'
 import { setConversationAttribute } from '../../conversation-attributes/set-attribute.service'
 
@@ -199,6 +199,80 @@ describe('assistant handoff event', () => {
     // Completion accepts the running token until the reaper replaces it.
     await expect(runAssistantHandoff(job).then(() => completeJob(job))).rejects.toThrow('claim')
     expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
+  })
+
+  async function exhaustedJob() {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    await testDb.execute(sql`update job_queue set status='failed',attempts=max_attempts,
+      lease_token=null, locked_until=null, last_error='lost last lease', finished_at=now()
+      where job_id=${job.jobId}`)
+    return job.jobId
+  }
+
+  it('recovers only the event, keeping the failed job even after a failed outbox write', async () => {
+    hasLiveWorkflowForTrigger.mockResolvedValue(true)
+    const id = await exhaustedJob()
+    const read = async () =>
+      (await testDb.select().from(jobQueue).where(eq(jobQueue.jobId, id)))[0]!
+    const failed = await read()
+    dispatchAssistantHandedOff.mockRejectedValueOnce(new Error('outbox unavailable'))
+    expect(await recoverExhaustedHandoffs()).toBe(0)
+    expect(await read()).toEqual(failed)
+    expect(await recoverExhaustedHandoffs()).toBe(1)
+    expect(await recoverExhaustedHandoffs()).toBe(0)
+    expect(await read()).toEqual({
+      ...failed,
+      payload: { ...(failed.payload as object), dispatched: true },
+    })
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(2)
+    expect(dispatchAssistantHandedOff).toHaveBeenLastCalledWith(
+      expect.objectContaining({ principalId: assistantAuthor.principalId }),
+      convId,
+      'explicit_request',
+      true,
+      expect.anything()
+    )
+    expect(routeConversation).not.toHaveBeenCalled()
+    expect(setConversationAttribute).not.toHaveBeenCalled()
+    expect(classifyConversationAttributes).not.toHaveBeenCalled()
+  })
+
+  it.each(['legacy', 'dispatched', 'other workspace', 'early failure', 'old transfer'] as const)(
+    'leaves a failed handoff alone (%s)',
+    async (scenario) => {
+      const id = await exhaustedJob()
+      const fields = {
+        legacy: sql`payload=payload-'recoverEvent'`,
+        dispatched: sql`payload=payload||'{"dispatched":true}'::jsonb`,
+        'other workspace': sql`workspace_key='another-workspace'`,
+        'early failure': sql`attempts=max_attempts-1`,
+        // A worker that comes back after a long stop fails the job only now.
+        'old transfer': sql`created_at=now()-interval '25 hours', finished_at=now()`,
+      }
+      await testDb.execute(sql`update job_queue set ${fields[scenario]} where job_id=${id}`)
+      expect(await recoverExhaustedHandoffs()).toBe(0)
+      expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
+    }
+  )
+
+  it('reaches every transfer around a full page that cannot be saved', async () => {
+    const id = await exhaustedJob()
+    // Five good jobs, thirty bad ones, then one more good job. The ids gain
+    // a digit in between, so sorting them as text would skip the first five.
+    const first = 999_999_999_995
+    await testDb.execute(sql`insert into job_queue (id, job_id, queue, dedupe_key, payload, status,
+        attempts, max_attempts, workspace_key, finished_at) overriding system value
+      select ${first}::bigint + n, gen_random_uuid()::text, queue, 'copy-' || n,
+        payload || jsonb_build_object('involvementId', 'copy-' || n,
+          'reason', case when n between 5 and 34 then 'blocked' else 'explicit_request' end),
+        status, attempts, max_attempts, workspace_key, finished_at
+      from job_queue, generate_series(0, 35) n where job_id=${id}`)
+    await testDb.delete(jobQueue).where(eq(jobQueue.jobId, id))
+    dispatchAssistantHandedOff.mockImplementation(async (_actor, _chat, reason) => {
+      if (reason === 'blocked') throw new Error('outbox unavailable')
+    })
+    expect(await recoverExhaustedHandoffs()).toBe(6)
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(36)
   })
 
   it('never dispatches on a lease replaced during classification', async () => {
