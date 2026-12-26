@@ -1,11 +1,20 @@
 import type { PrincipalId } from '@quackback/ids'
-import { db, eq, or, inArray, conversations, principal, type Transaction } from '@/lib/server/db'
+import {
+  db,
+  eq,
+  or,
+  inArray,
+  conversations,
+  workflowRuns,
+  principal,
+  type Transaction,
+} from '@/lib/server/db'
 import { hasPgErrorCode } from '@/lib/server/utils/pg-error'
 
 // A workflow can already hold the chat and still need its visitor's key
 // to insert the run. Never wait for that chat while holding the person.
-// Roll back the lock attempt, wait without the person, then re-read both
-// sets in order. Only the lock phase can retry, before any writes.
+// Roll back the lock attempt, wait without the person, then re-read all
+// three sets in order. Only the lock phase can retry, before any writes.
 export async function withRemovalLocks(
   principalId: PrincipalId,
   remove: (tx: Transaction) => Promise<void>
@@ -36,11 +45,21 @@ export async function withRemovalLocks(
               )
             )
             .orderBy(conversations.id)
-        try {
-          await chats(tx).for(strength, { noWait: true })
-        } catch (error) {
-          if (hasPgErrorCode(error, '55P03')) wait = async () => chats(db).for(strength)
-          throw error
+        // Completion may already hold the run and still need the person
+        // for its timeline entry. Deletion clears the run's subject.
+        const runs = (exec: Transaction | typeof db) =>
+          exec
+            .select({ id: workflowRuns.id })
+            .from(workflowRuns)
+            .where(inArray(workflowRuns.subjectPrincipalId, ids))
+            .orderBy(workflowRuns.id)
+        for (const rows of [chats, runs]) {
+          try {
+            await rows(tx).for(strength, { noWait: true })
+          } catch (error) {
+            if (hasPgErrorCode(error, '55P03')) wait = async () => rows(db).for(strength)
+            throw error
+          }
         }
         await remove(tx)
       })
