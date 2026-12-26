@@ -11,6 +11,8 @@ import {
   boards,
   tickets,
   conversations,
+  conversationParticipants,
+  ticketConversations,
   changelogEntries,
 } from '@/lib/server/db'
 import {
@@ -62,7 +64,9 @@ function visibleComment(actor: Actor) {
 
 // A ticket bell can include both IDs. Authorize its ticket, even if the
 // conversation happened to move to a different queue. Internal notes can
-// never use the customer branch, including on a teammate's own ticket.
+// never use the customer branch, including on a teammate's own ticket. A
+// customer the ticket is shared with reads the same bells as its requester,
+// for as long as they have the thread (participantThreadAccessSql's rule).
 function visibleTicket(actor: Actor) {
   return sql`EXISTS(
    SELECT 1 FROM ${tickets}
@@ -71,7 +75,15 @@ function visibleTicket(actor: Actor) {
    AND (${ticketFilter(actor)} OR (
      ${bell.type} IN ('ticket_status_changed','ticket_replied','ticket_created')
      AND coalesce(${bell.metadata}->>'audience','portal')='portal'
-     AND ${tickets.requesterPrincipalId}=${bell.principalId}
+     AND (${tickets.requesterPrincipalId}=${bell.principalId} OR EXISTS(
+       SELECT 1 FROM ${ticketConversations}
+       INNER JOIN ${conversationParticipants}
+         ON ${conversationParticipants.conversationId}=${ticketConversations.conversationId}
+       WHERE ${ticketConversations.ticketId}=${tickets.id}
+         AND ${ticketConversations.ticketType}='customer'
+         AND ${conversationParticipants.principalId}=${bell.principalId}
+         AND ${conversationParticipants.threadAccess}
+     ))
    ))
  )`
 }
@@ -106,7 +118,7 @@ export function openableBell(actor: Actor, sources: NotificationSources = sessio
     or(isNull(bell.postId), and(isNotNull(posts.id), isNotNull(boards.id), postViewFilter(actor))),
     or(isNull(bell.commentId), visibleComment(actor)),
     sql`CASE
-     WHEN ${bell.type} IN ('ticket_status_changed','ticket_assigned','ticket_replied','ticket_note_added','ticket_external_status_changed','ticket_created')
+     WHEN ${bell.type} IN ('ticket_status_changed','ticket_assigned','ticket_replied','ticket_note_added','ticket_external_status_changed','ticket_created','ticket_due_soon','ticket_overdue','ticket_subscriber_added')
        OR (${bell.type} IN ('chat_mention','sla_warning','sla_breach') AND ${bell.metadata}->>'ticketId' IS NOT NULL)
        THEN ${sources.chat} AND ${visibleTicket(actor)}
      WHEN ${bell.type} IN ('chat_message','conversation_assigned','chat_mention','assistant_handed_off','sla_warning','sla_breach')
@@ -116,7 +128,7 @@ export function openableBell(actor: Actor, sources: NotificationSources = sessio
      WHEN ${bell.type} IN ('sending_domain_live','sending_domain_needs_attention') THEN ${settings}
      WHEN ${bell.type}='domain_needs_attention' THEN ${domain}
      WHEN ${bell.type}='status_monitor_alert' THEN ${status}
-     WHEN ${bell.type} IN ('status_incident','post_status_changed','comment_created','post_mentioned','comment_mentioned','post_moderated','post_owner_assigned')
+     WHEN ${bell.type} IN ('status_incident','post_status_changed','comment_created','post_mentioned','comment_mentioned','post_moderated','post_owner_assigned','post_subscriber_added')
        THEN ${sources.feedback}
      ELSE false END`
   )!
