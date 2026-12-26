@@ -2523,6 +2523,13 @@ export async function deleteConversationMessage(
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
   const movedPreview = await db.transaction(async (tx) => {
+    // A starting workflow locks the conversation, then the message. Take
+    // them in the same order here, or the two can deadlock.
+    await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('no key update')
     const deleted = await tx
       .update(conversationMessages)
       .set({

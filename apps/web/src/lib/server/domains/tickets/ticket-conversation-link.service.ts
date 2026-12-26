@@ -162,11 +162,13 @@ export async function linkTicketToConversation(
   await assertConversationVisible(conversationId, actor)
   const ticket = await db.transaction(async (tx) => {
     // Sign-in moves the conversation before its tickets. Lock it first here too.
+    // A ticket sync can hold this ticket while it adds a notice to the
+    // conversation, so leave room for new messages.
     const [conversation] = await tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
-      .for('update')
+      .for('no key update')
     if (!conversation) throw new NotFoundError('NOT_FOUND', 'Conversation not found')
     const [currentTicket] = await tx
       .select()
