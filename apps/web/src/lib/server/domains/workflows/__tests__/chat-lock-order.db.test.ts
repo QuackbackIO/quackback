@@ -77,6 +77,8 @@ beforeAll(async () => {
   // Deleting a conversation excludes a new run through this key.
   await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
+  await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (subject_principal_id)
+    references ${pool(schema + '.principal')} (id) on delete set null`
   // A new message holds its conversation through this one.
   await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
@@ -378,6 +380,42 @@ it('deletes test conversations without holding their tickets', async () => {
   await whileChatIsHeld(chat.id, () => testData.deleteTestConversations(admin))
   expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
   expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
+})
+
+it('lets a workflow save its subject while removing the same visitor', async () => {
+  const chat = await seedChat()
+  const workflow = await rule(plain)
+  let run!: ReturnType<typeof engine.runWorkflow>
+  let removal!: Promise<void>
+  try {
+    await db.transaction(async (gate) => {
+      // Stop the insert after the chat lock but before its subject foreign key.
+      await gate.execute(sql`lock table workflow_runs in share mode`)
+      const [me] = getExecuteRows<{ pid: number }>(
+        await gate.execute(sql`select pg_backend_pid() pid`)
+      )
+      run = engine.runWorkflow(workflow, makeConditionContext(), {
+        conversationId: chat.id,
+        subjectPrincipalId: chat.visitorPrincipalId,
+      })
+      run.catch(() => {})
+      await blockedBy(me!.pid, 1)
+      const [writer] =
+        await pool`select pid from pg_stat_activity where ${me!.pid} = any(pg_blocking_pids(pid))`
+      removal = people.removePortalUser(chat.visitorPrincipalId)
+      removal.catch(() => {})
+      await blockedBy(writer!.pid, 1)
+    })
+  } finally {
+    await Promise.allSettled([run, removal])
+  }
+  expect((await run)?.state).toBe('done')
+  await removal
+  const [saved] = await db
+    .select()
+    .from(workflowRuns)
+    .where(eq(workflowRuns.conversationId, chat.id))
+  expect(saved?.subjectPrincipalId).toBeNull()
 })
 
 it('lets an in-flight reply finish before removing the owner of a test chat', async () => {
