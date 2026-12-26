@@ -36,6 +36,8 @@ let engine: typeof import('../workflow.engine')
 let recovery: typeof import('../workflow-recovery')
 let links: typeof import('../../tickets/ticket-conversation-link.service')
 let messages: typeof import('../../conversation/conversation.service')
+let testData: typeof import('../../conversation/conversation.test-data')
+let people: typeof import('../../users/user.service')
 let edits: typeof import('../../conversation/conversation.edit')
 let sync: typeof import('../../tickets/ticket-status-sync')
 
@@ -76,11 +78,16 @@ beforeAll(async () => {
   // A new message holds its conversation through this one.
   await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
+  // Removing a person clears their assigned conversations through this one.
+  await pool`alter table ${pool(schema + '.conversations')} add foreign key (assigned_agent_principal_id)
+    references ${pool(schema + '.principal')} (id) on delete set null`
   for (const [path, factory] of Object.entries(mocks)) vi.doMock(path, factory)
   engine = await import('../workflow.engine')
   recovery = await import('../workflow-recovery')
   links = await import('../../tickets/ticket-conversation-link.service')
   messages = await import('../../conversation/conversation.service')
+  testData = await import('../../conversation/conversation.test-data')
+  people = await import('../../users/user.service')
   edits = await import('../../conversation/conversation.edit')
   sync = await import('../../tickets/ticket-status-sync')
 })
@@ -325,6 +332,50 @@ it('edits the newest reply without holding it while it is being deleted', async 
   )
   const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
   expect(after!.lastMessagePreview).toBe('Your refund is on its way')
+})
+
+it('removes a former teammate without holding their replies', async () => {
+  const [former] = await db
+    .insert(principal)
+    .values({ role: 'user', type: 'user', createdAt: new Date() })
+    .returning()
+  const chat = await seedChat({ assignedAgentPrincipalId: former!.id })
+  await db.insert(conversationMessages).values({
+    conversationId: chat.id,
+    principalId: former!.id,
+    senderType: 'agent',
+    content: 'Your refund is on its way',
+  })
+  await whileChatIsHeld(chat.id, () => people.removePortalUser(former!.id))
+  const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+  expect(after!.assignedAgentPrincipalId).toBeNull()
+})
+
+it('removes a former teammate without holding the ticket of their test customer', async () => {
+  const [former] = await db
+    .insert(principal)
+    .values({ role: 'user', type: 'user', createdAt: new Date() })
+    .returning()
+  const chat = await seedChat()
+  await db
+    .update(principal)
+    .set({ testOwnerPrincipalId: former!.id })
+    .where(eq(principal.id, chat.visitorPrincipalId))
+  await seedTicket(chat, true)
+  await whileChatIsHeld(chat.id, () => people.removePortalUser(former!.id))
+  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
+})
+
+it('deletes test conversations without holding their tickets', async () => {
+  const chat = await seedChat()
+  await db
+    .update(principal)
+    .set({ testOwnerPrincipalId: admin.principalId })
+    .where(eq(principal.id, chat.visitorPrincipalId))
+  const ticket = await seedTicket(chat, true)
+  await whileChatIsHeld(chat.id, () => testData.deleteTestConversations(admin))
+  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
+  expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
 })
 
 it('lets a ticket sync finish while the same pair is linked again', async () => {
