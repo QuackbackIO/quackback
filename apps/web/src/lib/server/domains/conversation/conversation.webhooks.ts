@@ -176,6 +176,48 @@ export async function recordVisitorEvents(
   return { release, deferred, messageEventId }
 }
 
+/** Persist both triggers with a conversation a teammate opens. Hold them
+ * until its default SLA is set, as for a customer's opening message. */
+export async function recordTeammateOpening(
+  tx: Transaction,
+  actor: Actor,
+  author: ConversationAuthorInput,
+  message: ConversationMessage,
+  conversation: Conversation
+) {
+  const { emit, EventDeliveryHold } = await import('@/lib/server/events/emit')
+  const { conversationCreated } = await import('@/lib/server/events/catalogue/conversation')
+  const { messageCreated } = await import('@/lib/server/events/catalogue/message')
+  const hold = new EventDeliveryHold(new Date(Date.now() + 30_000))
+  const input = {
+    entityId: conversation.id,
+    actor: {
+      type: actor.principalType === 'service' ? ('service' as const) : ('user' as const),
+      id: actor.principalId ?? undefined,
+    },
+    hold,
+  }
+  await emit(tx, conversationCreated, {
+    ...input,
+    dedupeKey: `conversation.created:${conversation.id}`,
+    payload: { conversation: conversationData(conversation) },
+  })
+  await emit(tx, messageCreated, {
+    ...input,
+    dedupeKey: `message.created:${message.id}`,
+    payload: {
+      message: messageData(message, author, conversation),
+      conversation: conversationRef(conversation),
+      // Only a customer's first message rings the team bell.
+      isFirstMessage: false,
+    },
+  })
+  return async () => {
+    await applyDefaultSla(conversation)
+    await safe('teammate.events.release', () => hold.release())
+  }
+}
+
 export async function emitConversationCreated(
   actor: Actor,
   author: ConversationAuthorInput,
