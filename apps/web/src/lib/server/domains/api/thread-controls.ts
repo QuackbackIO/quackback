@@ -23,13 +23,16 @@ import { resolveProvenanceConversationIds } from '../tickets/ticket-conversation
 import { listTicketActivity } from '../tickets/ticket-activity.service'
 import {
   getTicketWatchStatus,
-  subscribeToTicket,
-  unsubscribeFromTicket,
-  addManualTicketWatcher,
-  listTicketWatchers,
   muteTicket,
   unmuteTicket,
 } from '../tickets/ticket-subscription.service'
+import {
+  watchTicketForSelf,
+  unwatchTicketForSelf,
+  listWatchersOfTicket,
+  addTicketWatcher,
+  removeTicketWatcher,
+} from '../tickets/ticket-watchers.service'
 import { self } from './account'
 import type { ApiAuthContext } from './auth'
 import { serviceActorFromApiAuth } from './service-actor'
@@ -123,12 +126,12 @@ export async function watchStatus(auth: ApiAuthContext, id: string) {
 }
 export async function watch(auth: ApiAuthContext, id: string) {
   const pair = await ownWatch(auth, id)
-  await subscribeToTicket(...pair, 'manual')
+  await watchTicketForSelf(pair[1], serviceActorFromApiAuth(auth))
   return getTicketWatchStatus(...pair)
 }
 export async function unwatch(auth: ApiAuthContext, id: string) {
   const pair = await ownWatch(auth, id)
-  await unsubscribeFromTicket(...pair)
+  await unwatchTicketForSelf(pair[1], serviceActorFromApiAuth(auth))
   return getTicketWatchStatus(...pair)
 }
 async function changeMute(auth: ApiAuthContext, id: string, until: Date | null) {
@@ -148,17 +151,22 @@ export function unmute(auth: ApiAuthContext, id: string) {
 }
 
 export async function watchers(auth: ApiAuthContext, id: string) {
-  const { ticketId } = await visibleTicket(auth, id)
-  return listTicketWatchers(ticketId)
+  return listWatchersOfTicket(parseTypeId<TicketId>(id, 'ticket'), serviceActorFromApiAuth(auth))
 }
 export async function addWatcher(auth: ApiAuthContext, id: string, { principalId }: Target) {
-  const { ticketId } = await visibleTicket(auth, id)
-  await addManualTicketWatcher(principalId as PrincipalId, ticketId)
+  await addTicketWatcher(
+    parseTypeId<TicketId>(id, 'ticket'),
+    principalId as PrincipalId,
+    serviceActorFromApiAuth(auth)
+  )
   return { principalId, watching: true }
 }
 export async function removeWatcher(auth: ApiAuthContext, id: string, { principalId }: Target) {
-  const { ticketId } = await visibleTicket(auth, id)
-  await unsubscribeFromTicket(principalId as PrincipalId, ticketId)
+  await removeTicketWatcher(
+    parseTypeId<TicketId>(id, 'ticket'),
+    principalId as PrincipalId,
+    serviceActorFromApiAuth(auth)
+  )
   return { principalId, watching: false }
 }
 

@@ -26,6 +26,14 @@ describe.skipIf(!fixture.available)('ticket participants and read state', () => 
   afterEach(fixture.rollback)
   afterAll(fixture.close)
   it('only adds active teammates who can see the ticket', async () => {
+    // The timeline entry names the key's own principal, which a real key has.
+    await testDb.insert(principal).values({
+      id: manager.principalId,
+      role: 'admin',
+      type: 'service',
+      displayName: 'Test key',
+      createdAt: new Date(),
+    })
     const portal = await seedPerson('requester', 'user')
     const blocked = await seedPerson('blocked', 'member')
     await testDb
