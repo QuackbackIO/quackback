@@ -124,18 +124,18 @@ export async function slaWarningSkipReason(tx: Transaction, event: SlaApproachin
 }
 
 // Status changes and clock updates run on different queues. Even a
-// complete snooze and resume can still be queued when the scanner reads
+// complete snooze or Pending spell can still be queued when the scanner reads
 // the clock. Undo only whole shifts, in reverse order of application.
 function matchesBeforePauses(
-  stamp: Pick<SlaApplied, 'appliedAt' | 'nextResponseCycleAt' | 'pausedSpans'>,
+  stamp: SlaApplied | TicketSlaApplied,
   deadline: string,
   clock: SlaApproachingBreachEvent['data']['clock'],
   scanned: number,
   original: number
 ) {
-  const start = Date.parse(
-    clock === 'next_response' ? (stamp.nextResponseCycleAt ?? stamp.appliedAt) : stamp.appliedAt
-  )
+  const cycle =
+    clock === 'next_response' && 'nextResponseCycleAt' in stamp ? stamp.nextResponseCycleAt : null
+  const start = Date.parse(cycle ?? stamp.appliedAt)
   const spans = stamp.pausedSpans ?? []
   let due = Date.parse(deadline)
   let startedBeforeScan = false
@@ -168,19 +168,17 @@ export async function postponedWarning(
     const scanned = new Date(event.timestamp)
     const matches = (at: Date) =>
       dueAsOf(deadline, stamp, null, at).getTime() === Date.parse(originalDueAt)
-    if (!matches(scanned)) {
-      if (event.data.ticketId || event.data.clock === 'time_to_resolve') return null
-      if (
-        !matchesBeforePauses(
-          stamp,
-          deadline,
-          event.data.clock,
-          scanned.getTime(),
-          Date.parse(originalDueAt)
-        )
+    if (
+      !matches(scanned) &&
+      !matchesBeforePauses(
+        stamp,
+        deadline,
+        event.data.clock,
+        scanned.getTime(),
+        Date.parse(originalDueAt)
       )
-        return null
-    }
+    )
+      return null
   }
   if (!moved && !paused) return null
   // Resume will move this pending row in the same transaction as the
