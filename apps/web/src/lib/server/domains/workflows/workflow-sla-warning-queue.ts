@@ -1,4 +1,5 @@
 import { db } from '@/lib/server/db'
+import { WARNING_WINDOW_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
 import { postponedWarning } from '@/lib/server/domains/sla/sla-warning-clock'
 import { DispatchProgress } from './workflow-dispatch-progress'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -23,13 +24,18 @@ export async function runWorkflowSlaWarning(job: ClaimedJob): Promise<void> {
     throw new Error('Invalid workflow SLA warning timer')
   }
   const receipt = new DispatchProgress(job)
-  if (!receipt.previous.remaining && !receipt.previous.skippedWarnings) {
+  // Check inherited decisions before evaluating the audience, send
+  // window or frequency cap at what may now be the wrong time.
+  const freshWindow = job.dedupeKey?.startsWith(WARNING_WINDOW_PREFIX) && !receipt.previous.wait
+  if ((!receipt.previous.remaining || freshWindow) && !receipt.previous.skippedWarnings) {
     const deferred = await db.transaction(async (tx) => {
       const move = await postponedWarning(tx, event, leads[0], originalDueAt)
       if (!move) return false
       await receipt.deferWarning(tx, {
         queue: job.queue,
-        dedupeKey: `workflow-sla-warning:resume:${job.jobId}`,
+        dedupeKey: freshWindow
+          ? `${WARNING_WINDOW_PREFIX}resume:${job.jobId}`
+          : `workflow-sla-warning:resume:${job.jobId}`,
         payload: {
           ...job.payload,
           event: { ...event, data: { ...event.data, dueAt: move.deadline } },

@@ -717,6 +717,9 @@ for (const order of [
   'scanned before Pending is recorded',
   'scanned before Pending is recorded and still pending',
   'scanned before a whole pause is recorded',
+  // The first rule is already chosen, but its start has yet to commit.
+  'Pending and resumed during its start',
+  'Pending during its start',
 ] as const) {
   test(
     'a queued ticket warning follows the original clock (' + order + ')',
@@ -735,6 +738,7 @@ for (const order of [
           59,
           async (chat, [early, late], due) => {
             const lateRecord = order.startsWith('scanned before')
+            const duringStart = order.endsWith('during its start')
             const wholePause = order === 'scanned before a whole pause is recorded'
             await app.crash()
             await app.start(request, { pauseDispatch: true, pauseReactions: lateRecord })
@@ -798,6 +802,7 @@ for (const order of [
             const paused =
               order === 'pending at dispatch' ||
               order === 'retry while pending' ||
+              order === 'Pending during its start' ||
               order === 'scanned before Pending is recorded and still pending'
             const closed = order === 'closed' || order === 'retry after close'
             if (order === 'closed') await change('closed')
@@ -830,8 +835,20 @@ for (const order of [
                 await app.crash()
               }
             }
-            await app.start(request)
-            expect(await dispatch(chat, 'succeeded')).toBe(id)
+            if (duringStart) {
+              await stopAfterWarningPlan(app, request, id, early, 60, async () => {
+                await change('pending')
+                if (!paused) await change('open')
+              })
+              // The transferred batch can also have succeeded by now.
+              await pollFor('the first dispatch to finish', async () => {
+                const [row] = await sql`SELECT status FROM job_queue WHERE job_id=${id}`
+                return row.status === 'succeeded' ? true : null
+              })
+            } else {
+              await app.start(request)
+              expect(await dispatch(chat, 'succeeded')).toBe(id)
+            }
             const [receipt] =
               await sql`SELECT attempts, payload#>'{progress,skippedWarnings}' AS skipped
               FROM job_queue WHERE job_id=${id}`
@@ -851,7 +868,7 @@ for (const order of [
             const adjusted = Date.parse(String(revised?.timeToResolveDueAt))
             if (twice)
               expect(adjusted).toBeGreaterThan(Date.parse(String(planned?.timeToResolveDueAt)))
-            if (paused || before) expect(adjusted).toBeGreaterThan(due.getTime())
+            if (paused || before || duringStart) expect(adjusted).toBeGreaterThan(due.getTime())
             if (!closed) {
               // The planner commits its timer before running the early
               // workflow. Keep the two notes in real deadline order.

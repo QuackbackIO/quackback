@@ -1,6 +1,9 @@
 import type { WorkflowId } from '@quackback/ids'
-import { db, type Workflow } from '@/lib/server/db'
-import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
+import { and, db, eq, events, sql, type Transaction, type Workflow } from '@/lib/server/db'
+import {
+  PAUSED_WARNING_PREFIX,
+  WARNING_WINDOW_PREFIX,
+} from '@/lib/server/domains/sla/sla-warning-timers'
 import { postponedWarning } from '@/lib/server/domains/sla/sla-warning-clock'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { EnqueueJobInput } from '@/lib/server/jobs/job-queue'
@@ -23,7 +26,8 @@ export function planWarnings(
   event: SlaApproachingBreachEvent,
   candidates: Workflow[],
   now: number,
-  revisedDueAt?: string
+  revisedDueAt?: string,
+  parked?: DispatchProgress
 ) {
   const warning = revisedDueAt ? { ...event, data: { ...event.data, dueAt: revisedDueAt } } : event
   const due = Date.parse(warning.data.dueAt)
@@ -49,20 +53,45 @@ export function planWarnings(
       queue: 'workflow-sla-warning',
       // A later threshold can already own this wall time from before
       // the snooze. Its timer follows the deadline but keeps the old key.
-      dedupeKey: revisedDueAt
-        ? `workflow-sla-warning:${event.id}:lead:${leadMinutes}`
-        : `workflow-sla-warning:${event.id}:${at}`,
+      // A previously dispatched timer can own the same lead. Each
+      // parked group has its own stable key across delivery attempts.
+      dedupeKey: parked
+        ? `${WARNING_WINDOW_PREFIX}${parked.jobId}:${leadMinutes}`
+        : revisedDueAt
+          ? `workflow-sla-warning:${event.id}:lead:${leadMinutes}`
+          : `workflow-sla-warning:${event.id}:${at}`,
       payload: {
         event: warning,
         originalDueAt: event.data.dueAt,
         leadMinutes,
-        progress: { warningLeads },
+        progress: parked?.warningGroup(warningLeads) ?? { warningLeads },
       },
       runAt: new Date(at),
       maxAttempts: 3,
     })
   }
   return { warning, ready, timers }
+}
+
+// The chat or ticket can pause between grouping the warning and starting
+// a rule. A private timer keeps the original date. A dispatch can have a revised
+// date after an earlier sibling started, so use the public event there.
+export async function recheckAfterSnooze(
+  tx: Transaction,
+  event: SlaApproachingBreachEvent,
+  progress: DispatchProgress
+) {
+  const original =
+    progress.originalDueAt ??
+    (
+      await tx
+        .select({ dueAt: sql<string | null>`${events.payload}->>'dueAt'` })
+        .from(events)
+        .where(and(eq(events.eventId, event.id), eq(events.type, event.type)))
+    )[0]?.dueAt
+  if (!original || !(await postponedWarning(tx, event, 0, original))) return false
+  progress.recheckWarning = { ...event, data: { ...event.data, dueAt: original } }
+  return true
 }
 
 /** A redelivery must use the original groups, even if the worker was
@@ -83,7 +112,7 @@ export async function dueWarnings(
   const saved = warningLeads && select(event, warningLeads)
   if (
     saved &&
-    (remaining ||
+    ((!parked && remaining) ||
       skippedWarnings ||
       (!parked && progress.queue !== 'workflow-dispatch') ||
       !saved.pending.length)
@@ -106,7 +135,7 @@ export async function dueWarnings(
       await progress.deferWarning(tx, {
         queue: 'workflow-dispatch',
         dedupeKey: PAUSED_WARNING_PREFIX + progress.jobId,
-        payload: { event, progress: { warningLeads: leads } },
+        payload: { event, progress: progress.warningGroup(leads) },
         // Status may precede the pause ledger. Recheck that short gap.
         runAt: move.pausedAt ? move.runAt : new Date(Date.now() + 10_000),
         maxAttempts: 3,
@@ -114,7 +143,13 @@ export async function dueWarnings(
       return { warning: event, pending: [] }
     }
     if (saved && !parked && !move) return saved
-    const { warning, ready, timers } = planWarnings(event, batch, Date.now(), move?.deadline)
+    const { warning, ready, timers } = planWarnings(
+      event,
+      batch,
+      Date.now(),
+      move?.deadline,
+      parked ? progress : undefined
+    )
     await progress.scheduleWarnings(tx, ready, timers, move?.deadline)
     return select(warning, ready)
   })

@@ -87,13 +87,15 @@ export async function crashAtClaim(
 }
 
 // Stop once the worker has chosen the first warning but before it can
-// commit a start. Leave the saved plan in place for a real retry.
+// commit a start. Leave the saved plan in place for a real retry, or let
+// the same worker continue after "whileBlocked" has changed the clock.
 export async function stopAfterWarningPlan(
   app: RecoveryApp,
   request: APIRequestContext,
   jobId: string,
   early: string,
-  leadMinutes: number
+  leadMinutes: number,
+  whileBlocked?: () => Promise<void>
 ) {
   const sql = supportDb()
   await sql.begin(async (tx) => {
@@ -114,6 +116,7 @@ export async function stopAfterWarningPlan(
     FROM job_queue WHERE job_id=${jobId}`
     expect(job.status).toBe('running')
     expect(job.leads).toEqual({ [early]: leadMinutes })
+    if (whileBlocked) return whileBlocked()
     await app.crash()
     await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
      AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
@@ -125,6 +128,7 @@ export async function stopAfterWarningPlan(
         : true
     )
   })
+  if (whileBlocked) return
   expect(
     await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
    WHERE job_id=${jobId} AND status='running' RETURNING id`

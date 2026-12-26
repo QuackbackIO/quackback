@@ -14,8 +14,11 @@
 import { randomUUID } from 'node:crypto'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
-import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
 import { postponedWarning, slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
+import {
+  PAUSED_WARNING_PREFIX,
+  shiftWarningTimers,
+} from '@/lib/server/domains/sla/sla-warning-timers'
 import { planWarnings, dueWarnings } from '../workflow-sla-warning'
 import { claimedDispatch } from './dispatch-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -200,6 +203,117 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
       )
       expect(timers).toEqual([{ lead: 45, scheduled: true }])
     }
+  })
+
+  it('carries only unstarted warning decisions through a second pause and a split', async () => {
+    const chat = await seedConversation()
+    const event = warningEvent(chat)
+    const now = Date.now()
+    const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString()
+    event.timestamp = iso(-70)
+    event.data.dueAt = iso(5)
+    const rules = await Promise.all(
+      [60, 60, 45, 15].map((breachLeadMinutes) =>
+        seedLiveWorkflow(event.type, { breachLeadMinutes })
+      )
+    )
+    const [finished, ready, later, skipped] = rules
+    const read = await claimedDispatch()
+    const job = await read()
+    const owners = { team: null, agent: null }
+    const winners = { team: finished.id }
+    job.originalOwners = owners
+    job.decideFor(ready.id)(() => false)
+    job.decideFor(later.id)(() => true)
+    job.selectBackground(rules)
+    await testDb.transaction(async (tx) => {
+      await job.scheduleWarnings(tx, planWarnings(event, rules, now).ready, [])
+      await job.recordStart(tx, finished, createId('workflow_run'))
+      await job.recordWinners(tx, winners)
+      await job.skipWarning(tx, skipped.id, 'sla_settled')
+    })
+    // The next rule was interrupted during admission. A reclaimed
+    // worker must not commit the transfer under an old lease.
+    const stale = await read(randomUUID())
+    stale.recheckWarning = event
+    await expect(stale.finish()).rejects.toThrow('leased warning')
+    expect((await read()).complete).toBe(false)
+    job.recheckWarning = event
+    await job.finish()
+    expect((await read()).complete).toBe(true)
+    const [saved] = getExecuteRows<{ payload: Record<string, unknown> }>(
+      await testDb.execute(sql`
+     SELECT payload FROM job_queue WHERE queue='workflow-dispatch'
+       AND dedupe_key=${PAUSED_WARNING_PREFIX + job.jobId}`)
+    )
+    const key = PAUSED_WARNING_PREFIX + randomUUID()
+    const reload = await claimedDispatch(key)
+    const next = await reload()
+    await testDb.execute(
+      sql`UPDATE job_queue SET payload=${JSON.stringify(saved.payload)}::jsonb WHERE id=${next.jobId}`
+    )
+    const parked = await reload()
+    expect(parked.previous.runs).toBeUndefined()
+    expect(parked.pending(rules)).toEqual([ready, later])
+    expect(parked.pending([{ ...ready, updatedAt: new Date(0) }])).toEqual([])
+    const before = parked.previous.remaining
+    expect(before?.[ready.id]?.choices).toEqual([false])
+    expect(before?.[later.id]?.choices).toEqual([true])
+    await testDb
+      .update(conversations)
+      .set({
+        slaApplied: {
+          appliedAt: iso(-80),
+          firstResponseDueAt: iso(55),
+          pausedSpans: [
+            { from: iso(-60), until: iso(-30) },
+            { from: iso(-25), until: iso(-5) },
+          ],
+        },
+      })
+      .where(eq(conversations.id, chat))
+    expect((await dueWarnings(event, parked.pending(rules), parked)).pending).toEqual([ready])
+    const timers = getExecuteRows<{ p: unknown }>(
+      await testDb.execute(sql`
+     SELECT payload->'progress' AS p FROM job_queue WHERE queue='workflow-sla-warning'
+     AND payload #>> '{event,id}'=${event.id}`)
+    )
+    expect(timers).toEqual([
+      {
+        p: {
+          warningLeads: { [later.id]: 45 },
+          remaining: { [later.id]: before?.[later.id] },
+          originalOwners: owners,
+          winners,
+        },
+      },
+    ])
+
+    // A later snooze still moves the split timer, even though it has
+    // inherited decisions. Only its own first start freezes the date.
+    const shift = (from: number, to: number) =>
+      testDb.transaction((tx) =>
+        shiftWarningTimers(
+          tx,
+          { conversationId: chat },
+          { appliedAt: iso(-80), firstResponseDueAt: iso(from) },
+          { firstResponseDueAt: iso(to) }
+        )
+      )
+    const moved = async () =>
+      getExecuteRows(
+        await testDb.execute(sql`
+      SELECT run_at = ${iso(25)}::timestamptz AS moved FROM job_queue
+      WHERE queue='workflow-sla-warning' AND payload #>> '{event,id}'=${event.id}
+    `)
+      )
+    await shift(55, 70)
+    expect(await moved()).toEqual([{ moved: true }])
+    await testDb.execute(sql`UPDATE job_queue
+      SET payload=jsonb_set(payload, '{progress,wait}', '"handled"'::jsonb)
+      WHERE queue='workflow-sla-warning' AND payload #>> '{event,id}'=${event.id}`)
+    await shift(70, 85)
+    expect(await moved()).toEqual([{ moved: true }])
   })
 
   it('keeps the original groups if the dispatch resumes after another lead passes', async () => {
