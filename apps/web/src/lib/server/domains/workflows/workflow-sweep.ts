@@ -707,24 +707,34 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   return fired
 }
 
+/** Recovery concerns transfers, not runs. Neither may stop the other. */
+async function recoverHandoffs() {
+  try {
+    const { recoverExhaustedHandoffs } = await import('../conversation/assistant-handoff-queue')
+    return await recoverExhaustedHandoffs()
+  } catch (err) {
+    log.error({ err }, 'Handoff recovery failed')
+    return 0
+  }
+}
+
 /**
  * Entry point for the sweep queue's repeating tick: run every pass and log
- * their counts. Any pass failing is a legitimate error (unlike the per-run
- * guards inside them, which are expected races, not failures) and propagates
- * rather than being swallowed here.
+ * their counts. Any pass over runs or clocks failing is a legitimate error
+ * (unlike the per-run guards inside them, which are expected races, not
+ * failures) and propagates rather than being swallowed here.
  */
 export async function sweepWorkflowRuns(
   now: Date = new Date(),
   job?: ClaimedJob
 ): Promise<SilenceCounts> {
+  const recoveredHandoffs = await recoverHandoffs()
   const staleCount = await sweepStaleRunningRuns(now)
   const rescheduledCount = await sweepOrphanedWaitingRuns(now)
   const expiredCount = await sweepExpiredInputWaits(now)
   const assistantExpiredCount = await sweepExpiredAssistantWaits(now, job)
   const silence = await sweepSilences(now)
   const slaTimerCount = await sweepSlaTimerTriggers(now)
-  const { recoverExhaustedHandoffs } = await import('../conversation/assistant-handoff-queue')
-  const recoveredHandoffs = await recoverExhaustedHandoffs()
   if (
     staleCount > 0 ||
     rescheduledCount > 0 ||

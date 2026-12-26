@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm'
 import type { AssistantInvolvementId, ConversationId, TeamId } from '@quackback/ids'
 import { and, conversations, db, eq, sql, type Transaction } from '@/lib/server/db'
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
@@ -17,6 +18,7 @@ import type { ConversationAuthorInput } from './conversation.types'
 const log = logger.child({ component: 'assistant-handoff' })
 const queue = 'assistant-handoff'
 const reasonKey = 'assistant_escalation_reason'
+const RECOVERY_PAGE = 25
 
 type Handoff = {
   conversationId: ConversationId
@@ -172,45 +174,56 @@ function announceHandoff(tx: Transaction, input: Handoff) {
 // A worker can die on its last lease without ever entering a failure
 // handler. The transfer has already happened. Publish only its event,
 // leaving the failed job and its error available to the operator.
+// Measure its age from the transfer. A worker that returns after a long
+// stop marks the job failed only then, when the news is already old.
 export async function recoverExhaustedHandoffs() {
   const workspace = getCurrentWorkspace()?.workspaceKey ?? null
   const eligible = sql`
     queue=${queue} and dedupe_key is not null
     and workspace_key is not distinct from ${workspace}::text
     and status='failed' and attempts>=max_attempts
+    and created_at > now() - interval '1 day'
     and payload->'recoverEvent'='true'::jsonb
     and payload->>'dispatched' is null
     and dedupe_key=payload->>'involvementId'`
-  const jobs = getExecuteRows<{ job_id: string }>(
-    await db.execute(sql`
-    select job_id from job_queue where ${eligible}
-    order by finished_at, id limit 25
-  `)
-  )
   let recovered = 0
-  for (const job of jobs) {
-    try {
-      const sent = await db.transaction(async (tx) => {
-        // Recheck under the row lock. Another sweep or a manual retry
-        // can have taken this job since the scan.
-        const updated = await tx.execute(sql`
-          update job_queue set payload=payload||'{"dispatched":true}'::jsonb
-          where id=(
-            select id from job_queue where job_id=${job.job_id} and ${eligible}
-            for update skip locked
-          ) returning payload
-        `)
-        const [row] = getExecuteRows<{ payload: Handoff }>(updated)
-        if (!row) return false
-        await announceHandoff(tx, row.payload)
-        return true
-      })
-      if (sent) recovered++
-    } catch (err) {
-      // Keep other transfers independent. The next pass can retry this
-      // event because the receipt rolled back with the outbox insert.
-      log.error({ err, jobId: job.job_id }, 'Failed to record an exhausted handoff event')
-    }
-  }
+  // Continue past failures, so one bad page cannot hide the next.
+  let after = '0'
+  let page: { id: string; job_id: string }[]
+  do {
+    page = getExecuteRows<(typeof page)[number]>(
+      await db.execute(sql`
+        select id::text, job_id from job_queue where ${eligible} and id > ${after}::bigint
+        order by id limit ${RECOVERY_PAGE}
+      `)
+    )
+    for (const job of page) if (await recoverEvent(job.job_id, eligible)) recovered++
+    after = page.at(-1)?.id ?? after
+  } while (page.length === RECOVERY_PAGE)
   return recovered
+}
+
+async function recoverEvent(jobId: string, eligible: SQL) {
+  try {
+    return await db.transaction(async (tx) => {
+      // Recheck under the row lock. Another sweep or a manual retry
+      // can have taken this job since the scan.
+      const updated = await tx.execute(sql`
+        update job_queue set payload=payload||'{"dispatched":true}'::jsonb
+        where id=(
+          select id from job_queue where job_id=${jobId} and ${eligible}
+          for update skip locked
+        ) returning payload
+      `)
+      const [row] = getExecuteRows<{ payload: Handoff }>(updated)
+      if (!row) return false
+      await announceHandoff(tx, row.payload)
+      return true
+    })
+  } catch (err) {
+    // Keep other transfers independent. The next pass can retry this
+    // event because the receipt rolled back with the outbox insert.
+    log.error({ err, jobId }, 'Failed to record an exhausted handoff event')
+    return false
+  }
 }
