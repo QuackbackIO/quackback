@@ -157,8 +157,8 @@ export async function runAssistantTurnForConversation(
     stepInstructions?: string | null
     expectedMessageId?: string
     beforeRequest?: () => Promise<boolean>
-    /** The workflow question this turn answers. Saved with a transfer so a
-     * late delivery cannot answer the run's next question instead. */
+    /** The workflow question this turn answers. A transfer can finish before
+     * its run has parked the question. */
     workflowWait?: AssistantWait
   }
 ): Promise<void> {

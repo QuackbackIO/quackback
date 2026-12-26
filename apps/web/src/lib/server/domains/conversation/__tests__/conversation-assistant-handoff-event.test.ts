@@ -170,12 +170,17 @@ describe('assistant handoff event', () => {
     )
   })
 
+  // The run is on its second wait. `turn` is the question that started the
+  // AI turn: 'other' belongs to a run that has already ended.
   it.each([
-    ['the open AI question', 'waiting', 'assistant', false],
-    ['a menu, which is not an AI question', 'waiting', 'input', false],
-    ['a run between questions', 'running', 'assistant', false],
-    ['the question that started the turn', 'waiting', 'assistant', true],
-  ] as const)('saves which question was transferred: %s', async (_, state, waitKind, started) => {
+    ['the open AI question', 'waiting', 'assistant', null, 2],
+    ['no question while a menu is open', 'waiting', 'input', null, undefined],
+    ['no question while the run is between waits', 'running', 'assistant', null, undefined],
+    ['the open question after a late earlier answer', 'waiting', 'assistant', 1, 2],
+    ['the open question of a newer run', 'waiting', 'assistant', 'other', 2],
+    ['a question that is still being parked', 'running', 'assistant', 3, 3],
+    ['no question for a late answer between waits', 'running', 'assistant', 2, undefined],
+  ] as const)('saves the transferred question: %s', async (_, state, waitKind, turn, saved) => {
     const [workflow] = await testDb
       .insert(workflows)
       .values({ name: 'Check a receipt', class: 'customer_facing', triggerType: 'x' })
@@ -190,12 +195,16 @@ describe('assistant handoff event', () => {
         cursor: { waitKind, waitSeq: 2 },
       })
       .returning()
-    const wait = started ? { runId: run.id, waitSeq: 1 } : undefined
+    const wait =
+      turn === null
+        ? undefined
+        : turn === 'other'
+          ? { runId: createId('workflow_run'), waitSeq: 1 }
+          : { runId: run.id, waitSeq: turn }
     await runAssistantHandoff(await claimHandoff(convId, 'explicit_request', assistantAuthor, wait))
-    const waitSeq = started ? 1 : state === 'waiting' && waitKind === 'assistant' ? 2 : undefined
     expect(dispatchAssistantHandedOff.mock.calls[0]![5]).toEqual({
       handoffRunId: run.id,
-      ...(waitSeq ? { handoffWaitSeq: waitSeq } : {}),
+      ...(saved ? { handoffWaitSeq: saved } : {}),
     })
   })
 

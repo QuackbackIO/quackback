@@ -43,12 +43,14 @@ type Handoff = {
   dispatched?: true
 }
 
-/** An answer to an ordinary message belongs to whichever AI question is
- * open at the transfer. The transfer and a manual start both lock the chat
- * first, so read the active slot without locking a run in reverse order. */
-async function activeQuestion(
+/** A transfer takes the chat from AI, so it ends whichever AI question is
+ * open now, even if an earlier question started the turn. The transfer and
+ * a manual start both lock the chat first, so read the active slot without
+ * locking a run in reverse order. */
+async function transferredQuestion(
   tx: Transaction,
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  started?: AssistantWait
 ): Promise<HandoffOrigin> {
   const [run] = await tx
     .select({ id: workflowRuns.id, state: workflowRuns.state, cursor: workflowRuns.cursor })
@@ -63,8 +65,12 @@ async function activeQuestion(
     .limit(1)
   if (!run) return { handoffRunId: null }
   const { waitKind, waitSeq } = run.cursor as { waitKind?: string; waitSeq?: number }
-  const asking = run.state === 'waiting' && waitKind === 'assistant' && waitSeq != null
-  return { handoffRunId: run.id, ...(asking ? { handoffWaitSeq: waitSeq } : {}) }
+  if (run.state === 'waiting' && waitKind === 'assistant' && waitSeq != null)
+    return { handoffRunId: run.id, handoffWaitSeq: waitSeq }
+  // A turn can finish before its own run has parked the question.
+  const parking =
+    run.state === 'running' && run.id === started?.runId && started.waitSeq > (waitSeq ?? 0)
+  return { handoffRunId: run.id, ...(parking ? { handoffWaitSeq: started.waitSeq } : {}) }
 }
 
 /** Only the decision and routing inputs belong in the job. The customer's
@@ -79,9 +85,7 @@ export async function enqueueHandoff(
   wait?: AssistantWait
 ) {
   const payload: Handoff = {
-    origin: wait
-      ? { handoffRunId: wait.runId, handoffWaitSeq: wait.waitSeq }
-      : await activeQuestion(tx, conversationId),
+    origin: await transferredQuestion(tx, conversationId, wait),
     conversationId,
     involvementId,
     originalTeam,
