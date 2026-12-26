@@ -59,6 +59,7 @@ beforeAll(async () => {
   await pool`create schema ${pool(schema)}`
   for (const table of [
     'principal',
+    'posts',
     'conversations',
     'conversation_messages',
     'tickets',
@@ -74,6 +75,9 @@ beforeAll(async () => {
     'workflow_run_events',
   ])
     await pool`create table ${pool(schema + '.' + table)} (like public.${pool(table)} including all)`
+  // A new message holds its conversation through this one.
+  await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
+    references ${pool(schema + '.conversations')} (id) on delete cascade`
   // Deleting a conversation excludes a new run through this key.
   await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
@@ -81,9 +85,6 @@ beforeAll(async () => {
     references ${pool(schema + '.principal')} (id) on delete set null`
   await pool`alter table ${pool(schema + '.workflow_run_events')} add foreign key (subject_principal_id)
     references ${pool(schema + '.principal')} (id) on delete set null`
-  // A new message holds its conversation through this one.
-  await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
-    references ${pool(schema + '.conversations')} (id) on delete cascade`
   // Removing a person clears their assigned conversations through this one.
   await pool`alter table ${pool(schema + '.conversations')} add foreign key (assigned_agent_principal_id)
     references ${pool(schema + '.principal')} (id) on delete set null`
@@ -462,6 +463,54 @@ it('lets a run finish its timeline while its subject is being removed', async ()
   const entries =
     await pool`select kind, subject_principal_id from workflow_run_events where run_id=${toUuid(run!.id)}`
   expect([...entries]).toEqual([{ kind: 'completed', subject_principal_id: null }])
+})
+
+it('locks the chat of a guest run before a spam deletion can cascade', async () => {
+  const chat = await seedChat({ status: 'closed', endReason: 'spam' })
+  const [author] = await db
+    .insert(principal)
+    .values({ role: 'user', type: 'user', createdAt: new Date() })
+    .returning()
+  const workflow = await rule(plain)
+  await db.insert(conversationMessages).values({
+    conversationId: chat.id,
+    principalId: author!.id,
+    senderType: 'visitor',
+    content: 'I have the same issue',
+  })
+  await db.insert(workflowRuns).values({
+    workflowId: workflow.id,
+    conversationId: chat.id,
+    subjectPrincipalId: author!.id,
+    customerFacing: false,
+    state: 'done',
+    graph: plain,
+    cursor: {},
+  })
+  let removal!: Promise<void>
+  let deletion!: Promise<void>
+  try {
+    await db.transaction(async (gate) => {
+      // Pause removal before it moves messages to the placeholder.
+      await gate.execute(sql`lock table posts in share mode`)
+      const [me] = getExecuteRows<{ pid: number }>(
+        await gate.execute(sql`select pg_backend_pid() pid`)
+      )
+      removal = people.removePortalUser(author!.id)
+      removal.catch(() => {})
+      await blockedBy(me!.pid, 1)
+      const [writer] =
+        await pool`select pid from pg_stat_activity where ${me!.pid} = any(pg_blocking_pids(pid))`
+      deletion = messages.deleteConversationPermanently(chat.id, admin)
+      deletion.catch(() => {})
+      await blockedBy(writer!.pid, 1)
+    })
+  } finally {
+    await Promise.allSettled([removal, deletion])
+  }
+  await removal
+  await deletion
+  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
 })
 
 it('lets an in-flight reply finish before removing the owner of a test chat', async () => {
