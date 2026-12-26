@@ -2,6 +2,9 @@ import {
   eq,
   and,
   isNull,
+  inArray,
+  or,
+  conversations,
   tickets,
   ticketStatuses,
   ticketActivity,
@@ -42,6 +45,33 @@ export async function applySyncedTicketStatus(
   visited = new Set<string>()
 ) {
   if (visited.has(ticketId)) return
+  // A status notice takes key share through its chat foreign key. Take
+  // that lock before any ticket, including the children of a tracker,
+  // so deleting a test chat and its tickets cannot wait on us in reverse.
+  if (statusId && visited.size === 0) {
+    const children = tx
+      .select({ id: ticketLinks.linkedTicketId })
+      .from(ticketLinks)
+      .where(and(eq(ticketLinks.trackerTicketId, ticketId), eq(ticketLinks.relation, 'tracks')))
+    const paired = tx
+      .select({ id: ticketConversations.conversationId })
+      .from(ticketConversations)
+      .where(
+        and(
+          eq(ticketConversations.ticketType, 'customer'),
+          or(
+            eq(ticketConversations.ticketId, ticketId),
+            inArray(ticketConversations.ticketId, children)
+          )
+        )
+      )
+    await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(inArray(conversations.id, paired))
+      .orderBy(conversations.id)
+      .for('key share')
+  }
   visited.add(ticketId)
   const [ticket] = await tx
     .select()

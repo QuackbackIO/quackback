@@ -427,27 +427,31 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
     const userId = existingPrincipal.userId
 
     await db.transaction(async (tx) => {
-      // Their messages and tickets change below, and the principal's delete
-      // clears the chats assigned to them. Lock those chats first, as every
-      // other writer does, or the two can deadlock.
+      // Deleting either person needs UPDATE strength. Take it before a
+      // message can hold its author's key while waiting for the chat.
+      const people = await tx
+        .select({ id: principal.id })
+        .from(principal)
+        .where(or(eq(principal.id, principalId), eq(principal.testOwnerPrincipalId, principalId)))
+        .orderBy(principal.id)
+        .for('update')
+      // Moving replies and clearing assignments must follow the chat lock.
+      // Test chats are deleted, so a weaker lock could deadlock on upgrade
+      // with a reply that holds key share and is updating its preview.
       await tx
         .select({ id: conversations.id })
         .from(conversations)
         .where(
           or(
-            eq(conversations.visitorPrincipalId, principalId),
-            eq(conversations.assignedAgentPrincipalId, principalId),
             inArray(
               conversations.visitorPrincipalId,
-              tx
-                .select({ id: principal.id })
-                .from(principal)
-                .where(eq(principal.testOwnerPrincipalId, principalId))
-            )
+              people.map((person) => person.id)
+            ),
+            eq(conversations.assignedAgentPrincipalId, principalId)
           )
         )
         .orderBy(conversations.id)
-        .for('no key update')
+        .for(people.some((person) => person.id !== principalId) ? 'update' : 'no key update')
       // A former teammate's test customer and its test data go first: its
       // threads and ideas hold RESTRICT references the cascade cannot clear.
       const { purgeTestCustomerOf } = await import('@/lib/server/test-customer')

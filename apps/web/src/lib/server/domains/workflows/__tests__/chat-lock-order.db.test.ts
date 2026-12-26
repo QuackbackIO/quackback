@@ -12,6 +12,7 @@ import {
   principal,
   sql,
   ticketConversations,
+  ticketLinks,
   ticketStatuses,
   tickets,
   workflowRuns,
@@ -63,6 +64,7 @@ beforeAll(async () => {
     'tickets',
     'ticket_statuses',
     'ticket_conversations',
+    'ticket_links',
     'ticket_activity',
     'events',
     'job_queue',
@@ -416,49 +418,57 @@ it('lets an in-flight reply finish before removing the owner of a test chat', as
   expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
 })
 
-it('lets a status sync post its notice before deleting the paired test chat', async () => {
-  const chat = await seedChat()
-  await db
-    .update(principal)
-    .set({ testOwnerPrincipalId: createId('principal') })
-    .where(eq(principal.id, chat.visitorPrincipalId))
-  const ticket = await seedTicket(chat, true)
-  const [closed] = await db
-    .insert(ticketStatuses)
-    .values({ name: 'Closed', slug: randomUUID(), category: 'closed', position: 2 })
-    .returning()
+it.each(['direct', 'tracker'])(
+  'lets a %s status sync post its notice before deleting the paired test chat',
+  async (source) => {
+    const chat = await seedChat()
+    await db
+      .update(principal)
+      .set({ testOwnerPrincipalId: createId('principal') })
+      .where(eq(principal.id, chat.visitorPrincipalId))
+    const ticket = await seedTicket(chat, true)
+    const target = source === 'tracker' ? await seedTicket(chat, false) : ticket
+    if (source === 'tracker') {
+      await db.update(tickets).set({ type: 'tracker' }).where(eq(tickets.id, target))
+      await db.insert(ticketLinks).values({ trackerTicketId: target, linkedTicketId: ticket })
+    }
+    const [closed] = await db
+      .insert(ticketStatuses)
+      .values({ name: 'Closed', slug: randomUUID(), category: 'closed', position: 2 })
+      .returning()
 
-  let change!: Promise<void>
-  let deletion!: Promise<number>
-  try {
-    await db.transaction(async (gate) => {
-      // Stop the real sync after the ticket update, before the notice.
-      await gate.execute(sql`lock table ticket_activity in share mode`)
-      const [me] = getExecuteRows<{ pid: number }>(
-        await gate.execute(sql`select pg_backend_pid() pid`)
-      )
-      let syncPid = 0
-      change = db.transaction(async (tx) => {
-        const [writer] = getExecuteRows<{ pid: number }>(
-          await tx.execute(sql`select pg_backend_pid() pid`)
+    let change!: Promise<void>
+    let deletion!: Promise<number>
+    try {
+      await db.transaction(async (gate) => {
+        // Stop the real sync after the ticket update, before the notice.
+        await gate.execute(sql`lock table ticket_activity in share mode`)
+        const [me] = getExecuteRows<{ pid: number }>(
+          await gate.execute(sql`select pg_backend_pid() pid`)
         )
-        syncPid = writer!.pid
-        await sync.applySyncedTicketStatus(tx, ticket, closed!.id, admin.principalId!)
+        let syncPid = 0
+        change = db.transaction(async (tx) => {
+          const [writer] = getExecuteRows<{ pid: number }>(
+            await tx.execute(sql`select pg_backend_pid() pid`)
+          )
+          syncPid = writer!.pid
+          await sync.applySyncedTicketStatus(tx, target, closed!.id, admin.principalId!)
+        })
+        change.catch(() => {})
+        await blockedBy(me!.pid, 1)
+        deletion = testData.deleteTestConversations(admin)
+        deletion.catch(() => {})
+        await blockedBy(syncPid, 1)
       })
-      change.catch(() => {})
-      await blockedBy(me!.pid, 1)
-      deletion = testData.deleteTestConversations(admin)
-      deletion.catch(() => {})
-      await blockedBy(syncPid, 1)
-    })
-  } finally {
-    await Promise.allSettled([change, deletion])
+    } finally {
+      await Promise.allSettled([change, deletion])
+    }
+    await change
+    expect(await deletion).toBeGreaterThan(0)
+    expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
+    expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
   }
-  await change
-  expect(await deletion).toBeGreaterThan(0)
-  expect(await db.select().from(conversations).where(eq(conversations.id, chat.id))).toEqual([])
-  expect(await db.select().from(tickets).where(eq(tickets.id, ticket))).toEqual([])
-})
+)
 
 it('lets a ticket sync finish while the same pair is linked again', async () => {
   const chat = await seedChat()
