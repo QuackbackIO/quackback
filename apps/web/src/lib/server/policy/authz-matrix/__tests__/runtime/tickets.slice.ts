@@ -309,6 +309,12 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
       body: { content: `We are looking into it ${w.marker}` },
     }),
   }),
+  route('tickets/$ticketId.requester-messages.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await ticketParams(w)),
+      body: { content: `Still broken ${w.marker}` },
+    }),
+  }),
   route('tickets/$ticketId.note.ts', 'POST', {
     input: async (w): Promise<RouteCall> => ({
       ...(await ticketParams(w)),
