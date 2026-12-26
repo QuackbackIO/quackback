@@ -217,6 +217,15 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
+    // Deleting a message locks the conversation, then the message. Take them
+    // in the same order here, or the two can deadlock.
+    if (message.conversationId) {
+      await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, message.conversationId))
+        .for('no key update')
+    }
     const [row] = await tx
       .update(conversationMessages)
       .set({
