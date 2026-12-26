@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'crypto'
 import { config } from '@/lib/server/config'
-import { db, integrations, eq, sql } from '@/lib/server/db'
+import { db, integrations, eq } from '@/lib/server/db'
 import type { IntegrationId } from '@quackback/ids'
 
 /**
@@ -77,28 +77,6 @@ export async function clearIntegrationLastError(integrationId: IntegrationId): P
   await db
     .update(integrations)
     .set({ lastError: null, lastErrorAt: null, updatedAt: new Date() })
-    .where(eq(integrations.id, integrationId))
-}
-
-/**
- * Persist webhook ids without flipping status-sync on. Inbox enablement
- * registers the same GitHub hook for issue comments and must not imply
- * tracker status sync is configured.
- */
-export async function storeWebhookIds(
-  integrationId: IntegrationId,
-  webhookSecret: string,
-  externalWebhookId?: string
-): Promise<void> {
-  // GitHub inbox setup can race administrator edits. Merge the hook IDs on
-  // the database side without restoring an older status configuration.
-  const fields = { webhookSecret, ...(externalWebhookId ? { externalWebhookId } : {}) }
-  await db
-    .update(integrations)
-    .set({
-      config: sql`coalesce(${integrations.config}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb`,
-      updatedAt: sql`greatest(clock_timestamp(), ${integrations.updatedAt} + interval '1 millisecond')`,
-    })
     .where(eq(integrations.id, integrationId))
 }
 

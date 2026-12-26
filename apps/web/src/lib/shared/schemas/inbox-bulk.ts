@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
+import { ticketDueAtWireSchema } from '@/lib/shared/schemas/tickets'
 
 /**
  * One inbox bulk action, discriminated on `type`. Each variant maps 1:1 onto the
@@ -67,6 +68,8 @@ export const bulkTicketActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
   z.strictObject({ type: z.literal('priority'), priority: z.enum(CONVERSATION_PRIORITIES) }),
   z.strictObject({ type: z.literal('set_status'), statusId: z.string() }),
+  // dueAt: an ISO instant, or null to clear the due date.
+  z.strictObject({ type: z.literal('set_due'), dueAt: ticketDueAtWireSchema.nullable() }),
 ])
 
 /** Client-facing action shape (plain strings; the handler narrows to branded
@@ -84,7 +87,7 @@ export const bulkUpdateTicketsSchema = z.strictObject({
 })
 
 /** Gate a bulk action on the SAME permission its single-ticket fn uses:
- *  (re)assignment mirrors assignTicketFn (ticket.assign); priority/status
+ *  (re)assignment mirrors assignTicketFn (ticket.assign); priority/status/due
  *  mirror the set-status fns — same split as the conversation bulk fn's
  *  `permissionForBulkAction`. */
 export function permissionForBulkTicketAction(type: BulkTicketActionInput['type']) {
