@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
+import { createId, toUuid, type ConversationId, type PrincipalId } from '@quackback/ids'
+import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
+import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
+import {
+  conversations,
+  eq,
+  jobQueue,
+  principal,
+  sql,
+  ticketConversations,
+  ticketStatuses,
+  tickets,
+  workflowRuns,
+  workflows,
+} from '@/lib/server/db'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import type { Actor } from '@/lib/server/policy/types'
+import { resolveActorPermissions } from '@/lib/server/policy/permissions'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import { makeConditionContext } from './workflow-test-utils'
+
+const schema = 'chat_lock_' + randomUUID().replaceAll('-', '')
+const pool = postgres(requireTestDatabaseUrl(), {
+  max: 5,
+  prepare: false,
+  onnotice: () => {},
+  connection: { search_path: schema + ',public' },
+})
+const db = createDbFromSql(pool)
+const applyAction = vi.fn()
+let engine: typeof import('../workflow.engine')
+let recovery: typeof import('../workflow-recovery')
+let links: typeof import('../../tickets/ticket-conversation-link.service')
+
+const mocks: Record<string, () => object | Promise<object>> = {
+  '@/lib/server/db': async () => ({
+    ...(await vi.importActual<typeof import('@/lib/server/db')>('@/lib/server/db')),
+    db,
+  }),
+  '../action.executor': () => ({ applyAction }),
+  '@/lib/server/domains/settings/settings.office-hours': () => ({
+    getOfficeHoursSchedule: async () => ({ enabled: false, timezone: 'UTC', intervals: [] }),
+  }),
+}
+
+beforeAll(async () => {
+  // Lock order only shows between real connections, so the single
+  // transaction fixture cannot be used.
+  await pool`create schema ${pool(schema)}`
+  for (const table of [
+    'principal',
+    'conversations',
+    'conversation_messages',
+    'tickets',
+    'ticket_statuses',
+    'ticket_conversations',
+    'events',
+    'job_queue',
+    'kv_store',
+    'workflows',
+    'workflow_runs',
+    'workflow_run_events',
+  ])
+    await pool`create table ${pool(schema + '.' + table)} (like public.${pool(table)} including all)`
+  // Deleting a conversation excludes a new run through this key.
+  await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (conversation_id)
+    references ${pool(schema + '.conversations')} (id) on delete cascade`
+  for (const [path, factory] of Object.entries(mocks)) vi.doMock(path, factory)
+  engine = await import('../workflow.engine')
+  recovery = await import('../workflow-recovery')
+  links = await import('../../tickets/ticket-conversation-link.service')
+})
+beforeEach(() => {
+  applyAction.mockReset()
+  applyAction.mockResolvedValue({ label: 'ok' })
+})
+afterAll(async () => {
+  for (const path of Object.keys(mocks)) vi.doUnmock(path)
+  try {
+    await pool`drop schema if exists ${pool(schema)} cascade`
+  } finally {
+    await pool.end()
+  }
+})
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+const due = ago(-10).toISOString()
+const policy = {
+  appliedAt: ago(1).toISOString(),
+  policyId: createId('sla_policy'),
+  policyName: 'Standard',
+  pauseOnSnooze: true,
+  pauseOnPending: true,
+  pauseRevision: 0,
+}
+
+const urgent = {
+  id: 'urgent',
+  type: 'action' as const,
+  action: { type: 'set_priority' as const, priority: 'urgent' as const },
+}
+/** Assigning a team after a wait makes the start watch the team. */
+const watching = {
+  nodes: [
+    { id: 'start', type: 'trigger' as const },
+    urgent,
+    { id: 'wait', type: 'wait' as const, seconds: 600 },
+    {
+      id: 'team',
+      type: 'action' as const,
+      action: { type: 'assign_team' as const, teamId: createId('team') },
+    },
+  ],
+  edges: [
+    { from: 'start', to: 'urgent' },
+    { from: 'urgent', to: 'wait' },
+    { from: 'wait', to: 'team' },
+  ],
+}
+const plain = {
+  nodes: [{ id: 'start', type: 'trigger' as const }, urgent],
+  edges: [{ from: 'start', to: 'urgent' }],
+}
+
+async function rule(
+  graph: typeof watching | typeof plain,
+  triggerType = 'sla.approaching_breach',
+  triggerSettings = {}
+) {
+  const [row] = await db
+    .insert(workflows)
+    .values({
+      name: 'Reminder',
+      class: 'background',
+      triggerType,
+      status: 'live',
+      graph,
+      triggerSettings,
+    })
+    .returning()
+  return row!
+}
+
+async function seedChat(values: Partial<typeof conversations.$inferInsert> = {}) {
+  const [visitor] = await db
+    .insert(principal)
+    .values({ role: 'user', type: 'anonymous', createdAt: new Date() })
+    .returning()
+  const [chat] = await db
+    .insert(conversations)
+    .values({ visitorPrincipalId: visitor!.id, channel: 'messenger', ...values })
+    .returning()
+  return chat!
+}
+
+async function seedTicket(
+  chat: typeof conversations.$inferSelect,
+  linked: boolean,
+  resolved = false
+) {
+  const [status] = await db
+    .insert(ticketStatuses)
+    .values({ name: 'Open', slug: randomUUID(), category: 'open', position: 1 })
+    .returning()
+  const [ticket] = await db
+    .insert(tickets)
+    .values({
+      title: 'Refund',
+      statusId: status!.id,
+      requesterPrincipalId: chat.visitorPrincipalId,
+      slaApplied: {
+        ...policy,
+        timeToResolveDueAt: due,
+        ...(resolved ? { resolvedAt: ago(0).toISOString() } : {}),
+      },
+    })
+    .returning()
+  if (linked)
+    await db
+      .insert(ticketConversations)
+      .values({ ticketId: ticket!.id, conversationId: chat.id, ticketType: 'customer' })
+  return ticket!.id
+}
+
+function warning(
+  chat: ConversationId,
+  clock: SlaApproachingBreachEvent['data']['clock'],
+  ticketId?: string
+) {
+  return {
+    id: randomUUID(),
+    type: 'sla.approaching_breach',
+    timestamp: new Date().toISOString(),
+    data: { clock, conversationId: chat, ticketId, dueAt: due },
+  } as unknown as SlaApproachingBreachEvent
+}
+
+/** Sign-in and permanent deletion both take the conversation first, then
+ * its runs, then its tickets. A writer that waits for either of the first
+ * two must not hold a ticket. */
+async function whileChatIsHeld<T>(chat: ConversationId, start: () => Promise<T>) {
+  let result!: Promise<T>
+  await db.transaction(async (tx) => {
+    await tx.select().from(conversations).where(eq(conversations.id, chat)).for('update')
+    const [me] = getExecuteRows<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() pid`))
+    // Pause a recovery that has already changed its run, just before it commits.
+    await tx.execute(sql`lock table workflow_run_events in access exclusive mode`)
+    result = start()
+    result.catch(() => {})
+    await blockedBy(me!.pid, 1)
+    await tx.execute(sql`set local lock_timeout='500ms'`)
+    const id = toUuid(chat)
+    await tx.execute(sql`update workflow_runs set ended_at=ended_at where conversation_id=${id}`)
+    await tx.execute(sql`update tickets set title='moved' where requester_principal_id=
+      (select visitor_principal_id from conversations where id=${id})`)
+    await tx.execute(
+      sql`update ticket_conversations set created_at=created_at where conversation_id=${id}`
+    )
+  })
+  return result
+}
+
+async function blockedBy(pid: number, count: number) {
+  await vi.waitFor(
+    async () => {
+      const rows =
+        await pool`select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`
+      expect(rows.length).toBeGreaterThanOrEqual(count)
+    },
+    { timeout: 5000 }
+  )
+}
+
+it.each([
+  ['a resolution reminder', plain],
+  ['a resolution reminder that later assigns a team', watching],
+] as const)('starts %s without holding the ticket', async (_name, graph) => {
+  const chat = await seedChat()
+  const ticket = await seedTicket(chat, true)
+  const workflow = await rule(graph)
+  const run = await whileChatIsHeld(chat.id, () =>
+    engine.runWorkflow(workflow, makeConditionContext(), {
+      conversationId: chat.id,
+      slaWarning: warning(chat.id, 'time_to_resolve', ticket),
+    })
+  )
+  expect(run?.state).toBe(graph === plain ? 'done' : 'waiting')
+})
+
+it('links a ticket without holding it', async () => {
+  const chat = await seedChat()
+  const ticket = await seedTicket(chat, false)
+  const admin: Actor = {
+    principalId: createId('principal') as PrincipalId,
+    role: 'admin',
+    principalType: 'user',
+    segmentIds: new Set(),
+    permissions: resolveActorPermissions('admin'),
+  }
+  await whileChatIsHeld(chat.id, () => links.linkTicketToConversation(ticket, chat.id, admin))
+  const linked = await db
+    .select()
+    .from(ticketConversations)
+    .where(eq(ticketConversations.ticketId, ticket))
+  expect(linked).toMatchObject([{ conversationId: chat.id }])
+})
+
+it('retires a reminder that no longer applies without holding its ticket', async () => {
+  const chat = await seedChat()
+  const ticket = await seedTicket(chat, true, true)
+  const workflow = await rule(plain)
+  const [job] = await db
+    .insert(jobQueue)
+    .values({
+      jobId: randomUUID(),
+      queue: 'workflow-dispatch',
+      payload: {},
+      status: 'running',
+      leaseToken: randomUUID(),
+      lockedUntil: ago(-10),
+      attempts: 2,
+      maxAttempts: 3,
+    })
+    .returning()
+  const jobId = String(job!.id)
+  const [run] = await db
+    .insert(workflowRuns)
+    .values({
+      workflowId: workflow.id,
+      conversationId: chat.id,
+      customerFacing: false,
+      state: 'running',
+      graph: plain,
+      cursor: {
+        checkpoint: {
+          jobId,
+          token: randomUUID(),
+          next: 0,
+          plan: { status: 'done', actions: [urgent.action], visitedNodeIds: ['start', 'urgent'] },
+        },
+      },
+    })
+    .returning()
+  await whileChatIsHeld(chat.id, () =>
+    recovery.recoverJobRun(
+      { ...job!, id: jobId, payload: {} } as unknown as Parameters<
+        typeof recovery.recoverJobRun
+      >[0],
+      run!.id,
+      warning(chat.id, 'time_to_resolve', ticket)
+    )
+  )
+  const [after] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, run!.id))
+  expect(after!.state).toBe('interrupted')
+  expect(applyAction).not.toHaveBeenCalled()
+})
+
+it.each(['deadline', 'silence'] as const)(
+  'starts two %s reminders that watch the same team',
+  async (kind) => {
+    const chat = await seedChat({
+      lastMessageAt: ago(120),
+      waitingSince: null,
+      slaApplied: { ...policy, firstResponseDueAt: due },
+    })
+    const rules =
+      kind === 'deadline'
+        ? [await rule(watching), await rule(watching)]
+        : [1, 2].map(() =>
+            rule(watching, 'conversation.customer_unresponsive', {
+              inactivityMinutes: 60,
+              inactivitySeconds: 3600,
+            })
+          )
+    let runs: ReturnType<typeof engine.runWorkflow>[] = []
+    await db.transaction(async (tx) => {
+      // Both starts read messages after their first lock on the chat.
+      await tx.execute(sql`lock table conversation_messages in access exclusive mode`)
+      runs = (await Promise.all(rules)).map((workflow) =>
+        engine.runWorkflow(workflow, makeConditionContext(), {
+          conversationId: chat.id,
+          ...(kind === 'deadline'
+            ? { slaWarning: warning(chat.id, 'first_response') }
+            : { silenceSinceAt: chat.lastMessageAt!.toISOString() }),
+        })
+      )
+      for (const run of runs) run.catch(() => {})
+      await vi.waitFor(
+        async () => {
+          const waiting = await pool`select 1 from pg_stat_activity
+            where datname=current_database() and cardinality(pg_blocking_pids(pid)) > 0`
+          expect(waiting.length).toBeGreaterThanOrEqual(2)
+        },
+        { timeout: 5000 }
+      )
+    })
+    expect((await Promise.all(runs)).map((run) => run?.state)).toEqual(['waiting', 'waiting'])
+  }
+)
