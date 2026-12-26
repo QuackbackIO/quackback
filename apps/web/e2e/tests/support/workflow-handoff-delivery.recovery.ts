@@ -1,6 +1,6 @@
 /** Compare the public handoff with the dispatch event and target team.
  * A local classifier's pending reply lets us stop the worker at a real boundary. */
-import { toUuid, type ConversationId } from '@quackback/ids'
+import { fromUuid, toUuid, type ConversationId } from '@quackback/ids'
 import {
   conversationRow,
   messagesOf,
@@ -638,7 +638,10 @@ for (const order of [
           const prior = await heldDispatch(chat, 'assistant.handed_off')
           const [job] =
             await sql`SELECT payload->'event' AS event FROM job_queue WHERE job_id=${prior.job_id}`
-          expect(job.event).toHaveProperty('handoffRunId', first ? null : waiting.id)
+          expect(job.event).toHaveProperty(
+            'handoffRunId',
+            first ? null : fromUuid('workflow_run', waiting.id)
+          )
           expect(job.event.data).not.toHaveProperty('handoffRunId')
           if (!first || slow) expect(BigInt(prior.sequence)).toBeGreaterThan(through)
           expect(await count()).toBe(1)
