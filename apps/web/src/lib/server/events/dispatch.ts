@@ -896,6 +896,7 @@ async function dispatchSlaTimer(event: EventData, tx?: Transaction) {
   if (!tx) return dispatchEvent(event, { rethrow: true })
   try {
     await tx.transaction((inner) => dispatchConversationEvent(event, inner))
+    return 'saved'
   } catch (err) {
     if (!isUniqueViolation(err)) throw err
     const cause = (err instanceof Error ? (err.cause ?? err) : err) as {
@@ -903,22 +904,42 @@ async function dispatchSlaTimer(event: EventData, tx?: Transaction) {
       constraint_name?: string
     }
     if ((cause.constraint ?? cause.constraint_name) !== 'events_dedupe_idx') throw err
+    return 'duplicate'
   }
 }
 
 export async function dispatchSlaApproachingBreach(
   id: string,
   payload: SlaTimerPayload,
-  tx?: Transaction
+  tx?: Transaction,
+  clock?: { policyId: string; origin: string; cycle: string | null }
 ) {
-  await dispatchSlaTimer(
-    {
-      ...timerEventEnvelope(id),
-      type: 'sla.approaching_breach',
-      data: payload,
-    },
-    tx
+  const event = {
+    ...timerEventEnvelope(id),
+    type: 'sla.approaching_breach',
+    data: payload,
+  } as const
+  const result = await dispatchSlaTimer(event, tx)
+  if (result !== 'duplicate' || !tx || !clock) return
+
+  // Try the original key first, even during a rolling upgrade. Its unique
+  // index also waits for a concurrent writer. An event on or after this
+  // clock started only needs its lost marker repaired. An earlier event
+  // belongs to a different question or policy with the same deadline.
+  const { and, eq, events } = await import('@/lib/server/db')
+  const [prior] = await tx
+    .select({ at: events.occurredAt })
+    .from(events)
+    .where(and(eq(events.type, event.type), eq(events.dedupeKey, id)))
+  if (!prior) throw new Error('Cannot identify the previous SLA warning')
+  if (
+    prior.at.getTime() >=
+    Math.max(Date.parse(clock.origin), Date.parse(clock.cycle ?? clock.origin))
   )
+    return
+
+  const key = `${id}:${clock.policyId}:${clock.origin}:${clock.cycle ?? ''}`
+  await dispatchSlaTimer({ ...event, id: key }, tx)
 }
 
 // Propagate write errors so the sweep can leave the breach marker unset.

@@ -33,6 +33,10 @@ vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
 }))
 
 import { createSlaPolicy } from '@/lib/server/domains/sla/sla-policy.service'
+import {
+  claimSlaTimerTriggerMarker,
+  sweepApproachingSlaBreaches,
+} from '@/lib/server/domains/sla/sla.sweep'
 import { applySlaToConversation } from '@/lib/server/domains/sla/sla.service'
 import { createWorkflow, setWorkflowStatus } from '../workflow.service'
 import { kvDel, kvSet } from '@/lib/server/kv/pg-kv'
@@ -250,6 +254,71 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
       .where(eq(conversations.id, id))
     expect(row.marker).toBe(at.toISOString())
     expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+  })
+
+  for (const previous of [null, '2026-01-05T10:10:00.000Z']) {
+    it(`rejects a scan of the previous question at the same deadline (cycle ${previous})`, async () => {
+      const id = await seedDueAtEleven()
+      const at = new Date('2026-01-05T10:50:00Z')
+      const ask = (cycle: string | null) =>
+        testDb
+          .update(conversations)
+          .set({
+            slaApplied: sql`${conversations.slaApplied} || ${JSON.stringify({
+              firstResponseAt: '2026-01-05T10:06:00.000Z',
+              nextResponseCycleAt: cycle,
+              nextResponseDueAt: '2026-01-05T11:00:00.000Z',
+            })}::jsonb`,
+          })
+          .where(eq(conversations.id, id))
+
+      await ask(previous)
+      const [stale] = await sweepApproachingSlaBreaches(15, at)
+      expect(stale.clock).toBe('next_response')
+      await ask('2026-01-05T10:22:00.000Z')
+      expect(await claimSlaTimerTriggerMarker(stale, 'warning', at)).toBe(false)
+      await sweepSlaTimerTriggers(at)
+      expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+    })
+  }
+
+  it('rolls back the marker on a failed replacement and reuses a committed retry', async () => {
+    const id = await seedDueAtEleven()
+    const at = new Date('2026-01-05T10:50:00Z')
+    const previous = `timer:sla.approaching_breach:${id}:first_response:2026-01-05T11:00:00.000Z`
+    await sweepSlaTimerTriggers(at)
+    await testDb
+      .update(events)
+      .set({ occurredAt: new Date('2026-01-05T09:55:00Z') })
+      .where(eq(events.dedupeKey, previous))
+    const loseMarker = () =>
+      testDb
+        .update(conversations)
+        .set({ slaApplied: sql`${conversations.slaApplied} - 'firstResponseWarningFiredAt'` })
+        .where(eq(conversations.id, id))
+    await loseMarker()
+    const outbox = await import('@/lib/server/events/outbox-dispatch')
+    const original = outbox.writeEventToOutbox
+    const write = vi
+      .spyOn(outbox, 'writeEventToOutbox')
+      .mockImplementation(async (event, ...args) => {
+        if (event.id.startsWith(previous + ':')) throw new Error('failed replacement event')
+        return original(event, ...args)
+      })
+    try {
+      await sweepSlaTimerTriggers(at)
+      expect(write).toHaveBeenCalledTimes(2)
+    } finally {
+      write.mockRestore()
+    }
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(1)
+    expect(await sweepApproachingSlaBreaches(15, at)).toHaveLength(1)
+    await sweepSlaTimerTriggers(at)
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(2)
+    await loseMarker()
+    await sweepSlaTimerTriggers(at)
+    expect(await slaEventsFor(id, 'sla.approaching_breach')).toHaveLength(2)
+    expect(await sweepApproachingSlaBreaches(15, at)).toHaveLength(0)
   })
 
   it('fires the breach once when no workflow listens', async () => {

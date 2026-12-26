@@ -1571,7 +1571,8 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00.000Z',
         },
-        expect.anything()
+        expect.anything(),
+        { policyId: candidate.policyId, origin: candidate.appliedAt, cycle: null }
       )
       const tx = dispatchSlaApproachingBreach.mock.calls[0][2]
       expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now, tx)

@@ -19,7 +19,7 @@
  *    conversation warning with its marker in the same transaction.
  */
 import { db, and, inArray, isNotNull, sql, conversations } from '@/lib/server/db'
-import { SLA_CLOCKS } from './sla-clock-fields'
+import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { ConversationId, SlaPolicyId } from '@quackback/ids'
 import type { EventConversationRef } from '@/lib/server/events/types'
@@ -171,7 +171,8 @@ async function claimSlaClockMarker(
   markerField: keyof SlaApplied,
   dueAt: string,
   at: Date,
-  executor: StampExecutor = db
+  executor: StampExecutor = db,
+  identity: Partial<Record<keyof SlaApplied, string | null>> = {}
 ): Promise<boolean> {
   return commitStamp(
     conversationId,
@@ -180,7 +181,7 @@ async function claimSlaClockMarker(
     { appliedAt, pausedAt: null },
     {
       unsetFields: [markerField, clock.settledField],
-      pinnedFields: { [clock.dueField]: dueAt },
+      pinnedFields: { [clock.dueField]: dueAt, ...identity },
     },
     executor
   )
@@ -294,6 +295,8 @@ export interface SlaTimerTriggerCandidate {
   clock: 'first_response' | 'next_response' | 'resolution'
   dueAt: string
   appliedAt: string
+  // Only next-response warnings can continue across a handoff reapplication.
+  nextResponse?: { origin: string; cycle: string | null }
 }
 
 /**
@@ -303,7 +306,7 @@ export interface SlaTimerTriggerCandidate {
  * Breach callers still claim after dispatch.
  */
 export async function claimSlaTimerTriggerMarker(
-  candidate: Pick<SlaTimerTriggerCandidate, 'conversationId' | 'clock' | 'dueAt' | 'appliedAt'>,
+  candidate: Omit<SlaTimerTriggerCandidate, 'conversation'>,
   marker: 'warning' | 'breach',
   at: Date,
   executor: StampExecutor = db
@@ -317,7 +320,16 @@ export async function claimSlaTimerTriggerMarker(
     marker === 'warning' ? clock.warningMarkerField : clock.breachMarkerField,
     candidate.dueAt,
     at,
-    executor
+    executor,
+    marker === 'warning'
+      ? {
+          policyId: candidate.policyId,
+          // Two questions outside office hours can have the same due date.
+          ...(candidate.clock === 'next_response'
+            ? { nextResponseCycleAt: candidate.nextResponse?.cycle ?? null }
+            : {}),
+        }
+      : {}
   )
 }
 
@@ -365,6 +377,14 @@ export async function sweepApproachingSlaBreaches(
         policyId: applied.policyId,
         clock: clock.clock,
         dueAt,
+        ...(clock.clock === 'next_response'
+          ? {
+              nextResponse: {
+                origin: warningAppliedAt(clock.clock, applied),
+                cycle: applied.nextResponseCycleAt ?? null,
+              },
+            }
+          : {}),
         appliedAt: applied.appliedAt,
       })
     }

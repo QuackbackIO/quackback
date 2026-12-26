@@ -283,6 +283,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'next_response',
           dueAt: '2026-01-05T14:33:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          nextResponse: { origin: '2026-01-05T10:00:00.000Z', cycle: '2026-01-05T12:33:00.000Z' },
         },
       ])
     })

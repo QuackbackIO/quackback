@@ -817,3 +817,250 @@ for (const write of ['marker', 'event'] as const) {
     }
   )
 }
+
+// Office hours affect other tests in this worker. Use fixture teardown so
+// restoration has its own time budget if the test or server times out.
+const outsideHours = test.extend<{ hoursAdmin: APIRequestContext }>({
+  hoursAdmin: async ({ request, newTeammate, playwright }, use) => {
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const read = () => fnOk(admin, 'fetchOfficeHoursFn', undefined, { method: 'GET' })
+    const previous = await read()
+    try {
+      await use(admin)
+    } finally {
+      try {
+        await app.start(request)
+        await fnOk(admin, 'updateOfficeHoursFn', previous)
+        expect(await read()).toEqual(previous)
+      } finally {
+        await admin.dispose()
+      }
+    }
+  },
+})
+
+// A first answer settles only the question it answers. A second question
+// before the next opening can have exactly the same next-response deadline.
+for (const again of [false, true]) {
+  outsideHours(
+    'a five-minute warning outside office hours ' +
+      (again ? 'belongs to the new question' : 'fires once for the same question'),
+    async ({ request, playwright, marker, hoursAdmin: admin }) => {
+      test.setTimeout(120_000)
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      const policy = await createSlaPolicy(admin, {
+        name: marker,
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 600,
+        timeToCloseTargetSecs: 14400,
+      })
+      try {
+        const opening = await openSoon(admin)
+        await withWorkflows(
+          [
+            rule(customer.email, 'conversation.created', {
+              type: 'apply_sla',
+              target: 'conversation',
+              policyId: policy.id,
+            }),
+            rule(
+              customer.email,
+              'sla.approaching_breach',
+              { type: 'add_note', body: 'Due in 5 minutes' },
+              5
+            ),
+          ],
+          async ([apply, warn]) => {
+            const { id: chat, uuid } = await startPortalConversation(
+              visitor,
+              customer,
+              'Can you send the invoice?'
+            )
+            await waitForRun(chat, apply, 'done')
+            const answer = (content: string) =>
+              fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content })
+            const ask = (content: string) =>
+              fnOk(visitor, 'sendConversationMessageFn', { conversationId: chat, content })
+            await answer('The invoice is under Billing.')
+            await waitForStamp(uuid, 'the first reply', (s) => !!s.firstResponseAt)
+            await ask('Can I change the billing address?')
+            const first = await waitForStamp(
+              uuid,
+              'the address question',
+              (s) => !!s.nextResponseCycleAt && !!s.nextResponseDueAt
+            )
+            const due = opening.getTime() + 10 * 60_000
+            expect(first.nextResponseDueAt).toBe(new Date(due).toISOString())
+            await runSweep(request, 'workflow-sweep')
+            await dispatch(chat, 'succeeded')
+            await warningTimer(chat, 'pending')
+            await app.crash()
+            await app.start(request)
+            if (again) {
+              await answer('Yes, select Edit address.')
+              await waitForStamp(uuid, 'the address reply', (s) => !!s.nextResponseAt)
+              await ask('Will the receipt go to my new address?')
+              const second = await waitForStamp(
+                uuid,
+                'the receipt question',
+                (s) =>
+                  !!s.nextResponseCycleAt &&
+                  s.nextResponseCycleAt !== first.nextResponseCycleAt &&
+                  !s.nextResponseAt
+              )
+              expect(second.nextResponseDueAt).toBe(first.nextResponseDueAt)
+              expect(second.nextResponseWarningFiredAt).toBeFalsy()
+            }
+            await runSweep(request, 'workflow-sweep')
+            const warnings =
+              await supportDb()`SELECT event_id FROM events WHERE type='sla.approaching_breach'
+        AND entity_id=${chat} AND payload->>'clock'='next_response' ORDER BY occurred_at, id`
+            expect(warnings).toHaveLength(again ? 2 : 1)
+            const latest = warnings[again ? 1 : 0].event_id
+            const timer = async () => {
+              const [job] =
+                await supportDb()`SELECT status,payload#>'{progress,skippedWarnings}' AS skipped
+        FROM job_queue WHERE queue='workflow-sla-warning' AND payload#>>'{event,id}'=${latest}`
+              return job
+            }
+            await expect
+              .poll(async () => (await timer())?.status, { timeout: 15000 })
+              .toBe('pending')
+            expect(await notes(chat)).toEqual([])
+            const asOf = new Date(due - 4 * 60_000)
+            await runSweep(request, 'workflow-sweep', { asOf })
+            await waitForRun(chat, warn, 'done')
+            await expect
+              .poll(async () => (await timer())?.status, { timeout: 15000 })
+              .toBe('succeeded')
+            expect((await timer()).skipped?.[warn]).toBeUndefined()
+            await runSweep(request, 'workflow-sweep', { asOf })
+            expect(await runsFor(chat, warn)).toHaveLength(1)
+            expect(await notes(chat)).toEqual(['Due in 5 minutes'])
+          }
+        )
+      } finally {
+        await Promise.all([visitor.dispose(), fnOk(admin, 'archiveSlaPolicyFn', { id: policy.id })])
+      }
+    }
+  )
+}
+
+async function openSoon(admin: APIRequestContext) {
+  // Put opening 3–4 minutes ahead. The shared ten-minute clock is
+  // within the default 15-minute alert, before this rule's five-minute lead.
+  // Keep the whole interval on one local day even near UTC midnight.
+  const opening = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 4 * 60_000)
+  const evening = opening.getUTCHours() >= 18
+  const local = new Date(opening.getTime() - (evening ? 10 : 0) * 3600_000)
+  await fnOk(admin, 'updateOfficeHoursFn', {
+    enabled: true,
+    timezone: evening ? 'Etc/GMT+10' : 'UTC',
+    intervals: [{ day: local.getUTCDay(), start: local.toISOString().slice(11, 16), end: '23:59' }],
+    holidays: [],
+  })
+  return opening
+}
+
+// An older worker could commit an event before saving the marker. A retry
+// must recognise that event. B and then A again are new applications,
+// even though office hours align all three first-response deadlines.
+outsideHours(
+  'a five-minute warning outside office hours survives policy changes',
+  async ({ request, playwright, marker, hoursAdmin: admin }) => {
+    test.setTimeout(120000)
+    const customer = await seedPerson(marker, 'customer')
+    const visitor = await apiAs(playwright, customer)
+    const policy = (name: string) =>
+      createSlaPolicy(admin, {
+        name: name + ' ' + marker,
+        firstResponseTargetSecs: 600,
+        timeToCloseTargetSecs: 14400,
+      })
+    const a = await policy('Standard')
+    const b = await policy('Priority')
+    const apply = (id: string) => ({ type: 'apply_sla', target: 'conversation', policyId: id })
+    const use = (id: string) => ({
+      ...rule(customer.email, 'assistant.handed_off', apply(id)),
+      name: 'Use ' + id,
+    })
+    try {
+      const opening = await openSoon(admin)
+      const due = opening.getTime() + 600000
+      await withWorkflows(
+        [
+          rule(customer.email, 'conversation.created', apply(a.id)),
+          use(b.id),
+          use(a.id),
+          rule(
+            customer.email,
+            'sla.approaching_breach',
+            { type: 'add_note', body: 'Due in 5 minutes' },
+            5
+          ),
+        ],
+        async ([start, priority, standard, warn]) => {
+          const { id: chat, uuid } = await startPortalConversation(
+            visitor,
+            customer,
+            'Can you check my receipt?'
+          )
+          await waitForRun(chat, start, 'done')
+          const events =
+            () => supportDb()`SELECT event_id FROM events WHERE type='sla.approaching_breach'
+      AND entity_id=${chat} AND payload->>'clock'='first_response' ORDER BY occurred_at,id`
+          const expectWarnings = async (count: number) => {
+            await runSweep(request, 'workflow-sweep')
+            const rows = await events()
+            expect(rows).toHaveLength(count)
+            const id = rows.at(-1)!.event_id
+            await pollFor(
+              'the latest warning timer',
+              async () =>
+                (
+                  await supportDb()`SELECT job_id FROM job_queue
+    WHERE queue='workflow-sla-warning' AND status='pending' AND payload#>>'{event,id}'=${id}`
+                )[0]
+            )
+          }
+          const initial = await slaStampOf(uuid)
+          expect(initial?.firstResponseDueAt).toBe(new Date(due).toISOString())
+          await expectWarnings(1)
+          await setStampFields('conversations', uuid, { firstResponseWarningFiredAt: null })
+          await app.crash()
+          await app.start(request)
+          await expectWarnings(1)
+          expect((await slaStampOf(uuid))?.firstResponseWarningFiredAt).toBeTruthy()
+          let previous = initial!.appliedAt
+          for (const [workflowId, policyId, count] of [
+            [priority, b.id, 2],
+            [standard, a.id, 3],
+          ] as const) {
+            const result = await fnOk(admin, 'runWorkflowManuallyFn', {
+              conversationId: chat,
+              workflowId,
+            })
+            expect(result).toMatchObject({ ok: true, state: 'done' })
+            const stamp = await slaStampOf(uuid)
+            expect(stamp?.policyId).toBe(policyId)
+            expect(stamp?.appliedAt).not.toBe(previous)
+            previous = stamp!.appliedAt
+            expect(stamp?.firstResponseDueAt).toBe(initial?.firstResponseDueAt)
+            await expectWarnings(count)
+          }
+          const asOf = new Date(due - 4 * 60000)
+          await runSweep(request, 'workflow-sweep', { asOf })
+          await waitForRun(chat, warn, 'done')
+          await runSweep(request, 'workflow-sweep', { asOf })
+          expect(await events()).toHaveLength(3)
+          expect(await runsFor(chat, warn)).toHaveLength(1)
+          expect(await notes(chat)).toEqual(['Due in 5 minutes'])
+        }
+      )
+    } finally {
+      await visitor.dispose()
+      for (const { id } of [a, b]) await fnOk(admin, 'archiveSlaPolicyFn', { id })
+    }
+  }
+)
