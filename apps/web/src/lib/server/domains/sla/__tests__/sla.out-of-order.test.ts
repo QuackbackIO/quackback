@@ -49,7 +49,11 @@ import {
   resumeSlaFromSnooze,
   type SlaApplied,
 } from '../sla.service'
-import { sweepOverdueSlaBreaches } from '../sla.sweep'
+import {
+  claimSlaTimerTriggerMarker,
+  sweepApproachingSlaBreaches,
+  sweepOverdueSlaBreaches,
+} from '../sla.sweep'
 import { recordSlaFromEvent } from '../sla.event-hooks'
 import { recordStatusChange } from './status-history'
 
@@ -508,6 +512,60 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
       fromAssistantHandoff: true,
     })
   }
+
+  it.each(['reply', 'close', 'handoff'] as const)(
+    'checks saved replies and closes before keeping a warning marker (%s)',
+    async (action) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      const [schedule] = await testDb
+        .insert(officeHoursSchedules)
+        .values({
+          timezone: 'UTC',
+          intervals: [{ day: 1, start: '11:00', end: '17:00' }],
+          holidays: [],
+        })
+        .returning()
+      const policy = await createSlaPolicy({
+        officeHoursScheduleId: schedule.id,
+        name: 'Refunds ' + suffix(),
+        firstResponseTargetSecs: 600,
+        timeToCloseTargetSecs: 900,
+      })
+      if (action === 'handoff') await handoff(thread)
+      const apply = (when: string) =>
+        action === 'handoff'
+          ? applySlaToConversation(id, policy.id, at(when), { fromAssistantHandoff: true })
+          : applySlaToConversation(id, policy.id, at(when))
+      await apply('10:30')
+      const scanned = await sweepApproachingSlaBreaches(60, at('10:35'))
+      expect(scanned).toHaveLength(2)
+      for (const c of scanned) {
+        expect(await claimSlaTimerTriggerMarker(c, 'warning', at('10:35'))).toBe(true)
+      }
+
+      // Reapply twice. Neither the first nor the more recent application
+      // time should replace the earlier warning on a continuing clock.
+      await apply('10:40')
+      if (action === 'reply') await write(thread, 'agent', '10:45')
+      if (action === 'close') {
+        await recordStatusChange('conversation', id, 'open', 'closed', at('10:45'))
+        await recordStatusChange('conversation', id, 'closed', 'open', at('10:46'))
+      }
+      await apply('10:50')
+      const current = await stampOf(id)
+      expect(current.appliedAt).toBe(iso('10:50'))
+      expect(current.firstResponseWarningOrigin).toBe(action === 'reply' ? undefined : iso('10:30'))
+      expect(current.resolutionWarningOrigin).toBe(action === 'close' ? undefined : iso('10:30'))
+      const newWarnings = await sweepApproachingSlaBreaches(60, at('10:51'))
+      expect(newWarnings.map((c) => c.clock)).toEqual(
+        action === 'reply' ? ['first_response'] : action === 'close' ? ['resolution'] : []
+      )
+      for (const c of scanned) {
+        expect(await claimSlaTimerTriggerMarker(c, 'warning', at('10:52'))).toBe(false)
+      }
+    }
+  )
 
   it('ignores replies before the latest handoff and keeps the actual application time', async () => {
     const thread = await seedThread()

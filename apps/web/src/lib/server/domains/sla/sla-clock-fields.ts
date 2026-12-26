@@ -30,13 +30,19 @@ export const SLA_CLOCKS = [
   },
 ] as const
 
-/** Reapplying a handoff policy can keep the same unanswered question.
- * Its scheduled warnings belong to the original clock. */
+// A continuing warning belongs to the original clock. Other SLA writes
+// still use the latest application as their concurrency check.
 export function warningAppliedAt(
   clock: string,
-  stamp: { appliedAt: string; nextResponseWarningOrigin?: string | null }
+  stamp: {
+    appliedAt: string
+    firstResponseWarningOrigin?: string | null
+    nextResponseWarningOrigin?: string | null
+    resolutionWarningOrigin?: string | null
+  }
 ) {
-  return clock === 'next_response'
-    ? (stamp.nextResponseWarningOrigin ?? stamp.appliedAt)
-    : stamp.appliedAt
+  if (clock === 'first_response') return stamp.firstResponseWarningOrigin ?? stamp.appliedAt
+  if (clock === 'next_response') return stamp.nextResponseWarningOrigin ?? stamp.appliedAt
+  if (clock === 'resolution') return stamp.resolutionWarningOrigin ?? stamp.appliedAt
+  return stamp.appliedAt
 }

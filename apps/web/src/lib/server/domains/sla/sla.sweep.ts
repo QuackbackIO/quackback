@@ -295,8 +295,8 @@ export interface SlaTimerTriggerCandidate {
   clock: 'first_response' | 'next_response' | 'resolution'
   dueAt: string
   appliedAt: string
-  // Only next-response warnings can continue across a handoff reapplication.
-  nextResponse?: { origin: string; cycle: string | null }
+  // Only the warning uses the original start. Claims use appliedAt.
+  warning?: { origin: string; cycle: string | null }
 }
 
 /**
@@ -326,7 +326,7 @@ export async function claimSlaTimerTriggerMarker(
           policyId: candidate.policyId,
           // Two questions outside office hours can have the same due date.
           ...(candidate.clock === 'next_response'
-            ? { nextResponseCycleAt: candidate.nextResponse?.cycle ?? null }
+            ? { nextResponseCycleAt: candidate.warning?.cycle ?? null }
             : {}),
         }
       : {}
@@ -377,14 +377,10 @@ export async function sweepApproachingSlaBreaches(
         policyId: applied.policyId,
         clock: clock.clock,
         dueAt,
-        ...(clock.clock === 'next_response'
-          ? {
-              nextResponse: {
-                origin: warningAppliedAt(clock.clock, applied),
-                cycle: applied.nextResponseCycleAt ?? null,
-              },
-            }
-          : {}),
+        warning: {
+          origin: warningAppliedAt(clock.clock, applied),
+          cycle: clock.clock === 'next_response' ? (applied.nextResponseCycleAt ?? null) : null,
+        },
         appliedAt: applied.appliedAt,
       })
     }

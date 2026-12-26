@@ -616,8 +616,8 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
           tx,
           {
             policyId: c.policyId,
-            origin: c.nextResponse?.origin ?? c.appliedAt,
-            cycle: c.nextResponse?.cycle ?? null,
+            origin: c.warning?.origin ?? c.appliedAt,
+            cycle: c.warning?.cycle ?? null,
           }
         )
         return true

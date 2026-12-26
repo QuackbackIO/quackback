@@ -1064,3 +1064,184 @@ outsideHours(
     }
   }
 )
+
+// Opening time aligns both applications. The wider window runs in real
+// time, so it cannot be rescued by a later sweep of the private timer.
+for (const [clock, target, deadline, markerField] of [
+  [
+    'first_response',
+    'firstResponseTargetSecs',
+    'firstResponseDueAt',
+    'firstResponseWarningFiredAt',
+  ],
+  ['resolution', 'timeToCloseTargetSecs', 'timeToCloseDueAt', 'resolutionWarningFiredAt'],
+] as const) {
+  for (const mode of [
+    'pending',
+    'delivered',
+    'lost marker',
+    'replaced',
+    'settled',
+    'snoozed',
+  ] as const) {
+    outsideHours(
+      'reapplying one policy outside hours (' + clock + ', ' + mode + ')',
+      async ({ request, playwright, marker, hoursAdmin: admin }) => {
+        test.setTimeout(150000)
+        const customer = await seedPerson(marker, 'customer')
+        const visitor = await apiAs(playwright, customer)
+        const same = await createSlaPolicy(admin, { name: 'Refunds ' + marker, [target]: 600 })
+        const other = await createSlaPolicy(admin, { name: 'Returns ' + marker, [target]: 600 })
+        const apply = (policyId: string) => ({
+          type: 'apply_sla',
+          target: 'conversation',
+          policyId,
+        })
+        const note = (n: number) =>
+          rule(
+            customer.email,
+            'sla.approaching_breach',
+            { type: 'add_note', body: 'Due in ' + n + ' minutes' },
+            n
+          )
+        const manual = (policyId: string) => ({
+          ...rule(customer.email, 'assistant.handed_off', apply(policyId)),
+          name: 'Use ' + policyId,
+        })
+        try {
+          const opening = await openSoon(admin)
+          let due = opening.getTime() + 600000
+          await withWorkflows(
+            [
+              rule(customer.email, 'conversation.created', apply(same.id)),
+              manual(same.id),
+              manual(other.id),
+              note(15),
+              note(5),
+            ],
+            async ([start, repeat, replace, early, late]) => {
+              const { id: chat, uuid } = await startPortalConversation(
+                visitor,
+                customer,
+                'Will you refund this duplicate payment?'
+              )
+              await waitForRun(chat, start, 'done')
+              const events =
+                async () => supportDb()`SELECT event_id FROM events WHERE type='sla.approaching_breach'
+             AND entity_id=${chat} AND payload->>'clock'=${clock}`
+              const scan = async () => {
+                await runSweep(request, 'workflow-sweep')
+                // Wait for dispatch even on the duplicate-event path. One
+                // immediate action and a private timer belong to each event.
+                const rows = await events()
+                expect(rows.length).toBeGreaterThan(0)
+                await pollFor('all warning dispatches', async () => {
+                  const done =
+                    await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+                AND status='succeeded' AND payload#>>'{event,type}'='sla.approaching_breach'
+                AND payload#>>'{event,data,conversationId}'=${chat} AND payload#>>'{event,data,clock}'=${clock}`
+                  return done.length === rows.length ? done : null
+                })
+              }
+              const timers = async () => {
+                const asOf = new Date(due - 4 * 60000)
+                await runSweep(request, 'workflow-sweep', { asOf })
+                await pollFor('private timers processed', async () => {
+                  const rows = await supportDb()`SELECT status FROM job_queue
+                 WHERE queue='workflow-sla-warning' AND payload#>>'{event,data,conversationId}'=${chat}
+                 AND payload#>>'{event,data,clock}'=${clock}`
+                  return rows.length > 0 && rows.every((j) => j.status === 'succeeded')
+                    ? rows
+                    : null
+                })
+              }
+              const initial = await slaStampOf(uuid)
+              expect(initial?.[deadline]).toBe(new Date(due).toISOString())
+              await scan()
+              expect(await runsFor(chat, early)).toHaveLength(1)
+              expect(await runsFor(chat, late)).toHaveLength(0)
+              if (mode === 'delivered') {
+                await timers()
+                expect(await runsFor(chat, late)).toHaveLength(1)
+              }
+              if (mode === 'lost marker') {
+                await setStampFields('conversations', uuid, { [markerField]: null })
+                await app.crash()
+                await app.start(request)
+              }
+              if (mode === 'snoozed') {
+                await fnOk(admin, 'snoozeConversationFn', {
+                  conversationId: chat,
+                  until: minutesFromNow(60).toISOString(),
+                })
+                await waitForStamp(uuid, 'the clock to pause', (s) => !!s.pausedAt)
+              }
+              if (mode === 'settled') {
+                if (clock === 'first_response') {
+                  await fnOk(admin, 'sendAgentMessageFn', {
+                    conversationId: chat,
+                    content: 'The refund has been processed.',
+                  })
+                  await waitForStamp(uuid, 'first response met', (s) => !!s.firstResponseAt)
+                } else {
+                  await fnOk(admin, 'setConversationStatusFn', {
+                    conversationId: chat,
+                    status: 'closed',
+                  })
+                  await waitForStamp(uuid, 'resolution met', (s) => !!s.resolvedAt)
+                  await fnOk(admin, 'setConversationStatusFn', {
+                    conversationId: chat,
+                    status: 'open',
+                  })
+                }
+                await fnOk(visitor, 'sendConversationMessageFn', {
+                  conversationId: chat,
+                  content: 'Can I have a receipt?',
+                })
+              }
+              for (const workflowId of mode === 'replaced' ? [replace, repeat] : [repeat]) {
+                expect(
+                  await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+                ).toMatchObject({ ok: true, state: 'done' })
+                const stamp = await slaStampOf(uuid)
+                expect(stamp?.[deadline]).toBe(initial?.[deadline])
+                expect(stamp?.appliedAt).not.toBe(initial?.appliedAt)
+                if (mode === 'snoozed') {
+                  expect(stamp?.pausedAt).toBeTruthy()
+                  await fnOk(admin, 'setConversationStatusFn', {
+                    conversationId: chat,
+                    status: 'open',
+                  })
+                  const resumed = await waitForStamp(
+                    uuid,
+                    'the clock to resume',
+                    (s) => !s.pausedAt
+                  )
+                  const shifted = Date.parse(String(resumed[deadline]))
+                  expect(shifted).toBeGreaterThan(due)
+                  due = shifted
+                  const timer = await warningTimer(chat, 'pending')
+                  expect(new Date(timer.run_at).getTime()).toBe(due - 5 * 60000)
+                }
+                await scan()
+                expect((await slaStampOf(uuid))?.[markerField]).toBeTruthy()
+              }
+              await scan()
+              await timers()
+              const count = mode === 'replaced' ? 3 : mode === 'settled' ? 2 : 1
+              expect.soft(await events()).toHaveLength(count)
+              expect.soft(await runsFor(chat, early)).toHaveLength(count)
+              expect.soft(await runsFor(chat, late)).toHaveLength(1)
+              expect
+                .soft((await notes(chat)).sort())
+                .toEqual([...Array<string>(count).fill('Due in 15 minutes'), 'Due in 5 minutes'])
+            }
+          )
+        } finally {
+          await visitor.dispose()
+          for (const { id } of [same, other]) await fnOk(admin, 'archiveSlaPolicyFn', { id })
+        }
+      }
+    )
+  }
+}

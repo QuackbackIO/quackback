@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import {
   and,
@@ -16,6 +17,53 @@ import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 import { dueAsOf, firstStatusSince } from './sla.pause-history'
 import { earliestHumanReplyAfter, latestOpenersBetween } from './sla.messages'
 
+// Equal deadlines are common outside office hours. Check each unsettled
+// clock independently under the conversation lock. A reply or close can
+// already be visible before its reaction updates the previous stamp.
+export async function continuingWarnings(
+  tx: Transaction,
+  conversationId: ConversationId,
+  previous: SlaApplied | null,
+  applied: SlaApplied
+): Promise<Partial<SlaApplied>> {
+  if (
+    !previous?.appliedAt ||
+    previous.policyId !== applied.policyId ||
+    previous.pauseOnSnooze !== applied.pauseOnSnooze ||
+    !isDeepStrictEqual(previous.scheduleSnapshot, applied.scheduleSnapshot)
+  )
+    return {}
+
+  const keep: Partial<SlaApplied> = {}
+  if (
+    applied.firstResponseDueAt &&
+    applied.firstResponseDueAt === previous.firstResponseDueAt &&
+    !applied.firstResponseAt &&
+    !previous.firstResponseAt &&
+    !previous.firstResponseBreachedAt
+  ) {
+    const origin = warningAppliedAt('first_response', previous)
+    const since = new Date(previous.responsesSince ?? origin)
+    if (!(await earliestHumanReplyAfter(conversationId, since, tx))) {
+      keep.firstResponseWarningOrigin = origin
+      keep.firstResponseWarningFiredAt = previous.firstResponseWarningFiredAt
+    }
+  }
+  if (
+    applied.timeToCloseDueAt &&
+    applied.timeToCloseDueAt === previous.timeToCloseDueAt &&
+    !previous.resolvedAt &&
+    !previous.resolutionBreachedAt
+  ) {
+    const origin = warningAppliedAt('resolution', previous)
+    if (!(await firstStatusSince('conversation', conversationId, 'closed', new Date(origin), tx))) {
+      keep.resolutionWarningOrigin = origin
+      keep.resolutionWarningFiredAt = previous.resolutionWarningFiredAt
+    }
+  }
+  return keep
+}
+
 /** The SLA reaction has its own queue. The authoritative reply or close
  * can already be committed while the stamp still says it is outstanding.
  * Use the settlement readers on the transaction that holds the stamp. */
@@ -25,7 +73,7 @@ async function changeSinceApplication(
   stamp: SlaApplied | TicketSlaApplied
 ) {
   const { ticketId, conversationId, clock } = event.data
-  const appliedAt = new Date(stamp.appliedAt)
+  const appliedAt = new Date(warningAppliedAt(clock, stamp))
   if (clock === 'time_to_resolve' || clock === 'resolution') {
     const closed = await firstStatusSince(
       ticketId ? 'ticket' : 'conversation',

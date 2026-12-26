@@ -36,6 +36,7 @@ import {
 import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
+import { continuingWarnings } from './sla-warning-clock'
 import { shiftWarningTimers } from './sla-warning-timers'
 import {
   earliestHumanReplyAfter,
@@ -141,9 +142,10 @@ export type SlaApplied = {
   // office hours make an older cycle's deadline later than a newer one's.
   // Absent on cycles armed before this field existed.
   nextResponseCycleAt?: string | null
-  // Earliest application of this same follow-up clock across handoffs.
-  // Only warning delivery can use this instead of the current appliedAt.
+  // First application of each continuing clock, for warnings only.
+  firstResponseWarningOrigin?: string | null
   nextResponseWarningOrigin?: string | null
+  resolutionWarningOrigin?: string | null
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
@@ -163,14 +165,9 @@ export type SlaApplied = {
   // DISTINCT from the breach-noted markers above, which exist purely to keep
   // the sla_events reporting log exactly-once and are read/written by
   // recordFirstResponse/recordResolution/sweepOverdueSlaBreaches regardless
-  // of whether any workflow cares. These four exist only so sla.sweep.ts's
-  // sweepApproachingSlaBreaches / sweepSlaBreachTriggers fire
-  // conversation.customer_unresponsive's SLA siblings — sla.approaching_breach
-  // and sla.breached — at most once per clock per SLA application. Set the
-  // moment that trigger's dispatch is enqueued (claimed CAS-guarded after the
-  // enqueue — see sla.sweep.ts's claimSlaTimerTriggerMarker), cleared
-  // on a fresh application. A handoff carrying the same follow-up clock
-  // keeps that clock's markers and its warning origin.
+  // of whether any workflow cares. A continuing clock keeps its warning
+  // marker and origin. A handoff carrying the same follow-up question
+  // also keeps the breach marker for that question.
   firstResponseWarningFiredAt?: string | null
   nextResponseWarningFiredAt?: string | null
   resolutionWarningFiredAt?: string | null
@@ -247,40 +244,41 @@ export async function applySlaToConversation(
   if (!policy) throw new Error(`SLA policy ${policyId} not found`)
   const schedule = await resolveScheduleFor(policy)
   const where = and(eq(conversations.id, conversationId), notTestConversation(conversations.id))
-  if (options?.fromAssistantHandoff) {
-    return db.transaction(async (tx) => {
-      const [chat] = await tx
-        .select({ status: conversations.status, sla: conversations.slaApplied })
-        .from(conversations)
-        .where(where)
-        .for('update')
-      if (!chat) throw new Error('Conversation is unavailable for SLA policies')
-      if (chat.status === 'closed') return null
+  const handoff = options?.fromAssistantHandoff
+  const saved = await db.transaction(async (tx) => {
+    const [chat] = await tx
+      .select({ status: conversations.status, sla: conversations.slaApplied })
+      .from(conversations)
+      .where(where)
+      .for(handoff ? 'update' : 'no key update')
+    if (!chat) throw new Error('Conversation is unavailable for SLA policies')
+    if (handoff && chat.status === 'closed') return null
 
-      const now = at ?? new Date()
-      const applied = conversationStamp(policy, schedule, now, chat.status)
-      const previous = chat.sla as SlaApplied | null
+    const now = handoff ? (at ?? new Date()) : requestedAt
+    const applied = conversationStamp(policy, schedule, now, chat.status)
+    const previous = chat.sla as SlaApplied | null
+    if (handoff) {
       const responses = await handoffResponses(tx, conversationId, now, schedule, applied, previous)
       // A snooze spanning reapplication has already moved the deadline
       // by the elapsed part of the pause. Resume shifts the rest.
       if (previous && responses.nextResponseWarningOrigin) {
         await shiftWarningTimers(tx, { conversationId }, previous, responses)
       }
-      return saveApplication(tx, conversationId, { ...applied, ...responses }, now)
-    })
-  }
-  const [convo] = await db
-    .select({ status: conversations.status })
-    .from(conversations)
-    .where(where)
-    .limit(1)
-  if (!convo) throw new Error('Conversation is unavailable for SLA policies')
-  return saveApplication(
-    db,
-    conversationId,
-    conversationStamp(policy, schedule, requestedAt, convo.status),
-    requestedAt
-  )
+      Object.assign(applied, responses)
+    }
+    if (chat.status !== 'closed') {
+      Object.assign(applied, await continuingWarnings(tx, conversationId, previous, applied))
+    }
+    await tx
+      .update(conversations)
+      .set({ slaApplied: applied, updatedAt: now })
+      .where(eq(conversations.id, conversationId))
+    if (handoff) await logApplication(tx, conversationId, applied)
+    return applied
+  })
+  // Ordinary applications have always logged after the stamp commits.
+  if (saved && !handoff) await logApplication(db, conversationId, saved)
+  return saved
 }
 
 function conversationStamp(
@@ -315,17 +313,12 @@ function conversationStamp(
   }
 }
 
-async function saveApplication(
+function logApplication(
   executor: Database | Transaction,
   conversationId: ConversationId,
-  applied: SlaApplied,
-  at: Date
+  applied: SlaApplied
 ) {
-  await executor
-    .update(conversations)
-    .set({ slaApplied: applied, updatedAt: at })
-    .where(eq(conversations.id, conversationId))
-  await executor.insert(slaEvents).values({
+  return executor.insert(slaEvents).values({
     conversationId,
     policyId: applied.policyId,
     kind: 'applied',
@@ -334,8 +327,6 @@ async function saveApplication(
       timeToCloseDueAt: applied.timeToCloseDueAt,
     },
   })
-
-  return applied
 }
 
 /** The active SLA stamped on a conversation, or null when none is applied.
