@@ -33,6 +33,7 @@ import {
   FolderIcon,
   LinkIcon,
   ArrowRightIcon,
+  BellIcon,
 } from '@heroicons/react/16/solid'
 import { IconGitMerge } from '@tabler/icons-react'
 import { sourceTypeLabel } from '@/components/admin/feedback/source-type-icon'
@@ -172,6 +173,48 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           )
         : intl.formatMessage(
             { id: 'admin.feedback.activity.removedVote', defaultMessage: '{actor} removed a vote' },
+            { actor }
+          )
+    },
+  },
+  'subscriber.added': {
+    icon: BellIcon,
+    label: (intl, m, actor) => {
+      const subscriber = m.subscriberName as string | undefined
+      return subscriber
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.subscribedSomeone',
+              defaultMessage: '{actor} subscribed {subscriber}',
+            },
+            { actor, subscriber: written(subscriber) }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.addedSubscriber',
+              defaultMessage: '{actor} added a subscriber',
+            },
+            { actor }
+          )
+    },
+  },
+  'subscriber.removed': {
+    icon: BellIcon,
+    label: (intl, m, actor) => {
+      const subscriber = m.subscriberName as string | undefined
+      return subscriber
+        ? intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.unsubscribedSomeone',
+              defaultMessage: '{actor} unsubscribed {subscriber}',
+            },
+            { actor, subscriber: written(subscriber) }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.feedback.activity.removedSubscriber',
+              defaultMessage: '{actor} removed a subscriber',
+            },
             { actor }
           )
     },
