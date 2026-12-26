@@ -89,18 +89,43 @@ async function dispatched(chat: string, type: string) {
 async function rateDuringSave(
   run: string,
   marker: string,
-  answer: () => Promise<void>,
+  answer: { send: () => Promise<unknown>; dispatched: () => Promise<void> },
   crash: boolean,
   rating: number
 ) {
   const sql = supportDb()
   const gate = await sql.reserve()
   try {
-    await gate`BEGIN`
-    await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
-    const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM workflow_runs
-      WHERE id=${run} FOR NO KEY UPDATE`
-    await sink.respondWith(marker, 200)
+    let lock!: { pid: number }
+    // The wait locks the chat before its run. Let the visitor take the chat
+    // first, after the workflow has seen that no score is on file. The pool
+    // has two connections, so watch from the one that will hold the run.
+    let sent: Promise<unknown> | undefined
+    await sql.begin(async (outbox) => {
+      await outbox`SET LOCAL lock_timeout='10s'`
+      await outbox`SET LOCAL idle_in_transaction_session_timeout='30s'`
+      await outbox`LOCK TABLE events IN SHARE MODE`
+      const [block] = await outbox`SELECT pg_backend_pid() AS pid`
+      sent = answer.send()
+      sent.catch(() => {})
+      const writer = await pollFor('the rating to reach its outbox', async () => {
+        const [row] = await gate`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${block.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+        return row
+      })
+      await sink.respondWith(marker, 200)
+      await pollFor('the rating wait to queue behind the visitor', async () => {
+        const [row] = await gate`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+          AND ${writer.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%for share%'`
+        return row
+      })
+      // The workflow has saved every step before the wait. Now hold its run.
+      await gate`BEGIN`
+      await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
+      ;[lock] = await gate<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM workflow_runs
+        WHERE id=${run} FOR NO KEY UPDATE`
+    })
+    await sent
     await pollFor('the rating wait to reach the run', async () => {
       const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
         AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
@@ -108,7 +133,7 @@ async function rateDuringSave(
     })
     // The visitor's event has already been acknowledged before we let the
     // workflow enter 'waiting'. There will be no second delivery.
-    await answer()
+    await answer.dispatched()
     if (!crash) return
 
     // Queue a second lock behind the blocked UPDATE. Stop the worker once
@@ -393,9 +418,9 @@ for (const timing of [
           fnOk<{ state: string }>(admin, 'runWorkflowManuallyFn', { conversationId, workflowId })
         const comment = 'I still need help with my order.'
         const initial = timing === 'corrected down' ? 5 : 2
-        const answer = async () => {
-          await fnOk(visitor, 'submitCsatFn', { conversationId, rating: initial, comment })
-          await dispatched(conversationId, 'conversation.csat_submitted')
+        const answer = {
+          send: () => fnOk(visitor, 'submitCsatFn', { conversationId, rating: initial, comment }),
+          dispatched: () => dispatched(conversationId, 'conversation.csat_submitted'),
         }
 
         // Expire the first workflow, leaving its unanswered survey in the transcript.
@@ -409,11 +434,13 @@ for (const timing of [
 
         if (timing === 'before') {
           // A score on file before the step runs still takes its branch immediately.
-          await answer()
+          await answer.send()
+          await answer.dispatched()
           expect((await start(watch)).state).toBe('done')
         } else if (timing === 'after') {
           expect((await start(watch)).state).toBe('waiting')
-          await answer()
+          await answer.send()
+          await answer.dispatched()
         } else {
           await sink.respondWith(marker, 'hold')
           const pending = start(watch).catch(() => null)
@@ -966,7 +993,7 @@ for (const recovery of [
               await pollFor('the timeout to queue behind the answer', async () => {
                 const [row] =
                   await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                  AND ${writer.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_rating%for share%'`
+                  AND ${writer.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%for share%'`
                 return row
               })
             } finally {
