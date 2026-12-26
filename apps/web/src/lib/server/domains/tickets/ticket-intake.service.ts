@@ -31,6 +31,7 @@ import {
   richMessageFallbackLabel,
   preview,
 } from '@/lib/server/messages/message-core'
+import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
 import { resolveAttachments, linkFilesToMessage } from '@/lib/server/domains/files/files.service'
 import { canActAsAgent } from '@/lib/server/policy/conversation'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -233,6 +234,14 @@ export async function createTicketCore(
     wantsBackingConversation && hasOpeningMessage && (filedByRequester || !!actor.principalId)
 
   const created = await db.transaction(async (tx) => {
+    // Sign-in moves the conversation before its tickets and subscriptions.
+    // Take the same lock first. The visitor who started this workflow may
+    // already have signed in while the job was waiting.
+    const requesterPrincipalId = options.workflowConversationId
+      ? (await assertConversationVisible(options.workflowConversationId, actor, tx))
+          .visitorPrincipalId
+      : (input.requesterPrincipalId ?? null)
+
     // PHASE 1b (1/3): the backing conversation FIRST, so the pair is
     // identity-consistent by construction — visitorPrincipalId IS the ticket's
     // requester. (Legacy edge, NOT this phase: a pre-1a pair can have
@@ -272,7 +281,7 @@ export async function createTicketCore(
         title,
         statusId: defaultStatus.id,
         priority: input.priority ?? 'none',
-        requesterPrincipalId: input.requesterPrincipalId ?? null,
+        requesterPrincipalId,
         assigneePrincipalId: input.assigneePrincipalId ?? null,
         companyId: input.companyId ?? null,
         customAttributes: input.customAttributes ?? {},
@@ -326,17 +335,17 @@ export async function createTicketCore(
     // (the subscription FKs principal, so a bare/synthetic actor id could
     // never be written). First-reason-wins ordering: requester, then
     // assignee, then creator, with onConflictDoNothing collapsing any overlap.
-    if (input.requesterPrincipalId) {
-      await subscribeToTicket(input.requesterPrincipalId, ticket.id, 'requester', { tx })
+    if (requesterPrincipalId) {
+      await subscribeToTicket(requesterPrincipalId, ticket.id, 'requester', { tx })
     }
-    if (input.assigneePrincipalId && input.assigneePrincipalId !== input.requesterPrincipalId) {
+    if (input.assigneePrincipalId && input.assigneePrincipalId !== requesterPrincipalId) {
       await subscribeToTicket(input.assigneePrincipalId, ticket.id, 'assignee', { tx })
     }
     const creatorWatcher =
       options.creatorWatcher === undefined ? actor.principalId : options.creatorWatcher
     if (
       creatorWatcher &&
-      creatorWatcher !== input.requesterPrincipalId &&
+      creatorWatcher !== requesterPrincipalId &&
       creatorWatcher !== input.assigneePrincipalId
     ) {
       const [creator] = await tx

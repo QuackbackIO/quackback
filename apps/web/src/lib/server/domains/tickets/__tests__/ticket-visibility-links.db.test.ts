@@ -309,6 +309,27 @@ describe('ticket link writes check visibility (real DB, rolled back)', () => {
       expect(emitTicketCreated).not.toHaveBeenCalled()
     })
 
+    it('uses the current visitor when the workflow started with a different requester', async () => {
+      const w = await seedWorld()
+      const chat = await w.conversation({ assignedTeamId: w.teamX })
+      const created = await createTicketCore(
+        { title: 'Check my refund', requesterPrincipalId: w.colleague },
+        w.actor,
+        { workflowConversationId: chat }
+      )
+      const ticketId = created.id as TicketId
+      const [ticket] = await testDb.select().from(tickets).where(eq(tickets.id, ticketId))
+      expect(ticket.requesterPrincipalId).toBe(w.visitor)
+      const watchers = await testDb
+        .select()
+        .from(ticketSubscriptions)
+        .where(eq(ticketSubscriptions.ticketId, ticketId))
+      expect(
+        watchers.filter((row) => row.reason === 'requester').map((row) => row.principalId)
+      ).toEqual([w.visitor])
+      expect(watchers.some((row) => row.principalId === w.colleague)).toBe(false)
+    })
+
     it('rolls back the losing conversion when the conversation is already paired', async () => {
       const w = await seedWorld()
       const chat = await w.conversation({ assignedTeamId: w.teamX })
