@@ -272,12 +272,10 @@ for (const scenario of [
             if (!noTransfer) await pendingHook(chat, 'assistant.handed_off')
             const closed = scenario === 'closed' || scenario === 'spam'
             expect((await conversationRow(chat)).priority).toBe('high')
-            expect
-              .soft(await conversationState(chat))
-              .toMatchObject({
-                status: closed ? 'closed' : 'open',
-                assignedTeam: closed ? null : team.id,
-              })
+            expect.soft(await conversationState(chat)).toMatchObject({
+              status: closed ? 'closed' : 'open',
+              assignedTeam: closed ? null : team.id,
+            })
             if (closed) expect.soft(await slaStampOf(uuidOf(chat))).toBeNull()
             else expect.soft((await slaStampOf(uuidOf(chat)))?.policyId).toBe(policy.id)
             if (closed)
