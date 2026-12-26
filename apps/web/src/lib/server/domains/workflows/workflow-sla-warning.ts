@@ -73,15 +73,14 @@ export function planWarnings(
   return { warning, ready, timers }
 }
 
-// The chat can change between grouping the warning and locking a rule.
-// A private timer keeps the original date. A dispatch can have a revised
+// The chat or ticket can pause between grouping the warning and starting
+// a rule. A private timer keeps the original date. A dispatch can have a revised
 // date after an earlier sibling started, so use the public event there.
 export async function recheckAfterSnooze(
   tx: Transaction,
   event: SlaApproachingBreachEvent,
   progress: DispatchProgress
 ) {
-  if (event.data.ticketId || event.data.clock === 'time_to_resolve') return false
   const original =
     progress.originalDueAt ??
     (
