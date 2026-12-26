@@ -5,6 +5,7 @@ import { createId, toUuid, type ConversationId, type PrincipalId } from '@quackb
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
+  conversationMessages,
   conversations,
   eq,
   jobQueue,
@@ -34,6 +35,8 @@ const applyAction = vi.fn()
 let engine: typeof import('../workflow.engine')
 let recovery: typeof import('../workflow-recovery')
 let links: typeof import('../../tickets/ticket-conversation-link.service')
+let messages: typeof import('../../conversation/conversation.service')
+let sync: typeof import('../../tickets/ticket-status-sync')
 
 const mocks: Record<string, () => object | Promise<object>> = {
   '@/lib/server/db': async () => ({
@@ -57,6 +60,7 @@ beforeAll(async () => {
     'tickets',
     'ticket_statuses',
     'ticket_conversations',
+    'ticket_activity',
     'events',
     'job_queue',
     'kv_store',
@@ -68,10 +72,15 @@ beforeAll(async () => {
   // Deleting a conversation excludes a new run through this key.
   await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
+  // A new message holds its conversation through this one.
+  await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
+    references ${pool(schema + '.conversations')} (id) on delete cascade`
   for (const [path, factory] of Object.entries(mocks)) vi.doMock(path, factory)
   engine = await import('../workflow.engine')
   recovery = await import('../workflow-recovery')
   links = await import('../../tickets/ticket-conversation-link.service')
+  messages = await import('../../conversation/conversation.service')
+  sync = await import('../../tickets/ticket-status-sync')
 })
 beforeEach(() => {
   applyAction.mockReset()
@@ -198,9 +207,17 @@ function warning(
   } as unknown as SlaApproachingBreachEvent
 }
 
+const admin: Actor = {
+  principalId: createId('principal') as PrincipalId,
+  role: 'admin',
+  principalType: 'user',
+  segmentIds: new Set(),
+  permissions: resolveActorPermissions('admin'),
+}
+
 /** Sign-in and permanent deletion both take the conversation first, then
- * its runs, then its tickets. A writer that waits for either of the first
- * two must not hold a ticket. */
+ * its runs, messages and tickets. A writer that waits for the conversation
+ * must not hold any of them. */
 async function whileChatIsHeld<T>(chat: ConversationId, start: () => Promise<T>) {
   let result!: Promise<T>
   await db.transaction(async (tx) => {
@@ -214,6 +231,9 @@ async function whileChatIsHeld<T>(chat: ConversationId, start: () => Promise<T>)
     await tx.execute(sql`set local lock_timeout='500ms'`)
     const id = toUuid(chat)
     await tx.execute(sql`update workflow_runs set ended_at=ended_at where conversation_id=${id}`)
+    await tx.execute(
+      sql`update conversation_messages set updated_at=updated_at where conversation_id=${id}`
+    )
     await tx.execute(sql`update tickets set title='moved' where requester_principal_id=
       (select visitor_principal_id from conversations where id=${id})`)
     await tx.execute(
@@ -253,19 +273,57 @@ it.each([
 it('links a ticket without holding it', async () => {
   const chat = await seedChat()
   const ticket = await seedTicket(chat, false)
-  const admin: Actor = {
-    principalId: createId('principal') as PrincipalId,
-    role: 'admin',
-    principalType: 'user',
-    segmentIds: new Set(),
-    permissions: resolveActorPermissions('admin'),
-  }
   await whileChatIsHeld(chat.id, () => links.linkTicketToConversation(ticket, chat.id, admin))
   const linked = await db
     .select()
     .from(ticketConversations)
     .where(eq(ticketConversations.ticketId, ticket))
   expect(linked).toMatchObject([{ conversationId: chat.id }])
+})
+
+it('deletes a message without holding it while a workflow has the chat', async () => {
+  const chat = await seedChat({ lastMessagePreview: 'Please ignore this' })
+  const [message] = await db
+    .insert(conversationMessages)
+    .values({
+      conversationId: chat.id,
+      principalId: chat.visitorPrincipalId,
+      senderType: 'visitor',
+      content: 'Please ignore this',
+    })
+    .returning()
+  await whileChatIsHeld(chat.id, () => messages.deleteConversationMessage(message!.id, admin))
+  const [deleted] = await db
+    .select()
+    .from(conversationMessages)
+    .where(eq(conversationMessages.id, message!.id))
+  expect(deleted!.deletedAt).not.toBeNull()
+})
+
+it('lets a ticket sync finish while the same pair is linked again', async () => {
+  const chat = await seedChat()
+  const ticket = await seedTicket(chat, true)
+  const [closed] = await db
+    .insert(ticketStatuses)
+    .values({ name: 'Closed', slug: randomUUID(), category: 'closed', position: 2 })
+    .returning()
+  let link!: Promise<void>
+  await db.transaction(async (tx) => {
+    await tx.select().from(tickets).where(eq(tickets.id, ticket)).for('update')
+    const [me] = getExecuteRows<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() pid`))
+    link = links.linkTicketToConversation(ticket, chat.id, admin)
+    link.catch(() => {})
+    await blockedBy(me!.pid, 1)
+    await tx.execute(sql`set local lock_timeout='500ms'`)
+    // Its notice needs the conversation that the link already holds.
+    await sync.applySyncedTicketStatus(tx, ticket, closed!.id, admin.principalId!)
+  })
+  await expect(link).rejects.toMatchObject({ code: 'ALREADY_LINKED' })
+  const notices = await db
+    .select()
+    .from(conversationMessages)
+    .where(eq(conversationMessages.conversationId, chat.id))
+  expect(notices).toHaveLength(1)
 })
 
 it('retires a reminder that no longer applies without holding its ticket', async () => {
