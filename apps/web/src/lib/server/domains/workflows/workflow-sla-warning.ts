@@ -80,13 +80,12 @@ export async function dueWarnings(
   if (!progress) return select(event, planWarnings(event, candidates, Date.now()).ready)
   const { warningLeads, remaining, skippedWarnings } = progress.previous
   const parked = progress.dedupeKey?.startsWith(PAUSED_WARNING_PREFIX)
-  const ticket = event.data.ticketId || event.data.clock === 'time_to_resolve'
   const saved = warningLeads && select(event, warningLeads)
   if (
     saved &&
     (remaining ||
       skippedWarnings ||
-      (!parked && (ticket || progress.queue !== 'workflow-dispatch')) ||
+      (!parked && progress.queue !== 'workflow-dispatch') ||
       !saved.pending.length)
   )
     return saved
@@ -94,14 +93,11 @@ export async function dueWarnings(
   // have private timers and must not join this batch.
   const batch = saved?.pending ?? candidates
 
-  // The public warning may have been queued before a snooze. Verify its
+  // The public warning can predate a snooze or a Pending ticket. Verify its
   // pause ledger under the same lock used to move the private timers.
   // Keep already due leads together for priority and assignment ordering.
   return db.transaction(async (tx) => {
-    const move =
-      event.data.ticketId || event.data.clock === 'time_to_resolve'
-        ? null
-        : await postponedWarning(tx, event, 0, event.data.dueAt)
+    const move = await postponedWarning(tx, event, 0, event.data.dueAt)
     if (move?.paused) {
       // No threshold has been selected. Preserve one batch so two already
       // due rules still compete for one customer-facing slot on resume.

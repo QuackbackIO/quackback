@@ -29,6 +29,7 @@ import {
   waitForStamp,
 } from '../../support/sla-csat'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { stopAfterWarningPlan } from '../../support/timer-claim'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 
@@ -673,45 +674,6 @@ async function warningJob(
   )
 }
 
-// Stop after the dispatch job has chosen the 45-minute rule but before
-// it can commit the start. Keep its original receipt for a real retry.
-async function stopAfterWarningPlan(request: APIRequestContext, jobId: string, early: string) {
-  const sql = supportDb()
-  await sql.begin(async (tx) => {
-    await tx`SET LOCAL idle_in_transaction_session_timeout='105s'`
-    const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflows
-     WHERE id=${uuidOf(early)} FOR UPDATE`
-    await app.start(request)
-    const writer = await pollFor(
-      'planned warning waiting to start its first rule',
-      async () =>
-        (
-          await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-    AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%workflows%'`
-        )[0],
-      { timeoutMs: 40000 }
-    )
-    const [job] = await sql`SELECT status,payload#>'{progress,warningLeads}' AS leads
-    FROM job_queue WHERE job_id=${jobId}`
-    expect(job.status).toBe('running')
-    expect(job.leads).toEqual({ [early]: 45 })
-    await app.crash()
-    await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
-     AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
-    await pollFor('interrupted start to disconnect', async () =>
-      (
-        await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid}`
-      ).length
-        ? null
-        : true
-    )
-  })
-  expect(
-    await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
-   WHERE job_id=${jobId} AND status='running' RETURNING id`
-  ).toHaveLength(1)
-}
-
 // Snooze while the public warning is already queued but before the
 // dispatcher has selected any workflows or created any private timers.
 for (const order of [
@@ -854,7 +816,7 @@ for (const order of [
             ).toHaveLength(1)
             await app.crash()
             if (retry) {
-              await stopAfterWarningPlan(request, warning, early)
+              await stopAfterWarningPlan(app, request, warning, early, 45)
               expect(await runsFor(chat, early)).toHaveLength(0)
               if (order !== 'on retry') {
                 await app.start(request, { pauseDispatch: true })

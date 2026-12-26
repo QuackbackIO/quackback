@@ -22,7 +22,19 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { createId, type PrincipalId, type UserId, type ConversationId } from '@quackback/ids'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, events, user, principal, workflows, eq, and, sql } from '@/lib/server/db'
+import {
+  conversations,
+  events,
+  user,
+  principal,
+  workflows,
+  ticketConversations,
+  tickets,
+  ticketStatuses,
+  eq,
+  and,
+  sql,
+} from '@/lib/server/db'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -344,6 +356,67 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
       expect(await move(iso(-2))).toBeNull()
     }
   )
+
+  it('follows a ticket through Pending changes that were still queued at scan time', async () => {
+    const chat = await seedConversation()
+    const [open] = await testDb
+      .insert(ticketStatuses)
+      .values({ name: 'Acme open', slug: `op-${suffix()}`, category: 'open' })
+      .returning()
+    const [row] = await testDb.select().from(conversations).where(eq(conversations.id, chat))
+    const now = Date.now()
+    const iso = (min: number) => new Date(now + min * 60_000).toISOString()
+    const revised = iso(25)
+    const stamp = {
+      appliedAt: iso(-90),
+      timeToResolveDueAt: revised,
+      pausedSpans: [
+        { from: iso(-40), until: iso(-25) },
+        { from: iso(-20), until: iso(-15) },
+      ],
+    }
+    const [ticket] = await testDb
+      .insert(tickets)
+      .values({
+        title: 'Missing invoice',
+        statusId: open.id,
+        type: 'customer',
+        requesterPrincipalId: row.visitorPrincipalId,
+      })
+      .returning()
+    await testDb
+      .insert(ticketConversations)
+      .values({ ticketId: ticket.id, conversationId: chat, ticketType: 'customer' })
+    const set = (fields: Record<string, unknown>) =>
+      testDb
+        .update(tickets)
+        .set({ slaApplied: { ...stamp, ...fields } })
+        .where(eq(tickets.id, ticket.id))
+    const event = warningEvent(chat)
+    event.data.clock = 'time_to_resolve'
+    event.data.ticketId = ticket.id
+    const move = (scanned: string, original: string) => {
+      event.timestamp = scanned
+      event.data.dueAt = original
+      return testDb.transaction((tx) => postponedWarning(tx, event, 45, original))
+    }
+    await set({})
+    // Scanned inside the first pause, before the ledger knew about it.
+    expect(await move(iso(-30), iso(5))).toMatchObject({ deadline: revised, paused: false })
+    // Scanned after both pauses, with both updates still queued.
+    expect(await move(iso(-10), iso(5))).toMatchObject({ deadline: revised, paused: false })
+    // Only the second update was still queued.
+    expect(await move(iso(-10), iso(20))).toMatchObject({ deadline: revised, paused: false })
+    // A date no pause explains is a different clock.
+    expect(await move(iso(-10), iso(10))).toBeNull()
+    expect(await move(iso(-10), iso(-4))).toBeNull()
+    await set({ pausedAt: iso(-5) })
+    expect(await move(iso(-10), iso(5))).toMatchObject({ deadline: revised, paused: true })
+    await set({ appliedAt: iso(-5) })
+    expect(await move(iso(-10), iso(5))).toBeNull()
+    await set({ resolvedAt: iso(-5) })
+    expect(await move(iso(-10), iso(5))).toBeNull()
+  })
 
   it('accepts only complete outstanding shifts on the same question at scan time', async () => {
     const id = await seedConversation()

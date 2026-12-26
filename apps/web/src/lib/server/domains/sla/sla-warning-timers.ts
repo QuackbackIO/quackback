@@ -17,15 +17,21 @@ export async function shiftWarningTimers(
   patch: Record<string, unknown>
 ) {
   const ticket = 'ticketId' in subject
+  // A ticket warning also names its conversation. Resuming either
+  // target must leave the other's parked batches asleep.
+  const who = ticket
+    ? sql`payload #>> '{event,data,ticketId}'=${subject.ticketId}`
+    : sql`payload #>> '{event,data,conversationId}'=${subject.conversationId}
+          AND payload #>> '{event,data,ticketId}' IS NULL`
   // A warning first claimed inside the pause still has all of its
   // leads together. Wake that batch without changing its original date.
   // The planner checks the entire pause history before moving any lead.
-  if (!ticket && patch.pausedAt === null) {
+  if (patch.pausedAt === null) {
     const result = await tx.execute(sql`
       UPDATE job_queue SET run_at=now(), updated_at=now()
       WHERE queue='workflow-dispatch' AND status='pending'
         AND dedupe_key LIKE ${PAUSED_WARNING_PREFIX + '%'}
-        AND payload #>> '{event,data,conversationId}'=${subject.conversationId}
+        AND ${who}
       RETURNING job_id
     `)
     const rows = getExecuteRows<{ job_id: string }>(result)
@@ -42,9 +48,6 @@ export async function shiftWarningTimers(
     const before = stamp[dueField]
     const after = patch[dueField]
     if (typeof before !== 'string' || typeof after !== 'string' || before === after) continue
-    const who = ticket
-      ? sql`payload #>> '{event,data,ticketId}'=${subject.ticketId}`
-      : sql`payload #>> '{event,data,conversationId}'=${subject.conversationId}`
     const result = await tx.execute(sql`
       UPDATE job_queue SET
         run_at=${after}::timestamptz - (payload->>'leadMinutes')::int * interval '1 minute',

@@ -2,6 +2,7 @@
  * Move only sweep time. A deadline and its SLA application stay the same
  * across two independent warning windows. */
 import type { APIRequestContext } from '@playwright/test'
+import { fromUuid } from '@quackback/ids'
 import { runsFor, waitForRun, withWorkflows, type WorkflowSpec } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { test, expect } from '../../support/fixtures'
@@ -24,6 +25,7 @@ import {
   type SeededPerson,
 } from '../../support/sla-csat'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { stopAfterWarningPlan } from '../../support/timer-claim'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeAll(() => app.setup())
@@ -698,3 +700,192 @@ test('a leased SLA warning can move again after a second pause', async ({
     }
   )
 })
+
+// Wait for the public warning, then let the same ticket go Pending
+// before the workflow worker gets to choose either lead.
+for (const order of [
+  'unchanged',
+  'resumed before dispatch',
+  'pending at dispatch',
+  'closed',
+  'retry unchanged',
+  'retry after resume',
+  'retry after two pauses',
+  'retry while pending',
+  'retry after close',
+  // The scanner can read the ticket before its queued SLA update runs.
+  'scanned before Pending is recorded',
+  'scanned before Pending is recorded and still pending',
+  'scanned before a whole pause is recorded',
+] as const) {
+  test(
+    'a queued ticket warning follows the original clock (' + order + ')',
+    async ({ playwright, request, newTeammate, marker }) => {
+      test.setTimeout(190000)
+      const sql = supportDb()
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const customer = await seedPerson(marker, 'customer')
+      try {
+        await withClock(
+          admin,
+          await apiAs(playwright, customer),
+          customer,
+          'ticket',
+          [60, 5],
+          59,
+          async (chat, [early, late], due) => {
+            const lateRecord = order.startsWith('scanned before')
+            const wholePause = order === 'scanned before a whole pause is recorded'
+            await app.crash()
+            await app.start(request, { pauseDispatch: true, pauseReactions: lateRecord })
+            if (lateRecord) {
+              const [linked] = await sql`SELECT ticket_id FROM ticket_conversations
+                WHERE conversation_id=${uuidOf(chat)} AND ticket_type='customer'`
+              const linkedId = fromUuid('ticket', linked.ticket_id as string)
+              const statuses = wholePause ? (['pending', 'open'] as const) : (['pending'] as const)
+              for (const status of statuses)
+                await fnOk(admin, 'setTicketStatusFn', {
+                  ticketId: linkedId,
+                  statusId: await ticketStatusId(status),
+                })
+              await pollFor('the queued ticket status reactions', async () => {
+                const rows = await sql`SELECT j.id FROM events e JOIN job_queue j
+                  ON e.event_id=j.payload->>'eventId'
+                  WHERE j.status='pending' AND j.queue='event-reactions'
+                  AND e.entity_id=${linkedId} AND e.type='ticket.status_changed'`
+                return rows.length === statuses.length ? true : null
+              })
+              expect((await ticketSlaStampOf(uuidOf(linkedId)))?.pausedAt).toBeFalsy()
+            }
+            await runSweep(request, 'workflow-sweep')
+            const id = await dispatch(chat, 'pending')
+            const [job] =
+              await sql`SELECT payload#>>'{event,data,ticketId}' AS ticket FROM job_queue WHERE job_id=${id}`
+            const ticketId = job.ticket as string
+            expect(ticketId).toBeTruthy()
+            const uuid = uuidOf(ticketId)
+            const clock = () => ticketSlaStampOf(uuid)
+            const original = await clock()
+            expect(original?.timeToResolveDueAt).toBe(due.toISOString())
+            const change = async (status: 'pending' | 'open' | 'closed') => {
+              await fnOk(admin, 'setTicketStatusFn', {
+                ticketId,
+                statusId: await ticketStatusId(status),
+              })
+              return pollFor(
+                'ticket clock to reflect ' + status,
+                async () => {
+                  const current = await clock()
+                  if (!current) return null
+                  return (
+                    status === 'closed'
+                      ? !!current.resolvedAt
+                      : !!current.pausedAt === (status === 'pending')
+                  )
+                    ? current
+                    : null
+                },
+                { timeoutMs: 19000 }
+              )
+            }
+            const retry = order.startsWith('retry')
+            const before =
+              order === 'resumed before dispatch' ||
+              order === 'scanned before Pending is recorded' ||
+              wholePause ||
+              (retry && order !== 'retry unchanged')
+            const twice = order === 'retry after two pauses' || order === 'retry while pending'
+            const paused =
+              order === 'pending at dispatch' ||
+              order === 'retry while pending' ||
+              order === 'scanned before Pending is recorded and still pending'
+            const closed = order === 'closed' || order === 'retry after close'
+            if (order === 'closed') await change('closed')
+            if (lateRecord) {
+              // Now let the queued SLA updates run, after the scan.
+              await app.crash()
+              await app.start(request, { pauseDispatch: true })
+              await pollFor(
+                'the late ticket pause to be recorded',
+                async () => {
+                  const current = await clock()
+                  const recorded = wholePause
+                    ? !current?.pausedAt && current?.timeToResolveDueAt !== due.toISOString()
+                    : !!current?.pausedAt
+                  return recorded ? true : null
+                },
+                { timeoutMs: 19000 }
+              )
+            } else if (before || order === 'pending at dispatch') await change('pending')
+            if (before && !wholePause) await change('open')
+            const planned = await clock()
+            await app.crash()
+            if (retry) {
+              await stopAfterWarningPlan(app, request, id, early, 60)
+              expect(await runsFor(chat, early)).toHaveLength(0)
+              if (twice || closed) {
+                await app.start(request, { pauseDispatch: true })
+                await change(closed ? 'closed' : 'pending')
+                if (!closed && !paused) await change('open')
+                await app.crash()
+              }
+            }
+            await app.start(request)
+            expect(await dispatch(chat, 'succeeded')).toBe(id)
+            const [receipt] =
+              await sql`SELECT attempts, payload#>'{progress,skippedWarnings}' AS skipped
+              FROM job_queue WHERE job_id=${id}`
+            expect(receipt.attempts).toBe(retry ? 2 : 1)
+            if (!closed) expect(receipt.skipped).toBeNull()
+            if (paused) {
+              expect(await notes(chat)).toHaveLength(0)
+              expect(
+                await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch' AND status='pending'
+                AND payload#>>'{event,data,ticketId}'=${ticketId}
+                AND payload#>>'{event,type}'='sla.approaching_breach'`
+              ).toHaveLength(1)
+              await change('open')
+            }
+            const revised = await clock()
+            expect(revised?.appliedAt).toBe(original?.appliedAt)
+            const adjusted = Date.parse(String(revised?.timeToResolveDueAt))
+            if (twice)
+              expect(adjusted).toBeGreaterThan(Date.parse(String(planned?.timeToResolveDueAt)))
+            if (paused || before) expect(adjusted).toBeGreaterThan(due.getTime())
+            if (!closed) {
+              // The planner commits its timer before running the early
+              // workflow. Keep the two notes in real deadline order.
+              await waitForRun(chat, early, 'done')
+              const timer = await warningTimer(chat, 'pending')
+              expect
+                .soft(new Date(timer.run_at).getTime(), 'second lead follows resume')
+                .toBe(adjusted - 5 * 60000)
+            }
+            const options = { asOf: new Date(adjusted - 4 * 60000) }
+            await runSweep(request, 'workflow-sweep', options)
+            if (!closed) {
+              await waitForRun(chat, late, 'done')
+              await warningTimer(chat, 'succeeded')
+            }
+            await runSweep(request, 'workflow-sweep', options)
+            if (!closed) {
+              expect(
+                await sql`SELECT id FROM job_queue WHERE queue='workflow-sla-warning'
+                AND payload#>>'{event,data,ticketId}'=${ticketId}`
+              ).toHaveLength(1)
+            }
+            const events =
+              await sql`SELECT payload->>'dueAt' AS due FROM events WHERE type='sla.approaching_breach' AND payload->>'ticketId'=${ticketId}`
+            const observed = await notes(chat)
+            const counts = [(await runsFor(chat, early)).length, (await runsFor(chat, late)).length]
+            expect.soft(counts).toEqual(closed ? [0, 0] : [1, 1])
+            expect.soft(observed).toEqual(closed ? [] : ['Due in 60 minutes', 'Due in 5 minutes'])
+            expect(events).toEqual([{ due: due.toISOString() }])
+          }
+        )
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
