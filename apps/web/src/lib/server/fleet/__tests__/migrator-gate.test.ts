@@ -464,6 +464,10 @@ describe('replayGateVerdict', () => {
       '0375_invitation_held_message',
       '0376_portal_invite_sends',
       '0377_team_invite_sends',
+      '0378_ticket_due_dates',
+      '0379_ticket_sharing',
+      '0380_integration_destinations',
+      '0381_integration_user_mappings',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

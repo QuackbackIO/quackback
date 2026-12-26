@@ -8,6 +8,7 @@ export type SyncExecutor =
   | 'ticket-create'
   | 'post-create'
   | 'inbound-status'
+  | 'inbound-assignee'
   | 'inbound-webhook'
   | 'label-post'
   | 'customer-fields'

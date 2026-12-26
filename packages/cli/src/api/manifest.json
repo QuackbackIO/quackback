@@ -616,6 +616,20 @@
     "pagination": "none",
     "command": "tickets priority"
   },
+  "POST /tickets/{ticketId}/title": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets title"
+  },
+  "POST /tickets/{ticketId}/due": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets due"
+  },
   "GET /moderation/pending": {
     "effect": "read",
     "scope": "write:feedback",
@@ -4428,6 +4442,27 @@
     "pagination": "none",
     "command": "tickets remove-watcher"
   },
+  "GET /tickets/{ticketId}/participants": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets participants"
+  },
+  "POST /tickets/{ticketId}/participants": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.reply",
+    "pagination": "none",
+    "command": "tickets add-participant"
+  },
+  "DELETE /tickets/{ticketId}/participants/{principalId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.reply",
+    "pagination": "none",
+    "command": "tickets remove-participant"
+  },
   "GET /conversations/{conversationId}/participants": {
     "effect": "read",
     "scope": "read:chat",
@@ -4588,6 +4623,27 @@
     "permission": "post.vote_on_behalf + post.view_private",
     "pagination": "none",
     "command": "posts set-voter-subscription"
+  },
+  "GET /posts/{postId}/subscribers": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts subscribers"
+  },
+  "POST /posts/{postId}/subscribers": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "posts add-subscriber"
+  },
+  "DELETE /posts/{postId}/subscribers/{principalId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "posts remove-subscriber"
   },
   "POST /boards/{boardId}/tag-backfill": {
     "effect": "write",

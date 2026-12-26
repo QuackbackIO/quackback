@@ -13,7 +13,7 @@ resource('/tickets/bulk', 'Tickets', {
   post: {
     summary: 'Apply one action to up to 200 tickets with per-record results',
     description:
-      'Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority or status change.',
+      'Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or due date change.',
     body: ticketBatch,
     errors: validationErrors('INVALID_ASSIGNEE'),
     data: receipt,
