@@ -237,7 +237,7 @@ export function WidgetPreview({
             {isOpen && (
               <div
                 className={cn(
-                  'absolute inset-x-0 top-0 bottom-[88px] z-10',
+                  'ph-no-capture absolute inset-x-0 top-0 bottom-[88px] z-10',
                   'rounded-2xl border border-border bg-background shadow-2xl overflow-hidden'
                 )}
               >

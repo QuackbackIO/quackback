@@ -75,6 +75,7 @@ describe('EmailPreview', () => {
     // An empty sandbox: no scripts, no same origin, no popups, no top navigation.
     expect(frame.getAttribute('sandbox')).toBe('')
     expect(frame.getAttribute('src')).toBeNull()
+    expect(frame.parentElement!.closest('.ph-no-capture')).not.toBeNull()
     const doc = frame.getAttribute('srcdoc') ?? ''
     expect(doc).toContain('<base target="_blank">')
     expect(doc).toContain("default-src 'none'")

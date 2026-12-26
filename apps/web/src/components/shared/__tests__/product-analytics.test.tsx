@@ -48,6 +48,7 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
 
 import { ProductAnalytics } from '../product-analytics'
 import { setAnalyticsClient, track } from '@/lib/client/analytics'
+import { maskReplayAttribute } from '@/lib/client/replay-mask'
 
 /** The options the component passed to `posthog.init`. */
 const initOptions = () =>
@@ -115,6 +116,7 @@ describe('ProductAnalytics', () => {
         maskAllInputs: true,
         maskInputOptions: { password: true },
         maskTextSelector: '*',
+        maskAttributeFn: maskReplayAttribute,
       },
     })
   })
@@ -137,6 +139,17 @@ describe('ProductAnalytics', () => {
       maskAllInputs: false,
       maskInputOptions: { password: true },
     })
+  })
+
+  it('still masks attributes, apart from field values, when only inputs are shown', async () => {
+    ctx.analytics = { ...ctx.analytics!, maskInputs: false }
+    render(<ProductAnalytics />)
+    await waitFor(() => expect(posthog.init).toHaveBeenCalled())
+    const { maskAttributeFn } = initOptions().session_recording as {
+      maskAttributeFn: (name: string, value: string) => string
+    }
+    expect(maskAttributeFn('value', 'Ada')).toBe('Ada')
+    expect(maskAttributeFn('title', 'Ada')).toBe('')
   })
 
   it('keeps replay off when the operator turned it off', async () => {
