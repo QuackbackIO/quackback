@@ -89,7 +89,12 @@ import {
 } from './workflow-checkpoint'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
-import { captureArrivingRating, ratingWindow, savedRating } from './workflow-rating'
+import {
+  captureArrivingRating,
+  lockRatedConversation,
+  ratingWindow,
+  savedRating,
+} from './workflow-rating'
 import {
   scheduleWorkflowResume,
   readCursor,
@@ -528,6 +533,8 @@ function canRetryTransition(run: WorkflowRun) {
 /** A visible wait must already have both its history and its wake-up job. */
 function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
   return db.transaction(async (tx) => {
+    if (readCursor({ cursor: { ...cursor } }).watchesRating && run.conversationId)
+      await lockRatedConversation(tx, run.conversationId)
     if (deferAssistant) {
       const { reserveWorkflowStep } = await import('./workflow-assistant-turn')
       await reserveWorkflowStep(tx, run, cursor.waitSeq)
