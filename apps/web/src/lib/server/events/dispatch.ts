@@ -17,6 +17,7 @@ import type {
 } from '@quackback/ids'
 
 import type {
+  AssistantHandedOffEvent,
   ConversationUnresponsivePayload,
   EventActor,
   EventAttachment,
@@ -784,18 +785,21 @@ export async function dispatchTicketNoteAdded(
   })
 }
 
+/** Private workflow metadata, kept outside the public payload. */
+export type HandoffOrigin = Pick<AssistantHandedOffEvent, 'handoffRunId' | 'handoffWaitSeq'>
+
 export async function dispatchAssistantHandedOff(
   actor: EventActor,
   conversationId: string,
   reason: string,
   routeAfterWorkflows = false,
   tx?: Transaction,
-  handoffRunId?: string | null
+  origin?: HandoffOrigin
 ): Promise<void> {
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'assistant.handed_off',
-    ...(handoffRunId !== undefined ? { handoffRunId } : {}),
+    ...origin,
     data: {
       conversationId,
       reason,

@@ -20,6 +20,7 @@ import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { assistantDeploymentState } from '@/lib/shared/assistant/deployment'
 import { parseWidgetConfig } from '../settings/settings.helpers'
 import { ownsJob } from './workflow-checkpoint'
+import type { AssistantWait } from './workflow-wait-queue'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 /** One visitor send has up to two dispatch jobs, in either order. Store
@@ -31,7 +32,7 @@ interface Turn {
   jobKey: string
   expiresAt: number
   started?: boolean
-  step?: { runId: WorkflowRun['id']; waitSeq: number }
+  step?: AssistantWait
 }
 
 const key = (id: string) => 'workflow:assistant-turn:' + id
@@ -302,6 +303,7 @@ export async function prepareAssistantAnswer(job: ClaimedJob) {
     step,
     options: {
       expectedMessageId: turn.messageId,
+      workflowWait: turn.step,
       beforeRequest: () => beginRequest(job, conversationId),
     },
   }

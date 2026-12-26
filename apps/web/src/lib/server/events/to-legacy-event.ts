@@ -27,7 +27,12 @@ export function toLegacyEvent(event: DomainEvent, target?: 'workflow'): EventDat
     ...(target === 'workflow' &&
     event.type === 'assistant.handed_off' &&
     event.context.handoffRunId !== undefined
-      ? { handoffRunId: event.context.handoffRunId }
+      ? {
+          handoffRunId: event.context.handoffRunId,
+          ...(event.context.handoffWaitSeq !== undefined
+            ? { handoffWaitSeq: event.context.handoffWaitSeq }
+            : {}),
+        }
       : {}),
     data: event.payload,
   } as unknown as EventData

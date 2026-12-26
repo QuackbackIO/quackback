@@ -2,7 +2,15 @@
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantInvolvements, conversations, eq, principal, sql } from '@/lib/server/db'
+import {
+  assistantInvolvements,
+  conversations,
+  eq,
+  principal,
+  sql,
+  workflowRuns,
+  workflows,
+} from '@/lib/server/db'
 import { completeJob } from '@/lib/server/jobs/job-queue'
 import { runAssistantHandoff } from '../assistant-handoff-queue'
 import { claimHandoff, deliverHandoff } from './assistant-handoff-fixture'
@@ -158,8 +166,37 @@ describe('assistant handoff event', () => {
       'explicit_request',
       true,
       expect.objectContaining({ execute: expect.any(Function) }),
-      null
+      { handoffRunId: null }
     )
+  })
+
+  it.each([
+    ['the open AI question', 'waiting', 'assistant', false],
+    ['a menu, which is not an AI question', 'waiting', 'input', false],
+    ['a run between questions', 'running', 'assistant', false],
+    ['the question that started the turn', 'waiting', 'assistant', true],
+  ] as const)('saves which question was transferred: %s', async (_, state, waitKind, started) => {
+    const [workflow] = await testDb
+      .insert(workflows)
+      .values({ name: 'Check a receipt', class: 'customer_facing', triggerType: 'x' })
+      .returning()
+    const [run] = await testDb
+      .insert(workflowRuns)
+      .values({
+        workflowId: workflow.id,
+        conversationId: convId,
+        customerFacing: true,
+        state,
+        cursor: { waitKind, waitSeq: 2 },
+      })
+      .returning()
+    const wait = started ? { runId: run.id, waitSeq: 1 } : undefined
+    await runAssistantHandoff(await claimHandoff(convId, 'explicit_request', assistantAuthor, wait))
+    const waitSeq = started ? 1 : state === 'waiting' && waitKind === 'assistant' ? 2 : undefined
+    expect(dispatchAssistantHandedOff.mock.calls[0]![5]).toEqual({
+      handoffRunId: run.id,
+      ...(waitSeq ? { handoffWaitSeq: waitSeq } : {}),
+    })
   })
 
   it('never lets a classification failure block the handoff', async () => {

@@ -83,7 +83,10 @@ function outboxInput(event: EventData) {
       source: event.actor.service,
       correlationId: event.id,
       ...(event.type === 'assistant.handed_off' && event.handoffRunId !== undefined
-        ? { handoffRunId: event.handoffRunId }
+        ? {
+            handoffRunId: event.handoffRunId,
+            ...(event.handoffWaitSeq !== undefined ? { handoffWaitSeq: event.handoffWaitSeq } : {}),
+          }
         : {}),
     },
     dedupeKey: TIMER_DEDUPED_TYPES.has(event.type) ? event.id : null,

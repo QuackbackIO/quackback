@@ -5,11 +5,13 @@ import { claimById, findJobByDedupeKey } from '@/lib/server/jobs/job-queue'
 import { enqueueHandoff, runAssistantHandoff } from '../assistant-handoff-queue'
 import { stageAssistantHandoff } from '../conversation.service'
 import type { ConversationAuthorInput } from '../conversation.types'
+import type { AssistantWait } from '../../workflows/workflow-wait-queue'
 
 export async function claimHandoff(
   conversationId: ConversationId,
   reason: AssistantHandoffReason,
-  author: ConversationAuthorInput
+  author: ConversationAuthorInput,
+  wait?: AssistantWait
 ) {
   const { involvement, notice } = await testDb.transaction(async (tx) => {
     const [involvement] = await tx
@@ -23,7 +25,7 @@ export async function claimHandoff(
       })
       .returning()
     const notice = await stageAssistantHandoff(tx, conversationId, author.principalId)
-    await enqueueHandoff(tx, involvement.id, conversationId, notice.team, reason, author)
+    await enqueueHandoff(tx, involvement.id, conversationId, notice.team, reason, author, wait)
     return { involvement, notice }
   })
   await notice.publish()

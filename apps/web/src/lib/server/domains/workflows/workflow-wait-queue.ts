@@ -153,6 +153,12 @@ export function readCursor(run: Pick<WorkflowRun, 'cursor'>): AnyWaitCursor {
   return (run.cursor ?? {}) as AnyWaitCursor
 }
 
+/** One AI question: the run that asked it and the number of its wait. */
+export interface AssistantWait {
+  runId: WorkflowRun['id']
+  waitSeq: number
+}
+
 /** The dedupe key for a given run's Nth wait; exported so the run cursor's
  *  waitSeq is enough to reconstruct the key a scheduled job was written under
  *  (the sweeper reconciles stuck runs against the queue this way). A nullish

@@ -1,4 +1,4 @@
-import type { AssistantInvolvementId, ConversationId, TeamId, WorkflowRunId } from '@quackback/ids'
+import type { AssistantInvolvementId, ConversationId, TeamId } from '@quackback/ids'
 import {
   and,
   conversations,
@@ -9,7 +9,11 @@ import {
   workflowRuns,
   type Transaction,
 } from '@/lib/server/db'
-import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
+import {
+  dispatchAssistantHandedOff,
+  buildEventActor,
+  type HandoffOrigin,
+} from '@/lib/server/events/dispatch'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -19,6 +23,7 @@ import { classifyConversationAttributes } from '../conversation-attributes/ai-cl
 import { ensureAssistantEscalationReasonAttribute } from '../conversation-attributes/conversation-attribute.service'
 import { setConversationAttribute } from '../conversation-attributes/set-attribute.service'
 import { hasLiveWorkflowForTrigger } from '../workflows/workflow.service'
+import type { AssistantWait } from '../workflows/workflow-wait-queue'
 import { routeHandoff } from './conversation.service'
 import type { ConversationAuthorInput } from './conversation.types'
 
@@ -33,9 +38,33 @@ type Handoff = {
   reason: string
   actor: ReturnType<typeof buildEventActor>
   deferRouting: boolean
-  /** Missing on older jobs. Null means the slot was vacant at transfer. */
-  handoffRunId?: WorkflowRunId | null
+  /** Missing on older jobs. */
+  origin?: HandoffOrigin
   dispatched?: true
+}
+
+/** An answer to an ordinary message belongs to whichever AI question is
+ * open at the transfer. The transfer and a manual start both lock the chat
+ * first, so read the active slot without locking a run in reverse order. */
+async function activeQuestion(
+  tx: Transaction,
+  conversationId: ConversationId
+): Promise<HandoffOrigin> {
+  const [run] = await tx
+    .select({ id: workflowRuns.id, state: workflowRuns.state, cursor: workflowRuns.cursor })
+    .from(workflowRuns)
+    .where(
+      and(
+        eq(workflowRuns.conversationId, conversationId),
+        eq(workflowRuns.customerFacing, true),
+        inArray(workflowRuns.state, ['running', 'waiting'])
+      )
+    )
+    .limit(1)
+  if (!run) return { handoffRunId: null }
+  const { waitKind, waitSeq } = run.cursor as { waitKind?: string; waitSeq?: number }
+  const asking = run.state === 'waiting' && waitKind === 'assistant' && waitSeq != null
+  return { handoffRunId: run.id, ...(asking ? { handoffWaitSeq: waitSeq } : {}) }
 }
 
 /** Only the decision and routing inputs belong in the job. The customer's
@@ -46,23 +75,13 @@ export async function enqueueHandoff(
   conversationId: ConversationId,
   originalTeam: TeamId | null,
   reason: string,
-  author: ConversationAuthorInput
+  author: ConversationAuthorInput,
+  wait?: AssistantWait
 ) {
-  // The transfer and a manual start both lock the chat before this point.
-  // Read the unique active slot without taking a run lock in reverse order.
-  const [active] = await tx
-    .select({ id: workflowRuns.id })
-    .from(workflowRuns)
-    .where(
-      and(
-        eq(workflowRuns.conversationId, conversationId),
-        eq(workflowRuns.customerFacing, true),
-        inArray(workflowRuns.state, ['running', 'waiting'])
-      )
-    )
-    .limit(1)
   const payload: Handoff = {
-    handoffRunId: active?.id ?? null,
+    origin: wait
+      ? { handoffRunId: wait.runId, handoffWaitSeq: wait.waitSeq }
+      : await activeQuestion(tx, conversationId),
     conversationId,
     involvementId,
     originalTeam,
@@ -178,7 +197,7 @@ export async function runAssistantHandoff(job: ClaimedJob) {
         reason,
         deferRouting,
         tx,
-        input.handoffRunId
+        input.origin
       )
     })
   } catch (err) {

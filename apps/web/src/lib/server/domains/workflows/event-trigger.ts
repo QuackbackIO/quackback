@@ -437,7 +437,9 @@ async function tryResumeAssistantWait(
     event.type === 'assistant.handed_off' &&
     cursor.manualThroughEvent !== undefined &&
     event.handoffRunId !== undefined &&
-    event.handoffRunId !== run.id
+    (event.handoffRunId !== run.id ||
+      // The run may have moved on to its next AI question.
+      (event.handoffWaitSeq !== undefined && event.handoffWaitSeq !== cursor.waitSeq))
   )
     return null
 

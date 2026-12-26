@@ -147,7 +147,7 @@ describe('runEventDispatch', () => {
           entityType: 'conversation',
           entityId: conversationId,
           payload,
-          context: { depth: 0, handoffRunId },
+          context: { depth: 0, handoffRunId, handoffWaitSeq: 2 },
         })
         .where(eq(events.eventId, eventId))
       let deliveries: unknown
@@ -159,9 +159,10 @@ describe('runEventDispatch', () => {
       })
       expect(deliveries).toMatchObject([
         { hookType: 'webhook', event: { data: payload } },
-        { hookType: 'workflow', event: { data: payload, handoffRunId } },
+        { hookType: 'workflow', event: { data: payload, handoffRunId, handoffWaitSeq: 2 } },
       ])
       expect(deliveries).not.toHaveProperty('0.event.handoffRunId')
+      expect(JSON.stringify((deliveries as unknown[])[0])).not.toContain('handoffWaitSeq')
       expect(deliveries).not.toHaveProperty('0.event.data.handoffRunId')
       expect(deliveries).not.toHaveProperty('1.event.data.handoffRunId')
     }

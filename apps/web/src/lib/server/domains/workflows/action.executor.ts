@@ -121,6 +121,7 @@ import {
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
 import { logRunEvent } from './workflow-run-events'
+import type { AssistantWait } from './workflow-wait-queue'
 import { WorkflowRequestOutcomeUnknown } from './workflow-failure'
 import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
@@ -230,6 +231,8 @@ export interface WorkflowContext {
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
   /** The engine parks the wait and queues this turn together. */
   deferAssistant?: boolean
+  /** The number this run will give the wait it parks after its AI step. */
+  assistantWaitSeq?: number
   beforeClose?: (tx: Transaction) => Promise<void>
   beforeWrite?: (current: Conversation) => void
   onNoteInserted?: (tx: Transaction, current: Conversation) => Promise<void>
@@ -842,6 +845,14 @@ export async function applyAction(
         .runAssistantTurnForConversation(conversationId, {
           surface: 'workflow_step',
           stepInstructions: action.instructions,
+          ...(ctx.runId && ctx.assistantWaitSeq
+            ? {
+                workflowWait: {
+                  runId: ctx.runId as AssistantWait['runId'],
+                  waitSeq: ctx.assistantWaitSeq,
+                },
+              }
+            : {}),
         })
         .catch((err) => log.warn({ err, conversationId }, 'let_assistant_answer turn failed'))
       return label('handed to assistant')
