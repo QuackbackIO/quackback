@@ -51,6 +51,22 @@ describe('githubIssues.parseRef', () => {
     }
   })
 
+  it('accepts any configured repository and names it, refusing the rest', () => {
+    const repos = [
+      { id: 'dest_widgets', externalId: 'acme/widgets' },
+      { id: 'dest_gadgets', externalId: 'acme/gadgets' },
+    ]
+    expect(githubIssues.parseRef!('ACME/Gadgets#4', { channelId: 'acme/widgets' }, repos)).toEqual({
+      externalId: '4',
+      externalDisplayId: 'ACME/Gadgets#4',
+      externalUrl: 'https://github.com/ACME/Gadgets/issues/4',
+      destinationId: 'dest_gadgets',
+    })
+    expect(() => githubIssues.parseRef!('other/repo#1', {}, repos)).toThrowError(
+      /connected repository \(acme\/widgets, acme\/gadgets\)/
+    )
+  })
+
   it('throws REPO_MISMATCH when the integration pins a different repository', () => {
     expect(() =>
       parse('https://github.com/other/repo/issues/1', { channelId: 'acme/widgets' })

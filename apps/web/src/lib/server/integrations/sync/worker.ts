@@ -29,6 +29,7 @@ import { executeHookSync, persistSyncLink } from './hooks'
 import { syncErrorOutcome } from './outcomes'
 import type { SyncOutcome } from './types'
 import { executeManualCreate } from './manual-create'
+import { executeTicketCommentSync } from './comments'
 import { applyIdentifySync } from './identify'
 import {
   fanOutInboundStatus,
@@ -36,6 +37,7 @@ import {
   parseInboundWebhook,
   queueInboundStatus,
 } from './inbound'
+import { applyInboundAssignee, planInboundAssignee, queueInboundAssignee } from './assignees'
 import { executeSegmentSync } from './segment'
 import { installationIdentity } from './identity'
 import { getIntegration } from '../index'
@@ -205,6 +207,7 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
         } else if (payload.executor === 'inbound-webhook') {
           const results = await parseInboundWebhook(integration, payload.data)
           const queuePost = await prepareLabelPost(integration, payload.data.body)
+          const assignee = await planInboundAssignee(integration, payload.data)
           outcome = { state: 'succeeded', result: { received: results.length } }
           localWrite = async (tx) => {
             if (queuePost) await queuePost(tx)
@@ -214,6 +217,13 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
                 result,
                 `${payload.data.deliveryKey}:${index}`,
                 tx
+              )
+            if (assignee)
+              await queueInboundAssignee(
+                tx,
+                integration,
+                assignee,
+                String(payload.data.deliveryKey)
               )
           }
         } else if (payload.executor === 'label-post') {
@@ -229,6 +239,8 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
           const commit = await prepareCustomerPage(claim.operation, integration, payload.data)
           outcome = commit ? { state: 'succeeded' } : { state: 'superseded' }
           if (commit) localWrite = commit
+        } else if (payload.executor === 'inbound-assignee') {
+          outcome = await applyInboundAssignee(claim, integration, payload.data)
         } else if (payload.executor === 'identify') {
           outcome = { state: 'succeeded' }
           localWrite = (tx) => applyIdentifySync(tx, claim, payload.data)
@@ -236,6 +248,8 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
           outcome = await executeHookSync(claim, payload.data, integration)
         else if (payload.executor === 'ticket-create' || payload.executor === 'post-create')
           outcome = await executeManualCreate(claim, integration, payload.data)
+        else if (payload.executor === 'ticket-comment')
+          outcome = await executeTicketCommentSync(claim, integration)
         else if (payload.executor === 'segment')
           outcome = await executeSegmentSync(claim, payload.data, integration)
         else if (payload.executor === 'refresh' || payload.executor === 'archive')

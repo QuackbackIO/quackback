@@ -4,6 +4,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { getIntegration } from '@/lib/server/integrations'
 import { safeDestinationLabel } from '@/lib/server/integrations/destination'
+import { createTarget } from '@/lib/server/integrations/manual-links'
 import {
   installationIdentity,
   syncDestination,
@@ -38,7 +39,8 @@ export async function reviewIssue(
   if (!definition?.issues?.create)
     throw new ValidationError('NOT_SUPPORTED', 'This tracker does not support issue creation.')
   const config = (integration.config ?? {}) as Record<string, unknown>
-  const target = { channelId: config.channelId }
+  // Where an approved issue goes: the same default a create without a choice uses.
+  const target = (await createTarget(integration)) ?? { channelId: config.channelId }
   const destination = syncDestination(target, config, definition)
   const destinationLabel = safeDestinationLabel(definition.destination?.label?.(target))
   const pair = message === 'include' ? await resolvePairConversationId(ticketId) : null
@@ -48,7 +50,13 @@ export async function reviewIssue(
     await assertConversationVisible(pair, actor)
   }
   // Read from the same pair we just authorized, even if the ticket is reassigned.
-  const data = await buildTicketIssueData(ticketId, message === 'include' ? { pair } : false)
+  // The plain rendering, not the provider's own: that one carries a marker which
+  // lets later ticket changes rewrite the issue, past what was reviewed here.
+  const { title, bodyMarkdown } = await buildTicketIssueData(
+    ticketId,
+    message === 'include' ? { pair } : false
+  )
+  const data = { title, bodyMarkdown }
   const revision = syncHash({
     ticketId,
     provider,
