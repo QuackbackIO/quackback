@@ -47,7 +47,15 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
 }))
 
 import { ProductAnalytics } from '../product-analytics'
-import { setAnalyticsClient, track } from '@/lib/client/analytics'
+import { scrubReplayRequest, setAnalyticsClient, track } from '@/lib/client/analytics'
+import { maskReplayAttribute } from '@/lib/client/replay-mask'
+
+/** Off whatever the analytics project's own settings say. */
+const NEVER_RECORDED = {
+  recordBody: false,
+  recordHeaders: false,
+  captureCanvas: { recordCanvas: false },
+}
 
 /** The options the component passed to `posthog.init`. */
 const initOptions = () =>
@@ -109,12 +117,16 @@ describe('ProductAnalytics', () => {
       capture_pageview: 'history_change',
       person_profiles: 'identified_only',
       disable_session_recording: false,
+      enable_recording_console_log: false,
       mask_all_text: true,
       mask_all_element_attributes: true,
       session_recording: {
+        ...NEVER_RECORDED,
+        maskCapturedNetworkRequestFn: scrubReplayRequest,
         maskAllInputs: true,
         maskInputOptions: { password: true },
         maskTextSelector: '*',
+        maskAttributeFn: maskReplayAttribute,
       },
     })
   })
@@ -124,6 +136,8 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      ...NEVER_RECORDED,
+      maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: true,
       maskInputOptions: { password: true },
     })
@@ -134,9 +148,22 @@ describe('ProductAnalytics', () => {
     render(<ProductAnalytics />)
     await waitFor(() => expect(posthog.init).toHaveBeenCalled())
     expect(initOptions().session_recording).toEqual({
+      ...NEVER_RECORDED,
+      maskCapturedNetworkRequestFn: scrubReplayRequest,
       maskAllInputs: false,
       maskInputOptions: { password: true },
     })
+  })
+
+  it('still masks attributes, apart from field values, when only inputs are shown', async () => {
+    ctx.analytics = { ...ctx.analytics!, maskInputs: false }
+    render(<ProductAnalytics />)
+    await waitFor(() => expect(posthog.init).toHaveBeenCalled())
+    const { maskAttributeFn } = initOptions().session_recording as {
+      maskAttributeFn: (name: string, value: string, element?: Element) => string
+    }
+    expect(maskAttributeFn('value', 'Ada', document.createElement('input'))).toBe('Ada')
+    expect(maskAttributeFn('title', 'Ada')).toBe('')
   })
 
   it('keeps replay off when the operator turned it off', async () => {

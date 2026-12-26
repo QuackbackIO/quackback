@@ -8,6 +8,7 @@ import { analyticsDistinctId } from '@/lib/shared/analytics-identity'
 import {
   browserOptedOutOfTracking,
   scrubEventUrls,
+  scrubReplayRequest,
   setAnalyticsClient,
 } from '@/lib/client/analytics'
 import {
@@ -44,13 +45,17 @@ let loaded: PostHog | null = null
  * reverse proxy on a neutral domain keeps content blockers from dropping it.
  *
  * Admin screens show the workspace's own customers, so by default a replay
- * masks every input and every text node, and autocapture records no element
- * text or attributes. What remains is navigation, clicks and timing: enough to
- * see where people get stuck, never what they were reading or typing. The
- * operator can unmask text (`POSTHOG_SESSION_RECORDING_MASK_TEXT=false`) and
- * inputs (`POSTHOG_SESSION_RECORDING_MASK_INPUTS=false`); password fields
- * stay masked regardless, and so does any element carrying the SDK's
- * `ph-mask` class, which every revealed secret or recovery code wears.
+ * masks every input, every text node and every attribute that could repeat them
+ * (replay-mask.ts), leaves out framed previews and documents, and autocapture
+ * records no element text or attributes. A frame is left out by the SDK's
+ * `ph-no-capture` class on the element around it: on the frame itself, the class
+ * does not stop a page of our own from being recorded. What remains is
+ * navigation, clicks and timing: enough to see where people get stuck, never
+ * what they were reading or typing. The operator can unmask text, and those
+ * attributes with it (`POSTHOG_SESSION_RECORDING_MASK_TEXT=false`), and inputs
+ * (`POSTHOG_SESSION_RECORDING_MASK_INPUTS=false`); password fields stay masked
+ * regardless, and so does any element carrying the SDK's `ph-mask` class, which
+ * every revealed secret or recovery code wears.
  *
  * The person is their email (analytics-identity.ts), and the device id lives
  * in a cookie on the parent domain, so someone who signed up on a sibling
@@ -91,57 +96,73 @@ export function ProductAnalytics() {
       return
     }
     let cancelled = false
-    void import('posthog-js').then(({ default: posthog }) => {
-      if (cancelled) return
-      if (!posthog.__loaded) {
-        posthog.init(config.key, {
-          // Pinned so an SDK upgrade cannot change what is captured. A later
-          // snapshot records network request bodies, which on these screens
-          // carry the workspace's customer data.
-          defaults: '2026-05-30',
-          api_host: config.apiHost,
-          ...(config.uiHost ? { ui_host: config.uiHost } : {}),
-          cross_subdomain_cookie: true,
-          capture_pageview: 'history_change',
-          capture_pageleave: true,
-          person_profiles: 'identified_only',
-          mask_all_text: true,
-          mask_all_element_attributes: true,
-          disable_session_recording: !config.sessionRecording,
-          session_recording: {
-            maskAllInputs: config.maskInputs,
-            maskInputOptions: { password: true },
-            ...(config.maskText ? { maskTextSelector: '*' } : {}),
-          },
-          // The SDK records a client-side navigation before React re-renders,
-          // so the URL itself decides, not this component's state.
-          before_send: (event) =>
-            event && isTrackedPath(window.location.pathname) ? scrubEventUrls(event) : null,
-        })
-      } else if (config.sessionRecording) {
-        posthog.startSessionRecording()
-      }
-      loaded = posthog
-      // Who this is is settled before explicit events can be sent, so none is
-      // filed under whoever this browser identified before.
-      const identified = posthog.get_property('$user_state') === 'identified'
-      if (!distinctId) {
-        // Signed out on a tracked page: whoever this browser last identified
-        // is not who is here now.
-        if (identified) posthog.reset()
-      } else {
-        // One browser, a different person: their events must not join the
-        // previous person's profile.
-        if (identified && posthog.get_distinct_id() !== distinctId) {
-          posthog.reset()
+    void Promise.all([import('posthog-js'), import('@/lib/client/replay-mask')]).then(
+      ([{ default: posthog }, { replayAttributeMask }]) => {
+        if (cancelled) return
+        if (!posthog.__loaded) {
+          posthog.init(config.key, {
+            // Pinned so an SDK upgrade cannot change what is captured. A later
+            // snapshot records network request bodies, which on these screens
+            // carry the workspace's customer data.
+            defaults: '2026-05-30',
+            api_host: config.apiHost,
+            ...(config.uiHost ? { ui_host: config.uiHost } : {}),
+            cross_subdomain_cookie: true,
+            capture_pageview: 'history_change',
+            capture_pageleave: true,
+            person_profiles: 'identified_only',
+            mask_all_text: true,
+            mask_all_element_attributes: true,
+            disable_session_recording: !config.sessionRecording,
+            // Settings kept in the analytics project can turn on more than this
+            // page asks for. What these three would record, nothing here masks.
+            enable_recording_console_log: false,
+            session_recording: {
+              // The SDK stops redacting bodies itself once it is given a function
+              // for the addresses, so bodies must stay off.
+              recordBody: false,
+              recordHeaders: false,
+              captureCanvas: { recordCanvas: false },
+              maskCapturedNetworkRequestFn: scrubReplayRequest,
+              maskAllInputs: config.maskInputs,
+              maskInputOptions: { password: true },
+              ...(config.maskText
+                ? {
+                    maskTextSelector: '*',
+                    maskAttributeFn: replayAttributeMask({ inputs: config.maskInputs }),
+                  }
+                : {}),
+            },
+            // The SDK records a client-side navigation before React re-renders,
+            // so the URL itself decides, not this component's state.
+            before_send: (event) =>
+              event && isTrackedPath(window.location.pathname) ? scrubEventUrls(event) : null,
+          })
+        } else if (config.sessionRecording) {
+          posthog.startSessionRecording()
         }
-        posthog.identify(distinctId, { email: distinctId, name, role })
-        if (config.workspaceId) {
-          posthog.group('workspace', config.workspaceId, { name: workspaceName })
+        loaded = posthog
+        // Who this is is settled before explicit events can be sent, so none is
+        // filed under whoever this browser identified before.
+        const identified = posthog.get_property('$user_state') === 'identified'
+        if (!distinctId) {
+          // Signed out on a tracked page: whoever this browser last identified
+          // is not who is here now.
+          if (identified) posthog.reset()
+        } else {
+          // One browser, a different person: their events must not join the
+          // previous person's profile.
+          if (identified && posthog.get_distinct_id() !== distinctId) {
+            posthog.reset()
+          }
+          posthog.identify(distinctId, { email: distinctId, name, role })
+          if (config.workspaceId) {
+            posthog.group('workspace', config.workspaceId, { name: workspaceName })
+          }
         }
+        setAnalyticsClient(posthog)
       }
-      setAnalyticsClient(posthog)
-    })
+    )
     return () => {
       cancelled = true
     }
