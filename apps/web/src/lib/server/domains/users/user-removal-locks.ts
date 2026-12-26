@@ -41,7 +41,16 @@ export async function withRemovalLocks(
             .where(
               or(
                 inArray(conversations.visitorPrincipalId, ids),
-                eq(conversations.assignedAgentPrincipalId, principalId)
+                eq(conversations.assignedAgentPrincipalId, principalId),
+                // A guest can trigger a run on another visitor's chat.
+                // Lock that chat before its deletion can cascade to the run.
+                inArray(
+                  conversations.id,
+                  exec
+                    .select({ id: workflowRuns.conversationId })
+                    .from(workflowRuns)
+                    .where(inArray(workflowRuns.subjectPrincipalId, ids))
+                )
               )
             )
             .orderBy(conversations.id)
