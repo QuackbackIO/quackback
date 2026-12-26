@@ -79,6 +79,8 @@ beforeAll(async () => {
     references ${pool(schema + '.conversations')} (id) on delete cascade`
   await pool`alter table ${pool(schema + '.workflow_runs')} add foreign key (subject_principal_id)
     references ${pool(schema + '.principal')} (id) on delete set null`
+  await pool`alter table ${pool(schema + '.workflow_run_events')} add foreign key (subject_principal_id)
+    references ${pool(schema + '.principal')} (id) on delete set null`
   // A new message holds its conversation through this one.
   await pool`alter table ${pool(schema + '.conversation_messages')} add foreign key (conversation_id)
     references ${pool(schema + '.conversations')} (id) on delete cascade`
@@ -416,6 +418,50 @@ it('lets a workflow save its subject while removing the same visitor', async () 
     .from(workflowRuns)
     .where(eq(workflowRuns.conversationId, chat.id))
   expect(saved?.subjectPrincipalId).toBeNull()
+})
+
+it('lets a run finish its timeline while its subject is being removed', async () => {
+  const chat = await seedChat()
+  const workflow = await rule(plain)
+  const [run] = await db
+    .insert(workflowRuns)
+    .values({
+      workflowId: workflow.id,
+      conversationId: chat.id,
+      subjectPrincipalId: chat.visitorPrincipalId,
+      customerFacing: false,
+      state: 'running',
+      graph: plain,
+      cursor: {},
+    })
+    .returning()
+
+  let completion!: ReturnType<typeof engine.completeRunning>
+  let removal!: Promise<void>
+  try {
+    await db.transaction(async (gate) => {
+      // Completion owns the run until its timeline entry commits.
+      await gate.execute(sql`lock table workflow_run_events in share mode`)
+      const [me] = getExecuteRows<{ pid: number }>(
+        await gate.execute(sql`select pg_backend_pid() pid`)
+      )
+      completion = engine.completeRunning(run!)
+      completion.catch(() => {})
+      await blockedBy(me!.pid, 1)
+      const [writer] =
+        await pool`select pid from pg_stat_activity where ${me!.pid} = any(pg_blocking_pids(pid))`
+      removal = people.removePortalUser(chat.visitorPrincipalId)
+      removal.catch(() => {})
+      await blockedBy(writer!.pid, 1)
+    })
+  } finally {
+    await Promise.allSettled([completion, removal])
+  }
+  expect((await completion)?.state).toBe('done')
+  await removal
+  const entries =
+    await pool`select kind, subject_principal_id from workflow_run_events where run_id=${toUuid(run!.id)}`
+  expect([...entries]).toEqual([{ kind: 'completed', subject_principal_id: null }])
 })
 
 it('lets an in-flight reply finish before removing the owner of a test chat', async () => {
