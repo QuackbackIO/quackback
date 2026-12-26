@@ -723,6 +723,10 @@ for (const order of [
   'on retry',
   'on retry after a second snooze',
   'on retry during a second snooze',
+  'after the scanner beats the pause reaction',
+  'with a whole snooze queued',
+  'with the second snooze queued',
+  'while parked after the scanner beats the pause reaction',
 ] as const) {
   test(
     'a queued conversation warning survives resume ' + order,
@@ -733,7 +737,10 @@ for (const order of [
       try {
         const policy = await setUp(admin, marker, 1800)
         await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
-        const paused = order === 'while still snoozed'
+        const backlog = order.endsWith('snooze queued')
+        const again = order === 'with the second snooze queued'
+        const beforePause = backlog || order.endsWith('scanner beats the pause reaction')
+        const paused = order === 'while still snoozed' || order.startsWith('while parked')
         // Both rules are due on resume. The shorter lead has first choice.
         const firstWindow: WorkflowSpec[] = paused
           ? [
@@ -759,6 +766,49 @@ for (const order of [
               'customer question',
               (s) => !!s.nextResponseDueAt
             )
+            if (beforePause) {
+              // The snooze status is visible while the SLA still has the
+              // pre-snooze deadline. Scan inside this gap, using real time.
+              await app.crash()
+              await app.start(request, { pauseDispatch: true, pauseReactions: true })
+              await fnOk(admin, 'snoozeConversationFn', {
+                conversationId: chat,
+                until: minutesFromNow(60).toISOString(),
+              })
+              await pollFor(
+                'the queued pause reaction',
+                async () =>
+                  (
+                    await supportDb()`SELECT j.id FROM events e JOIN job_queue j
+                  ON e.event_id=j.payload->>'eventId'
+                  WHERE j.status='pending' AND j.queue='event-reactions'
+                  AND e.entity_id=${chat} AND e.type='conversation.status_changed'
+                  AND e.payload->>'newStatus'='snoozed'`
+                  )[0]
+              )
+              if (backlog) {
+                await fnOk(admin, 'setConversationStatusFn', {
+                  conversationId: chat,
+                  status: 'open',
+                })
+                if (again)
+                  await fnOk(admin, 'snoozeConversationFn', {
+                    conversationId: chat,
+                    until: minutesFromNow(60).toISOString(),
+                  })
+                const changes = again ? 3 : 2
+                await pollFor('all status updates queued', async () => {
+                  const rows = await supportDb()`SELECT j.id FROM events e JOIN job_queue j
+                    ON e.event_id=j.payload->>'eventId'
+                    WHERE j.status='pending' AND j.queue='event-reactions'
+                    AND e.entity_id=${chat} AND e.type='conversation.status_changed'
+                    AND e.payload->>'newStatus' IN ('snoozed','open')`
+                  return rows.length === changes ? true : null
+                })
+                expect((await slaStampOf(uuid))?.nextResponseDueAt).toBe(original.nextResponseDueAt)
+              }
+              expect((await slaStampOf(uuid))?.pausedAt).toBeFalsy()
+            }
             await runSweep(request, 'workflow-sweep')
             const warning = await warningJob(chat, 'workflow-dispatch', 'pending')
 
@@ -779,10 +829,22 @@ for (const order of [
             }
             const retry = order.startsWith('on retry')
             const stillPaused = order === 'on retry during a second snooze'
-            const reapply = !retry && order !== 'without reapplying' && !paused
+            const reapply = !retry && !beforePause && order !== 'without reapplying' && !paused
             if (order === 'before handoff' || !reapply) {
-              await snooze()
-              if (!paused) await resume()
+              if (beforePause) {
+                await app.crash()
+                await app.start(request, { pauseDispatch: true })
+                if (backlog) {
+                  await waitForStamp(
+                    uuid,
+                    'completed pause recorded',
+                    (s) =>
+                      Boolean(s.pausedAt) === again &&
+                      s.nextResponseDueAt !== original.nextResponseDueAt
+                  )
+                } else await waitForStamp(uuid, 'pause recorded', (s) => !!s.pausedAt)
+              } else await snooze()
+              if (!paused && (!backlog || again)) await resume()
             }
             const held = reapply ? warning : event
             const sql = supportDb()
