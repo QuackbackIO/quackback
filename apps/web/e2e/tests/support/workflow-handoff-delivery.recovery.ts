@@ -680,9 +680,11 @@ for (const order of [
 
 // Both AI questions belong to one run. A handoff that already selected
 // the second question must not then answer it when dispatch arrives late.
-for (const timeoutFirst of [false, true]) {
+for (const order of ['handoff first', 'timeout first', 'late first answer'] as const) {
+  const timeoutFirst = order === 'timeout first'
+  const late = order === 'late first answer'
   test(
-    'two manual AI questions with ' + (timeoutFirst ? 'timeout' : 'handoff') + ' first',
+    'two manual AI questions with ' + order,
     async ({ request, page, marker, playwright, newTeammate }) => {
       test.setTimeout(150_000)
       await app.start(request, { pauseDispatch: true })
@@ -690,6 +692,9 @@ for (const timeoutFirst of [false, true]) {
       const deploy = (enabled: boolean) =>
         fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled, respond: enabled })
       const answer = 'You can download this receipt on the Billing page.'
+      // Each step's instructions reach only its own AI turn.
+      const ask = 'payment-' + marker
+      const receipt = 'receipt-' + marker
       const check: WorkflowSpec = {
         name: 'Check the payment and receipt',
         live: true,
@@ -698,9 +703,13 @@ for (const timeoutFirst of [false, true]) {
         graph: {
           nodes: [
             { id: 'start', type: 'trigger' },
-            { id: 'ask', type: 'let_assistant_answer', instructions: 'Check the payment' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Check the payment ' + ask },
             { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
-            { id: 'receipt', type: 'let_assistant_answer', instructions: 'Find the receipt' },
+            {
+              id: 'receipt',
+              type: 'let_assistant_answer',
+              instructions: 'Find the receipt ' + receipt,
+            },
             { id: 'closed', type: 'action', action: { type: 'set_priority', priority: 'low' } },
             { id: 'human', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
           ],
@@ -721,28 +730,35 @@ for (const timeoutFirst of [false, true]) {
             'Can you check a payment on my card? ' + marker
           )
           await heldDispatch(chat, 'conversation.created')
-          await fakeAi.script({ marker, status: 400 })
+          if (late) {
+            // The second question is waiting before the first turn answers.
+            await scriptAssistantOutcome(ask, 'explicit_request', { holdAnswer: true })
+            await fakeAi.script({ marker: receipt, reply: answer, holdAnswer: true })
+          } else {
+            await fakeAi.script({ marker: ask, status: 400 })
+            await fakeAi.script({ marker: receipt, reply: answer })
+          }
           await fakeAi.script({ marker: classify, json: { results: [] } })
           await deploy(true)
           await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
           const first = await waitForRun(chat, id, 'waiting')
           expect(first.cursor.waitKind).toBe('assistant')
-          const job = await heldDispatch(chat, 'assistant.handed_off')
-          await fakeAi.clear(marker)
-          await fakeAi.script({ marker, reply: answer })
+          if (late) await fakeAi.waitForHeldAnswer(ask)
+          const early = late ? null : await heldDispatch(chat, 'assistant.handed_off')
           const restart = async () => {
             await app.crash()
             await app.start(request)
           }
-          if (timeoutFirst) {
+          if (timeoutFirst || late) {
             const expiry = Date.parse(String(first.cursor.expiresAt))
             await runSweep(request, 'workflow-sweep', { asOf: new Date(expiry + 500) })
           } else await restart()
-          await pollFor(
-            'AI to answer the second question',
-            async () => (await messagesOf(chat)).find((m) => m.content === answer),
-            { timeoutMs: 33000 }
-          )
+          if (!late)
+            await pollFor(
+              'AI to answer the second question',
+              async () => (await messagesOf(chat)).find((m) => m.content === answer),
+              { timeoutMs: 33000 }
+            )
           const second = await pollFor('the second AI wait', async () =>
             (await runsFor(chat, id)).find(
               (r) =>
@@ -752,10 +768,14 @@ for (const timeoutFirst of [false, true]) {
           )
           expect(second.id).toBe(first.id)
           expect(second.cursor.waitKind).toBe('assistant')
-          if (timeoutFirst) {
-            expect((await heldDispatch(chat, 'assistant.handed_off')).job_id).toBe(job.job_id)
-            await restart()
+          if (late) {
+            await fakeAi.waitForHeldAnswer(receipt)
+            await fakeAi.releaseAnswer(ask)
           }
+          const job = early ?? (await heldDispatch(chat, 'assistant.handed_off'))
+          if (timeoutFirst)
+            expect((await heldDispatch(chat, 'assistant.handed_off')).job_id).toBe(job.job_id)
+          if (timeoutFirst || late) await restart()
           await dispatched(job.job_id)
           expect((await runsFor(chat, logId)).map((r) => r.state)).toEqual(['done'])
           expect.soft((await conversationRow(chat)).priority).toBe('none')
@@ -769,7 +789,7 @@ for (const timeoutFirst of [false, true]) {
         })
       } finally {
         await app.start(request)
-        await Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
+        await Promise.all([ask, receipt, classify].map((key) => fakeAi.clear(key)))
         await deploy(false)
         await admin.dispose()
       }
