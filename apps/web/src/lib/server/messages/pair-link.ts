@@ -12,6 +12,8 @@ import { ticketFilter } from '@/lib/server/policy/tickets'
 import type { SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
+  db,
+  and,
   eq,
   isNotNull,
   isNull,
@@ -19,7 +21,11 @@ import {
   conversations,
   tickets,
   ticketConversations,
+  ticketSubscriptions,
 } from '@/lib/server/db'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
+import { ticketDueConditionSql } from '@/lib/server/db/ticket-due'
+import type { TicketDueFilter } from '@/lib/shared/ticket-due'
 
 // The interactive UI can signal that an inaccessible pair exists so an
 // agent won't create another ticket. REST summaries and counts only report
@@ -43,6 +49,83 @@ export function hasLinkedCustomerTicketSql(actor: Actor) {
     INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
+  )`
+}
+
+/**
+ * "This conversation's linked customer ticket matches the due-date filter":
+ * the conversation side of the inbox's Due date filter. Most customer tickets
+ * list as their linked conversation's row (the one-row rule), so the filter
+ * has to reach through the pair edge to the ticket's `due_at`. The tickets
+ * join stays unaliased so `ticketDueConditionSql`'s column references resolve
+ * against it, and a soft-deleted ticket never matches.
+ */
+export function linkedCustomerTicketDueSql(filter: TicketDueFilter, now: Date, actor: Actor) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${ticketConversations} tc
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
+    WHERE tc.conversation_id = ${conversations.id}
+      AND tc.ticket_type = 'customer'
+      AND ${ticketDueConditionSql(filter, now)}
+  )`
+}
+
+/**
+ * The linked live customer ticket's `due_at` (NULL when there is no link, the
+ * ticket was deleted, or it has no due date): the conversation list's 'due'
+ * sort key. A correlated scalar subquery, like the 'sla' sort's expression;
+ * the partial unique index on the customer edge guarantees at most one row.
+ * Only for WHERE / ORDER BY: in a single-table select list drizzle renders
+ * columns unqualified, which would re-bind `conversations.id` inside the
+ * subquery. Read one conversation's value with
+ * `loadLinkedCustomerTicketDueAt` instead.
+ */
+export function linkedCustomerTicketDueAtSql(actor: Actor) {
+  return sql<Date | null>`(
+    SELECT ${tickets.dueAt} FROM ${ticketConversations} tc
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
+    WHERE tc.conversation_id = ${conversations.id}
+      AND tc.ticket_type = 'customer'
+    LIMIT 1
+  )`
+}
+
+/**
+ * One conversation's `linkedCustomerTicketDueAtSql` value, read directly: the
+ * 'due' sort's keyset cursor re-read (only on a paged 'due' request).
+ */
+export async function loadLinkedCustomerTicketDueAt(
+  conversationId: ConversationId,
+  actor: Actor
+): Promise<string | null> {
+  const [row] = await db
+    .select({ dueAt: sql<string | null>`${tickets.dueAt}::text` })
+    .from(ticketConversations)
+    .innerJoin(tickets, and(eq(tickets.id, ticketConversations.ticketId), listedTicket(actor)))
+    .where(
+      and(
+        eq(ticketConversations.conversationId, conversationId),
+        eq(ticketConversations.ticketType, 'customer')
+      )
+    )
+    .limit(1)
+  return row?.dueAt ?? null
+}
+
+/**
+ * "This conversation is a pair whose customer ticket `principalId` watches"
+ * (a ticket_subscriptions row, muted or not): the conversation branch of the
+ * inbox's Watching view, where a watched pair lists as its conversation row
+ * just as it does under the other Tickets-section scopes.
+ */
+export function pairTicketWatchedBySql(principalId: PrincipalId, actor: Actor) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${ticketConversations} tc
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
+    INNER JOIN ${ticketSubscriptions} ON ${ticketSubscriptions.ticketId} = tc.ticket_id
+    WHERE tc.conversation_id = ${conversations.id}
+      AND tc.ticket_type = 'customer'
+      AND ${eq(ticketSubscriptions.principalId, principalId)}
   )`
 }
 

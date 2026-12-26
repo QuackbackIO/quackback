@@ -116,6 +116,7 @@ resource('/tickets/{ticketId}/watchers', 'Tickets', {
         reason: z.string(),
         mutedUntil: nullable,
         role: z.string(),
+        isTeamMember: z.boolean().describe('False for the requester'),
       })
     ),
   },

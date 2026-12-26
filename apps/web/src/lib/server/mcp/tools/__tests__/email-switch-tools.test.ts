@@ -102,7 +102,7 @@ describe('email switch MCP tools', () => {
     const { switches } = JSON.parse(text(result)) as {
       switches: Array<{ id: string; canChange: boolean }>
     }
-    expect(switches).toHaveLength(36)
+    expect(switches).toHaveLength(38)
     expect(switches.find((s) => s.id === 'changelog.new_entry')?.canChange).toBe(true)
     expect(switches.find((s) => s.id === 'tickets.reply')?.canChange).toBe(false)
     expect(state.resolvedWith).toEqual(['read:settings'])

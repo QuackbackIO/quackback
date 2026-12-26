@@ -129,6 +129,7 @@ const examples: Record<string, string> = {
   'labels update': '--name "Returns and refunds"',
   'tickets link': '--tracker "$TRACKER_TICKET_ID"',
   'tickets unlink': '--tracker "$TRACKER_TICKET_ID"',
+  'tickets due': '--due-at 2030-01-15T09:00:00Z',
   'tickets link-conversation': '--conversation-id "$CONVERSATION_ID"',
   'conversations end': '--reason resolved',
   'conversations snooze': '--until 2030-01-01T12:00:00Z',
