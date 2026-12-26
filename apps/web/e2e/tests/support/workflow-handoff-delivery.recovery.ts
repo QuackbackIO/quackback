@@ -641,10 +641,9 @@ for (const order of [
           const prior = await heldDispatch(chat, 'assistant.handed_off')
           const [job] =
             await sql`SELECT payload->'event' AS event FROM job_queue WHERE job_id=${prior.job_id}`
-          expect(job.event).toHaveProperty(
-            'handoffRunId',
-            first ? null : fromUuid('workflow_run', waiting.id)
-          )
+          expect
+            .soft(job.event)
+            .toHaveProperty('handoffRunId', first ? null : fromUuid('workflow_run', waiting.id))
           expect(job.event.data).not.toHaveProperty('handoffRunId')
           if (!first || slow) expect(BigInt(prior.sequence)).toBeGreaterThan(through)
           expect(await count()).toBe(1)
@@ -680,9 +679,17 @@ for (const order of [
 
 // Both AI questions belong to one run. A handoff that already selected
 // the second question must not then answer it when dispatch arrives late.
-for (const order of ['handoff first', 'timeout first', 'late first answer'] as const) {
+// A first turn that only now asks for a teammate takes the chat from AI, so
+// it does end the second question, answered or not.
+for (const order of [
+  'handoff first',
+  'timeout first',
+  'late first answer',
+  'late first answer after the second',
+] as const) {
   const timeoutFirst = order === 'timeout first'
-  const late = order === 'late first answer'
+  const late = order.startsWith('late')
+  const answered = order.endsWith('second')
   test(
     'two manual AI questions with ' + order,
     async ({ request, page, marker, playwright, newTeammate }) => {
@@ -768,19 +775,26 @@ for (const order of ['handoff first', 'timeout first', 'late first answer'] as c
           )
           expect(second.id).toBe(first.id)
           expect(second.cursor.waitKind).toBe('assistant')
+          const reply = async () => (await messagesOf(chat)).find((m) => m.content === answer)
           if (late) {
             await fakeAi.waitForHeldAnswer(receipt)
+            if (answered) {
+              await fakeAi.releaseAnswer(receipt)
+              await pollFor('the second answer', reply, { timeoutMs: 33000 })
+            }
             await fakeAi.releaseAnswer(ask)
           }
           const job = early ?? (await heldDispatch(chat, 'assistant.handed_off'))
           if (timeoutFirst)
             expect((await heldDispatch(chat, 'assistant.handed_off')).job_id).toBe(job.job_id)
+          if (late && !answered) await fakeAi.releaseAnswer(receipt)
           if (timeoutFirst || late) await restart()
           await dispatched(job.job_id)
           expect((await runsFor(chat, logId)).map((r) => r.state)).toEqual(['done'])
-          expect.soft((await conversationRow(chat)).priority).toBe('none')
+          if (late) expect.soft(Boolean(await reply())).toBe(answered)
+          expect.soft((await conversationRow(chat)).priority).toBe(late ? 'urgent' : 'none')
           const state = await runsFor(chat, id)
-          expect.soft(state).toMatchObject([{ id: first.id, state: 'waiting' }])
+          expect.soft(state).toMatchObject([{ id: first.id, state: late ? 'done' : 'waiting' }])
           if (state[0]?.state === 'waiting') {
             await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
             await waitForRun(chat, id, 'done')
