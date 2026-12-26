@@ -64,10 +64,21 @@ export async function savedRating(
   }
 }
 
-/** The caller holds this exact wait's row lock. Serialize the final check
- * with recordCsat. Saving the wait can itself race an earlier survey from
- * the same close, before waitStartedAt exists. Only that transaction may
- * accept a score from the gap. */
+/** Sign-in moves a conversation before its workflow runs. A survey that needs
+ * both rows must take the conversation first too, or the two can deadlock. */
+export async function lockRatedConversation(tx: Transaction, conversationId: ConversationId) {
+  await tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('share')
+}
+
+/** The caller holds this exact wait's row lock, taken after
+ * lockRatedConversation. Serialize the final check with recordCsat. Saving
+ * the wait can itself race an earlier survey from the same close, before
+ * waitStartedAt exists. Only that transaction may accept a score from the
+ * gap. */
 export async function captureArrivingRating(
   tx: Transaction,
   waiting: WorkflowRun,
