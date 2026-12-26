@@ -133,10 +133,15 @@ export function LinkedItemDialog({
               {trackers.map((tracker) => {
                 const Icon = INTEGRATION_ICON_MAP[tracker.integrationType]
                 const active = tracker.scope === choice
+                // A tracker syncing several repositories offers each one.
+                const shared = trackers.some(
+                  (other) =>
+                    other.integrationType === tracker.integrationType && other.scope !== tracker.scope
+                )
                 return (
                   <button
                     type="button"
-                    key={tracker.integrationType}
+                    key={tracker.scope}
                     aria-pressed={active}
                     className="flex min-w-0 items-center gap-2 rounded-lg border bg-card p-2.5 text-start text-sm font-medium hover:bg-muted/40 aria-pressed:border-primary aria-pressed:bg-primary/5"
                     onClick={() => {
@@ -146,7 +151,9 @@ export function LinkedItemDialog({
                     }}
                   >
                     {Icon && <Icon className="size-5 shrink-0" />}
-                    <span className="truncate">{tracker.name}</span>
+                    <span className="truncate">
+                      {shared && tracker.destination ? tracker.destination : tracker.name}
+                    </span>
                     {active && <CheckIcon className="ms-auto size-4 text-primary" />}
                   </button>
                 )
