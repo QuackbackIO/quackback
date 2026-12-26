@@ -685,6 +685,7 @@ for (const order of [
   'restart only',
   'after first rule',
   'after first rule and restart',
+  'after first rule, still snoozed and restart',
   'customer selection',
 ] as const) {
   test(
@@ -701,9 +702,20 @@ for (const order of [
           ? [{ ...warningAt(45), name: 'Refund triage', class: 'customer_facing' }]
           : []
         const exclusive = order === 'customer selection'
+        // On this retry the snooze itself hides the rule: it only accepts
+        // an open conversation.
+        const hidden = order === 'after first rule, still snoozed and restart'
         const start: WorkflowSpec = exclusive
           ? { ...warningAt(45), class: 'customer_facing', sortOrder: 1 }
-          : warningAt(45)
+          : {
+              ...warningAt(45),
+              triggerSettings: {
+                breachLeadMinutes: 45,
+                ...(hidden
+                  ? { audience: { field: 'conversation.status', op: 'eq', value: 'open' } }
+                  : {}),
+              },
+            }
         if (exclusive) first.push({ ...warningAt(60), class: 'customer_facing', sortOrder: 2 })
         await withWorkflows(
           [policyRule(policy.id), start, warningAt(15), ...first],
@@ -754,7 +766,9 @@ for (const order of [
             const restart =
               order === 'restart' ||
               order === 'restart only' ||
-              order === 'after first rule and restart'
+              order === 'after first rule and restart' ||
+              hidden
+            const stillSnoozed = order === 'still snoozed' || hidden
             const shifted = order !== 'no snooze' && order !== 'restart only'
             const saved = async () =>
               (
@@ -788,7 +802,7 @@ for (const order of [
               }
               if (shifted) {
                 await snooze()
-                if (order !== 'still snoozed') await resume()
+                if (!stillSnoozed) await resume()
               }
               if (restart) {
                 await app.crash()
@@ -817,7 +831,7 @@ for (const order of [
             await expect
               .poll(async () => (await saved()).status, { timeout: 45000 })
               .toBe('succeeded')
-            if (order === 'still snoozed') {
+            if (stillSnoozed) {
               expect(await runsFor(chat, early)).toHaveLength(0)
               await resume()
             }
