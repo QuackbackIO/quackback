@@ -2,6 +2,7 @@
  * Move only sweep time. A deadline and its SLA application stay the same
  * across two independent warning windows. */
 import type { APIRequestContext } from '@playwright/test'
+import { fromUuid } from '@quackback/ids'
 import { runsFor, waitForRun, withWorkflows, type WorkflowSpec } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { test, expect } from '../../support/fixtures'
@@ -712,6 +713,10 @@ for (const order of [
   'retry after two pauses',
   'retry while pending',
   'retry after close',
+  // The scanner can read the ticket before its queued SLA update runs.
+  'scanned before Pending is recorded',
+  'scanned before Pending is recorded and still pending',
+  'scanned before a whole pause is recorded',
 ] as const) {
   test(
     'a queued ticket warning follows the original clock (' + order + ')',
@@ -729,8 +734,29 @@ for (const order of [
           [60, 5],
           59,
           async (chat, [early, late], due) => {
+            const lateRecord = order.startsWith('scanned before')
+            const wholePause = order === 'scanned before a whole pause is recorded'
             await app.crash()
-            await app.start(request, { pauseDispatch: true })
+            await app.start(request, { pauseDispatch: true, pauseReactions: lateRecord })
+            if (lateRecord) {
+              const [linked] = await sql`SELECT ticket_id FROM ticket_conversations
+                WHERE conversation_id=${uuidOf(chat)} AND ticket_type='customer'`
+              const linkedId = fromUuid('ticket', linked.ticket_id as string)
+              const statuses = wholePause ? (['pending', 'open'] as const) : (['pending'] as const)
+              for (const status of statuses)
+                await fnOk(admin, 'setTicketStatusFn', {
+                  ticketId: linkedId,
+                  statusId: await ticketStatusId(status),
+                })
+              await pollFor('the queued ticket status reactions', async () => {
+                const rows = await sql`SELECT j.id FROM events e JOIN job_queue j
+                  ON e.event_id=j.payload->>'eventId'
+                  WHERE j.status='pending' AND j.queue='event-reactions'
+                  AND e.entity_id=${linkedId} AND e.type='ticket.status_changed'`
+                return rows.length === statuses.length ? true : null
+              })
+              expect((await ticketSlaStampOf(uuidOf(linkedId)))?.pausedAt).toBeFalsy()
+            }
             await runSweep(request, 'workflow-sweep')
             const id = await dispatch(chat, 'pending')
             const [job] =
@@ -764,13 +790,34 @@ for (const order of [
             }
             const retry = order.startsWith('retry')
             const before =
-              order === 'resumed before dispatch' || (retry && order !== 'retry unchanged')
+              order === 'resumed before dispatch' ||
+              order === 'scanned before Pending is recorded' ||
+              wholePause ||
+              (retry && order !== 'retry unchanged')
             const twice = order === 'retry after two pauses' || order === 'retry while pending'
-            const paused = order === 'pending at dispatch' || order === 'retry while pending'
+            const paused =
+              order === 'pending at dispatch' ||
+              order === 'retry while pending' ||
+              order === 'scanned before Pending is recorded and still pending'
             const closed = order === 'closed' || order === 'retry after close'
             if (order === 'closed') await change('closed')
-            if (before || order === 'pending at dispatch') await change('pending')
-            if (before) await change('open')
+            if (lateRecord) {
+              // Now let the queued SLA updates run, after the scan.
+              await app.crash()
+              await app.start(request, { pauseDispatch: true })
+              await pollFor(
+                'the late ticket pause to be recorded',
+                async () => {
+                  const current = await clock()
+                  const recorded = wholePause
+                    ? !current?.pausedAt && current?.timeToResolveDueAt !== due.toISOString()
+                    : !!current?.pausedAt
+                  return recorded ? true : null
+                },
+                { timeoutMs: 19000 }
+              )
+            } else if (before || order === 'pending at dispatch') await change('pending')
+            if (before && !wholePause) await change('open')
             const planned = await clock()
             await app.crash()
             if (retry) {
