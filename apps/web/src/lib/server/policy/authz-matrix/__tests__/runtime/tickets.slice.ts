@@ -27,6 +27,15 @@ export const TICKETS_SLICE: Slice = {
 
 const ticket = async (w: Workspace) => ({ ticketId: (await w.newTicket()).ticketId })
 const ticketParams = async (w: Workspace): Promise<RouteCall> => ({ params: await ticket(w) })
+// Sharing needs a customer ticket with a conversation thread to share.
+const pairedTicket = async (w: Workspace) => {
+  const { ticketId } = await w.newTicket()
+  await w.pair(ticketId, await w.newConversation())
+  return { ticketId }
+}
+const pairedTicketParams = async (w: Workspace): Promise<RouteCall> => ({
+  params: await pairedTicket(w),
+})
 
 const changePriority = async (w: Workspace): Promise<RouteCall> => ({
   body: {
@@ -76,6 +85,9 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w) => ({ ...(await ticket(w)), assigneePrincipalId: w.manager.principalId }),
   }),
   fn('setTicketPriorityFn', { input: async (w) => ({ ...(await ticket(w)), priority: 'high' }) }),
+  fn('setTicketDueAtFn', {
+    input: async (w) => ({ ...(await ticket(w)), dueAt: '2030-01-15T09:00:00Z' }),
+  }),
   fn('bulkUpdateTicketsFn', {
     input: async (w) => ({
       ticketIds: [(await w.newTicket()).ticketId],
@@ -164,6 +176,16 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
   fn('adminRemoveTicketWatcherFn', {
     input: async (w) => ({ ...(await ticket(w)), principalId: w.manager.principalId }),
   }),
+  fn('listTicketParticipantsFn', { input: pairedTicket }),
+  fn('addTicketParticipantFn', {
+    input: async (w) => ({ ...(await pairedTicket(w)), email: w.otherPortalUser.email }),
+  }),
+  fn('removeTicketParticipantFn', {
+    input: async (w) => ({
+      ...(await pairedTicket(w)),
+      principalId: w.otherPortalUser.principalId,
+    }),
+  }),
 
   // Status settings
   fn('listTicketStatusesFn', { input: () => undefined }),
@@ -196,6 +218,24 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
   fn('getMyTicketWatchStatusFn', { input: ticket }),
   fn('watchMyTicketFn', { input: ticket }),
   fn('unwatchMyTicketFn', { input: ticket }),
+  fn('getMyTicketSharingFn', { input: pairedTicket }),
+  fn('listMyTicketColleaguesFn', { input: pairedTicket }),
+  fn('shareMyTicketFn', {
+    input: async (w) => ({
+      ...(await pairedTicket(w)),
+      principalId: w.otherPortalUser.principalId,
+    }),
+    // Sharing also needs the requester and the colleague in one company, which
+    // the suite's people are not. The service's company rule is covered in
+    // ticket-sharing.db.test.ts; here the call must get past the gate.
+    allowed: 'passes-gate',
+  }),
+  fn('removeMyTicketShareFn', {
+    input: async (w) => ({
+      ...(await pairedTicket(w)),
+      principalId: w.otherPortalUser.principalId,
+    }),
+  }),
   fn('getConversationLinkedTicketFn', {
     input: async (w) => {
       const { ticketId } = await w.newTicket()
@@ -333,6 +373,12 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
       body: { priority: 'high' },
     }),
   }),
+  route('tickets/$ticketId.due.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await ticketParams(w)),
+      body: { dueAt: '2030-01-15T09:00:00Z' },
+    }),
+  }),
   route('tickets/$ticketId.links.ts', 'GET', { input: ticketParams, answersWithRows: true }),
   ...['POST', 'DELETE'].map((method) =>
     route('tickets/$ticketId.links.ts', method, {
@@ -346,6 +392,18 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w): Promise<RouteCall> => ({
       params: await ticket(w),
       body: { conversationId: await w.newConversation() },
+    }),
+  }),
+  route('tickets/$ticketId.participants.ts', 'GET', { input: pairedTicketParams }),
+  route('tickets/$ticketId.participants.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await pairedTicketParams(w)),
+      body: { email: w.otherPortalUser.email },
+    }),
+  }),
+  route('tickets/$ticketId.participants.$principalId.ts', 'DELETE', {
+    input: async (w): Promise<RouteCall> => ({
+      params: { ...(await pairedTicket(w)), principalId: w.otherPortalUser.principalId },
     }),
   }),
   route('ticket-statuses/index.ts', 'GET', { input: () => ({}) }),

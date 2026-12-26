@@ -3408,6 +3408,27 @@
         "description": "Filter by company ID"
       },
       {
+        "name": "due",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "overdue",
+            "due_soon",
+            "none"
+          ]
+        },
+        "description": "Filter by due date: overdue (past due and still open), due_soon (due within the next 24 hours and still open), or none (no due date). Any other value returns 400."
+      },
+      {
+        "name": "watcherPrincipalId",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Only tickets this teammate watches"
+      },
+      {
         "name": "sort",
         "in": "query",
         "schema": {
@@ -3416,11 +3437,14 @@
             "recent",
             "oldest",
             "created",
-            "priority"
+            "priority",
+            "sla",
+            "waiting",
+            "due"
           ],
           "default": "recent"
         },
-        "description": "Sort order"
+        "description": "Sort order. `due` puts the soonest due date first and tickets without one last."
       },
       {
         "name": "strictCursor",
@@ -3538,6 +3562,13 @@
               }
             }
           }
+        },
+        "dueAt": {
+          "description": "Shared due date as an ISO 8601 instant with a Z or offset. Allowed from a year ago to five years ahead.",
+          "example": "2026-11-03T17:00:00Z",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
         }
       },
       "required": [
@@ -3839,6 +3870,47 @@
       },
       "required": [
         "priority"
+      ]
+    },
+    "success": [
+      200
+    ],
+    "result": "object"
+  },
+  "POST /tickets/{ticketId}/due": {
+    "summary": "Set a ticket due date",
+    "description": "Set, move or clear (null) the due date shared with the customer. Independent of SLA targets. Setting the same value again is a no-op.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "dueAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shared due date as an ISO 8601 instant with a Z or offset, or null to clear it. Allowed from a year ago to five years ahead.",
+          "example": "2026-11-03T17:00:00Z"
+        }
+      },
+      "required": [
+        "dueAt"
       ]
     },
     "success": [
@@ -7984,6 +8056,8 @@
               "post.mentioned",
               "post.owner_assigned",
               "post.voted",
+              "post.subscriber_added",
+              "post.subscriber_removed",
               "comment.created",
               "comment.updated",
               "comment.deleted",
@@ -8016,6 +8090,9 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.due_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8025,7 +8102,9 @@
               "conversation.customer_unresponsive",
               "conversation.teammate_unresponsive",
               "sla.approaching_breach",
-              "sla.breached"
+              "sla.breached",
+              "ticket.due_soon",
+              "ticket.overdue"
             ],
             "example": "post.created"
           },
@@ -8107,6 +8186,8 @@
               "post.mentioned",
               "post.owner_assigned",
               "post.voted",
+              "post.subscriber_added",
+              "post.subscriber_removed",
               "comment.created",
               "comment.updated",
               "comment.deleted",
@@ -8139,6 +8220,9 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.due_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8148,7 +8232,9 @@
               "conversation.customer_unresponsive",
               "conversation.teammate_unresponsive",
               "sla.approaching_breach",
-              "sla.breached"
+              "sla.breached",
+              "ticket.due_soon",
+              "ticket.overdue"
             ],
             "example": "post.created"
           }
@@ -14910,6 +14996,9 @@
             "sla.breached",
             "ticket.created",
             "ticket.status_changed",
+            "ticket.due_changed",
+            "ticket.due_soon",
+            "ticket.overdue",
             "page.visited",
             "status.monitor_down",
             "status.monitor_up",
@@ -15443,6 +15532,55 @@
                             ]
                           },
                           {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "set_ticket_due_date"
+                                  },
+                                  "dueAtIso": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "dueAtIso"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "set_ticket_due_date"
+                                  },
+                                  "seconds": {
+                                    "type": "integer",
+                                    "minimum": 60,
+                                    "maximum": 31536000
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "seconds"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          {
                             "type": "object",
                             "properties": {
                               "type": {
@@ -15455,6 +15593,23 @@
                             },
                             "required": [
                               "type"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
                             ]
                           },
                           {
@@ -15973,6 +16128,9 @@
                         "required": [
                           "type"
                         ]
+                      },
+                      "askDueDate": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -16736,6 +16894,9 @@
             "sla.breached",
             "ticket.created",
             "ticket.status_changed",
+            "ticket.due_changed",
+            "ticket.due_soon",
+            "ticket.overdue",
             "page.visited",
             "status.monitor_down",
             "status.monitor_up",
@@ -17269,6 +17430,55 @@
                             ]
                           },
                           {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "set_ticket_due_date"
+                                  },
+                                  "dueAtIso": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "dueAtIso"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "set_ticket_due_date"
+                                  },
+                                  "seconds": {
+                                    "type": "integer",
+                                    "minimum": 60,
+                                    "maximum": 31536000
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "seconds"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          {
                             "type": "object",
                             "properties": {
                               "type": {
@@ -17281,6 +17491,23 @@
                             },
                             "required": [
                               "type"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
                             ]
                           },
                           {
@@ -17799,6 +18026,9 @@
                         "required": [
                           "type"
                         ]
+                      },
+                      "askDueDate": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -23673,6 +23903,27 @@
                     "properties": {
                       "field": {
                         "type": "string",
+                        "const": "ticket_due"
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "overdue",
+                          "due_soon",
+                          "none"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "value"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
                         "const": "attribute"
                       },
                       "key": {
@@ -23746,7 +23997,8 @@
                 "created",
                 "waiting",
                 "priority",
-                "sla"
+                "sla",
+                "due"
               ]
             },
             {
@@ -24023,6 +24275,27 @@
                     "properties": {
                       "field": {
                         "type": "string",
+                        "const": "ticket_due"
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "overdue",
+                          "due_soon",
+                          "none"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "value"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
                         "const": "attribute"
                       },
                       "key": {
@@ -24096,7 +24369,8 @@
                 "created",
                 "waiting",
                 "priority",
-                "sla"
+                "sla",
+                "due"
               ]
             },
             {
@@ -24257,6 +24531,10 @@
               "maximum": 9007199254740991
             },
             "hasDuplicates": {
+              "type": "boolean",
+              "const": true
+            },
+            "following": {
               "type": "boolean",
               "const": true
             },
@@ -31568,6 +31846,86 @@
     ],
     "result": "object"
   },
+  "GET /tickets/{ticketId}/participants": {
+    "summary": "List a ticket's participants",
+    "description": "The customers a customer ticket is shared with, besides its requester. Empty for a ticket that cannot be shared.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "success": [
+      200
+    ],
+    "result": "array"
+  },
+  "POST /tickets/{ticketId}/participants": {
+    "summary": "Share a ticket with a customer",
+    "description": "Share a customer ticket with someone by email: they can read and reply on its thread from the portal and the widget, they follow it, and they get an email saying it was shared. Only a customer ticket with a conversation thread can be shared, with up to 20 people. Sharing with someone who already has it changes nothing.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "The person's email address: their account, a contact we already have, or a new contact",
+          "example": "grace@example.com"
+        }
+      },
+      "required": [
+        "email"
+      ]
+    },
+    "success": [
+      200,
+      201
+    ],
+    "result": "array"
+  },
+  "DELETE /tickets/{ticketId}/participants/{principalId}": {
+    "summary": "Stop sharing a ticket with a customer",
+    "description": "Take someone off a shared ticket: they lose the thread and stop following it. Succeeds whether or not it was shared with them.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      },
+      {
+        "name": "principalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The participant's principal ID"
+      }
+    ],
+    "success": [
+      204
+    ],
+    "result": "empty"
+  },
   "GET /conversations/{conversationId}/participants": {
     "summary": "List additional customers receiving replies",
     "description": "",
@@ -31920,7 +32278,7 @@
   },
   "POST /tickets/bulk": {
     "summary": "Apply one action to up to 200 tickets with per-record results",
-    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority or status change.",
+    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or due date change.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -32013,6 +32371,32 @@
               "required": [
                 "type",
                 "statusId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "set_due"
+                },
+                "dueAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "dueAt"
               ],
               "additionalProperties": false
             }
@@ -32476,6 +32860,95 @@
       200
     ],
     "result": "object"
+  },
+  "GET /posts/{postId}/subscribers": {
+    "summary": "List a post's subscribers",
+    "description": "Everyone who follows the post's thread (the post and the posts merged into it), with why and at what level.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      }
+    ],
+    "success": [
+      200
+    ],
+    "result": "array"
+  },
+  "POST /posts/{postId}/subscribers": {
+    "summary": "Subscribe someone to a post",
+    "description": "Subscribe someone to the post, so they get its comments and status changes. They must have an account and be able to see the post. They are notified that they were subscribed. Subscribing someone who already follows the thread changes nothing.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "principalId": {
+          "type": "string",
+          "description": "Someone with an account who can see the post",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
+        },
+        "level": {
+          "description": "What they are notified about; all by default",
+          "example": "all",
+          "type": "string",
+          "enum": [
+            "all",
+            "status_only"
+          ]
+        }
+      },
+      "required": [
+        "principalId"
+      ]
+    },
+    "success": [
+      200,
+      201
+    ],
+    "result": "array"
+  },
+  "DELETE /posts/{postId}/subscribers/{principalId}": {
+    "summary": "Unsubscribe someone from a post",
+    "description": "Unsubscribe someone from the post's thread, whatever made them follow it. Succeeds whether or not they were subscribed.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      },
+      {
+        "name": "principalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The subscriber's principal ID"
+      }
+    ],
+    "success": [
+      204
+    ],
+    "result": "empty"
   },
   "POST /boards/{boardId}/tag-backfill": {
     "summary": "Apply configured AI tags to a batch of untagged posts",
