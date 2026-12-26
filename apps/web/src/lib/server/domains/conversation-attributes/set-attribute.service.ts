@@ -122,8 +122,8 @@ export const CUSTOMER_ATTRIBUTE_LOCKED_CODE = 'ATTRIBUTE_LOCKED'
  *     collect block's write-once semantics ("only our team can change this
  *     now"): teammate/workflow writes always win over the customer, and the
  *     customer may still fill an empty slot or one only AI has touched.
- *     Callers that must proceed regardless (the collect resume path) catch
- *     this and continue without overwriting.
+ *     A workflow handles the refusal according to its action failure
+ *     policy. Continuing leaves the existing value intact.
  */
 export async function setConversationAttribute(
   target: SetAttributeTarget,
@@ -153,9 +153,9 @@ export async function setConversationAttribute(
       : ticketFilter(viewer)
     : undefined
   const targetRow = and(eq(table.id, id), scope)
-  // Classification can finish while a teammate is editing. Read the winning
-  // value under the chat lock and hold it until this one field is saved.
-  const protectChoice = src === 'ai' && 'conversationId' in target
+  // Classification and collection can race a teammate's edit. Check
+  // precedence under the chat lock and hold it until this field is saved.
+  const protectChoice = (src === 'ai' || src === 'customer') && 'conversationId' in target
   const save = async (connection: Database | Transaction) => {
     const selection = connection
       .select({ customAttributes: table.customAttributes })
