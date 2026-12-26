@@ -10,6 +10,9 @@
  */
 import {
   db,
+  eq,
+  sql,
+  workflowRuns,
   workflowRunEvents,
   type Workflow,
   type WorkflowRun,
@@ -30,10 +33,23 @@ export async function logRunEvent(
   kind: string,
   executor: Executor = db
 ): Promise<void> {
+  const id = runId as WorkflowRun['id']
+  // A sign-in can move a run while a step is in flight, so read its current
+  // subject, which can be a group author. Transitions that update the run hold
+  // its lock here. Standalone sends and skips on a run without a checkpoint do
+  // not, and can still overlap a sign-in. Do not lock the run for them: removing
+  // a participant locks the principal first, so that order can deadlock.
+  const subject =
+    subjectPrincipalId === null
+      ? null
+      : sql`(
+    SELECT ${workflowRuns.subjectPrincipalId} FROM ${workflowRuns}
+    WHERE ${eq(workflowRuns.id, id)}
+  )`
   await executor.insert(workflowRunEvents).values({
-    runId: runId as WorkflowRun['id'],
+    runId: id,
     workflowId: workflowId as Workflow['id'],
-    subjectPrincipalId,
+    subjectPrincipalId: subject,
     kind,
   })
 }
