@@ -497,6 +497,13 @@
     "pagination": "none",
     "command": "conversations reply"
   },
+  "POST /conversations/{conversationId}/visitor-messages": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.send_on_behalf",
+    "pagination": "none",
+    "command": "conversations visitor-message"
+  },
   "POST /conversations/{conversationId}/note": {
     "effect": "write",
     "scope": "write:chat",
@@ -587,6 +594,13 @@
     "permission": "ticket.reply",
     "pagination": "none",
     "command": "tickets reply"
+  },
+  "POST /tickets/{ticketId}/requester-messages": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.send_on_behalf",
+    "pagination": "none",
+    "command": "tickets requester-message"
   },
   "POST /tickets/{ticketId}/note": {
     "effect": "write",

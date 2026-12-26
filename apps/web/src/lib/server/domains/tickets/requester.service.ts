@@ -364,7 +364,8 @@ export async function createMyTicket(
 
 /**
  * The requester-reply write core behind the reply-by-email ingest
- * (`appendInboundTicketReply`). The CALLER owns the ownership check (email:
+ * (`appendInboundTicketReply`) and relayed API messages
+ * (relayed-requester-message.ts). The CALLER owns the ownership check (email:
  * verified From ↔ requester); this only performs the append with requester
  * semantics — `senderType: 'visitor'`, `isInternal: false`, not a "first
  * response" — then the auto-reopen and the agent/integration-facing
@@ -384,7 +385,7 @@ export async function createMyTicket(
  * reopen/`ticket.replied` signals below, so they never bell/email themselves
  * for their own reply regardless.
  */
-async function appendRequesterReply(
+export async function appendRequesterReply(
   ticketId: TicketId,
   requesterPrincipalId: PrincipalId,
   input: SendTicketMessageInput,

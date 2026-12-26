@@ -90,6 +90,7 @@ export const PERMISSIONS = {
   CONVERSATION_VIEW: 'conversation.view',
   CONVERSATION_VIEW_ALL: 'conversation.view_all',
   CONVERSATION_REPLY: 'conversation.reply',
+  CONVERSATION_SEND_ON_BEHALF: 'conversation.send_on_behalf',
   CONVERSATION_NOTE: 'conversation.note',
   CONVERSATION_ASSIGN: 'conversation.assign',
   CONVERSATION_MANAGE: 'conversation.manage',
@@ -195,6 +196,7 @@ export const WORKSPACE_ADMIN_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
   PERMISSIONS.AI_CUSTOMER_MANAGE,
   PERMISSIONS.AI_TEAMMATE_MANAGE,
+  PERMISSIONS.CONVERSATION_SEND_ON_BEHALF,
   PERMISSIONS.STATUS_PAGE_MANAGE,
 ]
 
@@ -325,6 +327,7 @@ export const PERMISSION_CATALOGUE: ReadonlyArray<{
   { key: PERMISSIONS.CONVERSATION_VIEW, category: 'conversation' },
   { key: PERMISSIONS.CONVERSATION_VIEW_ALL, category: 'conversation' },
   { key: PERMISSIONS.CONVERSATION_REPLY, category: 'conversation' },
+  { key: PERMISSIONS.CONVERSATION_SEND_ON_BEHALF, category: 'conversation' },
   { key: PERMISSIONS.CONVERSATION_NOTE, category: 'conversation' },
   { key: PERMISSIONS.CONVERSATION_ASSIGN, category: 'conversation' },
   { key: PERMISSIONS.CONVERSATION_MANAGE, category: 'conversation' },

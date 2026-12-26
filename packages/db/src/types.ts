@@ -1197,7 +1197,9 @@ export interface ConversationMessageMetadata {
   workspaceTurn?: { runId: string; payload?: Record<string, unknown> }
 
   /** The channel this message arrived through, when not the in-app messenger. */
-  source?: 'email' | 'github'
+  source?: 'email' | 'github' | 'api'
+  /** The API key that sent a customer's message on their behalf. */
+  relayedBy?: { apiKeyId: string; principalId: string }
   /** GitHub issue comment REST id, used to dedupe webhook retries. */
   githubCommentId?: string
   /** Live outbound status for a thread-addressed channel send. */
