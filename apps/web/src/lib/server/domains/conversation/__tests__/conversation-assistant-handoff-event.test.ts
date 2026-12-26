@@ -255,19 +255,24 @@ describe('assistant handoff event', () => {
     }
   )
 
-  it('reaches a transfer behind a full page that cannot be saved', async () => {
+  it('reaches every transfer around a full page that cannot be saved', async () => {
     const id = await exhaustedJob()
-    await testDb.execute(sql`insert into job_queue (job_id, queue, dedupe_key, payload, status,
-        attempts, max_attempts, workspace_key, finished_at)
-      select gen_random_uuid()::text, queue, 'blocked-' || n,
-        payload || jsonb_build_object('involvementId', 'blocked-' || n, 'reason', 'blocked'),
-        status, attempts, max_attempts, workspace_key, finished_at - interval '1 minute'
-      from job_queue, generate_series(1, 30) n where job_id=${id}`)
+    // Five good jobs, thirty bad ones, then one more good job. The ids gain
+    // a digit in between, so sorting them as text would skip the first five.
+    const first = 999_999_999_995
+    await testDb.execute(sql`insert into job_queue (id, job_id, queue, dedupe_key, payload, status,
+        attempts, max_attempts, workspace_key, finished_at) overriding system value
+      select ${first}::bigint + n, gen_random_uuid()::text, queue, 'copy-' || n,
+        payload || jsonb_build_object('involvementId', 'copy-' || n,
+          'reason', case when n between 5 and 34 then 'blocked' else 'explicit_request' end),
+        status, attempts, max_attempts, workspace_key, finished_at
+      from job_queue, generate_series(0, 35) n where job_id=${id}`)
+    await testDb.delete(jobQueue).where(eq(jobQueue.jobId, id))
     dispatchAssistantHandedOff.mockImplementation(async (_actor, _chat, reason) => {
       if (reason === 'blocked') throw new Error('outbox unavailable')
     })
-    expect(await recoverExhaustedHandoffs()).toBe(1)
-    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(31)
+    expect(await recoverExhaustedHandoffs()).toBe(6)
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(36)
   })
 
   it('never dispatches on a lease replaced during classification', async () => {
