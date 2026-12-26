@@ -39,6 +39,7 @@ import {
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import { assistantLiveness } from '@/lib/server/domains/assistant/assistant-liveness'
 import { getLiveWorkflowReferencedAttributeKeys } from '@/lib/server/domains/workflows/workflow.service'
+import type { AssistantWait } from '@/lib/server/domains/workflows/workflow-wait-queue'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import {
   ensureAssistantPrincipal,
@@ -156,6 +157,9 @@ export async function runAssistantTurnForConversation(
     stepInstructions?: string | null
     expectedMessageId?: string
     beforeRequest?: () => Promise<boolean>
+    /** The workflow question this turn answers. A transfer can finish before
+     * its run has parked the question. */
+    workflowWait?: AssistantWait
   }
 ): Promise<void> {
   // The same verdict the widget fronts conversations by: without it the
@@ -434,7 +438,15 @@ export async function runAssistantTurnForConversation(
             throw new SupersededAnswer()
           }
           announcements.push(
-            await stageHandoff(tx, conversationId, involvement.id, handoff.reason, author, handoff)
+            await stageHandoff(
+              tx,
+              conversationId,
+              involvement.id,
+              handoff.reason,
+              author,
+              handoff,
+              opts?.workflowWait
+            )
           )
         }
       },
@@ -492,7 +504,7 @@ export async function runAssistantTurnForConversation(
     }
     await endActivityTrace()
     try {
-      await runAssistantFailureFloor(conversationId, assistantPrincipalId)
+      await runAssistantFailureFloor(conversationId, assistantPrincipalId, opts?.workflowWait)
     } catch (floorErr) {
       // A broken floor must stay observable: log it and surface the ORIGINAL
       // failure to the caller's catch instead of masking it with the floor's.
@@ -527,7 +539,8 @@ class InternalSourcedReplyError extends Error {
  */
 async function runAssistantFailureFloor(
   conversationId: ConversationId,
-  assistantPrincipalId: PrincipalId
+  assistantPrincipalId: PrincipalId,
+  workflowWait?: AssistantWait
 ): Promise<void> {
   // Re-check ownership at floor time with FRESH reads (never state from the
   // failed turn): a human may have replied and another turn may have handed
@@ -553,9 +566,15 @@ async function runAssistantFailureFloor(
         ? latest
         : await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
     if (!(await recordHandoff(involvement.id, 'system_error', tx))) return
-    return stageHandoff(tx, conversationId, involvement.id, 'system_error', {
-      principalId: assistantPrincipalId,
-    })
+    return stageHandoff(
+      tx,
+      conversationId,
+      involvement.id,
+      'system_error',
+      { principalId: assistantPrincipalId },
+      undefined,
+      workflowWait
+    )
   })
   await publish?.()
 }
@@ -580,13 +599,14 @@ async function stageHandoff(
   involvementId: AssistantInvolvementId,
   reason: AssistantHandoffReason,
   author: ConversationAuthorInput,
-  note?: Parameters<typeof appendAssistantHandoffNote>[1]
+  note?: Parameters<typeof appendAssistantHandoffNote>[1],
+  workflowWait?: AssistantWait
 ) {
   const publishNote = note
     ? await appendAssistantHandoffNote(conversationId, note, author, tx)
     : undefined
   const staged = await stageAssistantHandoff(tx, conversationId, author.principalId)
-  await enqueueHandoff(tx, involvementId, conversationId, staged.team, reason, author)
+  await enqueueHandoff(tx, involvementId, conversationId, staged.team, reason, author, workflowWait)
   return async () => {
     try {
       publishNote?.()

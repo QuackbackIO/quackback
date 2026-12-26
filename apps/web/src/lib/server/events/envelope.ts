@@ -30,6 +30,8 @@ export interface EventContext {
   surveyMessageCount?: number
   /** Customer-facing run at AI transfer. Null records a vacant slot. */
   handoffRunId?: string | null
+  /** The AI question that was transferred, when known. One run can ask several. */
+  handoffWaitSeq?: number
 }
 
 /** The canonical in-memory event, hydrated from an `events` row. */

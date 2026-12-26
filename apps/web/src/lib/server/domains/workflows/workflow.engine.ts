@@ -524,6 +524,11 @@ export async function completeRunning(run: WorkflowRun, cycleStopped = false) {
   return done ?? currentRun(run.id)
 }
 
+/** The number this run will give its next wait. */
+function nextWaitSeq(run: WorkflowRun) {
+  return (readCursor(run).waitSeq ?? 0) + 1
+}
+
 /** Read settings before opening a message transaction. Start the expiry
  * clock at the actual park, including after a slow translation. */
 async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
@@ -541,7 +546,7 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
       visitedNodeIds: plan.visitedNodeIds,
       expiresAt: minutes === null ? null : new Date(now + minutes * 60_000).toISOString(),
       waitSeconds: 0,
-      waitSeq: (prior.waitSeq ?? 0) + 1,
+      waitSeq: nextWaitSeq(run),
       waitStartedAt: new Date(now).toISOString(),
       ...pinnedRunValues(prior),
     }
@@ -777,6 +782,7 @@ async function runPlanAndSettle(
               }
             : undefined,
           deferAssistant,
+          assistantWaitSeq: nextWaitSeq(run),
           beforeClose: requireSilence,
           onBlockInserted: sending
             ? async (tx, id) => {
@@ -964,7 +970,7 @@ async function runPlanAndSettle(
     const waitSeconds = plan.waitSeconds ?? 0
     // Increments on every park in this run (starting from 0) so each wait gets
     // its own durable-timer job id instead of colliding with an earlier one.
-    const waitSeq = (readCursor(run).waitSeq ?? 0) + 1
+    const waitSeq = nextWaitSeq(run)
     const cursor: WaitCursor = {
       waitKind: 'timer',
       resumeNodeId: plan.resumeNodeId ?? null,

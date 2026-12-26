@@ -944,6 +944,8 @@ export interface TicketExternalStatusChangedEvent extends EventBase<'ticket.exte
 export interface AssistantHandedOffEvent extends EventBase<'assistant.handed_off'> {
   /** Workflow-only metadata. Keep it outside the public payload. */
   handoffRunId?: string | null
+  /** The transferred AI question within that run. */
+  handoffWaitSeq?: number
   data: AssistantHandedOffPayload
 }
 

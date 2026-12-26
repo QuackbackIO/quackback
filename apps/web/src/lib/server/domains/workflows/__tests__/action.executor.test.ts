@@ -992,6 +992,18 @@ describe('applyAction', () => {
       )
     })
 
+    it('tells the turn which workflow question it answers', async () => {
+      runAssistantTurnForConversation.mockResolvedValue(undefined)
+      const runId = 'workflow_run_1'
+      await applyAction({ type: 'let_assistant_answer' }, { ...ctx, runId, assistantWaitSeq: 2 })
+      await vi.waitFor(() =>
+        expect(runAssistantTurnForConversation).toHaveBeenCalledWith(
+          conversationId,
+          expect.objectContaining({ workflowWait: { runId, waitSeq: 2 } })
+        )
+      )
+    })
+
     it('never throws into the caller when the assistant turn itself fails', async () => {
       runAssistantTurnForConversation.mockRejectedValue(new Error('llm down'))
       await expect(applyAction({ type: 'let_assistant_answer' }, ctx)).resolves.toMatchObject({

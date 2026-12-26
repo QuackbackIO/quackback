@@ -626,7 +626,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
       CONV,
       null,
       'low_confidence',
-      expect.objectContaining({ principalId: 'principal_assistant' })
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
   })
 
@@ -654,7 +655,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
         CONV,
         null,
         reason,
-        expect.objectContaining({ principalId: 'principal_assistant' })
+        expect.objectContaining({ principalId: 'principal_assistant' }),
+        undefined
       )
     })
   }
@@ -760,7 +762,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
       CONV,
       null,
       'awaiting_confirmation',
-      expect.objectContaining({ principalId: 'principal_assistant' })
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
     expect(insertedMessages.map((m) => m.content)).toContain('Connecting you to the team')
     // The teammate's note names the action waiting on them.
@@ -1116,10 +1119,30 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
       CONV,
       null,
       'system_error',
-      expect.objectContaining({ principalId: 'principal_assistant' })
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
     expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
   })
+
+  it.each(['a model failure', 'a requested handoff'])(
+    'keeps the workflow question that started the turn after %s',
+    async (kind) => {
+      if (kind === 'a model failure')
+        assistantMock.runAssistantTurn.mockRejectedValue(new Error('provider exhausted'))
+      else
+        assistantMock.runAssistantTurn.mockResolvedValue(
+          answered({
+            text: 'I am connecting you with a teammate now.',
+            escalation: { ...HANDOFF_PACKET, mode: 'handoff' },
+          })
+        )
+      const workflowWait = { runId: 'workflow_run_1' as const, waitSeq: 2 }
+      await runAssistantTurnForConversation(CONV, { surface: 'workflow_step', workflowWait })
+      expect(mockEnqueueHandoff).toHaveBeenCalledTimes(1)
+      expect(mockEnqueueHandoff.mock.calls[0]).toHaveProperty('6', workflowWait)
+    }
+  )
 
   it('skips the failure-floor handoff when a human took over mid-turn', async () => {
     assistantMock.runAssistantTurn.mockRejectedValue(new Error('provider exhausted'))

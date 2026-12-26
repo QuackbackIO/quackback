@@ -2,7 +2,15 @@
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantInvolvements, conversations, eq, principal, sql } from '@/lib/server/db'
+import {
+  assistantInvolvements,
+  conversations,
+  eq,
+  principal,
+  sql,
+  workflowRuns,
+  workflows,
+} from '@/lib/server/db'
 import { completeJob } from '@/lib/server/jobs/job-queue'
 import { runAssistantHandoff } from '../assistant-handoff-queue'
 import { claimHandoff, deliverHandoff } from './assistant-handoff-fixture'
@@ -158,8 +166,46 @@ describe('assistant handoff event', () => {
       'explicit_request',
       true,
       expect.objectContaining({ execute: expect.any(Function) }),
-      null
+      { handoffRunId: null }
     )
+  })
+
+  // The run is on its second wait. `turn` is the question that started the
+  // AI turn: 'other' belongs to a run that has already ended.
+  it.each([
+    ['the open AI question', 'waiting', 'assistant', null, 2],
+    ['no question while a menu is open', 'waiting', 'input', null, undefined],
+    ['no question while the run is between waits', 'running', 'assistant', null, undefined],
+    ['the open question after a late earlier answer', 'waiting', 'assistant', 1, 2],
+    ['the open question of a newer run', 'waiting', 'assistant', 'other', 2],
+    ['a question that is still being parked', 'running', 'assistant', 3, 3],
+    ['no question for a late answer between waits', 'running', 'assistant', 2, undefined],
+  ] as const)('saves the transferred question: %s', async (_, state, waitKind, turn, saved) => {
+    const [workflow] = await testDb
+      .insert(workflows)
+      .values({ name: 'Check a receipt', class: 'customer_facing', triggerType: 'x' })
+      .returning()
+    const [run] = await testDb
+      .insert(workflowRuns)
+      .values({
+        workflowId: workflow.id,
+        conversationId: convId,
+        customerFacing: true,
+        state,
+        cursor: { waitKind, waitSeq: 2 },
+      })
+      .returning()
+    const wait =
+      turn === null
+        ? undefined
+        : turn === 'other'
+          ? { runId: createId('workflow_run'), waitSeq: 1 }
+          : { runId: run.id, waitSeq: turn }
+    await runAssistantHandoff(await claimHandoff(convId, 'explicit_request', assistantAuthor, wait))
+    expect(dispatchAssistantHandedOff.mock.calls[0]![5]).toEqual({
+      handoffRunId: run.id,
+      ...(saved ? { handoffWaitSeq: saved } : {}),
+    })
   })
 
   it('never lets a classification failure block the handoff', async () => {

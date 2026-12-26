@@ -593,18 +593,20 @@ describe('dispatchWorkflowsForEvent', () => {
     }
 
     it.each([
-      ['vacant at handoff', '7', null, false],
-      ['another run', '7', 'workflow_run_older', false],
-      ['empty history', '0', null, false],
-      ['same run', '7', assistantWaitingRun.id, true],
-      ['previous producer', '7', undefined, true],
-      ['automatic workflow', undefined, null, true],
+      ['vacant at handoff', '7', null, undefined, false],
+      ['another run', '7', 'workflow_run_older', undefined, false],
+      ['empty history', '0', null, undefined, false],
+      ['same run, question unknown', '7', assistantWaitingRun.id, undefined, true],
+      ['same question', '7', assistantWaitingRun.id, 2, true],
+      ['earlier question in the same run', '7', assistantWaitingRun.id, 1, false],
+      ['previous producer', '7', undefined, undefined, true],
+      ['automatic workflow', undefined, null, 1, true],
     ] as const)(
-      'checks which manual workflow was active at handoff: %s',
-      async (_, manualThroughEvent, handoffRunId, resume) => {
+      'checks which manual question was transferred: %s',
+      async (_, manualThroughEvent, handoffRunId, handoffWaitSeq, resume) => {
         findWaitingCustomerFacingRun.mockResolvedValue({
           ...assistantWaitingRun,
-          cursor: { ...assistantWaitingRun.cursor, manualThroughEvent },
+          cursor: { ...assistantWaitingRun.cursor, waitSeq: 2, manualThroughEvent },
         })
         resumeWorkflowRun.mockResolvedValue(null)
         await dispatchWorkflowsForEvent({
@@ -612,6 +614,7 @@ describe('dispatchWorkflowsForEvent', () => {
           type: 'assistant.handed_off',
           actor: { type: 'service', principalId: 'principal_assistant' },
           ...(handoffRunId !== undefined ? { handoffRunId } : {}),
+          ...(handoffWaitSeq !== undefined ? { handoffWaitSeq } : {}),
           data: { conversationId: 'conversation_1', reason: 'frustration' },
         } as unknown as EventData)
         expect(resumeWorkflowRun).toHaveBeenCalledTimes(resume ? 1 : 0)
