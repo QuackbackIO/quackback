@@ -237,7 +237,7 @@ describe('assistant handoff event', () => {
     expect(classifyConversationAttributes).not.toHaveBeenCalled()
   })
 
-  it.each(['legacy', 'dispatched', 'other workspace', 'early failure'] as const)(
+  it.each(['legacy', 'dispatched', 'other workspace', 'early failure', 'old transfer'] as const)(
     'leaves a failed handoff alone (%s)',
     async (scenario) => {
       const id = await exhaustedJob()
@@ -246,12 +246,29 @@ describe('assistant handoff event', () => {
         dispatched: sql`payload=payload||'{"dispatched":true}'::jsonb`,
         'other workspace': sql`workspace_key='another-workspace'`,
         'early failure': sql`attempts=max_attempts-1`,
+        // A worker that comes back after a long stop fails the job only now.
+        'old transfer': sql`created_at=now()-interval '25 hours', finished_at=now()`,
       }
       await testDb.execute(sql`update job_queue set ${fields[scenario]} where job_id=${id}`)
       expect(await recoverExhaustedHandoffs()).toBe(0)
       expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
     }
   )
+
+  it('reaches a transfer behind a full page that cannot be saved', async () => {
+    const id = await exhaustedJob()
+    await testDb.execute(sql`insert into job_queue (job_id, queue, dedupe_key, payload, status,
+        attempts, max_attempts, workspace_key, finished_at)
+      select gen_random_uuid()::text, queue, 'blocked-' || n,
+        payload || jsonb_build_object('involvementId', 'blocked-' || n, 'reason', 'blocked'),
+        status, attempts, max_attempts, workspace_key, finished_at - interval '1 minute'
+      from job_queue, generate_series(1, 30) n where job_id=${id}`)
+    dispatchAssistantHandedOff.mockImplementation(async (_actor, _chat, reason) => {
+      if (reason === 'blocked') throw new Error('outbox unavailable')
+    })
+    expect(await recoverExhaustedHandoffs()).toBe(1)
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(31)
+  })
 
   it('never dispatches on a lease replaced during classification', async () => {
     const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)

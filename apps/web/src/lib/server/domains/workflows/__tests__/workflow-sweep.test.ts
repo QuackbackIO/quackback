@@ -111,6 +111,13 @@ vi.mock('@/lib/server/domains/sla/sla.sweep', () => ({
   claimSlaTimerTriggerMarker,
 }))
 
+const { recoverExhaustedHandoffs } = vi.hoisted(() => ({
+  recoverExhaustedHandoffs: vi.fn().mockResolvedValue(0),
+}))
+vi.mock('@/lib/server/domains/conversation/assistant-handoff-queue', () => ({
+  recoverExhaustedHandoffs,
+}))
+
 // The ticket-anchored TTR twins — stubbed for the same reason as the
 // conversation scans above (their own scan/claim correctness lives in
 // ticket-sla.service.timer-triggers.test.ts).
@@ -1776,6 +1783,18 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
   describe('sweepWorkflowRuns', () => {
     it('runs every pass without throwing when there is nothing to sweep', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
+      await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
+    })
+
+    it('recovers handoffs even when another pass fails', async () => {
+      recoverExhaustedHandoffs.mockClear()
+      await expect(sweepWorkflowRuns(new Date(Number.NaN))).rejects.toThrow()
+      expect(recoverExhaustedHandoffs).toHaveBeenCalledTimes(1)
+    })
+
+    it('runs the other passes when handoff recovery fails', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      recoverExhaustedHandoffs.mockRejectedValueOnce(new Error('database unavailable'))
       await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
     })
   })
