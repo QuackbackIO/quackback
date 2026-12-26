@@ -1327,14 +1327,9 @@ export async function resumeWorkflowRun(
       !previous.resumedHandoff &&
       typeof prepared !== 'string'
     ) {
-      // A transfer can be saved while its event is still pending. Lock
-      // the exact wait before the chat, in the same order as parking.
-      const [held] = await executor
-        .select({ id: workflowRuns.id })
-        .from(workflowRuns)
-        .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
-        .for('update')
-      if (!held) return []
+      // A transfer can be saved while its event is still pending. Sign-in
+      // moves the conversation before its runs. Lock in that order too. The
+      // update below rechecks the exact wait.
       await executor
         .select({ id: conversations.id })
         .from(conversations)
@@ -1343,7 +1338,12 @@ export async function resumeWorkflowRun(
 
       // Read after taking the lock. A timeout is still a timeout in the
       // timeline, but its actions need the same checks as a handoff.
-      const since = new Date(previous.waitStartedAt ?? waiting.startedAt)
+      // An answer to the run's first wait can arrive before it is saved.
+      const since = new Date(
+        (previous.waitSeq ?? 1) > 1 && previous.waitStartedAt
+          ? previous.waitStartedAt
+          : waiting.startedAt
+      )
       if (Number.isFinite(since.getTime())) {
         const [transfer] = await executor
           .select({ id: assistantInvolvements.id })
