@@ -318,8 +318,8 @@ it('retires a reminder that no longer applies without holding its ticket', async
   expect(applyAction).not.toHaveBeenCalled()
 })
 
-it.each(['deadline', 'silence'] as const)(
-  'starts two %s reminders that watch the same team',
+it.each(['deadline', 'silence', 'manual'] as const)(
+  'makes the second of two %s starts wait for the first',
   async (kind) => {
     const chat = await seedChat({
       lastMessageAt: ago(120),
@@ -327,24 +327,29 @@ it.each(['deadline', 'silence'] as const)(
       slaApplied: { ...policy, firstResponseDueAt: due },
     })
     const rules =
-      kind === 'deadline'
-        ? [await rule(watching), await rule(watching)]
-        : [1, 2].map(() =>
+      kind === 'silence'
+        ? [1, 2].map(() =>
             rule(watching, 'conversation.customer_unresponsive', {
               inactivityMinutes: 60,
               inactivitySeconds: 3600,
             })
           )
+        : [1, 2].map(() => rule(kind === 'manual' ? plain : watching))
     let runs: ReturnType<typeof engine.runWorkflow>[] = []
     await db.transaction(async (tx) => {
-      // Both starts read messages after their first lock on the chat.
-      await tx.execute(sql`lock table conversation_messages in access exclusive mode`)
+      // Every start reads or writes one of these after its first lock on the
+      // chat. Two shared locks could then never both become exclusive.
+      await tx.execute(
+        sql`lock table conversation_messages, events, workflow_runs in access exclusive mode`
+      )
       runs = (await Promise.all(rules)).map((workflow) =>
         engine.runWorkflow(workflow, makeConditionContext(), {
           conversationId: chat.id,
           ...(kind === 'deadline'
             ? { slaWarning: warning(chat.id, 'first_response') }
-            : { silenceSinceAt: chat.lastMessageAt!.toISOString() }),
+            : kind === 'manual'
+              ? { manual: true }
+              : { silenceSinceAt: chat.lastMessageAt!.toISOString() }),
         })
       )
       for (const run of runs) run.catch(() => {})
@@ -357,6 +362,8 @@ it.each(['deadline', 'silence'] as const)(
         { timeout: 5000 }
       )
     })
-    expect((await Promise.all(runs)).map((run) => run?.state)).toEqual(['waiting', 'waiting'])
+    expect((await Promise.all(runs)).map((run) => run?.state)).toEqual(
+      kind === 'manual' ? ['done', 'done'] : ['waiting', 'waiting']
+    )
   }
 )

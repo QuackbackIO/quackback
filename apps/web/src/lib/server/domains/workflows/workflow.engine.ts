@@ -52,6 +52,7 @@ import {
   SilenceEnded,
   silenceSkipReason,
 } from './workflow-silence'
+import { lockConversation } from './workflow-lock-order'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
@@ -89,12 +90,7 @@ import {
 } from './workflow-checkpoint'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
-import {
-  captureArrivingRating,
-  lockRatedConversation,
-  ratingWindow,
-  savedRating,
-} from './workflow-rating'
+import { captureArrivingRating, ratingWindow, savedRating } from './workflow-rating'
 import {
   scheduleWorkflowResume,
   readCursor,
@@ -198,14 +194,9 @@ async function prepareBlocks(
 }
 
 // Visitor writes update this conversation before inserting their outbox
-// events. Serialize with that write until the manual run exists. Queue
+// events. The caller holds it, so none can land before this run exists. Queue
 // order, client timestamps and the order of message UUIDs can all differ.
 async function manualStartCursor(tx: Transaction, conversationId: ConversationId) {
-  await tx
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .for('no key update')
   const [last] = await tx
     .select({ id: events.id })
     .from(events)
@@ -237,20 +228,14 @@ export interface RunWorkflowOptions {
  * queued. Read the same row sign-in updates and hold it until the run
  * and its frequency record commit. A group participant can be someone
  * other than the conversation's original visitor. */
-async function startSubject(tx: Transaction, opts: RunWorkflowOptions, watchFor: number) {
+async function startSubject(
+  tx: Transaction,
+  opts: RunWorkflowOptions,
+  visitor: PrincipalId | undefined
+) {
   const subject = opts.subjectPrincipalId ?? null
   if (subject === null) return null
-  // Sign-in locks the conversation before its messages. If routing will
-  // watch the team below, take its lock first, in that same order.
-  const fromOpening = opts.progress && opts.fromConversationCreated
-  if (fromOpening || (opts.visitorMessageId && watchFor)) {
-    const [chat] = await tx
-      .select({ visitor: conversations.visitorPrincipalId })
-      .from(conversations)
-      .where(eq(conversations.id, opts.conversationId))
-      .for(watchFor ? 'no key update' : 'share')
-    if (fromOpening) return chat?.visitor ?? subject
-  }
+  if (opts.progress && opts.fromConversationCreated) return visitor ?? subject
   if (opts.visitorMessageId) {
     const [message] = await tx
       .select({ author: conversationMessages.principalId })
@@ -338,6 +323,11 @@ export async function runWorkflow(
     // (a caught unique violation would otherwise abort an enclosing one).
     run = await db.transaction(async (tx) => {
       if (!(await mayStart(tx, workflow, opts.progress?.occurredAt))) return null
+      const chat = await lockConversation(
+        tx,
+        opts.conversationId,
+        watchFor || opts.manual ? 'no key update' : 'share'
+      )
       if (opts.silenceSinceAt !== undefined) {
         const reason = await silenceSkipReason(
           tx,
@@ -358,7 +348,7 @@ export async function runWorkflow(
           return null
         }
       }
-      const subjectPrincipalId = await startSubject(tx, opts, watchFor)
+      const subjectPrincipalId = await startSubject(tx, opts, chat?.visitor)
       if (subjectPrincipalId && hasFrequencyCap(workflow)) {
         if (!(await claimFrequencyCapSlot(tx, workflow, subjectPrincipalId))) return null
       }
@@ -534,7 +524,7 @@ function canRetryTransition(run: WorkflowRun) {
 function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
   return db.transaction(async (tx) => {
     if (readCursor({ cursor: { ...cursor } }).watchesRating && run.conversationId)
-      await lockRatedConversation(tx, run.conversationId)
+      await lockConversation(tx, run.conversationId)
     if (deferAssistant) {
       const { reserveWorkflowStep } = await import('./workflow-assistant-turn')
       await reserveWorkflowStep(tx, run, cursor.waitSeq)

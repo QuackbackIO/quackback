@@ -36,7 +36,8 @@ import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
 import { activeRatingResumes } from './workflow-rating-queue'
-import { captureArrivingRating, lockRatedConversation } from './workflow-rating'
+import { lockConversation } from './workflow-lock-order'
+import { captureArrivingRating } from './workflow-rating'
 import { recoverJobRun } from './workflow-recovery'
 import { checkpoint, noReminderHold, settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
@@ -430,7 +431,7 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
       if (cursor.blockKind === 'csat' && cursor.ratingOnFile == null && run.conversationId) {
         // A visitor may have saved their score while dispatch was stopped or
         // this scan ran.
-        await lockRatedConversation(tx, run.conversationId)
+        await lockConversation(tx, run.conversationId)
         const [locked] = await tx.select().from(workflowRuns).where(exactWait).for('update')
         if (!locked) return null
         const picked = await captureArrivingRating(tx, locked, run.conversationId, 'expiry')

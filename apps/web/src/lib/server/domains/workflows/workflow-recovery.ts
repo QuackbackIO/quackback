@@ -15,6 +15,7 @@ import { interruptWithReason } from './workflow-failure'
 import { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
+import { lockConversation } from './workflow-lock-order'
 import { needsReminderReview, silenceSkipReason } from './workflow-silence'
 import { readCursor, WORKFLOW_WAIT_QUEUE } from './workflow-wait-queue'
 import { statusEventToWorkflowTrigger } from './status-trigger'
@@ -40,6 +41,7 @@ async function retireStaleStart(
     return false
 
   return db.transaction(async (tx) => {
+    await lockConversation(tx, chat)
     const reason =
       event.type === 'sla.approaching_breach'
         ? await slaWarningSkipReason(tx, event)

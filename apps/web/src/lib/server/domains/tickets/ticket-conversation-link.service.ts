@@ -161,6 +161,13 @@ export async function linkTicketToConversation(
   assertCanLink(actor)
   await assertConversationVisible(conversationId, actor)
   const ticket = await db.transaction(async (tx) => {
+    // Sign-in moves the conversation before its tickets. Lock it first here too.
+    const [conversation] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update')
+    if (!conversation) throw new NotFoundError('NOT_FOUND', 'Conversation not found')
     const [currentTicket] = await tx
       .select()
       .from(tickets)
@@ -179,13 +186,6 @@ export async function linkTicketToConversation(
     if (!visible && !(await isOwnUnlinkedCreate(tx, ticketId, actor))) {
       throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
     }
-    const [conversation] = await tx
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .for('update')
-    if (!conversation) throw new NotFoundError('NOT_FOUND', 'Conversation not found')
-
     await insertLink(tx, currentTicket, conversationId, actor)
     return currentTicket
   })
