@@ -74,6 +74,7 @@ describe('DocumentEngine', () => {
     const el = await frame(container)
 
     // Popups only, so links can open a new tab; never scripts or an origin.
+    expect(el.parentElement!.closest('.ph-no-capture')).not.toBeNull()
     expect(el.getAttribute('sandbox')!.split(/\s+/).sort()).toEqual([
       'allow-popups',
       'allow-popups-to-escape-sandbox',
