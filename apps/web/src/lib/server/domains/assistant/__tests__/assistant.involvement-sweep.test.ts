@@ -25,17 +25,13 @@ vi.mock('@/lib/server/domains/conversation-attributes/ai-classification.service'
     mockClassifyConversationAttributes(...args),
 }))
 
-import { finalizeStaleAssistantInvolvements } from '../assistant.involvement'
+import { isSnoozeSweepDue } from '@/lib/server/domains/conversation/snooze-sweep-queue'
+import { dueWithin, queueDeadline } from '@/lib/server/jobs/deadlines'
+import { finalizeStaleAssistantInvolvements, recordAssistantAnswer } from '../assistant.involvement'
 import { ensureAssistantPrincipal } from '../assistant.principal'
 
-/**
- * A minimal drizzle-shaped executor: the correlated NOT EXISTS subquery is built
- * via select().from().where() (not awaited), and the sweep's set-based UPDATE
- * resolves through update().set().where().returning() to `resolvedRows`.
- */
 function makeExec(resolvedRows: Array<{ id: string; conversationId: string }>) {
   return {
-    select: () => ({ from: () => ({ where: () => ({ limit: () => ({}) }) }) }),
     update: () => ({
       set: () => ({ where: () => ({ returning: async () => resolvedRows }) }),
     }),
@@ -143,16 +139,65 @@ describe('visible replies at the inactivity sweep', () => {
     return row.status
   }
 
-  it('leaves a chat active when its only answer was deleted', async () => {
+  it('leaves a deleted answer active without scheduling another sweep until restored', async () => {
     const { current, answer } = await seedChat()
-    await testDb.insert(conversationMessages).values({ ...answer, deletedAt: at(9) })
+    const [deleted] = await testDb
+      .insert(conversationMessages)
+      .values({ ...answer, deletedAt: at(9) })
+      .returning()
     expect(await sweep(current.id)).toBe('active')
+    expect(await isSnoozeSweepDue()).toBe(false)
+
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: null })
+      .where(eq(conversationMessages.id, deleted.id))
+    expect(await queueDeadline('snooze-sweep')).toEqual(at(18))
   })
 
   it('credits a visible answer', async () => {
     const { current, answer } = await seedChat()
     await testDb.insert(conversationMessages).values(answer)
+    expect(await queueDeadline('snooze-sweep')).toEqual(at(18))
+    expect(await dueWithin('snooze-sweep', 60_000, at(17).getTime() - 1)).toBe(false)
+    expect(await dueWithin('snooze-sweep', 60_000, at(17).getTime())).toBe(true)
     expect(await sweep(current.id)).toBe('resolved_assumed')
+  })
+
+  async function seedReturn() {
+    const { current, answer, visitor } = await seedChat()
+    await testDb.insert(conversationMessages).values(answer)
+    const [reply] = await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId: current.conversationId,
+        principalId: visitor.id,
+        senderType: 'visitor',
+        content: 'Which invoice?',
+        createdAt: at(9),
+      })
+      .returning()
+    return { current, answer, reply }
+  }
+
+  it('drops the deadline on a customer return and starts a new one for the next answer', async () => {
+    const { current, answer } = await seedReturn()
+    expect(await sweep(current.id)).toBe('active')
+    expect(await queueDeadline('snooze-sweep')).toBeNull()
+
+    await testDb.insert(conversationMessages).values({ ...answer, createdAt: at(20) })
+    await recordAssistantAnswer(current.id, { sources: [], at: at(21) }, testDb)
+    expect(await queueDeadline('snooze-sweep')).toEqual(at(31))
+  })
+
+  it('counts the original deadline again after the customer reply is deleted', async () => {
+    const { reply } = await seedReturn()
+    expect(await queueDeadline('snooze-sweep')).toBeNull()
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: at(20) })
+      .where(eq(conversationMessages.id, reply.id))
+    expect(await queueDeadline('snooze-sweep')).toEqual(at(18))
   })
 
   it('ignores an answer in another conversation', async () => {
