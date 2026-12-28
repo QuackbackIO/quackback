@@ -295,8 +295,17 @@ for (const [queued, at, model] of [
             OR payload->>'eventId' IN (SELECT event_id FROM events WHERE entity_id=${chat})
           )`
           if (at !== 'no restart') {
-            // The app has stopped. Release the same set of leases we wait
-            // for below, including a dispatch that was still in flight.
+            // PostgreSQL can finish a claim after the app exits.
+            await pollFor(
+              'other database sessions to go idle before expiring conversation leases',
+              async () => {
+                const [session] = await sql`SELECT 1 FROM pg_stat_activity
+                  WHERE datname=current_database() AND pid<>pg_backend_pid() AND state<>'idle'
+                  LIMIT 1`
+                return session ? null : true
+              },
+              { timeoutMs: 10000 }
+            )
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
               WHERE status='running' AND ${conversationJobs}`
             await app.start(request)
