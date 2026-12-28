@@ -71,6 +71,14 @@ describe('sdk host-page tracking', () => {
     expect(window.localStorage.getItem(DEVICE_KEY)).toBe(trackers[0].deviceId)
   })
 
+  it('keeps an id stored before when the browser has not opted out', () => {
+    window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+    bakeConfig()
+    createSDK().dispatch('init', { instanceUrl: ORIGIN })
+    expect(trackers[0].deviceId).toBe('from-an-earlier-visit')
+    expect(window.localStorage.getItem(DEVICE_KEY)).toBe('from-an-earlier-visit')
+  })
+
   it('init with { tracking: false } sends no pageviews and stores no device id', () => {
     bakeConfig()
     const sdk = createSDK()
@@ -171,6 +179,29 @@ describe('sdk host-page tracking', () => {
       expect(postMessage).toHaveBeenCalled()
       expect(postMessage.mock.calls.filter(([m]) => m.type === 'quackback:device')).toEqual([])
       expect(trackers).toHaveLength(0)
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
+
+    it.each([
+      ['the page holds tracking', () => bakeConfig(), { tracking: false }],
+      [
+        'the instance has visitor analytics off',
+        () => {
+          ;(window as { __QUACKBACK_CONFIG__?: unknown }).__QUACKBACK_CONFIG__ = {
+            visitorAnalytics: false,
+          }
+        },
+        {},
+      ],
+      [
+        'the server config never arrives',
+        () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))),
+        {},
+      ],
+    ])('removes an id stored before when %s', (_case, arrange, options) => {
+      window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+      arrange()
+      createSDK().dispatch('init', { instanceUrl: ORIGIN, ...options })
       expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
     })
 
