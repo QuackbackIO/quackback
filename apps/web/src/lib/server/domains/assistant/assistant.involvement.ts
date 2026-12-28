@@ -12,11 +12,14 @@ import {
   assistantInvolvements,
   conversationMessages,
   conversations,
+  principal,
   and,
   eq,
+  exists,
   inArray,
   lte,
   gt,
+  gte,
   lt,
   isNull,
   notExists,
@@ -32,7 +35,8 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
-import { readSurvey, surveyStillApplies } from './assistant.survey'
+import { isAssistantPrincipal } from './assistant.principal'
+import { readSurvey, surveyStillApplies, visibleDirectReply } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
 
@@ -386,13 +390,9 @@ export async function voidAssumedResolutionForConversation(
 
 /**
  * Sweep active involvements whose last answer has gone quiet and record an
- * assumed resolution on each, in one set-based UPDATE. An involvement qualifies
- * when it is still active (the at-most-one guard — a resolved/handed-off one is
- * excluded), its last real answer is older than the inactivity window (a NULL
- * answer time fails the `<` and is excluded too), and no non-deleted customer
- * message has arrived since (a later one means they returned needing help, which
- * voids the assumption). Returns how many were resolved. Called from the
- * periodic snooze-sweep tick.
+ * assumed resolution in one UPDATE. A direct assistant reply must still be
+ * visible from this involvement and the customer must not have returned since
+ * the last recorded answer.
  */
 export async function finalizeStaleAssistantInvolvements(
   thresholdMinutes: number = ASSUMED_RESOLUTION_INACTIVITY_MINUTES,
@@ -400,6 +400,22 @@ export async function finalizeStaleAssistantInvolvements(
   now: Date = new Date()
 ): Promise<{ resolved: number }> {
   const cutoff = new Date(now.getTime() - thresholdMinutes * 60_000)
+  const assistantId = exec
+    .select({ id: principal.id })
+    .from(principal)
+    .where(isAssistantPrincipal())
+    .limit(1)
+  const visibleAnswer = exec
+    .select({ one: sql`1` })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
+        gte(conversationMessages.createdAt, assistantInvolvements.createdAt),
+        eq(conversationMessages.principalId, assistantId),
+        visibleDirectReply()
+      )
+    )
   const laterCustomerMessage = exec
     .select({ one: sql`1` })
     .from(conversationMessages)
@@ -418,6 +434,7 @@ export async function finalizeStaleAssistantInvolvements(
       and(
         eq(assistantInvolvements.status, 'active'),
         lt(assistantInvolvements.lastAssistantAnswerAt, cutoff),
+        exists(visibleAnswer),
         notExists(laterCustomerMessage)
       )
     )

@@ -52,6 +52,22 @@ async function countSurveyMessages(
   return row.total
 }
 
+export function visibleDirectReply(at?: Date) {
+  return and(
+    eq(conversationMessages.senderType, 'agent'),
+    eq(conversationMessages.isInternal, false),
+    // Workflow prompts and broadcast copies can look like direct replies.
+    sql`${conversationMessages.metadata}->'block' IS NULL`,
+    sql`${conversationMessages.metadata}->>'statusIncidentLinkId' IS NULL`,
+    sql`${conversationMessages.metadata}->>'repliedAllFromTicketId' IS NULL`,
+    at ? lte(conversationMessages.createdAt, at) : undefined,
+    // A reply removed after submission was still visible at the time.
+    at
+      ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
+      : isNull(conversationMessages.deletedAt)
+  )
+}
+
 async function lastResponder(
   tx: Transaction,
   conversationId: ConversationId,
@@ -59,27 +75,10 @@ async function lastResponder(
   at?: Date
 ): Promise<EventContext['surveyLastResponder']> {
   if (!assistantId) return undefined
-  // A teammate message removed after submission was still visible at the time.
   const [last] = await tx
     .select({ principalId: conversationMessages.principalId })
     .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        eq(conversationMessages.senderType, 'agent'),
-        eq(conversationMessages.isInternal, false),
-        // Workflow prompts use the assistant principal but don't answer the customer.
-        sql`${conversationMessages.metadata}->'block' IS NULL`,
-        // Broadcast copies look like public agent messages. A direct
-        // reply from a teammate, including via a linked ticket, still counts.
-        sql`${conversationMessages.metadata}->>'statusIncidentLinkId' IS NULL`,
-        sql`${conversationMessages.metadata}->>'repliedAllFromTicketId' IS NULL`,
-        at ? lte(conversationMessages.createdAt, at) : undefined,
-        at
-          ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
-          : isNull(conversationMessages.deletedAt)
-      )
-    )
+    .where(and(eq(conversationMessages.conversationId, conversationId), visibleDirectReply(at)))
     .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
     .limit(1)
   if (!last) return 'none'
