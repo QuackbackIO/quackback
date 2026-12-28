@@ -46,24 +46,22 @@ async function seedConversation(): Promise<ConversationId> {
 
 async function seedInvolvement(
   conversationId: ConversationId,
-  lastAssistantAnswerAt: Date | null,
+  lastAssistantAnswerAt: Date,
   opened: { createdAt?: Date; status?: 'active' | 'handed_off' } = {}
 ) {
   const [row] = await testDb
     .insert(assistantInvolvements)
     .values({ conversationId, triggeredBy: 'first_touch', lastAssistantAnswerAt, ...opened })
     .returning()
-  if (lastAssistantAnswerAt) {
-    const assistant = await ensureAssistantPrincipal(testDb)
-    await testDb.insert(conversationMessages).values({
-      conversationId,
-      principalId: assistant.id,
-      senderType: 'agent',
-      content: 'Your invoice is under Billing.',
-      isInternal: false,
-      createdAt: lastAssistantAnswerAt,
-    })
-  }
+  const assistant = await ensureAssistantPrincipal(testDb)
+  await testDb.insert(conversationMessages).values({
+    conversationId,
+    principalId: assistant.id,
+    senderType: 'agent',
+    content: 'Your invoice is under Billing.',
+    isInternal: false,
+    createdAt: lastAssistantAnswerAt,
+  })
   return row
 }
 
@@ -101,11 +99,17 @@ describe.skipIf(!fixture.available)('confirmResolutionFromCsat (real DB, rolled 
     expect(await statusOf(involvement.id)).toBe('active')
   })
 
-  it('leaves the involvement active when Quinn has not yet answered', async () => {
+  it('leaves a visible assistant reply active without a recorded answer time', async () => {
     const conversationId = await seedConversation()
-    const involvement = await seedInvolvement(conversationId, null)
+    const involvement = await seedInvolvement(conversationId, at('10:10'), {
+      createdAt: at('10:00'),
+    })
+    await testDb
+      .update(assistantInvolvements)
+      .set({ lastAssistantAnswerAt: null })
+      .where(eq(assistantInvolvements.id, involvement.id))
 
-    await confirmResolutionFromCsat(conversationId, 5, new Date())
+    await confirmResolutionFromCsat(conversationId, 5, at('10:20'))
 
     expect(await statusOf(involvement.id)).toBe('active')
   })
