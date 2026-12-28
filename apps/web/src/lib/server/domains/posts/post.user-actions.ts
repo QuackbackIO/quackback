@@ -454,36 +454,29 @@ export async function restorePost(
   actorUserId?: UserId
 ): Promise<Post> {
   log.info({ post_id: postId }, 'restore post')
-  // Get the post first to validate it exists and is deleted
-  const existingPost = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
-  if (!existingPost) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-  }
-
-  if (!existingPost.deletedAt) {
-    throw new ValidationError('VALIDATION_ERROR', 'Post is not deleted')
-  }
-
-  if (new Date(existingPost.deletedAt) < postRestoreCutoff()) {
-    throw new ValidationError(
-      'RESTORE_EXPIRED',
-      `Posts can only be restored within ${POST_RESTORE_DAYS} days of deletion`
-    )
-  }
-
-  // Clear deletedAt and deletedByPrincipalId
-  const [restoredPost] = await db
-    .update(posts)
-    .set({
-      deletedAt: null,
-      deletedByPrincipalId: null,
-    })
-    .where(eq(posts.id, postId))
-    .returning()
-
-  if (!restoredPost) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-  }
+  // The date is checked under the post's lock. The post-retention job skips
+  // locked posts, so it can't remove one between the check and the restore.
+  const restoredPost = await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+    if (!locked) {
+      throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+    }
+    if (!locked.deletedAt) {
+      throw new ValidationError('VALIDATION_ERROR', 'Post is not deleted')
+    }
+    if (locked.deletedAt < postRestoreCutoff()) {
+      throw new ValidationError(
+        'RESTORE_EXPIRED',
+        `Posts can only be restored within ${POST_RESTORE_DAYS} days of deletion`
+      )
+    }
+    const [restored] = await tx
+      .update(posts)
+      .set({ deletedAt: null, deletedByPrincipalId: null })
+      .where(eq(posts.id, postId))
+      .returning()
+    return restored
+  })
 
   if (restoredPost.canonicalPostId) {
     await recalculateCanonicalVoteCount(restoredPost.canonicalPostId as PostId)

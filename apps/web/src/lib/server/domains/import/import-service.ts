@@ -35,6 +35,7 @@ import { ValidationError } from '@/lib/shared/errors'
 import {
   loadClosedBoards,
   refuseRowsOnClosedBoards,
+  refuseUpdatesOfDeletedPosts,
   refuseUpdatesOnClosedBoards,
 } from './import-board-guard'
 import type { ImportInput, ImportResult, ImportRowError, ImportVoterRecord } from './types'
@@ -252,6 +253,7 @@ export async function processBatch(
 
   // A post already on a read-only board keeps its content and votes.
   await refuseUpdatesOnClosedBoards(toUpdate, postBySourceId, ctx, closed, result)
+  await refuseUpdatesOfDeletedPosts(toUpdate, postBySourceId, result)
 
   // Pre-generate IDs for all new tags (no interactive transaction)
   const tagsToCreateArray = Array.from(tagsToCreate)

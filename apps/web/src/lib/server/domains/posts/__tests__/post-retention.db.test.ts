@@ -135,6 +135,19 @@ describe.skipIf(!fixture.available)('post retention', () => {
     expect(left.attachedAt).not.toBeNull()
   })
 
+  it('keeps a post turned down in review, but not a pending one somebody deleted', async () => {
+    const rejected = await post({ moderationState: 'pending', deletedAt: daysAgo(60) })
+    const deleted = await post({
+      moderationState: 'pending',
+      deletedAt: daysAgo(60),
+      deletedByPrincipalId: author,
+    })
+
+    await runPostRetention()
+
+    expect(await remaining([rejected, deleted])).toEqual([rejected])
+  })
+
   it('keeps a post that others are still merged into', async () => {
     const canonical = await post({ deletedAt: daysAgo(60) })
     const duplicate = await post({ canonicalPostId: canonical, mergedAt: daysAgo(90) })
@@ -142,6 +155,21 @@ describe.skipIf(!fixture.available)('post retention', () => {
     await runPostRetention()
 
     expect(await remaining([canonical, duplicate])).toEqual([canonical, duplicate])
+  })
+
+  it('takes a post once every post merged into it has gone too', async () => {
+    // Oldest first, so the first batch meets the post before its duplicates.
+    const canonical = await post({ deletedAt: daysAgo(90) })
+    const middle = await post({ deletedAt: daysAgo(60), canonicalPostId: canonical })
+    const last = await post({ deletedAt: daysAgo(31), canonicalPostId: middle })
+
+    await runPostRetention()
+
+    expect(await remaining([canonical, middle, last])).toEqual([])
+  })
+
+  it('refuses a batch size that would never finish', async () => {
+    await expect(purgeDeletedPosts({ batchSize: 0 })).rejects.toThrow(RangeError)
   })
 
   it('works through more posts than fit in one batch', async () => {

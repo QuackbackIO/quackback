@@ -22,38 +22,58 @@ export function postRestoreCutoff(): Date {
   return new Date(Date.now() - POST_RESTORE_DAYS * 86_400_000)
 }
 
+/** How long a batch waits for a row somebody else is writing to. */
+const LOCK_WAIT_MS = 5_000
+
 /**
  * Delete every post past its restore window, in batches, until none remain.
  * Batched because each post takes its whole thread with it, and one unbounded
- * delete would hold locks on tables the portal reads. A row somebody is
- * writing to is skipped and left for the next run.
+ * delete would hold locks on tables the portal reads. A post somebody is
+ * writing to is skipped, and a batch stuck behind a vote or comment gives up
+ * after a few seconds; either way the next run takes them.
  *
- * Deleting a post releases the posts merged into it, but that was not always
- * so. A post that others still point to is kept: removing it would leave them
- * merged into nothing, with no way to get them back.
+ * Two kinds of deleted post are kept:
+ * - A post turned down in review. That sets `deleted_at` too, but nobody was
+ *   told it would be deleted for good, and it needs no permission to delete.
+ *   It is the only pending post with no record of who deleted it.
+ * - A post that others are still merged into. Deleting a post releases them,
+ *   but that was not always so, and removing it would leave them merged into
+ *   nothing. If those posts expire too, a later batch takes the post.
  */
-export async function purgeDeletedPosts(opts?: { batchSize?: number }): Promise<{
-  deleted: number
-}> {
+export async function purgeDeletedPosts(opts?: {
+  batchSize?: number
+  lockWaitMs?: number
+}): Promise<{ deleted: number }> {
   const batchSize = opts?.batchSize ?? 200
+  if (!Number.isInteger(batchSize) || batchSize < 1) {
+    throw new RangeError('batchSize must be a whole number above 0')
+  }
+  const lockWait = `${opts?.lockWaitMs ?? LOCK_WAIT_MS}ms`
   const cutoff = postRestoreCutoff().toISOString()
 
   let deleted = 0
   for (;;) {
-    const result = await db.execute(sql`
-      DELETE FROM posts
-      WHERE id IN (
-        SELECT p.id FROM posts p
-        WHERE p.deleted_at < ${cutoff}::timestamptz
-          AND NOT EXISTS (SELECT 1 FROM posts merged WHERE merged.canonical_post_id = p.id)
-        LIMIT ${batchSize}
-        FOR UPDATE OF p SKIP LOCKED
-      )
-      RETURNING id
-    `)
-    const batch = getExecuteRows(result).length
+    const batch = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('lock_timeout', ${lockWait}, true)`)
+      const result = await tx.execute(sql`
+        WITH expired AS MATERIALIZED (
+          SELECT p.id FROM posts p
+          WHERE p.deleted_at < ${cutoff}::timestamptz
+            AND NOT (p.moderation_state = 'pending' AND p.deleted_by_principal_id IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM posts merged WHERE merged.canonical_post_id = p.id)
+          ORDER BY p.deleted_at, p.id
+          LIMIT ${batchSize}
+          FOR UPDATE OF p SKIP LOCKED
+        )
+        DELETE FROM posts USING expired WHERE posts.id = expired.id
+        RETURNING posts.id
+      `)
+      return getExecuteRows(result).length
+    })
+    // Not "a short batch is the last one": this batch may have freed a post
+    // that its own posts were merged into.
+    if (batch === 0) break
     deleted += batch
-    if (batch < batchSize) break
   }
 
   if (deleted > 0) log.info({ deleted }, 'deleted posts removed for good')

@@ -34,8 +34,9 @@ function createChainMock() {
 
 // Track what findFirst returns per call
 const mockFindFirst = vi.fn()
-// The row the last findFirst returned: softDeletePost re-reads it under a row
-// lock inside its transaction (SELECT ... FOR UPDATE).
+// The row read under a row lock inside a transaction (SELECT ... FOR UPDATE).
+// softDeletePost re-reads the one its findFirst returned; restorePost reads
+// only this.
 let lastPost: unknown = null
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
@@ -55,7 +56,6 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
             if (updates++ > 0) chain.returning = vi.fn().mockResolvedValue([])
             return chain
           }),
-          // The delete re-reads the post under a row lock (SELECT ... FOR UPDATE).
           select: vi.fn(() => ({
             from: vi.fn(() => ({
               where: vi.fn(() => ({ for: vi.fn(async () => (lastPost ? [lastPost] : [])) })),
@@ -124,6 +124,7 @@ const POST_ID = 'post_mock' as PostId
 describe('post.permissions', () => {
   beforeEach(() => {
     updateSetCalls.length = 0
+    lastPost = null
     vi.clearAllMocks()
   })
 
@@ -133,18 +134,18 @@ describe('post.permissions', () => {
 
   describe('restorePost', () => {
     it('should throw NotFoundError when post does not exist', async () => {
-      mockFindFirst.mockResolvedValueOnce(null)
+      lastPost = null
       const { restorePost } = await import('../post.user-actions')
 
       await expect(restorePost(POST_ID)).rejects.toThrow('not found')
     })
 
     it('should throw ValidationError when post is not deleted', async () => {
-      mockFindFirst.mockResolvedValueOnce({
+      lastPost = {
         id: POST_ID,
         title: 'Test Post',
         deletedAt: null,
-      })
+      }
       const { restorePost } = await import('../post.user-actions')
 
       await expect(restorePost(POST_ID)).rejects.toThrow('not deleted')
@@ -152,11 +153,11 @@ describe('post.permissions', () => {
 
     it('should throw ValidationError when post was deleted more than 30 days ago', async () => {
       const thirtyOneDaysAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000)
-      mockFindFirst.mockResolvedValueOnce({
+      lastPost = {
         id: POST_ID,
         title: 'Test Post',
         deletedAt: thirtyOneDaysAgo,
-      })
+      }
       const { restorePost } = await import('../post.user-actions')
 
       await expect(restorePost(POST_ID)).rejects.toThrow('30 days')
@@ -164,11 +165,11 @@ describe('post.permissions', () => {
 
     it('should succeed when post was deleted within 30 days', async () => {
       const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000)
-      mockFindFirst.mockResolvedValueOnce({
+      lastPost = {
         id: POST_ID,
         title: 'Test Post',
         deletedAt: fiveDaysAgo,
-      })
+      }
       const { restorePost } = await import('../post.user-actions')
 
       const result = await restorePost(POST_ID)
@@ -179,11 +180,11 @@ describe('post.permissions', () => {
     it('should succeed at exactly the 30-day boundary', async () => {
       // Just under 30 days ago (29 days, 23 hours)
       const justUnder30Days = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000))
-      mockFindFirst.mockResolvedValueOnce({
+      lastPost = {
         id: POST_ID,
         title: 'Test Post',
         deletedAt: justUnder30Days,
-      })
+      }
       const { restorePost } = await import('../post.user-actions')
 
       const result = await restorePost(POST_ID)
@@ -192,12 +193,12 @@ describe('post.permissions', () => {
 
     it('should clear deletedAt and deletedByPrincipalId', async () => {
       const recentlyDeleted = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000)
-      mockFindFirst.mockResolvedValueOnce({
+      lastPost = {
         id: POST_ID,
         title: 'Test Post',
         deletedAt: recentlyDeleted,
         deletedByPrincipalId: 'principal_admin',
-      })
+      }
       const { restorePost } = await import('../post.user-actions')
 
       await restorePost(POST_ID)
