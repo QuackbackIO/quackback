@@ -764,6 +764,15 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     handler: () => import('@/lib/server/messages/file-preview-job').then((m) => m.runFilePreview),
   },
   {
+    // Removes posts deleted more than 30 days ago, which can't be restored any
+    // more. Ahead of file-retention, so their files go the same night.
+    name: 'post-retention',
+    cron: '20 4 * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/posts/post.retention').then((m) => m.runPostRetention),
+  },
+  {
     // Removes uploads never sent and files whose message was deleted for good.
     // Offset from the other daily sweeps: it is bounded by object-store deletes
     // rather than by rows.

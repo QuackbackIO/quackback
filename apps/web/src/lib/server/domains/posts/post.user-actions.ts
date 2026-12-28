@@ -42,6 +42,7 @@ import { contentHoldReason } from '@/lib/server/content/content-holds'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
 import { recalculateCanonicalVoteCount } from './post.merge-ids'
+import { POST_RESTORE_DAYS, postRestoreCutoff } from './post.retention'
 
 const log = logger.child({ component: 'post-user-actions' })
 
@@ -463,12 +464,10 @@ export async function restorePost(
     throw new ValidationError('VALIDATION_ERROR', 'Post is not deleted')
   }
 
-  // Enforce 30-day restore window
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-  if (new Date(existingPost.deletedAt) < thirtyDaysAgo) {
+  if (new Date(existingPost.deletedAt) < postRestoreCutoff()) {
     throw new ValidationError(
       'RESTORE_EXPIRED',
-      'Posts can only be restored within 30 days of deletion'
+      `Posts can only be restored within ${POST_RESTORE_DAYS} days of deletion`
     )
   }
 
