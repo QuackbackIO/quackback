@@ -15,6 +15,7 @@ import { createPanel, PANEL_CLOSE_MS, type PanelHandle } from './panel'
 import { fetchServerConfig, type ServerConfig } from './config'
 import { createTracker, type Tracker } from './tracker'
 import { clearDeviceId, getOrCreateDeviceId } from './device'
+import { browserOptedOut } from './opt-out'
 import { FULL_SCREEN_MEDIA, removeStyles } from './style'
 import { fitToVisualViewport, keyboardShown } from './viewport'
 import { canRestoreFocus, openerWantsFocusMoved } from './focus'
@@ -607,6 +608,12 @@ export function createSDK(): SDK {
     // A running tracker is left alone: restarting it would count the current
     // page again.
     if (!hostTracking || !analyticsConfig || tracker) return
+    // A browser that asks not to be tracked is not counted, so it keeps no
+    // device id either, and one stored before it asked is removed.
+    if (browserOptedOut()) {
+      clearDeviceId()
+      return
+    }
     const deviceId = analyticsConfig.deviceTracking ? getOrCreateDeviceId() : null
     tracker = createTracker(analyticsConfig.instanceUrl, deviceId)
     tracker.start()

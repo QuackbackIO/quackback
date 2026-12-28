@@ -133,6 +133,59 @@ describe('sdk host-page tracking', () => {
     expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
   })
 
+  describe.each([
+    ['Do Not Track', { doNotTrack: '1' }],
+    ['Global Privacy Control', { globalPrivacyControl: true }],
+  ])('with %s on', (_name, signal) => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'navigator',
+        Object.create(
+          navigator,
+          Object.fromEntries(Object.entries(signal).map(([key, value]) => [key, { value }]))
+        )
+      )
+    })
+
+    it('counts nothing, stores no device id and gives the panel none', () => {
+      bakeConfig()
+      const postMessage = vi.fn()
+      const frame = { postMessage } as unknown as Window
+      // Only the frame on the page: earlier tests leave SDKs behind that would
+      // answer the same message with an id of their own.
+      vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockImplementation(function (
+        this: HTMLIFrameElement
+      ) {
+        return this.isConnected ? frame : null
+      })
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: panelWindow(),
+          origin: ORIGIN,
+          data: { type: 'quackback:ready' },
+        })
+      )
+      // The panel is listening, so an id would have reached it by now.
+      expect(postMessage).toHaveBeenCalled()
+      expect(postMessage.mock.calls.filter(([m]) => m.type === 'quackback:device')).toEqual([])
+      expect(trackers).toHaveLength(0)
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
+
+    it("removes an id stored before, and tracking(true) doesn't bring it back", () => {
+      window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+      bakeConfig()
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+      sdk.dispatch('tracking', true)
+      expect(trackers).toHaveLength(0)
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
+  })
+
   it('tracking(true) twice keeps a single tracker running', () => {
     bakeConfig()
     const sdk = createSDK()
