@@ -12,6 +12,7 @@ import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
   type Transaction,
   account,
+  and,
   apiKeys,
   eq,
   invitation,
@@ -34,7 +35,7 @@ import { changeOwnAvatar } from '../own-avatar'
 import { DELETED_USER_PRINCIPAL_ID, REATTRIBUTE_STEPS } from '../principal-reattribute'
 import { REPOINT_STEPS } from '../principal-repoint'
 import { mergeLeadIntoUser } from '../../users/user.merge'
-import { sendVisitorMessage } from '../../conversation/conversation.service'
+import { recordCsat, sendVisitorMessage } from '../../conversation/conversation.service'
 import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
 import {
   absorbSignupIntoAnonymous,
@@ -97,9 +98,16 @@ vi.mock('../../segments/segment-person-change', () => ({
 vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => {}) }))
 
 // Keep the visitor write real. Do not publish messages or contact anyone.
+const ticketReplied = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../tickets/ticket-message.service', () => ({ emitPairTicketReplied: ticketReplied }))
 vi.mock('../../conversation/conversation.notify', () => ({ notifyVisitorMessage: vi.fn() }))
 vi.mock('../../conversation/conversation.webhooks', () => ({
   recordVisitorEvents: async () => ({ deferred: true }),
+  emitConversationCsatSubmitted: vi.fn(),
+  emitConversationCsatCommentAdded: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/assistant/assistant.orchestrator', () => ({
+  attributeCsatIfLastHandler: vi.fn(async () => {}),
 }))
 vi.mock('../../conversation/conversation.query', async (original) => ({
   ...(await original<typeof import('../../conversation/conversation.query')>()),
@@ -107,6 +115,7 @@ vi.mock('../../conversation/conversation.query', async (original) => ({
 }))
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationMessage: vi.fn(),
+  publishAgentConversationEvent: vi.fn(),
   publishConversationUpdate: vi.fn(),
 }))
 
@@ -942,32 +951,92 @@ it.each(['merge', 'removal'])(
   30_000
 )
 
-it.each([
-  ['merge', 'send'],
-  ['merge', 'account'],
-  ['removal', 'send'],
-  ['removal', 'account'],
-])(
-  'captures a contact email safely during %s with %s first',
-  async (operation, first) => {
-    const { lead, target } = await seedLeadAndUser()
-    const id = createId('conversation')
-    const principalId = lead.target
-    await db
-      .insert(conversations)
-      .values({ id, visitorPrincipalId: principalId, channel: 'messenger' })
-    const merge = operation === 'merge'
-    const accountChange = () =>
-      merge ? mergeLeadIntoUser(principalId, target.target) : removePortalUser(principalId)
-    const email = 'visitor@example.test'
-    const send = () =>
-      sendVisitorMessage(
-        { conversationId: id, content: 'Hello', visitorEmail: email },
-        { principalId },
-        { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() },
-        undefined,
-        { fromTicketThread: true }
-      )
+async function seedVisitorChat(kind: string, status: 'open' | 'closed' = 'closed') {
+  ticketReplied.mockClear()
+  const { lead, target } = await seedLeadAndUser()
+  const id = createId('conversation')
+  const principalId = lead.target
+  await db
+    .insert(conversations)
+    .values({ id, visitorPrincipalId: principalId, channel: 'messenger', status })
+  const [prompt] =
+    kind === 'rating'
+      ? await db
+          .insert(conversationMessages)
+          .values({
+            conversationId: id,
+            principalId: lead.editor.principalId,
+            senderType: 'agent',
+            content: 'How did we do?',
+            metadata: {
+              block: {
+                v: 1,
+                kind: 'csat',
+                runId: 'run_x',
+                nodeId: 'node_x',
+                waiting: true,
+                allowTypingInterrupt: true,
+                commentPrompt: 'Any comments?',
+              },
+            },
+          })
+          .returning()
+      : []
+  const email = kind === 'contact email' ? 'visitor@example.test' : undefined
+  const send = () =>
+    sendVisitorMessage(
+      {
+        conversationId: id,
+        content: prompt ? '' : 'Hello',
+        visitorEmail: email,
+        blockReply: prompt ? { kind: 'csat', inReplyToMessageId: prompt.id, rating: 5 } : undefined,
+      },
+      { principalId },
+      { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() }
+    )
+  return { lead, target, id, principalId, prompt, email, send }
+}
+
+it('uses the newly closed thread if a rating waits for the close', async () => {
+  const { id, send } = await seedVisitorChat('rating', 'open')
+  let pending: Promise<PromiseSettledResult<Awaited<ReturnType<typeof send>>>[]> | undefined
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(conversations).set({ status: 'closed' }).where(eq(conversations.id, id))
+      pending = Promise.allSettled([send()])
+      await waitForWriters(1, false)
+    })
+  } finally {
+    await pending
+  }
+  expect(await pending).toMatchObject([ok])
+  const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
+  expect(thread).toMatchObject({ status: 'closed', csatRating: 5 })
+  await vi.dynamicImportSettled()
+  expect(ticketReplied).not.toHaveBeenCalled()
+}, 30_000)
+
+const chatRaces = ['reply', 'contact email', 'rating'].flatMap((kind) =>
+  ['merge', 'sign-in', 'removal'].flatMap((operation) =>
+    ['send', 'account'].map((first) => ({ kind, operation, first }))
+  )
+)
+it.each(chatRaces)(
+  'handles a $kind during $operation with $first first',
+  async ({ kind, operation, first }) => {
+    const { lead, target, id, principalId, prompt, email, send } = await seedVisitorChat(kind)
+    const merge = operation !== 'removal'
+    const accountChange = () => {
+      if (operation === 'sign-in')
+        return mergeAnonymousToIdentified({
+          anonPrincipalId: lead.target,
+          targetPrincipalId: target.target,
+          anonUserId: lead.userId,
+          anonDisplayName: 'Visitor',
+          targetDisplayName: 'Pat',
+        })
+      return merge ? mergeLeadIntoUser(principalId, target.target) : removePortalUser(principalId)
+    }
     const sent = first === 'send'
     // Allow foreign key checks while both updates wait on the conversation or the person.
     const results = await queued(sent ? send : accountChange, sent ? accountChange : send, (tx) =>
@@ -982,17 +1051,150 @@ it.each([
     const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
     expect(thread).toMatchObject({
       visitorPrincipalId: owner,
-      visitorEmail: sent && merge ? email : null,
+      visitorEmail: sent && merge && email ? email : null,
+      csatRating: sent && prompt ? 5 : null,
     })
     const messages = await db
       .select({ principalId: conversationMessages.principalId })
       .from(conversationMessages)
-      .where(eq(conversationMessages.conversationId, id))
+      .where(
+        and(
+          eq(conversationMessages.conversationId, id),
+          eq(conversationMessages.senderType, 'visitor')
+        )
+      )
     expect(messages).toEqual(sent ? [{ principalId: owner }] : [])
+    await vi.dynamicImportSettled()
+    expect(ticketReplied).toHaveBeenCalledTimes(sent && !prompt ? 1 : 0)
     if (merge) {
       const person = await db.query.principal.findFirst({ where: eq(principal.id, owner) })
-      expect(person?.contactEmail).toBe(sent ? email : null)
+      expect(person?.contactEmail).toBe(sent && email ? email : null)
     }
+  },
+  30_000
+)
+
+it('keeps the first email when two messages arrive together', async () => {
+  const { id, principalId } = await seedVisitorChat('reply', 'open')
+  const send = (visitorEmail: string) =>
+    sendVisitorMessage(
+      { conversationId: id, content: 'Hello', visitorEmail },
+      { principalId },
+      { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() }
+    )
+  const first = 'first@example.test'
+  const results = await queued(
+    () => send(first),
+    () => send('second@example.test'),
+    (tx) =>
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .for('no key update')
+  )
+  expect(results).toMatchObject([ok, ok])
+  const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
+  const [person] = await db.select().from(principal).where(eq(principal.id, principalId))
+  expect(person.contactEmail).toBe(first)
+  expect(thread.visitorEmail).toBe(first)
+  await vi.dynamicImportSettled()
+  expect(ticketReplied).toHaveBeenCalledTimes(2)
+}, 30_000)
+
+it('declines a direct rating when the visitor changes during the request', async () => {
+  const { lead, target } = await seedLeadAndUser()
+  const id = createId('conversation')
+  await db
+    .insert(conversations)
+    .values({ id, visitorPrincipalId: lead.target, channel: 'messenger', status: 'closed' })
+  let rating: Promise<PromiseSettledResult<void>[]> | undefined
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(conversations)
+        .set({ visitorPrincipalId: target.target })
+        .where(eq(conversations.id, id))
+      rating = Promise.allSettled([
+        recordCsat(id, 5, undefined, {
+          principalId: lead.target,
+          role: 'user',
+          principalType: 'anonymous',
+          segmentIds: new Set(),
+        }),
+      ])
+      await waitForWriters(1, false)
+    })
+  } finally {
+    await rating
+  }
+  expect(await rating).toMatchObject([missing('CONVERSATION_NOT_FOUND')])
+  const [thread] = await db.select().from(conversations).where(eq(conversations.id, id))
+  expect(thread).toMatchObject({
+    visitorPrincipalId: target.target,
+    csatRating: null,
+    csatSubmittedAt: null,
+  })
+}, 30_000)
+
+it.each([
+  ['reply', 'send'],
+  ['reply', 'removal'],
+  ['contact email', 'send'],
+  ['contact email', 'removal'],
+  ['first message', 'send'],
+  ['first message', 'removal'],
+])(
+  'orders a test customer %s with removal of their former teammate (%s first)',
+  async (kind, firstWriter) => {
+    const { id, principalId, target, send } = await seedVisitorChat(kind, 'open')
+    await db
+      .update(principal)
+      .set({ testOwnerPrincipalId: target.target })
+      .where(eq(principal.id, principalId))
+    const first = () =>
+      sendVisitorMessage(
+        { content: 'New question' },
+        { principalId },
+        { principalId, role: 'user', principalType: 'anonymous', segmentIds: new Set() }
+      )
+    const erase = () => removePortalUser(target.target)
+    const sent = firstWriter === 'send'
+    const write = kind === 'first message' ? first : send
+    // Stop cleanup at the thread. It must already hold the visitor lock
+    // or a reply can deadlock here and a first message can slip through.
+    // A first send has no thread yet, so queue that pair at the visitor.
+    const pair = await queued(sent ? write : erase, sent ? erase : write, (tx) =>
+      sent && kind === 'first message'
+        ? tx
+            .select({ id: principal.id })
+            .from(principal)
+            .where(eq(principal.id, principalId))
+            .for('update')
+        : tx
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(eq(conversations.id, id))
+            .for('no key update')
+    )
+    expect(pair).toMatchObject([
+      ok,
+      sent
+        ? ok
+        : missing(kind === 'first message' ? 'PRINCIPAL_NOT_FOUND' : 'CONVERSATION_NOT_FOUND'),
+    ])
+    const threads = await db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.visitorPrincipalId, principalId))
+    expect(threads).toHaveLength(0)
+    const visitor = await db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(eq(principal.id, principalId))
+    expect(visitor).toHaveLength(0)
+    await vi.dynamicImportSettled()
+    if (!sent) expect(ticketReplied).not.toHaveBeenCalled()
   },
   30_000
 )

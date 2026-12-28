@@ -122,7 +122,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     const c: Record<string, unknown> = {}
     c.from = () => c
     c.where = () => c
-    c.limit = async () => (label === 'conversations' ? [conversationRow] : [])
+    c.for = (mode: string) => (mode === 'share' ? [{ id: 'principal_visitor' }] : [conversationRow])
     c.values = (row: Record<string, unknown>) => {
       if (label === 'conversation_messages') insertedMessage.current = row
       return c
@@ -157,8 +157,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       select: () => selectChain(),
       transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
-          // sendVisitorMessage's only tx.select() call loads the existing
-          // conversation (a plain `.select()`, no column projection).
+          // Distinguish the author and conversation locks in txChain.
           select: () => txChain('conversations', insertedMessage),
           insert: (table: unknown) => txChain(tableLabel(table), insertedMessage),
           update: (table: unknown) => txChain(tableLabel(table), insertedMessage),

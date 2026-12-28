@@ -208,10 +208,14 @@ export async function purgeTestCustomerOf(
   tx: Transaction,
   ownerPrincipalId: PrincipalId
 ): Promise<void> {
-  const customer = await tx.query.principal.findFirst({
-    where: eq(principal.testOwnerPrincipalId, ownerPrincipalId),
-    columns: { id: true, userId: true },
-  })
+  // A test customer may still be sending a message as their former
+  // teammate is removed. Lock the visitor before deleting their threads,
+  // in the same order as the send. This also covers the first message.
+  const [customer] = await tx
+    .select({ id: principal.id, userId: principal.userId })
+    .from(principal)
+    .where(eq(principal.testOwnerPrincipalId, ownerPrincipalId))
+    .for('no key update')
   if (!customer) return
   await tx.delete(tickets).where(eq(tickets.requesterPrincipalId, customer.id))
   await tx.delete(conversations).where(eq(conversations.visitorPrincipalId, customer.id))

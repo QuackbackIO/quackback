@@ -113,6 +113,11 @@ vi.mock('@/lib/server/db', () => {
     })
     c.from = vi.fn(() => c)
     c.where = vi.fn(() => c)
+    c.for = vi.fn((mode: string) => {
+      if (mode === 'no key update') return existingConversation ? [existingConversation] : []
+      expect(mode).toBe('share')
+      return [{ id: 'principal_visitor' }]
+    })
     c.limit = vi.fn(async () =>
       label === 'select' && existingConversation ? [existingConversation] : []
     )
@@ -168,6 +173,7 @@ vi.mock('@/lib/server/db', () => {
     },
     eq: vi.fn(),
     and: vi.fn(),
+    exists: vi.fn(),
     isNull: vi.fn(),
     conversations: { __name: 'conversations', id: 'id' },
     conversationMessages: { __name: 'conversation_messages', id: 'id' },
