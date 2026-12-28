@@ -28,8 +28,9 @@ export function VisitorBeacon() {
   })
   const lastTracked = useRef<string | null>(null)
 
-  // Older versions kept a visitor id in this cookie for a year. Nothing ever
-  // looked it up, so a browser that still has one drops it, opted out or not.
+  // Older versions kept a visitor id in this cookie for a year. Portal visits
+  // never linked it to a person, so a browser that still has one drops it,
+  // opted out or not.
   useEffect(() => {
     try {
       document.cookie = 'qb_device=; Max-Age=0; Path=/; SameSite=Lax'
