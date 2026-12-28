@@ -13,9 +13,7 @@ export function priorResponseClock(
   cycleAt: string | null | undefined
 ): SlaApplied {
   const prior = stamp.displacedNextResponse
-  return prior && !stamp.nextResponseAt && prior.nextResponseCycleAt === cycleAt
-    ? { ...stamp, ...prior }
-    : stamp
+  return prior && prior.nextResponseCycleAt === cycleAt ? { ...stamp, ...prior } : stamp
 }
 
 /**
@@ -128,6 +126,11 @@ export async function handoffResponses(
   if (samePolicy) {
     const original = priorResponseClock(previous, patch.nextResponseCycleAt)
     if (original.nextResponseCycleAt !== patch.nextResponseCycleAt) return patch
+    // A repeat can keep the update running. Its removal may still reveal
+    // the saved question on the next application.
+    if (repeated && previous.nextResponseCycleAt === patch.nextResponseCycleAt) {
+      patch.displacedNextResponse = previous.displacedNextResponse
+    }
     // Compare the policy inputs. A snooze can move a deadline without
     // starting a new question. Reporting a breach and notifying workflows
     // are independent, so neither marker implies the other.
