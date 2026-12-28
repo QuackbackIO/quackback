@@ -15,6 +15,7 @@ import { createPanel, PANEL_CLOSE_MS, type PanelHandle } from './panel'
 import { fetchServerConfig, type ServerConfig } from './config'
 import { createTracker, type Tracker } from './tracker'
 import { clearDeviceId, getOrCreateDeviceId } from './device'
+import { browserOptedOut } from './opt-out'
 import { FULL_SCREEN_MEDIA, removeStyles } from './style'
 import { fitToVisualViewport, keyboardShown } from './viewport'
 import { canRestoreFocus, openerWantsFocusMoved } from './focus'
@@ -607,6 +608,9 @@ export function createSDK(): SDK {
     // A running tracker is left alone: restarting it would count the current
     // page again.
     if (!hostTracking || !analyticsConfig || tracker) return
+    // A browser that asks not to be tracked is not counted, so it gets no
+    // device id either.
+    if (browserOptedOut()) return
     const deviceId = analyticsConfig.deviceTracking ? getOrCreateDeviceId() : null
     tracker = createTracker(analyticsConfig.instanceUrl, deviceId)
     tracker.start()
@@ -696,6 +700,9 @@ export function createSDK(): SDK {
         // Validate before destroy so a bad re-init leaves the working instance intact.
         if (config) dispatch('destroy')
         config = next
+        // One stored before the browser asked not to be tracked goes, whether
+        // or not this page or the instance has tracking on.
+        if (browserOptedOut()) clearDeviceId()
         // Only an explicit option changes the host's choice, so a withdrawal
         // made before init, or before a re-init, is never silently undone.
         if (next.tracking !== undefined) hostTracking = next.tracking
