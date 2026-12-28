@@ -7,6 +7,7 @@
  * TIMER that drives an assumed resolution is wired in the next wave — this wave
  * only encodes the rule that decides whether one may be recorded.
  */
+import { QueryBuilder } from 'drizzle-orm/pg-core'
 import {
   db,
   assistantInvolvements,
@@ -15,7 +16,6 @@ import {
   principal,
   and,
   eq,
-  exists,
   inArray,
   lte,
   gt,
@@ -388,6 +388,38 @@ export async function voidAssumedResolutionForConversation(
   return row ?? null
 }
 
+export function hasUnansweredAssistantReply() {
+  const query = new QueryBuilder()
+  const assistantId = query
+    .select({ id: principal.id })
+    .from(principal)
+    .where(isAssistantPrincipal())
+    .limit(1)
+  const visibleReplyAuthors = query
+    .select({ id: conversationMessages.principalId })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
+        gte(conversationMessages.createdAt, assistantInvolvements.createdAt),
+        visibleDirectReply()
+      )
+    )
+  const laterCustomerMessage = query
+    .select({ one: sql`1` })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
+        eq(conversationMessages.senderType, 'visitor'),
+        isNull(conversationMessages.deletedAt),
+        gt(conversationMessages.createdAt, assistantInvolvements.lastAssistantAnswerAt)
+      )
+    )
+  // Check authors within this conversation so the planner needn't scan the assistant's history.
+  return and(inArray(assistantId, visibleReplyAuthors), notExists(laterCustomerMessage))
+}
+
 /**
  * Sweep active involvements whose last answer has gone quiet and record an
  * assumed resolution in one UPDATE. A direct assistant reply must still be
@@ -400,33 +432,6 @@ export async function finalizeStaleAssistantInvolvements(
   now: Date = new Date()
 ): Promise<{ resolved: number }> {
   const cutoff = new Date(now.getTime() - thresholdMinutes * 60_000)
-  const assistantId = exec
-    .select({ id: principal.id })
-    .from(principal)
-    .where(isAssistantPrincipal())
-    .limit(1)
-  const visibleAnswer = exec
-    .select({ one: sql`1` })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
-        gte(conversationMessages.createdAt, assistantInvolvements.createdAt),
-        eq(conversationMessages.principalId, assistantId),
-        visibleDirectReply()
-      )
-    )
-  const laterCustomerMessage = exec
-    .select({ one: sql`1` })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
-        eq(conversationMessages.senderType, 'visitor'),
-        isNull(conversationMessages.deletedAt),
-        gt(conversationMessages.createdAt, assistantInvolvements.lastAssistantAnswerAt)
-      )
-    )
   const resolvedRows = await exec
     .update(assistantInvolvements)
     .set({ status: 'resolved_assumed', endedAt: new Date() })
@@ -434,8 +439,7 @@ export async function finalizeStaleAssistantInvolvements(
       and(
         eq(assistantInvolvements.status, 'active'),
         lt(assistantInvolvements.lastAssistantAnswerAt, cutoff),
-        exists(visibleAnswer),
-        notExists(laterCustomerMessage)
+        hasUnansweredAssistantReply()
       )
     )
     .returning({
