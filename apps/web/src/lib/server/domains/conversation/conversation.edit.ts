@@ -40,7 +40,7 @@ import {
   toMessageDTO,
 } from '@/lib/server/messages/message-core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
-import { newestCustomerVisibleMessage } from './conversation.preview'
+import { lockConversationForPreview, newestCustomerVisibleMessage } from './conversation.preview'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { assertMessageParentVisible, permissionParentOf } from './message-parent'
@@ -217,6 +217,9 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
+    if (message.conversationId && !message.isInternal) {
+      await lockConversationForPreview(tx, message.conversationId)
+    }
     const [row] = await tx
       .update(conversationMessages)
       .set({
@@ -226,7 +229,16 @@ async function applyEdit(
         editedAt: now,
         updatedAt: now,
       })
-      .where(and(eq(conversationMessages.id, message.id), isNull(conversationMessages.deletedAt)))
+      .where(
+        and(
+          eq(conversationMessages.id, message.id),
+          isNull(conversationMessages.deletedAt),
+          // Removal may have reassigned the message while the edit waited.
+          message.principalId
+            ? eq(conversationMessages.principalId, message.principalId)
+            : undefined
+        )
+      )
       .returning()
     if (!row) return null
 

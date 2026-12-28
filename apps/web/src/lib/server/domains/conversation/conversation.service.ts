@@ -112,7 +112,11 @@ import {
   richMessageFallbackLabel,
   resolveMessageContent,
 } from '@/lib/server/messages/message-core'
-import { newestCustomerVisibleMessage, previewOfStoredMessage } from './conversation.preview'
+import {
+  lockConversationForPreview,
+  newestCustomerVisibleMessage,
+  previewOfStoredMessage,
+} from './conversation.preview'
 import { singleLineSubject } from '@quackback/email/subject'
 import { resolveAttachments, linkFilesToMessage } from '@/lib/server/domains/files/files.service'
 import {
@@ -443,11 +447,15 @@ export async function sendVisitorMessage(
     }
     let conversation: Conversation
     if (input.conversationId) {
+      // Lock the chat before inserting, in the same order as visitor removal.
+      // A rating must not upgrade its lock while another insert holds KEY SHARE
+      // on the chat and waits to update it.
+      const isRating = resolvedBlockReply?.metadata.blockReply?.kind === 'csat'
       const [existing] = await tx
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .limit(1)
+        .for(isRating ? 'update' : 'no key update')
       if (!existing) {
         throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
       }
@@ -459,23 +467,12 @@ export async function sendVisitorMessage(
         }
         throw new ForbiddenError('FORBIDDEN', decision.reason)
       }
-      // A rating is only taken on a closed conversation. A rating tapped
-      // while it is open (or snoozed) is refused before anything is stored:
-      // a stored reply would mark the block answered, and the customer could
-      // not rate once the conversation closes. Read under the row lock, as
-      // recordCsat does, so a close or reopen that lands first wins.
-      if (resolvedBlockReply?.metadata.blockReply?.kind === 'csat') {
-        const [locked] = await tx
-          .select({ status: conversations.status })
-          .from(conversations)
-          .where(eq(conversations.id, existing.id))
-          .for('update')
-        if (locked?.status !== 'closed') {
-          throw new ConflictError(
-            CSAT_CONVERSATION_OPEN,
-            'This conversation is still open. It can be rated once it is resolved.'
-          )
-        }
+      // Refuse before storing a reply so the block stays answerable after close.
+      if (isRating && existing.status !== 'closed') {
+        throw new ConflictError(
+          CSAT_CONVERSATION_OPEN,
+          'This conversation is still open. It can be rated once it is resolved.'
+        )
       }
       conversation = existing
       priorStatus = existing.status
@@ -2454,6 +2451,12 @@ export async function deleteConversationMessage(
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
   const movedPreview = await db.transaction(async (tx) => {
+    const locked = await lockConversationForPreview(tx, conversationId)
+    // A removal or merge may have taken the chat away from the visitor
+    // while we waited. A moderator can still delete the message.
+    if (!locked || !canDeleteMessage(actor, authored, locked).allowed) {
+      throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+    }
     const deleted = await tx
       .update(conversationMessages)
       .set({
@@ -2466,7 +2469,7 @@ export async function deleteConversationMessage(
     if (deleted.length === 0 || message.isInternal || message.senderType === 'system') return null
     const latest = await newestCustomerVisibleMessage(tx, conversationId)
     const nextPreview = latest ? previewOfStoredMessage(latest) : null
-    if (nextPreview === conversation.lastMessagePreview) return null
+    if (nextPreview === locked.lastMessagePreview) return null
     const [updated] = await tx
       .update(conversations)
       .set({ lastMessagePreview: nextPreview, updatedAt: new Date() })

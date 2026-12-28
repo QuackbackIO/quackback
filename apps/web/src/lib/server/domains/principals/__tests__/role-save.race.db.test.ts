@@ -11,6 +11,7 @@ import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
   type Transaction,
+  sql,
   account,
   apiKeys,
   eq,
@@ -34,7 +35,14 @@ import { changeOwnAvatar } from '../own-avatar'
 import { DELETED_USER_PRINCIPAL_ID, REATTRIBUTE_STEPS } from '../principal-reattribute'
 import { REPOINT_STEPS } from '../principal-repoint'
 import { mergeLeadIntoUser } from '../../users/user.merge'
-import { sendVisitorMessage } from '../../conversation/conversation.service'
+import {
+  addAgentNote,
+  appendAssistantReply,
+  CSAT_CONVERSATION_OPEN,
+  deleteConversationMessage,
+  sendVisitorMessage,
+} from '../../conversation/conversation.service'
+import { editConversationMessage } from '../../conversation/conversation.edit'
 import { vouchForEnforcedAddress } from '@/lib/server/auth/enforcing-provider-email'
 import {
   absorbSignupIntoAnonymous,
@@ -99,6 +107,10 @@ vi.mock('../membership-sync', () => ({ enqueueMembershipSync: vi.fn(async () => 
 // Keep the visitor write real. Do not publish messages or contact anyone.
 vi.mock('../../conversation/conversation.notify', () => ({ notifyVisitorMessage: vi.fn() }))
 vi.mock('../../conversation/conversation.webhooks', () => ({
+  emitMessageCreated: vi.fn(),
+  emitMessageDeleted: vi.fn(),
+  emitMessageNoteCreated: vi.fn(),
+  emitConversationCsatSubmitted: vi.fn(),
   recordVisitorEvents: async () => ({ deferred: true }),
 }))
 vi.mock('../../conversation/conversation.query', async (original) => ({
@@ -106,8 +118,14 @@ vi.mock('../../conversation/conversation.query', async (original) => ({
   conversationToDTO: (row: { id: string }) => ({ id: row.id }),
 }))
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
+  publishAgentConversationEvent: vi.fn(),
+  publishConversationEvent: vi.fn(),
   publishConversationMessage: vi.fn(),
   publishConversationUpdate: vi.fn(),
+}))
+
+vi.mock('../../assistant/assistant.orchestrator', () => ({
+  attributeCsatIfLastHandler: vi.fn(),
 }))
 
 const schema = 'role_save_' + randomUUID().replaceAll('-', '')
@@ -152,6 +170,7 @@ beforeAll(async () => {
   await pool`alter table conversations add foreign key (visitor_principal_id) references principal (id) on delete restrict`
   await pool`alter table conversation_messages add foreign key (conversation_id) references conversations (id) on delete cascade`
   await pool`alter table conversation_messages add foreign key (principal_id) references principal (id) on delete restrict`
+  await pool`alter table conversation_messages add foreign key (deleted_by_principal_id) references principal (id) on delete set null`
   await pool`alter table conversations add foreign key (assigned_agent_principal_id) references principal (id) on delete set null`
   await pool`alter table principal_role_assignments add foreign key (role_id) references roles (id) on delete cascade`
   await pool`alter table post_votes add foreign key (principal_id) references principal (id) on delete cascade`
@@ -993,6 +1012,187 @@ it.each([
       const person = await db.query.principal.findFirst({ where: eq(principal.id, owner) })
       expect(person?.contactEmail).toBe(sent ? email : null)
     }
+  },
+  30_000
+)
+
+it.each(['removal', 'send'])(
+  'serializes a visitor send without email and removal across two chats with %s first',
+  async (first) => {
+    const { target: principalId, remove } = await seedMember()
+    await remove()
+    const [a, b] = await db
+      .insert(conversations)
+      .values(
+        [1, 2].map(() => ({ visitorPrincipalId: principalId, channel: 'messenger' as const }))
+      )
+      .returning({ id: conversations.id })
+    const [chat, busy] = [a.id, b.id].sort()
+    const erase = () => removePortalUser(principalId)
+    const send = () =>
+      sendVisitorMessage(
+        { conversationId: chat, content: 'Hello' },
+        { principalId },
+        { principalId, role: 'user', principalType: 'user', segmentIds: new Set() },
+        undefined,
+        { fromTicketThread: true }
+      )
+
+    // With removal first, it owns A while waiting on B. A sender that
+    // inserts before locking A would pin the author until A is released.
+    // In reverse, stop the sender just before the insert, while it owns A.
+    const results =
+      first === 'removal'
+        ? await queued(erase, send, (tx) =>
+            tx.select().from(conversations).where(eq(conversations.id, busy)).for('no key update')
+          )
+        : await queued(send, erase, (tx) =>
+            tx.execute(sql`lock table conversation_messages in share mode`)
+          )
+    expect(results).toMatchObject([ok, first === 'send' ? ok : missing('CONVERSATION_NOT_FOUND')])
+    const messages = await db
+      .select({ principalId: conversationMessages.principalId })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, chat))
+    expect(messages).toEqual(first === 'send' ? [{ principalId: DELETED_USER_PRINCIPAL_ID }] : [])
+  },
+  30_000
+)
+
+it.each(['note', 'assistant reply'])(
+  'serializes a survey rating with a concurrent %s',
+  async (writer) => {
+    const { target: principalId, editor, remove } = await seedMember()
+    await remove()
+    const conversationId = createId('conversation')
+    await db.insert(conversations).values({
+      id: conversationId,
+      visitorPrincipalId: principalId,
+      channel: 'messenger',
+      status: 'closed',
+    })
+    const [survey] = await db
+      .insert(conversationMessages)
+      .values({
+        conversationId,
+        principalId: editor.principalId,
+        senderType: 'agent',
+        content: 'How did we do?',
+        metadata: {
+          block: {
+            v: 1,
+            kind: 'csat',
+            runId: 'run_test',
+            nodeId: 'node_test',
+            waiting: true,
+            allowTypingInterrupt: true,
+            commentPrompt: 'Anything else?',
+          },
+        },
+      })
+      .returning()
+    const rate = () =>
+      sendVisitorMessage(
+        {
+          conversationId,
+          content: '',
+          blockReply: { kind: 'csat', inReplyToMessageId: survey.id, rating: 4 },
+        },
+        { principalId },
+        { principalId, role: 'user', principalType: 'user', segmentIds: new Set() }
+      )
+    const agent = { principalId: editor.principalId }
+    const write = () =>
+      writer === 'note'
+        ? addAgentNote(conversationId, 'Note', agent, {
+            ...agent,
+            role: 'admin',
+            principalType: 'user',
+            segmentIds: new Set(),
+          })
+        : appendAssistantReply(conversationId, 'Reply', agent, { waiting: false })
+
+    // The insert checks the chat foreign key before the author. Hold the
+    // author so the rating meets an insert already holding KEY SHARE on the chat.
+    const results = await queued(write, rate, (tx) =>
+      tx.select().from(principal).where(eq(principal.id, agent.principalId)).for('update')
+    )
+    expect(results).toMatchObject([ok, writer === 'note' ? ok : missing(CSAT_CONVERSATION_OPEN)])
+    expect(
+      await db.query.conversations.findFirst({ where: eq(conversations.id, conversationId) })
+    ).toMatchObject(
+      writer === 'note' ? { status: 'closed', csatRating: 4 } : { status: 'open', csatRating: null }
+    )
+  },
+  30_000
+)
+
+it.each(['visitor delete', 'admin delete', 'author edit'])(
+  'serializes removal with %s on the message in the chat preview',
+  async (action) => {
+    const { target: principalId, editor, remove } = await seedMember()
+    const edit = action === 'author edit'
+    const admin = action === 'admin delete'
+    const conversationId = createId('conversation')
+    await db.insert(conversations).values({
+      id: conversationId,
+      visitorPrincipalId: principalId,
+      channel: 'messenger',
+      lastMessagePreview: 'Original',
+    })
+    const [message] = await db
+      .insert(conversationMessages)
+      .values({
+        conversationId,
+        principalId,
+        senderType: edit ? 'agent' : 'visitor',
+        content: 'Original',
+      })
+      .returning()
+    // An edit can be in flight with the author's teammate permissions
+    // when they lose their seat and their portal user is removed.
+    await remove()
+    const change = () =>
+      edit
+        ? editConversationMessage(message.id, 'Edited', null, {
+            principalId,
+            role: 'member',
+            principalType: 'user',
+            segmentIds: new Set(),
+          })
+        : deleteConversationMessage(message.id, {
+            principalId: admin ? editor.principalId : principalId,
+            role: admin ? 'admin' : 'user',
+            principalType: 'user',
+            segmentIds: new Set(),
+          })
+
+    // Removal queues for the chat first. A change that locks the message
+    // before the chat would block removal when it reattributes the author.
+    const results = await queued(
+      () => removePortalUser(principalId),
+      change,
+      (tx) =>
+        tx
+          .select()
+          .from(conversations)
+          .where(eq(conversations.id, conversationId))
+          .for('no key update')
+    )
+    expect(results).toMatchObject([ok, admin ? ok : missing('MESSAGE_NOT_FOUND')])
+    expect(
+      await db.query.conversationMessages.findFirst({
+        where: eq(conversationMessages.id, message.id),
+      })
+    ).toMatchObject({
+      principalId: DELETED_USER_PRINCIPAL_ID,
+      content: 'Original',
+      deletedAt: admin ? expect.any(Date) : null,
+      deletedByPrincipalId: admin ? editor.principalId : null,
+    })
+    expect(
+      await db.query.conversations.findFirst({ where: eq(conversations.id, conversationId) })
+    ).toMatchObject({ lastMessagePreview: admin ? null : 'Original' })
   },
   30_000
 )
