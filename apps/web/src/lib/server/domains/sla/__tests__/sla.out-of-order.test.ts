@@ -1323,6 +1323,61 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     }
   )
 
+  it.each(['first application', 'removed update on repeat', 'withdrawn reply'] as const)(
+    'reports a displaced question only once after handoff (%s)',
+    async (scenario) => {
+      const thread = await seedThread()
+      const id = thread.conversationId
+      const { policyId } = await stampOf(id)
+      const reapply = (when: string) =>
+        applySlaToConversation(id, policyId, at(when), { fromAssistantHandoff: true })
+      await handoff(thread)
+      await recordSlaFromEvent(await write(thread, 'agent', '10:25'))
+      await recordSlaFromEvent(await write(thread, 'visitor', '10:30'))
+      if (scenario === 'removed update on repeat') await reapply('10:35')
+      await sweepOverdueSlaBreaches(at('12:31'))
+      expect((await stampOf(id)).nextResponseBreachedAt).toBe(iso('12:31'))
+
+      const update = await automaticMessage(thread, '12:35')
+      await recordSlaFromEvent(update)
+      expect(await stampOf(id)).toMatchObject({
+        nextResponseCycleAt: iso('12:35'),
+        displacedNextResponse: {
+          nextResponseCycleAt: iso('10:30'),
+          nextResponseBreachedAt: iso('12:31'),
+        },
+      })
+
+      if (scenario === 'removed update on repeat') {
+        await reapply('12:36')
+        const repeated = await stampOf(id)
+        expect(repeated.nextResponseCycleAt).toBe(iso('12:35'))
+        expect(repeated.nextResponseBreachedAt).toBeFalsy()
+        await remove(update, '12:38')
+      }
+      if (scenario === 'withdrawn reply') {
+        const reply = await write(thread, 'agent', '12:36')
+        await recordSlaFromEvent(reply)
+        expect((await stampOf(id)).nextResponseAt).toBe(iso('12:36'))
+        await remove(reply, '12:38')
+      }
+
+      await reapply('12:40')
+      const restored = await stampOf(id)
+      expect(restored.nextResponseCycleAt).toBe(iso('10:30'))
+      expect(restored.nextResponseAt ?? null).toBeNull()
+      const breaches = (await nextResponseEvents(id)).filter(
+        (e) => e.kind === 'next_response_breached'
+      )
+      expect(breaches).toEqual([
+        { kind: 'next_response_breached', dueAt: iso('12:30'), at: iso('12:31') },
+      ])
+      expect(restored.nextResponseBreachedAt).toBe(iso('12:31'))
+      expect(restored.nextResponseWarningOrigin).toBe(iso('10:00'))
+      expect(restored.displacedNextResponse).toBeUndefined()
+    }
+  )
+
   it('keeps a pending warning through repeated handoffs only for the original clock', async () => {
     const thread = await seedThread()
     const id = thread.conversationId
