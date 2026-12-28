@@ -124,7 +124,8 @@ describe('document watchers', () => {
     document.cookie = 'theme=dark; Path=/'
     await mount('/', 'portal page')
 
-    expect(document.cookie).toBe('theme=dark')
+    // happy-dom still lists a cookie in the millisecond it expires.
+    await vi.waitFor(() => expect(document.cookie).toBe('theme=dark'))
     const [path, body] = sendBeacon.mock.calls[0] as unknown as [string, string]
     expect(path).toBe('/api/track')
     expect(Object.keys(JSON.parse(body)).sort()).toEqual(['referrer', 'surface', 'url'])
@@ -135,7 +136,7 @@ describe('document watchers', () => {
     document.cookie = 'qb_device=old-id; Path=/'
     await mount('/', 'portal page')
 
-    expect(document.cookie).not.toContain('qb_device')
+    await vi.waitFor(() => expect(document.cookie).not.toContain('qb_device'))
     expect(sendBeacon).not.toHaveBeenCalled()
   })
 
