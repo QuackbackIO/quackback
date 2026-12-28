@@ -756,8 +756,17 @@ relying on it:
 - SLA clocks normally ignore events before the current policy application
   (`appliedAt`). After an AI handoff, response clocks also count messages
   since the handoff (`responsesSince`) that were still visible when the
-  policy started. A late reaction observes the same cutoff. Removing an
-  answer later does not undo a settled deadline.
+  policy started. When the same policy repeats for the same handoff,
+  check questions at the latest application and teammate replies at the
+  first application. Late reactions and warnings use the same cutoffs.
+  Older records use their saved application time.
+  The first application saves the IDs of visible automated updates.
+  Repeats and late reactions exclude those same updates. An update sent
+  after the policy step can still start a response clock. If an update
+  displaced a customer question, applying the same policy at handoff
+  restores the question's deadline and its separate warning, breach
+  report and workflow notification markers. A reminder skipped while
+  the update owned the clock is not replayed.
 
 That narrows what a late, retried or replayed reaction can do; it does not
 remove it. The known remaining effects:
