@@ -271,6 +271,25 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   )
 })
 
+test('doctor distinguishes disabled subscription changes from key and plan restrictions', async (t) => {
+  const { cli } = await sandbox(t)
+  const state = { deployment: { ...deployment, canManageBilling: true } }
+  const { env } = await basic(t, state)
+  for (const flag of [false, true, undefined]) {
+    state.deployment.subscriptionChanges = flag
+    const { data } = await cli(['doctor', '--json'], { env })
+    const billing = data.features.find((item) => item.feature === 'Cloud billing')
+    assert.equal(billing.state, 'available')
+    assert.equal(billing.reason.includes('Changes require a billing review'), flag !== false)
+    for (const name of ['Upgrade', 'Manage subscription']) {
+      const row = data.features.find((item) => item.feature === name)
+      assert.equal(row.state, flag === false ? 'unavailable' : 'available')
+      assert.equal(row.reason.includes('Plan & billing'), flag === false)
+    }
+    assert.equal(data.identity.deployment.subscriptionChanges, flag)
+  }
+})
+
 test('invalid server claims fail before a command can act on them', async (t) => {
   const { cli } = await sandbox(t)
   const state = {}
@@ -281,6 +300,8 @@ test('invalid server claims fail before a command can act on them', async (t) =>
     { protocol: -1 },
     { protocol: 0.5 },
     { billing: 0 },
+    { subscriptionChanges: null },
+    { subscriptionChanges: 'false' },
     { browserLogin: null },
     { entitlements: { webhooks: 'yes' } },
     { entitlements: [] },
@@ -425,31 +446,50 @@ test('subscription checks distinguish operator grants, available plan changes an
   await cli(['access', 'commands', '--fields', 'status,status'], { env, code: 2 })
   await cli(['access', 'commands', '--fields', 'wrong'], { env, code: 2 })
   assert.equal(calls.length, 0)
-  const denied = await current()
   const entry = (rows, verb) => rows.find((row) => row.command === 'billing ' + verb)
-  for (const verb of [
-    'portal',
-    'trial',
-    'upgrade',
-    'branding',
-    'branding-remove',
-    'switch',
-    'downgrade',
-    'cancel',
-    'resume',
-  ]) {
-    assert.equal(entry(denied, verb).status, 'denied', verb)
-    assert.match(entry(denied, verb).restriction, /subscription/)
+  for (const subscriptionChanges of [undefined, true, false]) {
+    state.deployment.subscriptionChanges = subscriptionChanges
+    const denied = await current()
+    for (const verb of [
+      'portal',
+      'trial',
+      'upgrade',
+      'branding',
+      'branding-remove',
+      'switch',
+      'downgrade',
+      'cancel',
+      'resume',
+    ]) {
+      assert.equal(entry(denied, verb).status, 'denied', verb)
+      const reason =
+        {
+          portal: 'This subscription does not offer the billing portal.',
+          trial: 'This subscription does not offer new trials.',
+        }[verb] ?? 'This subscription does not accept new changes.'
+      assert.equal(
+        entry(denied, verb).restriction,
+        subscriptionChanges === false
+          ? 'This workspace does not accept subscription changes through the API. Open Plan & billing in your workspace settings.'
+          : reason,
+        verb
+      )
+    }
+    for (const verb of ['apply', 'review', 'plans', 'usage', 'status', 'invoices']) {
+      assert.equal(entry(denied, verb).restriction, null, verb)
+    }
   }
-  for (const verb of ['apply', 'review', 'plans', 'usage', 'status', 'invoices']) {
-    assert.equal(entry(denied, verb).restriction, null, verb)
-  }
+  state.deployment.canManageBilling = true
   const attempt = await cli(['billing', 'upgrade', 'pro', '--period', 'monthly', '--dry-run'], {
     env,
     code: 1,
   })
   assert.equal(attempt.error.code, 'billing_unavailable')
-  state.deployment.canManageBilling = true
+  assert.match(attempt.error.message, /Open Plan & billing in your workspace settings/)
+  state.me = { capabilities: { billingManage: false, billingRead: true }, scopes: ['read:billing'] }
+  assert.equal(entry(await current(), 'upgrade').restriction, attempt.error.message)
+  delete state.me
+  state.deployment.subscriptionChanges = true
   const paid = await current()
   assert.equal(entry(paid, 'portal').status, 'eligible')
   assert.equal(entry(paid, 'upgrade').status, 'eligible')
