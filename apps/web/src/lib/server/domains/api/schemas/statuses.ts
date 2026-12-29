@@ -15,6 +15,7 @@ import {
   HexColorSchema,
   SlugSchema,
   UnauthorizedErrorSchema,
+  ErrorDetailsSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
@@ -79,6 +80,7 @@ const ForbiddenStatusErrorSchema = z
     error: z.object({
       code: z.string(),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({ description: 'Forbidden error' })

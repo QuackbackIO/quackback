@@ -198,6 +198,10 @@ describe('a key without help_center.manage', () => {
         params: { articleId: 'kb_article_1' },
       })
       expect(res.status).toBe(403)
+      expect((await res.clone().json()).error.details).toEqual({
+        requiredPermission: 'help_center.manage',
+        ...(auth === readOnlyOwner && { requiredScope: 'write:article' }),
+      })
       expect(await res.text()).not.toContain('Secret plan')
     })
 
