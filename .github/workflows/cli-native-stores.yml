@@ -29,6 +29,7 @@ jobs:
           node-version: '24'
       - run: bun install --frozen-lockfile --filter @quackback/cli
         shell: bash
+      - run: node packages/cli/tests/native-probe.mjs
       - run: node --test packages/cli/tests/native-stores.test.mjs
         env:
           QB_TEST_NATIVE_STORE: '1'
