@@ -11,6 +11,11 @@ export interface ErrorDetail {
   code: string
   message: string
   warnings?: string[]
+  action?: string
+  resource?: string
+  workspace?: string
+  origin?: string
+  approvalArgs?: string[]
   hint?: string
   helpArgs?: string[]
   suggestion?: string
@@ -146,6 +151,7 @@ export interface Options {
   url?: string
   withToken?: boolean
   replace?: boolean
+  default?: boolean
   cloud?: boolean
   newWorkspace?: boolean
   browser?: boolean

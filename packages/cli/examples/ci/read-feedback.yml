@@ -2,6 +2,8 @@
 # in the working directory before running these steps on a Linux runner.
 # Set QUACKBACK_CLI_SHA256 from the trusted build and QUACKBACK_URL to
 # a workspace origin. Use a read-only key.
+# Keep the URL and key together in the same step. This pair selects the
+# workspace explicitly. An approved write with --yes cannot use a saved default.
 steps:
   - name: Install the pinned CLI artifact
     env:

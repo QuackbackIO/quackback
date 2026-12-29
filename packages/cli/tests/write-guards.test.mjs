@@ -53,6 +53,7 @@ test('noninteractive tag deletion requires confirmation before sending DELETE', 
   const { run, calls } = await workspace(t)
   const result = await run(['tags', 'delete', 'post_tag_' + suffix, '--no-input'], 3)
   assert.equal(result.error.code, 'confirmation_required')
+  assert.deepEqual(result.error.approvalArgs, ['--yes'])
   assert.ok(!calls.some((c) => c.method === 'DELETE'))
 })
 
@@ -112,3 +113,21 @@ test(
     assert.deepEqual(calls, [])
   }
 )
+
+test('approval with no saved default explains how to select a workspace', async (t) => {
+  const { cli } = await sandbox(t)
+  const { origin, calls } = await mock(t, (_, send) => send({}, 401))
+  const args = ['posts', 'delete', 'post_' + suffix, '--yes']
+  for (const env of [
+    {},
+    { QUACKBACK_PROFILE: '' },
+    { QUACKBACK_URL: origin },
+    { QUACKBACK_API_KEY: key },
+  ]) {
+    const { error } = await cli(args, { env, code: 3 })
+    assert.equal(error.code, 'workspace_required')
+    assert.match(error.message, /QUACKBACK_URL and QUACKBACK_API_KEY/)
+    assert.ok(!JSON.stringify(error).includes(key))
+  }
+  assert.deepEqual(calls, [])
+})
