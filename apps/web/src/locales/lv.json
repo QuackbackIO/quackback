@@ -4632,7 +4632,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Ievadiet HTTPS MCP servera URL",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Ievadiet šī servera Bearer marķieri.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Cits savienotājs jau izmanto līdzīgu nosaukumu. Izvēlieties atšķirīgu nosaukumu.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Šis savienotājs jau ir autorizēts.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Šis serveris neļauj lietotnēm reģistrēties automātiski. Ja tas piedāvā piekļuves pilnvaru, izveidojiet savienojumu ar bearer pilnvaru.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Cita prasme jau izmanto šo nosaukumu. Izvēlieties atšķirīgu nosaukumu.",
   "admin.shell.errorNotice.code.managedSetting": "Šo MI aģenta iestatījumu pārvalda jūsu izvietošanas konfigurācija.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Jūsu plāns to neatļauj. Jauniniet plānu, lai turpinātu.",

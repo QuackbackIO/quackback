@@ -89,7 +89,7 @@ resource('/ai/connectors/{connectorId}/authorize', 'Quackback AI', {
   post: {
     summary: 'Start OAuth consent and save a private link, valid for ten minutes',
     description:
-      'Requires permission to manage every assistant this item affects, before and after the change.',
+      'Requires permission to manage every assistant this item affects, before and after the change. Open the link in a browser where the owner of the API key is signed in to this workspace.',
     data: z.object({ id, authorizationUrl: z.string(), expiresInSeconds: z.number() }),
   },
 })

@@ -4632,7 +4632,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Masukkan URL server MCP HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Masukkan bearer token untuk server ini.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Konektor lain sudah menggunakan nama yang mirip. Pilih nama yang berbeda.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Konektor ini sudah diotorisasi.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Server ini tidak mengizinkan aplikasi mendaftar secara otomatis. Jika menyediakan token akses, hubungkan dengan token bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Skill lain sudah menggunakan nama ini. Pilih nama yang berbeda.",
   "admin.shell.errorNotice.code.managedSetting": "Pengaturan agen AI ini dikelola oleh konfigurasi deployment Anda.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Paket Anda tidak mengizinkan ini. Tingkatkan paket untuk melanjutkan.",
