@@ -4628,7 +4628,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Ange en HTTPS-URL till en MCP-server",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Ange en bearer-token för den här servern.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "En annan koppling använder redan ett liknande namn. Välj ett annat namn.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Den här kopplingen är redan auktoriserad.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Den här servern låter inte appar registrera sig automatiskt. Om den erbjuder en åtkomsttoken kan du ansluta med en bearer-token i stället.",
   "admin.shell.errorNotice.code.skillDuplicateName": "En annan färdighet använder redan det här namnet. Välj ett annat namn.",
   "admin.shell.errorNotice.code.managedSetting": "Den här inställningen för AI-agenten hanteras av konfigurationen för din driftsättning.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Ditt abonnemang tillåter inte detta. Uppgradera för att fortsätta.",

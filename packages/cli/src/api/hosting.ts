@@ -3,10 +3,16 @@ import type { IdentityResponse } from './wire.generated'
 
 // The pinned schema names the current server's flags. Older installations
 // can return a subset. Treat an absent capability as unknown, never granted.
-export type Identity = Omit<IdentityResponse, 'capabilities'> & {
+export type Identity = Omit<IdentityResponse, 'capabilities' | 'deployment'> & {
   capabilities: Partial<IdentityResponse['capabilities']>
+  deployment?: Deployment
 }
-export type Deployment = NonNullable<Identity['deployment']>
+export type Deployment = Omit<
+  NonNullable<IdentityResponse['deployment']>,
+  'subscriptionChanges'
+> & {
+  subscriptionChanges?: boolean
+}
 export type Hosting = Deployment['hosting']
 
 export function isHosting(v: unknown): v is Hosting {
@@ -33,6 +39,7 @@ export function deployment(v: unknown): Deployment | undefined {
     typeof v.protocol !== 'number' ||
     v.protocol < 1 ||
     typeof v.billing !== 'boolean' ||
+    (v.subscriptionChanges !== undefined && typeof v.subscriptionChanges !== 'boolean') ||
     typeof v.browserLogin !== 'boolean' ||
     typeof v.canUpgrade !== 'boolean' ||
     typeof v.canManageBilling !== 'boolean' ||
@@ -48,6 +55,7 @@ export function deployment(v: unknown): Deployment | undefined {
     hosting: v.hosting,
     browserLogin: v.browserLogin,
     billing: v.billing,
+    subscriptionChanges: v.subscriptionChanges,
     canUpgrade: v.canUpgrade,
     canManageBilling: v.canManageBilling,
     entitlements,
@@ -83,6 +91,13 @@ const planLabels: Record<string, string> = {
   auditLog: 'Audit log',
   aiDrafts: 'Macro library',
 }
+
+export function subscriptionChangeRestriction(d: Deployment | undefined) {
+  return d?.billing && d.subscriptionChanges === false
+    ? 'This workspace does not accept subscription changes through the API. Open Plan & billing in your workspace settings.'
+    : undefined
+}
+
 export function deploymentRestriction(
   command: string,
   d: Deployment | undefined,
@@ -97,16 +112,18 @@ export function deploymentRestriction(
   // The provider decides plan-specific eligibility when reviewing a change.
   // These are the same prerequisites as the server's reviewSelection.
   // Keep saved reviews accessible for reconciliation after the plan changes.
-  if (billingManager && command.startsWith('billing ')) {
+  if (
+    /^billing (portal|trial|upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(
+      command
+    )
+  ) {
+    const restriction = subscriptionChangeRestriction(d)
+    if (restriction || !billingManager) return restriction
     if (command === 'billing portal' && !d.canManageBilling)
       return 'This subscription does not offer the billing portal.'
     if (command === 'billing trial' && !d.canUpgrade)
       return 'This subscription does not offer new trials.'
-    if (
-      !d.canManageBilling &&
-      !d.canUpgrade &&
-      /^billing (upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(command)
-    )
+    if (!d.canManageBilling && !d.canUpgrade)
       return 'This subscription does not accept new changes.'
   }
   const key = planRequirements.get(command)
@@ -169,12 +186,15 @@ export function diagnostics(me: Identity | null) {
     )
   }
   const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && me.scopes !== null
+  const restriction = subscriptionChangeRestriction(d)
   add(
     'Cloud billing',
     d
       ? d.hosting === 'cloud' && d.billing && billingKey && me?.capabilities.billingRead === true
       : undefined,
-    'Read subscription status. Changes require a billing review.',
+    restriction
+      ? 'Read subscription status.'
+      : 'Read subscription status. Changes require a billing review.',
     d?.hosting === 'self-hosted'
       ? 'Only Cloud workspaces have a subscription.'
       : !d?.billing
@@ -182,20 +202,19 @@ export function diagnostics(me: Identity | null) {
         : 'Use a personal key with read:billing and billing.manage.'
   )
   if (d?.hosting === 'cloud') {
+    const canChange =
+      billingKey && d.billing && !restriction && me?.capabilities.billingManage === true
     add(
       'Upgrade',
-      billingKey &&
-        d.billing &&
-        (d.canUpgrade || d.canManageBilling) &&
-        me?.capabilities.billingManage === true,
+      canChange && (d.canUpgrade || d.canManageBilling),
       'Request a billing review before confirming.',
-      'Check write:billing, billing.manage and available plan changes.'
+      restriction ?? 'Check write:billing, billing.manage and available plan changes.'
     )
     add(
       'Manage subscription',
-      billingKey && d.billing && d.canManageBilling && me?.capabilities.billingManage === true,
+      canChange && d.canManageBilling,
       'Subscription management is enabled.',
-      'Requires a manageable subscription and billing authority.'
+      restriction ?? 'Requires a manageable subscription and billing authority.'
     )
   }
   add(
