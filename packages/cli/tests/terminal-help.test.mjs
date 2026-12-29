@@ -110,8 +110,8 @@ test('help, guides and unattended examples name the workspace selector', async (
   const { data } = await cli(['commands'])
   const examples = []
   for (const group of new Set(data.map((spec) => spec.path[0]))) {
-    const details = await cli(['commands', group])
-    examples.push(...details.data.filter((spec) => spec.example?.includes('--yes')))
+    const details = [(await cli(['commands', group])).data].flat()
+    examples.push(...details.filter((spec) => spec.example?.includes('--yes')))
   }
   assert.ok(examples.length)
   for (const spec of examples) assert.match(spec.example, /--profile work --yes/)

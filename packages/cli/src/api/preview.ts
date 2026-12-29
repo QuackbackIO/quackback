@@ -74,9 +74,9 @@ function preview(
   const choices = rule.oneOf ?? rule.anyOf
   const schema = choices?.find((s) => !validate(s, value, name, false, undefined, defs)) ?? rule
   if (typeof value === 'string') {
-    if (/^(title|name)$/.test(name) && /qb_|@/i.test(value)) return size(value)
     const url = /\s/.test(value) ? null : URL.parse(value)
     if (url && url.origin !== 'null') return value === url.origin ? value : url.origin + '/…'
+    if (/^(title|name)$/.test(name) && /qb_|@|:\/\//i.test(value)) return size(value)
     if (
       schema.const === value ||
       schema.enum?.includes(value) ||
@@ -102,8 +102,8 @@ function preview(
     (keys ?? Object.keys(value)).map((key) => {
       if (!schema.properties || !Object.hasOwn(schema.properties, key))
         return [key, keys ? '[hidden]' : privateValue(value[key])]
-      if (key === 'value' && ('key' in value || 'metadataKey' in value || 'attribute' in value))
-        return [key, size(value[key])]
+      if (key === 'value' && ['key', 'metadataKey', 'attribute', 'field'].some((k) => k in value))
+        return [key, privateValue(value[key])]
       return [key, preview(value[key], schema.properties[key], defs, key, depth + 1)]
     })
   )

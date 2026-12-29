@@ -444,6 +444,17 @@ test('macro action types and referenced workflow rules stay readable', async (t)
   assert.deepEqual(macro.data.body.actions, [...actions.slice(0, 10), '…'])
 })
 
+test('a URL inside a title never shows its path or query', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const title of [
+    'https://example.test/reset?code=hidden my note',
+    ' https://example.test/hidden',
+  ]) {
+    const args = ['posts', 'update', id('post'), '--title', title, '--dry-run']
+    assert.doesNotMatch(JSON.stringify((await cli(args)).data), /hidden(?!\])/)
+  }
+})
+
 test('attribute values stay private even when they look like IDs, dates or URLs', async (t) => {
   const { cli } = await sandbox(t)
   const value = id('post')
