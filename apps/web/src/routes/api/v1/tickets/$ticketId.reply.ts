@@ -17,7 +17,7 @@ import {
   markdownToSanitizedJson,
 } from './-validation'
 import type { TicketId } from '@quackback/ids'
-import { readJsonBody } from '@/lib/server/domains/api/request'
+import { readIdempotencyKey, readJsonBody } from '@/lib/server/domains/api/request'
 
 const replySchema = z.object({
   content: messageContentSchema,
@@ -37,6 +37,7 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/reply')({
         try {
           const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.TICKET_REPLY })
           const ticketId = parseTypeId<TicketId>(params.ticketId, 'ticket', 'ticket ID')
+          const attemptId = readIdempotencyKey(request)
 
           const parsed = replySchema.safeParse(await readJsonBody(request))
           if (!parsed.success) {
@@ -52,6 +53,7 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/reply')({
             await import('@/lib/server/domains/tickets/ticket-message.service')
           const { message } = await sendTicketMessage(actor, {
             ticketId,
+            attemptId,
             content: parsed.data.content,
             // Derive a sanitized rich doc from the markdown so the reply renders
             // like every other write path (D3) — matches the MCP reply tool and
