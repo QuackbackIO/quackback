@@ -8,6 +8,7 @@
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { createDocument, type ZodOpenApiPathsObject } from 'zod-openapi'
 import { z } from 'zod'
+import { ErrorDetailsSchema } from './schemas/common'
 import { errorResponses } from './schemas/errors'
 
 // Re-export z for use in schema files
@@ -88,9 +89,7 @@ export const ErrorResponseSchema = z.object({
       description: 'Human-readable error message',
       example: 'Resource not found',
     }),
-    details: z.record(z.string(), z.unknown()).optional().meta({
-      description: 'Additional error details',
-    }),
+    details: ErrorDetailsSchema.optional(),
     requestId: z.string().optional().meta({
       description:
         'Present on 5xx responses. Identifies the request in the server logs; also sent as the `x-request-id` response header. Quote it when reporting the error.',

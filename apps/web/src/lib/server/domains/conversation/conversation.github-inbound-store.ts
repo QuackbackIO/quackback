@@ -210,7 +210,7 @@ export async function appendGitHubComment(input: {
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .limit(1)
+        .for('no key update')
       if (!existing) return { conversation: undefined, message: undefined, heldInSpam: false }
       const nextStatus = applyVisitorReopenStatus(existing.status, false, 'never')
       const [inserted] = await tx

@@ -25,7 +25,10 @@ test('human tables fit terminal columns, preserve IDs and leave JSON intact', as
   assert.ok(command.split('\n').every((line) => line.length <= 80))
   const publish = (await cli(['commands', 'changelog', 'publish', '--human'])).stdout
   assert.match(publish, /--key <repository@tag>  +Stable/)
-  assert.ok(publish.split('\n').every((line) => line.length <= 80))
+  // An example is one line, so a person can copy it.
+  assert.ok(
+    publish.split('\n').every((line) => line.length <= 80 || line.startsWith('  quackback '))
+  )
   const sources = (await cli(['import', 'sources', '--human'])).stdout.trimEnd().split('\n')
   assert.ok(sources.every((line) => line.length <= 80))
   assert.ok(sources.length <= 100)

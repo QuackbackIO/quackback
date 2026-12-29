@@ -62,6 +62,7 @@ describe.skipIf(!fixture.available)('listPortalUsers offset paging (real DB, rol
     for (const countOnly of [true, false]) {
       await expect(listPortalUsers(filter, ['people.view'], { countOnly })).rejects.toMatchObject({
         code: 'SEGMENT_VIEW_REQUIRED',
+        requiredPermission: 'segment.view',
       })
     }
     const allowed = await listPortalUsers(
