@@ -487,3 +487,61 @@ test('attribute values stay private even when they look like IDs, dates or URLs'
     if (body === macro) assert.equal(preview.data.body.actions[1].priority, 'low')
   }
 })
+
+for (const [args, asset] of [
+  [
+    [
+      'articles',
+      'create',
+      '--title',
+      'Start',
+      '--category',
+      id('kb_category'),
+      '--author',
+      id('principal'),
+    ],
+    'article-image',
+  ],
+  [patch, 'article-image'],
+  [['changelog', 'create', '--title', 'Changes'], 'changelog-image'],
+  [['changelog', 'update', entry], 'changelog-image'],
+  [['changelog', 'translate', entry, 'fr', '--title', 'Changes'], 'changelog-image'],
+]) {
+  test(
+    args.slice(0, 2).join(' ') + ' refuses local images before contacting the workspace',
+    async (t) => {
+      const { cli, file } = await sandbox(t)
+      const { env, calls } = await mock(t, (_, send) => send({}, 400))
+      await file('guide.md', '# Example\n\n![shot](./shot.png)')
+      const result = await cli([...args, '--file', 'guide.md', '--yes'], { env, code: 2 })
+      assert.match(result.error.message, /line 3/)
+      assert.ok(result.error.message.includes('./shot.png'))
+      assert.ok(result.error.message.includes('quackback assets ' + asset + ' --file'))
+      assert.equal(calls.length, 0)
+    }
+  )
+}
+
+test('article and changelog drafts accept inline image data', async (t) => {
+  const { json } = await workspace(t)
+  const content = '![dot](data:image/png;base64,iVBORw0KGgo=)'
+  for (const args of [patch, ['changelog', 'create', '--title', 'Changes']])
+    await json([...args, '--content', content, '--dry-run'])
+})
+
+test('Markdown image validation resolves references and ignores code and external URLs', async (t) => {
+  const { calls, json } = await workspace(t)
+  const input = (content) => [...patch, '--data', JSON.stringify({ content }), '--dry-run']
+  const examples = [
+    '![image](https://example.test/x.png)',
+    '![image](http://example.test/y.png)',
+    '`![shot](./inline.png)`',
+    '~~~md\n![shot](./block.png)\n~~~',
+    '    ![shot](./indent.png)',
+  ].join('\n\n')
+  await json(input(examples))
+  const result = await json(input('![shot][photo]\n\n[photo]: /img/shot.png'), 2)
+  assert.match(result.error.message, /\/img\/shot.png/)
+  assert.match(result.error.message, /line 3/)
+  assert.equal(calls.length, 0)
+})

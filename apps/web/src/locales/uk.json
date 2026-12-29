@@ -2810,6 +2810,7 @@
   "oauthDevice.unnamedClient": "Застосунок",
   "oauthDevice.ready.subtitle": "хоче увійти від вашого імені",
   "oauthDevice.ready.codeLabel": "Код, показаний на вашому пристрої",
+  "oauthDevice.ready.requestedFrom": "Запит із пристрою: {device}",
   "oauthDevice.ready.warning": "Схвалюйте лише якщо ви самі розпочали вхід і код збігається. Той, хто має цей код, зможе діяти від вашого імені.",
   "oauthDevice.ready.stayTitle": "Залишатися в системі",
   "oauthDevice.ready.stayHint": "Дозволити {client} поновлювати доступ без повторного запиту",

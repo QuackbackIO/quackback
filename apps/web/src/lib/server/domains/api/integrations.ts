@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import { isValidTypeId, type IntegrationId, type BoardId } from '@quackback/ids'
-import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { getBaseUrl } from '@/lib/server/config'
 import { signOAuthState } from '@/lib/server/auth/oauth-state'
 import { db, eq, integrations, boards, inArray, and, isNull } from '@/lib/server/db'
@@ -16,7 +16,7 @@ import {
   selectDestination,
 } from '@/lib/server/integrations/destinations'
 import { assertMayResumeSync } from '@/lib/server/integrations/sync-permissions'
-import { permissionsWithinScopes } from '@/lib/shared/api-key-scopes'
+import { permissionsWithinScopes, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import { installationRevision } from '@/lib/server/integrations/sync/identity'
 import * as manage from '@/lib/server/integrations/management'
 import { recordAuditEvent } from '@/lib/server/audit/log'
@@ -148,7 +148,16 @@ function scopedGrants(auth: ApiAuthContext) {
 }
 
 export function checkSync(auth: ApiAuthContext, config: Installation['config']) {
-  assertMayResumeSync(config, scopedGrants(auth))
+  try {
+    assertMayResumeSync(config, scopedGrants(auth))
+  } catch (error) {
+    if (error instanceof ForbiddenError && error.requiredPermission) {
+      const permission = error.requiredPermission
+      if (auth.permissions.has(permission))
+        error.requiring({ permission, scope: scopeForPermission(permission) })
+    }
+    throw error
+  }
 }
 export function checkEvents(auth: ApiAuthContext, events: string[]) {
   assertCanSubscribeToEvents(events, { permissions: auth.permissions, scopes: auth.apiKey.scopes })

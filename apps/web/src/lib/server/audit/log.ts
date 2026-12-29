@@ -269,7 +269,10 @@ export type AuditActorType = 'user' | 'service' | 'anonymous' | 'system' | 'api_
 export type AuditAuthMethod =
   'password' | 'sso' | 'oauth' | 'magic_link' | 'ott' | 'api_key' | 'session'
 
+const ROLE_NAME_SNAPSHOT = Symbol('roleNameSnapshot')
+
 export interface AuditActor {
+  [ROLE_NAME_SNAPSHOT]?: string | null
   userId?: UserId | null
   email?: string | null
   role?: string | null
@@ -424,9 +427,20 @@ function roleNameLookupFailed(error: unknown): null {
  * row with only the tier rather than unwritten.
  */
 async function actorRoleName(actor: AuditActor): Promise<string | null> {
+  if (actor[ROLE_NAME_SNAPSHOT] !== undefined) return actor[ROLE_NAME_SNAPSHOT]
   const subject = roleNameSubject(actor)
   if (!subject) return null
   return readActorRoleName(subject, actor.role as string, db).catch(roleNameLookupFailed)
+}
+
+/** Preserve the role for both the mutation and its request audit when the actor demotes itself. */
+export async function snapshotAuditActorRole(actor: AuditActor): Promise<AuditActor> {
+  const name = await actorRoleName(actor)
+  const boundary = getAuditBoundaryActor()
+  if (actor.principalId && boundary?.principalId === actor.principalId) {
+    boundary[ROLE_NAME_SNAPSHOT] = name
+  }
+  return { ...actor, [ROLE_NAME_SNAPSHOT]: name }
 }
 
 /**

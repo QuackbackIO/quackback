@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { generateOpenAPISpec } from '../openapi'
 
+let components: ReturnType<typeof generateOpenAPISpec>['components']
 let paths: ReturnType<typeof generateOpenAPISpec>['paths']
 beforeAll(async () => {
   const { generateOpenAPISpec } = await import('../openapi')
   await import('../schemas')
-  paths = generateOpenAPISpec().paths
+  const document = generateOpenAPISpec()
+  paths = document.paths
+  components = document.components
 })
 
 function response(
@@ -20,6 +23,35 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it('documents self-revocation without accepting a target key', () => {
+    const operation = paths?.['/me/key']?.delete
+    expect(response('delete', '/me/key', 200)).toEqual(response('delete', '/keys/{keyId}', 200))
+    expect(operation?.parameters ?? []).toEqual([])
+    expect(operation?.requestBody).toBeUndefined()
+  })
+
+  it('shares optional error details across client refusals', () => {
+    expect(components?.schemas?.ErrorDetails).toMatchObject({
+      properties: {
+        reason: { type: 'string', pattern: '^[A-Z0-9_]{1,64}$' },
+        requiredScope: { type: 'string' },
+        requiredPermission: { type: 'string' },
+      },
+    })
+    const shared = {
+      properties: {
+        error: { properties: { details: { $ref: '#/components/schemas/ErrorDetails' } } },
+      },
+    }
+    for (const status of [400, 403, 404]) {
+      expect(response('delete', '/statuses/{statusId}', status)).toMatchObject(shared)
+    }
+    expect(response('delete', '/statuses/{statusId}', 401)).not.toHaveProperty(
+      'properties.error.properties.details'
+    )
+    expect(response('patch', '/statuses/{statusId}', 409)).toMatchObject(shared)
+  })
+
   it('reports whether the workspace accepts subscription changes in GET /me', () => {
     expect(response('get', '/me', 200)).toMatchObject({
       properties: {

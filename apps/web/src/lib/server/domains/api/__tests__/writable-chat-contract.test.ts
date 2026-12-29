@@ -24,6 +24,31 @@ describe('writable tickets/conversations/moderation OpenAPI contract', () => {
     expect(tags).toHaveProperty('delete')
   })
 
+  it.each(['/tickets/{ticketId}', '/conversations/{conversationId}'])(
+    'documents the optional Idempotency-Key on %s replies only',
+    (path) => {
+      const reply = paths[path + '/reply']?.post
+      expect(reply?.parameters).toContainEqual(
+        expect.objectContaining({
+          name: 'Idempotency-Key',
+          in: 'header',
+          required: false,
+          schema: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128,
+            pattern: '^[A-Za-z0-9._:-]+$',
+          },
+        })
+      )
+      expect(reply?.description).toContain('24 hours')
+      expect(reply?.description).toMatch(/text or files.*new reply/i)
+      expect(paths[path + '/note']?.post?.parameters).not.toContainEqual(
+        expect.objectContaining({ name: 'Idempotency-Key' })
+      )
+    }
+  )
+
   it('registers the moderation routes', () => {
     expect(paths['/moderation/pending']).toHaveProperty('get')
     expect(paths['/moderation/posts/{postId}/approve']).toHaveProperty('post')
