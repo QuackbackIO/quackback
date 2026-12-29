@@ -57,23 +57,6 @@ export async function finishPairAgentReply(
   }
 }
 
-export async function subscribePairVisitorReply(
-  conversationId: ConversationId,
-  ticket: Ticket,
-  actor: Actor
-) {
-  if (!actor.principalId) return
-  if (actor.principalId === ticket.requesterPrincipalId) {
-    await safeSubscribeToTicket(actor.principalId, ticket.id, 'requester')
-    return
-  }
-  const { hasParticipantThreadAccess } =
-    await import('@/lib/server/domains/conversation/conversation-participant.service')
-  if (await hasParticipantThreadAccess(conversationId, actor.principalId)) {
-    await safeSubscribeToTicket(actor.principalId, ticket.id, 'participant')
-  }
-}
-
 // Ticket and inbox channels are team-only, including for notes. The ticket
 // may have moved since the write, so the publish reads its owner at send time.
 export async function publishTicketMessage(

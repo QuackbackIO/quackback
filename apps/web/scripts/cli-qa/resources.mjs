@@ -26,7 +26,7 @@ export async function opfeedback({ check, cli, api, boardId, authorId, tagId, fi
     ]
     const preview = await cli([...args, '--dry-run'], { key: null })
     assert.equal(preview.meta.sent, false)
-    assert.ok(!JSON.stringify(preview).includes('keyboard'))
+    assert.equal(preview.data.body.content, 'Support **keyboard** navigation. ')
     assert.equal((await cli(args, { code: 3 })).error.code, 'confirmation_required')
     const post = await write(...args)
     assert.ok(post.id.startsWith('post_'))

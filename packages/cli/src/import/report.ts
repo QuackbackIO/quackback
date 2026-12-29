@@ -64,6 +64,16 @@ export interface Article {
   links: Array<{ url: string; target: string }>
   locale?: string
 }
+export type Omission = { folder: string; pages: number } | { file: string; reasons: string[] }
+
+export function omissionLines(omissions: Omission[]) {
+  return omissions.map((item) =>
+    'folder' in item
+      ? `  ${item.folder}/ · ${item.pages} ${item.pages === 1 ? 'page' : 'pages'}`
+      : `  ${item.file} · ${item.reasons.join(', ')}`
+  )
+}
+
 export interface Mapping {
   version: 1
   source: string
@@ -95,6 +105,8 @@ export class Scan {
   relatedRecords = 0
   readonly posts: Post[] = []
   readonly articles: Article[] = []
+  readonly omissions: Omission[] = []
+  readonly sourceDrafts: string[] = []
   readonly statuses = new Set<string>()
   readonly boards = new Set<string>()
   // Count each primary item only once, even with several missing fields.
@@ -185,6 +197,8 @@ export class Scan {
       },
       inventory: this.inventory,
       readiness: this.readiness,
+      ...(this.omissions.length ? { omissions: this.omissions } : {}),
+      ...(this.sourceDrafts.length ? { sourceDrafts: this.sourceDrafts } : {}),
       coverage: this.coverage,
       mappings: this.mappings,
       issueCounts: this.counts,
@@ -225,6 +239,8 @@ export class Scan {
     if (Object.keys(this.coverage).length) lines.push('', 'Coverage', ...entries(this.coverage))
     if (Object.keys(this.mappings).length)
       lines.push('', 'Column mappings', ...entries(this.mappings, 'mapping'))
+    for (const file of this.sourceDrafts) lines.push('  Source draft · ' + file)
+    if (this.omissions.length) lines.push('', 'Left out', ...omissionLines(this.omissions))
     if (this.issues.length) {
       lines.push('', 'Issues', ...entries(this.counts, 'issue'))
       const shown = this.issues.slice(0, verbose ? MAX_ISSUES : 5)
