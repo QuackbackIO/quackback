@@ -91,7 +91,7 @@ for (const [group, thread] of [
         error.retryKey +
         ' --yes'
     )
-    assert.match(error.hint, /24 hours/)
+    assert.match(error.hint, /24 hours.*repeat.*can send.*again/i)
     assert.doesNotMatch(JSON.stringify(error), /Private message|qb_/)
     const spec = calls.find((call) => call.url.pathname.endsWith('/openapi/json'))
     assert.equal(spec.headers.authorization, undefined)
@@ -307,7 +307,7 @@ test('file replies with inline attachments keep the text file and read attachmen
   assert.doesNotMatch(JSON.stringify(error), /Private message|file_01/)
 })
 
-test('nested creates use the matching collection before looking for a broader list', async (t) => {
+test('a lost post creation checks linked posts and warns about duplicate confirmation cards', async (t) => {
   const { lost } = await workspace(t, (_, send) => send({}, 502))
   const { error } = await lost([
     'conversations',
@@ -319,20 +319,85 @@ test('nested creates use the matching collection before looking for a broader li
     'Private title',
   ])
   assert.equal(error.checkCommand, 'quackback conversations posts ' + conversation)
+  assert.match(error.hint, /can send.*again/i)
 })
 
-test('an unknown action points at the relevant queue or state when the resource has no get', async (t) => {
+for (const [args, check] of [
+  [
+    ['workflows', 'run', id('workflow'), '--conversation-id', conversation],
+    'messages ' + conversation + ' --include-internal true',
+  ],
+  [
+    ['conversations', 'share-post', conversation, '--post-id', id('post')],
+    'messages ' + conversation,
+  ],
+  [
+    ['conversations', 'suggest-post', conversation, '--board', id('board'), '--title', content],
+    'messages ' + conversation + ' --include-internal true',
+  ],
+  [['conversations', 'track', conversation, '--post-id', id('post')], 'posts ' + conversation],
+]) {
+  test(args.slice(0, 2).join(' ') + ' checks the thread before another send', async (t) => {
+    const { lost, writes } = await workspace(t, (_, send) => send({}, 504))
+    const { error } = await lost(args)
+    assert.equal(error.checkCommand, 'quackback conversations ' + check)
+    assert.ok(error.hint.includes(error.checkCommand))
+    assert.match(error.hint, /repeat.*can send.*again/i)
+    if (args[1] === 'share-post') assert.match(error.hint, /card.*workspace/i)
+    if (args[0] === 'workflows') assert.match(error.hint, /webhooks.*again/i)
+    assert.doesNotMatch(error.hint, /Private message/)
+    assert.equal(writes().length, 1)
+  })
+}
+
+test('lost install instructions can only be checked with the recipient', async (t) => {
+  const { lost } = await workspace(t, (_, send) => send({}, 504))
+  const { error } = await lost(
+    ['widget', 'send-instructions', '--data', '-'],
+    JSON.stringify({ email: 'reader@example.test' })
+  )
+  assert.equal(error.checkCommand, undefined)
+  assert.match(error.hint, /ask the recipient/i)
+  assert.match(error.hint, /repeat.*can send.*again/i)
+  assert.doesNotMatch(error.hint, /reader@|widget get/)
+})
+
+for (const [group, body] of [
+  ['keys', { name: 'Test key', roleId: id('role'), scopes: ['read:feedback'] }],
+  ['webhooks', { url: 'https://example.test/private', events: ['post.created'] }],
+]) {
+  test(group + ' creation checks for a record with a lost secret', async (t) => {
+    const { lost } = await workspace(t, (_, send) => send({}, 502))
+    const { error } = await lost([group, 'create', '--data', '-'], JSON.stringify(body))
+    assert.equal(error.checkCommand, 'quackback ' + group + ' list')
+    assert.ok(error.hint.includes(error.checkCommand))
+    assert.match(error.hint, /secret.*cannot be read back/i)
+    assert.match(error.hint, group === 'keys' ? /revoke.*create/i : /delete.*create/i)
+    assert.doesNotMatch(error.hint, /Test key|example.test/)
+  })
+}
+
+test('no guessed queue, overview, conversation or query can verify these writes', async (t) => {
   const { lost } = await workspace(t, (_, send) => send({}, 502))
-  for (const [args, check] of [
-    [['moderation', 'approve-post', id('post')], 'moderation pending'],
+  for (const args of [
+    ['moderation', 'approve-post', id('post')],
+    ['downtimes', 'dismiss', id('status_downtime')],
+    ['macros', 'apply', id('macro'), '--conversation-id', conversation],
     [
-      ['downtimes', 'set-reply', id('status_downtime'), '--body', content],
-      'downtimes conversations ' + id('status_downtime'),
+      'apps',
+      'link',
+      '--post-id',
+      id('post'),
+      '--integration-type',
+      'example',
+      '--external-id',
+      'private-reference',
     ],
-    [['downtimes', 'dismiss', id('status_downtime')], 'status overview'],
   ]) {
     const { error } = await lost(args)
-    assert.equal(error.checkCommand, 'quackback ' + check)
+    assert.equal(error.checkCommand, undefined)
+    assert.match(error.hint, /workspace/i)
+    assert.doesNotMatch(error.hint, /quackback |private-reference|\$/)
   }
 })
 
@@ -380,23 +445,9 @@ for (const [args, check] of [
     ],
     'tickets issues ' + ticket,
   ],
-  [['email', 'test', '--purpose', 'feedback.new_comment'], 'email log'],
   [
-    ['macros', 'apply', id('macro'), '--conversation-id', conversation],
-    'conversations get ' + conversation,
-  ],
-  [
-    [
-      'apps',
-      'link',
-      '--post-id',
-      id('post'),
-      '--integration-type',
-      'example',
-      '--external-id',
-      'private-reference',
-    ],
-    'apps linked --integration-type "$INTEGRATION_TYPE" --external-id "$EXTERNAL_ID"',
+    ['downtimes', 'set-reply', id('status_downtime'), '--body', content],
+    'downtimes conversations ' + id('status_downtime'),
   ],
 ]) {
   test('check the affected records after ' + args.slice(0, 2).join(' '), async (t) => {

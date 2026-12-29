@@ -104,7 +104,12 @@ test('publication requires a capability and confirmation and never replays a los
   assert.equal(writes, 0)
   const unknown = await cli(yes, { env, code: 12 })
   assert.equal(unknown.data.payloadDigest, payloadDigest)
-  assert.match(unknown.error.hint, /quackback changelog list/)
+  assert.equal(
+    unknown.error.checkCommand,
+    'quackback changelog list --fields id,title,content,publishedAt'
+  )
+  assert.ok(unknown.error.hint.includes(unknown.error.checkCommand))
+  assert.match(unknown.error.hint, /different key.*can send.*again/i)
   assert.equal(unknown.error.retryable, false)
   assert.equal(writes, 1)
   const replay = await cli(yes, { env })
@@ -139,6 +144,7 @@ test('a lost response for a quiet release can be recovered with the same notific
   assert.equal(unknown.data.payloadDigest, payloadDigest)
   assert.equal(unknown.error.retryable, false)
   assert.match(unknown.error.hint, /notification choice/)
+  assert.doesNotMatch(unknown.error.hint, /send.*again/i)
   const recovered = await cli(args, { env })
   assert.equal(writes.length, 2)
   assert.deepEqual(writes[1], writes[0])

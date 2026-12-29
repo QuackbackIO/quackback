@@ -368,6 +368,10 @@ function queryOf(r: Resource, opts: Options) {
   return query
 }
 
+export function listColumns(path: string) {
+  return resources.find((r) => r.path === path)?.columns
+}
+
 function localizedColumns(r: Resource) {
   return r.name === 'changelog' ? [...r.columns, 'language', 'fellBack'] : undefined
 }

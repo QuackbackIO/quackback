@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { id, prefixes, examples, request } from './operation-inputs.mjs'
-import { sandbox } from './helpers.mjs'
+import { mock, sandbox } from './helpers.mjs'
 
 // Build the same registry as the installed executable, without starting a fresh
 // Node process for every parser combination. The workspace suite separately
@@ -16,8 +16,15 @@ before(async (t) => {
   const path = join(env.cwd, 'registry.mjs')
   await build({
     stdin: {
-      contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation, listForDetail } from './api/contract';",
+      contents: `
+        export { Command } from 'commander'
+        export { commands } from './commands'
+        export { install } from './registry'
+        export { catalog, inputs, pathNames, threadMessage } from './api/catalog'
+        export { operation, listForDetail } from './api/contract'
+        export { recoverWrite } from './api/recovery'
+        export { Client, uncertain } from './api/client'
+      `,
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -76,6 +83,266 @@ test('every suggested list is an available read with no required argument', () =
     assert.ok(suggested.has(name + ' list'), name)
   assert.equal(registry.listForDetail({ effect: 'read', command: 'private get' }), undefined)
   assert.equal(registry.listForDetail({ effect: 'write', command: 'posts get' }), undefined)
+})
+
+async function recovery(operation, changes, origin = 'https://example.test') {
+  const ep =
+    typeof operation === 'string'
+      ? [...registry.catalog.values()].find((e) => e.command === operation)
+      : operation
+  const { path, body } = request(ep)
+  const client = new registry.Client({ origin, key: 'synthetic-only', profile: 'work' })
+  const error = registry.uncertain(path, ep.method, client.profileFlag)
+  const reply = registry.threadMessage(ep)
+    ? { key: 'attempt', opts: {}, named: true, labels: new Map() }
+    : undefined
+  return registry
+    .recoverWrite(error, client, ep, path, { ...body, ...changes }, reply)
+    .catch((e) => {
+      assert.equal(e.code, 'outcome_unknown')
+      return e.details
+    })
+}
+
+test('every recovery check is a registered read with concrete arguments', async (t) => {
+  const { origin } = await mock(t, (_, send) => send({}, 403))
+  let checked = 0
+  let writes = 0
+  for (const ep of registry.catalog.values()) {
+    if (ep.effect !== 'write' || ep.dedicated) continue
+    writes++
+    const { checkCommand, hint } = await recovery(ep, {}, origin)
+    if (!checkCommand) continue
+    checked++
+    assert.ok(hint.includes(checkCommand), ep.key)
+    assert.ok(checkCommand.endsWith(' --profile work'), ep.key)
+    assert.doesNotMatch(checkCommand, /[$"{}]/, ep.key)
+    const [bin, group, action, ...args] = checkCommand.split(' ')
+    assert.equal(bin, 'quackback')
+    const name = group + ' ' + action
+    const spec = specs.find((s) => s.path === name)
+    assert.equal(spec?.effect, 'read', ep.key + ' -> ' + name)
+    if (name === 'api get') {
+      const key = registry.operation('GET', args[0])
+      assert.equal(registry.catalog.get(key).effect, 'read', ep.key)
+      continue
+    }
+    const read = [...registry.catalog.values()].find((r) => (r.command ?? r.via) === name)
+    assert.equal(read?.method, 'GET', ep.key)
+    assert.equal(
+      registry.inputs(read).some((i) => i.required),
+      false,
+      ep.key
+    )
+    const expected = request(read).args
+    assert.deepEqual(args.splice(0, expected.length), expected, ep.key)
+    assert.deepEqual(args.splice(-2), ['--profile', 'work'])
+    while (args.length) {
+      const [flag, value] = args.splice(0, 2)
+      assert.ok(
+        spec.options.some(([option]) => option.split(' ')[0] === flag),
+        checkCommand
+      )
+      assert.ok(value, checkCommand)
+      if (flag === '--fields')
+        for (const field of value.split(',')) assert.ok(spec.fields.includes(field), checkCommand)
+    }
+  }
+  assert.ok(checked > 0)
+  t.diagnostic(checked + ' of ' + writes + ' direct writes have a check')
+})
+
+for (const [name, check, changes, advice] of [
+  ['invitations create', 'invitations list', {}, /link.*cannot be read back/i],
+  ['invitations resend', 'invitations list', {}, /link.*cannot be read back/i],
+  ['portal-invitations create', 'portal-invitations list', {}, /each|every/i],
+  ['portal-invitations resend', 'portal-invitations list', {}, /invitation again/i],
+  ['email test', 'email log', {}, /email again.*inbox/i],
+  ['email test-address', 'email log', {}, /email again.*inbox/i],
+  ['integrations connect', null, { sendTest: true }, /provider|destination/i],
+  ['incidents retry-replies', 'incidents conversations ' + id('status_incident')],
+  ['downtimes retry-replies', 'downtimes conversations ' + id('status_downtime')],
+  ['incidents create', 'incidents list', { notifySubscribers: true }],
+  ['incidents update', 'incidents get ' + id('status_incident'), { notifySubscribers: true }],
+  [
+    'incidents update',
+    'incidents get ' + id('status_incident'),
+    { status: 'resolved' },
+    /replies again.*incidents conversations/i,
+  ],
+  ['downtimes post', null, { notifySubscribers: true }],
+  ['downtimes past-incident', null, { notifySubscribers: true }],
+  ['maintenance create', 'maintenance list', { postOnStatusPage: true }],
+  [
+    'changelog create',
+    'changelog list --fields id,title,content,publishedAt',
+    { publishedAt: '2030-01-01', notify: true },
+  ],
+  [
+    'changelog update',
+    'changelog get ' + id('changelog'),
+    { publishedAt: '2030-01-01', notify: true },
+  ],
+  ['comments create', 'comments list ' + id('post')],
+  ['messages edit', 'messages get ' + id('conversation_msg')],
+  [
+    'posts update',
+    undefined,
+    { statusId: id('post_status'), notifySubscribers: true },
+    /posts get/,
+  ],
+  ['posts bulk-status', undefined, { notifySubscribers: true }, /comments list/],
+  [
+    'tickets create',
+    'tickets list --fields id,title,requesterPrincipalId,createdAt',
+    { type: 'customer', requesterPrincipalId: id('principal') },
+    /opening message/i,
+  ],
+  ['tickets status', 'tickets get ' + id('ticket')],
+  ['tickets assign', 'tickets get ' + id('ticket')],
+  ['tickets create-issue', 'tickets issues ' + id('ticket'), { message: 'include' }, /tracker/i],
+  [
+    'tickets bulk',
+    null,
+    { action: { type: 'set_status', statusId: id('ticket_status') } },
+    /email again/i,
+  ],
+  ['conversations status', 'conversations messages ' + id('conversation'), { status: 'closed' }],
+  ['conversations end', 'conversations messages ' + id('conversation')],
+  ['conversations bulk', null, { action: { type: 'close' } }, /messages in each conversation/i],
+  ...['approve-post', 'reject-post', 'approve-comment', 'reject-comment'].map((action) => [
+    'moderation ' + action,
+    null,
+  ]),
+]) {
+  test(
+    name +
+      (changes?.status === 'resolved' ? ' on resolution' : '') +
+      ' warns that repeating can send again',
+    async () => {
+      const { checkCommand, hint } = await recovery(name, changes)
+      assert.equal(checkCommand, check ? 'quackback ' + check + ' --profile work' : undefined)
+      if (check) assert.ok(hint.includes(checkCommand))
+      assert.match(hint, /repeat.*can send.*again/i)
+      if (advice) assert.match(hint, advice)
+    }
+  )
+}
+
+for (const name of [
+  'keys rotate',
+  'webhooks rotate',
+  'monitors rotate-ping',
+  'monitors rotate-webhook',
+]) {
+  test(name + ' warns about both secrets without suggesting a read', async () => {
+    const { checkCommand, hint } = await recovery(name)
+    assert.equal(checkCommand, undefined)
+    assert.match(hint, /old .*may .*stopped working/i)
+    assert.match(hint, /cannot be read back/i)
+    assert.match(hint, /rotate again/i)
+  })
+}
+
+for (const [name, advice] of [
+  ['widget rotate-secret', /old .*may .*stopped working.*current secret.*rotate again/i],
+  ['widget secret', /current secret/i],
+  ['workflows webhook-secret', /same destination/i],
+  ['widget pair', /new code/i],
+  ['connectors authorize', /new link/i],
+  ['integrations authorize', /new link/i],
+  [
+    'integrations enable-sync',
+    /old .*may .*stopped working.*cannot be read back.*disable.*enable/i,
+  ],
+]) {
+  test(name + ' explains how to recover a lost private value', async () => {
+    const { checkCommand, hint } = await recovery(name)
+    assert.equal(checkCommand, undefined)
+    assert.match(hint, advice)
+  })
+}
+
+test('monitor creation and type changes can issue a one-time URL, including through aliases', async () => {
+  for (const ep of registry.catalog.values()) {
+    if (
+      !ep.privateFields?.includes('pingUrl') ||
+      !ep.fields.includes('id') ||
+      ep.effect !== 'write'
+    )
+      continue
+    for (const checkType of ['heartbeat', 'inbound']) {
+      const { checkCommand, hint } = await recovery(ep, { checkType })
+      assert.equal(checkCommand, undefined)
+      assert.match(hint, /cannot be read back/i)
+      assert.match(hint, checkType === 'heartbeat' ? /rotate-ping/ : /rotate-webhook/)
+    }
+  }
+})
+
+test('list checks include changed fields hidden by the default columns', async () => {
+  const { checkCommand } = await recovery(registry.catalog.get('POST /boards'), {
+    description: 'Example',
+  })
+  assert.match(checkCommand, /^quackback boards list --fields .*description/)
+})
+
+test('an internal ticket with a requester does not send a customer confirmation', async () => {
+  const { hint } = await recovery(registry.catalog.get('POST /tickets'), {
+    type: 'tracker',
+    requesterPrincipalId: id('principal'),
+  })
+  assert.doesNotMatch(hint, /send.*again/i)
+})
+
+test('a lost snooze status needs the conversation state', async () => {
+  const ep = registry.catalog.get('POST /conversations/{conversationId}/status')
+  const { checkCommand } = await recovery(ep, { status: 'snoozed' })
+  assert.equal(
+    checkCommand,
+    'quackback conversations get ' + id('conversation') + ' --profile work'
+  )
+})
+
+test('only a requested test send warns about contacting the provider again', async () => {
+  const ep = registry.catalog.get('POST /integrations/connect')
+  const { checkCommand, hint } = await recovery(ep)
+  assert.equal(checkCommand, undefined)
+  assert.doesNotMatch(hint, /send.*again/i)
+})
+
+test('a workflow cannot put an unvalidated conversation ID in a command', async () => {
+  const { checkCommand, hint } = await recovery(
+    registry.catalog.get('POST /workflows/{workflowId}/run'),
+    { conversationId: 'private; echo' }
+  )
+  assert.equal(checkCommand, undefined)
+  assert.doesNotMatch(hint, /private|echo/)
+  assert.match(hint, /webhooks.*again/i)
+})
+
+test('a read must expose the changed fields, including optional inputs', async () => {
+  for (const [name, changes] of [
+    ['conversations add-tag'],
+    ['conversations snooze'],
+    ['conversations read'],
+    ['tickets unread'],
+    ['tickets link-conversation'],
+    ['email set-sender'],
+    ['identity set-secret'],
+    ['connectors set-token'],
+    ['users update', { externalId: 'hidden' }],
+    ['webhooks update', { url: 'https://example.test/private' }],
+    ['comments pin'],
+    ['conversation-attributes preview'],
+    ['changelog draft-translation'],
+    ['tags backfill'],
+  ]) {
+    const { checkCommand, hint } = await recovery(name, changes)
+    assert.equal(checkCommand, undefined, name)
+    assert.match(hint, /workspace/i, name)
+    assert.doesNotMatch(hint, /quackback |hidden|private/, name)
+  }
 })
 
 test('all import guides distinguish a transfer from an archive or an inventory', async () => {
