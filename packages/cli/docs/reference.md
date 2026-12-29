@@ -1,6 +1,6 @@
 # Quackback CLI
 
-Find feedback, check a migration and review changes from a terminal or an agent. This is a **private preview** for Node.js 22.13 or newer. The executable is `quackback`. It has no telemetry or automatic update step.
+Find feedback, check a migration and review changes from a terminal or an agent. This is a **public preview** for Node.js 22.13 or newer. The executable is `quackback`. It has no telemetry or automatic update step.
 
 ## Command stability
 
@@ -27,10 +27,10 @@ bun run cli import inspect packages/cli/examples/docs --json
 
 The first example export has two posts with 34 historical votes. The documentation example has two linked articles in `docs.json` order. Inspection reads local files and does not call Quackback or any provider.
 
-To use the standalone preview, install the reviewed tarball with npm. This version is local to the build. It has no runtime package downloads or install hooks.
+Install the preview from npm. It has no runtime dependencies or install hooks.
 
 ```sh
-npm install --global --offline --ignore-scripts --no-audit --no-fund ./quackback-cli-0.1.0-preview.23.tgz
+npm install --global @quackback/cli@next
 quackback --version
 quackback help import inspect
 quackback commands posts
@@ -797,4 +797,4 @@ Run `bun run cli:test`, `bun run cli:contract` and `bun run --cwd packages/cli t
 | Settings changes              | Verified identity and the revisioned settings API for the chosen area                                           |
 | Keyed publishing              | This server revision with migration `0372_changelog_releases` and `changelogPublish`                            |
 
-The npm package is private and uses the repository's AGPL license for this preview. The bundle includes the license and third-party notices.
+The npm package uses the MIT license. The rest of the repository keeps its AGPL license. The package includes the license and third-party notices.
