@@ -4,13 +4,19 @@
  */
 import 'zod-openapi'
 import { z } from 'zod'
-import { UnauthorizedErrorSchema, NotFoundErrorSchema, ValidationErrorSchema } from './common'
+import {
+  ErrorDetailsSchema,
+  UnauthorizedErrorSchema,
+  NotFoundErrorSchema,
+  ValidationErrorSchema,
+} from './common'
 
 export const ForbiddenErrorSchema = z
   .object({
     error: z.object({
       code: z.string().meta({ example: 'FORBIDDEN' }),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({ description: 'The API key lacks the permission this operation requires' })
@@ -20,6 +26,7 @@ export const ConflictErrorSchema = z
     error: z.object({
       code: z.literal('CONFLICT'),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({ description: 'The request conflicts with the current state of the resource' })

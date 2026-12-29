@@ -73,7 +73,10 @@ export async function listPortalUsers(
   // Reject a restricted filter even for counts. Dropping it would silently
   // widen a filtered download to everyone in the directory.
   if (!showSegments && params.segmentIds?.length) {
-    throw new ForbiddenError('SEGMENT_VIEW_REQUIRED', 'Viewing segments requires segment.view')
+    throw new ForbiddenError(
+      'SEGMENT_VIEW_REQUIRED',
+      'Viewing segments requires segment.view'
+    ).requiring({ permission: PERMISSIONS.SEGMENT_VIEW })
   }
   try {
     const {
