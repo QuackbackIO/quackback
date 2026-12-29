@@ -33,8 +33,9 @@ export function permissionParentOf(parent: MessageParent): 'conversation' | 'tic
 }
 
 // Check in a short transaction before calling GitHub: the author can change
-// while we wait for a removal or merge to release the chat. Once GitHub has
-// accepted the change, the local write follows it.
+// while we wait for a removal or merge to release the chat. An edit that GitHub
+// accepted is then always stored. A delete is checked again, and one refused
+// that late is stored when GitHub reports the deleted comment.
 export async function lockGitHubMessageForChange(
   tx: Transaction,
   message: ConversationMessage,

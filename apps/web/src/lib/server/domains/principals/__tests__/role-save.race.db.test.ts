@@ -1186,7 +1186,7 @@ it('releases the chat lock while the author edits and deletes a GitHub comment',
 })
 
 it.each(['edit', 'delete'] as const)(
-  'follows GitHub when the author is removed during the %s',
+  'handles an author removed during the GitHub %s',
   async (action) => {
     const { target: principalId, editor, remove } = await seedMember()
     const actor: Actor = {
@@ -1221,7 +1221,9 @@ it.each(['edit', 'delete'] as const)(
       await editConversationMessage(message.id, 'Edited', null, actor)
     } else {
       github.deleteGitHubIssueComment.mockImplementationOnce(removed)
-      await deleteConversationMessage(message.id, actor)
+      await expect(deleteConversationMessage(message.id, actor)).rejects.toMatchObject({
+        code: 'MESSAGE_NOT_FOUND',
+      })
     }
     expect(
       await db.query.conversationMessages.findFirst({
@@ -1230,8 +1232,7 @@ it.each(['edit', 'delete'] as const)(
     ).toMatchObject({
       principalId: DELETED_USER_PRINCIPAL_ID,
       content: action === 'edit' ? 'Edited' : 'Original',
-      deletedAt: action === 'edit' ? null : expect.any(Date),
-      deletedByPrincipalId: null,
+      deletedAt: null,
     })
   }
 )
