@@ -604,9 +604,9 @@ test('local import inspection works without a profile and suggests destinations 
   assert.deepEqual(
     offered.meta.destinations.map((x) => x.command),
     [
-      'quackback auth login --cloud --new-workspace',
-      'quackback auth login --cloud',
-      'quackback auth login --url https://feedback.example.org --browser',
+      'quackback auth login --cloud --new-workspace --profile import',
+      'quackback auth login --cloud --profile import',
+      'quackback auth login --url https://feedback.example.org --browser --profile import',
     ]
   )
   assert.ok(!JSON.stringify(offered.meta.destinations).includes(source))

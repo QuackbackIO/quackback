@@ -928,6 +928,7 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
       assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
     }
     assert.equal(error.code, 'confirmation_required')
+    assert.equal(error.resource, planId)
     assert.match(error.warnings[0], /unpublished drafts/)
     assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
     assert.match(error.warnings[1], /no import undo/)
@@ -1196,10 +1197,13 @@ if (process.platform === 'linux') {
     state.interrupt = 'imports/plans/' + planId
     for (const http of [429, 403]) {
       state.status = http
-      const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+      const { error } = await cli([...apply, '--profile', name, '--yes'], { env: store, code: 1 })
       assert.match(error.hint, /--profile "<name>"/)
       assert.doesNotMatch(JSON.stringify(error), /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
-      const human = await cli([...apply, '--yes', '--human'], { env: store, code: 1 })
+      const human = await cli([...apply, '--profile', name, '--yes', '--human'], {
+        env: store,
+        code: 1,
+      })
       assert.doesNotMatch(human.stdout + human.stderr, /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
     }
     assert.equal(state.writes, 0)
@@ -1213,7 +1217,10 @@ if (process.platform === 'linux') {
     })
     await cli(plan, { env: store })
     state.disconnect = 'me'
-    const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+    const { error } = await cli([...apply, '--profile', 'qb_PRIVATE', '--yes'], {
+      env: store,
+      code: 1,
+    })
     assert.match(error.hint, /--profile "<name>"/)
     assert.doesNotMatch(error.hint, /qb_PRIVATE|qb_SYNTHETIC_LOGIN/)
     assert.equal(state.writes, 0)
@@ -1227,8 +1234,8 @@ if (process.platform === 'linux') {
       const name = 'Team.qa-7_work'
       const profile = ['--profile', name]
       for (const [label, url] of [
-        [name, origin],
         ['other', other.origin],
+        [name, origin],
       ]) {
         await cli(['auth', 'login', '--profile', label, '--url', url, '--with-token'], {
           input: 'qb_SYNTHETIC_LOGIN\n',

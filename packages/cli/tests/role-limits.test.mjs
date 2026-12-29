@@ -140,8 +140,8 @@ test(
       send({ data: { ...me, workspaceId: me.workspaceId.slice(0, -1) + 'r' } })
     )
     for (const [name, origin] of [
-      ['work', selected.origin],
       ['work.', other.origin],
+      ['work', selected.origin],
     ]) {
       await cli(['auth', 'login', '--profile', name, '--url', origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
