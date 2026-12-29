@@ -6,10 +6,19 @@
  * discovered tools into the agent loop — those become AssistantToolSpecs
  * in connector-tools.ts.
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  Client,
+  InsufficientScopeError,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+  type AuthProvider,
+  type FetchLike,
+  type Transport,
+} from '@modelcontextprotocol/client'
+import { ConnectorReconnectRequiredError, withCallDeadline } from './connector-tokens'
 import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
 import {
@@ -20,11 +29,10 @@ import {
 
 const log = logger.child({ component: 'assistant-connectors-mcp' })
 
-export interface ConnectorMcpAuth {
-  mode: 'none' | 'bearer' | 'oauth'
-  bearerToken?: string
-  accessToken?: string
-}
+const SESSION_END_WAIT_MS = 1000
+
+/** A server that could still speak the older protocol. */
+const PROBE_FAILURES = [SdkErrorCode.EraNegotiationFailed, SdkErrorCode.RequestTimeout]
 
 export interface DiscoveredMcpTool {
   name: string
@@ -66,32 +74,75 @@ function serializeConnectorResult(value: unknown): ConnectorToolCallResult {
   }
 }
 
-function authHeaders(auth: ConnectorMcpAuth): Record<string, string> {
-  const token =
-    auth.mode === 'bearer' ? auth.bearerToken : auth.mode === 'oauth' ? auth.accessToken : undefined
-  if (!token) return {}
-  return { Authorization: `Bearer ${token}` }
-}
-
 export async function openConnectorSession(input: {
   url: string
-  auth: ConnectorMcpAuth
-  authProvider?: OAuthClientProvider
+  authProvider?: AuthProvider
+  fetch?: FetchLike
+  /** Told which scopes the server wants when the grant does not cover a request. */
+  onInsufficientScope?: (scope: string) => Promise<void>
+  /** Stands in for HTTP, for a server in this process. */
   transport?: Transport
 }): Promise<ConnectorMcpSession> {
-  const client = new Client({ name: 'quackback-connectors', version: '1.0.0' })
-  const transport =
-    input.transport ??
-    new StreamableHTTPClientTransport(new URL(input.url), {
-      requestInit: { headers: authHeaders(input.auth) },
-      fetch: safePinnedFetch,
-      authProvider: input.authProvider,
+  const send = input.fetch ?? safePinnedFetch
+  let handshakeSent = false
+  const open = async (mode: 'auto' | 'legacy') => {
+    const client = new Client(
+      { name: 'quackback-connectors', version: '1.0.0' },
+      // The SDK's diagnostics can quote the remote server. Failures are logged here.
+      {
+        versionNegotiation: { mode, probe: { timeoutMs: CONNECTOR_REQUEST_TIMEOUT_MS } },
+        logger: {},
+      }
+    )
+    const transport =
+      input.transport ??
+      new StreamableHTTPClientTransport(new URL(input.url), {
+        authProvider: input.authProvider,
+        fetch: (url, init) => {
+          handshakeSent ||= String(init?.body).includes('"method":"initialize"')
+          return send(url, init)
+        },
+      })
+    await client.connect(transport, { timeout: CONNECTOR_REQUEST_TIMEOUT_MS })
+    return { client, transport }
+  }
+  // The transport replaces a rejected token once. After that, and for scopes
+  // the grant does not have, only a person signing in again can help.
+  const rethrow = async (err: unknown): Promise<never> => {
+    if (err instanceof InsufficientScopeError && input.authProvider?.onUnauthorized) {
+      if (err.requiredScope) await input.onInsufficientScope?.(err.requiredScope)
+      throw new ConnectorReconnectRequiredError()
+    }
+    if (
+      err instanceof SdkHttpError &&
+      err.code === SdkErrorCode.ClientHttpAuthentication &&
+      input.authProvider?.onUnauthorized
+    )
+      throw new ConnectorReconnectRequiredError()
+    throw err
+  }
+  // Ask a remote server which protocol it speaks. One that does not know the
+  // question gets the older `initialize` handshake, also when it fails on the
+  // question or never answers it.
+  const { client, transport } = await open(input.transport ? 'legacy' : 'auto')
+    .catch((err) => {
+      // A handshake that timed out was sent already.
+      const probeFailed =
+        err instanceof SdkError && PROBE_FAILURES.some((code) => code === err.code)
+      if (probeFailed && !handshakeSent) return open('legacy')
+      throw err
     })
-  await client.connect(transport)
+    .catch(rethrow)
 
   return {
     async listTools() {
-      const listed = await client.listTools()
+      // The SDK answers for a server that does not declare tools, with none. Ask
+      // it anyway: an empty list would drop every tool and its settings.
+      const listed = await (
+        client.getServerCapabilities()?.tools
+          ? client.listTools()
+          : client.request({ method: 'tools/list' })
+      ).catch(rethrow)
       return listed.tools.map((tool) => ({
         name: tool.name,
         title: tool.title,
@@ -105,12 +156,17 @@ export async function openConnectorSession(input: {
     },
     async callTool(name, args) {
       try {
-        const result = await client.callTool({ name, arguments: args }, undefined, {
-          timeout: CONNECTOR_REQUEST_TIMEOUT_MS,
-          maxTotalTimeout: CONNECTOR_REQUEST_TIMEOUT_MS,
-        })
+        const result = await withCallDeadline(() =>
+          client.callTool(
+            { name, arguments: args },
+            {
+              timeout: CONNECTOR_REQUEST_TIMEOUT_MS,
+              maxTotalTimeout: CONNECTOR_REQUEST_TIMEOUT_MS,
+            }
+          )
+        ).catch(rethrow)
         if (result.isError) {
-          const text = extractResultText(result as { content?: unknown })
+          const text = extractResultText(result)
           return { ok: false, data: '', note: text || 'The remote tool returned an error.' }
         }
         return serializeConnectorResult({
@@ -118,6 +174,7 @@ export async function openConnectorSession(input: {
           structured: result.structuredContent ?? undefined,
         })
       } catch (err) {
+        if (err instanceof ConnectorReconnectRequiredError) throw err
         log.warn({ err, tool: name }, 'connector tool call failed')
         return {
           ok: false,
@@ -127,6 +184,16 @@ export async function openConnectorSession(input: {
       }
     },
     async close() {
+      try {
+        // A courtesy to the server, and not worth keeping a finished answer for.
+        if (transport instanceof StreamableHTTPClientTransport)
+          await Promise.race([
+            transport.terminateSession(),
+            delay(SESSION_END_WAIT_MS, undefined, { ref: false }),
+          ])
+      } catch (err) {
+        log.debug({ code: (err as Error).name }, 'connector session was not ended by its server')
+      }
       try {
         await client.close()
       } catch (err) {

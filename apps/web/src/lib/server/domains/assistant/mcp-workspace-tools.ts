@@ -5,7 +5,7 @@
  * of a parallel built-in list/get/write set. Writes still go through the
  * assistant propose pipeline.
  */
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { InMemoryTransport } from '@modelcontextprotocol/client'
 import { toolDefinition } from '@tanstack/ai'
 import { z } from 'zod'
 import { db, principal, user, eq } from '@/lib/server/db'
@@ -237,7 +237,6 @@ export async function openWorkspaceMcp(auth: McpAuthContext): Promise<{
   await server.connect(serverTransport)
   const session = await openConnectorSession({
     url: 'https://quackback.invalid/mcp',
-    auth: { mode: 'none' },
     transport: clientTransport,
   })
   const discovered = await session.listTools()
