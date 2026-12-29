@@ -6,6 +6,18 @@
 import { ensureTypeId, isValidTypeId, type IdPrefix } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 
+export function readIdempotencyKey(request: Request): string | undefined {
+  const key = request.headers.get('Idempotency-Key')
+  if (key === null) return undefined
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'Idempotency-Key must contain 1 to 128 characters from A-Z, a-z, 0-9, . _ : -'
+    )
+  }
+  return key
+}
+
 /**
  * The request body parsed as JSON, or undefined when there is no body (the
  * route's schema then says what was missing).
