@@ -2927,6 +2927,7 @@
   "oauthDevice.unnamedClient": "Une application",
   "oauthDevice.ready.subtitle": "souhaite se connecter en votre nom",
   "oauthDevice.ready.codeLabel": "Code affiché sur votre appareil",
+  "oauthDevice.ready.requestedFrom": "Demande depuis : {device}",
   "oauthDevice.ready.warning": "N'approuvez que si vous avez lancé cette connexion vous-même et que le code correspond. Quiconque détient le code peut agir en votre nom.",
   "oauthDevice.ready.stayTitle": "Rester connecté",
   "oauthDevice.ready.stayHint": "Autoriser {client} à renouveler l'accès sans redemander",

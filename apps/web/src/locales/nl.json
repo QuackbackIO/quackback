@@ -2927,6 +2927,7 @@
   "oauthDevice.unnamedClient": "Een app",
   "oauthDevice.ready.subtitle": "wil als jou inloggen",
   "oauthDevice.ready.codeLabel": "Code op je apparaat",
+  "oauthDevice.ready.requestedFrom": "Verzoek van: {device}",
   "oauthDevice.ready.warning": "Keur alleen goed als je dit zelf hebt gestart en de code klopt. Wie de code heeft, kan namens jou handelen.",
   "oauthDevice.ready.stayTitle": "Ingelogd blijven",
   "oauthDevice.ready.stayHint": "{client} laten verlengen zonder opnieuw te vragen",

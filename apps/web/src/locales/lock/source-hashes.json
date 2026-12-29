@@ -2967,6 +2967,7 @@
   "oauthDevice.unnamedClient": "329f9721",
   "oauthDevice.ready.subtitle": "6a9487c3",
   "oauthDevice.ready.codeLabel": "9a5490da",
+  "oauthDevice.ready.requestedFrom": "5e1cc9b3",
   "oauthDevice.ready.warning": "c281a66d",
   "oauthDevice.ready.stayTitle": "b0a1ca80",
   "oauthDevice.ready.stayHint": "7ecaf5d3",

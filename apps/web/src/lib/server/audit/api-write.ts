@@ -224,6 +224,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'unpin',
   'widget',
   'audit',
+  'key',
   'keys',
   'role',
   'invitations',

@@ -2786,6 +2786,7 @@
   "oauthDevice.unnamedClient": "Aplikácia",
   "oauthDevice.ready.subtitle": "sa chce prihlásiť vaším menom",
   "oauthDevice.ready.codeLabel": "Kód zobrazený na vašom zariadení",
+  "oauthDevice.ready.requestedFrom": "Žiadosť zo zariadenia: {device}",
   "oauthDevice.ready.warning": "Schváľte len vtedy, ak ste prihlásenie začali sami a kód sa zhoduje. Ktokoľvek s týmto kódom môže konať vaším menom.",
   "oauthDevice.ready.stayTitle": "Zostať prihlásený",
   "oauthDevice.ready.stayHint": "Aplikácia {client} si bude môcť obnoviť prístup bez opätovnej otázky",

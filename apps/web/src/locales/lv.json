@@ -2786,6 +2786,7 @@
   "oauthDevice.unnamedClient": "Lietotne",
   "oauthDevice.ready.subtitle": "vēlas pierakstīties jūsu vārdā",
   "oauthDevice.ready.codeLabel": "Jūsu ierīcē redzamais kods",
+  "oauthDevice.ready.requestedFrom": "Pieprasījums no ierīces: {device}",
   "oauthDevice.ready.warning": "Apstipriniet tikai tad, ja šo darbību sākāt jūs un kods sakrīt. Ikviens, kam ir šis kods, var rīkoties jūsu vārdā.",
   "oauthDevice.ready.stayTitle": "Saglabāt pierakstīšanos",
   "oauthDevice.ready.stayHint": "Ļaut lietotnei {client} atjaunot piekļuvi bez atkārtota jautājuma",

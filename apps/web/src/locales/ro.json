@@ -2786,6 +2786,7 @@
   "oauthDevice.unnamedClient": "O aplicație",
   "oauthDevice.ready.subtitle": "vrea să se conecteze în numele dvs.",
   "oauthDevice.ready.codeLabel": "Codul afișat pe dispozitiv",
+  "oauthDevice.ready.requestedFrom": "Cerere de pe dispozitivul: {device}",
   "oauthDevice.ready.warning": "Aprobați doar dacă ați început chiar dvs. acest proces și codul corespunde. Oricine deține codul poate acționa în numele dvs.",
   "oauthDevice.ready.stayTitle": "Rămâneți conectat",
   "oauthDevice.ready.stayHint": "Permiteți ca {client} să reîmprospăteze accesul fără să vă mai întrebe",

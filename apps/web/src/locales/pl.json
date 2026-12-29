@@ -2927,6 +2927,7 @@
   "oauthDevice.unnamedClient": "Aplikacja",
   "oauthDevice.ready.subtitle": "chce zalogować się jako Ty",
   "oauthDevice.ready.codeLabel": "Kod widoczny na urządzeniu",
+  "oauthDevice.ready.requestedFrom": "Żądanie z urządzenia: {device}",
   "oauthDevice.ready.warning": "Zatwierdź tylko wtedy, gdy samodzielnie rozpoczęto logowanie i kod się zgadza. Kto zna kod, może działać w Twoim imieniu.",
   "oauthDevice.ready.stayTitle": "Pozostań zalogowany",
   "oauthDevice.ready.stayHint": "Pozwól aplikacji {client} odnawiać dostęp bez ponownego pytania",

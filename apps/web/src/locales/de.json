@@ -2927,6 +2927,7 @@
   "oauthDevice.unnamedClient": "Eine Anwendung",
   "oauthDevice.ready.subtitle": "möchte sich als du anmelden",
   "oauthDevice.ready.codeLabel": "Auf deinem Gerät angezeigter Code",
+  "oauthDevice.ready.requestedFrom": "Anfrage von: {device}",
   "oauthDevice.ready.warning": "Gib die Freigabe nur, wenn du die Anmeldung selbst gestartet hast und der Code übereinstimmt. Wer den Code hat, kann in deinem Namen handeln.",
   "oauthDevice.ready.stayTitle": "Angemeldet bleiben",
   "oauthDevice.ready.stayHint": "{client} darf den Zugriff erneuern, ohne erneut zu fragen",

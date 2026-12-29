@@ -2927,6 +2927,7 @@
   "oauthDevice.unnamedClient": "一個應用程式",
   "oauthDevice.ready.subtitle": "想以你的身分登入",
   "oauthDevice.ready.codeLabel": "裝置上顯示的代碼",
+  "oauthDevice.ready.requestedFrom": "要求來自：{device}",
   "oauthDevice.ready.warning": "只有在這是你自己發起、且代碼相符時才核准。任何持有此代碼的人都能代表你操作。",
   "oauthDevice.ready.stayTitle": "保持登入",
   "oauthDevice.ready.stayHint": "允許 {client} 免再次詢問即可更新存取權限",
