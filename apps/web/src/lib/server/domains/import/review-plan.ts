@@ -14,7 +14,6 @@ import { reviewArticles, articleDigests } from './review-articles'
 import { reviewFeedback, postDigests } from './review-feedback'
 import {
   digest,
-  PLAN_LIFETIME_SECONDS,
   reviewSummarySchema,
   type PlanInput,
   type ReviewSummary,
@@ -190,11 +189,8 @@ export async function prepare(
         : [proposed, records, items]
     ),
   })
-  async function commit() {
-    const ids = await adapter.create(
-      adding,
-      new Date(Date.parse(expiresAt) - PLAN_LIFETIME_SECONDS * 1000)
-    )
+  async function commit(stagedAt: Date) {
+    const ids = await adapter.create(adding, stagedAt)
     const actual = await targetDigests(tx, input.kind, [
       ...ids,
       ...updating.map((i) => existing.get(i)!),
