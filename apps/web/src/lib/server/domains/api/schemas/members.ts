@@ -9,6 +9,7 @@ import {
   PrincipalIdSchema,
   TimestampSchema,
   UnauthorizedErrorSchema,
+  ErrorDetailsSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
@@ -71,6 +72,7 @@ const ForbiddenErrorSchema = z
     error: z.object({
       code: z.string(),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({ description: 'Forbidden error' })
