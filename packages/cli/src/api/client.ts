@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { profileArgument } from '../selection'
-import { permissionNames } from './wire.generated'
-import { checkOperation, listForDetail } from './contract'
+import { accessAdvice, refusal, replaceHint, type KeySource } from './refusal'
+import { missingOperation } from './compatibility'
+import { checkOperation, listForDetail, operation } from './contract'
 import { planLimitProblem } from './plan-limit'
 import { assetPath } from './asset-uploads'
 import pkg from '../../package.json'
@@ -150,8 +151,6 @@ async function bodyOf(response: Response, signal?: AbortSignal): Promise<unknown
   }
 }
 
-// Hints are local strings. Never copy error messages, causes or offending
-// customer fields from an upstream service into terminal diagnostics.
 type Hint = string | ((profileFlag: string) => string)
 
 function forWorkspace(hint: Hint, profileFlag: string) {
@@ -194,9 +193,9 @@ const importHints: Record<string, Hint> = {
   BOARD_READ_ONLY: 'Select a board that accepts new posts.',
 }
 
-// Explain safe, fixed machine codes. Raw error messages may echo a
-// credential, a provider response or a private customer's identity.
-const managementErrors: Record<string, [string, Hint]> = {
+// Older servers publish these reasons directly as error codes.
+const managementErrors: Record<string, [string, Hint?]> = {
+  BOARD_READ_ONLY: ['This board is read-only.'],
   INVITE_HELD: [
     'This portal invitation is held.',
     'Do not resend it. Quackback sends it automatically if the daily limit allows before it expires.',
@@ -220,8 +219,8 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
   LIMIT_READ_ONLY: ['This board is read-only.', 'Choose a candidate that can receive feedback.'],
   STALE_REVIEW: [
-    'The settings have changed since your review.',
-    'Read the current settings, compare your changes and submit the new revision.',
+    'This review is out of date.',
+    'Review the current details and submit the new revision.',
   ],
   SUPPORT_DISABLED: [
     'Support inbox is disabled.',
@@ -302,7 +301,7 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
   INTEGRATION_RECONNECT_REQUIRED: [
     'The connection needs to be renewed.',
-    'Reconnect the provider before enabling status sync.',
+    'Reconnect the provider before trying again.',
   ],
   SYNC_CHANGED: [
     'This sync changed.',
@@ -355,8 +354,6 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
 }
 
-type KeySource = 'profile' | 'environment' | 'provided'
-
 function serverError(
   status: number,
   body: unknown,
@@ -371,52 +368,23 @@ function serverError(
   validation?: Request['validation']
 ) {
   const error = object(body) && object(body.error) ? body.error : {}
-  const safe = (raw: unknown) =>
-    typeof raw === 'string' &&
-    /^[a-zA-Z0-9_.-]{1,100}$/.test(raw) &&
-    (!key || !raw.includes(key)) &&
-    !/^qb_/i.test(raw)
-      ? raw
-      : undefined
-  // The request size check can reject an upload before the route builds its error envelope.
-  const sizeCode =
-    status === 413 &&
-    assetPath(path) &&
-    object(body) &&
-    typeof body.error === 'string' &&
-    body.code === 'REQUEST_TOO_LARGE'
-      ? body.code
-      : undefined
-  const serverCode = safe(error.code ?? sizeCode)
-  const replaceHint =
-    ' To change a saved key, run quackback auth login --replace --profile NAME --url ORIGIN'
+  const details = refusal(error, body, status, path, headers, key)
+  const { serverCode, requestId, reason, requiredScope, requiredPermission, record } = details
+  const cause = status >= 400 && status < 500 ? (reason ?? serverCode) : undefined
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
-  const requestId = safe(error.requestId ?? headers.get('x-request-id'))
   if (status === 402) {
-    const problem = planLimitProblem(body, requestId, profileFlag, path, method)
+    const problem = planLimitProblem(body, details, profileFlag, path, method)
     if (problem) return problem
   }
-  const record =
-    object(error.details) &&
-    typeof error.details.record === 'number' &&
-    Number.isSafeInteger(error.details.record) &&
-    error.details.record > 0 &&
-    error.details.record <= 500
-      ? error.details.record
-      : undefined
-  const missingScope =
-    typeof error.message === 'string'
-      ? /^This API key is missing the '((?:read|write):(?:feedback|article|chat|settings|billing|access|exports|account)|write:changelog)' scope(?: required by (?:'[a-z_.]+'|the '[a-z_.]+' event))?$/.exec(
-          error.message
-        )?.[1]
-      : undefined
   const importHint =
-    serverCode && Object.hasOwn(importHints, serverCode) ? importHints[serverCode] : undefined
+    path.startsWith('/imports/') && cause && Object.hasOwn(importHints, cause)
+      ? importHints[cause]
+      : undefined
   let hint: string | undefined
   let code = 'request_failed',
     message = 'The server rejected the request.',
     exit = 1
-  if (status === 400 && serverCode === 'INVALID_CURSOR') {
+  if (status === 400 && cause === 'INVALID_CURSOR') {
     code = 'invalid_cursor'
     message = 'This cursor no longer points to an available record.'
     hint =
@@ -440,43 +408,16 @@ function serverError(
       hint = 'Check the workspace URL and the key you supplied. Use a key from that workspace.'
     }
     exit = 4
-  } else if (status === 403) {
-    code = missingScope || serverCode?.includes('SCOPE') ? 'missing_scope' : 'forbidden'
-    message = 'The workspace denied access.'
-    const checkKey =
-      path === '/me' ? '' : `Run quackback auth status${profileFlag} to check the active key.`
-    const checkAccess =
-      (checkKey ? checkKey + ' ' : '') +
-      'Ask a workspace administrator to check your key scopes and workspace role.'
-    if (missingScope) {
-      message = `This API key needs the ${missingScope} scope.`
-      if (source === 'environment')
-        hint = `This command uses environment credentials. Set QUACKBACK_API_KEY to a key for the same workspace with ${missingScope}.`
-      else if (source === 'profile')
-        hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
-      else hint = `Supply a key for the same workspace with ${missingScope}.`
-      if (checkKey) hint = checkKey + ' ' + hint
-      if (source === 'profile') hint += replaceHint
-    } else if (code === 'missing_scope') {
-      message = 'The CLI could not confirm which scope this API key is missing.'
-      hint = checkAccess
-    } else {
-      const permission = permissionNames.find(
-        (name) => error.message === `Requires the '${name}' permission`
-      )
-      if (permission) {
-        message = `The selected role needs the ${permission} permission.`
-        hint =
-          path === '/me' || path === '/me/permissions'
-            ? checkAccess
-            : `Run quackback access check ${permission}${profileFlag} to check the role and key.`
-      } else hint = checkAccess
-    }
-  } else if (serverCode === 'EXPORT_ACTIVE') {
+  } else if (status === 403 || requiredScope || requiredPermission) {
+    const advice = accessAdvice(details, path, source, profileFlag)
+    code = advice.code
+    message = advice.message
+    hint = advice.hint
+  } else if (cause === 'EXPORT_ACTIVE') {
     code = 'export_active'
     message = 'A workspace export is already running.'
     hint = `Run quackback exports list${profileFlag} to check its status.`
-  } else if (serverCode === 'EXPORT_EXPIRED') {
+  } else if (cause === 'EXPORT_EXPIRED') {
     code = 'export_expired'
     message = 'This archive has expired. Start a new workspace export.'
   } else if (status === 404 && policy && 'command' in policy && policy.command === 'posts update') {
@@ -510,15 +451,11 @@ function serverError(
       path === '/openapi/json'
         ? 'Check the workspace URL and whether the server and proxy support JSON API responses.'
         : `Run quackback doctor${profileFlag} to check compatibility. Older servers may lack this API route.`
-  } else if (
-    status === 409 &&
-    serverCode === 'BILLING_CHANGES_OFF' &&
-    path.startsWith('/billing/')
-  ) {
+  } else if (status === 409 && cause === 'BILLING_CHANGES_OFF' && path.startsWith('/billing/')) {
     code = 'conflict'
     message = 'Subscription changes through the API are off.'
     hint = 'Open Plan & billing in your workspace settings.'
-  } else if (status === 409 && serverCode === 'BILLING_PENDING' && path.startsWith('/billing/')) {
+  } else if (status === 409 && cause === 'BILLING_PENDING' && path.startsWith('/billing/')) {
     code = 'conflict'
     message = 'Quackback could not complete this billing request.'
     hint = `An earlier request can block billing changes for up to 11 minutes. Do not repeat it. Check the original review. Run quackback billing status${profileFlag} and quackback billing invoices${profileFlag} to check for updates.`
@@ -536,7 +473,7 @@ function serverError(
   } else if (status === 412) {
     code = 'stale_plan'
     if (
-      serverCode === 'REVISION_MISMATCH' &&
+      cause === 'REVISION_MISMATCH' &&
       policy &&
       'command' in policy &&
       ['workflows update', 'workflows status', 'workflows restore'].includes(policy.command)
@@ -587,29 +524,31 @@ function serverError(
     if (status === 404 && policy.command === 'portal-invitations resend')
       hint = `Run quackback portal-invitations list --json --all --limit 100${profileFlag} to check the workspace, invitation ID and status. You can resend only a pending invitation that has not expired.`
   }
-  if (serverCode === 'GRANT_CEILING' && status >= 400 && status < 500) {
-    message = 'Your role or key cannot grant this access.'
-    hint =
-      path === '/me' || path === '/me/permissions'
-        ? 'Ask a workspace administrator to check your role and key permissions.'
-        : `Run quackback access permissions${profileFlag} to check your role and key permissions. To grant billing access, your key also needs write:billing.`
-  } else if (
-    serverCode &&
-    status >= 400 &&
-    status < 500 &&
-    Object.hasOwn(managementErrors, serverCode)
+  if (
+    cause === 'CANNOT_DELETE_IN_USE' &&
+    policy &&
+    'command' in policy &&
+    policy.command === 'statuses delete'
   ) {
-    const [description, action] = managementErrors[serverCode]!
+    message = 'This status is still in use.'
+    hint = details.serverMessage ? undefined : 'Reassign the posts before deleting this status.'
+  } else if (
+    cause &&
+    !requiredScope &&
+    !requiredPermission &&
+    Object.hasOwn(managementErrors, cause)
+  ) {
+    const [description, action] = managementErrors[cause]!
     message = description
-    hint = forWorkspace(action, profileFlag)
+    hint = action && forWorkspace(action, profileFlag)
   }
-  if (importHint && serverCode && status >= 400 && status < 500) {
+  if (importHint && cause && !requiredScope && !requiredPermission) {
     hint = forWorkspace(importHint, profileFlag)
-    code = serverCode.toLowerCase()
+    code = cause.toLowerCase()
     message = record ? 'Check import record ' + record + '.' : 'The selected import needs review.'
     if (
       status === 404 &&
-      serverCode === 'IMPORT_NOT_FOUND' &&
+      cause === 'IMPORT_NOT_FOUND' &&
       policy &&
       'via' in policy &&
       (policy.via === 'import status' || policy.via === 'import verify')
@@ -626,8 +565,7 @@ function serverError(
     (serverCode === 'BAD_REQUEST' || serverCode === 'VALIDATION_ERROR') &&
     validation
   ) {
-    // Never echo server prose or unrecognized keys. Iterate the inputs we
-    // actually sent and check for the field error shape returned by the API.
+    // Only suggest fields we actually sent.
     const errors = object(error.details) && object(error.details.errors) ? error.details.errors : {}
     const invalid = [...validation.labels].filter(
       ([name]) =>
@@ -647,13 +585,10 @@ function serverError(
     message,
     exit,
     {
-      serverCode,
-      requestId,
-      requiredScope: code === 'missing_scope' ? missingScope : undefined,
+      ...details,
       hint,
       helpArgs,
       invalidFields,
-      record,
       retryAfterSeconds,
       retryable: status === 429 || status >= 500,
     },
@@ -750,15 +685,25 @@ export class Client {
   static specAt(origin: string) {
     return new Client({ origin }).publicSpec()
   }
-  async publicSpec() {
-    const { body } = await this.send('/openapi/json', {}, false)
+  #spec?: ReturnType<Client['loadSpec']>
+  private async loadSpec(deadline?: number) {
+    const { body } = await this.send('/openapi/json', { deadline }, false)
     if (!object(body) || typeof body.openapi !== 'string' || !object(body.paths))
       throw protocolError()
+    const info = object(body.info) ? body.info : {}
+    if (info.title !== undefined && info.title !== 'Quackback API') throw protocolError()
+    const version =
+      typeof info.version === 'string' && /^[a-zA-Z0-9.+-]{1,64}$/.test(info.version)
+        ? info.version
+        : null
+    if (!/^3\.\d{1,3}\.\d{1,3}$/.test(body.openapi)) throw protocolError()
     return {
-      openapi: body.openapi,
-      version:
-        object(body.info) && typeof body.info.version === 'string' ? body.info.version : null,
+      summary: { openapi: body.openapi, version },
+      paths: info.title === 'Quackback API' ? body.paths : undefined,
     }
+  }
+  async publicSpec() {
+    return (await (this.#spec ??= this.loadSpec())).summary
   }
 
   async download(path: string) {
@@ -915,6 +860,10 @@ export class Client {
           policy,
           opts.validation
         )
+        if (auth === true && [404, 405, 406].includes(response.status)) {
+          const spec = await (this.#spec ??= this.loadSpec(deadline)).catch(() => undefined)
+          if (spec?.paths) throw missingOperation(spec.paths, operation(method, path), error)
+        }
         if (response.status === 413 && opts.body instanceof Uint8Array && assetPath(path)) {
           const bytes = opts.body.byteLength
           throw new Problem(
@@ -922,8 +871,7 @@ export class Client {
             'The server rejected this upload of ' + bytes + ' bytes.',
             1,
             {
-              requestId: error.details.requestId,
-              serverCode: error.details.serverCode,
+              ...error.details,
               current: bytes,
               hint: 'Use a smaller file.',
               retryable: false,
