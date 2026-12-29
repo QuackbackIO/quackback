@@ -2,7 +2,7 @@ import { interactive } from '../prompt'
 import type { Spec } from '../registry'
 import { object, Problem, sanitize, table, usage, type Options, type Result } from '../result'
 import { protocolError, type Client } from './client'
-import { deploymentRestriction, type Identity } from './hosting'
+import { deploymentRestriction } from './hosting'
 import { openBrowser } from './login'
 import { target } from './plans'
 import { previewWorkspace } from './preview'
@@ -103,11 +103,9 @@ async function billingRequest(client: Client, path: string) {
   }
 }
 
-function paymentHelp(me: Identity, available: boolean, profileFlag: string) {
-  if (!me.capabilities.billingManage)
-    return 'This key can only read billing details. Ask a billing administrator to check the payment method.'
-  if (!available || !me.deployment?.canManageBilling)
-    return 'Check the payment method in Settings > Billing.'
+// A key that can read billing belongs to someone who manages it. The page
+// uses their browser session, so the key's own scopes do not matter.
+function paymentHelp(profileFlag: string) {
   return `Run quackback billing open${profileFlag} to check the payment method.`
 }
 
@@ -118,7 +116,7 @@ const reads = {
   usage: 'Compare usage against current plan limits',
 }
 async function read(resource: keyof typeof reads, opts: Options): Promise<Result> {
-  const { client, destination, me } = await connectBilling(opts)
+  const { client, destination } = await connectBilling(opts)
   const { data } = await billingRequest(
     client,
     resource === 'status' ? '/billing' : '/billing/' + resource
@@ -171,14 +169,12 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
       throw protocolError()
     const pending = pendingDowngrade(data.scheduledDowngrade, data.plan)
     const next = pending
-      ? me.capabilities.billingManage && data.canManageBilling
-        ? `Run quackback billing open${client.profileFlag} to review the scheduled downgrade.`
-        : 'Ask a billing administrator to cancel the scheduled downgrade if you want to keep the current plan.'
+      ? `Run quackback billing open${client.profileFlag} to review the scheduled downgrade.`
       : undefined
     const overdue =
       data.status === 'past_due'
         ? `Payment is overdue. Run quackback billing invoices${client.profileFlag} to check for open invoices. ` +
-          paymentHelp(me, data.canManageBilling === true, client.profileFlag)
+          paymentHelp(client.profileFlag)
         : undefined
     const note = [overdue, next].filter(Boolean).join(' ')
     return {
@@ -234,9 +230,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
     // Never infer a failed payment or a credit from the amount alone.
     const notes: string[] = []
     if (invoices.some((invoice) => invoice.status === 'open'))
-      notes.push(
-        'Check open invoices in Settings > Billing. ' + paymentHelp(me, true, client.profileFlag)
-      )
+      notes.push('Check open invoices in Settings > Billing. ' + paymentHelp(client.profileFlag))
     else if (invoices.some((invoice) => !['paid', 'void'].includes(invoice.status)))
       notes.push('Check the full invoice in Settings > Billing to confirm the payment status.')
     if (invoices.some((invoice) => invoice.amountCents === 0))

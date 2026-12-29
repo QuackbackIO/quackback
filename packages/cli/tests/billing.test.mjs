@@ -66,7 +66,7 @@ async function billing(t) {
   return { run, human, me, response, calls, posts, subscription }
 }
 
-test('billing reads with overdue payments respect the key and available portal without extra requests', async (t) => {
+test('billing reads with overdue payments name the billing page for any key without extra requests', async (t) => {
   const { run, human, subscription, me, calls } = await billing(t)
   assert.equal((await run(['status'])).meta.note, undefined)
   assert.match(await human(['status']), /billing plans or quackback billing usage/)
@@ -85,9 +85,7 @@ test('billing reads with overdue payments respect the key and available portal w
     const { data, meta } = await run(['status'])
     assert.deepEqual(data, subscription)
     assert.match(meta.note, /Payment is overdue.*quackback billing invoices/)
-    assert.equal(meta.note.includes('quackback billing open'), manage && portal && deployment)
-    assert.equal(meta.note.includes('billing administrator'), !manage)
-    assert.equal(meta.note.includes('Settings > Billing'), manage && !(portal && deployment))
+    assert.match(meta.note, /quackback billing open/)
     const text = await human(['status'])
     assert.ok(text.includes(meta.note))
     assert.doesNotMatch(text, /billing usage/)
@@ -125,14 +123,10 @@ test('billing reads for open invoices give a next step even when the subscriptio
   assert.match(result.meta.note, /open invoices.*billing open/)
   assert.doesNotMatch(result.meta.note, /failed|overdue/)
   assert.ok((await human(['invoices'])).includes(result.meta.note))
-  me.deployment.canManageBilling = false
-  assert.doesNotMatch((await run(['invoices'])).meta.note, /billing open/)
   me.capabilities.billingManage = false
   me.scopes = ['read:billing']
-  me.deployment.canManageBilling = true
-  const readOnly = await run(['invoices'])
-  assert.match(readOnly.meta.note, /billing administrator/)
-  assert.doesNotMatch(readOnly.meta.note, /billing open/)
+  me.deployment.canManageBilling = false
+  assert.match((await run(['invoices'])).meta.note, /billing open/)
   for (const state of ['uncollectible', 'draft', 'unknown']) {
     row.status = state
     assert.match((await run(['invoices'])).meta.note, /confirm the payment status/)
@@ -174,7 +168,7 @@ test('billing reads show the scheduled plan separately and suggest an authorized
   subscription.status = 'past_due'
   const { data, meta } = await run(['status'])
   assert.deepEqual(data.scheduledDowngrade, scheduled)
-  assert.match(meta.note, /overdue.*billing invoices.*Ask a billing administrator to cancel/)
+  assert.match(meta.note, /overdue.*billing invoices.*billing open.*scheduled downgrade/)
   assert.doesNotMatch(meta.note, /billing resume/)
   assert.deepEqual(posts(), [])
 })
