@@ -11106,7 +11106,7 @@
   },
   "POST /billing/reviews": {
     "summary": "Preview a subscription change for ten minutes. Prices are recurring list prices. Actual charges, credits and tax are calculated by the provider.",
-    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Refused with 409 BILLING_PENDING while an earlier change is being confirmed.",
+    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Returns 409 BILLING_CHANGES_OFF unless the operator enables API subscription changes. Refused with 409 BILLING_PENDING while an earlier change is being confirmed.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -11357,7 +11357,7 @@
   },
   "POST /billing/changes": {
     "summary": "Apply a reviewed billing change once. May charge the current payment method or return a one-time link.",
-    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Bound to the key ID that created the review. Rotating that key keeps its ID, so the rotated secret can still confirm the review within its ten minutes. Returns 409 BILLING_PENDING while another change is being confirmed.",
+    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Bound to the key ID that created the review. Rotating that key keeps its ID, so the rotated secret can still confirm the review within its ten minutes. Returns 409 BILLING_CHANGES_OFF unless the operator enables API subscription changes. Stored receipts remain available. Returns 409 BILLING_PENDING while another change is being confirmed.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -27582,7 +27582,7 @@
   },
   "POST /ai/connectors/{connectorId}/authorize": {
     "summary": "Start OAuth consent and save a private link, valid for ten minutes",
-    "description": "Requires permission to manage every assistant this item affects, before and after the change.",
+    "description": "Requires permission to manage every assistant this item affects, before and after the change. Open the link in a browser where the owner of the API key is signed in to this workspace.",
     "parameters": [
       {
         "name": "connectorId",
