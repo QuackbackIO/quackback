@@ -158,6 +158,9 @@ export async function profiles({
           !secrets.some((token) => raw.includes(token)),
           'Unexpected token in profile metadata'
         )
+        assert.equal(result.meta.savedDefault, 'primary')
+        assert.equal((await cli(['auth', 'status'], saved)).data.identity.workspaceId, workspaceId)
+        await cli(['auth', 'switch', 'secondary'], saved)
         const list = await cli(['auth', 'list'], saved)
         assert.equal(list.data.filter((p) => p.active)[0].name, 'secondary')
         assert.equal(list.meta.savedDefault, 'secondary')
@@ -234,6 +237,9 @@ export async function profiles({
         await file('choose.patch.json', { welcomeMessage: 'Terminal greeting' })
         await cli(settingPlan('choose'), saved)
         const before = await cli(['settings', 'get', 'messenger', '--profile', 'secondary'], saved)
+        const missing = await cli(settingApply('choose'), { ...saved, code: 3 })
+        assert.equal(missing.error.code, 'workspace_required')
+        assert.match(missing.error.message, /--profile primary/)
         const apply = await cli([...settingApply('choose'), '--profile', 'secondary'], {
           ...saved,
           code: 1,

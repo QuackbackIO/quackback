@@ -403,6 +403,8 @@ test('canceling an active trial says that it ends now, and an ended trial keeps 
     planCents: 0,
     impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
   })
+  await run(['cancel', '--out', 'review.json'])
+  assert.equal((await run(apply, 3)).error.action, 'End the trial')
   const active = await run(['cancel', '--dry-run'])
   assert.equal(active.meta.note, trialCancellationWarning)
   assert.doesNotMatch(active.meta.note, /end date|support/)
@@ -717,6 +719,7 @@ for (const change of ['upgrade', 'switch', 'branding', 'downgrade', 'dated downg
       Array(3).fill('/api/v1/billing/reviews')
     )
     assert.equal(refused.error.code, 'confirmation_required')
+    assert.equal(refused.error.resource, reviewId)
     assert.deepEqual(refused.error.warnings, [saved.meta.note])
     assert.equal(dry.meta.note, saved.meta.note)
     assert.ok(lookup.meta.note.includes(saved.meta.note))
@@ -972,6 +975,7 @@ test('resume can keep a paid plan without a cancellation date or a new checkout'
   assert.doesNotMatch(stdout, /checkout|charge your saved/)
   const saved = await run(['resume', '--out', 'review.json'])
   const refused = await run(apply, 3)
+  assert.equal(refused.error.action, 'Cancel the downgrade and keep the current plan')
   assert.deepEqual(refused.error.warnings, [saved.meta.note])
   assert.match(saved.meta.note, /renew at its existing price and billing period/)
   assert.doesNotMatch(saved.meta.note, /may charge|checkout/)
@@ -1231,8 +1235,8 @@ if (process.platform === 'linux') {
       NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
     }
     for (const [name, url] of [
-      ['work', env.QUACKBACK_URL],
       ['work.', fallback.origin],
+      ['work', env.QUACKBACK_URL],
     ])
       await cli(['auth', 'login', '--profile', name, '--url', url, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -1396,8 +1400,8 @@ if (process.platform === 'linux') {
       NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
     }
     for (const [name, url] of [
-      ['work', env.QUACKBACK_URL],
       ['work.', otherServer.origin],
+      ['work', env.QUACKBACK_URL],
     ])
       await cli(['auth', 'login', '--profile', name, '--url', url, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
