@@ -224,7 +224,7 @@ async function writeComment(
     throw new ForbiddenError(
       'PRIVATE_COMMENT_FORBIDDEN',
       'Private comments require comment.view_private'
-    )
+    ).requiring({ permission: PERMISSIONS.COMMENT_VIEW_PRIVATE })
   }
   // Determine if a status change should be applied
   // Only for team members, root-level comments, with a valid statusId
@@ -242,7 +242,7 @@ async function writeComment(
     throw new ForbiddenError(
       'STATUS_CHANGE_FORBIDDEN',
       'You do not have permission to change the status of this post'
-    )
+    ).requiring({ permission: PERMISSIONS.POST_SET_STATUS })
   }
 
   // A receipt acknowledges this author's comment only after today's

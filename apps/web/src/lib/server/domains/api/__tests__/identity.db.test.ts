@@ -1,14 +1,30 @@
 /**
- * Real-Postgres coverage for GET /api/v1/me/permissions: the route handler, key
+ * Real-Postgres coverage for GET /api/v1/me and its permissions: the route handlers, key
  * verification and authority resolution all run against the live schema inside
  * a rolled-back transaction, so the endpoint reports what the REST gates would
  * actually allow for the key, not what its role name suggests.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+import { z } from 'zod'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { apiKeys, eq, permissions, principal, rolePermissions, roles, user } from '@/lib/server/db'
-import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import {
+  APP_VERSION,
+  apiKeys,
+  eq,
+  permissions,
+  principal,
+  rolePermissions,
+  roles,
+  settings,
+  user,
+} from '@/lib/server/db'
+import {
+  ALL_PERMISSIONS,
+  PERMISSIONS,
+  SYSTEM_ROLES,
+  type PermissionKey,
+} from '@/lib/shared/permissions'
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -37,7 +53,10 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   getClientIp: vi.fn(() => '127.0.0.1'),
 }))
 
+import { Route as IdentityRoute } from '@/routes/api/v1/me'
 import { Route as PermissionsRoute } from '@/routes/api/v1/me.permissions'
+import { generateOpenAPISpec } from '../openapi'
+import '../schemas/workspace'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
 import {
   removeTeamMember,
@@ -88,19 +107,20 @@ interface PermissionRow {
   allowed: boolean
 }
 
-async function getPermissions(token: string) {
-  const request = new Request('https://feedback.example.org/api/v1/me/permissions', {
+async function get(token: string, permissions = false) {
+  const route = permissions ? PermissionsRoute : IdentityRoute
+  const url = 'https://feedback.example.org/api/v1/me' + (permissions ? '/permissions' : '')
+  const request = new Request(url, {
     headers: { Authorization: `Bearer ${token}` },
   })
   type Handler = (ctx: { request: Request }) => Promise<Response>
-  const { GET } = (
-    PermissionsRoute.options as unknown as { server: { handlers: { GET: Handler } } }
-  ).server.handlers
+  const { GET } = (route.options as unknown as { server: { handlers: { GET: Handler } } }).server
+    .handlers
   return GET({ request })
 }
 
 async function held(token: string) {
-  const response = await getPermissions(token)
+  const response = await get(token, true)
   expect(response.status).toBe(200)
   const rows = (await response.json()).data as PermissionRow[]
   return {
@@ -115,6 +135,47 @@ if (fixture.available) {
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 }
+
+describe.skipIf(!fixture.available)('GET /api/v1/me (real Postgres)', () => {
+  it.each(['personal', 'workspace'] as const)(
+    'publishes API versions for a %s key',
+    async (kind) => {
+      const id = createId('workspace')
+      await testDb.insert(settings).values({ id, name: 'Example', slug: id, createdAt: new Date() })
+      const creator = await seedTeammate('admin')
+      const [manager] = await testDb
+        .select({ id: roles.id })
+        .from(roles)
+        .where(eq(roles.key, SYSTEM_ROLES.MANAGER))
+      const { plainTextKey } = await createApiKey(
+        {
+          kind,
+          name: 'Read only',
+          scopes: ['read:feedback'],
+          roleId: kind === 'workspace' ? (manager.id as RoleId) : undefined,
+        },
+        creator,
+        { role: 'admin', permissions: ALL_PERMISSIONS }
+      )
+      const response = await get(plainTextKey)
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.data.keyKind).toBe(kind)
+      expect(body.data.deployment.protocol).toBe(1)
+      expect(body.data.api).toEqual({
+        revision: 1,
+        appVersion: APP_VERSION,
+        minCliVersion: '0.1.0-0',
+      })
+
+      const published = generateOpenAPISpec().paths?.['/me']?.get?.responses?.['200']
+      if (!published || !('content' in published)) throw new Error('Missing identity response')
+      const schema = published.content?.['application/json']?.schema
+      expect(schema).toHaveProperty('properties.data.properties.api')
+      expect(z.fromJSONSchema(schema as z.core.JSONSchema.JSONSchema).parse(body)).toEqual(body)
+    }
+  )
+})
 
 describe.skipIf(!fixture.available)('GET /api/v1/me/permissions (real Postgres)', () => {
   it('follows the creator’s custom role, its narrowing and their removal from the team', async () => {
@@ -142,7 +203,7 @@ describe.skipIf(!fixture.available)('GET /api/v1/me/permissions (real Postgres)'
     expect(narrowed.allowed).toEqual([PERMISSIONS.POST_VIEW_PRIVATE])
 
     await removeTeamMember(creator, manager, null, undefined, { granterRole: 'admin' })
-    const removed = await getPermissions(plainTextKey)
+    const removed = await get(plainTextKey, true)
     expect(removed.status).toBe(401)
     expect(await removed.json()).not.toHaveProperty('data')
   })

@@ -208,7 +208,7 @@ export async function expiry(w) {
   await check('A staged snapshot expiring before apply requires a fresh plan', async () => {
     const id = (await cli(plan('short'))).data.planId
     const changed =
-      await sql`UPDATE kv_store SET expires_at = now() - interval '1 second' WHERE key = ${'reviewed-import:' + id}`
+      await sql`UPDATE kv_store SET expires_at = now() - interval '1 second' WHERE key = ${'reviewed-import:v2:' + id}`
     assert.equal(changed.count, 1)
     const lost = await cli(apply('short'), { code: 1 })
     assert.equal(lost.error.serverCode, 'IMPORT_NOT_FOUND')
@@ -225,7 +225,7 @@ export async function expiry(w) {
   })
   await check('Completed run and reconciliation outlive the temporary preview', async () => {
     const id = (await cli(apply('clean'))).data.runId
-    await sql`DELETE FROM kv_store WHERE key = ${'reviewed-import:' + id}`
+    await sql`DELETE FROM kv_store WHERE key = ${'reviewed-import:v2:' + id}`
     assert.equal((await cli(apply('clean'))).data.runId, id)
     assert.equal((await cli(['import', 'verify', id])).meta.matched, 2)
     assert.equal((await sql`SELECT count(*)::int AS n FROM posts`)[0].n, 2)

@@ -14,6 +14,7 @@ import { isValidTypeId, type FileId, type PrincipalId } from '@quackback/ids'
 import {
   db,
   files,
+  principal,
   conversationMessages,
   eq,
   and,
@@ -82,6 +83,8 @@ export interface StoreFileInput {
   declaredType?: string | null
   source: FileSource
   uploadedById?: PrincipalId | null
+  /** Only an email reply can recheck the sender after a merge during upload. */
+  pendingEmailFiles?: FileId[]
   /**
    * The bytes are UTF-8 text this server wrote out itself (an email's body
    * kept as a file), so they are stored as plain text whatever they begin
@@ -151,24 +154,55 @@ export async function storeFile(input: StoreFileInput): Promise<FileRecord> {
 
   const sha256 = createHash('sha256').update(input.bytes).digest('hex')
   const meta: FilePreviewMeta = sniffed.macro ? { macro: true } : {}
-  const [row] = await db
-    .insert(files)
-    .values({
-      storageKey: key,
-      name,
-      contentType: sniffed.contentType,
-      declaredType: input.declaredType?.slice(0, 128) || null,
-      family: sniffed.family,
-      size,
-      sha256,
-      source: input.source,
-      uploadedById: input.uploadedById ?? null,
-      meta,
-    })
-    .returning()
+  const record: typeof files.$inferInsert = {
+    storageKey: key,
+    name,
+    contentType: sniffed.contentType,
+    declaredType: input.declaredType?.slice(0, 128) || null,
+    family: sniffed.family,
+    size,
+    sha256,
+    source: input.source,
+    uploadedById: input.uploadedById ?? null,
+    meta,
+  }
+  const sender = input.source === 'email' && input.pendingEmailFiles ? input.uploadedById : null
+  // The upload has finished. Only hold the sender while registering the
+  // file. A foreign key check alone can race a merge after it moved the
+  // other files, leaving this row without an owner when the sender goes.
+  const [row] = sender
+    ? await db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: principal.id })
+          .from(principal)
+          .where(eq(principal.id, sender))
+          .for('share')
+        // A merge finished during upload. Leave the file unattached until
+        // this delivery verifies the new owner, or the retention sweep runs.
+        if (!owner) record.uploadedById = null
+        return tx.insert(files).values(record).returning()
+      })
+    : await db.insert(files).values(record).returning()
 
+  if (sender && !row!.uploadedById) input.pendingEmailFiles!.push(row!.id)
   await queueFilePreview(row!.id)
   return row!
+}
+
+// Only IDs returned by storeFile in this delivery, never IDs from the email.
+export async function claimPendingEmailFiles(ids: FileId[], sender: PrincipalId): Promise<void> {
+  if (!ids.length) return
+  await db
+    .update(files)
+    .set({ uploadedById: sender })
+    .where(
+      and(
+        inArray(files.id, ids),
+        eq(files.source, 'email'),
+        isNull(files.uploadedById),
+        isNull(files.attachedAt)
+      )
+    )
 }
 
 /**
