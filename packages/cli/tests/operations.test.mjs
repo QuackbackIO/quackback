@@ -22,6 +22,7 @@ before(async (t) => {
         export { install } from './registry'
         export { catalog, inputs, pathNames, threadMessage } from './api/catalog'
         export { operation, listForDetail } from './api/contract'
+        export { select } from './api/read'
         export { recoverWrite } from './api/recovery'
         export { Client, uncertain } from './api/client'
       `,
@@ -53,6 +54,7 @@ test('route parameters only allow dots in purpose identifiers', () => {
 
 async function invoke(args) {
   const root = new registry.Command('quackback')
+    .option('--profile <name>')
     .exitOverride()
     .configureOutput({ writeOut: () => {}, writeErr: () => {} })
   let result
@@ -94,17 +96,60 @@ async function recovery(operation, changes, origin = 'https://example.test') {
   const client = new registry.Client({ origin, key: 'synthetic-only', profile: 'work' })
   const error = registry.uncertain(path, ep.method, client.profileFlag)
   const reply = registry.threadMessage(ep)
-    ? { key: 'attempt', opts: {}, named: true, labels: new Map() }
+    ? {
+        key: 'attempt',
+        opts: { file: await file('reply.md', 'Example') },
+        named: true,
+        labels: new Map([['content', '--file']]),
+      }
     : undefined
-  return registry
+  const details = await registry
     .recoverWrite(error, client, ep, path, { ...body, ...changes }, reply)
     .catch((e) => {
       assert.equal(e.code, 'outcome_unknown')
       return e.details
     })
+  const { hint, checkCommand, retryCommand } = details
+  if (checkCommand) {
+    assert.ok(checkCommand.endsWith(' --profile work'), ep.key)
+    assert.ok(hint.includes(checkCommand), ep.key)
+    assert.doesNotMatch(checkCommand, /[$"{}]/, ep.key)
+  }
+  if (retryCommand) assert.ok(hint.includes(retryCommand), ep.key)
+  for (const part of hint.split('quackback ').slice(1)) {
+    const command = part.match(/^.*? --profile work\b/)?.[0]
+    assert.ok(command, ep.key + ' -> ' + part)
+    const args = command
+      .replace('"$POST_ID"', id('post'))
+      .replace('"$MONITOR_ID"', id('status_component'))
+      .replace('"$CONVERSATION_ID"', id('conversation'))
+      .split(' ')
+    const name = args.slice(0, 2).join(' ')
+    const spec = specs.find((s) => s.path === name)
+    assert.ok(spec, command)
+    if (checkCommand === 'quackback ' + command) assert.equal(spec.effect, 'read', command)
+    const read = [...registry.catalog.values()].find((r) => (r.command ?? r.via) === name)
+    assert.ok(read, command)
+    const expected = request(read).args
+    assert.deepEqual(args.slice(2, 2 + expected.length), expected, command)
+    const index = args.indexOf('--fields')
+    if (['list', 'get'].includes(args[1]) || name === 'email log') {
+      assert.ok(index > 0, command)
+      const fields = registry.select(spec.fields, args[index + 1])
+      if (spec.fields.includes('id')) assert.equal(fields[0], 'id', command)
+      for (const field of Object.keys({ ...body, ...changes })) {
+        if (spec.fields.includes(field) && !read.privateFields?.includes(field))
+          assert.ok(fields.includes(field), command + ' missing ' + field)
+      }
+    }
+    if (read.via)
+      await assert.rejects(invoke([...args, '--help']), { code: 'commander.helpDisplayed' })
+    else assert.equal((await invoke([...args, '--dry-run'])).meta.sent, false, command)
+  }
+  return details
 }
 
-test('every recovery check is a registered read with concrete arguments', async (t) => {
+test('every recovery command parses offline with the selected profile', async (t) => {
   const { origin } = await mock(t, (_, send) => send({}, 403))
   let checked = 0
   let writes = 0
@@ -112,67 +157,54 @@ test('every recovery check is a registered read with concrete arguments', async 
     if (ep.effect !== 'write' || ep.dedicated) continue
     writes++
     const { checkCommand, hint } = await recovery(ep, {}, origin)
-    if (!checkCommand) continue
-    checked++
-    assert.ok(hint.includes(checkCommand), ep.key)
-    assert.ok(checkCommand.endsWith(' --profile work'), ep.key)
-    assert.doesNotMatch(checkCommand, /[$"{}]/, ep.key)
-    const [bin, group, action, ...args] = checkCommand.split(' ')
-    assert.equal(bin, 'quackback')
-    const name = group + ' ' + action
-    const spec = specs.find((s) => s.path === name)
-    assert.equal(spec?.effect, 'read', ep.key + ' -> ' + name)
-    if (name === 'api get') {
-      const key = registry.operation('GET', args[0])
-      assert.equal(registry.catalog.get(key).effect, 'read', ep.key)
-      continue
-    }
-    const read = [...registry.catalog.values()].find((r) => (r.command ?? r.via) === name)
-    assert.equal(read?.method, 'GET', ep.key)
-    assert.equal(
-      registry.inputs(read).some((i) => i.required),
-      false,
-      ep.key
+    if (checkCommand) checked++
+    if (checkCommand && !registry.threadMessage(ep))
+      assert.match(hint, /Retry only if you confirm it was not saved\.$/, ep.key)
+    if (
+      !registry.threadMessage(ep) &&
+      ep.method === 'POST' &&
+      ep.success.includes(201) &&
+      ep.fields.includes('id')
     )
-    const expected = request(read).args
-    assert.deepEqual(args.splice(0, expected.length), expected, ep.key)
-    assert.deepEqual(args.splice(-2), ['--profile', 'work'])
-    while (args.length) {
-      const [flag, value] = args.splice(0, 2)
-      assert.ok(
-        spec.options.some(([option]) => option.split(' ')[0] === flag),
-        checkCommand
-      )
-      assert.ok(value, checkCommand)
-      if (flag === '--fields')
-        for (const field of value.split(',')) assert.ok(spec.fields.includes(field), checkCommand)
-    }
+      assert.match(hint, /second record/i, ep.key)
   }
+  const macro = await recovery('conversations bulk', { action: { type: 'macro' } })
+  assert.match(macro.hint, /quackback conversations messages/)
   assert.ok(checked > 0)
   t.diagnostic(checked + ' of ' + writes + ' direct writes have a check')
 })
 
+const emailLog = 'email log --fields id,direction,emailType,status,createdAt'
+const portalList = 'portal-invitations list --fields id,email,status,lastSentAt --all --limit 100'
+const invitationList = 'invitations list --fields id,email,lastSentAt'
+const conversationState = 'conversations get ' + id('conversation') + ' --fields id,status'
+const incident = 'incidents get ' + id('status_incident') + ' --fields id,status,updates'
+
 for (const [name, check, changes, advice] of [
-  ['invitations create', 'invitations list', {}, /link.*cannot be read back/i],
-  ['invitations resend', 'invitations list', {}, /link.*cannot be read back/i],
-  ['portal-invitations create', 'portal-invitations list', {}, /each|every/i],
-  ['portal-invitations resend', 'portal-invitations list', {}, /invitation again/i],
-  ['email test', 'email log', {}, /email again.*inbox/i],
-  ['email test-address', 'email log', {}, /email again.*inbox/i],
+  ['invitations create', invitationList, {}, /link.*cannot be read back/i],
+  ['invitations resend', invitationList, {}, /link.*cannot be read back/i],
+  ['portal-invitations create', portalList, {}, /each.*invitation ID/i],
+  ['portal-invitations resend', portalList, {}, new RegExp(id('invite'))],
+  ['email test', emailLog, {}, /email again.*inbox/i],
+  ['email test-address', emailLog, {}, /email again.*inbox/i],
+  ['widget send-instructions', null, {}, /ask the recipient/i],
   ['integrations connect', null, { sendTest: true }, /provider|destination/i],
   ['incidents retry-replies', 'incidents conversations ' + id('status_incident')],
   ['downtimes retry-replies', 'downtimes conversations ' + id('status_downtime')],
-  ['incidents create', 'incidents list', { notifySubscribers: true }],
-  ['incidents update', 'incidents get ' + id('status_incident'), { notifySubscribers: true }],
   [
-    'incidents update',
-    'incidents get ' + id('status_incident'),
-    { status: 'resolved' },
-    /replies again.*incidents conversations/i,
+    'incidents create',
+    'incidents list --fields id,kind,title,status,affectedComponents,updates',
+    { notifySubscribers: true },
   ],
+  ['incidents update', incident, { notifySubscribers: true }],
+  ['incidents update', incident, { status: 'resolved' }, /replies again.*incidents conversations/i],
   ['downtimes post', null, { notifySubscribers: true }],
   ['downtimes past-incident', null, { notifySubscribers: true }],
-  ['maintenance create', 'maintenance list', { postOnStatusPage: true }],
+  [
+    'maintenance create',
+    'maintenance list --fields id,title,monitorIds,startsOn,startTime,durationMinutes,postOnStatusPage',
+    { postOnStatusPage: true },
+  ],
   [
     'changelog create',
     'changelog list --fields id,title,content,publishedAt',
@@ -180,11 +212,11 @@ for (const [name, check, changes, advice] of [
   ],
   [
     'changelog update',
-    'changelog get ' + id('changelog'),
+    'changelog get ' + id('changelog') + ' --fields id,title,publishedAt',
     { publishedAt: '2030-01-01', notify: true },
   ],
-  ['comments create', 'comments list ' + id('post')],
-  ['messages edit', 'messages get ' + id('conversation_msg')],
+  ['comments create', 'comments list ' + id('post') + ' --fields id,content'],
+  ['messages edit', 'messages get ' + id('conversation_msg') + ' --fields id,content'],
   [
     'posts update',
     undefined,
@@ -194,12 +226,12 @@ for (const [name, check, changes, advice] of [
   ['posts bulk-status', undefined, { notifySubscribers: true }, /comments list/],
   [
     'tickets create',
-    'tickets list --fields id,title,requesterPrincipalId,createdAt',
+    'tickets list --fields id,title,type,requesterPrincipalId,createdAt',
     { type: 'customer', requesterPrincipalId: id('principal') },
     /opening message/i,
   ],
-  ['tickets status', 'tickets get ' + id('ticket')],
-  ['tickets assign', 'tickets get ' + id('ticket')],
+  ['tickets status', 'tickets get ' + id('ticket') + ' --fields id,status'],
+  ['tickets assign', 'tickets get ' + id('ticket') + ' --fields id,assigneePrincipalId'],
   ['tickets create-issue', 'tickets issues ' + id('ticket'), { message: 'include' }, /tracker/i],
   [
     'tickets bulk',
@@ -207,8 +239,8 @@ for (const [name, check, changes, advice] of [
     { action: { type: 'set_status', statusId: id('ticket_status') } },
     /email again/i,
   ],
-  ['conversations status', 'conversations messages ' + id('conversation'), { status: 'closed' }],
-  ['conversations end', 'conversations messages ' + id('conversation')],
+  ['conversations status', conversationState, { status: 'closed' }],
+  ['conversations end', conversationState],
   ['conversations bulk', null, { action: { type: 'close' } }, /messages in each conversation/i],
   ...['approve-post', 'reject-post', 'approve-comment', 'reject-comment'].map((action) => [
     'moderation ' + action,
@@ -225,6 +257,8 @@ for (const [name, check, changes, advice] of [
       if (check) assert.ok(hint.includes(checkCommand))
       assert.match(hint, /repeat.*can send.*again/i)
       if (advice) assert.match(hint, advice)
+      if (!name.startsWith('posts '))
+        assert.match(hint, /Retry only if you confirm it was not saved\.$/)
     }
   )
 }
@@ -241,6 +275,7 @@ for (const name of [
     assert.match(hint, /old .*may .*stopped working/i)
     assert.match(hint, /cannot be read back/i)
     assert.match(hint, /rotate again/i)
+    assert.ok(hint.includes('quackback ' + name + ' '))
   })
 }
 
@@ -260,8 +295,18 @@ for (const [name, advice] of [
     const { checkCommand, hint } = await recovery(name)
     assert.equal(checkCommand, undefined)
     assert.match(hint, advice)
+    if (name.startsWith('widget ') && name !== 'widget pair')
+      assert.ok(hint.includes('quackback widget secret --profile work'))
+    if (name === 'widget rotate-secret')
+      assert.ok(hint.includes('quackback widget rotate-secret --profile work'))
   })
 }
+
+test('an update can keep the current monitor URL', async () => {
+  const { hint } = await recovery('monitors update', { checkType: 'heartbeat' })
+  assert.match(hint, /only if the check type changed/i)
+  assert.match(hint, /test the current URL first.*only if it no longer works/i)
+})
 
 test('monitor creation and type changes can issue a one-time URL, including through aliases', async () => {
   for (const ep of registry.catalog.values()) {
@@ -275,9 +320,33 @@ test('monitor creation and type changes can issue a one-time URL, including thro
       const { checkCommand, hint } = await recovery(ep, { checkType })
       assert.equal(checkCommand, undefined)
       assert.match(hint, /cannot be read back/i)
-      assert.match(hint, checkType === 'heartbeat' ? /rotate-ping/ : /rotate-webhook/)
+      const rotate = checkType === 'heartbeat' ? 'rotate-ping' : 'rotate-webhook'
+      const monitor = ep.method === 'POST' ? '"$MONITOR_ID"' : id('status_component')
+      assert.ok(hint.includes('quackback monitors ' + rotate + ' ' + monitor + ' --profile work'))
+      if (ep.method === 'POST') assert.doesNotMatch(hint, /test the current URL/i)
     }
   }
+})
+
+test('resend checks identify the invitation and its last send time', async () => {
+  for (const name of ['invitations resend', 'portal-invitations resend']) {
+    const { hint } = await recovery(name)
+    assert.ok(hint.includes(id('invite')))
+    assert.match(hint, /lastSentAt/)
+  }
+})
+
+test('a second record warning distinguishes a new ID from an existing one', async () => {
+  for (const name of [
+    'boards create',
+    'comments create',
+    'roadmaps add-column',
+    'keys create',
+    'conversations create-post',
+  ])
+    assert.match((await recovery(name)).hint, /second record/i, name)
+  for (const name of ['boards delete', 'conversations status', 'tickets priority', 'keys rotate'])
+    assert.doesNotMatch((await recovery(name)).hint, /second record/i, name)
 })
 
 test('list checks include changed fields hidden by the default columns', async () => {
@@ -298,10 +367,7 @@ test('an internal ticket with a requester does not send a customer confirmation'
 test('a lost snooze status needs the conversation state', async () => {
   const ep = registry.catalog.get('POST /conversations/{conversationId}/status')
   const { checkCommand } = await recovery(ep, { status: 'snoozed' })
-  assert.equal(
-    checkCommand,
-    'quackback conversations get ' + id('conversation') + ' --profile work'
-  )
+  assert.equal(checkCommand, 'quackback ' + conversationState + ' --profile work')
 })
 
 test('only a requested test send warns about contacting the provider again', async () => {

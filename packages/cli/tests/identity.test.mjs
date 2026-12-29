@@ -459,7 +459,12 @@ if (process.platform === 'linux') {
       '--notify',
       'false',
     ]
-    const read = ['posts get "$POST_ID"', 'comments list "$POST_ID"']
+    const comments = 'comments list "$POST_ID" --fields id,content'
+    const read = [
+      'posts get "$POST_ID" --fields id,title,content,statusId,tags,ownerPrincipalId,attachments',
+      comments,
+    ]
+    const statuses = ['posts get "$POST_ID" --fields id,statusId', comments]
     const list = ['portal-invitations list --json --all --limit 100']
     for (const [http, args, suggestions, result] of [
       [404, ['portal-invitations', 'resend', invite], list],
@@ -467,10 +472,16 @@ if (process.platform === 'linux') {
       [404, update, read],
       [503, update, read],
       [200, update, read],
-      [503, batch, read],
-      [200, batch, read, { succeeded: [], failed: [] }],
-      [200, batch, read, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
-      [200, create, ['posts list']],
+      [503, batch, statuses],
+      [200, batch, statuses, { succeeded: [], failed: [] }],
+      [200, batch, statuses, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
+      [
+        200,
+        create,
+        [
+          'posts list --fields id,title,content,boardId,statusId,tags,authorName,attachments,createdAt',
+        ],
+      ],
       [503, ['exports', 'start'], ['exports list']],
       [409, ['exports', 'start'], ['exports list']],
     ]) {

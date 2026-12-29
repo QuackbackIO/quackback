@@ -221,11 +221,23 @@ test('lost and partial bulk macro results warn about duplicate sends', async (t)
 test('other writes suggest a catalog read for the affected collection or record', async (t) => {
   const { lost } = await workspace(t, (_, send) => send({}, 504))
   for (const [args, check] of [
-    [['boards', 'create', '--name', 'Test board', '--slug', 'test'], 'boards list'],
-    [['tags', 'update', id('post_tag'), '--name', 'Test'], 'tags get ' + id('post_tag')],
-    [['api', 'delete', '/boards/' + id('board')], 'boards get ' + id('board')],
-    [['comments', 'create', id('post'), '--content', content], 'comments list ' + id('post')],
-    [['tickets', 'priority', ticket, '--priority', 'high'], 'tickets get ' + ticket],
+    [
+      ['boards', 'create', '--name', 'Test board', '--slug', 'test'],
+      'boards list --fields id,name,slug',
+    ],
+    [
+      ['tags', 'update', id('post_tag'), '--name', 'Test'],
+      'tags get ' + id('post_tag') + ' --fields id,name',
+    ],
+    [['api', 'delete', '/boards/' + id('board')], 'boards get ' + id('board') + ' --fields id'],
+    [
+      ['comments', 'create', id('post'), '--content', content],
+      'comments list ' + id('post') + ' --fields id,content',
+    ],
+    [
+      ['tickets', 'priority', ticket, '--priority', 'high'],
+      'tickets get ' + ticket + ' --fields id,priority',
+    ],
   ]) {
     const { error } = await lost(args)
     assert.equal(error.checkCommand, 'quackback ' + check)
@@ -320,6 +332,7 @@ test('a lost post creation checks linked posts and warns about duplicate confirm
   ])
   assert.equal(error.checkCommand, 'quackback conversations posts ' + conversation)
   assert.match(error.hint, /can send.*again/i)
+  assert.match(error.hint, /Retry only if you confirm it was not saved\.$/)
 })
 
 for (const [args, check] of [
@@ -369,7 +382,8 @@ for (const [group, body] of [
   test(group + ' creation checks for a record with a lost secret', async (t) => {
     const { lost } = await workspace(t, (_, send) => send({}, 502))
     const { error } = await lost([group, 'create', '--data', '-'], JSON.stringify(body))
-    assert.equal(error.checkCommand, 'quackback ' + group + ' list')
+    const fields = group === 'keys' ? 'id,name,role,scopes' : 'id,events'
+    assert.equal(error.checkCommand, 'quackback ' + group + ' list --fields ' + fields)
     assert.ok(error.hint.includes(error.checkCommand))
     assert.match(error.hint, /secret.*cannot be read back/i)
     assert.match(error.hint, group === 'keys' ? /revoke.*create/i : /delete.*create/i)
@@ -481,5 +495,5 @@ test('imported monitors can be checked even though their URLs are private', asyn
     '--content',
     'name\nExample',
   ])
-  assert.equal(error.checkCommand, 'quackback monitors list')
+  assert.equal(error.checkCommand, 'quackback monitors list --fields id,name,checkType')
 })
