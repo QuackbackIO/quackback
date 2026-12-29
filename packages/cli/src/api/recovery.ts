@@ -30,7 +30,9 @@ function writeCheck(ep: Endpoint, parts: string[], fields: string[], extra?: str
     }
     const args = get.template.split('/').flatMap((p, i) => (p.startsWith('{') ? [parts[i]!] : []))
     if (/ (list|get)$/.test(command)) {
-      const changed = extra ? [...fields, ...extra] : fields.length ? fields : ep.fields
+      const changed = [...(fields.length || extra ? fields : ep.fields), ...(extra ?? [])]
+      // A deleted post or comment can still be read.
+      if (ep.method === 'DELETE') changed.push('deletedAt')
       args.push('--fields', visibleFields(get, changed).join(','))
       if (command === 'portal-invitations list') args.push('--all', '--limit', '100')
     }
@@ -99,7 +101,7 @@ function writeAdvice(ep: Endpoint, path: string, body: RecordData, flag: string)
     case 'webhooks create': {
       const remove = ep.command === 'keys create' ? 'revoke it' : 'delete it'
       return check(
-        read(),
+        read('createdAt', 'keyPrefix', 'status'),
         undefined,
         `The secret cannot be read back. If you find the new record, ${remove} and create it again.`
       )
@@ -175,7 +177,7 @@ function writeAdvice(ep: Endpoint, path: string, body: RecordData, flag: string)
       if (body.notify) return check(read(), 'subscriber email', 'Webhooks can run again.')
       break
     case 'comments create':
-      return check(read(), 'the message')
+      return check(read('replies'), 'the message')
     case 'messages edit':
       return check(read(), 'the edit', 'Check the external thread too.')
     case 'moderation approve-post':

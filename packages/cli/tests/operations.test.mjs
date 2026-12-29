@@ -215,7 +215,7 @@ for (const [name, check, changes, advice] of [
     'changelog get ' + id('changelog') + ' --fields id,title,publishedAt',
     { publishedAt: '2030-01-01', notify: true },
   ],
-  ['comments create', 'comments list ' + id('post') + ' --fields id,content'],
+  ['comments create', 'comments list ' + id('post') + ' --fields id,content,replies'],
   ['messages edit', 'messages get ' + id('conversation_msg') + ' --fields id,content'],
   [
     'posts update',

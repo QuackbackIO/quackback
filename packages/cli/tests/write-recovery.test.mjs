@@ -230,9 +230,10 @@ test('other writes suggest a catalog read for the affected collection or record'
       'tags get ' + id('post_tag') + ' --fields id,name',
     ],
     [['api', 'delete', '/boards/' + id('board')], 'boards get ' + id('board') + ' --fields id'],
+    [['posts', 'delete', id('post')], 'posts get ' + id('post') + ' --fields id,deletedAt'],
     [
       ['comments', 'create', id('post'), '--content', content],
-      'comments list ' + id('post') + ' --fields id,content',
+      'comments list ' + id('post') + ' --fields id,content,replies',
     ],
     [
       ['tickets', 'priority', ticket, '--priority', 'high'],
@@ -382,7 +383,8 @@ for (const [group, body] of [
   test(group + ' creation checks for a record with a lost secret', async (t) => {
     const { lost } = await workspace(t, (_, send) => send({}, 502))
     const { error } = await lost([group, 'create', '--data', '-'], JSON.stringify(body))
-    const fields = group === 'keys' ? 'id,name,role,scopes' : 'id,events'
+    const fields =
+      group === 'keys' ? 'id,name,role,scopes,createdAt,keyPrefix' : 'id,events,createdAt,status'
     assert.equal(error.checkCommand, 'quackback ' + group + ' list --fields ' + fields)
     assert.ok(error.hint.includes(error.checkCommand))
     assert.match(error.hint, /secret.*cannot be read back/i)
