@@ -2581,7 +2581,7 @@ export async function deleteConversationMessage(
   const lockForDelete = async (tx: Transaction) => {
     if (githubCommentId) return lockGitHubMessageForChange(tx, message, parent, actor, 'delete')
     const locked = await lockConversationForPreview(tx, conversationId)
-    const liveAccess =
+    const lockedAccess =
       locked && access.participant
         ? {
             participant: await isSharedTicketParticipant(
@@ -2591,7 +2591,7 @@ export async function deleteConversationMessage(
             ),
           }
         : access
-    if (!locked || !canDeleteMessage(actor, authored, locked, liveAccess).allowed) {
+    if (!locked || !canDeleteMessage(actor, authored, locked, lockedAccess).allowed) {
       throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
     }
     return locked

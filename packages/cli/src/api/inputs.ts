@@ -1,3 +1,4 @@
+import { checkMarkdownImages } from './markdown-images'
 import { basename } from 'node:path'
 import { lstat } from 'node:fs/promises'
 import { assetPath, assetLimit, oversizedAsset } from './asset-uploads'
@@ -664,6 +665,11 @@ export async function prepareInputs(
   }
   const problem = validate(ep.body, body, 'body', true, bodyLabel)
   if (problem) usage(problem)
+  if (typeof body.content === 'string') {
+    if (ep.command === 'articles create' || ep.command === 'articles update')
+      checkMarkdownImages(body.content, 'article')
+    if (ep.command?.startsWith('changelog ')) checkMarkdownImages(body.content, 'changelog')
+  }
   for (const [name, value] of Object.entries(body)) {
     if (owns(ep.body.properties ?? {}, name)) validateFieldId(ep, name, value, bodyLabel(name))
   }
