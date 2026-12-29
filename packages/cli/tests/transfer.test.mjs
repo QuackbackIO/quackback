@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import { mock, sandbox } from './helpers.mjs'
 import { zip } from './zip.mjs'
 
@@ -2070,6 +2071,41 @@ test('unsupported pages are listed beyond the issue cap and skipped before draft
   for (const item of omissions) assert.ok(human.stdout.includes(item.file))
 })
 
+test('skipping HTML leaves the matching Markdown identity and route available', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file('manual/guide.html', '<h1>Old</h1>')
+  await file('manual/guide.md', '# Guide')
+  await file('manual/start.md', '# Start\n\n[Guide](guide)')
+  await cli([...planArticles, '--skip-unsupported-pages'], { env })
+  const [guide, start] = state.selected.records
+  assert.equal(guide.title, 'Guide')
+  assert.deepEqual(start.links, [{ url: 'guide', target: guide.id }])
+  await file('manual/guide.mdx', '# Duplicate')
+  const duplicate = await cli([...inspectArticles, '--skip-unsupported-pages'], { env, code: 1 })
+  assert.equal(duplicate.data.issueCounts.duplicate_article_id, 1)
+  assert.equal(duplicate.data.issueCounts.ambiguous_link, 1)
+})
+
+test('skipped pages do not have to meet draft title, size and content limits', async (t) => {
+  const { file, cli, env, state } = await manual(t, 1)
+  await file('manual/empty.html', '')
+  await file('manual/large.html', '<p>' + 'x'.repeat(265537) + '</p>')
+  await file('manual/title.mdx', '# ' + 'x'.repeat(201) + '\n\n<Demo />')
+  await file('manual/long.md', '![Dot](dot.png)\n\n' + 'x'.repeat(200001))
+  const checked = await cli([...inspectArticles, '--skip-unsupported-pages'], { env })
+  assert.equal(checked.data.inventory.skippedPages, 4)
+  assert.equal(checked.data.issueCounts.article_limit, undefined)
+  assert.equal(checked.data.issueCounts.empty_article, undefined)
+  await cli([...planArticles, '--skip-unsupported-pages'], { env })
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 1']
+  )
+  const strict = await cli(inspectArticles, { env, code: 1 })
+  assert.equal(strict.data.issueCounts.article_limit, 3)
+  assert.equal(strict.data.issueCounts.empty_article, 1)
+})
+
 test('skipping pages cannot leave a dangling link or an empty plan', async (t) => {
   const { file, cli, env, calls } = await manual(t, 0)
   const args = [...planArticles, '--skip-unsupported-pages']
@@ -2101,6 +2137,33 @@ test('comments stay private and footnotes survive as text, including single-word
   assert.ok(record.content.includes('`<!-- sample -->`'))
   assert.ok(record.content.includes('\\[^1]: Example'))
   assert.ok(record.content.includes('[^more]: Some words here.'))
+})
+
+test('removing block comments keeps separate lists and indented code', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  const source =
+    '# Steps\n\n- One\n\n<!-- -->\n\n- Two\n<!-- -->\n- Three\n\n<!-- private -->\n\n    sample'
+  await file('manual/steps.md', source)
+  await cli(planArticles, { env })
+  const [record] = state.selected.records
+  const blocks = (text) =>
+    fromMarkdown(text).children.filter((node) => node.type !== 'html' && node.type !== 'definition')
+  const structure = (text) =>
+    JSON.stringify(blocks(text), (key, value) => (key === 'position' ? undefined : value))
+  assert.deepEqual(
+    blocks(source).map((node) => node.type),
+    ['heading', 'list', 'list', 'list', 'code']
+  )
+  assert.equal(structure(record.content), structure(source))
+  assert.doesNotMatch(record.content, /<!--|private/)
+  assert.deepEqual(record.links, [])
+  const broken = source + '\n\n[Missing](missing.md)'
+  await file('manual/steps.md', broken)
+  const { data } = await cli(inspectArticles, { env, code: 1 })
+  assert.equal(
+    data.issues.find((issue) => issue.code === 'broken_link').line,
+    broken.split('\n').length
+  )
 })
 
 test('source drafts are named separately from other restricted articles', async (t) => {

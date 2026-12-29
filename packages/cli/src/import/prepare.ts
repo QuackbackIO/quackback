@@ -54,7 +54,7 @@ export function selectionBlockers(scan: Scan, opts: Options) {
   if (scan.inventory.excludedPages && !opts.allowExcludedPages)
     add(
       'excluded_pages',
-      'Import each listed folder separately or use --allow-excluded-pages to leave it out.'
+      'Review the excluded pages. Adjust the selection or use --allow-excluded-pages to leave them out.'
     )
   if (scan.counts.html_conversion && !opts.skipUnsupportedPages)
     add(

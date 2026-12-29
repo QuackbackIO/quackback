@@ -250,7 +250,6 @@ for (const [args, asset] of [
   [['changelog', 'create', '--title', 'Changes'], 'changelog-image'],
   [['changelog', 'update', entry], 'changelog-image'],
   [['changelog', 'translate', entry, 'fr', '--title', 'Changes'], 'changelog-image'],
-  [['changelog', 'publish', '--title', 'Changes', '--key', 'project@v1'], 'changelog-image'],
 ]) {
   test(
     args.slice(0, 2).join(' ') + ' refuses local images before contacting the workspace',
@@ -266,6 +265,13 @@ for (const [args, asset] of [
     }
   )
 }
+
+test('article and changelog drafts accept inline image data', async (t) => {
+  const { json } = await workspace(t)
+  const content = '![dot](data:image/png;base64,iVBORw0KGgo=)'
+  for (const args of [patch, ['changelog', 'create', '--title', 'Changes']])
+    await json([...args, '--content', content, '--dry-run'])
+})
 
 test('Markdown image validation resolves references and ignores code and external URLs', async (t) => {
   const { calls, json } = await workspace(t)

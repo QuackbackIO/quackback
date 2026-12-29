@@ -2,12 +2,13 @@ import type { Definition, Image, Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { sanitize, usage } from '../result'
 
-export function checkMarkdownImages(content: string, kind: 'article' | 'changelog') {
+export function checkMarkdownImages(content: string, kind: 'article' | 'changelog' | 'publish') {
   if (!content.includes('![')) return
   const stack: Nodes[] = [fromMarkdown(content)]
   const definitions = new Map<string, Definition>()
   const references = new Set<string>()
   function check(node: Definition | Image) {
+    if (node.url.startsWith('/api/storage/') || /^data:image\//i.test(node.url)) return
     if (/^https?:\/\//i.test(node.url) && URL.canParse(node.url)) return
     const path = sanitize(node.url.split(/[?#]/, 1)[0]).slice(0, 250)
     usage(
@@ -16,6 +17,10 @@ export function checkMarkdownImages(content: string, kind: 'article' | 'changelo
   }
   while (stack.length) {
     const node = stack.pop()!
+    if (kind === 'publish' && (node.type === 'image' || node.type === 'imageReference'))
+      usage(
+        `Image on line ${node.position?.start.line}. Remove it or use quackback changelog create.`
+      )
     if (node.type === 'image') check(node)
     if (node.type === 'imageReference') references.add(node.identifier)
     if (node.type === 'definition' && !definitions.has(node.identifier))
