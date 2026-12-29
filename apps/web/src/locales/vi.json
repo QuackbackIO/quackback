@@ -4674,7 +4674,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Nhập URL máy chủ MCP dùng HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Nhập bearer token cho máy chủ này.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Một trình kết nối khác đã dùng tên tương tự. Hãy chọn tên khác.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Trình kết nối này đã được ủy quyền.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Máy chủ này không cho phép ứng dụng tự động đăng ký. Nếu máy chủ cung cấp mã truy cập, hãy kết nối bằng mã bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Một kỹ năng khác đã dùng tên này. Hãy chọn tên khác.",
   "admin.shell.errorNotice.code.managedSetting": "Cài đặt nhân viên AI này được quản lý bởi cấu hình triển khai của bạn.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Gói của bạn không cho phép thao tác này. Hãy nâng cấp để tiếp tục.",

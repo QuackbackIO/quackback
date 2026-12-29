@@ -4848,7 +4848,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "请输入 MCP 服务器的 HTTPS 网址",
   "admin.shell.errorNotice.code.connectorBearerRequired": "请输入此服务器的 Bearer 令牌。",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "已有连接器使用了相似的名称。请换一个名称。",
-  "admin.shell.errorNotice.code.connectorOauthReady": "此连接器已获授权。",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "此服务器不允许应用自动注册。如果它提供访问令牌，请改用 Bearer 令牌连接。",
   "admin.shell.errorNotice.code.skillDuplicateName": "已有技能使用此名称。请换一个名称。",
   "admin.shell.errorNotice.code.managedSetting": "此 AI 智能体设置由你的部署配置管理。",
   "admin.shell.errorNotice.code.tierLimitExceeded": "你的套餐不支持此操作。升级套餐即可继续。",

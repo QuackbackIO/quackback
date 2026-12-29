@@ -4674,7 +4674,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "HTTPS والا MCP سرور URL درج کریں",
   "admin.shell.errorNotice.code.connectorBearerRequired": "اس سرور کے لیے bearer ٹوکن درج کریں۔",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "ملتا جلتا نام کوئی اور کنیکٹر پہلے سے استعمال کر رہا ہے۔ کوئی الگ نام منتخب کریں۔",
-  "admin.shell.errorNotice.code.connectorOauthReady": "یہ کنیکٹر پہلے سے مجاز ہے۔",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "یہ سرور ایپس کو خودکار طور پر رجسٹر ہونے نہیں دیتا۔ اگر یہ رسائی ٹوکن فراہم کرتا ہے تو اس کے بجائے bearer ٹوکن سے جوڑیں۔",
   "admin.shell.errorNotice.code.skillDuplicateName": "یہ نام کوئی اور مہارت پہلے سے استعمال کر رہی ہے۔ کوئی الگ نام منتخب کریں۔",
   "admin.shell.errorNotice.code.managedSetting": "AI ایجنٹ کی یہ ترتیب آپ کی ڈپلائمنٹ کنفیگریشن سے منظم ہوتی ہے۔",
   "admin.shell.errorNotice.code.tierLimitExceeded": "آپ کا پلان اس کی اجازت نہیں دیتا۔ جاری رکھنے کے لیے اپ گریڈ کریں۔",

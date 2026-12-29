@@ -4848,7 +4848,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "أدخل عنوان URL بصيغة HTTPS لخادم MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "أدخل رمز Bearer لهذا الخادم.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "يستخدم موصل آخر اسمًا مشابهًا. اختر اسمًا مختلفًا.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "هذا الموصل مصرَّح له بالفعل.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "لا يسمح هذا الخادم للتطبيقات بالتسجيل تلقائيًا. إذا كان يوفّر رمز وصول، فاتصل باستخدام رمز bearer بدلًا من ذلك.",
   "admin.shell.errorNotice.code.skillDuplicateName": "تستخدم مهارة أخرى هذا الاسم بالفعل. اختر اسمًا مختلفًا.",
   "admin.shell.errorNotice.code.managedSetting": "يُدار إعداد وكيل الذكاء الاصطناعي هذا من إعدادات النشر لديك.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "خطتك لا تسمح بذلك. قم بترقية خطتك للمتابعة.",

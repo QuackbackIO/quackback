@@ -4677,7 +4677,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Vnesite URL strežnika MCP s protokolom HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Vnesite žeton bearer za ta strežnik.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Podobno ime že uporablja drug povezovalnik. Izberite drugačno ime.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ta povezovalnik je že avtoriziran.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Ta strežnik aplikacijam ne dovoljuje samodejne registracije. Če ponuja žeton za dostop, se povežite z žetonom bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "To ime že uporablja druga veščina. Izberite drugačno ime.",
   "admin.shell.errorNotice.code.managedSetting": "To nastavitev agenta AI upravlja konfiguracija vaše namestitve.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Vaš paket tega ne omogoča. Za nadaljevanje nadgradite paket.",

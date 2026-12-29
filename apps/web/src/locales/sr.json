@@ -4677,7 +4677,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Унесите HTTPS URL MCP сервера",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Унесите bearer токен за овај сервер.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Други конектор већ користи сличан назив. Изаберите другачији назив.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Овај конектор је већ ауторизован.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Овај сервер не дозвољава апликацијама да се аутоматски региструју. Ако нуди приступни токен, повежите се помоћу bearer токена.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Друга вештина већ користи овај назив. Изаберите другачији назив.",
   "admin.shell.errorNotice.code.managedSetting": "Овим подешавањем AI агента управља конфигурација ваше инсталације.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Ваш пакет ово не дозвољава. Надоградите пакет да бисте наставили.",

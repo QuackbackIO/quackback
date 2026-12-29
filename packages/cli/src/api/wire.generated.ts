@@ -5030,6 +5030,7 @@ export type IdentityResponse = {
     hosting: 'cloud' | 'self-hosted'
     browserLogin: boolean
     billing: boolean
+    subscriptionChanges: boolean
     canUpgrade: boolean
     canManageBilling: boolean
     entitlements: Record<string, boolean>

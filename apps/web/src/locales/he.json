@@ -4674,7 +4674,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "הזינו כתובת URL מסוג HTTPS של שרת MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "הזינו טוקן Bearer עבור השרת הזה.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "מחבר אחר כבר משתמש בשם דומה. בחרו שם שונה.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "המחבר הזה כבר מאושר.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "השרת הזה לא מאפשר לאפליקציות להירשם אוטומטית. אם הוא מציע אסימון גישה, אפשר להתחבר עם אסימון bearer במקום זאת.",
   "admin.shell.errorNotice.code.skillDuplicateName": "מיומנות אחרת כבר משתמשת בשם הזה. בחרו שם שונה.",
   "admin.shell.errorNotice.code.managedSetting": "ההגדרה הזו של סוכן ה-AI מנוהלת דרך הגדרות הפריסה שלכם.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "התוכנית שלכם לא מאפשרת את זה. שדרגו כדי להמשיך.",

@@ -1,7 +1,6 @@
 import type { z } from 'zod'
 import type { ConnectorId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
-import { getBaseUrl } from '@/lib/server/config'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { keyInitiator } from '../api-keys/continued-authority'
 import * as service from '../assistant/connectors/connectors.service'
@@ -124,13 +123,9 @@ export async function remove(auth: ApiAuthContext, id: string, headers: Headers)
 }
 
 export async function startConsent(auth: ApiAuthContext, id: string) {
-  const origin = new URL(getBaseUrl())
-  const request = new Request(new URL('/oauth/connector/callback', origin), {
-    headers: { host: origin.host, 'x-forwarded-proto': origin.protocol.slice(0, -1) },
-  })
   const cid = connectorId(id)
   try {
-    const result = await startConnectorOAuth(cid, request, keyInitiator(auth.apiKey), guard(auth))
+    const result = await startConnectorOAuth(cid, keyInitiator(auth.apiKey), guard(auth))
     return { id, authorizationUrl: result.authorizationUrl, expiresInSeconds: 600 }
   } catch (error) {
     if (error instanceof Error && 'statusCode' in error) throw error

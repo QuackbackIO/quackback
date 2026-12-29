@@ -4677,7 +4677,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Introduceți un URL HTTPS de server MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Introduceți un token bearer pentru acest server.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Un alt conector folosește deja un nume similar. Alegeți un nume diferit.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Acest conector este deja autorizat.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Acest server nu permite aplicațiilor să se înregistreze automat. Dacă oferă un token de acces, conectează-te cu un token bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "O altă abilitate folosește deja acest nume. Alegeți un nume diferit.",
   "admin.shell.errorNotice.code.managedSetting": "Această setare a agentului AI este gestionată prin configurația implementării.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Abonamentul dvs. nu permite acest lucru. Faceți upgrade pentru a continua.",
