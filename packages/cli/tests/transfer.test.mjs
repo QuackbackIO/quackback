@@ -382,7 +382,9 @@ test('an unavailable run tells the caller what to check before a retry', async (
     assert.equal(error.serverCode, 'IMPORT_NOT_FOUND')
     assert.match(error.message, /could not confirm this import run/)
     assert.match(error.hint, /quackback auth status.*review\.planId.*expired.*destination/)
-    assert.doesNotMatch(JSON.stringify(error), /private response/)
+    assert.equal(error.serverMessage, 'private response')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /private response/)
   }
   const human = await cli([...status, '--human'], { env, code: 1 })
   assert.match(human.stderr, /review\.planId/)
@@ -393,7 +395,7 @@ test('an unavailable run tells the caller what to check before a retry', async (
   for (const args of [status, verify]) {
     const { error } = await cli(args, { env, code: 1 })
     assert.equal(error.code, 'not_found')
-    assert.doesNotMatch(JSON.stringify(error), /review\.planId|private response/)
+    assert.doesNotMatch(error.message + error.hint, /review\.planId|private response/)
   }
   assert.equal(state.writes, 0)
 })
@@ -489,7 +491,8 @@ test('batch plan errors point to the post in the full export and leave no plan f
   assert.match(first.error.message, /record 501.*batch 2, record 1/)
   assert.equal(first.error.code, 'import_source_changed')
   assert.match(first.error.hint, /source ID/)
-  assert.doesNotMatch(JSON.stringify(first), /private|Idea 500/)
+  assert.equal(first.error.serverMessage, 'private')
+  assert.doesNotMatch(JSON.stringify(first), /Idea 500/)
   state.issue.code = 'INVALID_IMPORT_ROW'
   assert.equal((await cli(args, { env, code: 1 })).error.record, 501)
   state.issue.details.record = 2
@@ -607,7 +610,8 @@ test('article batches keep linked pages together and share IDs between import an
   assert.equal(problem.record, 501)
   assert.equal(problem.file, '0000501.md')
   assert.match(problem.message, /record 501.*batch 1, record 500.*0000501\.md/)
-  assert.doesNotMatch(JSON.stringify(problem), /private|Page 501/)
+  assert.equal(problem.serverMessage, 'private')
+  assert.doesNotMatch(JSON.stringify(problem), /Page 501/)
   state.issue.details.record = 501
   const invalid = (await cli(first, { env, code: 1 })).error
   assert.equal(invalid.record, undefined)

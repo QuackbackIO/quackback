@@ -17,14 +17,15 @@ import {
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
 import { isPathUuid, postStatusChange, subscriberImport, type Endpoint } from './catalog'
-import { connectForRead } from './identity'
+import { checkVersion } from './compatibility'
+import { connectForRead, identity } from './identity'
 import { thread } from './thread'
 import { isId } from './types'
 import { prepareInputs } from './inputs'
 import { previewFields, previewNotice, previewTarget } from './preview'
 import { requestWarnings } from './notices'
 import { target } from './plans'
-import { configDir, privateDirectory } from './profiles'
+import { configDir, connect, privateDirectory } from './profiles'
 import { roadmapPages, offsetHint } from './roadmap-pages'
 
 type RequestInput = Awaited<ReturnType<typeof prepareInputs>>
@@ -188,6 +189,11 @@ async function request(
 ): Promise<Result & { pageLimitCursor?: string }> {
   const { query, body } = input
   if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
+  if (path === '/me') {
+    const data = await identity(client)
+    checkVersion(data.api)
+    return { data }
+  }
   if (ep.pagination === 'none') {
     const result = await client.request(path, {
       method: ep.method,
@@ -465,7 +471,8 @@ export async function call(
     }
   }
   let client: Client, workspaceId: string | undefined
-  if (ep.effect === 'read')
+  if (path === '/me') client = await connect(opts)
+  else if (ep.effect === 'read')
     client = await connectForRead(opts, {
       drafts: ep.key === 'GET /help-center/articles' && query.status === 'draft',
     })
