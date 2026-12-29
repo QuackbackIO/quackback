@@ -5,6 +5,8 @@ import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
 import { connect, fileWarning, nameOf, Profiles, requireProfilesOnly } from './profiles'
 import type { Profile } from './profiles'
+import pkg from '../../package.json'
+import { apiInfo, checkVersion } from './compatibility'
 import { isId } from './types'
 import { readAssetLimits } from './asset-uploads'
 
@@ -13,34 +15,21 @@ import {
   destinationLabel,
   diagnostics,
   hostLabel,
+  knownScope,
+  readCapabilities,
   workspaceName,
   type Identity,
 } from './hosting'
 import { browserKey, destination, discover } from './login'
 
-export async function identity(client: Client, deadline?: number): Promise<Identity | null> {
-  let value
-  try {
-    value = (await client.request('/me', { deadline })).data
-  } catch (e) {
-    // Older servers route /me to the HTML fallback. With Accept:
-    // application/json it can return 406 instead of a browser's 404.
-    if (e instanceof Problem && (e.status === 404 || e.status === 406)) return null
-    throw e
-  }
+export async function identity(client: Client, deadline?: number): Promise<Identity> {
+  const value = (await client.request('/me', { deadline })).data
   if (
     !object(value) ||
     !isId(value.workspaceId, 'workspace') ||
     !isId(value.principalId, 'principal') ||
     !(value.scopePrincipalId === null || isId(value.scopePrincipalId, 'principal')) ||
-    (value.keyKind !== 'personal' && value.keyKind !== 'workspace') ||
-    !(
-      value.scopes === null ||
-      (Array.isArray(value.scopes) &&
-        value.scopes.every((s) => typeof s === 'string' && /^(read|write):[a-z_]+$/.test(s)))
-    ) ||
-    !object(value.capabilities) ||
-    Object.values(value.capabilities).some((flag) => typeof flag !== 'boolean')
+    (value.keyKind !== 'personal' && value.keyKind !== 'workspace')
   )
     throw protocolError()
   if (client.workspaceId && client.workspaceId !== value.workspaceId)
@@ -64,20 +53,33 @@ export async function identity(client: Client, deadline?: number): Promise<Ident
     assetUploadLimits: readAssetLimits(value.assetUploadLimits),
     principalId: value.principalId,
     scopePrincipalId: value.scopePrincipalId,
-    keyKind: value.keyKind as Identity['keyKind'],
-    scopes: value.scopes,
-    capabilities: value.capabilities as Record<string, boolean>,
+    keyKind: value.keyKind,
+    api: apiInfo(value.api),
+    scopes:
+      value.scopes === null
+        ? null
+        : Array.isArray(value.scopes)
+          ? [...new Set(value.scopes.filter(knownScope))]
+          : [],
+    capabilities: readCapabilities(value.capabilities),
   }
 }
 
 export async function verified(client: Client, deadline?: number) {
-  const me = await identity(client, deadline)
-  if (!me)
-    throw new Problem(
-      'identity_unavailable',
-      'This server cannot verify its workspace ID. A server with GET /me is required for named profiles and changes.'
-    )
-  return me
+  try {
+    const me = await identity(client, deadline)
+    checkVersion(me.api)
+    return me
+  } catch (e) {
+    if (e instanceof Problem && (e.code === 'not_found' || e.code === 'unsupported_response'))
+      throw new Problem(
+        'identity_unavailable',
+        'This server cannot verify its workspace ID. Profiles and changes need GET /me.',
+        1,
+        e.details
+      )
+    throw e
+  }
 }
 
 // Stored profiles are pinned to a workspace. Check once per command before
@@ -87,7 +89,7 @@ export async function connectForRead(opts: Options, { drafts = false } = {}) {
   const client = await connect(opts)
   // Restricted REST keys get the public slice even for status=draft. An
   // empty result therefore says nothing about how many drafts exist.
-  const me = client.profile ? await verified(client) : drafts ? await identity(client) : null
+  const me = client.profile || drafts ? await verified(client) : null
   if (drafts && !me?.capabilities.articleManage)
     throw new Problem(
       'draft_access_required',
@@ -100,10 +102,15 @@ export async function connectForRead(opts: Options, { drafts = false } = {}) {
   return client
 }
 
-async function check(client: Client, diagnose = false): Promise<Result> {
+async function check(
+  client: Client,
+  mode: 'status' | 'doctor' | 'version' = 'status'
+): Promise<Result> {
+  const diagnose = mode === 'doctor'
   const data = {
     ...client.destination,
     store: client.store ?? 'environment',
+    ...(mode !== 'status' ? { version: pkg.version } : {}),
     status: 'configured',
     identity: null as Identity | null,
     ...(diagnose
@@ -125,16 +132,25 @@ async function check(client: Client, diagnose = false): Promise<Result> {
   try {
     data.identity = await identity(client)
     if (diagnose) data.reachable = true
-    if (data.identity) data.status = 'verified'
+    data.status = 'verified'
+    checkVersion(data.identity.api)
   } catch (e) {
     problem = failure(e)
     if (diagnose && problem.status) data.reachable = true
     if (problem.status === 401) data.status = 'rejected'
-    else if (problem.code === 'wrong_workspace') data.status = 'mismatch'
+    else if (['wrong_workspace', 'cli_too_old', 'server_too_old'].includes(problem.code))
+      data.status = 'mismatch'
   }
   const me = data.identity
   const features = diagnose ? diagnostics(me) : undefined
+  const versionLines = [
+    'CLI version  ' + pkg.version,
+    'App version  ' + (me?.api?.appVersion ?? 'unknown'),
+    'API revision  ' + (me?.api?.revision ?? 'unknown'),
+    'Minimum CLI  ' + (me?.api?.minCliVersion ?? 'unknown'),
+  ]
   const human = [
+    ...(diagnose ? versionLines : []),
     'Workspace   ' +
       (data.status === 'rejected'
         ? data.origin
@@ -163,13 +179,11 @@ async function check(client: Client, diagnose = false): Promise<Result> {
     ...(features
       ? [
           'Compatibility  ' +
-            (me?.deployment
+            (me?.deployment?.protocol
               ? 'Workspace protocol ' + me.deployment.protocol
               : me
                 ? 'Key login with verified identity'
-                : problem
-                  ? 'Identity check failed'
-                  : 'Limited legacy reads'),
+                : 'Identity check failed'),
           ...features.map((x) => x.feature + ' · ' + x.state + ' · ' + x.reason),
         ]
       : []),
@@ -178,7 +192,7 @@ async function check(client: Client, diagnose = false): Promise<Result> {
   return {
     data: features ? { ...data, features } : data,
     meta: { verified: !!me },
-    human,
+    human: mode === 'version' ? versionLines.join('\n') : human,
     error: error?.toJSON(),
     exit: error?.exit,
   }
@@ -352,13 +366,16 @@ async function login(opts: Options): Promise<Result> {
     if (!grant) throw e
     const error = failure(e)
     throw new Problem(error.code, error.message, error.exit, {
+      ...error.details,
       retryable: false,
-      hint: 'An approved key could not be saved or verified. Revoke it in this workspace’s personal API keys before starting again.',
+      hint:
+        (error.details.hint ? error.details.hint + ' ' : '') +
+        'An approved key could not be saved or verified. Revoke it in this workspace’s personal API keys before starting again.',
     })
   }
 }
 async function doctor(opts: Options): Promise<Result> {
-  if (opts.url === undefined) return check(await connect(opts), true)
+  if (opts.url === undefined) return check(await connect(opts), 'doctor')
   requireProfilesOnly(
     'Omit --url to check the environment credentials, or unset QUACKBACK_URL and QUACKBACK_API_KEY for a public check.'
   )
@@ -682,6 +699,25 @@ export function authCommands(): Spec[] {
       ],
       example: 'quackback auth logout --profile work',
       run: (_, opts) => logout(opts),
+    },
+    {
+      path: 'version',
+      effect: 'read',
+      description: 'Show CLI and selected workspace versions',
+      example: 'quackback version',
+      async run(_, opts) {
+        try {
+          return await check(await connect(opts), 'version')
+        } catch (e) {
+          if (
+            e instanceof Problem &&
+            e.code === 'credentials_required' &&
+            profileOf(opts) === undefined
+          )
+            return { data: { version: pkg.version }, human: pkg.version }
+          throw e
+        }
+      },
     },
     {
       path: 'doctor',

@@ -3018,7 +3018,7 @@
   },
   "POST /conversations/{conversationId}/reply": {
     "summary": "Reply to a conversation",
-    "description": "Send an agent reply (visible to the visitor).",
+    "description": "Send an agent reply (visible to the visitor). With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "conversationId",
@@ -3028,6 +3028,17 @@
           "type": "string"
         },
         "description": "Conversation ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
@@ -3614,7 +3625,7 @@
   },
   "POST /tickets/{ticketId}/reply": {
     "summary": "Reply to a ticket",
-    "description": "Send a customer-visible agent reply on a ticket thread.",
+    "description": "Send a customer-visible agent reply on a ticket thread. With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "ticketId",
@@ -3624,6 +3635,17 @@
           "type": "string"
         },
         "description": "Ticket ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
