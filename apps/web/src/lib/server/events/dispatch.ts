@@ -714,9 +714,10 @@ export async function dispatchTicketReplied(
   senderType: 'agent' | 'visitor',
   title: string,
   authorName: string | null,
-  requesterPrincipalId: string | null
+  requesterPrincipalId: string | null,
+  collect?: CollectEvent
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'ticket.replied',
     data: {
@@ -729,7 +730,9 @@ export async function dispatchTicketReplied(
       authorName,
       requesterPrincipalId,
     },
-  })
+  }
+  if (collect) return collect(event)
+  await dispatchEvent(event)
 }
 
 export async function dispatchTicketExternalStatusChanged(
