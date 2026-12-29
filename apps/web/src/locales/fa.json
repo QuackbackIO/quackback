@@ -4673,7 +4673,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "URL سرور MCP با HTTPS وارد کنید",
   "admin.shell.errorNotice.code.connectorBearerRequired": "یک bearer token برای این سرور وارد کنید.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "اتصال‌دهنده دیگری از نامی مشابه استفاده می‌کند. نام متمایزی انتخاب کنید.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "این اتصال‌دهنده قبلاً مجوز گرفته است.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "این سرور به برنامه‌ها اجازهٔ ثبت خودکار نمی‌دهد. اگر توکن دسترسی ارائه می‌دهد، به‌جای آن با توکن bearer متصل شوید.",
   "admin.shell.errorNotice.code.skillDuplicateName": "مهارت دیگری از این نام استفاده می‌کند. نام متمایزی انتخاب کنید.",
   "admin.shell.errorNotice.code.managedSetting": "این تنظیم عامل هوش مصنوعی توسط پیکربندی استقرار شما مدیریت می‌شود.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "پلن شما اجازه این کار را نمی‌دهد. برای ادامه، پلن را ارتقا دهید.",

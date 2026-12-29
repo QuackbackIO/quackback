@@ -9,6 +9,7 @@ import {
   PolicyDefaultSelect,
   PolicyDial,
 } from '@/components/admin/automation/connectors/policy-dial'
+import { useOAuthResult } from '@/components/admin/settings/integrations/use-oauth-result'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
@@ -156,6 +157,7 @@ function ConnectorDetailPage() {
 
   const builtin = detail.data?.builtin
   const connector = detail.data?.connector
+  useOAuthResult('oauth', connector?.name ?? '')
 
   if (detail.isPending) {
     return (

@@ -4676,7 +4676,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "HTTPS MCP server URL manzilini kiriting",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Bu server uchun bearer token kiriting.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Boshqa konnektor allaqachon shunga oʻxshash nomdan foydalanmoqda. Boshqa nom tanlang.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Bu konnektor allaqachon avtorizatsiya qilingan.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Bu server ilovalarga avtomatik roʻyxatdan oʻtishga ruxsat bermaydi. Agar u kirish tokenini bersa, bearer token orqali ulaning.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Boshqa koʻnikma allaqachon bu nomdan foydalanmoqda. Boshqa nom tanlang.",
   "admin.shell.errorNotice.code.managedSetting": "Bu AI yordamchi sozlamasi server konfiguratsiyasi orqali boshqariladi.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Tarifingiz bunga ruxsat bermaydi. Davom etish uchun tarifni oshiring.",

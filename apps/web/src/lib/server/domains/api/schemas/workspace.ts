@@ -238,6 +238,11 @@ registerPath('/me', {
                     hosting: z.enum(['cloud', 'self-hosted']),
                     browserLogin: z.boolean(),
                     billing: z.boolean(),
+                    subscriptionChanges: z
+                      .boolean()
+                      .describe(
+                        'Whether the workspace accepts subscription changes through the API, regardless of this key’s permissions.'
+                      ),
                     canUpgrade: z.boolean(),
                     canManageBilling: z.boolean(),
                     entitlements: z.record(z.string(), z.boolean()),

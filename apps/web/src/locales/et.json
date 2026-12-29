@@ -4676,7 +4676,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Sisesta MCP-serveri HTTPS-URL",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Sisesta selle serveri Bearer-tõend.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Sarnast nime kasutab juba mõni teine konnektor. Vali erinev nimi.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "See konnektor on juba autoriseeritud.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "See server ei luba rakendustel automaatselt registreeruda. Kui see pakub pääsuluba, loo ühendus hoopis bearer-tokeniga.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Seda nime kasutab juba mõni teine oskus. Vali erinev nimi.",
   "admin.shell.errorNotice.code.managedSetting": "Seda AI-agendi seadet haldab sinu juurutuse konfiguratsioon.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Sinu pakett seda ei luba. Jätkamiseks muuda paketti.",

@@ -4673,7 +4673,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "MCP सर्वर का HTTPS URL डालें",
   "admin.shell.errorNotice.code.connectorBearerRequired": "इस सर्वर के लिए bearer टोकन डालें।",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "मिलता-जुलता नाम पहले से किसी दूसरे कनेक्टर का है। कोई अलग नाम चुनें।",
-  "admin.shell.errorNotice.code.connectorOauthReady": "यह कनेक्टर पहले से ऑथराइज़ है।",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "यह सर्वर ऐप्स को अपने आप पंजीकरण नहीं करने देता। अगर यह एक्सेस टोकन देता है, तो इसके बजाय bearer टोकन से कनेक्ट करें।",
   "admin.shell.errorNotice.code.skillDuplicateName": "यह नाम पहले से किसी दूसरी स्किल का है। कोई अलग नाम चुनें।",
   "admin.shell.errorNotice.code.managedSetting": "AI एजेंट की यह सेटिंग आपके डिप्लॉयमेंट कॉन्फ़िगरेशन से मैनेज होती है।",
   "admin.shell.errorNotice.code.tierLimitExceeded": "आपका प्लान इसकी अनुमति नहीं देता। जारी रखने के लिए अपग्रेड करें।",

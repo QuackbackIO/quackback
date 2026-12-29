@@ -4815,7 +4815,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Введите HTTPS-адрес MCP-сервера",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Введите Bearer-токен для этого сервера.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Другой коннектор уже использует похожее название. Выберите другое название.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Этот коннектор уже авторизован.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Этот сервер не позволяет приложениям регистрироваться автоматически. Если он выдаёт токен доступа, подключитесь с помощью bearer-токена.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Другая процедура уже использует это название. Выберите другое название.",
   "admin.shell.errorNotice.code.managedSetting": "Этой настройкой ИИ-агента управляет конфигурация вашего развёртывания.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Ваш тариф этого не позволяет. Перейдите на более высокий тариф, чтобы продолжить.",

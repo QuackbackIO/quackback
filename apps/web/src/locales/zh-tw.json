@@ -4815,7 +4815,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "請輸入 MCP 伺服器的 HTTPS 網址",
   "admin.shell.errorNotice.code.connectorBearerRequired": "請輸入此伺服器的 Bearer 權杖。",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "已有連接器使用了相似的名稱。請換一個名稱。",
-  "admin.shell.errorNotice.code.connectorOauthReady": "此連接器已獲授權。",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "此伺服器不允許應用程式自動註冊。如果它提供存取權杖，請改用 Bearer 權杖連接。",
   "admin.shell.errorNotice.code.skillDuplicateName": "已有技能使用此名稱。請換一個名稱。",
   "admin.shell.errorNotice.code.managedSetting": "此 AI 代理設定由你的部署設定管理。",
   "admin.shell.errorNotice.code.tierLimitExceeded": "你的方案不支援此操作。升級方案即可繼續。",

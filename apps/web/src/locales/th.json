@@ -4815,7 +4815,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "ป้อน URL แบบ HTTPS ของเซิร์ฟเวอร์ MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "ป้อนโทเค็น Bearer สำหรับเซิร์ฟเวอร์นี้",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "มีตัวเชื่อมต่ออื่นใช้ชื่อคล้ายกันอยู่แล้ว เลือกชื่ออื่น",
-  "admin.shell.errorNotice.code.connectorOauthReady": "ตัวเชื่อมต่อนี้ได้รับอนุญาตแล้ว",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "เซิร์ฟเวอร์นี้ไม่อนุญาตให้แอปลงทะเบียนโดยอัตโนมัติ หากมีโทเค็นการเข้าถึงให้ ให้เชื่อมต่อด้วยโทเค็น bearer แทน",
   "admin.shell.errorNotice.code.skillDuplicateName": "มีทักษะอื่นใช้ชื่อนี้อยู่แล้ว เลือกชื่ออื่น",
   "admin.shell.errorNotice.code.managedSetting": "การตั้งค่าเอเจนต์ AI นี้จัดการโดยการกำหนดค่าการติดตั้งของคุณ",
   "admin.shell.errorNotice.code.tierLimitExceeded": "แพ็กเกจของคุณไม่รองรับการดำเนินการนี้ อัปเกรดแพ็กเกจของคุณเพื่อดำเนินการต่อ",
