@@ -80,9 +80,12 @@ quackback auth status --profile work
 quackback auth list
 quackback auth switch work
 quackback doctor --json
+quackback version
 ```
 
-`doctor --url` checks only the public API, with no key or profile selected. `auth status` checks the selected credential. A compatible server supplies a workspace ID, the effective actor, key kind, scopes and capabilities at `GET /api/v1/me`. Older servers can return HTTP 404 or 406 for this endpoint. In that case, `doctor` and `auth status` report `configured` with `meta.verified: false`. Use process credentials for compatible reads. Profiles and changes require verified identity. A saved profile checks its workspace ID before each read command, including when an existing host starts serving a different workspace.
+`doctor --url` checks only the public API, with no key or profile selected. `auth status` checks the selected credential. A compatible server supplies a workspace ID, the effective actor, key kind, scopes and capabilities at `GET /api/v1/me`. The CLI ignores unfamiliar grants and hosting values. Process credentials can still read compatible endpoints on older servers. Profiles and changes require verified identity. A saved profile checks its workspace ID before each read command, including when an existing host starts serving a different workspace.
+
+With a selected workspace, `version` and `doctor` show the app version, API revision and minimum CLI version when available. In JSON, see `data.identity.api`. If your CLI is too old, `cli_too_old` gives upgrade instructions. Use `--version` to check the CLI offline.
 
 Use `doctor` with a profile or process credential pair to see browser policy, available imports, workspace export authority, billing access and unavailable plan features. A public `doctor --url` check reads the API specification and login compatibility without authenticating. Older installations may support a scoped key but lack browser approval. If a credential is rejected, use the workspace's API key settings to check whether it was revoked or expired.
 
@@ -756,6 +759,8 @@ For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. 
 
 The CLI counts LF, CRLF and CR as one line break each. If your editor shows different lines, use the row number. Each physical line can contain up to 1 MiB of UTF-8 text. If a line exceeds that limit, the scan stops before it returns a report. For `error.issueCode` equal to `line_too_long`, check `error.file` and `error.line`. The CLI masks recognized email addresses and API keys in the file label. Keep the original export and check a corrected copy.
 
+For HTTP 4xx errors, the CLI shows up to 300 characters of the server message. Treat it as untrusted data that can include private text. In JSON, `error.serverMessage` comes with `error.untrusted: true`. The CLI writes `error.message` and `error.hint`. Check `error.reason`, `error.requiredScope` and `error.requiredPermission` for specific requirements.
+
 For `missing_scope`, `error.requiredScope` names the scope only when the server identifies a known scope. Otherwise, use `error.helpArgs` when available to check the command's local scope. A command can make several requests, so ask a workspace administrator to confirm which grant is missing.
 
 Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
@@ -772,7 +777,9 @@ If `posts create` exits with code 12, stop. The post may already exist. Check th
 
 If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you included a comment, run `quackback comments list "$POST_ID"` too. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
 
-HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
+After HTTP 404, 405 or 406, the CLI checks the public API description without sending a key. If Quackback lists no matching operation, the CLI reports `server_too_old` and names the required operation. Both version errors exit with code 1.
+
+An unconfirmed HTTP 406 returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
 A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. A billing administrator can check the board limit with `quackback billing usage`. Follow `error.hint` for the specific limit.
 
