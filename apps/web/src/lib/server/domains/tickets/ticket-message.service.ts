@@ -70,6 +70,7 @@
 import {
   db,
   conversationMessages,
+  principal,
   tickets,
   eq,
   type Ticket,
@@ -313,6 +314,13 @@ export async function insertTicketMessage(
 
   const views = opts.agentReply ? (await loadAuthorAudiences([principalId])).get(principalId) : null
   const { row, reply, ticket, firstResponse } = await db.transaction(async (tx) => {
+    // Deleting a person locks them first and then their tickets, so take the
+    // author's lock before the ticket's.
+    await tx
+      .select({ id: principal.id })
+      .from(principal)
+      .where(eq(principal.id, principalId))
+      .for('key share')
     // Take the first-response lock before the insert's foreign key takes
     // KEY SHARE. Otherwise overlapping sends can deadlock upgrading it.
     await tx
