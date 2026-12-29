@@ -4632,7 +4632,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Angiv en HTTPS-URL til en MCP-server",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Angiv et bearer-token til denne server.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "En anden connector bruger allerede et lignende navn. Vælg et andet navn.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Denne connector er allerede godkendt.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Denne server lader ikke apps registrere sig automatisk. Hvis den tilbyder et adgangstoken, kan du oprette forbindelse med et bearer-token i stedet.",
   "admin.shell.errorNotice.code.skillDuplicateName": "En anden skill bruger allerede dette navn. Vælg et andet navn.",
   "admin.shell.errorNotice.code.managedSetting": "Denne indstilling for AI-agenten styres af din installations konfiguration.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Din plan tillader ikke dette. Opgrader for at fortsætte.",
