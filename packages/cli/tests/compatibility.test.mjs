@@ -237,10 +237,11 @@ test('server text hides URL credentials, query strings and labelled secrets', as
   const message =
     'Refused https://example.test/path?code=hidden1&next=hidden2 ' +
     'https://hidden3:hidden4@safe.test/info secret: hidden5 TOKEN=hidden6 ' +
-    'password = "hidden7 hidden8" api key: hidden9 api_key=hidden10'
+    'password = "hidden7 hidden8" api key: hidden9 api_key=hidden10 ' +
+    'postgres://user:hidden11?hidden12@db.test/a accessToken: hidden13 secret_key=hidden14'
   const { run } = await workspace(t, { status: 400, error: { message } })
   const { error } = await run(['posts', 'list'], 1)
-  assert.ok(error.serverMessage.includes('https://safe.test/info'))
+  assert.ok(error.serverMessage.includes('https://example.test/path '))
   assert.doesNotMatch(error.serverMessage, /hidden|code=|next=/)
 })
 
