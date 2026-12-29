@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "Приложение",
   "oauthDevice.ready.subtitle": "иска да влезе от ваше име",
   "oauthDevice.ready.codeLabel": "Кодът, показан на устройството ви",
+  "oauthDevice.ready.requestedFrom": "Заявка от: {device}",
   "oauthDevice.ready.warning": "Одобрявайте само ако сами сте започнали това и кодът съвпада. Който притежава кода, може да действа от ваше име.",
   "oauthDevice.ready.stayTitle": "Оставане в акаунта",
   "oauthDevice.ready.stayHint": "Позволете на {client} да подновява достъпа, без да пита отново",
