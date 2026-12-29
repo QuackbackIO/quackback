@@ -380,6 +380,22 @@ export function markdownToTiptapJsonWithReview(markdown: string) {
   return prepareForEditor(parseMarkdown(markdown, RUNTIME_CLOCK))
 }
 
+const LINE_SEPARATORS = /[\u2028\u2029]+/g
+const TASK = /(?:^|[\s>])[-+*]\s+\[[ xX]\]\s/
+
+/**
+ * The parser's patterns for a task stop at a Unicode line or paragraph
+ * separator, which text pasted from another editor can hold. The task would
+ * lose its checkbox, or all its text. In a line with a task, read a space.
+ */
+function withReadableTasks(markdown: string): string {
+  if (!/[\u2028\u2029]/.test(markdown)) return markdown
+  return markdown
+    .split('\n')
+    .map((line) => (TASK.test(line) ? line.replace(LINE_SEPARATORS, ' ') : line))
+    .join('\n')
+}
+
 function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
   if (markdown.length > MAX_PARSED_MARKDOWN_LENGTH || !fitsParser(markdown)) {
     return markdownAsPlainDoc(markdown)
@@ -389,7 +405,7 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
   try {
     doc = withRereadingLimit(
       rereadingLimit(markdown.length),
-      () => manager.parse(markdown),
+      () => manager.parse(withReadableTasks(markdown)),
       deadline
     ) as TiptapContent
   } catch (error) {

@@ -182,7 +182,7 @@ export function EmailPreview({
 
       {/* The email takes the rest of the sheet and is the only thing that scrolls,
           until a very short screen leaves it too little room. */}
-      <div className="flex min-h-72 flex-1 flex-col border-y border-border/60">
+      <div className="ph-no-capture flex min-h-72 flex-1 flex-col border-y border-border/60">
         {preview.isError ? (
           <p className="px-5 py-4 text-sm text-muted-foreground">
             {intl.formatMessage(messages.failed)}

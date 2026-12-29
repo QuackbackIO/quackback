@@ -4628,7 +4628,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Introdueix una URL HTTPS de servidor MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Introdueix un token bearer per a aquest servidor.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Un altre connector ja fa servir un nom semblant. Tria un nom diferent.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Aquest connector ja està autoritzat.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Aquest servidor no permet que les aplicacions es registrin automàticament. Si ofereix un token d’accés, connecta-t’hi amb un token bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Una altra habilitat ja fa servir aquest nom. Tria un nom diferent.",
   "admin.shell.errorNotice.code.managedSetting": "Aquesta opció de l’agent d’IA la gestiona la configuració del desplegament.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "El teu pla no ho permet. Millora el pla per continuar.",

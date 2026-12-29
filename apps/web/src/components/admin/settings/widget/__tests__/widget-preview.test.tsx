@@ -28,6 +28,12 @@ function launcher() {
 }
 
 describe('WidgetPreview', () => {
+  it('is left out of session replays by the element around it, not the frame', () => {
+    render(<WidgetPreview position="bottom-right" />)
+    const frame = screen.getByTitle('Widget preview')
+    expect(frame.parentElement!.closest('.ph-no-capture')).not.toBeNull()
+  })
+
   it('reports theme tokens from the live preview only, once its styles are ready', () => {
     const onPalette = vi.fn()
     render(<WidgetPreview position="bottom-right" onPalette={onPalette} />)
