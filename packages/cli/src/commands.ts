@@ -55,7 +55,7 @@ export function commands(root: Command): Spec[] {
       args: '<source>',
       description: 'Check an export or docs folder locally without uploading anything',
       keywords:
-        'move docs documentation feedback posts articles migrate canny csv markdown mintlify zip check files validate data offline',
+        'move docs documentation feedback posts articles migrate canny csv markdown docusaurus mintlify zip check files validate data offline',
       effect: 'offline',
       options: [
         sourceOption,
