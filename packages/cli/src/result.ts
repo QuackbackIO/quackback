@@ -166,6 +166,8 @@ export interface Options {
   updateDrafts?: boolean
   record?: string
   postsOnly?: boolean
+  allowExcludedPages?: boolean
+  skipUnsupportedPages?: boolean
   wait?: string
   key?: string
   notify?: string
