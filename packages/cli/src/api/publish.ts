@@ -54,7 +54,7 @@ async function publish(opts: Options): Promise<Result> {
     'Title      ' + sanitize(title),
     'Body       ' + content.length + ' characters · payload SHA-256 ' + payloadDigest,
   ].join('\n')
-  await confirm(summary, opts, client, [
+  await confirm({ action: 'Publish release', resource: key, summary }, opts, client, [
     'A new release publishes immediately. Repeating the same release returns its original receipt.',
     changelogNotice(!silent),
   ])
@@ -113,6 +113,7 @@ export const publishCommand: Spec = {
     yesOption,
   ],
   fields: ['key', 'id', 'publishedAt', 'payloadDigest'],
-  example: 'quackback changelog publish --key org/app@v2 --title v2 --file notes.md --yes',
+  example:
+    'quackback changelog publish --key org/app@v2 --title v2 --file notes.md --profile work --yes',
   run: (_, opts) => publish(opts),
 }

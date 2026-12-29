@@ -254,7 +254,9 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
           ]
         : []),
       ...(item.transfer === 'posts' || item.transfer === 'draft_articles'
-        ? ['Planning requires workspace access. Review the plan before applying it.']
+        ? [
+            'Planning requires workspace access. Review the plan before applying it. With --yes, select the same workspace using --profile, QUACKBACK_PROFILE or the URL and key pair.',
+          ]
         : []),
       ...item.references,
     ].join('\n'),
@@ -266,7 +268,7 @@ export function guide(topic?: string, source?: string, search?: string): Result 
     return {
       data: { topics: ['import'] },
       human:
-        'Use quackback commands --search "<task>" for available commands.\nUse quackback guide import to choose a source. Inspect files locally before planning changes.\nTo run an example in a saved workspace, add --profile followed by your profile name.',
+        'Use quackback commands --search "<task>" for available commands.\nUse quackback guide import to choose a source. Inspect files locally before planning changes.\nTo run an example in a saved workspace, add --profile followed by your profile name. With --yes, use --profile, QUACKBACK_PROFILE or both QUACKBACK_URL and QUACKBACK_API_KEY.',
     }
   if (topic !== 'import') usage('Available guide: quackback guide import [source].')
   return sourceGuide(source, search)
