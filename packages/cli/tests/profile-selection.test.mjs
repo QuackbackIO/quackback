@@ -28,8 +28,10 @@ async function workspace(t, name, hosting) {
       entitlements: {},
     },
   }
-  const server = await mock(t, ({ url, headers }, send) => {
+  const server = await mock(t, ({ method, url, headers }, send) => {
     if (url.pathname === '/api/cli') return send({}, 403)
+    if (method === 'DELETE' && url.pathname === '/api/v1/posts/' + id('post'))
+      return send(null, 204)
     assert.equal(url.pathname, '/api/v1/me')
     assert.equal(headers.authorization, 'Bearer qb_SYNTHETIC_LOGIN')
     send({ data })
@@ -38,6 +40,98 @@ async function workspace(t, name, hosting) {
 }
 
 if (process.platform === 'linux') {
+  test('unattended writes require a workspace before contacting either saved server', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    const stage = await workspace(t, 'stage', 'cloud')
+    for (const w of [work, stage]) {
+      await cli([...w.login, '--with-token'], { input, env: store })
+      w.calls.length = 0
+    }
+    const args = ['posts', 'delete', id('post')]
+    for (const command of [args, ['api', 'delete', '/posts/' + id('post')], ['exports', 'start']]) {
+      const { error } = await cli([...command, '--yes'], { env: store, code: 3 })
+      assert.equal(error.code, 'workspace_required')
+      assert.match(error.message, /--profile work, or set QUACKBACK_PROFILE/)
+    }
+    assert.equal((await cli([...args, '--dry-run'], { env: store })).meta.sent, false)
+    assert.deepEqual([work.calls.length, stage.calls.length], [0, 0])
+    assert.equal((await cli(['auth', 'status'], { env: store })).data.origin, work.origin)
+    await cli([...args, '--yes', '--profile', 'stage'], { env: store })
+    await cli([...args, '--yes'], { env: { ...store, QUACKBACK_PROFILE: 'work' } })
+    assert.deepEqual(
+      work.calls.map((c) => c.method),
+      ['GET', 'GET', 'DELETE']
+    )
+    assert.deepEqual(
+      stage.calls.map((c) => c.method),
+      ['GET', 'DELETE']
+    )
+  })
+
+  test('approval names the same record and verified workspace as the default prompt', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    work.data.workspaceName = 'Green\x1b\n\u202eRoom'
+    await cli([...work.login, '--with-token'], { input, env: store })
+    const args = ['posts', 'delete', id('post')]
+    const { error } = await cli([...args, '--json'], { env: store, code: 3 })
+    assert.equal(error.code, 'confirmation_required')
+    assert.equal(error.action, 'Delete a post')
+    assert.equal(error.resource, '/posts/' + id('post'))
+    assert.ok(error.workspace.includes('Green Room'))
+    assert.equal(error.origin, work.origin)
+    assert.deepEqual(error.approvalArgs, ['--profile', 'work', '--yes'])
+    const human = await cli([...args, '--human', '--no-input'], { env: store, code: 3 })
+    assert.match(human.stderr, /Not sent\. This would delete a post.*post_.*Green Room/)
+    assert.ok(human.stderr.includes(work.origin))
+    assert.match(human.stderr, /Ask the workspace owner.*add --profile work --yes/)
+    assert.doesNotMatch(JSON.stringify(error) + human.stderr, /qb_SYNTHETIC|\x1b|\u202e|\\u001b/)
+    const prompt = await cli([...args, '--human'], { env: terminal, input: 'no\n', code: 3 })
+    assert.ok(prompt.stderr.includes(error.workspace))
+    assert.ok(prompt.stderr.includes(error.resource))
+    assert.match(prompt.stderr, /Continue.*cancelled/s)
+    assert.ok(work.calls.every((call) => call.method === 'GET'))
+  })
+
+  test('new logins keep the saved default unless explicitly changed', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    const stage = await workspace(t, 'stage', 'cloud')
+    const options = { input, env: store }
+    await cli([...work.login, '--with-token'], options)
+    const saved = await cli([...stage.login, '--with-token'], options)
+    assert.equal(saved.meta.savedDefault, 'work')
+    assert.match(saved.meta.hint, /quackback auth switch stage/)
+    await cli(['auth', 'logout', '--profile', 'work'], { env: store })
+    const again = await cli([...work.login, '--with-token'], options)
+    assert.equal(again.meta.savedDefault, 'work')
+  })
+
+  test('a key-like default stays out of workspace and approval advice', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'qb_PRIVATE', 'self-hosted')
+    work.data.workspaceName = 'Sample'
+    await cli([...work.login, '--with-token'], { input, env: store })
+    const args = ['posts', 'delete', id('post')]
+    for (const flags of [[], ['--yes']]) {
+      const { error } = await cli([...args, ...flags], { env: store, code: 3 })
+      assert.match(error.message, /--profile "<name>"/)
+      assert.doesNotMatch(JSON.stringify(error), /qb_PRIVATE|qb_SYNTHETIC/)
+    }
+  })
+
+  test('explicit profile approval only needs the missing flag', async (t) => {
+    const { cli } = await sandbox(t)
+    const work = await workspace(t, 'work', 'self-hosted')
+    await cli([...work.login, '--with-token'], { input, env: store })
+    const args = ['posts', 'delete', id('post'), '--profile', 'work']
+    const { error } = await cli(args, { env: store, code: 3 })
+    assert.deepEqual(error.approvalArgs, ['--yes'])
+    assert.match(error.message, /add --yes/)
+    assert.equal(work.calls.filter((c) => c.method === 'DELETE').length, 0)
+  })
+
   test('a failed key or profile save keeps the old login and a cleanup error reports the new one', async (t) => {
     const { cli, cwd } = await sandbox(t)
     const work = await workspace(t, 'work', 'self-hosted')
@@ -68,7 +162,9 @@ if (process.platform === 'linux') {
     const work = await workspace(t, 'work', 'cloud')
     const stage = await workspace(t, 'stage', 'self-hosted')
     const options = { input, env: store }
-    for (const w of [work, stage]) await cli([...w.login, '--with-token'], options)
+    await cli([...work.login, '--with-token'], options)
+    const saved = await cli([...stage.login, '--with-token', '--default'], options)
+    assert.equal(saved.meta.savedDefault, 'stage')
     const args = [...work.login, '--replace', '--with-token']
     const replaced = await cli(args, { input, env: { ...store, QUACKBACK_PROFILE: 'work' } })
     assert.equal(replaced.data.profile, 'work')
@@ -102,6 +198,11 @@ if (process.platform === 'linux') {
       const result = await cli([...args, ...extra], { ...options, code: 2 })
       assert.match(result.error.message, /--profile.*--url/)
     }
+    const conflict = await cli([...work.login, '--with-token', '--replace', '--default'], {
+      ...options,
+      code: 2,
+    })
+    assert.match(conflict.error.message, /--default.*--replace/)
     const missing = await cli([...other.login, '--replace', '--with-token'], {
       ...options,
       code: 3,
@@ -155,7 +256,9 @@ if (process.platform === 'linux') {
     const first = await cli([...prod.login, '--with-token'], { input, env: store })
     assert.equal(first.meta.savedDefault, 'production')
     const login = await cli([...stage.login, '--with-token', '--human'], { input, env })
-    assert.match(login.stdout, /Saved default profile staging.*Self-hosted/)
+    assert.match(login.stdout, /Saved profile staging.*Self-hosted/)
+    assert.match(login.stdout, /Saved default  production/)
+    assert.match(login.stdout, /quackback auth switch staging/)
     assert.match(login.stdout, /QUACKBACK_PROFILE selects production/)
     await cli(['auth', 'switch', 'production'])
     const args = ['auth', 'switch', 'staging']

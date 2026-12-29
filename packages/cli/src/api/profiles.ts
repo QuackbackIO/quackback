@@ -7,7 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
 import { isId } from './types'
 import { digest, FileReplaced, readFileBytes, readJson, writeNew } from '../files'
-import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
+import { hasEnvironmentKeyOrUrl, profileArgument, profileOf } from '../selection'
 import { object, Problem, usage, type Options } from '../result'
 
 import { isHosting, workspaceName, type Hosting } from './hosting'
@@ -420,7 +420,8 @@ export class Profiles {
   async saveLogin(
     name: string,
     creds: Credentials & { workspaceId: string; issued?: 'browser' } & Display,
-    previous?: Profile
+    previous?: Profile,
+    makeDefault = false
   ) {
     if (!isId(creds.workspaceId, 'workspace')) invalidConfig()
     return this.update(async (state, save) => {
@@ -464,7 +465,7 @@ export class Profiles {
       if (current) state.profiles[index] = profile
       else {
         state.profiles.push(profile)
-        state.active = name
+        if (!state.active || makeDefault) state.active = name
       }
       const key = tokenOf(creds.key)
       try {
@@ -579,6 +580,22 @@ export function requireProfilesOnly(
 export async function connect(opts: Options) {
   const { QUACKBACK_URL: origin, QUACKBACK_API_KEY: key } = process.env
   const profile = profileOf(opts)
+  if (opts.yes && !profile && (!origin || !key)) {
+    const { active } = await new Profiles().read()
+    const pair = hasEnvironmentKeyOrUrl()
+      ? 'Set QUACKBACK_URL and QUACKBACK_API_KEY together or unset both to use a profile. '
+      : ''
+    throw new Problem(
+      'workspace_required',
+      'Choose the workspace for this change. ' +
+        pair +
+        (active
+          ? 'Add --profile ' + profileArgument(active, key) + ', or set QUACKBACK_PROFILE.'
+          : 'Select a saved profile with --profile or QUACKBACK_PROFILE.' +
+            (pair ? '' : ' Or set QUACKBACK_URL and QUACKBACK_API_KEY together.')),
+      3
+    )
+  }
   if (hasEnvironmentKeyOrUrl()) {
     if (!origin || !key) usage('QUACKBACK_URL and QUACKBACK_API_KEY must be set together.')
     if (profile !== undefined)

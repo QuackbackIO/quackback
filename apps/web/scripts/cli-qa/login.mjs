@@ -192,10 +192,15 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
     if (!interrupt && journey === 'wizard') {
       step('hosting choice at terminal')
       await until(/Choose hosting \[1\/2\]/)
-      assert.match(output, /Cloud \(default\)/)
+      assert.match(output, /1  Cloud/)
+      assert.doesNotMatch(output, /Cloud \(default\)/)
       assert.match(output, /Self-hosted/)
       assert.equal(terminalLinks(output).length, 0)
-      child.stdin.write(hosting === 'cloud' ? '\n' : '2\n')
+      child.stdin.write('\n')
+      await until(/Choose a listed option[\s\S]*Choose hosting/)
+      assert.doesNotMatch(output, /Cloud workspace/)
+      assert.equal(terminalLinks(output).length, 0)
+      child.stdin.write(hosting === 'cloud' ? '1\n' : '2\n')
     }
     if (!interrupt && hosting === 'cloud') {
       step('Cloud workspace selection')

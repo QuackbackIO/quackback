@@ -113,7 +113,7 @@ test('a bad binding only blocks use of that key', posix, async (t) => {
   const { login, run, profiles, calls } = await workspace(t)
   const lab = ['--profile', 'lab']
   await login(['--store', 'file', ...lab])
-  await login(['--store', 'file'])
+  await login(['--store', 'file', '--default'])
   const state = JSON.parse(await readFile(profiles, 'utf8'))
   state.profiles[0].binding = 'changed'
   await writeFile(profiles, JSON.stringify(state))

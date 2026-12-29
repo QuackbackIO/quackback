@@ -163,8 +163,8 @@ if (process.platform === 'linux') {
       send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
     )
     for (const [profile, server] of [
-      [name, selected],
       ['other', other],
+      [name, selected],
     ])
       await cli(['auth', 'login', '--profile', profile, '--url', server.origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -368,8 +368,8 @@ if (process.platform === 'linux') {
       send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
     )
     for (const [name, server] of [
-      ['work', selected],
       ['work.', other],
+      ['work', selected],
     ])
       await cli(['auth', 'login', '--profile', name, '--url', server.origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -759,6 +759,7 @@ test('key replacement commits one verified local entry and rejects an outdated s
   const second = { ...first, key: 'qb_SYNTHETIC_SECOND' }
   await profiles.saveLogin('team', first)
   await profiles.saveLogin('other', first)
+  await profiles.select('other')
   await profiles.forget('other')
   events.length = 0
   const selected = await profiles.forReplacement('team', origin)
@@ -857,6 +858,8 @@ test('named profiles switch and log out locally without storing API keys or reta
   const workspaceId = identity.workspaceId
   await storage.saveLogin('a', { origin: 'https://first.example', key, workspaceId })
   await storage.saveLogin('b', { origin: 'https://second.example', key, workspaceId })
+  assert.equal((await storage.client()).origin, 'https://first.example')
+  await storage.select('b')
   assert.equal((await storage.client()).origin, 'https://second.example')
   assert.equal((await storage.client('a')).origin, 'https://first.example')
   await assert.rejects(
@@ -1350,6 +1353,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   const refused = await cli(apply, { env, code: 3 })
   assert.equal(refused.error.code, 'confirmation_required')
   assert.equal(refused.error.warnings, undefined)
+  assert.equal(refused.error.resource, 'messenger')
   assert.doesNotMatch(JSON.stringify(refused.error), /Welcome|Hello/)
   assert.equal(state.writes, 0)
   const result = await cli([...apply, '--yes'], { env })
@@ -1364,6 +1368,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.equal(check.url.search, '?dry_run=true')
   const previewUndo = await cli(undo, { env, code: 3 })
   assert.equal(previewUndo.error.code, 'confirmation_required')
+  assert.equal(previewUndo.error.resource, audit)
   assert.match(previewUndo.error.warnings[0], /messenger\.welcomeMessage/)
   assert.doesNotMatch(JSON.stringify(previewUndo.error), /Welcome|Hello/)
   assert.ok(!calls.some((call) => call.method === 'POST'))
