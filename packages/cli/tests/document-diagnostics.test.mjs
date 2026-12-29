@@ -17,7 +17,7 @@ const map = {
 
 test('one offline check locates every kind of static page blocker without copying the content', async (t) => {
   const { file, cli, cwd } = await sandbox(t)
-  await file('manual/a.md', '---\ntitle: Intro\n---\n# Intro\n\n<!-- private comment -->')
+  await file('manual/a.md', '---\ntitle: Intro\n---\n# Intro\n\n<b>private text</b>')
   await file('manual/b.md', '# Images\n![Customer](example.png)')
   await file('manual/c.md', '# Attachments\n\n[Private label](attachment.pdf)')
   await file('manual/example.png', 'synthetic image')
@@ -39,7 +39,7 @@ test('one offline check locates every kind of static page blocker without copyin
   )
   const saved = await readFile(join(cwd, 'check.json'), 'utf8')
   assert.deepEqual(JSON.parse(saved).meta.planning, meta.planning)
-  assert.doesNotMatch(saved, /private comment|attachment.pdf|example.png|Private label|Customer/)
+  assert.doesNotMatch(saved, /private text|attachment.pdf|example.png|Private label|Customer/)
   const human = await cli([...inspect, '--human'], { env })
   assert.match(human.stdout, /a.md.*line 6/)
   assert.match(human.stdout, /b.md.*line 2/)
@@ -85,10 +85,7 @@ test('located warnings preserve the first hard error and are capped independentl
   await file('manual/a.md', '# Images\n![Photo](photo.png)\n[Download](terms.pdf)')
   await file('manual/photo.png', 'synthetic image')
   await file('manual/terms.pdf', 'synthetic attachment')
-  await file(
-    'manual/many.md',
-    '# Notes\n\n' + '<!-- comment -->\n\n'.repeat(105) + '[Bad](absent.md)'
-  )
+  await file('manual/many.md', '# Notes\n\n' + '<i>text</i>\n\n'.repeat(105) + '[Bad](absent.md)')
   const { data, meta, error } = await cli(inspect, { code: 1 })
   assert.equal(meta.planning.status, 'blocked')
   assert.ok(meta.planning.blockers.some((b) => b.code === 'article_markup'))
@@ -168,4 +165,28 @@ test('a remote conversion error points to the local article in the order sent fo
   }
   assert.equal(calls.filter((c) => c.method === 'POST').length, 4)
   await assert.rejects(access(join(cwd, 'plan.json')))
+})
+
+test('adjacent comments never hide markup and code examples remain literal', async (t) => {
+  const { file, cli } = await sandbox(t)
+  await file(
+    'manual/one.mdx',
+    '# Title\n\n<!-- one --> <!-- <Widget /> -->\n\n```html\n<!-- <Demo /> -->\n```'
+  )
+  const checked = await cli(inspect)
+  assert.equal(checked.meta.planning.status, 'needs_mapping')
+  assert.equal(checked.data.inventory.htmlBlocks, undefined)
+  await file('manual/two.md', '# More\n\n<!-- hidden --> <b>Visible</b>')
+  const blocked = await cli(inspect)
+  assert.deepEqual(blocked.data.omissions, [{ file: 'two.md', reasons: ['HTML comment'] }])
+})
+
+test('accepting page omissions cannot waive ordinary broken links or unrelated source problems', async (t) => {
+  const { file, cli } = await sandbox(t)
+  await file('manual/html.html', '<h1>Start</h1>')
+  await file('manual/intro.md', '# Intro\n\n[More](missing.md)')
+  const checked = await cli([...inspect, '--skip-unsupported-pages'], { code: 1 })
+  assert.equal(checked.error.issueCode, 'broken_link')
+  assert.deepEqual(checked.data.omissions, [{ file: 'html.html', reasons: ['HTML page'] }])
+  assert.equal(checked.data.coverage.skippedPages, 'Accepted with --skip-unsupported-pages.')
 })

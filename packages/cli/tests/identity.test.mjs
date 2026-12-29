@@ -715,6 +715,38 @@ async function profileFixture(t) {
   return { Profiles, verified, cwd }
 }
 
+test(
+  'file profiles expose the key only to the matching client',
+  { skip: !process.getuid },
+  async (t) => {
+    const { Profiles, cwd } = await profileFixture(t)
+    const dir = join(cwd, 'saved')
+    const profiles = new Profiles(dir)
+    const key = 'qb_PRIVATE_CREDENTIAL'
+    const origin = 'https://team.example'
+    await profiles.saveLogin('work', {
+      origin,
+      key,
+      workspaceId: identity.workspaceId,
+      store: 'file',
+    })
+    const entry = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8')).profiles[0]
+    assert.equal(entry.key, key)
+    const state = await profiles.read()
+    assert.ok(!JSON.stringify(state).includes(key))
+    const selected = state.profiles[0]
+    assert.ok(!Object.hasOwn(selected, 'key'))
+    assert.ok(!JSON.stringify(await profiles.select('work')).includes(key))
+    for (const change of [
+      { origin: 'https://other.example' },
+      { handle: 'changed' },
+      { workspaceId: 'workspace_' + '0'.repeat(26) },
+    ])
+      await assert.rejects(profiles.clientFor({ ...selected, ...change }), { code: 'config_busy' })
+    assert.ok(!JSON.stringify(await profiles.forget('work')).includes(key))
+  }
+)
+
 test('key replacement commits one verified local entry and rejects an outdated selection', async (t) => {
   const { Profiles, cwd } = await profileFixture(t)
   const vault = new Map()

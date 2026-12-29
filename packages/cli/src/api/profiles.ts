@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, rename, unlink } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { Client, originOf, tokenOf, type Credentials } from './client'
+import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
 import { isId } from './types'
-import { digest, FileReplaced, readJson, writeJson, writeNew } from '../files'
+import { digest, FileReplaced, readJson, writeNew } from '../files'
 import { hasEnvironmentKeyOrUrl, profileArgument, profileOf } from '../selection'
 import { object, Problem, usage, type Options } from '../result'
 
 import { isHosting, workspaceName, type Hosting } from './hosting'
+
+export const fileWarning =
+  'profiles.json stores your key as plain text. Anyone who can read it can use your key.'
 
 type Display = { hosting?: Hosting; workspaceName?: string }
 export type Profile = {
@@ -18,6 +21,8 @@ export type Profile = {
   origin: string
   workspaceId: string
   handle: string
+  store: Store
+  issued?: 'browser'
 } & Display
 function displayOf(input: { hosting?: unknown; workspaceName?: unknown }) {
   const name = workspaceName(input.workspaceName)
@@ -26,42 +31,56 @@ function displayOf(input: { hosting?: unknown; workspaceName?: unknown }) {
     ...(name ? { workspaceName: name } : {}),
   }
 }
-type State = { version: 1; active: string | null; profiles: Profile[] }
+type Entry = Profile & { key?: unknown; binding?: unknown }
+type State = { version: 1 | 2; active: string | null; profiles: Entry[] }
+const profileLimit = 1024 * 1024
+
+function metadata({ key: _key, binding: _binding, ...profile }: Entry): Profile {
+  return profile
+}
+function binding({ origin, handle, workspaceId }: Profile, key: string) {
+  return digest([origin, handle, workspaceId, key].join('\n'))
+}
+function requireFileStore() {
+  if (process.platform === 'win32' || !process.getuid)
+    throw new Problem(
+      'file_store_unavailable',
+      'On Windows the CLI cannot restrict profiles.json to the current user.',
+      3,
+      { hint: 'Set QUACKBACK_URL and QUACKBACK_API_KEY together instead.' }
+    )
+}
+
 function saveFailed() {
   return new Problem(
     'profile_save_failed',
     'Could not save the profile. Check free space and write access in your configuration directory.'
   )
 }
+type Item = Pick<Profile, 'origin' | 'handle' | 'name'>
 export interface SecretStore {
-  get: (profile: Profile) => Promise<string>
-  set: (profile: Profile, key: string) => Promise<void>
-  delete: (profile: Profile) => Promise<void>
+  get: (profile: Item) => Promise<string>
+  set: (profile: Item, key: string) => Promise<void>
+  delete: (profile: Item) => Promise<void>
 }
-export const unavailable = () =>
-  new Problem('keychain_unavailable', 'Could not access the OS credential store.', 3, {
+const unavailable = () =>
+  new Problem('keychain_unavailable', 'The OS credential store is locked or unavailable.', 3, {
     hint:
-      (process.platform === 'linux'
-        ? 'Unlock Secret Service and install secret-tool. '
-        : 'Saving profiles currently requires Linux. ') +
+      (process.platform === 'linux' ? 'Unlock Secret Service and install secret-tool. ' : '') +
+      (process.platform === 'win32'
+        ? ''
+        : 'To save a key in a private file, use auth login --store file. ') +
       'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
   })
 
-// Check before asking for a key or browser approval. The store can still lock later.
-export async function requireKeychain() {
+// Pass the key only over stdin. Bind each item to the origin and handle.
+function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?: string) {
   if (process.platform !== 'linux') throw unavailable()
-  await access('/usr/bin/secret-tool', constants.X_OK).catch(() => {
-    throw unavailable()
-  })
-}
-
-// Never put the key in argv, environment variables, a project or a config
-// file. Bind each keyring item to the original origin as well as its handle.
-function secretTool(action: 'store' | 'lookup' | 'clear', profile: Profile, input?: string) {
-  if (process.platform !== 'linux') throw unavailable()
+  const label =
+    input && profile.name.includes(input) ? 'Quackback CLI' : 'Quackback CLI · ' + profile.name
   const args = [
     action,
-    ...(action === 'store' ? ['--label=Quackback CLI · ' + profile.name] : []),
+    ...(action === 'store' ? ['--label=' + label] : []),
     'service',
     'quackback-cli',
     'account',
@@ -139,15 +158,40 @@ export async function privateDirectory(dir: string) {
 function invalidConfig(): never {
   throw new Problem(
     'invalid_config',
-    'The user profile configuration is unreadable or invalid. Check its format, owner and permissions.'
+    'Check the format of profiles.json. It must be a regular file owned by you with no group or other access.'
   )
 }
 
 export class Profiles {
   constructor(
     readonly dir = configDir(),
-    private readonly store: SecretStore = keychain
+    private readonly keyring: SecretStore = keychain
   ) {}
+  async checkStore(kind: Store) {
+    if (kind === 'file') {
+      requireFileStore()
+      return this.update(async () => {
+        for (const path of [this.dir, this.file])
+          await access(path, constants.W_OK).catch((e: NodeJS.ErrnoException) => {
+            if (path !== this.file || e.code !== 'ENOENT') throw saveFailed()
+          })
+      })
+    }
+    if (process.platform !== 'linux') throw unavailable()
+    const item = { name: 'store-check', handle: randomUUID(), origin: 'https://check.invalid' }
+    const value = randomUUID()
+    try {
+      await access('/usr/bin/secret-tool', constants.X_OK)
+      await this.keyring.set(item, value)
+      try {
+        if ((await this.keyring.get(item)) !== value) throw unavailable()
+      } finally {
+        await this.keyring.delete(item)
+      }
+    } catch {
+      throw unavailable()
+    }
+  }
   private get file() {
     return join(this.dir, 'profiles.json')
   }
@@ -171,24 +215,28 @@ export class Profiles {
         invalidConfig()
       await privateDirectory(this.dir)
       try {
-        return await readJson(this.file, undefined, info)
+        return await readJson(this.file, profileLimit, info)
       } catch (e) {
         if (!(e instanceof FileReplaced)) throw e
       }
     }
     throw new Problem('config_busy', 'Profiles are changing. Wait a moment and try again.')
   }
-  async read(): Promise<State> {
+  async read() {
+    const state = await this.load()
+    return { ...state, profiles: state.profiles.map(metadata) }
+  }
+  private async load(): Promise<State> {
     const state = await this.snapshot()
     if (
       !object(state) ||
-      state.version !== 1 ||
+      (state.version !== 1 && state.version !== 2) ||
       !Array.isArray(state.profiles) ||
       (state.active !== null && !validName(state.active))
     )
       invalidConfig()
     const names = new Set<string>()
-    const profiles = state.profiles.map((p: unknown) => {
+    const profiles = state.profiles.map((p: unknown): Entry => {
       if (
         !object(p) ||
         !validName(p.name) ||
@@ -196,20 +244,26 @@ export class Profiles {
         typeof p.origin !== 'string' ||
         p.origin !== originOf(p.origin) ||
         !validId(p.handle) ||
+        (p.store !== undefined && p.store !== 'file' && p.store !== 'keyring') ||
         !isId(p.workspaceId, 'workspace')
       )
         return invalidConfig()
       names.add(p.name)
-      return {
+      const profile: Profile = {
         name: p.name,
         origin: p.origin,
         handle: p.handle,
+        store: p.store ?? 'keyring',
+        issued: p.issued === 'browser' ? 'browser' : undefined,
         workspaceId: p.workspaceId,
         ...displayOf(p),
       }
+      if (profile.store === 'keyring') return profile
+      requireFileStore()
+      return { ...profile, key: p.key, binding: p.binding }
     })
     if (state.active !== null && !names.has(state.active)) invalidConfig()
-    return { version: 1, active: state.active, profiles }
+    return { version: state.version, active: state.active, profiles }
   }
   private async update<T>(change: (state: State, save: () => Promise<void>) => Promise<T>) {
     await privateDirectory(this.dir)
@@ -218,17 +272,27 @@ export class Profiles {
       await writeNew(lock, String(process.pid))
     } catch (e) {
       if (!(e instanceof Problem && e.code === 'file_exists')) throw saveFailed()
-      throw new Problem(
-        'config_busy',
-        'Another profile update may be in progress. Check profiles.json.lock and try again.'
-      )
+      const info = await lstat(lock).catch(() => null)
+      throw new Problem('config_busy', 'Another profile update may be in progress.', 1, {
+        hint:
+          info && Date.now() - info.mtimeMs > 120000
+            ? 'An interrupted command probably left this lock. If no update is running, delete ' +
+              lock
+            : 'Wait a moment and try again.',
+      })
     }
     const temp = this.file + '.' + randomUUID()
     try {
-      const state = await this.read()
+      for (const name of await readdir(this.dir))
+        if (/^profiles\.json\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(name))
+          await unlink(join(this.dir, name))
+      const state = await this.load()
       return await change(state, async () => {
         try {
-          await writeJson(temp, state)
+          state.version = state.profiles.some((p) => p.store === 'file' || p.issued) ? 2 : 1
+          const body = JSON.stringify(state, null, 2) + '\n'
+          if (Buffer.byteLength(body) > profileLimit) throw saveFailed()
+          await writeNew(temp, body)
           await rename(temp, this.file)
         } catch {
           throw saveFailed()
@@ -256,7 +320,7 @@ export class Profiles {
   }
   async saveLogin(
     name: string,
-    creds: Credentials & { workspaceId: string } & Display,
+    creds: Credentials & { workspaceId: string; issued?: 'browser' } & Display,
     previous?: Profile,
     makeDefault = false
   ) {
@@ -289,16 +353,16 @@ export class Profiles {
           'profile_exists',
           'Choose a new profile name or log out of the existing profile first.'
         )
-      const profile = {
+      const profile: Entry = {
         name,
         origin,
         workspaceId: creds.workspaceId,
         handle: randomUUID(),
+        store: creds.store ?? current?.store ?? 'keyring',
+        issued: creds.issued,
         ...(current && displayOf(current)),
         ...displayOf(creds),
       }
-      // Stage a new item. The old key stays usable until the profile file
-      // points to the verified replacement. Keep the existing default.
       if (current) state.profiles[index] = profile
       else {
         state.profiles.push(profile)
@@ -306,21 +370,22 @@ export class Profiles {
       }
       const key = tokenOf(creds.key)
       try {
-        await this.store.set(profile, key)
+        if (profile.store === 'file') {
+          requireFileStore()
+          profile.key = key
+          profile.binding = binding(profile, key)
+        } else await this.keyring.set(profile, key)
         await save()
       } catch (e) {
-        await this.store.delete(profile).catch(() => {})
+        if (profile.store === 'keyring') await this.keyring.delete(profile).catch(() => {})
         throw e
       }
       // A cleanup error after the rename must not suggest another login.
       let cleanupFailed = false
-      if (current) {
-        try {
-          await this.store.delete(current)
-        } catch {
+      if (current?.store === 'keyring')
+        await this.keyring.delete(current).catch(() => {
           cleanupFailed = true
-        }
-      }
+        })
       return {
         names: state.profiles.map((p) => p.name),
         active: state.active,
@@ -329,9 +394,17 @@ export class Profiles {
       }
     })
   }
-  private find(state: State, selected?: string) {
+  private find(state: State, selected?: string, expected?: Profile) {
     const name = selected === undefined ? state.active : nameOf(selected)
     const profile = state.profiles.find((p) => p.name === name)
+    if (
+      expected &&
+      (profile?.handle !== expected.handle ||
+        profile.origin !== expected.origin ||
+        profile.workspaceId !== expected.workspaceId ||
+        profile.store !== expected.store)
+    )
+      throw new Problem('config_busy', 'The profile changed. Check quackback auth list.')
     if (!profile)
       throw new Problem(
         'credentials_required',
@@ -347,41 +420,55 @@ export class Profiles {
       const profile = this.find(state, name)
       state.active = profile.name
       await save()
-      return { profile, names: state.profiles.map((p) => p.name) }
+      return { profile: metadata(profile), names: state.profiles.map((p) => p.name) }
     })
   }
-  async forget(name?: string) {
+  async selected(name?: string) {
+    return metadata(this.find(await this.load(), name))
+  }
+  async forget(name?: string, expected?: Profile, localOnly = false) {
     return this.update(async (state, save) => {
-      const profile = this.find(state, name)
-      await this.store.delete(profile)
+      const profile = this.find(state, name, expected)
+      let cleanupFailed = false
+      if (profile.store === 'keyring')
+        await this.keyring.delete(profile).catch((error) => {
+          if (!localOnly) throw error
+          cleanupFailed = true
+        })
       state.profiles = state.profiles.filter((p) => p !== profile)
       if (state.active === profile.name) state.active = null
       await save()
-      return profile
+      return { ...metadata(profile), cleanupFailed }
     })
   }
-  async client(selected?: string) {
-    const profile = this.find(await this.read(), selected)
+  async clientFor(profile: Profile) {
+    return this.client(profile.name, profile)
+  }
+  async client(selected?: string, expected?: Profile) {
+    const profile = this.find(await this.load(), selected, expected)
+    const { name, store, origin, workspaceId } = profile
     let key: string
-    try {
-      key = await this.store.get(profile)
-    } catch (e) {
-      // A replacement can remove the old entry after we read the file.
-      // Ask before using a key that may have a different owner or scope.
-      const current = (await this.read()).profiles.find((p) => p.name === profile.name)
-      if (current?.handle !== profile.handle)
+    if (store === 'file') {
+      if (typeof profile.key !== 'string' || profile.binding !== binding(profile, profile.key))
         throw new Problem(
-          'config_busy',
-          'The profile changed while loading its key. Check quackback auth list before trying again.'
+          'file_store_unavailable',
+          'The saved key does not match profile ' + name + '.',
+          3,
+          {
+            hint: `Run auth login --replace --profile ${name} --url ORIGIN or auth logout --local-only --profile ${name}.`,
+          }
         )
-      throw e
+      key = profile.key
+    } else {
+      try {
+        key = await this.keyring.get(profile)
+      } catch (e) {
+        // A replacement can remove the old entry after we read the file.
+        this.find(await this.load(), name, profile)
+        throw e
+      }
     }
-    return new Client({
-      profile: profile.name,
-      origin: profile.origin,
-      key,
-      workspaceId: profile.workspaceId,
-    })
+    return new Client({ profile: name, store, origin, key, workspaceId })
   }
 }
 
