@@ -353,7 +353,7 @@ describe('reviewed imports', () => {
             .set({ publishedAt: new Date() })
             .where(eq(helpCenterArticles.categoryId, categoryId))
         }
-        await plan.commit()
+        await plan.commit(new Date())
       })
     ).rejects.toMatchObject({ code })
     expect((await verifyImport(auth, id)).records).toEqual(original.records)

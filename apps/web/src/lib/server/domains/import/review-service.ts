@@ -86,15 +86,22 @@ async function context(
 }
 
 // No run, customer, taxonomy or content writes during preview. Only a bounded,
-// encrypted, workspace-scoped selection survives the request, for one hour.
+// encrypted, workspace-scoped selection survives until apply or expiry.
 export async function stageImport(auth: ApiAuthContext, input: PlanInput) {
   const ctx = await context(auth, input)
   const planId = createId('import_run')
-  const expiresAt = new Date(Date.now() + PLAN_LIFETIME_SECONDS * 1000).toISOString()
+  const stagedAt = Date.now()
+  const expiresAt = new Date(stagedAt + PLAN_LIFETIME_SECONDS * 1000).toISOString()
   const summary = await db.transaction(
     async (tx) => (await prepare(tx, ctx, input, planId, expiresAt)).summary
   )
-  const payload = JSON.stringify({ key: auth.apiKey.id, actor: auth.principalId, input, summary })
+  const payload = JSON.stringify({
+    key: auth.apiKey.id,
+    actor: auth.principalId,
+    input,
+    summary,
+    stagedAt,
+  })
   await kvSet(cacheKey(planId), encrypt(payload, purpose), PLAN_LIFETIME_SECONDS)
   return summary
 }
@@ -106,9 +113,16 @@ async function staged(auth: ApiAuthContext, planId: ImportRunId) {
   try {
     const value = JSON.parse(decrypt(encrypted, purpose))
     if (value.key !== auth.apiKey.id || value.actor !== auth.principalId) throw unavailable()
+    const summary = reviewSummarySchema.parse(value.summary)
     data = {
-      summary: reviewSummarySchema.parse(value.summary),
+      summary,
       input: planInputSchema.parse(value.input),
+      // Older plans used a one-hour lifetime and stored only the expiry.
+      stagedAt: new Date(
+        typeof value.stagedAt === 'number'
+          ? value.stagedAt
+          : Date.parse(summary.expiresAt) - 60 * 60 * 1000
+      ),
     }
   } catch {
     throw unavailable()
@@ -215,7 +229,7 @@ export async function applyImport(auth: ApiAuthContext, request: ApplyInput) {
     if (Date.parse(summary.expiresAt) <= Date.now()) throw unavailable()
     const current = await prepare(tx, ctx, input, id, summary.expiresAt)
     if (current.summary.snapshot !== summary.snapshot) throw stale()
-    await current.commit()
+    await current.commit(resolved.stagedAt)
     const totals = summary.totals
     await tx.insert(importRuns).values({
       id,

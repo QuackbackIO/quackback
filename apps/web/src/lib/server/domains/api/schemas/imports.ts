@@ -57,7 +57,7 @@ const description =
 registerPath('/imports/plans', {
   post: {
     tags: ['Imports'],
-    summary: 'Stage a reviewed import for one hour',
+    summary: 'Stage a reviewed import for 24 hours',
     description:
       description +
       ' Select up to 500 posts on one existing board, or draft articles in one category. Drafts also require help_center.manage and write:article, which includes read:article. The JSON body may be at most 4 MiB. Only the encrypted selection is staged.',
