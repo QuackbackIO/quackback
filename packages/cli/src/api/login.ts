@@ -271,9 +271,8 @@ export async function destination(opts: Options): Promise<LoginDestination> {
     ? 'cloud'
     : await choice(
         opts,
-        'Sign in to Quackback\n  1  Cloud (default)\n  2  Self-hosted\nChoose hosting [1/2] > ',
+        'Sign in to Quackback\n  1  Cloud\n  2  Self-hosted\nChoose hosting [1/2] > ',
         {
-          '': 'cloud',
           '1': 'cloud',
           cloud: 'cloud',
           '2': 'self-hosted',

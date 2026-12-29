@@ -5,10 +5,12 @@
  * Kept out of the route files so the three settings routes share one scope
  * rule, one actor and one set of headers.
  */
-import { assertApiPermissions, type ApiAuthContext } from '@/lib/server/domains/api/auth'
+import {
+  assertApiPermissions,
+  assertApiScope,
+  type ApiAuthContext,
+} from '@/lib/server/domains/api/auth'
 import { SETTINGS_AREA_META } from '@/lib/shared/settings-registry'
-import { ForbiddenError } from '@/lib/shared/errors'
-import { hasApiScope } from '@/lib/server/domains/api-keys/api-key-scopes'
 import type { SettingsCaller } from './service'
 import type { ChangeSettingsResult } from './service'
 import type { UndoSettingsOutcome } from './undo'
@@ -23,8 +25,7 @@ export function assertSettingsScope(
   auth: ApiAuthContext,
   scope: 'read:settings' | 'write:settings'
 ) {
-  if (!hasApiScope(auth.apiKey.scopes, scope))
-    throw new ForbiddenError('FORBIDDEN', `This API key is missing the '${scope}' scope`)
+  assertApiScope(auth, scope)
 }
 
 /**

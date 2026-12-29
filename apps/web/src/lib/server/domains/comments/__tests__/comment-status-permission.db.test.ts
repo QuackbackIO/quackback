@@ -177,6 +177,23 @@ it.each([false, true])(
   }
 )
 
+it('names the missing permission for a private comment', async () => {
+  const actor = memberActor(false)
+  const permissions = new Set(actor.permissions)
+  permissions.delete(PERMISSIONS.COMMENT_VIEW_PRIVATE)
+  await expect(
+    createComment(
+      { postId, content: 'Note', isPrivate: true },
+      author(),
+      { ...actor, permissions },
+      { skipDispatch: true }
+    )
+  ).rejects.toMatchObject({
+    code: 'PRIVATE_COMMENT_FORBIDDEN',
+    requiredPermission: 'comment.view_private',
+  })
+})
+
 it('refuses a status change from a teammate without post.set_status, writing nothing', async () => {
   await expect(
     createComment(
@@ -185,7 +202,10 @@ it('refuses a status change from a teammate without post.set_status, writing not
       memberActor(false),
       { skipDispatch: true }
     )
-  ).rejects.toMatchObject({ code: 'STATUS_CHANGE_FORBIDDEN' })
+  ).rejects.toMatchObject({
+    code: 'STATUS_CHANGE_FORBIDDEN',
+    requiredPermission: 'post.set_status',
+  })
   expect(await statusOf(postId)).toBe(open)
   const comments = await testDb
     .select({ id: postComments.id })
