@@ -445,7 +445,11 @@ async function loadPlan(
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
   const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
   await confirm(
-    summary(client.origin, current, []),
+    {
+      action: 'Apply import plan',
+      resource: current.planId,
+      summary: summary(client.origin, current, []),
+    },
     opts,
     client,
     approvalWarnings(current, client.profileFlag)
@@ -700,7 +704,7 @@ export function transferCommands(): Spec[] {
       effect: 'write',
       description: 'Apply a reviewed draft sync to the original workspace, preserving URLs',
       options: [yesOption],
-      example: 'quackback docs apply sync.json --yes',
+      example: 'quackback docs apply sync.json --profile work --yes',
       run: ([file], opts) => apply(file!, opts, true),
     },
     {
