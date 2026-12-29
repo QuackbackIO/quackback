@@ -12,11 +12,27 @@ import {
   isNull,
   ne,
   conversationMessages,
+  conversations,
   type Database,
   type Transaction,
 } from '@/lib/server/db'
 import type { ConversationId } from '@quackback/ids'
 import { preview, richMessageFallbackLabel } from '@/lib/server/messages/message-core'
+
+// Removal and merge lock the chat before reassigning its messages. Take
+// the same order for edits and deletes that can change the preview.
+export async function lockConversationForPreview(tx: Transaction, conversationId: ConversationId) {
+  const [row] = await tx
+    .select({
+      visitorPrincipalId: conversations.visitorPrincipalId,
+      status: conversations.status,
+      lastMessagePreview: conversations.lastMessagePreview,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('no key update')
+  return row
+}
 
 /** The newest message the customer can see that is not deleted, or undefined. */
 export async function newestCustomerVisibleMessage(

@@ -187,12 +187,7 @@ export async function withApiKeyAuth(
   // valid key is required but no authorization gate yet: the caller then
   // asserts what it needs (assertApiScope, assertApiReadAccess,
   // assertApiPermissions), because no workspace data is open to any key.
-  if (options) {
-    if (!auth.permissions.has(options.permission)) {
-      throw new ForbiddenError('FORBIDDEN', `Requires the '${options.permission}' permission`)
-    }
-    assertKeyScopeFor(auth, options.permission)
-  }
+  if (options) assertApiPermissions(auth, [options.permission])
 
   // An importer needs to know that this write will not run as an ordinary
   // request if the key loses admin access between rows. Existing clients
@@ -239,7 +234,9 @@ export function assertApiPermissions(
 ): void {
   for (const permission of permissions) {
     if (!auth.permissions.has(permission)) {
-      throw new ForbiddenError('FORBIDDEN', `Requires the '${permission}' permission`)
+      throw new ForbiddenError('FORBIDDEN', `Requires the '${permission}' permission`).requiring({
+        permission,
+      })
     }
     assertKeyScopeFor(auth, permission)
   }
@@ -264,7 +261,9 @@ export function apiScopeHeld(auth: ApiAuthContext, scope: ApiKeyScope) {
 /** Assert a scope where individual rows authorize access separately. */
 export function assertApiScope(auth: ApiAuthContext, scope: ApiKeyScope): void {
   if (!apiScopeHeld(auth, scope)) {
-    throw new ForbiddenError('FORBIDDEN', `This API key is missing the '${scope}' scope`)
+    throw new ForbiddenError('FORBIDDEN', `This API key is missing the '${scope}' scope`).requiring(
+      { scope }
+    )
   }
 }
 
@@ -285,7 +284,7 @@ export function assertApiReadAccess(
     throw new ForbiddenError(
       'FORBIDDEN',
       `Requires the ${anyOf.map((p) => `'${p}'`).join(' or ')} permission`
-    )
+    ).requiring({ permission: anyOf.length === 1 ? anyOf[0] : undefined })
   }
 }
 
@@ -306,7 +305,7 @@ export function assertApiWriteAccess(auth: ApiAuthContext, anyOf: readonly Permi
     throw new ForbiddenError(
       'FORBIDDEN',
       `Requires the ${anyOf.map((p) => `'${p}'`).join(' or ')} permission, and the API key scope that carries it`
-    )
+    ).requiring({ permission: anyOf.length === 1 ? anyOf[0] : undefined })
   }
 }
 
@@ -321,6 +320,6 @@ function assertKeyScopeFor(auth: ApiAuthContext, permission: PermissionKey): voi
     throw new ForbiddenError(
       'FORBIDDEN',
       `This API key is missing the '${required}' scope required by '${permission}'`
-    )
+    ).requiring({ scope: required, permission })
   }
 }

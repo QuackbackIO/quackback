@@ -29,6 +29,7 @@ import {
 import { isTeamMember } from '@/lib/shared/roles'
 import { linkFilesToMessage, resolveAttachments } from '@/lib/server/domains/files/files.service'
 import { loadEditableMessage, publishMessageChange } from './conversation.edit'
+import { lockConversationForPreview } from './conversation.preview'
 
 /** Append files to a sent message. Returns the updated message. */
 export async function addMessageAttachments(
@@ -54,10 +55,21 @@ export async function addMessageAttachments(
 
   const now = new Date()
   const updated = await db.transaction(async (tx) => {
+    if (message.conversationId && !message.isInternal) {
+      await lockConversationForPreview(tx, message.conversationId)
+    }
     const [row] = await tx
       .update(conversationMessages)
       .set({ attachments: [...existing, ...added], editedAt: now, updatedAt: now })
-      .where(and(eq(conversationMessages.id, message.id), isNull(conversationMessages.deletedAt)))
+      .where(
+        and(
+          eq(conversationMessages.id, message.id),
+          isNull(conversationMessages.deletedAt),
+          message.principalId
+            ? eq(conversationMessages.principalId, message.principalId)
+            : undefined
+        )
+      )
       .returning()
     if (!row) return null
     await linkFilesToMessage(tx, added, row.id)
@@ -104,11 +116,25 @@ export async function removeMessageAttachment(
   }
 
   const now = new Date()
-  const [updated] = await db
-    .update(conversationMessages)
-    .set({ attachments: remaining.length > 0 ? remaining : null, editedAt: now, updatedAt: now })
-    .where(and(eq(conversationMessages.id, message.id), isNull(conversationMessages.deletedAt)))
-    .returning()
+  const updated = await db.transaction(async (tx) => {
+    if (message.conversationId && !message.isInternal) {
+      await lockConversationForPreview(tx, message.conversationId)
+    }
+    const [row] = await tx
+      .update(conversationMessages)
+      .set({ attachments: remaining.length > 0 ? remaining : null, editedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(conversationMessages.id, message.id),
+          isNull(conversationMessages.deletedAt),
+          message.principalId
+            ? eq(conversationMessages.principalId, message.principalId)
+            : undefined
+        )
+      )
+      .returning()
+    return row ?? null
+  })
   if (!updated) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
 
   const { dto, ticketEdit } = await publishMessageChange(updated, actor, viewerId)

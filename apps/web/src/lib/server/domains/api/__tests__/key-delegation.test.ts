@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { handleDomainError } from '../responses'
 import { personalContext } from './personal-context'
 import { teamGrantPermissions } from '../team-grants'
 import { keyCreate } from '../key-contract'
@@ -74,17 +75,20 @@ describe('delegation from the API key management routes', () => {
   })
 
   it('checks all requested domains on issuance', async () => {
-    await expect(
-      issue(
-        auth,
-        {
-          name: base.name,
-          roleId,
-          scopes: ['read:article', 'read:chat'],
-        },
-        headers
-      )
-    ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+    const response = await issue(
+      auth,
+      { name: base.name, roleId, scopes: ['read:article', 'read:chat'] },
+      headers
+    ).catch(handleDomainError)
+    if (!(response instanceof Response)) throw new Error('Expected a refusal')
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'GRANT_CEILING',
+        message: 'A delegated scope exceeds this key’s access',
+        details: { requiredScope: 'read:chat' },
+      },
+    })
     expect(service.createApiKey).not.toHaveBeenCalled()
   })
 
@@ -97,7 +101,13 @@ describe('delegation from the API key management routes', () => {
     service.listManagedApiKeys.mockResolvedValue([row])
     service.getApiKeyById.mockResolvedValue(row)
     expect(await managedKeys(auth)).toEqual([{ ...row, manageable: false }])
-    await expect(rotate(auth, base.id, headers)).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+    const denied = await rotate(auth, base.id, headers).catch(handleDomainError)
+    if (!(denied instanceof Response)) throw new Error('Expected a refusal')
+    // A refused rotation must not disclose the target key's stored grants.
+    expect((await denied.json()).error).toEqual({
+      code: 'GRANT_CEILING',
+      message: 'A delegated scope exceeds this key’s access',
+    })
     await expect(changeRole(auth, base.id, { roleId }, headers)).rejects.toMatchObject({
       code: 'GRANT_CEILING',
     })

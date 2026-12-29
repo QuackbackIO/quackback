@@ -44,7 +44,7 @@ export function assertCanSubscribeToEvents(
         new ForbiddenError(
           'WEBHOOK_EVENT_NOT_ALLOWED',
           `This API key is missing the '${definition.requiredScope}' scope required by the '${event}' event`
-        ),
+        ).requiring({ scope: definition.requiredScope }),
         { event }
       )
     }
@@ -67,7 +67,13 @@ export function assertCanSubscribeToEvents(
           `Subscribing to '${event}' requires the ${viewPermissions
             .map((p) => `'${p}'`)
             .join(wide ? ' and ' : ' or ')} permission`
-        ),
+        ).requiring({
+          permission: wide
+            ? wide.find((p) => !held.has(p))
+            : viewPermissions.length === 1
+              ? viewPermissions[0]
+              : undefined,
+        }),
         { event }
       )
     }
