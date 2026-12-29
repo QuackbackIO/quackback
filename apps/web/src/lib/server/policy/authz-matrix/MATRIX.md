@@ -1770,7 +1770,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1785 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+287 of 1786 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -2055,6 +2055,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/oauth/$integration/callback.ts`::POST | route |
 | `routes/oauth/$integration/connect.ts`::GET | route |
 | `routes/oauth/connector.callback.ts`::GET | route |
+| `routes/oauth/connector.client-metadata[.]json.ts`::GET | route |
 | `routes/oauth/consent_.start.ts`::GET | route |
 | `routes/robots[.]txt.ts`::GET | route |
 | `routes/sitemap[.]xml.ts`::GET | route |

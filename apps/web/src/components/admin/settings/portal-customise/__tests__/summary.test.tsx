@@ -14,7 +14,7 @@ import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
-  ClientOnly: () => null,
+  ClientOnly: () => <span data-testid="thumbnail" />,
 }))
 
 afterEach(cleanup)
@@ -135,6 +135,11 @@ describe('PortalSummaryCard', () => {
     )
     expect(screen.getByText('Look and navigation')).toBeInTheDocument()
     expect(screen.getByText('Sharp, matching buttons')).toBeInTheDocument()
+  })
+
+  it('leaves its thumbnail out of session replays by the element around the frame', () => {
+    renderInEnglish(<PortalSummaryCard summary={portalSummary(live)} />)
+    expect(screen.getByTestId('thumbnail').closest('.ph-no-capture')).not.toBeNull()
   })
 
   it('keeps colour codes left to right, so a right-to-left page shows #1a73e8 and not 1a73e8#', () => {
