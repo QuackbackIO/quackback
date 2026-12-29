@@ -2810,6 +2810,7 @@
   "oauthDevice.unnamedClient": "Приложение",
   "oauthDevice.ready.subtitle": "хочет войти от вашего имени",
   "oauthDevice.ready.codeLabel": "Код на вашем устройстве",
+  "oauthDevice.ready.requestedFrom": "Запрос с устройства: {device}",
   "oauthDevice.ready.warning": "Одобряйте, только если вы сами начали вход и код совпадает. Любой, кто знает код, может действовать от вашего имени.",
   "oauthDevice.ready.stayTitle": "Оставаться в системе",
   "oauthDevice.ready.stayHint": "Разрешить {client} продлевать доступ без повторного запроса",

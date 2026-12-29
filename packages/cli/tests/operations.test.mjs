@@ -35,6 +35,15 @@ before(async (t) => {
   registry = await import(pathToFileURL(path))
   specs = registry.commands(new registry.Command('quackback'))
 })
+test('the calling key can be revoked directly with api delete', async () => {
+  const { data: entry } = await invoke(['api', 'describe', 'delete', '/me/key'])
+  assert.equal(entry.command, 'api delete')
+  assert.equal(entry.acceptsDirectCall, true)
+  assert.equal(entry.scope, null)
+  assert.equal(entry.permission, null)
+  assert.equal(entry.effect, 'write')
+})
+
 test('route parameters only allow dots in purpose identifiers', () => {
   const { operation } = registry
   assert.equal(operation('GET', '/posts/post_123'), 'GET /posts/{postId}')

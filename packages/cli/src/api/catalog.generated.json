@@ -3018,7 +3018,7 @@
   },
   "POST /conversations/{conversationId}/reply": {
     "summary": "Reply to a conversation",
-    "description": "Send an agent reply (visible to the visitor).",
+    "description": "Send an agent reply (visible to the visitor). With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "conversationId",
@@ -3028,6 +3028,17 @@
           "type": "string"
         },
         "description": "Conversation ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
@@ -3614,7 +3625,7 @@
   },
   "POST /tickets/{ticketId}/reply": {
     "summary": "Reply to a ticket",
-    "description": "Send a customer-visible agent reply on a ticket thread.",
+    "description": "Send a customer-visible agent reply on a ticket thread. With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "ticketId",
@@ -3624,6 +3635,17 @@
           "type": "string"
         },
         "description": "Ticket ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
@@ -9495,6 +9517,15 @@
   "GET /me": {
     "summary": "Identify the current API key and workspace",
     "description": "Available to a verified key. The principal is the key actor. scopePrincipalId identifies the teammate whose row visibility applies, when present. Null scopes denote a legacy key. Deployment details describe hosting, browser sign-in and plan entitlements. Capabilities describe the actor’s authority. Both must allow an operation. Older servers omit the name and deployment. Feature settings, row access, quotas and locks still apply.",
+    "parameters": [],
+    "success": [
+      200
+    ],
+    "result": "object"
+  },
+  "DELETE /me/key": {
+    "summary": "Revoke the calling API key",
+    "description": "Revokes only the personal or workspace key used for this request. No scope or permission is required.",
     "parameters": [],
     "success": [
       200

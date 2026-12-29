@@ -20,6 +20,8 @@ import {
   ValidationErrorSchema,
   AssignValidationErrorSchema,
   NOTE_MENTION_DESCRIPTION,
+  replyIdempotencyKeyParam,
+  REPLY_IDEMPOTENCY_DESCRIPTION,
 } from './common'
 import { validationErrors } from './errors'
 import { CONVERSATION_STATUSES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
@@ -99,8 +101,8 @@ registerPath('/conversations/{conversationId}/reply', {
   post: {
     tags: ['Conversations'],
     summary: 'Reply to a conversation',
-    description: 'Send an agent reply (visible to the visitor).',
-    parameters: [conversationIdParam],
+    description: 'Send an agent reply (visible to the visitor). ' + REPLY_IDEMPOTENCY_DESCRIPTION,
+    parameters: [conversationIdParam, replyIdempotencyKeyParam],
     requestBody: {
       required: true,
       content: { 'application/json': { schema: asSchema(ConversationMessageBodySchema) } },

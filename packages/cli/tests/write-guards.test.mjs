@@ -37,6 +37,8 @@ async function workspace(t) {
           capabilities: {},
         },
       })
+    if (path === 'DELETE /api/v1/me/key')
+      return send({ data: { id: 'api_key_' + suffix, revoked: true } })
     if (path === 'POST /api/v1/keys')
       return send({ data: { id: 'api_key_' + suffix, name: 'Example', secret } }, 201)
     if (path === 'GET /api/v1/webhooks') return send({ data: [webhook] })
@@ -55,6 +57,19 @@ test('noninteractive tag deletion requires confirmation before sending DELETE', 
   assert.equal(result.error.code, 'confirmation_required')
   assert.deepEqual(result.error.approvalArgs, ['--yes'])
   assert.ok(!calls.some((c) => c.method === 'DELETE'))
+})
+
+test('revoking the calling key sends DELETE only after confirmation', async (t) => {
+  const { run, calls } = await workspace(t)
+  const args = ['api', 'delete', '/me/key', '--no-input']
+  const refused = await run(args, 3)
+  assert.equal(refused.error.code, 'confirmation_required')
+  assert.ok(!calls.some((c) => c.method === 'DELETE'))
+  await run([...args, '--yes'])
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'DELETE').map((c) => c.url.pathname),
+    ['/api/v1/me/key']
+  )
 })
 
 test('creating a key saves one-time credentials privately unless explicitly requested', async (t) => {

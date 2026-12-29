@@ -1189,6 +1189,13 @@
     "pagination": "none",
     "via": "auth status"
   },
+  "DELETE /me/key": {
+    "effect": "write",
+    "scope": null,
+    "permission": null,
+    "pagination": "none",
+    "via": "api delete"
+  },
   "POST /imports/plans": {
     "effect": "stage",
     "scope": "write:settings + destination read/write",
