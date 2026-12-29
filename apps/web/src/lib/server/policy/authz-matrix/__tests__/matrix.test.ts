@@ -445,9 +445,10 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     }
   })
 
-  it('only the key identity and permissions endpoints permit introspection of a general API grant', () => {
+  it('only key identity, permissions and self-revocation operate on the calling grant alone', () => {
     const self = surfaces.filter((s) => s.authz.type === 'key_identity')
     expect(self.map((s) => `${s.file}::${s.surface}`).sort()).toEqual([
+      'routes/api/v1/me.key.ts::DELETE',
       'routes/api/v1/me.permissions.ts::GET',
       'routes/api/v1/me.ts::GET',
     ])
@@ -485,6 +486,7 @@ describe('OAuth scope enforcement (same model as scoped keys)', () => {
 describe('inline secondary gates', () => {
   it.each([
     ['personal-api-keys', 'createMyApiKeyFn'],
+    ['cli-login', 'previewCliLoginFn'],
     ['cli-login', 'approveCliLoginFn'],
   ])('keeps %s restricted to teammates at the dashboard boundary', (file, handler) => {
     const gates = surfaces.filter(

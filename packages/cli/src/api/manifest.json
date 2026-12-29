@@ -678,10 +678,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "command": "monitors list",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/monitors": {
     "effect": "write",
@@ -689,10 +686,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors create",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/monitors/{monitorId}": {
     "effect": "read",
@@ -700,10 +694,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "command": "monitors get",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "PATCH /status/monitors/{monitorId}": {
     "effect": "write",
@@ -711,10 +702,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors update",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "DELETE /status/monitors/{monitorId}": {
     "effect": "write",
@@ -722,10 +710,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors delete",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/monitors/{monitorId}/ping-url": {
     "effect": "write",
@@ -733,10 +718,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors rotate-ping",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/monitors/{monitorId}/webhook-url": {
     "effect": "write",
@@ -744,10 +726,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors rotate-webhook",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/monitors/import": {
     "effect": "write",
@@ -755,10 +734,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "command": "monitors import",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/components": {
     "effect": "read",
@@ -766,10 +742,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/components": {
     "effect": "write",
@@ -777,10 +750,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/components/{componentId}": {
     "effect": "read",
@@ -788,10 +758,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors/{componentId}",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "PATCH /status/components/{componentId}": {
     "effect": "write",
@@ -799,10 +766,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors/{componentId}",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/services": {
     "effect": "read",
@@ -810,10 +774,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "POST /status/services": {
     "effect": "write",
@@ -821,10 +782,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/services/{serviceId}": {
     "effect": "read",
@@ -832,10 +790,7 @@
     "permission": "status_page.publish | status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors/{serviceId}",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "PATCH /status/services/{serviceId}": {
     "effect": "write",
@@ -843,10 +798,7 @@
     "permission": "status_page.manage",
     "pagination": "none",
     "alias": "/status/monitors/{serviceId}",
-    "privateFields": [
-      "pingUrl",
-      "webhookUrl"
-    ]
+    "privateFields": ["pingUrl", "webhookUrl"]
   },
   "GET /status/incidents": {
     "effect": "read",
@@ -962,11 +914,7 @@
     "permission": "webhook.view",
     "pagination": "none",
     "command": "webhooks list",
-    "privateFields": [
-      "secret",
-      "url",
-      "lastError"
-    ]
+    "privateFields": ["secret", "url", "lastError"]
   },
   "POST /webhooks": {
     "effect": "write",
@@ -975,11 +923,7 @@
     "pagination": "none",
     "command": "webhooks create",
     "privateInput": true,
-    "privateFields": [
-      "secret",
-      "url",
-      "lastError"
-    ]
+    "privateFields": ["secret", "url", "lastError"]
   },
   "GET /webhooks/{webhookId}": {
     "effect": "read",
@@ -987,11 +931,7 @@
     "permission": "webhook.view",
     "pagination": "none",
     "command": "webhooks get",
-    "privateFields": [
-      "secret",
-      "url",
-      "lastError"
-    ]
+    "privateFields": ["secret", "url", "lastError"]
   },
   "PATCH /webhooks/{webhookId}": {
     "effect": "write",
@@ -1000,11 +940,7 @@
     "pagination": "none",
     "command": "webhooks update",
     "privateInput": true,
-    "privateFields": [
-      "secret",
-      "url",
-      "lastError"
-    ]
+    "privateFields": ["secret", "url", "lastError"]
   },
   "DELETE /webhooks/{webhookId}": {
     "effect": "write",
@@ -1012,9 +948,7 @@
     "permission": "webhook.manage",
     "pagination": "none",
     "command": "webhooks delete",
-    "privateFields": [
-      "secret"
-    ]
+    "privateFields": ["secret"]
   },
   "POST /webhooks/{webhookId}/rotate": {
     "effect": "write",
@@ -1022,9 +956,7 @@
     "permission": "webhook.manage",
     "pagination": "none",
     "command": "webhooks rotate",
-    "privateFields": [
-      "secret"
-    ]
+    "privateFields": ["secret"]
   },
   "GET /help-center/categories": {
     "effect": "read",
@@ -1270,6 +1202,13 @@
     "permission": null,
     "pagination": "none",
     "via": "auth status"
+  },
+  "DELETE /me/key": {
+    "effect": "write",
+    "scope": null,
+    "permission": null,
+    "pagination": "none",
+    "via": "api delete"
   },
   "POST /imports/plans": {
     "effect": "stage",
@@ -1608,9 +1547,7 @@
     "permission": "member.manage",
     "pagination": "none",
     "command": "invitations create",
-    "privateFields": [
-      "inviteLink"
-    ]
+    "privateFields": ["inviteLink"]
   },
   "DELETE /invitations/{invitationId}": {
     "effect": "write",
@@ -1625,9 +1562,7 @@
     "permission": "member.manage",
     "pagination": "none",
     "command": "invitations resend",
-    "privateFields": [
-      "inviteLink"
-    ]
+    "privateFields": ["inviteLink"]
   },
   "GET /keys": {
     "effect": "read",
@@ -1642,9 +1577,7 @@
     "permission": "api_key.manage",
     "pagination": "none",
     "command": "keys create",
-    "privateFields": [
-      "secret"
-    ]
+    "privateFields": ["secret"]
   },
   "GET /keys/roles": {
     "effect": "read",
@@ -1680,9 +1613,7 @@
     "permission": "api_key.manage",
     "pagination": "none",
     "command": "keys rotate",
-    "privateFields": [
-      "secret"
-    ]
+    "privateFields": ["secret"]
   },
   "PUT /keys/{keyId}/role": {
     "effect": "write",
@@ -2145,10 +2076,7 @@
     "permission": "routing.manage",
     "pagination": "none",
     "command": "workflows get",
-    "privateFields": [
-      "graph",
-      "triggerSettings"
-    ]
+    "privateFields": ["graph", "triggerSettings"]
   },
   "PATCH /workflows/{workflowId}": {
     "effect": "write",
@@ -2219,9 +2147,7 @@
     "permission": "workflow.manage + webhook.manage",
     "pagination": "none",
     "command": "workflows webhook-secret",
-    "privateFields": [
-      "secret"
-    ]
+    "privateFields": ["secret"]
   },
   "POST /companies": {
     "effect": "write",
@@ -2925,9 +2851,7 @@
     "permission": "settings.manage",
     "pagination": "none",
     "command": "widget pair",
-    "privateFields": [
-      "code"
-    ]
+    "privateFields": ["code"]
   },
   "POST /widget/secret": {
     "effect": "write",
@@ -2935,9 +2859,7 @@
     "permission": "settings.manage",
     "pagination": "none",
     "command": "widget secret",
-    "privateFields": [
-      "signingSecret"
-    ]
+    "privateFields": ["signingSecret"]
   },
   "POST /widget/secret/rotate": {
     "effect": "write",
@@ -2945,9 +2867,7 @@
     "permission": "settings.manage",
     "pagination": "none",
     "command": "widget rotate-secret",
-    "privateFields": [
-      "signingSecret"
-    ]
+    "privateFields": ["signingSecret"]
   },
   "GET /profile": {
     "effect": "read",
@@ -3711,9 +3631,7 @@
     "permission": "ai.customer.manage | ai.teammate.manage",
     "pagination": "none",
     "command": "connectors authorize",
-    "privateFields": [
-      "authorizationUrl"
-    ]
+    "privateFields": ["authorizationUrl"]
   },
   "POST /ai/connectors/{connectorId}/refresh": {
     "effect": "write",
@@ -3798,9 +3716,7 @@
     "permission": "integration.manage",
     "pagination": "none",
     "command": "integrations authorize",
-    "privateFields": [
-      "authorizationUrl"
-    ]
+    "privateFields": ["authorizationUrl"]
   },
   "PUT /integrations/{integrationId}/destination": {
     "effect": "write",
@@ -4175,9 +4091,7 @@
     "permission": "integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status",
     "pagination": "none",
     "command": "integrations enable-sync",
-    "privateFields": [
-      "webhookSecret"
-    ]
+    "privateFields": ["webhookSecret"]
   },
   "POST /integrations/{integrationId}/status-sync/disable": {
     "effect": "write",

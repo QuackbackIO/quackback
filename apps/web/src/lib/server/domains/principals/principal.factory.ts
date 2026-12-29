@@ -467,6 +467,29 @@ async function clearBlockOnJoiningTeam(
   })
 }
 
+/** A legacy key can point at its creator instead of a service principal of its own. */
+export async function demoteApiKeyPrincipal(
+  key: Pick<typeof apiKeys.$inferSelect, 'id' | 'principalId' | 'createdById'>,
+  executor?: Executor
+): Promise<void> {
+  if (key.principalId === key.createdById) return
+  const service = await (executor ?? db).query.principal.findFirst({
+    columns: { userId: true },
+    where: and(
+      eq(principal.id, key.principalId),
+      eq(principal.type, 'service'),
+      sql`${principal.serviceMetadata}->>'kind' = 'api_key'`,
+      sql`${principal.serviceMetadata}->>'apiKeyId' = ${key.id}`
+    ),
+  })
+  if (!service) return
+  await setPrincipalRole({ principalId: key.principalId }, 'user', {
+    executor,
+    knownUserId: service.userId,
+    guards: { onlyType: 'service' },
+  })
+}
+
 /**
  * Revoke every live personal key a principal created, inside the caller's
  * executor, and downgrade each key's service principal as revoking a key does.
@@ -488,12 +511,12 @@ export async function revokeApiKeysCreatedBy(
         isNull(apiKeys.revokedAt)
       )
     )
-    .returning({ principalId: apiKeys.principalId })
-  for (const key of revoked) {
-    // A legacy key backed by the creator's own principal goes with that principal.
-    if (key.principalId === creatorId) continue
-    await setPrincipalRole({ principalId: key.principalId }, 'user', { executor: exec })
-  }
+    .returning({
+      id: apiKeys.id,
+      principalId: apiKeys.principalId,
+      createdById: apiKeys.createdById,
+    })
+  for (const key of revoked) await demoteApiKeyPrincipal(key, exec)
 }
 
 // ---------------------------------------------- profile / type mutation ---

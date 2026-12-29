@@ -306,6 +306,7 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
     const teammate = await seedPerson('member')
     signInAs(admin, 'admin')
     const { apiKey } = await createApiKey({ name: 'Teammate key' }, teammate)
+    await testDb.update(apiKeys).set({ principalId: teammate }).where(eq(apiKeys.id, apiKey.id))
 
     expect(await rotateApiKeyFn({ data: { id: apiKey.id } })).toMatchObject({
       ok: false,
@@ -316,6 +317,8 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
       code: 'NOT_FOUND',
     })
     expect(await revokeApiKeyFn({ data: { id: apiKey.id } })).toEqual({ ok: true, id: apiKey.id })
+    const [person] = await testDb.select().from(principal).where(eq(principal.id, teammate))
+    expect(person.role).toBe('member')
   })
 
   it("refuses to rotate, rename or re-role a key above the manager's role, but revokes it", async () => {
