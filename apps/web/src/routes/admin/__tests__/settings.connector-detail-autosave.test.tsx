@@ -17,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
   Navigate: () => null,
   useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
 }))
 
 const fns = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }))
