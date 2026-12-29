@@ -41,13 +41,11 @@ describe('finishConnectorOAuth', () => {
 
 describe('connector callback address and state', () => {
   const provider = () =>
-    createConnectorOAuthProvider(
-      { id: 'connector_1', secrets: null } as unknown as ConnectorRow,
-      new Request('https://workspace.example.test/admin', {
-        headers: { host: 'workspace.example.test', 'x-forwarded-proto': 'https' },
-      }),
-      { stage: 'start', attempt: 'a'.repeat(48), initiator: { principalId: 'principal_1' } }
-    )
+    createConnectorOAuthProvider({ id: 'connector_1', secrets: null } as unknown as ConnectorRow, {
+      stage: 'start',
+      attempt: 'a'.repeat(48),
+      initiator: { principalId: 'principal_1' },
+    })
 
   it.each([
     ['', 'https://workspace.example.test/oauth/connector/callback'],

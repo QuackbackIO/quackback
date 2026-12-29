@@ -27,7 +27,7 @@ import {
 } from '@/lib/shared/assistant/connectors'
 import type { ConnectorSecrets } from './connector-secrets'
 import { applyCatalogDiff, groupForCachedTool, isNewTool } from './discovery'
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
+import { UnauthorizedError } from '@modelcontextprotocol/client'
 
 const log = logger.child({ component: 'assistant-connectors' })
 
@@ -42,6 +42,7 @@ export class ConnectorOAuthRequiredError extends Error {
 
 function isUnauthorized(err: unknown): boolean {
   if (err instanceof UnauthorizedError) return true
+  // Some servers only say so in words, without the status.
   return err instanceof Error && /\b401\b|unauthorized/i.test(err.message)
 }
 

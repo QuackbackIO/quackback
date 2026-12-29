@@ -24,7 +24,7 @@ import {
 } from '../oauth-provider'
 import { getValidConnectorAccessToken } from '../connector-tokens'
 import type { DiscoveredMcpTool } from '../mcp-client'
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import type { OAuthClientProvider } from '@modelcontextprotocol/client'
 
 vi.mock('@/lib/server/config', async (original) => {
   const actual = await original<typeof import('@/lib/server/config')>()
@@ -73,10 +73,17 @@ const remote = vi.hoisted(() => ({
 vi.mock('../mcp-client', () => ({
   openConnectorSession: async () => ({ listTools: remote.discover, close: async () => {} }),
 }))
-vi.mock('@modelcontextprotocol/sdk/client/auth.js', async (original) => ({
-  ...(await original<typeof import('@modelcontextprotocol/sdk/client/auth.js')>()),
+vi.mock('@modelcontextprotocol/client', async (original) => ({
+  ...(await original<typeof import('@modelcontextprotocol/client')>()),
   discoverOAuthServerInfo: async () => ({
     authorizationServerUrl: 'https://authorization.example.test',
+    authorizationServerMetadata: {
+      issuer: 'https://authorization.example.test',
+      authorization_endpoint: 'https://authorization.example.test/login',
+      token_endpoint: 'https://authorization.example.test/token',
+      response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256'],
+    },
   }),
   auth: async (provider: OAuthClientProvider) => {
     const state = await provider.state!()
@@ -85,15 +92,13 @@ vi.mock('@modelcontextprotocol/sdk/client/auth.js', async (original) => ({
     url.searchParams.set('state', state)
     await provider.redirectToAuthorization(url)
   },
-}))
-vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
   StreamableHTTPClientTransport: class {
     provider: OAuthClientProvider
     constructor(_url: URL, options: { authProvider: OAuthClientProvider }) {
       this.provider = options.authProvider
     }
-    async finishAuth(code: string) {
-      await remote.exchange(code)
+    async finishAuth(params: URLSearchParams) {
+      await remote.exchange(params.get('code')!)
       await this.provider.saveTokens({ access_token: 'synthetic-token', token_type: 'Bearer' })
     }
   },
@@ -129,7 +134,7 @@ async function start() {
     headers: { host: 'workspace.example.test' },
   })
   const authorize = async () => {
-    const start = await startConnectorOAuth(row.id, request, keyInitiator(apiKey), guard)
+    const start = await startConnectorOAuth(row.id, keyInitiator(apiKey), guard)
     const callback = new URL(request.url)
     callback.searchParams.set('state', new URL(start.authorizationUrl).searchParams.get('state')!)
     callback.searchParams.set('code', 'synthetic-code')
@@ -205,14 +210,13 @@ describe.skipIf(!fixture.available)(
     })
     it('keeps a newer provider save when the URL, mode and assistants are unchanged', async () => {
       const { row, principalId } = await start()
-      const request = new Request('https://workspace.example.test/oauth/connector/callback')
       const flow = { stage: 'finish', attempt: 'a'.repeat(48), initiator: { principalId } } as const
-      const started = createConnectorOAuthProvider(row, request, { ...flow, stage: 'start' })
+      const started = createConnectorOAuthProvider(row, { ...flow, stage: 'start' })
       await started.saveCodeVerifier('synthetic-code-verifier')
       const prior = await getConnector(row.id)
       const current = await getConnector(row.id)
-      const early = createConnectorOAuthProvider(prior!, request, flow)
-      const late = createConnectorOAuthProvider(current!, request, flow)
+      const early = createConnectorOAuthProvider(prior!, flow)
+      const late = createConnectorOAuthProvider(current!, flow)
       await early.saveTokens!({ access_token: 'current-synthetic-value', token_type: 'Bearer' })
       await expect(
         late.saveTokens!({ access_token: 'outdated-synthetic-value', token_type: 'Bearer' })

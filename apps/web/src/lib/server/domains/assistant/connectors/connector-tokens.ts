@@ -1,22 +1,23 @@
 /**
  * Access tokens for requests to a connector's MCP server.
  *
- * Every OAuth request goes through `connectorFetch`, which reads the current
- * token for each request, refreshes it when it is about to expire or the
- * server answers 401, and retries that request once. The MCP transport gets no
- * OAuth provider of its own, so there is a single place a refresh can happen.
+ * The MCP transport asks `connectorRequests` for a token before every request, and to replace it when the server answers 401, after which it
+ * retries that request once. It is not given the sign-in provider, which could
+ * start an authorization nobody is there to approve.
  *
  * Refreshes take a lease per connector. Authorization servers rotate refresh
  * tokens, and may revoke the whole grant when one is presented twice, so two
  * turns must never spend the same one.
  */
 import {
+  computeScopeUnion,
   discoverOAuthServerInfo,
-  extractWWWAuthenticateParams,
   refreshAuthorization,
+  type AuthProvider,
+  type FetchLike,
   type OAuthDiscoveryState,
-} from '@modelcontextprotocol/sdk/client/auth.js'
-import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
+} from '@modelcontextprotocol/client'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { db as defaultDb } from '@/lib/server/db'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
@@ -234,32 +235,68 @@ export async function getValidConnectorAccessToken(
   ])
 }
 
-/** Fetch for an OAuth connector's MCP transport. */
-export function connectorFetch(row: ConnectorRow, execDb: Executor = defaultDb): FetchLike {
-  return async (input, init) => {
-    // The caller times out and may ask again, so a request that waited too
-    // long for its token must not still be carried out.
-    const deadline = Date.now() + CONNECTOR_REQUEST_TIMEOUT_MS
-    const send = async (token: string | null) => {
-      if (init?.signal?.aborted || Date.now() >= deadline)
+/**
+ * Note that a server wants scopes the current grant lacks. Nobody is here to
+ * approve them, so the next sign-in asks for them, and so do later ones.
+ */
+export async function requestScopeAtNextSignIn(
+  row: ConnectorRow,
+  scope: string,
+  execDb: Executor = defaultDb
+): Promise<void> {
+  await updateOAuthSecrets(
+    row,
+    (current) => {
+      const stepUpScope = computeScopeUnion(current.stepUpScope, scope)
+      return stepUpScope === current.stepUpScope ? undefined : { ...current, stepUpScope }
+    },
+    { execDb }
+  ).catch((conflict) => {
+    // Noted already, or the connector changed. The server will ask again.
+    if (!(conflict instanceof ConflictError)) throw conflict
+  })
+}
+
+const callDeadline = new AsyncLocalStorage<number>()
+
+/**
+ * Give up on a tool call's requests when its caller does. The caller may ask
+ * again, so a request still waiting for its token must not be carried out
+ * later. The transport is not told when a call times out.
+ */
+export const withCallDeadline = <T>(call: () => Promise<T>): Promise<T> =>
+  callDeadline.run(Date.now() + CONNECTOR_REQUEST_TIMEOUT_MS, call)
+
+const isNotification = (body: unknown) =>
+  typeof body === 'string' && (JSON.parse(body) as { id?: unknown }).id === undefined
+
+/** How a connector's MCP transport sends its requests and signs them. */
+export function connectorRequests(
+  row: ConnectorRow,
+  execDb: Executor = defaultDb
+): { fetch: FetchLike; authProvider?: AuthProvider } {
+  if (row.authMode === 'none') return { fetch: safePinnedFetch }
+  const token = async () => (await getValidConnectorAccessToken(row, execDb)) ?? undefined
+  if (row.authMode === 'bearer') return { fetch: safePinnedFetch, authProvider: { token } }
+  // Requests run side by side, so each answer keeps the token it was sent with.
+  const sentWith = new WeakMap<Response, string | undefined>()
+  return {
+    async fetch(input, init) {
+      init?.signal?.throwIfAborted()
+      // The notice that a call is cancelled goes out once its time is up.
+      const late = Date.now() >= (callDeadline.getStore() ?? Infinity)
+      if (late && !isNotification(init?.body))
         throw new Error('connector request waited too long for its token')
-      const headers = new Headers(init?.headers)
-      if (token) headers.set('authorization', `Bearer ${token}`)
-      const response = await safePinnedFetch(input, { ...init, headers })
-      if (response.status === 401) await response.body?.cancel()
-      // Only a new sign-in can add what the grant does not cover.
-      if (
-        response.status === 403 &&
-        extractWWWAuthenticateParams(response).error === 'insufficient_scope'
-      )
-        throw new ConnectorReconnectRequiredError()
+      const response = await safePinnedFetch(input, init)
+      const authorization = new Headers(init?.headers).get('authorization')
+      sentWith.set(response, authorization?.replace(/^Bearer /, ''))
       return response
-    }
-    const token = await getValidConnectorAccessToken(row, execDb)
-    const response = await send(token)
-    if (response.status !== 401) return response
-    const retried = await send(await refreshAccessToken(row, token ?? undefined, execDb))
-    if (retried.status === 401) throw new ConnectorReconnectRequiredError()
-    return retried
+    },
+    authProvider: {
+      token,
+      async onUnauthorized({ response }) {
+        await refreshAccessToken(row, sentWith.get(response), execDb)
+      },
+    },
   }
 }

@@ -5,14 +5,19 @@
  */
 import {
   auth,
+  computeScopeUnion,
   discoverOAuthServerInfo,
   extractWWWAuthenticateParams,
+  LATEST_PROTOCOL_VERSION,
+  OAuthError,
+  OAuthErrorCode,
+  RegistrationRejectedError,
+  StreamableHTTPClientTransport,
+  type OAuthClientMetadata,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
-} from '@modelcontextprotocol/sdk/client/auth.js'
-import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { OAuthClientInformationMixed } from '@modelcontextprotocol/sdk/shared/auth.js'
+  type StoredOAuthClientInformation,
+} from '@modelcontextprotocol/client'
 import { randomBytes } from 'node:crypto'
 import type { ConnectorId } from '@quackback/ids'
 import type { Initiator } from '../../api-keys/continued-authority'
@@ -25,9 +30,9 @@ import {
   type SignInRefusal,
 } from './connector-grant'
 import { signOAuthState, verifyOAuthState } from '@/lib/server/auth/oauth-state'
-import { buildCallbackUri } from '@/lib/server/integrations/oauth'
+import { oauthGatewayOrigin } from '@/lib/server/integrations/oauth'
 import { getBaseUrl } from '@/lib/server/config'
-import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
+import { checkUrlSafety, safePinnedFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
 import { DomainException, ValidationError } from '@/lib/shared/errors'
 import {
@@ -47,6 +52,8 @@ export interface ConnectorOAuthProvider extends OAuthClientProvider {
   authorizationUrl?: URL
   /** The server was found, but offers no way to get a client for this sign-in. */
   cannotRegister(): boolean
+  /** The server says it checks PKCE, which is what protects the code on its way back. */
+  supportsPkce(): boolean
 }
 
 export interface ConnectorSignIn {
@@ -54,14 +61,68 @@ export interface ConnectorSignIn {
   stage: 'start' | 'finish'
   attempt: string
   initiator: Initiator
+  /** Use the metadata document with a server that accepts it, instead of registering. */
+  preferDocument?: boolean
 }
+
+/**
+ * Where servers send the browser back. Built from configuration, never from a
+ * request: the metadata document repeats it, and must not say what a caller
+ * makes it say.
+ */
+const callbackUrl = () =>
+  new URL('/oauth/connector/callback', oauthGatewayOrigin() ?? getBaseUrl()).toString()
+
+const clientMetadataUrl = () =>
+  new URL('/oauth/connector/client-metadata.json', getBaseUrl()).toString()
+
+function clientMetadata(): OAuthClientMetadata {
+  return {
+    client_name: 'Quackback',
+    redirect_uris: [callbackUrl()],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  }
+}
+
+/**
+ * This workspace's Client ID Metadata Document. An authorization server that
+ * accepts these uses the document's address as the client ID and reads the
+ * rest from it, so no registration is needed.
+ */
+export function connectorClientMetadataDocument() {
+  return { client_id: clientMetadataUrl(), application_type: 'web', ...clientMetadata() }
+}
+
+/**
+ * Whether an authorization server can use the document. It has to be able to
+ * fetch it, and may refuse a callback on another origin than the document's.
+ */
+async function documentIsUsable(): Promise<boolean> {
+  const url = clientMetadataUrl()
+  return (
+    new URL(url).protocol === 'https:' &&
+    new URL(callbackUrl()).origin === new URL(url).origin &&
+    (await checkUrlSafety(url)).safe
+  )
+}
+
+/**
+ * Whether the last sign-in used the document and never came back, with nothing
+ * to show the document works here. The server may be unable to reach it, which
+ * only the person signing in gets to see, so the next try registers instead.
+ */
+const documentLedNowhere = (oauth: ConnectorOAuthSecrets | undefined) =>
+  oauth?.signIn?.client?.client_id === clientMetadataUrl() &&
+  oauth.client?.client_id !== clientMetadataUrl()
 
 /**
  * Whether a stored registration can start a sign-in that returns to `callback`.
  * Servers only redirect to addresses they registered, so a workspace that
  * moved to a new address has to register again.
  */
-function canSignInWith(client: OAuthClientInformationMixed, callback: string): boolean {
+function canSignInWith(client: StoredOAuthClientInformation, callback: string): boolean {
   if (client.client_secret_expires_at && client.client_secret_expires_at * 1000 <= Date.now())
     return false
   return 'redirect_uris' in client && client.redirect_uris.includes(callback)
@@ -69,7 +130,6 @@ function canSignInWith(client: OAuthClientInformationMixed, callback: string): b
 
 export function createConnectorOAuthProvider(
   row: ConnectorRow,
-  request: Request,
   flow: ConnectorSignIn
 ): ConnectorOAuthProvider {
   const stored = readSecrets(row).oauth
@@ -90,30 +150,47 @@ export function createConnectorOAuthProvider(
     )
   }
   const saveSignIn = () => save((current) => ({ ...current, signIn }))
-  const callback = buildCallbackUri('connector', request)
+  const callback = callbackUrl()
+  const server = () => signIn.discovery?.authorizationServerMetadata
+  /**
+   * The document comes first where it can work. A server that takes no
+   * registrations is offered it regardless, as the only way in.
+   */
+  const documentUrl = () => {
+    const url = clientMetadataUrl()
+    if (!url.startsWith('https:')) return undefined
+    return flow.preferDocument || (server() && !server()?.registration_endpoint) ? url : undefined
+  }
   const clientInformation = () => {
     if (signIn.client || flow.stage === 'finish') return signIn.client
     const client = stored && storedClient(stored)
-    return client && canSignInWith(client, callback) ? client : undefined
+    if (!client) return undefined
+    // The document always lists the current callback.
+    const usable =
+      client.client_id === clientMetadataUrl()
+        ? documentUrl() !== undefined && server()?.client_id_metadata_document_supported === true
+        : canSignInWith(client, callback)
+    return usable ? client : undefined
   }
 
   return {
+    // The SDK's warnings can quote a server's response. Failures are logged here.
+    sdkLogger: {},
     authorizationUrl: undefined,
     cannotRegister() {
-      const server = signIn.discovery?.authorizationServerMetadata
-      return !!server && !server.registration_endpoint && !clientInformation()
+      return !!server() && !server()?.registration_endpoint && !clientInformation()
+    },
+    supportsPkce() {
+      return !!server()?.code_challenge_methods_supported?.includes('S256')
+    },
+    get clientMetadataUrl() {
+      return documentUrl()
     },
     get redirectUrl() {
       return callback
     },
     get clientMetadata() {
-      return {
-        client_name: 'Quackback',
-        redirect_uris: [callback],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: 'none',
-      }
+      return clientMetadata()
     },
     state() {
       // An OAuth callback gateway is shared between workspaces, so it reads
@@ -135,7 +212,7 @@ export function createConnectorOAuthProvider(
     // stay in place until the new grant replaces them.
     tokens: () => undefined,
     async saveTokens(tokens) {
-      const { client, discovery } = signIn
+      const { client, discovery, scope } = signIn
       await save((current) =>
         withTokens(
           {
@@ -144,14 +221,17 @@ export function createConnectorOAuthProvider(
             clientId: undefined,
             clientSecret: undefined,
             discovery,
+            scope,
             signIn: undefined,
           },
           tokens
         )
       )
     },
-    redirectToAuthorization(authorizationUrl) {
+    async redirectToAuthorization(authorizationUrl) {
       this.authorizationUrl = authorizationUrl
+      signIn = { ...signIn, scope: authorizationUrl.searchParams.get('scope') ?? undefined }
+      await saveSignIn()
     },
     async saveCodeVerifier(codeVerifier) {
       signIn = { ...signIn, client: clientInformation(), codeVerifier }
@@ -237,21 +317,30 @@ async function discoverServer(
 }
 
 /**
- * A challenge lists what a request needs, which leaves out staying signed in.
- * Ask for that too where it is offered, or the sign-in ends with its first token.
+ * The scopes to ask for, or nothing to leave it to the server's metadata.
+ *
+ * A challenge lists what one request needs. That leaves out staying signed in,
+ * without which the sign-in ends with its first token. When a call was refused
+ * for want of a scope, that one is added to the ones held, or to all the server
+ * lists if it never said what it granted.
  */
-function withOfflineAccess(scope: string | undefined, discovery: OAuthDiscoveryState) {
-  const offered = [
-    discovery.resourceMetadata?.scopes_supported,
-    discovery.authorizationServerMetadata?.scopes_supported,
-  ].some((scopes) => scopes?.includes('offline_access'))
-  if (!scope || !offered || scope.split(' ').includes('offline_access')) return scope
-  return `${scope} offline_access`
+function scopeToAskFor(
+  challenged: string | undefined,
+  oauth: ConnectorOAuthSecrets | undefined,
+  { resourceMetadata, authorizationServerMetadata }: OAuthDiscoveryState
+): string | undefined {
+  const listed = resourceMetadata?.scopes_supported
+  const scope = oauth?.stepUpScope
+    ? computeScopeUnion(oauth.scope || listed?.join(' '), challenged, oauth.stepUpScope)
+    : challenged
+  const offline = [listed, authorizationServerMetadata?.scopes_supported].some((scopes) =>
+    scopes?.includes('offline_access')
+  )
+  return scope && offline ? computeScopeUnion(scope, 'offline_access') : scope
 }
 
 export async function startConnectorOAuth(
   id: ConnectorId,
-  request: Request,
   initiator: Initiator,
   authorize: ConnectorGuard
 ): Promise<{ authorizationUrl: string }> {
@@ -260,10 +349,11 @@ export async function startConnectorOAuth(
   authorize(row.assignments)
   await checkInitiator(row, initiator)
   const attempt = randomBytes(24).toString('hex')
-  const provider = createConnectorOAuthProvider(row, request, {
+  const provider = createConnectorOAuthProvider(row, {
     stage: 'start',
     attempt,
     initiator,
+    preferDocument: !documentLedNowhere(readSecrets(row).oauth) && (await documentIsUsable()),
   })
   try {
     const challenge = await readChallenge(row.url)
@@ -272,17 +362,24 @@ export async function startConnectorOAuth(
     await auth(provider, {
       serverUrl: row.url,
       fetchFn: safePinnedFetch,
-      scope: withOfflineAccess(challenge.scope, discovery),
+      scope: scopeToAskFor(challenge.scope, readSecrets(row).oauth, discovery),
     })
   } catch (err) {
     if (err instanceof DomainException) throw err
-    if (provider.cannotRegister())
+    if (
+      provider.cannotRegister() ||
+      (err instanceof RegistrationRejectedError && [401, 403, 404, 405].includes(err.status))
+    )
       throw new ValidationError(
         'CONNECTOR_REGISTRATION_UNSUPPORTED',
         'This server does not let apps register automatically. If it offers an access token, connect with a bearer token instead.'
       )
     // The message can quote the server's response, so only the kind is logged.
     log.warn({ id: row.id, code: (err as Error).name }, 'connector oauth start failed')
+    throw new ValidationError('CONNECTOR_DISCOVER_FAILED', 'Could not connect to that MCP server.')
+  }
+  if (!provider.supportsPkce()) {
+    log.warn({ id: row.id }, 'connector oauth start refused, server does not advertise PKCE')
     throw new ValidationError('CONNECTOR_DISCOVER_FAILED', 'Could not connect to that MCP server.')
   }
   const target = provider.authorizationUrl
@@ -332,18 +429,9 @@ export async function finishConnectorOAuth(request: Request): Promise<Response> 
   const callback = await readCallbackState(params.get('state'))
   if (!callback) return connectorResultRedirect({ oauth: 'error', reason: 'invalid_state' })
   const { row, attempt } = callback
-  const code = params.get('code')
-  if (!code) {
-    const denied = params.get('error') === 'access_denied'
-    log.warn({ id: row.id, denied }, 'connector oauth returned without a code')
-    return connectorResultRedirect(
-      { oauth: 'error', reason: denied ? 'oauth_denied' : 'exchange_failed' },
-      row.id
-    )
-  }
   try {
     const initiator = await claimConsent(row, attempt, request.headers)
-    const provider = createConnectorOAuthProvider(row, request, {
+    const provider = createConnectorOAuthProvider(row, {
       stage: 'finish',
       attempt,
       initiator,
@@ -352,12 +440,24 @@ export async function finishConnectorOAuth(request: Request): Promise<Response> 
       authProvider: provider,
       fetch: safePinnedFetch,
     })
-    await transport.finishAuth(code)
+    // Checks which server answered (`iss`) before using its code or its error.
+    await transport.finishAuth(params)
     const { refreshConnector } = await import('./connectors.health')
     await refreshConnector(row.id, await checkInitiator(row, initiator))
     return connectorResultRedirect({ oauth: 'connected' }, row.id)
   } catch (err) {
-    const reason = err instanceof ConnectorSignInRefusedError ? err.reason : 'exchange_failed'
+    const answer = err instanceof OAuthError ? err.code : undefined
+    const denied = answer === OAuthErrorCode.AccessDenied
+    // The server may have dropped a scope it once wanted. Without this, every
+    // later sign-in would ask for it and be refused.
+    if (answer === OAuthErrorCode.InvalidScope)
+      await updateOAuthSecrets(row, (current) => ({ ...current, stepUpScope: undefined }))
+    const reason =
+      err instanceof ConnectorSignInRefusedError
+        ? err.reason
+        : denied
+          ? 'oauth_denied'
+          : 'exchange_failed'
     // The message can quote the token response, so only the kind is logged.
     log.warn({ id: row.id, reason, code: (err as Error).name }, 'connector oauth finish failed')
     return connectorResultRedirect({ oauth: 'error', reason }, row.id)

@@ -2,11 +2,11 @@
  * The encrypted credentials on a connector row. Everything that reads or
  * writes `connectors.secrets` for sign-in or refresh goes through here.
  */
-import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import type {
-  OAuthClientInformationMixed,
+  OAuthDiscoveryState,
   OAuthTokens,
-} from '@modelcontextprotocol/sdk/shared/auth.js'
+  StoredOAuthClientInformation,
+} from '@modelcontextprotocol/client'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db as defaultDb, connectors } from '@/lib/server/db'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
@@ -20,7 +20,9 @@ const log = logger.child({ component: 'assistant-connectors-oauth' })
 /** A sign-in that has started and not finished. */
 export interface PendingSignIn {
   attempt: string
-  client?: OAuthClientInformationMixed
+  client?: StoredOAuthClientInformation
+  /** The scopes it asks for. */
+  scope?: string
   codeVerifier?: string
   /** Where it started, so the code goes back to the same server. */
   discovery?: OAuthDiscoveryState
@@ -34,12 +36,17 @@ export interface ConnectorOAuthSecrets {
   refreshAt?: string
   /**
    * The registration as the authorization server returned it, which decides
-   * how the client authenticates and which callback address it may use.
+   * how the client authenticates and which callback address it may use. It
+   * names its issuer, so it is never offered to another authorization server.
    */
-  client?: OAuthClientInformationMixed
+  client?: StoredOAuthClientInformation
   /** A registration stored as its two credentials only. Read through `storedClient`. */
   clientId?: string
   clientSecret?: string
+  /** The scopes these tokens were granted, or asked for if the server did not say. */
+  scope?: string
+  /** What servers have refused requests for want of. Every sign-in adds it. */
+  stepUpScope?: string
   /** The server that issued these tokens, and the only one to send them back to. */
   discovery?: OAuthDiscoveryState
   /**
@@ -66,7 +73,7 @@ export function readSecrets(row: Pick<ConnectorRow, 'secrets'>): ConnectorSecret
 
 export function storedClient(
   oauth: ConnectorOAuthSecrets
-): OAuthClientInformationMixed | undefined {
+): StoredOAuthClientInformation | undefined {
   if (oauth.client) return oauth.client
   if (!oauth.clientId) return undefined
   return { client_id: oauth.clientId, client_secret: oauth.clientSecret }
@@ -90,6 +97,7 @@ export function withTokens(
     ...oauth,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
+    scope: tokens.scope ?? oauth.scope,
     expiresAt: lifetime ? after(lifetime) : undefined,
     // A token that lives for a minute still has to serve more than one request.
     refreshAt: lifetime ? after(Math.max(lifetime - REFRESH_BUFFER_MS, lifetime / 2)) : undefined,
