@@ -85,6 +85,9 @@ const EXPECTED: Record<string, Expectation> = {
   'lib/server/functions/api-keys.ts#revokeApiKeyFn': { events: ['api_key.revoked'] },
   'lib/server/functions/api-keys.ts#setWorkspaceKeyRoleFn': { events: ['api_key.role_changed'] },
   'lib/server/functions/personal-api-keys.ts#createMyApiKeyFn': { personalKey: 'direct' },
+  'lib/server/functions/cli-login.ts#previewCliLoginFn': {
+    exempt: 'Reads a pending request. POST keeps the login code out of the URL.',
+  },
   'lib/server/functions/cli-login.ts#approveCliLoginFn': { personalKey: 'approval' },
   'lib/server/functions/personal-api-keys.ts#renameMyApiKeyFn': { events: ['api_key.updated'] },
   'lib/server/functions/personal-api-keys.ts#rotateMyApiKeyFn': { events: ['api_key.rotated'] },

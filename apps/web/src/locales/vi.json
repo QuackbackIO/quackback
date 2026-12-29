@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "Một ứng dụng",
   "oauthDevice.ready.subtitle": "muốn đăng nhập với tư cách của bạn",
   "oauthDevice.ready.codeLabel": "Mã hiển thị trên thiết bị của bạn",
+  "oauthDevice.ready.requestedFrom": "Yêu cầu từ: {device}",
   "oauthDevice.ready.warning": "Chỉ chấp thuận nếu chính bạn bắt đầu việc này và mã trùng khớp. Ai nắm giữ mã đều có thể hành động với tư cách của bạn.",
   "oauthDevice.ready.stayTitle": "Duy trì đăng nhập",
   "oauthDevice.ready.stayHint": "Cho phép {client} gia hạn quyền truy cập mà không cần hỏi lại",
