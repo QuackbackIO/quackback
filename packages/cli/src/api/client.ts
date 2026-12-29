@@ -510,6 +510,14 @@ function serverError(
       path === '/openapi/json'
         ? 'Check the workspace URL and whether the server and proxy support JSON API responses.'
         : `Run quackback doctor${profileFlag} to check compatibility. Older servers may lack this API route.`
+  } else if (
+    status === 409 &&
+    serverCode === 'BILLING_CHANGES_OFF' &&
+    path.startsWith('/billing/')
+  ) {
+    code = 'conflict'
+    message = 'Subscription changes through the API are off.'
+    hint = 'Open Plan & billing in your workspace settings.'
   } else if (status === 409 && serverCode === 'BILLING_PENDING' && path.startsWith('/billing/')) {
     code = 'conflict'
     message = 'Quackback could not complete this billing request.'

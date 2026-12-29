@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { config } from '@/lib/server/config'
 import { db } from '@/lib/server/db'
 import { kvGet, kvSet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
@@ -54,6 +55,14 @@ export function requireBilling(auth: ApiAuthContext, write: boolean) {
     )
 }
 
+function requireBillingChanges() {
+  if (!config.apiBillingChanges)
+    throw new ConflictError(
+      'BILLING_CHANGES_OFF',
+      'Subscription changes through the API are off. Open Plan & billing in your workspace settings.'
+    )
+}
+
 async function available() {
   const cloud = await getCloudConfig()
   if (!cloud.enabled || !cloud.plan)
@@ -106,13 +115,14 @@ export async function billingRead(
   if (!overview) throw stale()
   return {
     ...overview,
+    canUpgrade: config.apiBillingChanges && overview.canUpgrade,
+    canManageBilling: config.apiBillingChanges && overview.canManageBilling,
     billingPeriod: catalog.currentBillingPeriod ?? null,
     ...(catalog.scheduledDowngrade ? { scheduledDowngrade: catalog.scheduledDowngrade } : {}),
   }
 }
 
 async function prepare(selection: BillingSelection) {
-  await available()
   const catalog = await fetchBillingCatalogue()
   const overview = await getBillingProjectionOverview(catalog)
   if (!overview) throw stale()
@@ -153,6 +163,8 @@ export async function reviewBilling(
   selection: BillingSelection
 ) {
   requireBilling(auth, true)
+  await available()
+  requireBillingChanges()
   if ((await apiWorkspaceId()) !== workspaceId) throw stale()
   // A claim locks its generation for lifetime + 60 seconds. After an unknown
   // outcome the generation is not rotated, so a review issued during that lock
@@ -250,6 +262,8 @@ export async function applyBilling(
   })
   const existing = await kvGet<Outcome>(key)
   if (existing) return receipt(existing, true)
+  await available()
+  requireBillingChanges()
   if (Date.parse(review.expiresAt) <= Date.now() || review.generation !== (await generation()))
     throw stale()
   // JSONB reorders object keys. Reparse through the strict schema to get the

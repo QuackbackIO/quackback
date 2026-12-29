@@ -5,7 +5,7 @@ import { confirm } from '../prompt'
 import { yesOption, type Spec } from '../registry'
 import { object, Problem, sanitize, table, usage, type Options, type Result } from '../result'
 import { protocolError, type Client } from './client'
-import { deploymentRestriction, type Identity } from './hosting'
+import { deploymentRestriction, subscriptionChangeRestriction, type Identity } from './hosting'
 import { readArtifact, target, type Target } from './plans'
 import { configDir, privateDirectory } from './profiles'
 import type { BillingRequest, BillingReview } from './wire.generated'
@@ -545,16 +545,17 @@ function reviewGuidance(review: BillingReview, client: Client, me: Identity) {
   }
   if (review.status !== 'reviewed')
     return receiptGuidance(human, review.status, review.terms, client.profileFlag)
+  const restriction = subscriptionChangeRestriction(me.deployment)
   const next = expired
     ? `This review has expired according to this device. Check quackback billing status${client.profileFlag} before creating a new review.`
     : review.terms.impact?.issues.length
       ? 'Resolve the plan limits and create a new review.'
       : `To approve, use quackback billing apply "$REVIEW_FILE"${client.profileFlag} before it expires. Set REVIEW_FILE to the original review file. After a dry run, save a review with --out. If a submission was interrupted and you have no file, wait for expiry and check quackback billing status${client.profileFlag} before starting over.`
   const warnings =
-    expired || review.terms.impact?.issues.length
+    restriction || expired || review.terms.impact?.issues.length
       ? []
       : approvalWarnings(review.terms, client.profileFlag)
-  const note = [...warnings, receiptFacts.reviewed, next].join(' ')
+  const note = [...warnings, receiptFacts.reviewed, restriction ?? next].join(' ')
   return { meta: { note }, human: human + '\n' + note }
 }
 
@@ -755,7 +756,7 @@ async function applyFile(file: string, opts: Options): Promise<Result> {
   const destination = artifact.destination as Target
   const saved = checkedReview(artifact.review, destination)
   if (saved.status !== 'reviewed') usage('Use the original billing review.')
-  const { client } = await connectBilling(opts, 'write', destination, saved.reviewId)
+  const { client, me } = await connectBilling(opts, 'write', destination, saved.reviewId)
   const current = await reconcile(client, destination, saved.reviewId)
   if (
     current.revision !== saved.revision ||
@@ -766,6 +767,9 @@ async function applyFile(file: string, opts: Options): Promise<Result> {
       'review_mismatch',
       'The saved review differs from the server. Create a new review.'
     )
+  const restriction = subscriptionChangeRestriction(me.deployment)
+  if (current.status === 'reviewed' && restriction)
+    throw new Problem('billing_unavailable', restriction)
   return apply(client, current, opts)
 }
 
@@ -790,6 +794,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
     resource === 'status' ? '/billing' : '/billing/' + resource
   )
   const meta = { workspaceId: destination.workspaceId }
+  const restriction = subscriptionChangeRestriction(me.deployment)
   if (resource === 'plans') {
     if (
       !object(data) ||
@@ -828,7 +833,8 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
           money(addon.annualCents) +
           ' / year',
         'Annual prices cover a full year. Use --json for features and trial history.',
-        `Preview with quackback billing upgrade business${client.profileFlag} --period annual --dry-run to see the price.`,
+        restriction ??
+          `Preview with quackback billing upgrade business${client.profileFlag} --period annual --dry-run to see the price.`,
       ].join('\n'),
     }
   }
@@ -837,9 +843,10 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
       throw protocolError()
     const pending = pendingDowngrade(data.scheduledDowngrade, data.plan)
     const next = pending
-      ? me.capabilities.billingManage && data.canManageBilling
-        ? `To keep your current plan, review quackback billing resume${client.profileFlag} --dry-run before renewal.`
-        : 'Ask a billing administrator to cancel the scheduled downgrade if you want to keep the current plan.'
+      ? (restriction ??
+        (me.capabilities.billingManage && data.canManageBilling
+          ? `To keep your current plan, review quackback billing resume${client.profileFlag} --dry-run before renewal.`
+          : 'Ask a billing administrator to cancel the scheduled downgrade if you want to keep the current plan.'))
       : undefined
     const overdue =
       data.status === 'past_due'

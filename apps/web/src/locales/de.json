@@ -4715,7 +4715,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Gib eine HTTPS-URL eines MCP-Servers ein",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Gib ein Bearer-Token für diesen Server ein.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Ein anderer Connector hat bereits einen ähnlichen Namen. Wähle einen eindeutigen Namen.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Dieser Connector ist bereits autorisiert.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Dieser Server erlaubt Apps keine automatische Registrierung. Wenn er ein Zugriffstoken anbietet, verbinde dich stattdessen mit einem Bearer-Token.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Ein anderer Skill hat bereits diesen Namen. Wähle einen eindeutigen Namen.",
   "admin.shell.errorNotice.code.managedSetting": "Diese Einstellung des KI-Agenten wird von der Konfiguration deiner Installation verwaltet.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Dein Tarif erlaubt das nicht. Upgrade deinen Tarif, um fortzufahren.",
