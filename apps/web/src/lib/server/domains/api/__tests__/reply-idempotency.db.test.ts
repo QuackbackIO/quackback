@@ -10,6 +10,7 @@ import { personalContext } from './personal-context'
 import { requestAs } from './route-fixture'
 
 vi.stubEnv('BASE_URL', 'https://workspace.example.test')
+vi.stubEnv('SECRET_KEY', 'reply-test-secret-at-least-32-characters')
 // Separate connections must see committed receipts and race for the same claim.
 const schema = 'reply_' + randomUUID().replaceAll('-', '')
 const pool = postgres(requireTestDatabaseUrl(), {
