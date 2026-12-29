@@ -712,7 +712,7 @@ If the download exits 11 with `export_pending`, the archive is still being prepa
 
 ## Agent and CI contract
 
-Local API previews show the workspace, record and request values when available. In JSON, `data.workspace` is `null` if the CLI cannot identify a target offline. Long text and lists are shortened. Private inputs and recognized credentials are hidden. Preview output can still contain sensitive text, so keep it out of public logs.
+Local API previews show the workspace, record and request values when available. In JSON, `data.workspace` is `null` if the CLI cannot identify a target offline. Previews show up to ten list items, URL origins and the length of free text. Short labels such as titles and names can appear. Private inputs are hidden. Preview output can still contain sensitive text, so keep it out of public logs.
 
 For named API writes and their `api` equivalents, read `data.warnings` in the `--dry-run --json` output before deciding whether to proceed. For example, a bulk conversation macro can send replies to customers. When confirmation is required, the same warnings appear in `error.warnings` with exit 3. These optional arrays describe known effects. If a warning is absent, still check the command, destination and inputs before using `--yes`. A local preview does not verify permissions or check live workspace state.
 

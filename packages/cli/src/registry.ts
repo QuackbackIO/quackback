@@ -98,8 +98,9 @@ const synonyms = new Map<string, string[]>([
   ['delete', ['remove', 'revoke', 'disconnect']],
   ['ban', ['block']],
   ['close', ['resolve', 'end']],
+  ['end', ['cancel', 'close']],
   ['disable', ['disconnect', 'off']],
-  ['open', ['active', 'stage']],
+  ['open', ['get', 'reopen']],
   ['unread', ['unreadcount']],
   ['find', ['list', 'search']],
   ['csv', ['spreadsheet', 'table']],
@@ -111,33 +112,11 @@ const synonyms = new Map<string, string[]>([
   ['people', ['users', 'members']],
 ])
 
-const destructiveVerbs = new Set([
-  'end',
-  'close',
-  'resolve',
-  'undo',
-  'dismiss',
-  'replace',
-  'keep',
-  'reset',
-  'delete',
-  'remove',
-  'revoke',
-  'disconnect',
-  'purge',
-  'cancel',
-  'clear',
-  'rotate',
-  'unpublish',
-  'archive',
-  'block',
-  'disable',
-  'discard',
-  'reject',
-  'merge',
-  'unlink',
-  'downgrade',
-])
+const destructiveVerbs = new Set(
+  wordsIn(`end close resolve undo dismiss replace keep reset delete remove revoke disconnect
+    purge cancel clear rotate unpublish archive block disable discard reject merge unmerge
+    unlink downgrade`)
+)
 
 // Keep flags and scopes intact. Also match their individual words, so "connect"
 // isn't a hit for "disconnect" and "ai" doesn't appear in "email".
@@ -145,7 +124,7 @@ function searchEntry(spec: Spec) {
   const path = spec.path.split(' ')
   const parts = path.flatMap((part) => part.split('-'))
   const keywords = wordsIn(spec.keywords ?? '')
-  const targets = new Set([...path, ...parts, ...keywords, ...wordsIn(spec.description)])
+  const targets = new Set([...path, ...parts, ...keywords])
   const raw = /^api (get|post|put|patch|delete)$/.test(spec.path)
   const text = [
     spec.path,
@@ -166,15 +145,14 @@ function searchEntry(spec: Spec) {
 }
 type Entry = ReturnType<typeof searchEntry>
 
-function searchScore({ path, parts, terms, keywords, destructive }: Entry, word: string) {
+function searchScore({ path, parts, terms, keywords, targets, destructive }: Entry, word: string) {
   const plural = pluralOf(word)
   if (path.includes(word) || destructive === word) return 9
   if (path.includes(plural)) return 8
   if (parts.includes(word)) return 7
   if (parts.includes(plural) || keywords.includes(word)) return 6
   for (const synonym of synonyms.get(word) ?? []) {
-    if (path.includes(synonym)) return 7
-    if (parts.includes(synonym) || keywords.includes(synonym)) return 5
+    if (targets.has(synonym)) return 5
     if (terms.has(synonym)) return 2
   }
   if (terms.has(word)) return 2
@@ -200,7 +178,6 @@ function rank(entries: Entry[], query: string) {
       .replace(/\b(log|sign) out\b/g, '$1out')
       .replace(/\bsign in\b(?! (methods|domains))/, 'signin')
       .replace(/(?<!\bemail )\blog in\b/, 'login')
-      .replace(/\bopen an?\b/, 'create')
       .replace(/ list of\b/, '')
   ).filter(
     (t) =>
@@ -209,25 +186,28 @@ function rank(entries: Entry[], query: string) {
       )
   )
   const words = task.length ? task : terms
-  if (words[0] === 'close' && words.includes('conversation')) words[0] = 'end'
   const phrase = words.join(' ')
   const show = (terms[0] === 'show' && !terms.includes('how')) || words[0] === 'unread'
   const targets = words.filter(
     (word) => !destructiveVerbs.has(word) && !/^(or|and|it|all|everything|right|now)$/.test(word)
   )
-  const vague = !targets.length && words.some((word) => destructiveVerbs.has(word))
-  const actions = new Set(words.flatMap((word) => [word, ...(synonyms.get(word) ?? [])]))
+  const verb = words.find((word) => destructiveVerbs.has(word))
+  const actions = (verb ? [verb] : words).flatMap((word) => [word, ...(synonyms.get(word) ?? [])])
+  if (verb === 'undo') actions.push(...words.map((word) => 'un' + word))
   const matches = entries.map((entry) => {
     const { spec, path, destructive } = entry
     const exact = spec.path === literal || spec.path.replaceAll('-', ' ') === literal
     // Require an explicit verb and its target before suggesting a destructive change.
-    const targeted =
-      !destructive ||
+    const allowed =
+      exact ||
+      entry.read ||
+      (!destructive && !verb) ||
       (!show &&
-        actions.has(destructive) &&
+        destructive &&
+        actions.includes(destructive) &&
         targets.some((word) => entry.targets.has(word) || entry.targets.has(pluralOf(word))))
-    const allowed = exact || entry.read || (!vague && targeted)
-    const score = (show || words[0] === 'open') && path[1] === 'list' ? 6 : 0
+    const list = words[0] === 'open' && words.includes(path[0]!)
+    const score = path[1] === 'list' ? (list ? 16 : show ? 6 : 0) : 0
     return { spec, entry, allowed, exact, score, hits: 0 }
   })
   for (const word of words) {

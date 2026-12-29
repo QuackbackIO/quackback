@@ -267,6 +267,10 @@ test('task search distinguishes short names and points to the requested action',
   assert.ok(!ai.data.some(({ path }) => ['email', 'maintenance'].includes(path[0])))
   const publish = await invoke(['commands', '--search', 'publish draft release'])
   assert.ok(!publish.data.some(({ path }) => path[1] === 'unpublish'))
+  const undo = await invoke(['commands', '--search', 'undo article publish'])
+  assert.ok(!undo.data.some(({ path }) => path[1] === 'publish'))
+  const merge = await invoke(['commands', '--search', 'merge duplicate posts'])
+  assert.ok(!merge.data.some(({ path }) => path[1] === 'unmerge'))
   const unknown = await invoke(['commands', '--search', 'invoice no-such-task'])
   assert.equal(unknown.meta.closest, true)
 })
@@ -539,10 +543,7 @@ for (const [name, phrases] of Object.entries({ tasks, holdout })) {
       if (!expected.some((path) => top.includes(path))) missed.push({ search, top })
     }
     t.diagnostic(phrases.length - missed.length + '/' + phrases.length + ' in top three')
-    assert.ok(
-      missed.length <= phrases.length / 10,
-      name === 'tasks' ? JSON.stringify(missed) : name
-    )
+    assert.ok(missed.length <= (name === 'tasks' ? 3 : 2), JSON.stringify(missed))
   })
 }
 
@@ -700,13 +701,17 @@ test('a partial match can return a write with a clear target and an extra word',
 
 test('explicit actions with everyday targets rank the named command first', async () => {
   const missed = []
-  for (const [search, expected] of [
+  for (const [search, expected, second] of [
     ...targetedActions,
     ['revoke key right now', 'keys revoke'],
     ['downgrade plan', 'billing downgrade'],
     ['archive ticket type', 'ticket-types archive'],
     ['remove sending domain', 'email remove-domain'],
-    ['close conversation', 'conversations end'],
+    ['close a conversation', 'conversations close', 'conversations end'],
+    ['end my trial', 'billing cancel'],
+    ['open a post', 'posts get'],
+    ['undo a post merge', 'posts unmerge'],
+    ['delete a customer', 'users delete'],
     ['delete api post', 'posts delete'],
     ['how do I log in', 'auth login'],
     ['open a ticket', 'tickets create'],
@@ -715,6 +720,7 @@ test('explicit actions with everyday targets rank the named command first', asyn
     const { data } = await invoke(['commands', '--search', search])
     const first = data[0]?.path.join(' ')
     if (first !== expected) missed.push({ search, first, expected })
+    if (second) assert.equal(data[1]?.path.join(' '), second, search)
   }
   assert.deepEqual(missed, [])
 })
@@ -730,15 +736,26 @@ test('a list as the object of an import does not favor reads', async () => {
   )
 })
 
-test('vague destructive requests only suggest reads', async () => {
-  for (const search of [
-    'delete everything',
-    'delete or revoke',
-    'cancel it all',
-    'cancel everything now',
+test('destructive requests only suggest writes for the requested action and target', async () => {
+  for (const [search, ...expected] of [
+    ['delete everything'],
+    ['delete my account'],
+    ['delete a customer', 'users delete'],
+    ['delete or revoke'],
+    ['cancel it all'],
+    ['cancel everything now'],
+    ['cancel scheduled maintenance'],
+    ['undo a post edit'],
+    ['undo a post merge', 'posts unmerge'],
   ]) {
     const { data } = await invoke(['commands', '--search', search])
-    assert.ok(data.length && data.every((c) => ['read', 'offline'].includes(c.effect)), search)
+    assert.ok(data.length, search)
+    const writes = data.filter((c) => !['read', 'offline'].includes(c.effect))
+    assert.deepEqual(
+      writes.map((c) => c.path.join(' ')),
+      expected,
+      search
+    )
   }
 })
 

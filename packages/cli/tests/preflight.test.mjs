@@ -6,6 +6,7 @@ import { mock, sandbox } from './helpers.mjs'
 import { id } from './operation-inputs.mjs'
 
 const secret = 'Private sample body'
+const size = (text) => `[text, ${text.length} characters]`
 const article = id('article')
 const entry = id('changelog')
 const future = '2099-01-01T00:00:00Z'
@@ -106,8 +107,9 @@ test('release dates still schedule changelog entries and survive --yes', async (
     '--dry-run',
   ])
   assert.match(now.data.warnings.join(' '), /publish.*immediately.*may receive email/i)
-  assert.equal(now.data.body.content, secret)
-  assert.ok(!JSON.stringify(now.data.warnings).includes(secret))
+  assert.equal(now.data.body.publishedAt, past)
+  assert.equal(now.data.body.content, size(secret))
+  assert.ok(!JSON.stringify(now).includes(secret))
   const stop = await json(['changelog', 'unpublish', entry, '--dry-run'])
   assert.match(stop.data.warnings.join(' '), /unpublish/)
   assert.equal(calls.length, 0)
@@ -241,32 +243,25 @@ test('offline previews show bounded values, workspace, record and the limits of 
   const { cli } = await sandbox(t)
   const { env, calls, origin } = await mock(t, (_, send) => send({}, 500))
   const content = 'Start ' + 'a'.repeat(500) + ' end'
-  const args = [
-    'posts',
-    'update',
-    id('post'),
-    '--title',
-    'New title',
-    '--content',
-    content,
-    '--dry-run',
-  ]
+  const update = ['posts', 'update', id('post')]
+  const args = [...update, '--title', 'New title', '--content', content, '--dry-run']
   const { data, meta } = await cli(args, { env })
   assert.equal(meta.sent, false)
   assert.equal(data.workspace.origin, origin)
   assert.deepEqual(data.record, { postId: id('post') })
   assert.equal(data.body.title, 'New title')
-  assert.match(data.body.content, /^Start a{1,200}…$/)
+  assert.equal(data.body.content, size(content))
   assert.equal(meta.notice, ending)
-  const read = await cli(['api', 'get', '/posts', '--query', '{"limit":3}', '--dry-run'])
-  assert.equal(read.data.query.limit, '3')
+  const query = { limit: 3, sort: 'votes', search: secret }
+  const read = await cli(['api', 'get', '/posts', '--query', JSON.stringify(query), '--dry-run'])
+  assert.deepEqual(read.data.query, { limit: '3', sort: 'votes', search: size(secret) })
   assert.equal(read.data.workspace, null)
   for (const command of [args, ['tickets', 'resolve', id('ticket'), '--dry-run']]) {
     const { stdout } = await cli([...command, '--human'], { env })
     assert.ok(stdout.includes(origin))
     assert.ok(stdout.includes(command[2]))
     assert.ok(stdout.trimEnd().endsWith(ending))
-    assert.ok(!stdout.includes(content))
+    assert.ok(!stdout.includes(content.slice(0, 20)))
     assert.ok(!stdout.includes(env.QUACKBACK_API_KEY))
   }
   assert.equal(calls.length, 0)
@@ -295,69 +290,30 @@ test('dry runs read saved workspace metadata without retrieving a key', async (t
   }
 })
 
-test('dry runs hide private inputs, secret fields and credentials inside text', async (t) => {
+test('private inputs stay hidden and monitor header values are never printed', async (t) => {
   const { cli } = await sandbox(t)
-  const monitor = await cli(
-    ['monitors', 'update', id('status_component'), '--data', '-', '--dry-run'],
-    {
-      input: JSON.stringify({
-        name: 'Home',
-        secretHeaders: [{ name: 'X-Key', value: 'hidden-header' }],
-      }),
-    }
-  )
+  const secretHeaders = [{ name: 'X-Key', value: secret }]
+  const args = ['monitors', 'update', id('status_component'), '--data', '-', '--dry-run']
+  const monitor = await cli(args, { input: JSON.stringify({ name: 'Home', secretHeaders }) })
   assert.equal(monitor.data.body.name, 'Home')
-  assert.doesNotMatch(JSON.stringify(monitor), /hidden-header|X-Key/)
-  const hook = await cli(['webhooks', 'create', '--data', '-', '--dry-run', '--human'], {
+  assert.doesNotMatch(JSON.stringify(monitor), /Private sample body|X-Key/)
+  const hook = await cli(['webhooks', 'create', '--data', '-', '--dry-run'], {
     input: JSON.stringify({ url: 'https://example.test/hidden-path', events: ['post.created'] }),
   })
-  assert.doesNotMatch(hook.stdout, /hidden-path/)
-  const attrs = await cli([
-    'users',
-    'update',
-    id('principal'),
-    '--attributes',
-    JSON.stringify({
-      region: 'North',
-      apiKey: 'sensitive',
-      access_token: 'sensitive',
-      password: 'sensitive',
-    }),
-    '--dry-run',
-  ])
-  assert.equal(attrs.data.body.attributes, '[hidden]')
-  assert.doesNotMatch(JSON.stringify(attrs), /sensitive/)
-  const field = await cli([
-    'tickets',
-    'set-attribute',
-    id('ticket'),
-    '--key',
-    'access_token',
-    '--value',
-    'sensitive',
-    '--dry-run',
-  ])
-  assert.doesNotMatch(JSON.stringify(field), /sensitive/)
-  const text = await cli([
-    'posts',
-    'update',
-    id('post'),
-    '--title',
-    'Token qb_TEST_SUPER_SECRET',
-    '--dry-run',
-  ])
-  assert.doesNotMatch(JSON.stringify(text), /SUPER_SECRET/)
+  assert.equal(hook.data.body, '[hidden]')
+  assert.doesNotMatch(JSON.stringify(hook), /hidden-path|post.created/)
 })
 
-test('quoted credentials and Basic authentication are hidden in ordinary text', async (t) => {
+test('titles and names are short, sanitised and checked for keys and addresses', async (t) => {
   const { cli } = await sandbox(t)
-  for (const title of [
-    '{"password":"example"}',
-    String.raw`{\"token\":\"example\"}`,
-    'Basic dXNlcjpwYXNz',
+  for (const [title, expected] of [
+    ['Basic example', 'Basic example'],
+    ['Token qb_TEST', size('Token qb_TEST')],
+    ['reader@example.test', size('reader@example.test')],
+    ['New\n' + 'a'.repeat(170), 'New ' + 'a'.repeat(156) + '…'],
   ]) {
     const { data } = await cli(['posts', 'update', id('post'), '--title', title, '--dry-run'])
-    assert.equal(data.body.title, '[hidden]')
+    assert.equal(data.body.title, expected)
   }
 })
 
@@ -373,13 +329,13 @@ test('monitor previews hide even unmarked check bodies on every route', async (t
       ['api', 'patch', '/status/' + group + '/' + component],
     ]),
   ]) {
-    const preview = await cli([
-      ...args,
-      '--data',
-      JSON.stringify({ name: 'Home', check }),
-      '--dry-run',
-    ])
-    assert.deepEqual(preview.data.body.check, { ...check, body: '[hidden]' })
+    const body = JSON.stringify({ name: 'Home', check })
+    const preview = await cli([...args, '--data', body, '--dry-run'])
+    assert.deepEqual(preview.data.body.check, {
+      method: 'POST',
+      url: 'https://example.test',
+      body: size(check.body),
+    })
     assert.doesNotMatch(JSON.stringify(preview), /private payload/)
   }
 })
@@ -391,71 +347,76 @@ test('workflow webhook previews show only the destination origin', async (t) => 
     ['workflows', 'webhook-secret'],
     ['api', 'post', '/workflows/webhook-secret'],
   ]) {
-    const preview = await cli([
-      ...args,
-      '--data',
-      JSON.stringify({ url: origin + '/hidden-path' }),
-      '--dry-run',
-    ])
+    const body = JSON.stringify({ url: origin + '/hidden-path' })
+    const preview = await cli([...args, '--data', body, '--dry-run'])
     assert.equal(preview.data.body.url, origin)
     assert.doesNotMatch(JSON.stringify(preview), /hidden-path/)
   }
 })
 
-test('user attributes and internal notes stay private', async (t) => {
+test('notes, comments, message edits and post content show only their size', async (t) => {
   const { cli } = await sandbox(t)
-  for (const [args, field] of [
-    [
-      [
-        'users',
-        'identify',
-        '--email',
-        'reader@example.test',
-        '--attributes',
-        JSON.stringify({ region: secret }),
-      ],
-      'attributes',
-    ],
-    [['tickets', 'note', id('ticket'), '--content', secret], 'content'],
-    [['conversations', 'note', id('conversation'), '--content', secret], 'content'],
-    [['conversations', 'end', id('conversation'), '--reason', 'other', '--note', secret], 'note'],
+  for (const [group, action, prefix, text] of [
+    ['tickets', 'note', 'ticket', secret],
+    ['conversations', 'note', 'conversation', secret],
+    ['comments', 'create', 'post', secret],
+    ['messages', 'edit', 'conversation_msg', secret],
+    ['posts', 'update', 'post', 'STRIPE_SECRET_KEY=made-up'],
+    ['posts', 'update', 'post', '-----BEGIN PRIVATE KEY-----\nexample\n-----END PRIVATE KEY-----'],
   ]) {
-    const preview = await cli([...args, '--dry-run'])
-    assert.equal(preview.data.body[field], '[hidden]')
-    assert.ok(!JSON.stringify(preview).includes(secret))
+    const preview = await cli([group, action, id(prefix), '--content', text, '--dry-run'])
+    assert.equal(preview.data.body.content, size(text), group)
+    assert.ok(!JSON.stringify(preview).includes(text.split('\n')[0]))
   }
+  const end = ['conversations', 'end', id('conversation'), '--reason', 'other']
+  const { data } = await cli([...end, '--note', secret, '--dry-run'])
+  assert.deepEqual(data.body, { reason: 'other', note: size(secret) })
 })
 
-test('attribute values use their sibling key inside macro actions and at the root', async (t) => {
+test('nested attributes show field names and at most ten values', async (t) => {
   const { cli } = await sandbox(t)
-  const actions = ['private_key', 'accessKey', 'passphrase', 'password', 'region'].map((key) => ({
-    type: 'set_attribute',
-    key,
-    value: key === 'region' ? 'North' : secret,
-  }))
-  const preview = await cli([
-    'macros',
-    'create',
-    '--data',
-    JSON.stringify({ name: 'Reply', body: 'Welcome', actions }),
-    '--dry-run',
-  ])
-  assert.equal(preview.data.body.body, 'Welcome')
-  assert.deepEqual(
-    preview.data.body.actions.map((a) => a.value),
-    ['[hidden]', '[hidden]', '[hidden]', '[hidden]', 'North']
-  )
-  for (const { key } of actions.slice(0, 3)) {
-    const result = await cli([
-      'tickets',
-      'set-attribute',
-      id('ticket'),
-      '--key',
-      key,
-      '--value',
-      secret,
-      '--dry-run',
-    ])
-    assert.equal(result.data.body.value, '[hidden]')
+  const safe = [true, 3, null, id('post'), '2025-03-21', '12:30:00']
+  const values = [...safe, secret, '123', 'active', 'https://example.test/private', 'extra']
+  const attributes = { region: secret, values, name: 'reader@example.test', time: '12:30:00Z' }
+  const args = ['users', 'update', id('principal'), '--attributes']
+  const { data } = await cli([...args, JSON.stringify(attributes), '--dry-run'])
+  assert.deepEqual(data.body.attributes, {
+    region: size(secret),
+    time: attributes.time,
+    name: size(attributes.name),
+    values: [...safe, size(secret), size('123'), size('active'), 'https://example.test', '…'],
+  })
+})
+
+test('attribute values stay private even when they look like IDs, dates or URLs', async (t) => {
+  const { cli } = await sandbox(t)
+  const value = id('post')
+  const conditions = [
+    { attribute: 'name', operator: 'eq', value },
+    { attribute: 'metadata_key', metadataKey: secret, operator: 'eq', value: '2025-01-01' },
+  ]
+  const segment = { name: 'Group', type: 'dynamic', rules: { match: 'all', conditions } }
+  const actions = [
+    { type: 'set_attribute', key: 'region', value: 'https://example.test/path' },
+    { type: 'set_priority', priority: 'low' },
+  ]
+  const macro = { name: 'Reply', body: secret, actions }
+  for (const [args, body] of [
+    [['users', 'identify'], { email: 'reader@example.test', attributes: { area: secret } }],
+    [['segments', 'create'], segment],
+    [['macros', 'create'], macro],
+    [['tickets', 'set-attribute', id('ticket')], { key: 'region', value }],
+  ]) {
+    const preview = await cli([...args, '--data', JSON.stringify(body), '--dry-run'])
+    assert.doesNotMatch(
+      JSON.stringify(preview),
+      /Private sample body|post_01h|2025-01-01|example.test|region/
+    )
+    if (body === segment)
+      assert.deepEqual(preview.data.body.rules.conditions[0], {
+        ...conditions[0],
+        value: size(value),
+      })
+    if (body === macro) assert.equal(preview.data.body.actions[1].priority, 'low')
   }
 })

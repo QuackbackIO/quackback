@@ -21,7 +21,7 @@ import { connectForRead } from './identity'
 import { thread } from './thread'
 import { isId } from './types'
 import { prepareInputs } from './inputs'
-import { previewBody, previewNotice, previewTarget, previewValue } from './preview'
+import { previewFields, previewNotice, previewTarget } from './preview'
 import { requestWarnings } from './notices'
 import { target } from './plans'
 import { configDir, privateDirectory } from './profiles'
@@ -436,14 +436,14 @@ export async function call(
           }
         : {}),
       ...(Object.keys(query).length
-        ? { queryFields: Object.keys(query).sort(), query: previewValue(query) }
+        ? { queryFields: Object.keys(query).sort(), query: previewFields(ep, query) }
         : {}),
       ...(body instanceof Uint8Array
         ? { uploadBytes: body.byteLength, sha256: digest(body) }
         : body
           ? {
               bodyFields: keys,
-              body: previewBody(ep, body, keys),
+              body: previewFields(ep, body, keys),
             }
           : {}),
     }
