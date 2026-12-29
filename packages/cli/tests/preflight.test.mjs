@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
+import { chmod } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
 import { id } from './operation-inputs.mjs'
 
@@ -104,7 +106,8 @@ test('release dates still schedule changelog entries and survive --yes', async (
     '--dry-run',
   ])
   assert.match(now.data.warnings.join(' '), /publish.*immediately.*may receive email/i)
-  assert.ok(!JSON.stringify(now).includes(secret))
+  assert.equal(now.data.body.content, secret)
+  assert.ok(!JSON.stringify(now.data.warnings).includes(secret))
   const stop = await json(['changelog', 'unpublish', entry, '--dry-run'])
   assert.match(stop.data.warnings.join(' '), /unpublish/)
   assert.equal(calls.length, 0)
@@ -117,7 +120,7 @@ test('conversation cards and private suggestions disclose different effects', as
   const { calls, json } = await workspace(t)
   const review = async (action, ...args) => {
     const preview = await json(['conversations', action, id('conversation'), ...args, '--dry-run'])
-    assert.ok(!JSON.stringify(preview).includes(secret))
+    assert.ok(!JSON.stringify(preview.data.warnings).includes(secret))
     return preview.data.warnings.join(' ')
   }
   const post = ['--post-id', id('post')]
@@ -168,7 +171,7 @@ test('translation updates preserve visibility and website defaults depend on the
   assert.equal(calls.length, 0)
 })
 
-test('the preview, terminal and confirmation errors explain the same effects without user text', async (t) => {
+test('preview warnings and confirmation errors explain the same effects without user text', async (t) => {
   const { calls, json, decline, human } = await workspace(t)
   const batch = {
     conversationIds: [id('conversation')],
@@ -209,7 +212,7 @@ test('the preview, terminal and confirmation errors explain the same effects wit
       assert.ok(terminal.stderr.includes(warning))
       assert.ok(stopped.stderr.includes(warning))
     }
-    assert.ok(!JSON.stringify([preview, pending, stopped, terminal]).includes(secret))
+    assert.ok(!JSON.stringify([warnings, pending, stopped, terminal]).includes(secret))
   }
   assert.ok(calls.every(({ method }) => method === 'GET'))
 })
@@ -219,15 +222,129 @@ test('private comments, ordinary reads and private inputs do not gain misleading
   for (const args of [
     ['comments', 'create', id('post'), '--content', secret, '--is-private', 'true'],
     ['api', 'get', '/posts'],
-    [...patch, '--title', secret],
+    [...patch, '--title', 'qb_TEST_SECRET'],
   ]) {
     const preview = await json([...args, '--dry-run'])
     assert.equal(preview.data.warnings, undefined)
-    assert.ok(!JSON.stringify(preview).includes(secret))
+    assert.doesNotMatch(JSON.stringify(preview), /Private sample body|qb_TEST_SECRET/)
   }
   const email = 'person@example.test'
   const preview = await json(['widget', 'send-instructions', '--email', email, '--dry-run'])
   assert.match(preview.data.warnings.join(' '), /email/i)
   assert.ok(!JSON.stringify(preview).includes(email))
   assert.equal(calls.length, 0)
+})
+
+const ending = 'Nothing was sent. Access was not checked.'
+
+test('offline previews show bounded values, workspace, record and the limits of local validation', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls, origin } = await mock(t, (_, send) => send({}, 500))
+  const content = 'Start ' + 'a'.repeat(500) + ' end'
+  const args = [
+    'posts',
+    'update',
+    id('post'),
+    '--title',
+    'New title',
+    '--content',
+    content,
+    '--dry-run',
+  ]
+  const { data, meta } = await cli(args, { env })
+  assert.equal(meta.sent, false)
+  assert.equal(data.workspace.origin, origin)
+  assert.deepEqual(data.record, { postId: id('post') })
+  assert.equal(data.body.title, 'New title')
+  assert.match(data.body.content, /^Start a{1,200}…$/)
+  assert.equal(meta.notice, ending)
+  const read = await cli(['api', 'get', '/posts', '--query', '{"limit":3}', '--dry-run'])
+  assert.equal(read.data.query.limit, '3')
+  assert.equal(read.data.workspace, null)
+  for (const command of [args, ['tickets', 'resolve', id('ticket'), '--dry-run']]) {
+    const { stdout } = await cli([...command, '--human'], { env })
+    assert.ok(stdout.includes(origin))
+    assert.ok(stdout.includes(command[2]))
+    assert.ok(stdout.trimEnd().endsWith(ending))
+    assert.ok(!stdout.includes(content))
+    assert.ok(!stdout.includes(env.QUACKBACK_API_KEY))
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('dry runs read saved workspace metadata without retrieving a key', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const profiles = ['first', 'second'].map((name) => ({
+    name,
+    origin: 'https://' + name + '.example.test',
+    workspaceId: id('workspace'),
+    handle: name + '-private',
+  }))
+  const path = await file(
+    'config/quackback/profiles.json',
+    JSON.stringify({ version: 1, active: 'first', profiles })
+  )
+  await chmod(dirname(path), 0o700)
+  await chmod(path, 0o600)
+  for (const { name, origin, workspaceId } of profiles) {
+    const args = name === 'first' ? [] : ['--profile', name]
+    const { data } = await cli(['tickets', 'reopen', id('ticket'), '--dry-run', ...args])
+    assert.deepEqual(data.workspace, { profile: name, origin, workspaceId })
+    assert.deepEqual(data.record, { ticketId: id('ticket') })
+    assert.ok(!JSON.stringify(data).includes('-private'))
+  }
+})
+
+test('dry runs hide private inputs, secret fields and credentials inside text', async (t) => {
+  const { cli } = await sandbox(t)
+  const monitor = await cli(
+    ['monitors', 'update', id('status_component'), '--data', '-', '--dry-run'],
+    {
+      input: JSON.stringify({
+        name: 'Home',
+        secretHeaders: [{ name: 'X-Key', value: 'hidden-header' }],
+      }),
+    }
+  )
+  assert.equal(monitor.data.body.name, 'Home')
+  assert.doesNotMatch(JSON.stringify(monitor), /hidden-header|X-Key/)
+  const hook = await cli(['webhooks', 'create', '--data', '-', '--dry-run', '--human'], {
+    input: JSON.stringify({ url: 'https://example.test/hidden-path', events: ['post.created'] }),
+  })
+  assert.doesNotMatch(hook.stdout, /hidden-path/)
+  const attrs = await cli([
+    'users',
+    'update',
+    id('principal'),
+    '--attributes',
+    JSON.stringify({
+      region: 'North',
+      apiKey: 'sensitive',
+      access_token: 'sensitive',
+      password: 'sensitive',
+    }),
+    '--dry-run',
+  ])
+  assert.equal(attrs.data.body.attributes.region, 'North')
+  assert.doesNotMatch(JSON.stringify(attrs), /sensitive/)
+  const field = await cli([
+    'tickets',
+    'set-attribute',
+    id('ticket'),
+    '--key',
+    'access_token',
+    '--value',
+    'sensitive',
+    '--dry-run',
+  ])
+  assert.doesNotMatch(JSON.stringify(field), /sensitive/)
+  const text = await cli([
+    'posts',
+    'update',
+    id('post'),
+    '--title',
+    'Token qb_TEST_SUPER_SECRET',
+    '--dry-run',
+  ])
+  assert.doesNotMatch(JSON.stringify(text), /SUPER_SECRET/)
 })

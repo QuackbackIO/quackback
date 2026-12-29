@@ -210,3 +210,13 @@ test('setup does not follow redirects or retry an uncertain creation. Rejected r
     await assert.rejects(stat(join(cwd, 'first.key')), { code: 'ENOENT' })
   }
 })
+
+test('offline setup ends with the local preview notice', async (t) => {
+  const { cli } = await sandbox(t)
+  const { stdout } = await cli([
+    ...args('https://setup.example.test').slice(0, -1),
+    '--dry-run',
+    '--human',
+  ])
+  assert.ok(stdout.trimEnd().endsWith('Nothing was sent. Access was not checked.'))
+})

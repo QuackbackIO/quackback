@@ -175,7 +175,7 @@ Confirming `articles publish` publishes the article immediately. The changelog e
 
 ## Find and read records
 
-Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of matches. If no command is a good match, search shows the three closest read or offline commands and sets `meta.closest` to `true`.
 
 Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
 
@@ -197,7 +197,7 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+`commands --json` lists paths, descriptions and effects. Global flags and exit codes appear once in `meta`. Use `commands <group> --json` for full details about a group. `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
 
 Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
 
@@ -711,6 +711,8 @@ A full export requires an explicit personal export grant and the underlying data
 If the download exits 11 with `export_pending`, the archive is still being prepared. Set `EXPORT_ID` to `data.id` and continue with `quackback exports download "$EXPORT_ID" --out workspace.zip --wait 300`. This waits for the same export. Starting a new export can create a second archive.
 
 ## Agent and CI contract
+
+Local API previews show the workspace, record and request values when available. In JSON, `data.workspace` is `null` if the CLI cannot identify a target offline. Long text and lists are shortened. Private inputs and recognized credentials are hidden. Preview output can still contain sensitive text, so keep it out of public logs.
 
 For named API writes and their `api` equivalents, read `data.warnings` in the `--dry-run --json` output before deciding whether to proceed. For example, a bulk conversation macro can send replies to customers. When confirmation is required, the same warnings appear in `error.warnings` with exit 3. These optional arrays describe known effects. If a warning is absent, still check the command, destination and inputs before using `--yes`. A local preview does not verify permissions or check live workspace state.
 
