@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "ایک ایپلیکیشن",
   "oauthDevice.ready.subtitle": "آپ کے طور پر سائن ان کرنے کی درخواست",
   "oauthDevice.ready.codeLabel": "آپ کی ڈیوائس پر دکھایا گیا کوڈ",
+  "oauthDevice.ready.requestedFrom": "درخواست اس آلے سے آئی: {device}",
   "oauthDevice.ready.warning": "صرف تب منظور کریں جب آپ نے یہ خود شروع کیا ہو اور کوڈ میل کھاتا ہو۔ جس کے پاس یہ کوڈ ہو وہ آپ کے طور پر کام کر سکتا ہے۔",
   "oauthDevice.ready.stayTitle": "سائن ان رہیں",
   "oauthDevice.ready.stayHint": "{client} کو دوبارہ پوچھے بغیر رسائی تازہ کرنے دیں",

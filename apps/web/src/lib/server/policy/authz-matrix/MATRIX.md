@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 897 surfaces
+### Server functions (`requireAuth`) — 899 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -334,6 +334,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/channel-accounts.ts`::deleteChannelAccountFn | settings.manage |
 | `lib/server/functions/channel-accounts.ts`::sendTestEmailFn | settings.manage |
 | `lib/server/functions/channel-accounts.ts`::listRecentEmailLogFn | channel_account.manage |
+| `lib/server/functions/cli-login.ts`::previewCliLoginFn | END_USER (any authenticated) |
+| `lib/server/functions/cli-login.ts`::previewCliLoginFn | TEAM-ONLY |
 | `lib/server/functions/cli-login.ts`::approveCliLoginFn | END_USER (any authenticated) |
 | `lib/server/functions/cli-login.ts`::approveCliLoginFn | TEAM-ONLY |
 | `lib/server/functions/cloud-identity.ts`::getCloudIdentityFn | settings.manage |
@@ -1007,7 +1009,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-wipe.ts`::previewWorkspaceDeletionFn | END_USER (any authenticated) |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 643 surfaces
+### Public REST API (`withApiKeyAuth`) — 644 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1325,6 +1327,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/macros/$macroId.ts`::DELETE | conversation.manage |
 | `routes/api/v1/macros/index.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
 | `routes/api/v1/macros/index.ts`::POST | conversation.manage |
+| `routes/api/v1/me.key.ts`::DELETE | KEY IDENTITY (own grant only) |
 | `routes/api/v1/me.permissions.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/me.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
@@ -1774,7 +1777,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-287 of 1790 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+287 of 1792 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

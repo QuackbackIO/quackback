@@ -2806,6 +2806,7 @@
   "oauthDevice.unnamedClient": "Una aplicación",
   "oauthDevice.ready.subtitle": "quiere iniciar sesión como tú",
   "oauthDevice.ready.codeLabel": "Código que aparece en tu dispositivo",
+  "oauthDevice.ready.requestedFrom": "Solicitud desde: {device}",
   "oauthDevice.ready.warning": "Aprueba solo si lo iniciaste tú y el código coincide. Quien tenga el código puede actuar en tu nombre.",
   "oauthDevice.ready.stayTitle": "Mantener la sesión iniciada",
   "oauthDevice.ready.stayHint": "Permitir que {client} renueve el acceso sin volver a preguntar",
