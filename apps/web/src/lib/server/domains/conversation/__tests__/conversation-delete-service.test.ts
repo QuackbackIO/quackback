@@ -84,6 +84,7 @@ vi.mock('@/lib/server/db', () => {
     sql: vi.fn(),
     and: vi.fn(),
     isNull: vi.fn(),
+    principal: { __name: 'principal', id: 'id' },
     conversations: { __name: 'conversations', id: 'id' },
     conversationMessages: { __name: 'conversation_messages', id: 'id' },
   }

@@ -1185,6 +1185,57 @@ it('releases the chat lock while the author edits and deletes a GitHub comment',
   ).toMatchObject({ content: 'Edited', deletedByPrincipalId: principalId })
 })
 
+it.each(['edit', 'delete'] as const)(
+  'follows GitHub when the author is removed during the %s',
+  async (action) => {
+    const { target: principalId, editor, remove } = await seedMember()
+    const actor: Actor = {
+      principalId,
+      role: 'member',
+      principalType: 'user',
+      segmentIds: new Set(),
+    }
+    const conversationId = createId('conversation')
+    await db.insert(conversations).values({
+      id: conversationId,
+      visitorPrincipalId: editor.principalId,
+      channel: 'github',
+      lastMessagePreview: 'Original',
+    })
+    const [message] = await db
+      .insert(conversationMessages)
+      .values({
+        conversationId,
+        principalId,
+        senderType: 'agent',
+        metadata: { githubCommentId: randomUUID() },
+        content: 'Original',
+      })
+      .returning()
+    const removed = async () => {
+      await remove()
+      await removePortalUser(principalId)
+    }
+    if (action === 'edit') {
+      github.updateGitHubIssueComment.mockImplementationOnce(removed)
+      await editConversationMessage(message.id, 'Edited', null, actor)
+    } else {
+      github.deleteGitHubIssueComment.mockImplementationOnce(removed)
+      await deleteConversationMessage(message.id, actor)
+    }
+    expect(
+      await db.query.conversationMessages.findFirst({
+        where: eq(conversationMessages.id, message.id),
+      })
+    ).toMatchObject({
+      principalId: DELETED_USER_PRINCIPAL_ID,
+      content: action === 'edit' ? 'Edited' : 'Original',
+      deletedAt: action === 'edit' ? null : expect.any(Date),
+      deletedByPrincipalId: null,
+    })
+  }
+)
+
 it.each([
   ['messenger', 'visitor delete'],
   ['messenger', 'admin delete'],
@@ -1194,6 +1245,7 @@ it.each([
   ['github', 'author edit'],
   ['github', 'author delete'],
   ['github', 'removed moderator delete'],
+  ['github', 'removed moderator key delete'],
 ] as const)(
   'serializes removal with %s %s on the message in the chat preview',
   async (channel, action) => {
@@ -1201,7 +1253,8 @@ it.each([
     github.deleteGitHubIssueComment.mockClear()
     const { target: principalId, editor, remove } = await seedMember()
     const edit = action === 'author edit'
-    const agent = edit || action === 'author delete' || action === 'removed moderator delete'
+    const key = action === 'removed moderator key delete'
+    const agent = edit || action === 'author delete' || action === 'removed moderator delete' || key
     const admin = action === 'admin delete'
     const githubCommentId = randomUUID()
     const conversationId = createId('conversation')
@@ -1233,7 +1286,8 @@ it.each([
             segmentIds: new Set(),
           })
         : deleteConversationMessage(message.id, {
-            principalId: admin ? editor.principalId : principalId,
+            principalId: admin || key ? editor.principalId : principalId,
+            scopePrincipalId: key ? principalId : undefined,
             role: admin ? 'admin' : agent ? 'member' : 'user',
             permissions:
               action === 'author delete' ? new Set([PERMISSIONS.CONVERSATION_REPLY]) : undefined,

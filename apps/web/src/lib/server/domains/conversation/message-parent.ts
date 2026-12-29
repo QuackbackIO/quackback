@@ -32,8 +32,9 @@ export function permissionParentOf(parent: MessageParent): 'conversation' | 'tic
   return parent.kind === 'ticket' || parent.via === 'pair' ? 'ticket' : 'conversation'
 }
 
-// Check in a short transaction before calling GitHub and again in the write.
-// The author can change while we wait for a removal or merge to release the chat.
+// Check in a short transaction before calling GitHub: the author can change
+// while we wait for a removal or merge to release the chat. Once GitHub has
+// accepted the change, the local write follows it.
 export async function lockGitHubMessageForChange(
   tx: Transaction,
   message: ConversationMessage,
@@ -57,12 +58,14 @@ export async function lockGitHubMessageForChange(
       )
     )
     .limit(1)
+  // A personal key acts for its creator.
+  const actingFor = actor.scopePrincipalId ?? actor.principalId
   if (!locked || !current) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
   // A different moderator can still delete a reassigned message. The
   // removed author cannot use their old moderator permissions to do so.
   if (
     current.principalId !== message.principalId &&
-    (action === 'edit' || actor.principalId === message.principalId)
+    (action === 'edit' || actingFor === message.principalId)
   ) {
     throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
   }

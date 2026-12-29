@@ -19,7 +19,6 @@ import {
   conversationMessageMentions,
   type ConversationMessage,
   type ConversationMessageMetadata,
-  type Transaction,
 } from '@/lib/server/db'
 import type { ConversationMessageId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
@@ -210,13 +209,11 @@ async function applyEdit(
 
   const githubCommentId =
     message.conversationId && !message.isInternal ? message.metadata?.githubCommentId : undefined
-  const lockForEdit = (tx: Transaction) =>
-    lockGitHubMessageForChange(tx, message, parent, actor, 'edit')
   if (githubCommentId && message.conversationId) {
     const { updateGitHubIssueComment } =
       await import('@/lib/server/domains/channels/github-deliver')
     const { contentJsonToMarkdown } = await import('@/lib/server/markdown-tiptap')
-    await db.transaction(lockForEdit)
+    await db.transaction((tx) => lockGitHubMessageForChange(tx, message, parent, actor, 'edit'))
     await updateGitHubIssueComment(
       message.conversationId,
       githubCommentId,
@@ -227,9 +224,7 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
-    if (githubCommentId) {
-      await lockForEdit(tx)
-    } else if (message.conversationId && !message.isInternal) {
+    if (message.conversationId && !message.isInternal) {
       await lockConversationForPreview(tx, message.conversationId)
     }
     const [row] = await tx
@@ -246,7 +241,8 @@ async function applyEdit(
           eq(conversationMessages.id, message.id),
           isNull(conversationMessages.deletedAt),
           // Removal may have reassigned the message while the edit waited.
-          message.principalId
+          // An edit that GitHub already shows is kept.
+          !githubCommentId && message.principalId
             ? eq(conversationMessages.principalId, message.principalId)
             : undefined
         )
