@@ -113,6 +113,7 @@ test.describe('REST settings: reads', () => {
       expect(refused.error).toEqual({
         code: 'FORBIDDEN',
         message: "This API key is missing the 'read:settings' scope",
+        details: { requiredScope: 'read:settings' },
       })
       for (const api of [admin, hoursOnly, feedback]) await api.dispose()
     }

@@ -3,11 +3,15 @@ import { canReviewImport } from './review-access'
 import { hasBillingAccess } from './billing-access'
 import { workspaceFeatures } from './hosting'
 import { assetUploadLimits } from './asset-upload-limits'
-import { db } from '@/lib/server/db'
+import { APP_VERSION, db } from '@/lib/server/db'
 import { hasApiScope, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
 import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
 import { apiKeyHolds, apiScopeHeld, type ApiAuthContext } from './auth'
+
+// Raise the revision only when the CLI must behave differently, never for additive fields.
+const API_REVISION = 1
+const MIN_CLI_VERSION = '0.1.0-0'
 
 // Use the data workspace TypeID across both Cloud and single-workspace hosts.
 // Neither a host name nor a deployment's routing key identifies the database.
@@ -29,6 +33,7 @@ export async function apiIdentity(auth: ApiAuthContext) {
   return {
     workspaceId: workspace.id,
     workspaceName: workspace.name,
+    api: { revision: API_REVISION, appVersion: APP_VERSION, minCliVersion: MIN_CLI_VERSION },
     assetUploadLimits,
     deployment: await workspaceFeatures(auth, workspace),
     principalId: auth.principalId,

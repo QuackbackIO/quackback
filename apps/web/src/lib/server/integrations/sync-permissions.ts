@@ -12,17 +12,22 @@ export const syncPermissions = [
   PERMISSIONS.TICKET_SET_STATUS,
 ] as const
 
-export function hasStatusAuthority(held: Iterable<PermissionKey>) {
+function missingStatusPermission(held: Iterable<PermissionKey>) {
   const permissions = new Set(held)
-  return syncPermissions.every((permission) => permissions.has(permission))
+  return syncPermissions.find((permission) => !permissions.has(permission))
+}
+
+export function hasStatusAuthority(held: Iterable<PermissionKey>) {
+  return !missingStatusPermission(held)
 }
 
 export function assertStatusAuthority(held: Iterable<PermissionKey>) {
-  if (!hasStatusAuthority(held))
+  const permission = missingStatusPermission(held)
+  if (permission)
     throw new ForbiddenError(
       'FORBIDDEN',
       'Status sync requires permission to view and set statuses on private posts and all tickets.'
-    )
+    ).requiring({ permission })
 }
 
 /** Reconnects, reactivation and destination changes can re-enable stored rules
@@ -43,7 +48,7 @@ export function assertMayResumeSync(
     throw new ForbiddenError(
       'FORBIDDEN',
       'Label-based post creation requires permission to create posts.'
-    )
+    ).requiring({ permission: PERMISSIONS.POST_CREATE })
   if (
     config &&
     (config.statusSyncEnabled === true ||
