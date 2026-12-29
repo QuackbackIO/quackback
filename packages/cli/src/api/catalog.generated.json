@@ -9584,7 +9584,7 @@
     "result": "object"
   },
   "POST /imports/plans": {
-    "summary": "Stage a reviewed import for one hour",
+    "summary": "Stage a reviewed import for 24 hours",
     "description": "Requires settings.manage and write:settings, plus authority for the destination and each included field. The issuing principal must still have access. A plan ID is the reserved import run ID. Select up to 500 posts on one existing board, or draft articles in one category. Drafts also require help_center.manage and write:article, which includes read:article. The JSON body may be at most 4 MiB. Only the encrypted selection is staged.",
     "parameters": [],
     "body": {
