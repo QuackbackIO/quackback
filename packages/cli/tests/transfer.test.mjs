@@ -2145,20 +2145,52 @@ test('comments stay private and footnotes survive as text, including single-word
   assert.ok(record.content.includes('[^more]: Some words here.'))
 })
 
+test('escaped footnotes stay separate from the following Markdown block', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file('manual/notes.md', '[^a]: Alpha\n---\n\n[^b]: Beta\n===\n\n[^c]: Gamma\n# Notes')
+  await cli(planArticles, { env })
+  const [record] = state.selected.records
+  assert.equal(
+    record.content,
+    '\\[^a]: Alpha\n\n---\n\n\\[^b]: Beta\n\n===\n\n\\[^c]: Gamma\n# Notes'
+  )
+  assert.equal(record.title, 'Notes')
+})
+
 test('safe HTML comments leave the surrounding Markdown and source lines intact', async (t) => {
   const { file, cli, env, state } = await manual(t, 0)
   const source =
-    '<!-- top -->\n# Steps\n\nOne<!-- inline --> two.\n<!-- between\nparagraphs -->\nThree.\n<!-- before -->\n- Four'
+    '<!-- top -->\n\n# Steps\n\nOne<!-- inline --> two.\n\n<!-- between\nparagraphs -->\n\nThree.\n<!-- before -->\n- Four'
   await file('manual/steps.md', source)
   await cli(planArticles, { env })
   const [record] = state.selected.records
-  assert.equal(record.content, '\n# Steps\n\nOne two.\n\n\nThree.\n\n- Four')
+  assert.equal(record.content, '# Steps\n\nOne two.\n\nThree.\n\n- Four')
   const broken = source + '\n\n[Missing](missing.md)'
   await file('manual/steps.md', broken)
   const { data } = await cli(inspectArticles, { env, code: 1 })
   assert.equal(
     data.issues.find((issue) => issue.code === 'broken_link').line,
     broken.split('\n').length
+  )
+})
+
+test('a later safe comment in the same paragraph does not hide the unsafe line', async (t) => {
+  const { file, cli, env } = await manual(t, 0)
+  await file('manual/steps.md', '#<!-- first --> Steps\nMore <!-- second --> text')
+  const { data } = await cli(inspectArticles, { env })
+  assert.equal(data.issues.find((issue) => issue.code === 'html_comment').line, 1)
+})
+
+test('a page containing only comments is listed and can be skipped', async (t) => {
+  const { file, cli, env, state } = await manual(t, 1)
+  await file('manual/notes.md', '<!-- first -->\n\n<!-- second -->\n')
+  const { data } = await cli(inspectArticles, { env })
+  assert.deepEqual(data.omissions, [{ file: 'notes.md', reasons: ['HTML comment'] }])
+  assert.equal(data.issueCounts.empty_article, undefined)
+  await cli([...planArticles, '--skip-unsupported-pages'], { env })
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 1']
   )
 })
 

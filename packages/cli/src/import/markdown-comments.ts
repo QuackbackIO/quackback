@@ -1,9 +1,9 @@
 import type { Html, Nodes, Root } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 
-// Collect comments only on the original parse. Removing an inline comment
-// can join adjacent text nodes, but must preserve all other nesting.
-function structure(node: Nodes, comments?: Html[]): string {
+// Removing an inline comment can join adjacent text nodes, but must
+// preserve all other nesting.
+export function structure(node: Nodes, comments?: Html[]): string {
   if (comments && node.type === 'html' && node.value.includes('<!--')) {
     comments.push(node)
     return ''
@@ -17,9 +17,9 @@ function structure(node: Nodes, comments?: Html[]): string {
   return node.type + '(' + types.join() + ')'
 }
 
-export function removeComments(text: string, root: Root) {
+export function removeComments(text: string, root: Root, blocks: Set<number>) {
   const before: string[] = []
-  const lines = new Map<number, number>()
+  const removed: Html[] = []
   const parts: string[] = []
   let cursor = 0
   for (const [i, block] of root.children.entries()) {
@@ -35,7 +35,8 @@ export function removeComments(text: string, root: Root) {
         const prefix = comment.value.slice(0, comment.value.indexOf('<!--'))
         return { line: start.line + prefix.split(/\r\n|\r|\n/).length - 1 }
       }
-      lines.set(before.length, start.line)
+      if (standalone) blocks.add(start.line)
+      removed.push(comment)
       parts.push(text.slice(cursor, start.offset), comment.value.replace(/[^\r\n]/g, ''))
       cursor = end.offset!
     }
@@ -47,7 +48,15 @@ export function removeComments(text: string, root: Root) {
   const changed = before.findIndex(
     (type, i) => !parsed.children[i] || type !== structure(parsed.children[i])
   )
-  if (changed !== -1 || before.length !== parsed.children.length)
-    return { line: lines.get(changed) ?? lines.values().next().value! }
+  if (changed !== -1 || before.length !== parsed.children.length) {
+    const expected = structure(root, [])
+    const cause = removed.find((comment) => {
+      const { start, end } = comment.position!
+      const single =
+        text.slice(0, start.offset) + comment.value.replace(/[^\r\n]/g, '') + text.slice(end.offset)
+      return expected !== structure(fromMarkdown(single), [])
+    })
+    return { line: (cause ?? removed[0]!).position!.start.line }
+  }
   return { text: cleaned, root: parsed }
 }

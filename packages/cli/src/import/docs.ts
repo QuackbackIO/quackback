@@ -1,7 +1,7 @@
 import { posix as path } from 'node:path'
 import { collectionPaths, docusaurusPage, docusaurusSources } from './docusaurus'
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import type { Nodes } from 'mdast'
+import type { Nodes, Root } from 'mdast'
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
 import { parseDocument } from 'yaml'
 import { digest } from '../files'
@@ -9,7 +9,7 @@ import { object, type Options, type RecordData } from '../result'
 import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
-import { removeComments } from './markdown-comments'
+import { removeComments, structure } from './markdown-comments'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
@@ -118,13 +118,14 @@ function visibleText(node: Nodes): string {
   return ''
 }
 
-function articleMarkdown(scan: Scan, page: Page, offset: number) {
+function articleMarkdown(scan: Scan, page: Page, offset: number, sourceLines: number[]) {
   let root = fromMarkdown(page.text)
+  const blocks = new Set<number>()
   if (page.text.includes('<!--')) {
-    const result = removeComments(page.text, root)
-    if (result.line !== undefined) {
+    const result = removeComments(page.text, root, blocks)
+    if (result.line !== undefined || !result.text.trim()) {
       const file = page.name
-      const line = result.line + offset
+      const line = (result.line ?? root.children[0]!.position!.start.line) + offset
       page.unsupported.add('HTML comment')
       scan.count('htmlBlocks')
       scan.issue(
@@ -139,8 +140,35 @@ function articleMarkdown(scan: Scan, page: Page, offset: number) {
     root = result.root
     page.text = result.text
   }
+  const gaps = new Map<number, string>()
+  if (page.text.includes('[^')) root = escapeFootnotes(scan, page, root, gaps)
+  if (!blocks.size && !gaps.size) return root
+
+  // Change spacing only in the draft. Diagnostics refer to the source lines.
+  const lines = page.text.split(/(?<=\n)|(?<=\r)(?!\n)/)
+  const content: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (blocks.has(i + 1)) {
+      while (content.length && /^[ \t\r\n]*$/.test(content.at(-1)!)) {
+        content.pop()
+        sourceLines.pop()
+      }
+      while (i + 1 < lines.length && /^[ \t\r\n]*$/.test(lines[i + 1]!)) i++
+      if (!content.length) continue
+    }
+    if (gaps.has(i + 1)) {
+      content.push(lines[i - 1]!.match(/(\r\n?|\n)$/)![0])
+      sourceLines.push(i + 1)
+    }
+    content.push(lines[i]!)
+    sourceLines.push(i + 1)
+  }
+  page.text = content.join('')
+  return fromMarkdown(page.text)
+}
+
+function escapeFootnotes(scan: Scan, page: Page, root: Root, following: Map<number, string>) {
   // Escape one-word footnote definitions so the server keeps them as text.
-  if (!page.text.includes('[^')) return root
   const stack: Nodes[] = [root]
   const parts: string[] = []
   let cursor = 0
@@ -152,6 +180,9 @@ function articleMarkdown(scan: Scan, page: Page, offset: number) {
     if (note) {
       parts.push(page.text.slice(cursor, start), '\\')
       cursor = start
+      const next = stack.at(-1)
+      const line = node.position!.end.line + 1
+      if (next?.position?.start.line === line) following.set(line, structure(next))
     }
     if (note || (node.type === 'text' && /\[\^[^\]\r\n]+\]/.test(node.value)))
       scan.coverage.footnotes = 'Footnotes appear as plain text without links or numbering.'
@@ -160,7 +191,16 @@ function articleMarkdown(scan: Scan, page: Page, offset: number) {
   }
   if (!parts.length) return root
   page.text = parts.join('') + page.text.slice(cursor)
-  return fromMarkdown(page.text)
+  const parsed = fromMarkdown(page.text)
+  // An escaped definition can absorb the next block as a setext underline.
+  stack.push(parsed)
+  while (stack.length && following.size) {
+    const node = stack.pop()!
+    const line = node.position!.start.line
+    if (following.has(line) && following.get(line) === structure(node)) following.delete(line)
+    if ('children' in node) for (const child of node.children) stack.push(child)
+  }
+  return parsed
 }
 
 function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: boolean) {
@@ -202,8 +242,10 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
   const notes = page.mkdocsOptions?.footnotes
     ? footnoteLabels(page.text.split(/\r\n|\r|\n/))
     : undefined
-  const root = articleMarkdown(scan, page, offset)
+  const sourceLines: number[] = []
+  const root = articleMarkdown(scan, page, offset, sourceLines)
   if (!root) return
+  const sourceLine = (line: number) => (sourceLines[line - 1] ?? line) + offset
   const lines = page.text.split(/\r\n|\r|\n/)
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
@@ -211,7 +253,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     const edit = trackedEditLine(root, page.text)
     if (edit !== undefined)
       page.unsupportedHeading ??= {
-        line: edit + offset,
+        line: sourceLine(edit),
         message:
           'A tracked edit can add or remove headings. Accept or reject the tracked changes. For a code example, link to the page without a section ID.',
       }
@@ -260,7 +302,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
   const headings: Heading[] = []
   while (stack.length) {
     const node = stack.pop()!
-    const line = (node.position?.start.line ?? 1) + offset
+    const line = sourceLine(node.position?.start.line ?? 1)
     let complex = false
     if (
       framework === 'mkdocs' &&
@@ -269,7 +311,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     ) {
       const issue = headingLayout(node, lines, fences, checked)
       if (issue) {
-        const problem = { ...issue, line: issue.line + offset }
+        const problem = { ...issue, line: sourceLine(issue.line) }
         if (node.type === 'code') page.unsupportedHeading = problem
         else {
           complex = true
@@ -370,10 +412,10 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
             'warning',
             'heading_id',
             'Heading IDs can appear as text. Check the headings and links in the draft before publishing.',
-            { file, line: position.end.line + offset },
+            { file, line: sourceLine(position.end.line) },
             file
           )
-        headingIds.add(position.end.line + offset)
+        headingIds.add(sourceLine(position.end.line))
       }
       if (!firstHeading && node.depth === 1)
         firstHeading = attributes?.title ?? (marker ? name.slice(0, explicit.index).trim() : name)
@@ -395,7 +437,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
         })
     } else if (node.type === 'code') {
       scan.count('codeBlocks')
-      for (let n = line; n <= (node.position?.end.line ?? line) + offset; n++) codeLines.add(n)
+      for (let n = line; n <= sourceLine(node.position!.end.line); n++) codeLines.add(n)
     } else if (node.type === 'html') {
       scan.count('htmlBlocks')
       // CommonMark can return separate opening and closing nodes, including
@@ -419,10 +461,9 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
   if (framework === 'mkdocs') page.mkdocs = mkdocsTargets(headings)
   if (normalized.length) page.text = normalized.join('') + page.text.slice(cursor)
   page.title ||= firstHeading
-  let i = offset
   const panels = new Set<number>()
-  for (const content of lines) {
-    i++
+  for (const [index, content] of lines.entries()) {
+    const i = sourceLine(index + 1)
     // Snippets are expanded before Markdown parsing, even in code blocks.
     if (page.mkdocsOptions?.snippets && /^[ \t]*-+8<-+(?:[ \t]+["']|$)/.test(content))
       page.unsupportedHeading ??= {
@@ -440,8 +481,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     const admonition = framework === 'mkdocs' && /^\s*(?:!!!|\?\?\?\+?)\s+\w/.test(value)
     const tab = framework === 'mkdocs' && /^\s*===[!+]?\s+["']/.test(value)
     // A definition can contain indented SuperFences too.
-    if (admonition || tab || (framework === 'mkdocs' && /^: +/.test(content)))
-      panels.add(i - offset - 1)
+    if (admonition || tab || (framework === 'mkdocs' && /^: +/.test(content))) panels.add(index)
     if (page.mkdocsOptions?.attributes) {
       const rest = headingIds.has(i) ? value.replace(/ \{[^{}]*\}\s*(?:#+\s*)?$/, '') : value
       for (const attr of rest.matchAll(/\{([^{}]*)\}/g))
@@ -499,7 +539,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     const heading = panelHeading(lines, panels, fences, checked)
     if (heading !== undefined)
       page.unsupportedHeading ??= {
-        line: heading + offset + 1,
+        line: sourceLine(heading + 1),
         message:
           'Move the heading out of the callout or tab. For a code comment, use a plain matching code fence with SuperFences.',
       }
@@ -508,7 +548,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     const index = unverifiedHeading(lines, checked)
     if (index !== -1)
       page.unsupportedHeading = {
-        line: index + offset + 1,
+        line: sourceLine(index + 1),
         message:
           'MkDocs may read this line as a heading. For a heading, use one to six # marks at the left margin followed by a space. For code, use a fenced block.',
       }
