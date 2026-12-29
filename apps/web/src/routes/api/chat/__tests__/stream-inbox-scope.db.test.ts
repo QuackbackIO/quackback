@@ -140,13 +140,20 @@ const authors = vi.hoisted(() => ({ before: null as null | (() => Promise<void>)
 vi.mock('@/lib/server/domains/principals/principal-display', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@/lib/server/domains/principals/principal-display')>()
+  const runHook = async () => {
+    const hook = authors.before
+    authors.before = null
+    await hook?.()
+  }
   return {
     ...actual,
     loadAuthors: async (...args: Parameters<typeof actual.loadAuthors>) => {
-      const hook = authors.before
-      authors.before = null
-      await hook?.()
+      await runHook()
       return actual.loadAuthors(...args)
+    },
+    loadAuthorAudiences: async (...args: Parameters<typeof actual.loadAuthorAudiences>) => {
+      await runHook()
+      return actual.loadAuthorAudiences(...args)
     },
   }
 })
