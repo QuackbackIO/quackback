@@ -18,6 +18,7 @@ import { encrypt, decrypt } from '@/lib/server/encryption'
 import { signOAuthState, verifyOAuthState } from '@/lib/server/auth/oauth-state'
 import { createHash, randomBytes } from 'node:crypto'
 import { buildCallbackUri } from '@/lib/server/integrations/oauth'
+import { getBaseUrl } from '@/lib/server/config'
 import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
 import { ConflictError, ValidationError } from '@/lib/shared/errors'
@@ -126,7 +127,15 @@ export function createConnectorOAuthProvider(
           'CONNECTOR_OAUTH_REQUIRED',
           'Reconnect this server to authorize it.'
         )
-      return signOAuthState({ connectorId: row.id, attempt: flow.attempt, createdAt: Date.now() })
+      // An OAuth callback gateway is shared between workspaces, so it reads
+      // `returnDomain` to pick the one to hand the callback to. The workspace
+      // itself trusts only the signature.
+      return signOAuthState({
+        connectorId: row.id,
+        attempt: flow.attempt,
+        createdAt: Date.now(),
+        returnDomain: new URL(getBaseUrl()).host,
+      })
     },
     clientInformation(): OAuthClientInformationMixed | undefined {
       if (!oauth.clientId) return undefined
@@ -282,13 +291,23 @@ export async function startConnectorOAuth(
   }
 }
 
+/**
+ * Where the browser goes once the callback is handled. Built from the
+ * workspace's configured address: behind a proxy the request's own host can be
+ * an internal one that serves no workspace.
+ */
+function connectorResultRedirect(result: 'connected' | 'error', id?: ConnectorId): Response {
+  const target = new URL(`/admin/settings/ai/actions${id ? `/${id}` : ''}`, getBaseUrl())
+  target.searchParams.set('oauth', result)
+  return Response.redirect(target, 302)
+}
+
 export async function finishConnectorOAuth(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const error = url.searchParams.get('error')
-  const origin = `${url.protocol}//${url.host}`
   if (error) {
     log.warn({ error }, 'connector oauth callback error')
-    return Response.redirect(`${origin}/admin/settings/ai/actions?oauth=error`, 302)
+    return connectorResultRedirect('error')
   }
   const state = url.searchParams.get('state')
   const code = url.searchParams.get('code')
@@ -303,11 +322,11 @@ export async function finishConnectorOAuth(request: Request): Promise<Response> 
     Date.now() - parsed.createdAt > 600_000 ||
     !code
   ) {
-    return Response.redirect(`${origin}/admin/settings/ai/actions?oauth=error`, 302)
+    return connectorResultRedirect('error')
   }
   const row = await getConnector(parsed.connectorId as ConnectorId)
   if (!row) {
-    return Response.redirect(`${origin}/admin/settings/ai/actions?oauth=error`, 302)
+    return connectorResultRedirect('error')
   }
   try {
     const { claimConsent, checkInitiator } = await import('./connector-grant')
@@ -323,9 +342,9 @@ export async function finishConnectorOAuth(request: Request): Promise<Response> 
     await transport.finishAuth(code)
     const { refreshConnector } = await import('./connectors.health')
     await refreshConnector(row.id, await checkInitiator(row, initiator))
-    return Response.redirect(`${origin}/admin/settings/ai/actions/${row.id}?oauth=connected`, 302)
+    return connectorResultRedirect('connected', row.id)
   } catch {
     log.warn({ id: row.id }, 'connector oauth finish failed')
-    return Response.redirect(`${origin}/admin/settings/ai/actions/${row.id}?oauth=error`, 302)
+    return connectorResultRedirect('error', row.id)
   }
 }

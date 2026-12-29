@@ -30,6 +30,7 @@ vi.mock('@/lib/server/config', async (original) => {
   const actual = await original<typeof import('@/lib/server/config')>()
   return {
     ...actual,
+    getBaseUrl: () => 'https://workspace.example.test',
     config: new Proxy(actual.config, {
       get: (target, key) =>
         key === 'secretKey'
