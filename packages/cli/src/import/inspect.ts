@@ -334,16 +334,24 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
       !process.env.CI)
   ) {
     const destinations = [
-      { label: 'New Cloud workspace', command: 'quackback auth login --cloud --new-workspace' },
-      { label: 'Existing Cloud workspace', command: 'quackback auth login --cloud' },
+      {
+        label: 'New Cloud workspace',
+        command: 'quackback auth login --cloud --new-workspace --profile import',
+      },
+      {
+        label: 'Existing Cloud workspace',
+        command: 'quackback auth login --cloud --profile import',
+      },
       {
         label: 'Self-hosted workspace',
-        command: 'quackback auth login --url https://feedback.example.org --browser',
+        command:
+          'quackback auth login --url https://feedback.example.org --browser --profile import',
       },
     ]
     result.human +=
       '\n\nOptional destinations · nothing uploaded\n' +
       destinations.map((d) => '  ' + d.label + '\n    ' + d.command).join('\n') +
+      '\nThen add --profile import to every command for this import. Your saved default stays the same.' +
       '\nSign-in does not upload your source. Planning a transfer can upload data for review.'
     if (opts.destinations) result.meta = { ...result.meta, destinations, uploaded: false }
   }
