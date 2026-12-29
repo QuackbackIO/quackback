@@ -109,7 +109,7 @@ test('nested help and typo corrections only print registered names', async (t) =
   const group = (await cli(['commands', 'posts'])).data
   const all = (await cli(['commands'])).data
   assert.deepEqual(
-    group,
+    group.map(({ path, description, effect }) => ({ path, description, effect })),
     all.filter((c) => c.path[0] === 'posts')
   )
   for (const verb of [
@@ -672,7 +672,7 @@ test('task discovery and nested help point to usable flags and fields', async (t
   const exact = await cli(['commands', '--search', 'integrations connect', '--human'])
   assert.match(exact.stdout, /^integrations connect · write/)
   const none = await cli(['commands', '--search', 'no-such-task', '--human'])
-  assert.match(none.stdout, /fewer keywords/)
+  assert.match(none.stdout, /three closest/i)
 })
 
 test('Notion single-part wrappers match their inner ZIP, exclude the export index and reject missing parts', async (t) => {

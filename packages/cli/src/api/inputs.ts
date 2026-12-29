@@ -1,9 +1,10 @@
+import { checkMarkdownImages } from './markdown-images'
 import { basename } from 'node:path'
 import { lstat } from 'node:fs/promises'
 import { assetPath, assetLimit, oversizedAsset } from './asset-uploads'
 import type { IdentityResponse } from './wire.generated'
 import { decode, parseFileJson, readFileBytes } from '../files'
-import { object, Problem, usage, type Options, type RecordData } from '../result'
+import { localHint, object, Problem, usage, type Options, type RecordData } from '../result'
 import {
   flag,
   inputs,
@@ -339,17 +340,79 @@ function validateFieldId(ep: Endpoint, name: string, value: unknown, label: stri
   for (const v of items) requireId(v, prefix, label)
 }
 
-function requiredError(ep: Endpoint, names: string[], named: boolean) {
+const idLists: Record<string, string> = {
+  boardId: 'boards list',
+  boardIds: 'boards list',
+  authorId: 'members list',
+  categoryId: 'categories list',
+  canonicalPostId: 'posts list',
+  postId: 'posts list',
+  postIds: 'posts list',
+  voterPrincipalId: 'users list',
+  targetPrincipalId: 'users list',
+  trackerTicketId: 'tickets list --type tracker',
+  ticketIds: 'tickets list',
+  orderedIds: 'tickets statuses',
+  conversationId: 'conversations list',
+  conversationIds: 'conversations list',
+  tagId: 'labels list',
+  companyId: 'companies list',
+  monitorIds: 'monitors list',
+  groupIds: 'monitor-groups list',
+  targetId: 'incidents linkable',
+  roadmapIds: 'roadmaps list',
+  ruleIds: 'guidance list',
+  roleId: 'keys roles',
+  workspaceId: 'workspace get',
+  purposeId: 'email switches',
+  destinationId: 'integrations destinations <integration-id> --kind <kind>',
+  channelId: 'integrations destinations <integration-id> --kind channel',
+}
+
+function listForInput(ep: Endpoint, name: string) {
+  const [group, action] = ep.command?.split(' ') ?? []
+  if (action?.startsWith('keep-')) return group + ' limits'
+  if (ep.command === 'integrations remove-channel') return 'integrations get <integration-id>'
+  if (ep.command === 'tickets unlink') return 'tickets links <ticket-id>'
+  if (ep.command === 'posts unvote-for') return 'posts voters <post-id>'
+  if (ep.command === 'segments remove-members') return 'segments members <slug>'
+  if (name === 'statusId') return group === 'tickets' ? 'tickets statuses' : 'statuses list'
+  if (name === 'ids') return group + ' list'
+  if (name === 'messageId')
+    return group === 'tickets'
+      ? 'tickets messages <ticket-id>'
+      : 'conversations messages <conversation-id>'
+  if (name === 'principalIds') return group === 'segments' ? 'users list' : 'members list'
+  if (name === 'principalId') {
+    if (ep.command === 'tickets remove-watcher') return 'tickets watchers <ticket-id>'
+    if (group === 'conversations') return 'conversations participants <conversation-id>'
+    return group === 'tickets' ? 'members list' : 'users list'
+  }
+  return idLists[name]
+}
+
+function requiredError(ep: Endpoint, names: string[], named: boolean, opts: Options) {
   const labels = names.map((n) => (named ? '--' + flag(n) : n))
-  usage(
-    'Missing ' +
-      labels.join(', ') +
-      '. Run quackback api describe ' +
-      ep.method +
-      ' ' +
-      ep.template +
-      ' for the schema.'
+  const message = 'Missing ' + labels.join(', ') + '.'
+  const lists = new Set(
+    names.map((name) => listForInput(ep, name)).filter((list) => list !== undefined)
   )
+  if (lists.size)
+    throw new Problem('invalid_usage', message, 2, {
+      hint: localHint(opts, (profile) =>
+        [...lists]
+          .map((list) => {
+            const goal = list.endsWith(' limits')
+              ? 'the available IDs and --revision'
+              : ep.command === 'integrations remove-channel'
+                ? 'the configured channel IDs and --revision'
+                : 'the ID'
+            return 'Run quackback ' + list + profile + ' to find ' + goal + '.'
+          })
+          .join(' ')
+      ),
+    })
+  usage(message + ' Run quackback api describe ' + ep.key + ' for the schema.')
 }
 
 export async function prepareInputs(
@@ -434,7 +497,7 @@ export async function prepareInputs(
     labels.set(field, '--file')
   }
   const missing = params.filter((p) => p.required && !owns(q, p.name)).map((p) => p.name)
-  if (missing.length) requiredError(ep, missing, named)
+  if (missing.length) requiredError(ep, missing, named, opts)
   for (const [name, raw] of Object.entries(q)) {
     const p = params.find((p) => p.name === name)
     if (!p)
@@ -548,7 +611,7 @@ export async function prepareInputs(
       'Restoring a subscription requires explicit permission. Include --consent true only if requested.'
     )
   const required = (ep.body.required ?? []).filter((n) => !owns(body, n))
-  if (required.length) requiredError(ep, required, named)
+  if (required.length) requiredError(ep, required, named, opts)
   if (postStatusChange(ep)) {
     if (body.statusId === undefined) {
       if (body.comment !== undefined || body.notifySubscribers !== undefined)
@@ -664,6 +727,11 @@ export async function prepareInputs(
   }
   const problem = validate(ep.body, body, 'body', true, bodyLabel)
   if (problem) usage(problem)
+  if (typeof body.content === 'string') {
+    if (ep.command === 'articles create' || ep.command === 'articles update')
+      checkMarkdownImages(body.content, 'article')
+    if (ep.command?.startsWith('changelog ')) checkMarkdownImages(body.content, 'changelog')
+  }
   for (const [name, value] of Object.entries(body)) {
     if (owns(ep.body.properties ?? {}, name)) validateFieldId(ep, name, value, bodyLabel(name))
   }
