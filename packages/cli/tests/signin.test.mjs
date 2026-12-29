@@ -24,13 +24,12 @@ const posix = { skip: !process.getuid }
 const linux = { skip: process.platform !== 'linux' }
 const logout = ['auth', 'logout']
 const revoke = [...logout, '--revoke']
-const fileWarning = /credentials\.json.*plain text.*anyone who can read it can use (the|your) key/i
+const fileWarning = /profiles\.json.*plain text.*anyone who can read it can use (the|your) key/i
 
 async function workspace(t, reply) {
   const { cli, cwd } = await sandbox(t)
   const dir = join(cwd, 'config', 'quackback')
   const profiles = join(dir, 'profiles.json')
-  const credentials = join(dir, 'credentials.json')
   const me = {
     workspaceId: id('workspace'),
     principalId: id('principal'),
@@ -40,7 +39,8 @@ async function workspace(t, reply) {
     capabilities: {},
   }
   const server = await mock(t, (call, send, response) => {
-    if (call.url.pathname === '/api/v1/me') return send({ data: me })
+    if (call.url.pathname === '/api/v1/me')
+      return me.status ? send({ error: { message: key } }, me.status) : send({ data: me })
     if (call.url.pathname === '/api/v1/openapi/json') return send({ openapi: '3.1.0', paths: {} })
     if (call.method === 'DELETE' && call.url.pathname === '/api/v1/me/key')
       return reply(call, send, response)
@@ -56,78 +56,51 @@ async function workspace(t, reply) {
       input: key,
       ...options,
     })
-  return { ...server, run, login, dir, profiles, credentials, me }
+  return { ...server, run, login, dir, profiles, me }
 }
 
 test(
   'file login, selection and replacement keep keys private and bound to the original origin',
   posix,
   async (t) => {
-    const { login, run, dir, credentials, profiles, calls } = await workspace(t)
-    const env = hook(`
-    import fs from 'node:fs/promises'
-    import { join } from 'node:path'
-    import { syncBuiltinESMExports } from 'node:module'
-    import assert from 'node:assert/strict'
-    const { open, rename, mkdir } = fs
-    process.umask(0)
-    fs.mkdir = async (path, opts) => {
-      if (path.endsWith('quackback')) assert.equal(opts.mode, 0o700)
-      return mkdir(path, opts)
-    }
-    fs.open = async (path, flags, mode) => {
-      if (flags === 'wx') assert.equal(mode, 0o600)
-      const file = await open(path, flags, mode)
-      if (flags === 'wx') {
-        const write = file.writeFile.bind(file)
-        file.writeFile = async (data) => {
-          if (String(data).includes('qb_SYNTHETIC'))
-            assert.ok(path.startsWith(join(process.env.XDG_CONFIG_HOME, 'quackback', 'credentials.json.')))
-          return write(data)
-        }
-      }
-      return file
-    }
-    fs.rename = async (from, to) => {
-      if (to.endsWith('credentials.json')) {
-        assert.ok(from.startsWith(to + '.'))
-        assert.equal((await fs.lstat(from)).mode & 0o777, 0o600)
-      } else assert.doesNotMatch(await fs.readFile(from, 'utf8'), /qb_SYNTHETIC/)
-      return rename(from, to)
-    }
-    syncBuiltinESMExports()
-  `)
+    const { login, run, dir, profiles, calls } = await workspace(t)
+    const env = hook('process.umask(0)')
     const profile = ['--profile', 'lab']
     const result = await login([...profile, '--store', 'file'], { env })
     assert.equal(result.data.store, 'file')
     assert.equal((await lstat(dir)).mode & 0o777, 0o700)
-    assert.deepEqual(Object.values(JSON.parse(await readFile(credentials, 'utf8'))), [key])
-    assert.deepEqual((await readdir(dir)).sort(), ['credentials.json', 'profiles.json'])
-    const previous = await open(credentials)
+    assert.equal(JSON.parse(await readFile(profiles, 'utf8')).profiles[0].key, key)
+    assert.deepEqual((await readdir(dir)).sort(), ['profiles.json'])
+    const previous = await open(profiles)
     t.after(() => previous.close())
     const before = await previous.stat()
     assert.equal(before.mode & 0o777, 0o600)
     for (const args of [['auth', 'list'], ['auth', 'status'], ['doctor']]) {
-      const { data } = await run(args)
+      const { data } = await run([...args, '--json'])
       assert.equal((Array.isArray(data) ? data[0] : data).store, 'file')
       assert.match((await run([...args, '--human'])).stdout, /\bfile\b/)
     }
     await login([...profile, '--replace'], { env, input: 'qb_SYNTHETIC_NEW' })
-    assert.notEqual((await lstat(credentials)).ino, before.ino)
+    assert.notEqual((await lstat(profiles)).ino, before.ino)
     await run(['auth', 'status'])
     assert.equal(calls.at(-1).headers.authorization, 'Bearer qb_SYNTHETIC_NEW')
-    assert.deepEqual(Object.values(JSON.parse(await readFile(credentials, 'utf8'))), [
-      'qb_SYNTHETIC_NEW',
-    ])
-    assert.deepEqual((await readdir(dir)).sort(), ['credentials.json', 'profiles.json'])
-    assert.doesNotMatch(await readFile(profiles, 'utf8'), /qb_SYNTHETIC/)
+    assert.deepEqual(await readdir(dir), ['profiles.json'])
     const state = JSON.parse(await readFile(profiles, 'utf8'))
-    assert.equal(state.profiles[0].store, 'file')
+    assert.equal(state.profiles[0].key, 'qb_SYNTHETIC_NEW')
+    assert.ok(!JSON.stringify(state).includes(key))
     const other = await mock(t, (_, send) => send({}, 401))
-    state.profiles[0].origin = other.origin
-    await writeFile(profiles, JSON.stringify(state))
-    const denied = await run(['auth', 'status'], { code: 3 })
-    assert.equal(denied.error.code, 'file_store_unavailable')
+    const count = calls.length
+    for (const change of [
+      { origin: other.origin },
+      { handle: 'changed' },
+      { workspaceId: 'workspace_' + '0'.repeat(26) },
+    ]) {
+      const altered = { ...state, profiles: [{ ...state.profiles[0], ...change }] }
+      await writeFile(profiles, JSON.stringify(altered))
+      const denied = await run(['auth', 'status', '--json'], { code: 3 })
+      assert.equal(denied.error.code, 'file_store_unavailable')
+    }
+    assert.equal(calls.length, count)
     assert.equal(other.calls.length, 0)
   }
 )
@@ -166,15 +139,17 @@ test('file login warns in JSON and human output, including replacement', posix, 
   assert.match(stdout, fileWarning)
 })
 
-for (const problem of ['symlink', 'mode', 'owner']) {
+for (const problem of ['symlink', 'mode', 'owner', 'read-only', 'executable']) {
   test(
-    'file store refuses ' + problem + ' on credentials.json before login and on read',
+    'file store refuses ' + problem + ' on profiles.json before login and on read',
     posix,
     async (t) => {
       const { login, dir, calls, run } = await workspace(t)
       await login(['--store', 'file'])
-      const path = join(dir, 'credentials.json')
+      const path = join(dir, 'profiles.json')
       let env = {}
+      if (problem === 'read-only') await chmod(path, 0o400)
+      if (problem === 'executable') await chmod(path, 0o700)
       if (problem === 'mode') await chmod(path, 0o640)
       if (problem === 'symlink') {
         await rename(path, path + '.real')
@@ -187,17 +162,17 @@ for (const problem of ['symlink', 'mode', 'owner']) {
         const original = fs.lstat
         fs.lstat = async (path, ...args) => {
           const stat = await original(path, ...args)
-          if (path.endsWith('credentials.json')) stat.uid++
+          if (path.endsWith('profiles.json')) stat.uid++
           return stat
         }
         syncBuiltinESMExports()
       `)
-      const options = { env, code: 3 }
+      const options = { env, code: 1 }
       for (const result of [
         await run(['auth', 'status'], options),
         await login(['--store', 'file', '--profile', 'other'], options),
       ])
-        assert.equal(result.error.code, 'file_store_unavailable')
+        assert.equal(result.error.code, 'invalid_config')
       assert.equal(calls.length, 1)
     }
   )
@@ -219,34 +194,91 @@ test('Windows refuses file login without user-only access controls', async (t) =
   assert.deepEqual(calls, [])
 })
 
-test(
-  'a failed atomic credential replacement preserves the old login and cleans up',
-  posix,
-  async (t) => {
-    const { dir, login, run, calls } = await workspace(t)
-    await login(['--store', 'file'])
-    const before = await readdir(dir)
-    const env = hook(`
+const interruptSave = hook(`
     import fs from 'node:fs/promises'
     import { syncBuiltinESMExports } from 'node:module'
     const { rename } = fs
-    let count = 0
     fs.rename = async (from, to) => {
-      if (to.endsWith('credentials.json') && ++count === 3) throw new Error('disk full')
+      if (to.endsWith('profiles.json')) process.kill(process.pid, 'SIGKILL')
       return rename(from, to)
     }
     syncBuiltinESMExports()
   `)
-    await login(['--profile', 'default', '--replace'], { env, input: 'qb_SYNTHETIC_NEW', code: 3 })
-    assert.deepEqual(await readdir(dir), before)
-    await run(['auth', 'status'])
+
+test(
+  'interrupted file logout leaves a usable profile and the next login recovers',
+  posix,
+  async (t) => {
+    const { dir, profiles, login, run, calls } = await workspace(t)
+    await login(['--store', 'file'])
+    await assert.rejects(run(logout, { env: interruptSave }), /CLI received SIGKILL/)
+    await run(['auth', 'status', '--json'])
     assert.equal(calls.at(-1).headers.authorization, 'Bearer ' + key)
+    await writeFile(profiles + '.backup', 'keep')
+    await login(['--profile', 'default', '--replace'], { input: 'qb_SYNTHETIC_NEW' })
+    assert.deepEqual((await readdir(dir)).sort(), ['profiles.json', 'profiles.json.backup'])
+    await run(['auth', 'status'])
+    assert.equal(calls.at(-1).headers.authorization, 'Bearer qb_SYNTHETIC_NEW')
   }
 )
 
+test(
+  'a killed replacement leaves no key in a stale temporary file after recovery',
+  posix,
+  async (t) => {
+    const { dir, login, run } = await workspace(t)
+    await login(['--store', 'file'])
+    await assert.rejects(
+      login(['--profile', 'default', '--replace'], {
+        env: interruptSave,
+        input: 'qb_SYNTHETIC_NEW',
+      }),
+      /CLI received SIGKILL/
+    )
+    await run(['auth', 'switch', 'default'])
+    assert.deepEqual(await readdir(dir), ['profiles.json'])
+    assert.ok(!(await readFile(join(dir, 'profiles.json'), 'utf8')).includes('qb_SYNTHETIC_NEW'))
+  }
+)
+
+for (const path of ['quackback', 'profiles.json'])
+  test('file login checks write access to ' + path + ' before sending a key', posix, async (t) => {
+    const { login, calls } = await workspace(t)
+    await login(['--store', 'file'])
+    const env = hook(`
+    import fs from 'node:fs/promises'
+    import { syncBuiltinESMExports } from 'node:module'
+    const { access } = fs
+    fs.access = async (path, mode) => {
+      if (path.endsWith('${path}') && mode & fs.constants.W_OK) throw new Error('read only')
+      return access(path, mode)
+    }
+    syncBuiltinESMExports()
+  `)
+    const { error } = await login(['--profile', 'other', '--store', 'file'], { env, code: 1 })
+    assert.equal(error.code, 'profile_save_failed')
+    assert.equal(calls.length, 1)
+  })
+
+test('a save cannot make profiles.json too large to read', posix, async (t) => {
+  const { login, profiles, origin, dir, me } = await workspace(t)
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const entries = Array.from({ length: 6000 }, (_, i) => ({
+    name: 'saved-' + i,
+    workspaceId: me.workspaceId,
+    origin,
+    handle: 'item-' + i,
+  }))
+  const before = JSON.stringify({ version: 1, active: null, profiles: entries })
+  await writeFile(profiles, before, { mode: 0o600 })
+  const { error } = await login(['--store', 'file'], { code: 1 })
+  assert.equal(error.code, 'profile_save_failed')
+  assert.equal(await readFile(profiles, 'utf8'), before)
+})
+
 for (const source of ['stdin', 'prompt', 'legacy']) {
   test('logout keeps a ' + source + ' key working on the server', posix, async (t) => {
-    const { login, run, profiles, credentials, calls, origin } = await workspace(t, (_, send) =>
+    const { login, run, profiles, calls, origin } = await workspace(t, (_, send) =>
       send({ data: { revoked: true } })
     )
     if (source === 'prompt') {
@@ -269,7 +301,7 @@ for (const source of ['stdin', 'prompt', 'legacy']) {
     assert.equal(data.revoked, false)
     assert.match(data.message, /still works.*--revoke/i)
     assert.equal(calls.length, 1)
-    assert.deepEqual(JSON.parse(await readFile(credentials, 'utf8')), {})
+    assert.doesNotMatch(await readFile(profiles, 'utf8'), /qb_SYNTHETIC/)
     assert.deepEqual((await run(['auth', 'list'])).data, [])
   })
 }
@@ -291,13 +323,18 @@ for (const status of [200, 401, 404, 405, 406]) {
     })
     await login()
     const { data } = await run(revoke)
-    assert.equal(calls.length, 2)
-    assert.equal(calls[1].url.pathname, '/api/v1/me/key')
-    assert.equal(calls[1].method, 'DELETE')
-    assert.equal(calls[1].headers.authorization, 'Bearer ' + key)
-    assert.equal(calls[1].body, null)
-    assert.equal(data.revoked, status === 200 || status === 401)
-    if (status === 401) assert.match(data.message, /already/)
+    assert.equal(calls.length, 3)
+    assert.equal(calls[1].url.pathname, '/api/v1/me')
+    assert.equal(calls[2].url.pathname, '/api/v1/me/key')
+    assert.equal(calls[2].method, 'DELETE')
+    assert.equal(calls[2].headers.authorization, 'Bearer ' + key)
+    assert.equal(calls[2].body, null)
+    assert.equal(data.revoked, status === 200)
+    if (status === 401)
+      assert.match(
+        data.message,
+        /server rejected this key.*revocation could not be confirmed.*personal API keys in workspace settings/i
+      )
     if (status >= 404) assert.match(data.message, /still works.*settings/i)
     assert.deepEqual((await run(['auth', 'list'])).data, [])
   })
@@ -317,12 +354,12 @@ for (const failure of ['disconnect', 403, 503, 'unconfirmed']) {
       const { error } = await run(revoke, { code: 1 })
       assert.match(error.message, /kept.*local/i)
       assert.match(error.hint, /auth logout.*--revoke.*--local-only/)
-      assert.equal(calls.length, 2)
+      assert.equal(calls.length, 3)
       await run(['auth', 'status'])
       assert.equal(calls.at(-1).headers.authorization, 'Bearer ' + key)
       const { stdout } = await run([...logout, '--local-only', '--human'])
       assert.match(stdout, /still works.*settings/i)
-      assert.equal(calls.length, 3)
+      assert.equal(calls.length, 4)
       assert.deepEqual((await run(['auth', 'list'])).data, [])
     }
   )
@@ -357,7 +394,7 @@ test(
     )
     assert.match(data[0].error.hint, /--local-only/)
     assert.deepEqual(
-      calls.slice(2).map((c) => c.headers.authorization),
+      calls.filter((c) => c.method === 'DELETE').map((c) => c.headers.authorization),
       ['Bearer ' + key, 'Bearer qb_SYNTHETIC_TWO']
     )
     assert.deepEqual(
@@ -366,7 +403,7 @@ test(
     )
     const result = await run([...logout, '--all', '--local-only'])
     assert.equal(result.data[0].revoked, false)
-    assert.equal(calls.length, 4)
+    assert.equal(calls.length, 6)
     assert.deepEqual((await run(['auth', 'list'])).data, [])
   }
 )
@@ -388,13 +425,13 @@ test(
     import { syncBuiltinESMExports } from 'node:module'
     const original = fs.open
     fs.open = async (path, ...args) => {
-      if (path.endsWith('credentials.json')) await fs.chmod(path, 0o644)
+      if (path.endsWith('profiles.json')) await fs.chmod(path, 0o644)
       return original(path, ...args)
     }
     syncBuiltinESMExports()
   `)
-    const { error } = await run(['auth', 'status'], { env, code: 3 })
-    assert.equal(error.code, 'file_store_unavailable')
+    const { error } = await run(['auth', 'status'], { env, code: 1 })
+    assert.equal(error.code, 'invalid_config')
     assert.equal(calls.length, 1)
   }
 )
@@ -406,7 +443,7 @@ test('logout reports confirmed revocation even when keyring cleanup fails', linu
   const { error } = await run(revoke, { env, code: 3 })
   assert.match(error.message, /Revoked the server key.*local/i)
   assert.match(error.hint, /[Uu]nlock/)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 3)
   assert.equal((await run(['auth', 'list'])).data.length, 1)
 })
 
@@ -423,13 +460,49 @@ test('logout leaves a replacement made during revocation intact', posix, async (
   assert.equal(calls.at(-1).headers.authorization, 'Bearer qb_SYNTHETIC_NEW')
 })
 
-test('the file probe refuses unrecognized entries without copying them', posix, async (t) => {
-  const { calls, login, credentials } = await workspace(t)
+test('logout handles a rejected key during workspace verification', posix, async (t) => {
+  const { login, run, me, calls } = await workspace(t, (_, send) => send({}, 401))
   await login(['--store', 'file'])
-  const malformed = JSON.stringify({ unknown: key })
-  await writeFile(credentials, malformed)
-  const { error } = await login(['--profile', 'other', '--store', 'file'], { code: 3 })
-  assert.equal(error.code, 'file_store_unavailable')
-  assert.equal(await readFile(credentials, 'utf8'), malformed)
-  assert.equal(calls.length, 1)
+  me.status = 401
+  const { data } = await run(revoke)
+  assert.equal(data.revoked, false)
+  assert.match(data.message, /server rejected this key.*personal API keys in workspace settings/i)
+  assert.deepEqual((await run(['auth', 'list'])).data, [])
+  assert.ok(calls.every((c) => c.method === 'GET'))
+})
+
+test('logout keeps the key when the origin serves another workspace', posix, async (t) => {
+  const { login, run, me, calls, profiles } = await workspace(t, (_, send) =>
+    send({ data: { revoked: true } })
+  )
+  await login(['--store', 'file'])
+  me.workspaceId = 'workspace_' + '0'.repeat(26)
+  const { error } = await run(revoke, { code: 1 })
+  assert.equal(error.code, 'wrong_workspace')
+  assert.match(error.hint, /--local-only/)
+  assert.equal(JSON.parse(await readFile(profiles, 'utf8')).profiles[0].key, key)
+  await run([...logout, '--local-only'])
+  assert.ok(calls.every((c) => c.method === 'GET'))
+})
+
+test('a missing keyring entry does not block logout', linux, async (t) => {
+  const { login, run, calls } = await workspace(t)
+  for (const args of [logout, revoke]) {
+    await login()
+    const { data } = await run(args, { env: { ...keyring, TEST_MISSING_ITEM: 'yes' } })
+    assert.equal(data.revoked, false)
+    assert.deepEqual((await run(['auth', 'list'])).data, [])
+  }
+  assert.equal(calls.length, 2)
+})
+
+test('only a dead PID allows takeover of a legacy profile lock', posix, async (t) => {
+  const { login, run, profiles } = await workspace(t)
+  await login(['--store', 'file'])
+  const lock = profiles + '.lock'
+  await writeFile(lock, String(process.pid))
+  assert.equal((await run(logout, { code: 1 })).error.code, 'config_busy')
+  await writeFile(lock, '2147483647')
+  await run(logout)
+  assert.deepEqual((await run(['auth', 'list'])).data, [])
 })

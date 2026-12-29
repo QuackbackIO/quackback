@@ -12,7 +12,7 @@ import {
 } from './result'
 import { install } from './registry'
 import { commands } from './commands'
-import { fileWarning } from './api/file-store'
+import { fileWarning } from './api/profiles'
 
 // Commander quotes user input in diagnostics. Only repeat a suggestion
 // when it matches a name or long flag found in our own registry.

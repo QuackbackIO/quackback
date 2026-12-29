@@ -65,7 +65,7 @@ async function deviceRequest(
       throw new Problem('redirect_refused', 'Enter the final workspace origin directly.')
     if (exchanging && [429, 502, 503, 504].includes(reply.status)) {
       await reply.body?.cancel().catch(() => {})
-      throw new RetryExchange(reply.status === 502 || reply.status === 504)
+      throw new RetryExchange(reply.status !== 429)
     }
     if (reply.status === 429)
       throw new Problem('rate_limited', 'Too many login requests. Wait a minute and try again.')
@@ -85,6 +85,9 @@ async function deviceRequest(
       !reply.headers.get('content-type')?.toLowerCase().includes('application/json')
     ) {
       await reply.body?.cancel().catch(() => {})
+      // Older servers reject unknown fields.
+      if (reply.status === 400 && body && 'device' in body && body.device)
+        return deviceRequest(origin, { action: 'begin' })
       if (exchanging && reply.status >= 400 && reply.status < 500)
         throw new Problem('login_unavailable', 'The workspace rejected the login request.', 3)
       throw exchanging ? unknown() : unsupported(reply.status)
@@ -393,12 +396,14 @@ export async function browserKey(target: LoginDestination, opts: Options) {
       }).catch((error) => {
         if (!stop.signal.aborted) throw error
       })
-      if (stop.signal.aborted)
+      if (stop.signal.aborted) {
+        if (mayHaveIssued) throw unknown()
         throw new Problem(
           'cancelled',
           'Login cancelled. This terminal will not collect the approval.',
           3
         )
+      }
       if (delay * 1000 >= remaining || performance.now() >= end) break
       if (performance.now() >= update) {
         process.stderr.write(
@@ -429,7 +434,10 @@ export async function browserKey(target: LoginDestination, opts: Options) {
       const { data: v, status } = reply
       // Never abandon an in-flight exchange. If a key has just been issued,
       // finish saving it so cancellation does not leave an untracked live key.
-      if (status === 202 && v.status === 'pending') continue
+      if (status === 202 && v.status === 'pending') {
+        mayHaveIssued = false
+        continue
+      }
       if (
         status !== 200 ||
         v.status !== 'approved' ||

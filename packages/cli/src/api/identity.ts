@@ -3,9 +3,9 @@ import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
 import { interactive, question, readToken } from '../prompt'
 import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
-import { connect, nameOf, Profiles, requireProfilesOnly, type Profile } from './profiles'
+import { connect, fileWarning, nameOf, Profiles, requireProfilesOnly } from './profiles'
+import type { Profile } from './profiles'
 import { isId } from './types'
-import { fileWarning } from './file-store'
 import { readAssetLimits } from './asset-uploads'
 
 import {
@@ -458,17 +458,26 @@ async function logoutProfile(profiles: Profiles, profile: Profile, opts: Options
   let revoked = false
   let message = 'The key still works until you remove it in workspace settings.'
   if (!opts.localOnly && (opts.revoke || profile.issued === 'browser')) {
-    const client = await profiles.clientFor(profile)
+    let client: Client | undefined
     try {
+      client = await profiles.clientFor(profile)
+      await verified(client)
       const { data } = await client.request('/me/key', { method: 'DELETE' })
       if (!object(data) || data.revoked !== true) throw protocolError()
       revoked = true
       message = 'Revoked the server key.'
     } catch (error) {
-      const { status } = failure(error)
-      if (status === 401) {
-        revoked = true
-        message = 'The server key was already invalid.'
+      const { code, status } = failure(error)
+      if (code === 'keychain_missing') {
+        message = 'The local key was missing. Check personal API keys in workspace settings.'
+      } else if (!client) throw error
+      else if (code === 'wrong_workspace') {
+        throw new Problem(code, 'The workspace changed. Kept the local key.', 1, {
+          hint: 'Use --local-only to remove the profile without revoking the key.',
+        })
+      } else if (status === 401) {
+        message =
+          'The server rejected this key, so revocation could not be confirmed. Check personal API keys in workspace settings.'
       } else if (status === 404 || status === 405 || status === 406) {
         message = 'This server does not support logout. ' + message
       } else {
@@ -569,7 +578,7 @@ export function authCommands(): Spec[] {
     {
       path: 'auth list',
       effect: 'offline',
-      description: 'List saved profiles without retrieving credentials',
+      description: 'List saved profiles without showing keys',
       example: 'quackback auth list',
       async run(_, opts) {
         const { profiles, active } = await new Profiles().read()

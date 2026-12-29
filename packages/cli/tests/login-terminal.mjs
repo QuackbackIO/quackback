@@ -17,7 +17,11 @@ globalThis.fetch = (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input)
   assert.equal(url.origin, origin)
   assert.equal(options.redirect, 'manual')
-  return request(input, options)
+  return request(input, options).then((reply) => {
+    if (process.env.LOGIN_TEST_INTERRUPT && reply.status === 502)
+      setTimeout(() => process.kill(process.pid, 'SIGINT'), 50)
+    return reply
+  })
 }
 
 for (const stream of [process.stdin, process.stdout, process.stderr])

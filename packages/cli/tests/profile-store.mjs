@@ -32,6 +32,8 @@ processes.execFile = (file, args, options, done) => {
   assert.ok(['store', 'lookup', 'clear'].includes(action))
   const stdin = new EventEmitter()
   stdin.end = (input) => {
+    if (process.env.TEST_MISSING_ITEM && action !== 'store')
+      return done(Object.assign(new Error('No match'), { code: 1 }), '', '')
     const probe = process.env.TEST_STORE_FAILURE
     if (action === probe) return done(new Error('Locked store'))
     if (action === 'lookup' && probe === 'mismatch') return done(null, 'wrong')

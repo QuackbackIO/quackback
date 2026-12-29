@@ -23,7 +23,14 @@ const terminal = new URL('./login-terminal.mjs', import.meta.url).href
 
 async function device(
   t,
-  { hosting = 'self-hosted', challenge = start, identity = {}, exchange, redirect = false } = {}
+  {
+    hosting = 'self-hosted',
+    challenge = start,
+    identity = {},
+    exchange,
+    strict = false,
+    redirect = false,
+  } = {}
 ) {
   const { cli, cwd } = await sandbox(t)
   const { calls, origin } = await mock(t, ({ url, method, body }, send, response) => {
@@ -31,7 +38,10 @@ async function device(
       if (redirect) return send({}, 302, { location: '/other' })
       if (method === 'GET')
         return send({ protocol: 1, hosting, deviceLogin: true, operatorSetup: false })
-      if (body?.action === 'begin') return send(challenge)
+      if (body?.action === 'begin') {
+        if (strict && Object.keys(body).some((k) => k !== 'action')) return send({}, 400)
+        return send(challenge)
+      }
       if (body?.action === 'exchange') {
         const step = (Array.isArray(exchange) ? exchange : [exchange])[calls.length - 3]
         if (step === 'disconnect') return response.destroy()
@@ -60,13 +70,19 @@ async function device(
     send({ error: { code: 'UNEXPECTED' } }, 404)
   })
   const list = async () => (await cli(['auth', 'list', '--json'])).data
-  async function login({ args = ['--url', origin], answers = ['yes'], code = 0 } = {}) {
+  async function login({
+    args = ['--url', origin],
+    answers = ['yes'],
+    code = 0,
+    interrupt = false,
+  } = {}) {
     const before = code !== 0 && args.includes('--replace') ? await list() : []
     const result = await cli(['auth', 'login', '--browser', '--manual', '--human', ...args], {
       code,
       env: {
         NODE_OPTIONS: '--import=' + terminal,
         LOGIN_TEST_ORIGIN: origin,
+        ...(interrupt && { LOGIN_TEST_INTERRUPT: 'yes' }),
         LOGIN_TEST_ANSWERS: JSON.stringify(answers),
         ...(args.includes('--replace') && code === 0 ? { LOGIN_TEST_REPLACE: 'yes' } : {}),
       },
@@ -186,7 +202,8 @@ if (process.platform !== 'linux') {
     [['disconnect', 410], 'login_outcome_unknown'],
     [[504, 503, 403], 'login_outcome_unknown'],
     [[429], 'login_expired'],
-    [[503, 400], 'login_unavailable'],
+    [[503, 400], 'login_outcome_unknown'],
+    [[502, 'pending', 410], 'login_expired'],
   ]) {
     test('browser approval reports ' + expected + ' after ' + exchange.join(', '), async (t) => {
       const { login, calls } = await device(t, {
@@ -201,6 +218,20 @@ if (process.platform !== 'linux') {
       assert.equal(calls.length, 2 + exchange.length)
     })
   }
+  test('an older strict server accepts one retry without the device name', async (t) => {
+    const { login, calls } = await device(t, { strict: true })
+    await login()
+    assert.deepEqual(
+      calls.filter((c) => c.body?.action === 'begin').map((c) => c.body),
+      [{ action: 'begin', device: 'sample-device' }, { action: 'begin' }]
+    )
+  })
+  test('Ctrl+C during backoff after a lost exchange reports an unknown outcome', async (t) => {
+    const { login, calls } = await device(t, { exchange: 502 })
+    const { stderr } = await login({ code: 12, interrupt: true })
+    assert.match(stderr, /login_outcome_unknown.*key may have been created/is)
+    assert.equal(calls.length, 3)
+  })
   test('browser approval ends on a permanent rejection', async (t) => {
     const { login, calls } = await device(t, { exchange: 400 })
     assert.match((await login({ code: 3 })).stderr, /login_unavailable/)
@@ -239,7 +270,10 @@ if (process.platform !== 'linux') {
     assert.match(data[0].message, /still works.*--revoke/i)
     assert.deepEqual(
       calls.slice(before).map((c) => [c.method, c.headers.authorization]),
-      [['DELETE', 'Bearer ' + key]]
+      [
+        ['GET', 'Bearer ' + key],
+        ['DELETE', 'Bearer ' + key],
+      ]
     )
     assert.deepEqual(await list(), [])
   })
