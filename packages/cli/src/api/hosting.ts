@@ -1,19 +1,65 @@
 import { object, Problem, sanitize } from '../result'
+import type { Api } from './compatibility'
+import sharedScopes from './shared-scopes.json'
 import type { IdentityResponse } from './wire.generated'
 
 // The pinned schema names the current server's flags. Older installations
 // can return a subset. Treat an absent capability as unknown, never granted.
-export type Identity = Omit<IdentityResponse, 'capabilities' | 'deployment'> & {
+export type Identity = Omit<IdentityResponse, 'capabilities' | 'deployment' | 'api'> & {
+  api?: Api
   capabilities: Partial<IdentityResponse['capabilities']>
   deployment?: Deployment
 }
-export type Deployment = Omit<
-  NonNullable<IdentityResponse['deployment']>,
-  'subscriptionChanges'
-> & {
-  subscriptionChanges?: boolean
+type DeploymentResponse = NonNullable<IdentityResponse['deployment']>
+export type Deployment = Partial<DeploymentResponse> & Pick<DeploymentResponse, 'entitlements'>
+export type Hosting = DeploymentResponse['hosting']
+
+const scopes = new Set([
+  ...sharedScopes,
+  'read:billing',
+  'write:billing',
+  'read:access',
+  'write:access',
+  'read:exports',
+  'write:exports',
+  'read:account',
+  'write:account',
+])
+
+export function knownScope(value: unknown): value is string {
+  return typeof value === 'string' && scopes.has(value)
 }
-export type Hosting = Deployment['hosting']
+
+const capabilities = [
+  'exportRead',
+  'exportCreate',
+  'billingRead',
+  'billingManage',
+  'feedbackRead',
+  'ticketRead',
+  'changelogRead',
+  'workflowRevisions',
+  'inboundAddresses',
+  'changelogDelivery',
+  'articleTargeting',
+  'changelogPublish',
+  'articleRead',
+  'articleManage',
+  'messengerChange',
+  'importPosts',
+  'importDrafts',
+  'importWebsite',
+] satisfies (keyof IdentityResponse['capabilities'])[]
+
+export function readCapabilities(value: unknown): Identity['capabilities'] {
+  const result: Identity['capabilities'] = {}
+  if (object(value))
+    for (const key of capabilities) {
+      const flag = value[key]
+      if (typeof flag === 'boolean') result[key] = flag
+    }
+  return result
+}
 
 export function isHosting(v: unknown): v is Hosting {
   return v === 'cloud' || v === 'self-hosted'
@@ -30,34 +76,35 @@ export function workspaceName(v: unknown) {
   const name = sanitize(v).replace(/\s+/g, ' ').trim().slice(0, 220)
   return name || undefined
 }
+function optionalFlag(value: unknown) {
+  if (value === undefined || typeof value === 'boolean') return value
+  throw new Problem('invalid_response', 'The server returned an invalid workspace capability.')
+}
+
 export function deployment(v: unknown): Deployment | undefined {
   if (v == null) return undefined
   if (
     !object(v) ||
-    !isHosting(v.hosting) ||
-    !Number.isSafeInteger(v.protocol) ||
-    typeof v.protocol !== 'number' ||
-    v.protocol < 1 ||
-    typeof v.billing !== 'boolean' ||
-    (v.subscriptionChanges !== undefined && typeof v.subscriptionChanges !== 'boolean') ||
-    typeof v.browserLogin !== 'boolean' ||
-    typeof v.canUpgrade !== 'boolean' ||
-    typeof v.canManageBilling !== 'boolean' ||
-    !object(v.entitlements) ||
-    Object.values(v.entitlements).some((value) => typeof value !== 'boolean')
+    (v.protocol !== undefined &&
+      (typeof v.protocol !== 'number' || !Number.isSafeInteger(v.protocol) || v.protocol < 1)) ||
+    (v.entitlements !== undefined && !object(v.entitlements))
   )
     throw new Problem('invalid_response', 'The server returned incomplete workspace capabilities.')
-  const entitlements = Object.fromEntries(
-    Object.entries(v.entitlements).filter(([key]) => /^[a-zA-Z][a-zA-Z0-9]{0,63}$/.test(key))
-  ) as Record<string, boolean>
+  const entitlements: Record<string, boolean> = {}
+  if (object(v.entitlements)) {
+    for (const name of Object.keys(planLabels)) {
+      const flag = optionalFlag(v.entitlements[name])
+      if (flag !== undefined) entitlements[name] = flag
+    }
+  }
   return {
     protocol: v.protocol,
-    hosting: v.hosting,
-    browserLogin: v.browserLogin,
-    billing: v.billing,
-    subscriptionChanges: v.subscriptionChanges,
-    canUpgrade: v.canUpgrade,
-    canManageBilling: v.canManageBilling,
+    hosting: isHosting(v.hosting) ? v.hosting : undefined,
+    browserLogin: optionalFlag(v.browserLogin),
+    billing: optionalFlag(v.billing),
+    subscriptionChanges: optionalFlag(v.subscriptionChanges),
+    canUpgrade: optionalFlag(v.canUpgrade),
+    canManageBilling: optionalFlag(v.canManageBilling),
     entitlements,
   }
 }
@@ -185,11 +232,11 @@ export function diagnostics(me: Identity | null) {
       'Check key scopes and role permissions for ' + need + '.'
     )
   }
-  const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && me.scopes !== null
+  const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && !!me.scopes?.length
   const restriction = subscriptionChangeRestriction(d)
   add(
     'Cloud billing',
-    d
+    d?.hosting
       ? d.hosting === 'cloud' && d.billing && billingKey && me?.capabilities.billingRead === true
       : undefined,
     restriction

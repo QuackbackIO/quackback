@@ -50,19 +50,21 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
       code
     )
   })
-  const legacy = await cli(['doctor'], { env })
+  const legacy = await cli(['doctor'], { env, code: 1 })
+  assert.equal(legacy.error.code, 'not_found')
   assert.equal(legacy.data.api.openapi, '3.1.0')
   assert.equal(legacy.meta.verified, false)
   assert.equal(legacy.data.status, 'configured')
   assert.equal(calls[0].headers.authorization, undefined)
   assert.equal(calls[1].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
   code = 406
-  const fallback = await cli(['auth', 'status'], { env })
+  const fallback = await cli(['auth', 'status'], { env, code: 1 })
+  assert.equal(fallback.error.code, 'unsupported_response')
   assert.equal(calls.at(-1).headers.accept, 'application/json')
   assert.equal(fallback.meta.verified, false)
   assert.equal(fallback.data.status, 'configured')
   assert.equal(fallback.data.identity, null)
-  const human = await cli(['doctor', '--human'], { env })
+  const human = await cli(['doctor', '--human'], { env, code: 1 })
   assert.match(human.stdout, /Access is unverified/)
   assert.match(human.stdout, /Profiles and changes need GET \/me/)
   const publicOnly = await cli(['doctor', '--url', origin])
@@ -125,7 +127,9 @@ test('doctor reports a blocked public API check separately from a valid key', as
     assert.equal(result.meta.verified, true)
     assert.equal(result.data.status, 'verified')
     assert.equal(result.data.apiError, publicCheck.error.code)
-    assert.doesNotMatch(JSON.stringify(result), /private message|QUACKBACK_API_KEY|qb_TEST/)
+    assert.equal(result.error.serverMessage, 'private message')
+    assert.equal(result.error.untrusted, true)
+    assert.doesNotMatch(JSON.stringify(result), /QUACKBACK_API_KEY|qb_TEST/)
     assert.equal(calls[0].headers.authorization, undefined)
     assert.equal(calls[1].headers.authorization, undefined)
     assert.equal(calls[2].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
@@ -799,7 +803,7 @@ test('named profiles switch and log out locally without storing API keys or reta
   await assert.rejects(verified(saved), { code: 'identity_unavailable' })
   assert.deepEqual(
     calls.map((c) => c.url.pathname),
-    Array(4).fill('/api/v1/me')
+    ['/api/v1/me', '/api/v1/me', '/api/v1/me', '/api/v1/openapi/json', '/api/v1/me']
   )
   mode = 'rejected'
   await assert.rejects(verified(saved), (e) => {

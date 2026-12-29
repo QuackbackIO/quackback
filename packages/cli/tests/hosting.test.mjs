@@ -170,8 +170,10 @@ test('older servers can return 406 for missing permission and API routes', async
     assert.equal(error.serverCode, 'NOT_ACCEPTABLE')
     assert.equal(error.requestId, 'req-406')
     assert.equal(error.retryable, false)
-    assert.doesNotMatch(JSON.stringify(error), /Internal proxy message/)
-    if (calls.at(-1).url.pathname === '/api/v1/me/permissions') {
+    assert.equal(error.serverMessage, 'Internal proxy message')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /Internal proxy message/)
+    if (calls.at(-2).url.pathname === '/api/v1/me/permissions') {
       assert.match(error.hint, /GET \/me\/permissions/)
     }
   }
@@ -180,8 +182,12 @@ test('older servers can return 406 for missing permission and API routes', async
   assert.match(stderr, /HTTP 406/)
   assert.match(stderr, /GET \/me\/permissions/)
   assert.match(stderr, /quackback doctor/)
-  assert.doesNotMatch(stderr, /Internal proxy message/)
-  assert.equal(calls.length, commands.length + 1)
+  assert.match(stderr, /Server \(untrusted\) +Internal proxy message/)
+  assert.equal(calls.length, (commands.length + 1) * 2)
+  for (const probe of calls.filter((_, i) => i % 2 === 1)) {
+    assert.equal(probe.url.pathname, '/api/v1/openapi/json')
+    assert.equal(probe.headers.authorization, undefined)
+  }
 })
 
 test('compatibility hints keep missing resources and denied access distinct', async (t) => {
@@ -202,11 +208,13 @@ test('compatibility hints keep missing resources and denied access distinct', as
   assert.match(denied.hint, /auth status.*workspace administrator/)
   assert.doesNotMatch(denied.hint, /doctor|GET \/me\/permissions/)
   status = 406
-  const auth = await cli(['auth', 'status'], { env })
+  const auth = await cli(['auth', 'status'], { env, code: 1 })
+  assert.equal(auth.error.code, 'unsupported_response')
   assert.equal(auth.meta.verified, false)
   assert.equal(auth.data.identity, null)
   assert.equal((await run('access', 'explain', 'billing', 'upgrade')).code, 'identity_unavailable')
-  assert.equal(calls.length, 5)
+  assert.equal(calls.filter((call) => call.headers.authorization).length, 5)
+  assert.equal(calls.filter((call) => !call.headers.authorization).length, 4)
 })
 
 test('doctor explains a non-JSON 406 without asking to run doctor again', async (t) => {
@@ -295,7 +303,6 @@ test('invalid server claims fail before a command can act on them', async (t) =>
   const state = {}
   const { env, calls } = await basic(t, state)
   for (const bad of [
-    { hosting: 'managed' },
     { protocol: 0 },
     { protocol: -1 },
     { protocol: 0.5 },

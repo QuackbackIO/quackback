@@ -187,7 +187,7 @@ test('setup does not follow redirects or retry an uncertain creation. Rejected r
       : send(
           status === 201
             ? { data: { ...data, apiKey: { key: operator } } }
-            : { error: { message: operator } },
+            : { error: { message: 'Refused ' + operator } },
           status,
           { Location: '/admin' }
         )
@@ -207,6 +207,10 @@ test('setup does not follow redirects or retry an uncertain creation. Rejected r
     assert.equal(calls[before].headers.authorization, undefined)
     assert.equal(calls[before + 1].url.pathname, '/api/v1/setup')
     assert.ok(!JSON.stringify(reply).includes(operator))
+    if (http >= 400 && http < 500) {
+      assert.equal(reply.error.serverMessage, 'Refused [redacted]')
+      assert.equal(reply.error.untrusted, true)
+    }
     await assert.rejects(stat(join(cwd, 'first.key')), { code: 'ENOENT' })
   }
 })
