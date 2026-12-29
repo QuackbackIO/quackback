@@ -212,9 +212,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.connectorDuplicateSlug',
     defaultMessage: 'Another connector already uses a similar name. Choose a distinct name.',
   },
-  CONNECTOR_OAUTH_READY: {
-    id: 'admin.shell.errorNotice.code.connectorOauthReady',
-    defaultMessage: 'This connector is already authorized.',
+  CONNECTOR_REGISTRATION_UNSUPPORTED: {
+    id: 'admin.shell.errorNotice.code.connectorRegistrationUnsupported',
+    defaultMessage:
+      'This server does not let apps register automatically. If it offers an access token, connect with a bearer token instead.',
   },
   CONNECTOR_URL_REJECTED: {
     id: 'admin.shell.errorNotice.code.connectorUrlRejected',

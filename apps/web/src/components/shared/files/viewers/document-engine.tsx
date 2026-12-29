@@ -161,7 +161,7 @@ export default function DocumentEngine({ file, data, onToolbar, onError }: Viewe
     <div
       ref={deskRef}
       tabIndex={-1}
-      className="flex min-h-0 min-w-0 flex-1 bg-[oklch(0.935_0_0)] outline-none dark:bg-[oklch(0.11_0_0)]"
+      className="ph-no-capture flex min-h-0 min-w-0 flex-1 bg-[oklch(0.935_0_0)] outline-none dark:bg-[oklch(0.11_0_0)]"
     >
       {srcdoc ? (
         <iframe
