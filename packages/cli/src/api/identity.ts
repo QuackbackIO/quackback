@@ -543,7 +543,13 @@ async function logout(opts: Options): Promise<Result> {
   const profiles = new Profiles()
   const name = profileOf(opts)
   if (opts.all && name !== undefined) usage('Use --all without --profile or QUACKBACK_PROFILE.')
-  const selected = opts.all ? (await profiles.read()).profiles : [await profiles.selected(name)]
+  const saved = (await profiles.read()).profiles
+  // The default is often not the profile that was just added.
+  if (!opts.all && name === undefined && saved.length > 1)
+    throw new Problem('workspace_required', 'Choose which profile to log out.', 3, {
+      hint: 'Add --profile <name> or --all. Run quackback auth list to see the names.',
+    })
+  const selected = opts.all ? saved : [await profiles.selected(name)]
   const results = []
   const lines = []
   let failed = false
