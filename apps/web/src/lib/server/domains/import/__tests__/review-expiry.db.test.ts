@@ -3,7 +3,7 @@ import { createId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { boards, eq, posts, principal, settings, sql } from '@/lib/server/db'
 import { encrypt } from '@/lib/server/encryption'
-import { kvSet } from '@/lib/server/kv/pg-kv'
+import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { PERMISSIONS as P } from '@/lib/shared/permissions'
@@ -88,11 +88,16 @@ afterEach(async () => {
 })
 afterAll(() => fixture.close())
 
+it('hides a new plan from a server that would misdate its posts', async () => {
+  const review = await stageImport(auth, input)
+  expect(await kvGet('reviewed-import:' + review.planId)).toBeNull()
+})
+
 it('expires both the review and its encrypted selection after 24 hours', async () => {
   const review = await stageImport(auth, input)
   const stored = await testDb.execute(sql`
     SELECT EXTRACT(EPOCH FROM (expires_at - now()))::int AS seconds
-    FROM kv_store WHERE key = ${'reviewed-import:' + review.planId}
+    FROM kv_store WHERE key = ${'reviewed-import:v2:' + review.planId}
   `)
   expect(getExecuteRows(stored)).toEqual([{ seconds: 86400 }])
   expect(Date.parse(review.expiresAt)).toBe(start + 24 * hour)
@@ -138,4 +143,5 @@ it('preserves the staging time for undated posts in a previous one-hour plan', a
   await kvSet('reviewed-import:' + planId, encrypt(payload, 'reviewed-import-v1'), 3600)
   await applyImport(auth, summary)
   expect(await imported()).toMatchObject([{ createdAt: new Date(start) }])
+  expect(await kvGet('reviewed-import:' + planId)).toBeNull()
 })

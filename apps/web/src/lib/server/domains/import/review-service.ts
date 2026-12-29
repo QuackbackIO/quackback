@@ -47,7 +47,10 @@ import {
 export { sourceRecordKey } from './review-plan'
 
 const purpose = 'reviewed-import-v1'
-const cacheKey = (id: string) => 'reviewed-import:' + id
+const cacheKey = (id: string) => 'reviewed-import:v2:' + id
+// Plans from a server that kept them for one hour. That server would date posts
+// wrongly from a 24-hour plan, so new plans use a key it does not read.
+const hourKey = (id: string) => 'reviewed-import:' + id
 const unavailable = () =>
   new NotFoundError('IMPORT_NOT_FOUND', 'The review is unavailable or expired.')
 
@@ -107,7 +110,8 @@ export async function stageImport(auth: ApiAuthContext, input: PlanInput) {
 }
 
 async function staged(auth: ApiAuthContext, planId: ImportRunId) {
-  const encrypted = await kvGet<string>(cacheKey(planId))
+  const encrypted =
+    (await kvGet<string>(cacheKey(planId))) ?? (await kvGet<string>(hourKey(planId)))
   if (!encrypted) throw unavailable()
   let data
   try {
@@ -117,7 +121,7 @@ async function staged(auth: ApiAuthContext, planId: ImportRunId) {
     data = {
       summary,
       input: planInputSchema.parse(value.input),
-      // Older plans used a one-hour lifetime and stored only the expiry.
+      // One-hour plans stored only the expiry.
       stagedAt: new Date(
         typeof value.stagedAt === 'number'
           ? value.stagedAt
@@ -250,7 +254,7 @@ export async function applyImport(auth: ApiAuthContext, request: ApplyInput) {
     return status(summary)
   })
   // Expiry remains the fallback if the cache is unavailable after commit.
-  await kvDel(cacheKey(id)).catch(() => {})
+  await Promise.all([kvDel(cacheKey(id)), kvDel(hourKey(id))]).catch(() => {})
   return result
 }
 

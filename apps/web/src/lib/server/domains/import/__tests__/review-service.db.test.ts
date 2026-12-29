@@ -363,7 +363,7 @@ describe('reviewed imports', () => {
   it('encrypts the selection and keeps the preview out of the import hub and customer tables', async () => {
     const review = await stage(feedback)
     expect(review.totals).toEqual({ rows: 1, create: 1, unchanged: 0 })
-    const blob = await kvGet('reviewed-import:' + review.planId)
+    const blob = await kvGet('reviewed-import:v2:' + review.planId)
     expect(typeof blob).toBe('string')
     expect(JSON.stringify([review, blob])).not.toMatch(
       /Export secret|Historical Person|First request/
@@ -391,7 +391,7 @@ describe('reviewed imports', () => {
     const review = await stage(input)
     const receipt = await run(review)
     const id = receipt.runId as ImportRunId
-    expect(await kvGet('reviewed-import:' + id)).toBeNull()
+    expect(await kvGet('reviewed-import:v2:' + id)).toBeNull()
     expect(await run(review)).toEqual(receipt)
     expect(await importStatus(auth, id)).toEqual(receipt)
     expect(await readReview(auth, id)).toEqual(review)
@@ -462,7 +462,7 @@ describe('reviewed imports', () => {
 
   it('rechecks authority, storage integrity, visibility, quota and closed boards', async () => {
     const review = await stage(feedback)
-    const key = 'reviewed-import:' + review.planId
+    const key = 'reviewed-import:v2:' + review.planId
     const req = { planId: review.planId, snapshot: review.snapshot }
     const revoked = {
       ...auth,
