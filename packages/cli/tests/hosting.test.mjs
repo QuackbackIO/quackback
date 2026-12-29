@@ -449,6 +449,7 @@ test('subscription checks distinguish operator grants, available plan changes an
     code: 1,
   })
   assert.equal(attempt.error.code, 'billing_unavailable')
+  assert.match(attempt.error.message, /Open Plan & billing in your workspace settings/)
   state.deployment.canManageBilling = true
   const paid = await current()
   assert.equal(entry(paid, 'portal').status, 'eligible')

@@ -1,3 +1,4 @@
+import { config } from '@/lib/server/config'
 import { resolveCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import type { StoredCloudConfig } from '@/lib/shared/db-types'
 import { parseJsonConfig } from '@/lib/server/domains/settings/settings.helpers'
@@ -29,13 +30,15 @@ export async function workspaceFeatures(
   const cloud = resolveCloudConfig(workspace.cloud)
   const hosting = await hostingOf(workspace.cloud)
   const billing = cloud.enabled && !!cloud.plan
+  // An API client cannot change the subscription while these changes are off.
+  const billingChanges = billing && config.apiBillingChanges && hasBillingAccess(auth, true)
   return {
     protocol: 1 as const,
     hosting,
     browserLogin: keyPolicy(workspace.developerConfig),
     billing,
-    canUpgrade: billing && hasBillingAccess(auth, true) && cloud.canUpgrade === true,
-    canManageBilling: billing && hasBillingAccess(auth, true) && cloud.canManageBilling === true,
+    canUpgrade: billingChanges && cloud.canUpgrade === true,
+    canManageBilling: billingChanges && cloud.canManageBilling === true,
     // Return effective feature grants separately from the actor's permissions.
     // Do not expose customer, subscription or invoice details here.
     entitlements: {

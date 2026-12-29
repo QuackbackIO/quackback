@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
+import { resetConfig } from '@/lib/server/config'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
 import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { storedCloud } from '../../settings/cloud/__tests__/cloud-fixture'
@@ -60,12 +61,44 @@ async function get(permissions = false) {
   ).server.handlers.GET({ request })
 }
 
+function setBillingChanges(value: string | undefined) {
+  vi.stubEnv('QUACKBACK_API_BILLING_CHANGES', value)
+  resetConfig()
+}
+
 describe('GET /me', () => {
   beforeEach(() => {
+    vi.stubEnv('BASE_URL', 'https://example.org')
+    vi.stubEnv('SECRET_KEY', 'x'.repeat(48))
+    setBillingChanges('true')
     vi.clearAllMocks()
     verify.mockResolvedValue(key)
     resolve.mockResolvedValue(authority)
     workspace.mockResolvedValue({ id: workspaceId, name: 'Local example' })
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    resetConfig()
+  })
+
+  it('offers no subscription changes while the operator keeps them off', async () => {
+    const cloud = storedCloud('free')
+    resolve.mockResolvedValue({ ...authority, permissions: new Set([PERMISSIONS.BILLING_MANAGE]) })
+    verify.mockResolvedValue({ ...key, scopes: ['write:billing'] })
+    workspace.mockResolvedValue({
+      id: workspaceId,
+      name: 'Hosted',
+      cloud: { ...cloud, projection: { ...cloud.projection, canManageBilling: true } },
+      developerConfig: null,
+    })
+    const deployment = async () => (await (await get()).json()).data.deployment
+    expect(await deployment()).toMatchObject({ canUpgrade: true, canManageBilling: true })
+    setBillingChanges(undefined)
+    expect(await deployment()).toMatchObject({
+      billing: true,
+      canUpgrade: false,
+      canManageBilling: false,
+    })
   })
 
   it('recognizes a provisioned workspace before its first billing projection', async () => {

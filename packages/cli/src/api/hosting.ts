@@ -98,16 +98,18 @@ export function deploymentRestriction(
   // These are the same prerequisites as the server's reviewSelection.
   // Keep saved reviews accessible for reconciliation after the plan changes.
   if (billingManager && command.startsWith('billing ')) {
+    if (
+      !d.canManageBilling &&
+      !d.canUpgrade &&
+      /^billing (portal|trial|upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(
+        command
+      )
+    )
+      return 'This workspace does not accept subscription changes through the API. Open Plan & billing in your workspace settings.'
     if (command === 'billing portal' && !d.canManageBilling)
       return 'This subscription does not offer the billing portal.'
     if (command === 'billing trial' && !d.canUpgrade)
       return 'This subscription does not offer new trials.'
-    if (
-      !d.canManageBilling &&
-      !d.canUpgrade &&
-      /^billing (upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(command)
-    )
-      return 'This subscription does not accept new changes.'
   }
   const key = planRequirements.get(command)
   if (key && d.entitlements[key] === false)
