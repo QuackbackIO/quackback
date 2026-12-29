@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
 import { isId } from './types'
-import { digest, FileReplaced, readJson, writeNew } from '../files'
+import { digest, FileReplaced, readFileBytes, readJson, writeNew } from '../files'
 import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
 import { object, Problem, usage, type Options } from '../result'
 
@@ -64,14 +64,19 @@ export interface SecretStore {
   delete: (profile: Item) => Promise<void>
 }
 const unavailable = () =>
-  new Problem('keychain_unavailable', 'The OS credential store is locked or unavailable.', 3, {
-    hint:
-      (process.platform === 'linux' ? 'Unlock Secret Service and install secret-tool. ' : '') +
-      (process.platform === 'win32'
-        ? ''
-        : 'To save a key in a private file, use auth login --store file. ') +
-      'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
-  })
+  new Problem(
+    'keychain_unavailable',
+    'The OS credential store is locked or unavailable, or access was denied.',
+    3,
+    {
+      hint:
+        (process.platform === 'linux' ? 'Unlock Secret Service and install secret-tool. ' : '') +
+        (process.platform === 'win32'
+          ? ''
+          : 'To save a key in a private file, use auth login --store file. ') +
+        'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
+    }
+  )
 
 // Pass the key only over stdin. Bind each item to the origin and handle.
 function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?: string) {
@@ -98,21 +103,20 @@ function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?:
       'WAYLAND_DISPLAY',
     ].map((key) => [key, process.env[key]])
   )
+  return runHelper('/usr/bin/secret-tool', args, env, input)
+}
+
+function runHelper(program: string, args: string[], env: NodeJS.ProcessEnv, input?: string) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(
-      '/usr/bin/secret-tool',
-      args,
-      { env, timeout: 20000, maxBuffer: 8192 },
-      (err, out) => {
-        if (err) reject(unavailable())
-        else resolve(out.replace(/\r?\n$/, ''))
-      }
-    )
+    const child = execFile(program, args, { env, timeout: 20000, maxBuffer: 8192 }, (err, out) => {
+      if (err) reject(unavailable())
+      else resolve(out.replace(/\r?\n$/, ''))
+    })
     child.stdin?.on('error', () => reject(unavailable()))
     child.stdin?.end(input)
   })
 }
-const keychain: SecretStore = {
+const linux: SecretStore = {
   get: async (profile) => tokenOf(await secretTool('lookup', profile)),
   set: async (profile, key) => {
     await secretTool('store', profile, tokenOf(key))
@@ -120,6 +124,102 @@ const keychain: SecretStore = {
   delete: async (profile) => {
     await secretTool('clear', profile)
   },
+}
+
+function security(args: string[], input?: string) {
+  return runHelper('/usr/bin/security', args, {}, input)
+}
+
+async function macItem(id: string) {
+  const login = await security(['login-keychain', '-d', 'user'])
+  const path = /^[ \t]*"(\/[^"\\\x00-\x1f]+)"$/.exec(login)?.[1]
+  if (!path) throw unavailable()
+  const item = ['-s', 'quackback-cli', '-a', id]
+  const read = () => security(['find-generic-password', ...item, '-w', path])
+  return {
+    async get() {
+      const data = await read()
+      const key = Buffer.from(data, 'base64').toString()
+      if (Buffer.from(key).toString('base64') !== data) throw unavailable()
+      return tokenOf(key)
+    },
+    // The item trusts the security program, so other processes running as this
+    // user can read it too. Only base64 enters the command parser, whose line
+    // buffer holds 4096 bytes.
+    async set(key: string) {
+      const data = Buffer.from(tokenOf(key)).toString('base64')
+      const line = `add-generic-password ${item.join(' ')} -w ${data} "${path}"\n`
+      if (Buffer.byteLength(line) >= 4096) throw unavailable()
+      await security(['-i'], line)
+      if ((await read()) !== data) throw unavailable()
+    },
+    async delete() {
+      await security(['delete-generic-password', ...item, path])
+    },
+  }
+}
+
+function dpapi(action: 'Protect' | 'Unprotect', id: string, input: string) {
+  const root = process.env.SystemRoot
+  if (!root || !/^[a-z]:\\Windows$/i.test(root)) throw unavailable()
+  const protect = action === 'Protect'
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Security
+    $inputText = [Console]::In.ReadToEnd()
+    $data = ${protect ? '[Text.Encoding]::UTF8.GetBytes($inputText)' : '[Convert]::FromBase64String($inputText)'}
+    $entropy = [Text.Encoding]::ASCII.GetBytes('${id}')
+    $result = [System.Security.Cryptography.ProtectedData]::${action}($data, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [Console]::Write(${protect ? '[Convert]::ToBase64String($result)' : '[Text.Encoding]::UTF8.GetString($result)'})
+  `
+  return runHelper(
+    root + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { SystemRoot: root },
+    input
+  )
+}
+
+async function windowsItem(id: string, dir: string) {
+  await privateDirectory(dir)
+  const path = join(dir, id + '.dpapi')
+  return {
+    async get() {
+      const data = await readFileBytes(path, 8192)
+      return tokenOf(await dpapi('Unprotect', id, data.toString('base64')))
+    },
+    async set(key: string) {
+      const data = Buffer.from(await dpapi('Protect', id, tokenOf(key)), 'base64')
+      if (data.length <= key.length) throw unavailable()
+      await writeNew(path, data)
+    },
+    delete: () => unlink(path),
+  }
+}
+
+function keychain(dir: string): SecretStore {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return linux
+  function item({ origin, handle }: Item) {
+    const id = digest(['quackback-cli', origin, handle].join('\n'))
+    return process.platform === 'darwin' ? macItem(id) : windowsItem(id, dir)
+  }
+  function failed(): never {
+    throw unavailable()
+  }
+  return {
+    get: (p) =>
+      item(p)
+        .then((entry) => entry.get())
+        .catch(failed),
+    set: (p, key) =>
+      item(p)
+        .then((entry) => entry.set(key))
+        .catch(failed),
+    delete: (p) =>
+      item(p)
+        .then((entry) => entry.delete())
+        .catch(failed),
+  }
 }
 
 const validName = (v: unknown): v is string =>
@@ -165,7 +265,7 @@ function invalidConfig(): never {
 export class Profiles {
   constructor(
     readonly dir = configDir(),
-    private readonly keyring: SecretStore = keychain
+    private readonly keyring: SecretStore = keychain(dir)
   ) {}
   async checkStore(kind: Store) {
     if (kind === 'file') {
@@ -177,11 +277,10 @@ export class Profiles {
           })
       })
     }
-    if (process.platform !== 'linux') throw unavailable()
     const item = { name: 'store-check', handle: randomUUID(), origin: 'https://check.invalid' }
     const value = randomUUID()
     try {
-      await access('/usr/bin/secret-tool', constants.X_OK)
+      if (process.platform === 'linux') await access('/usr/bin/secret-tool', constants.X_OK)
       await this.keyring.set(item, value)
       try {
         if ((await this.keyring.get(item)) !== value) throw unavailable()

@@ -56,7 +56,7 @@ export function localProfile(opts: Pick<Options, 'profile'>) {
   const note =
     process.platform !== 'win32'
       ? ' Unset QUACKBACK_URL and QUACKBACK_API_KEY to use a profile. Use the same profile name.'
-      : ' Saved profiles are unavailable on Windows. Check QUACKBACK_URL and QUACKBACK_API_KEY. To use them, remove --profile and unset QUACKBACK_PROFILE.'
+      : ' Check QUACKBACK_URL and QUACKBACK_API_KEY. To use them, remove --profile and unset QUACKBACK_PROFILE.'
   return { flag, note }
 }
 

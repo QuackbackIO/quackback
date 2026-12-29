@@ -124,7 +124,7 @@ test('environment choices never send a suggested read to a conflicting workspace
             ? advice(
                 message,
                 'statuses list',
-                needsKey ? 'Saved profiles are unavailable on Windows.' : note
+                needsKey ? 'Check QUACKBACK_URL and QUACKBACK_API_KEY.' : note
               )
             : 'quackback statuses list'
           assert.ok(message.includes(command + ' to find it.'))
@@ -166,8 +166,8 @@ test('macOS supports saved profiles and Windows explains the environment pair', 
       assert.match(error.message, /Unset QUACKBACK_URL/)
       continue
     }
-    advice(error.message, 'statuses list', 'Saved profiles are unavailable on Windows.')
-    assert.match(error.message, /Check QUACKBACK_URL and QUACKBACK_API_KEY/)
+    advice(error.message, 'statuses list', 'Check QUACKBACK_URL and QUACKBACK_API_KEY.')
+    assert.doesNotMatch(error.message, /Saved profiles are unavailable/)
     assert.match(error.message, /remove --profile and unset QUACKBACK_PROFILE/)
     assert.doesNotMatch(error.message, /Unset QUACKBACK_URL/)
     assert.ok(!error.message.includes(direct.origin))
