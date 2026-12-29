@@ -20,6 +20,8 @@ import {
   ValidationErrorSchema,
   AssignValidationErrorSchema,
   NOTE_MENTION_DESCRIPTION,
+  replyIdempotencyKeyParam,
+  REPLY_IDEMPOTENCY_DESCRIPTION,
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
 import { errorResponses, validationErrors } from './errors'
@@ -199,8 +201,9 @@ registerPath('/tickets/{ticketId}/reply', {
   post: {
     tags: ['Tickets'],
     summary: 'Reply to a ticket',
-    description: 'Send a customer-visible agent reply on a ticket thread.',
-    parameters: [ticketIdParam],
+    description:
+      'Send a customer-visible agent reply on a ticket thread. ' + REPLY_IDEMPOTENCY_DESCRIPTION,
+    parameters: [ticketIdParam, replyIdempotencyKeyParam],
     requestBody: {
       required: true,
       content: { 'application/json': { schema: asSchema(TicketMessageBodySchema) } },

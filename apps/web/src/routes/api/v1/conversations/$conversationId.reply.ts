@@ -17,7 +17,7 @@ import {
   markdownToSanitizedJson,
 } from './-validation'
 import type { ConversationId } from '@quackback/ids'
-import { readJsonBody } from '@/lib/server/domains/api/request'
+import { readIdempotencyKey, readJsonBody } from '@/lib/server/domains/api/request'
 
 const replySchema = z.object({
   content: messageContentSchema,
@@ -38,6 +38,7 @@ export const Route = createFileRoute('/api/v1/conversations/$conversationId/repl
             'conversation ID'
           )
 
+          const attemptId = readIdempotencyKey(request)
           const parsed = replySchema.safeParse(await readJsonBody(request))
           if (!parsed.success) {
             return badRequestResponse('Invalid request body', {
@@ -55,18 +56,30 @@ export const Route = createFileRoute('/api/v1/conversations/$conversationId/repl
             displayName: auth.principal?.displayName ?? 'API',
             email: auth.principal?.user?.email ?? null,
           }
-          const contentJson = markdownToSanitizedJson(parsed.data.content)
+          const service = await import('@/lib/server/domains/conversation/conversation.service')
+          let receiptKey: string | undefined
+          if (attemptId) {
+            const { replyReceiptKey } =
+              await import('@/lib/server/domains/conversation/reply-receipt')
+            receiptKey = replyReceiptKey(auth.principalId, {
+              attemptId,
+              threadId: conversationId,
+              content: parsed.data.content,
+              attachments: parsed.data.attachments,
+            })
+            const sent = await service.findSentAgentReply(receiptKey, agent)
+            if (sent) return createdResponse(serializeMessage(sent.message))
+          }
 
-          const { sendAgentMessage } =
-            await import('@/lib/server/domains/conversation/conversation.service')
-          // sendAgentMessage(conversationId, rawContent, agent, actor, rawAttachments?, contentJson?)
-          const result = await sendAgentMessage(
+          const result = await service.sendAgentMessage(
             conversationId,
             parsed.data.content,
             agent,
             actor,
             toAttachments(parsed.data.attachments),
-            contentJson
+            markdownToSanitizedJson(parsed.data.content),
+            undefined,
+            { receiptKey }
           )
 
           return createdResponse(serializeMessage(result.message))
