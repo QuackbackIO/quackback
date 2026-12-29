@@ -215,12 +215,14 @@ test(
     await makePost(api, board, `Post ${marker}`)
     await expectForbidden(
       await api.post('/api/v1/boards', { data: { name: `Nope ${marker}` } }),
-      "Requires the 'board.manage' permission"
+      "Requires the 'board.manage' permission",
+      { requiredPermission: 'board.manage' }
     )
     // Help center reads need read:article, which this key does not hold.
     await expectForbidden(
       await api.get('/api/v1/help-center/articles'),
-      "This API key is missing the 'read:article' scope"
+      "This API key is missing the 'read:article' scope",
+      { requiredScope: 'read:article' }
     )
     await api.dispose()
     await owner.api.dispose()
