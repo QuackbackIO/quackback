@@ -4777,7 +4777,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Escribe la URL HTTPS de un servidor MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Escribe un token de portador para este servidor.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Otro conector ya usa un nombre parecido. Elige un nombre distinto.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Este conector ya está autorizado.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Este servidor no permite que las aplicaciones se registren automáticamente. Si ofrece un token de acceso, conéctate con un token bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Otra habilidad ya usa este nombre. Elige un nombre distinto.",
   "admin.shell.errorNotice.code.managedSetting": "Este ajuste del agente de IA lo gestiona la configuración de tu implementación.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Tu plan no lo permite. Mejora tu plan para continuar.",

@@ -4652,7 +4652,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Adj meg egy HTTPS-es MCP-szerver URL-t",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Adj meg bearer tokent ehhez a szerverhez.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Egy másik összekötő már hasonló nevet használ. Válassz egyedi nevet.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ez az összekötő már engedélyezve van.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Ez a szerver nem engedi, hogy az alkalmazások automatikusan regisztráljanak. Ha biztosít hozzáférési tokent, csatlakozz inkább bearer tokennel.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Egy másik készség már ezt a nevet használja. Válassz egyedi nevet.",
   "admin.shell.errorNotice.code.managedSetting": "Ezt az MI-ügynök-beállítást a telepítési konfigurációd kezeli.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "A csomagod ezt nem teszi lehetővé. A folytatáshoz válts nagyobb csomagra.",

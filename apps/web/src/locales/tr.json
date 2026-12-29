@@ -4652,7 +4652,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "HTTPS ile başlayan bir MCP sunucu URL'si girin",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Bu sunucu için bir bearer token girin.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Başka bir bağlayıcı zaten benzer bir ad kullanıyor. Farklı bir ad seçin.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Bu bağlayıcı zaten yetkilendirilmiş.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Bu sunucu uygulamaların otomatik olarak kaydolmasına izin vermiyor. Erişim belirteci sunuyorsa bunun yerine bearer belirteciyle bağlanın.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Başka bir beceri zaten bu adı kullanıyor. Farklı bir ad seçin.",
   "admin.shell.errorNotice.code.managedSetting": "Bu yapay zeka asistanı ayarı, dağıtım yapılandırmanız tarafından yönetiliyor.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Planınız buna izin vermiyor. Devam etmek için planınızı yükseltin.",

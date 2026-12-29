@@ -4649,7 +4649,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "HTTPS MCP 서버 URL을 입력해 주세요",
   "admin.shell.errorNotice.code.connectorBearerRequired": "이 서버의 Bearer 토큰을 입력해 주세요.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "다른 커넥터가 이미 비슷한 이름을 사용하고 있어요. 다른 이름을 선택해 주세요.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "이 커넥터는 이미 인증되어 있어요.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "이 서버는 앱의 자동 등록을 허용하지 않아요. 액세스 토큰을 제공한다면 대신 Bearer 토큰으로 연결하세요.",
   "admin.shell.errorNotice.code.skillDuplicateName": "다른 스킬이 이미 이 이름을 사용하고 있어요. 다른 이름을 선택해 주세요.",
   "admin.shell.errorNotice.code.managedSetting": "이 AI 에이전트 설정은 배포 구성에서 관리돼요.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "현재 요금제에서는 이 작업을 할 수 없어요. 계속하려면 업그레이드해 주세요.",

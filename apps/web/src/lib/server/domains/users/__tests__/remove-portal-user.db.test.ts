@@ -25,7 +25,10 @@ import {
   conversationMessages,
   conversations,
   eq,
+  integrations,
+  postCommentEditHistory,
   postComments,
+  postEditHistory,
   posts,
   postVotes,
   principal,
@@ -176,6 +179,90 @@ describe.skipIf(!fixture.available)('removePortalUser (real DB, rolled back)', (
     // and go with the principal rather than moving to the placeholder.
     const votes = await testDb.select().from(postVotes).where(eq(postVotes.postId, postId))
     expect(votes).toHaveLength(0)
+  })
+
+  it('removes someone who edited a post and a comment, and keeps the earlier versions', async () => {
+    const author = await seedPortalUser('Editing Eve')
+    const other = await seedPortalUser('Other Olu')
+    const boardId = await seedBoard()
+    const postId = await seedPost(boardId, author.principalId, 'Dark mode, please')
+    const commentId = createId('post_comment') as PostCommentId
+    await testDb.insert(postComments).values({
+      id: commentId,
+      postId,
+      content: 'On mobile too',
+      principalId: author.principalId,
+    })
+    await testDb.insert(postEditHistory).values([
+      {
+        postId,
+        editorPrincipalId: author.principalId,
+        previousTitle: 'Dark mode',
+        previousContent: 'First version',
+      },
+      {
+        postId,
+        editorPrincipalId: other.principalId,
+        previousTitle: 'Dark mode!',
+        previousContent: 'Second version',
+      },
+    ])
+    await testDb.insert(postCommentEditHistory).values({
+      commentId,
+      editorPrincipalId: author.principalId,
+      previousContent: 'On mobile',
+    })
+
+    await removePortalUser(author.principalId)
+
+    expect(
+      await testDb.select().from(principal).where(eq(principal.id, author.principalId))
+    ).toHaveLength(0)
+    const postVersions = await testDb
+      .select({
+        editor: postEditHistory.editorPrincipalId,
+        content: postEditHistory.previousContent,
+      })
+      .from(postEditHistory)
+      .where(eq(postEditHistory.postId, postId))
+    expect(postVersions).toHaveLength(2)
+    expect(postVersions).toEqual(
+      expect.arrayContaining([
+        { editor: DELETED_USER_PRINCIPAL_ID, content: 'First version' },
+        { editor: other.principalId, content: 'Second version' },
+      ])
+    )
+    const commentVersions = await testDb
+      .select({
+        editor: postCommentEditHistory.editorPrincipalId,
+        content: postCommentEditHistory.previousContent,
+      })
+      .from(postCommentEditHistory)
+      .where(eq(postCommentEditHistory.commentId, commentId))
+    expect(commentVersions).toEqual([{ editor: DELETED_USER_PRINCIPAL_ID, content: 'On mobile' }])
+  })
+
+  it('removes a former teammate who connected an integration, and leaves it connected', async () => {
+    const former = await seedPortalUser('Former Fay')
+    const [integration] = await testDb
+      .insert(integrations)
+      .values({
+        integrationType: `remove-user-${runSuffix()}`,
+        status: 'active',
+        connectedByPrincipalId: former.principalId,
+      })
+      .returning({ id: integrations.id })
+
+    await removePortalUser(former.principalId)
+
+    expect(
+      await testDb.select().from(principal).where(eq(principal.id, former.principalId))
+    ).toHaveLength(0)
+    const [after] = await testDb
+      .select({ status: integrations.status, connectedBy: integrations.connectedByPrincipalId })
+      .from(integrations)
+      .where(eq(integrations.id, integration.id))
+    expect(after).toEqual({ status: 'active', connectedBy: DELETED_USER_PRINCIPAL_ID })
   })
 
   it('clears the visitor email on the conversations it moves to the placeholder', async () => {

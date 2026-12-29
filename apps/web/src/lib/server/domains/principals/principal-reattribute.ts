@@ -11,7 +11,12 @@
  *   conversation threads, help-center articles, run provenance. The database
  *   refuses to orphan them, so the delete cannot proceed until they are moved.
  *
- * Those RESTRICT rows are re-attributed to one workspace-wide placeholder
+ * A SET NULL column that is also NOT NULL blocks the delete just as RESTRICT
+ * does: Postgres tries to clear it and the column refuses. The edit history
+ * tables are built that way. So does a reference with no ON DELETE rule, such
+ * as who connected an integration. These are moved too.
+ *
+ * Those rows are re-attributed to one workspace-wide placeholder
  * principal rather than deleted, so a thread stays readable and a discussion
  * keeps its shape after a participant leaves. The placeholder is provisioned
  * lazily on the first removal, holds no `user` row and no account, and so can
@@ -19,10 +24,11 @@
  * which renders it as the deleted-user label. Because it has no `user` row, the
  * people listers (which all inner-join `user`) never surface it.
  *
- * Every RESTRICT reference to `principal.id` must appear in REATTRIBUTE_STEPS.
- * The schema-walking test (principal-reattribute-completeness.test.ts) enforces
- * that, so a new RESTRICT column cannot ship and quietly reintroduce the
- * foreign-key failure this registry exists to prevent.
+ * Every reference to `principal.id` that blocks the delete must appear in
+ * REATTRIBUTE_STEPS. The schema-walking test
+ * (principal-reattribute-completeness.test.ts) enforces that, so a new one
+ * cannot ship and quietly reintroduce the failure this registry exists to
+ * prevent.
  */
 import type { PrincipalId } from '@quackback/ids'
 import {
@@ -33,7 +39,10 @@ import {
   exportRuns,
   helpCenterArticles,
   importRuns,
+  integrations,
+  postCommentEditHistory,
   postComments,
+  postEditHistory,
   postNotes,
   posts,
   principal,
@@ -95,7 +104,7 @@ function reattribute(
   }
 }
 
-/** Every ON DELETE RESTRICT reference to a principal, in no significant order. */
+/** Every reference that would block deleting a principal, in no significant order. */
 export const REATTRIBUTE_STEPS: ReattributeStep[] = [
   reattribute(
     'posts',
@@ -108,6 +117,18 @@ export const REATTRIBUTE_STEPS: ReattributeStep[] = [
     postComments,
     'principal_id',
     'Comment authorship. Removing a comment would tear the replies under it out of context.'
+  ),
+  reattribute(
+    'post_edit_history',
+    postEditHistory,
+    'editor_principal_id',
+    'Earlier versions of a post. They belong to the post, which stays.'
+  ),
+  reattribute(
+    'post_comment_edit_history',
+    postCommentEditHistory,
+    'editor_principal_id',
+    'Earlier versions of a comment. They belong to the comment, which stays.'
   ),
   reattribute(
     'post_notes',
@@ -150,6 +171,12 @@ export const REATTRIBUTE_STEPS: ReattributeStep[] = [
     importRuns,
     'initiated_by_principal_id',
     'Import provenance, for the same reason as export_runs.'
+  ),
+  reattribute(
+    'integrations',
+    integrations,
+    'connected_by_principal_id',
+    'Who connected an integration. Only a former teammate has any, and the integration keeps working without them.'
   ),
 ]
 
