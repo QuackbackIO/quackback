@@ -868,16 +868,22 @@ test('every registered command has explicit stability in discovery and help', as
   const { data } = await cli(['commands', '--json'])
   const groups = (await cli(['--help'])).stdout
   const supported = new Set(
-    'commands help auth doctor guide posts comments boards tags statuses changelog articles inbox tickets settings keys webhooks exports audit billing'.split(
-      ' '
-    )
+    `commands help auth doctor guide version workspace access profile posts comments boards tags
+    statuses changelog changelog-labels articles categories inbox inbox-views tickets ticket-types
+    ticket-statuses conversations messages labels conversation-attributes files settings keys
+    webhooks exports audit billing`.split(/\s+/)
+  )
+  const preview = new Set(
+    `import post-views suggestions moderation roadmaps apps languages companies company-attributes
+    users user-attributes user-tags segments members invitations portal-invitations teams macros
+    assets notifications email analytics developers`.split(/\s+/)
   )
   for (const { path, effect, stability } of data) {
     const group = path[0]
     const expected =
       supported.has(group) || (group === 'api' && effect !== 'write')
         ? 'supported'
-        : group === 'import'
+        : preview.has(group)
           ? 'preview'
           : 'experimental'
     assert.equal(stability, expected, path.join(' '))
@@ -885,6 +891,8 @@ test('every registered command has explicit stability in discovery and help', as
   for (const [name, level] of [
     ['help', 'supported'],
     ['posts list', 'supported'],
+    ['conversations bulk', 'supported'],
+    ['macros list', 'preview'],
     ['import plan', 'preview'],
     ['workflows create', 'experimental'],
     ['api post', 'experimental'],
@@ -903,6 +911,13 @@ test('every registered command has explicit stability in discovery and help', as
     (await cli(['import', 'plan', '--help'])).stdout,
     /website imports and draft sync\s+are experimental/i
   )
+})
+
+test('conversations bulk identifies experimental macros in discovery and help', async () => {
+  const path = ['conversations', 'bulk']
+  const { data } = await cli(['commands', ...path])
+  assert.match(data.description, /macros are experimental/i)
+  assert.match((await cli([...path, '--help'])).stdout, /macros\s+are\s+experimental/i)
 })
 
 test('a new command group needs a stability entry before registration', () => {

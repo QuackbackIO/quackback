@@ -147,8 +147,9 @@ async function grantsFor(opts: Options) {
 const supportsCheck = (spec: Spec) =>
   spec.effect !== 'offline' &&
   spec.effect !== 'local-write' &&
-  // Doctor checks connectivity itself. It has no group and action to explain.
+  // Connection checks have no group and action to explain.
   spec.path !== 'doctor' &&
+  spec.path !== 'version' &&
   !spec.path.startsWith('api ') &&
   spec.path !== 'workspace setup'
 

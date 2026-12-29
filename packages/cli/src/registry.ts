@@ -52,16 +52,16 @@ const exits = {
   13: 'pending',
 }
 const groupsByStability = {
-  supported: `commands help auth doctor guide api posts comments boards tags statuses changelog
-    articles inbox tickets settings keys webhooks exports audit billing`,
-  preview: 'import',
-  experimental: `workspace access profile post-views suggestions moderation roadmaps apps
-    ticket-types ticket-statuses messages conversations conversation-attributes labels inbox-views
-    files macros teams sla workflows categories changelog-labels languages companies company-attributes
-    users user-attributes user-tags segments status incidents incident-templates status-subscribers
-    monitors monitor-groups maintenance downtimes ai agent copilot skills guidance connectors documents
-    snippets websites web-pages members invitations identity roles portal portal-invitations domains
-    widget assets notifications email analytics developers integrations integration-sync docs`,
+  supported: `commands help auth doctor guide version workspace access profile api posts comments
+    boards tags statuses changelog changelog-labels articles categories inbox inbox-views tickets
+    ticket-types ticket-statuses conversations messages labels conversation-attributes files
+    settings keys webhooks exports audit billing`,
+  preview: `import post-views suggestions moderation roadmaps apps languages companies
+    company-attributes users user-attributes user-tags segments members invitations
+    portal-invitations teams macros assets notifications email analytics developers`,
+  experimental: `sla workflows status incidents incident-templates status-subscribers monitors
+    monitor-groups maintenance downtimes ai agent copilot skills guidance connectors documents
+    snippets websites web-pages identity roles portal domains widget integrations integration-sync docs`,
 }
 type Stability = keyof typeof groupsByStability
 const levels = new Map<string, Stability>()

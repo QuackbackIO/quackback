@@ -604,7 +604,8 @@ function named(ep: Endpoint): Spec {
     keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
-    description: ep.summary,
+    description:
+      ep.command === 'conversations bulk' ? ep.summary + '. Macros are experimental' : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,

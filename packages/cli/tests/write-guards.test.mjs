@@ -134,6 +134,7 @@ test('approval with no saved default explains how to select a workspace', async 
 
 test('experimental writes warn once in human output, except for quiet runs and previews', async (t) => {
   const { cli } = await sandbox(t)
+  const conversation = 'conversation_' + suffix
   const { env } = await mock(t, ({ url, method }, send) => {
     if (url.pathname === '/api/v1/me')
       return send({
@@ -142,10 +143,12 @@ test('experimental writes warn once in human output, except for quiet runs and p
           principalId: 'principal_' + suffix,
           scopePrincipalId: null,
           keyKind: 'workspace',
-          scopes: ['write:access'],
+          scopes: ['write:access', 'write:chat'],
           capabilities: {},
         },
       })
+    if (method === 'POST' && url.pathname === '/api/v1/conversations/bulk')
+      return send({ data: { succeeded: [conversation], failed: [], complete: true } })
     if (method === 'DELETE' && url.pathname.startsWith('/api/v1/tags/')) return send(null, 204)
     if (method === 'GET' && url.pathname === '/api/v1/roles') return send({ data: [] })
     if (method === 'POST' && url.pathname === '/api/v1/roles')
@@ -153,9 +156,11 @@ test('experimental writes warn once in human output, except for quiet runs and p
     send({}, 404)
   })
   const tag = 'post_tag_' + suffix
+  const bulk = ['conversations', 'bulk', '--ids', conversation, '--action']
   for (const args of [
     ['roles', 'create', '--name', 'Example'],
     ['api', 'delete', '/tags/' + tag],
+    [...bulk, JSON.stringify({ type: 'macro', macroId: 'macro_' + suffix })],
   ]) {
     const result = await cli([...args, '--yes', '--human'], { env })
     assert.match(result.stderr, /experimental/i)
@@ -166,6 +171,7 @@ test('experimental writes warn once in human output, except for quiet runs and p
     await cli([...args, '--yes'], { env })
   }
   for (const args of [
+    [...bulk, '{"type":"close"}', '--yes'],
     ['roles', 'list'],
     ['tags', 'delete', tag, '--yes'],
   ])
