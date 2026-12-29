@@ -17,6 +17,7 @@ import {
   searchOption,
   sourceOption,
   mapOption,
+  pageOptions,
   reportOption,
 } from './registry'
 
@@ -54,11 +55,12 @@ export function commands(root: Command): Spec[] {
       args: '<source>',
       description: 'Check an export or docs folder locally without uploading anything',
       keywords:
-        'move docs documentation feedback posts articles migrate canny csv markdown mintlify zip check files validate data offline',
+        'move docs documentation feedback posts articles migrate canny csv markdown docusaurus mintlify zip check files validate data offline',
       effect: 'offline',
       options: [
         sourceOption,
         mapOption,
+        ...pageOptions,
         ['--write-map <file>', 'Create a suggested mapping without overwriting a file'],
         ['--include-labels', 'Add source status and board labels to the private feedback map'],
         reportOption,
@@ -73,6 +75,8 @@ export function commands(root: Command): Spec[] {
         'source',
         'inventory',
         'readiness',
+        'omissions',
+        'sourceDrafts',
         'coverage',
         'mappings',
         'issueCounts',

@@ -95,6 +95,46 @@ test('Docusaurus separates sidebar IDs, default URLs and physical paths without 
   )
 })
 
+test('Docusaurus checks the full path of partials outside the site', async (t) => {
+  const { file, cli } = await sandbox(t)
+  await file('manual/website/docusaurus.config.js', 'module.exports = {}')
+  await file('manual/website/docs/start.md', '# Start')
+  await file('manual/docs/api_reference.md', '# API')
+  await file('manual/docs/_intro.md', 'Intro')
+  const { data, meta } = await cli(inspect.slice(0, 3))
+  assert.equal(data.inventory.snippets, 1)
+  assert.equal(
+    data.issues.find((item) => item.code === 'docusaurus_partial').file,
+    'docs/_intro.md'
+  )
+  assert.deepEqual(data.omissions, [{ folder: 'docs', pages: 1 }])
+  assert.equal(meta.planning.status, 'needs_review')
+})
+
+test('skipped versions and translations do not change the selected language', async (t) => {
+  const { file, cli } = await workspace(t)
+  await file('manual/docs/start.md', '# Start')
+  await file('manual/versioned_docs/version-1/old.mdx', '<Demo />')
+  await file('manual/i18n/fr/start.md', '# Guide\n\n![Shot](shot.png)')
+  const { data, meta } = await cli([...inspect, '--skip-unsupported-pages'])
+  assert.equal(data.inventory.versionFolders, 0)
+  assert.equal(data.inventory.explicitLocales, 0)
+  assert.equal(data.issueCounts.version_folder, undefined)
+  assert.equal(data.issueCounts.mixed_locales, undefined)
+  assert.equal(meta.planning.status, 'ready')
+})
+
+test('a kept Docusaurus page wins its route and sidebar ID over a skipped sibling', async (t) => {
+  const { file, cli } = await workspace(t)
+  await file('manual/docs/start.md', '# Start\n\n[Guide](/docs/guide)')
+  await file('manual/docs/guide.md', '# Guide')
+  await file('manual/docs/guide.mdx', '<Demo />')
+  await file('manual/sidebars.json', JSON.stringify({ docs: ['start', 'guide'] }))
+  const { data, meta } = await cli([...inspect, '--skip-unsupported-pages'])
+  assert.equal(data.inventory.listedPages, 2)
+  assert.equal(meta.planning.status, 'ready')
+})
+
 test('a nested Docusaurus ID is local to its folder and is distinct from the slug', async (t) => {
   const { file, cli } = await workspace(t)
   await file('manual/docs/setup/first.md', '---\nid: quick\n---\n# First')
@@ -178,6 +218,7 @@ test('a generated Docusaurus category does not add fictitious sidebar IDs', asyn
   const result = await cli(inspect)
   assert.equal(result.data.inventory.listedPages, 1)
   assert.equal(result.data.inventory.generatedIndexes, 1)
+  assert.match(result.data.coverage.indexPages, /Generated navigation/)
   assert.equal(result.data.issueCounts.missing_navigation_page, undefined)
   assert.equal(result.meta.planning.status, 'ready')
 })
