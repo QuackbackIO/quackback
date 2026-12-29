@@ -57,6 +57,11 @@ for (const command of ['version', 'doctor']) {
       state.me = { ...me, api: { ...api, minCliVersion: '1.0.0' } }
       const result = await run([command, '--json'], 1)
       assert.deepEqual(result.data.identity.api, state.me.api)
+      if (command === 'version') {
+        const { data } = await run(['--version', '--json'])
+        assert.equal(result.data.commit, data.commit)
+        assert.ok(current.stdout.includes(data.commit))
+      }
       assert.equal(result.error.code, 'cli_too_old')
       const mismatch = await run(args, 1)
       assert.match(mismatch.stdout, /API revision +1/)
@@ -68,7 +73,10 @@ for (const command of ['version', 'doctor']) {
 test('version works offline without a selected workspace', async (t) => {
   const { cli } = await sandbox(t)
   const local = await cli(['--version', '--json'])
+  assert.match(local.data.commit, /^(?:[a-f0-9]{12}|unknown)$/)
   assert.deepEqual((await cli(['version', '--json'])).data, local.data)
+  for (const command of ['--version', 'version'])
+    assert.ok((await cli([command, '--human'])).stdout.includes(local.data.commit))
 })
 
 test('future identity is projected onto understood flags in every view', async (t) => {

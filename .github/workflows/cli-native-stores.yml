@@ -30,6 +30,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: bun install --frozen-lockfile --filter @quackback/cli
         shell: bash
+      - run: bun run --cwd packages/cli pack:check
       - run: node --test packages/cli/tests/native-stores.test.mjs
         env:
           QB_TEST_NATIVE_STORE: '1'

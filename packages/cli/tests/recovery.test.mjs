@@ -385,7 +385,7 @@ test('website guide placeholders stop planning before the CLI contacts the works
   assert.equal(map.source, 'docs:replace-me')
   assert.equal(map.targetCategoryId, '<category-id>')
   assert.equal(map.authorId, '<member-id>')
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
   assert.ok(readme.includes(JSON.stringify(map, null, 2)))
   const args = [
     'import',

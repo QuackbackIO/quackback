@@ -5,7 +5,7 @@ import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
 import { connect, fileWarning, nameOf, Profiles, requireProfilesOnly } from './profiles'
 import type { Profile } from './profiles'
-import pkg from '../../package.json'
+import { buildInfo, versionLabel } from '../version'
 import { apiInfo, checkVersion } from './compatibility'
 import { isId } from './types'
 import { readAssetLimits } from './asset-uploads'
@@ -110,7 +110,8 @@ async function check(
   const data = {
     ...client.destination,
     store: client.store ?? 'environment',
-    ...(mode !== 'status' ? { version: pkg.version } : {}),
+    ...(mode !== 'status' ? { version: buildInfo.version } : {}),
+    ...(mode === 'version' ? { commit: buildInfo.commit } : {}),
     status: 'configured',
     identity: null as Identity | null,
     ...(diagnose
@@ -144,7 +145,7 @@ async function check(
   const me = data.identity
   const features = diagnose ? diagnostics(me) : undefined
   const versionLines = [
-    'CLI version  ' + pkg.version,
+    'CLI version  ' + (mode === 'version' ? versionLabel : buildInfo.version),
     'App version  ' + (me?.api?.appVersion ?? 'unknown'),
     'API revision  ' + (me?.api?.revision ?? 'unknown'),
     'Minimum CLI  ' + (me?.api?.minCliVersion ?? 'unknown'),
@@ -709,7 +710,7 @@ export function authCommands(): Spec[] {
             e.code === 'credentials_required' &&
             profileOf(opts) === undefined
           )
-            return { data: { version: pkg.version }, human: pkg.version }
+            return { data: buildInfo, human: versionLabel }
           throw e
         }
       },
