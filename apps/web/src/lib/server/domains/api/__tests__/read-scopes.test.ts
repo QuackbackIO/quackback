@@ -418,18 +418,26 @@ describe('REST reads require the read scope', () => {
     })
   })
 
-  it('keeps the bearer challenge on a missing key', async () => {
-    const result = await get(StatusesRoute)({
-      request: new Request('https://example.test/api/v1/statuses'),
-      params: {},
-    })
-    expect(result.status).toBe(401)
-    expect(result.headers.get('www-authenticate')).toBe('Bearer realm="Quackback API"')
-    expect((await result.json()).error).toMatchObject({
-      code: 'UNAUTHORIZED',
-      details: { reason: 'API_UNAUTHORIZED' },
-    })
-  })
+  it.each(['missing', 'invalid'])(
+    'keeps the bearer challenge without details on a %s key',
+    async (key) => {
+      mockVerify.mockResolvedValue(null)
+      const result = await get(StatusesRoute)({
+        request:
+          key === 'missing'
+            ? new Request('https://example.test/api/v1/statuses')
+            : request('statuses'),
+        params: {},
+      })
+      expect(result.status).toBe(401)
+      expect(result.headers.get('www-authenticate')).toBe('Bearer realm="Quackback API"')
+      expect((await result.json()).error).toEqual({
+        code: 'UNAUTHORIZED',
+        message:
+          'Invalid or missing API key. Provide a valid key in the Authorization header: Bearer qb_xxx',
+      })
+    }
+  )
 
   it('keeps a failed status lookup private', async () => {
     useKey(['read:feedback'], [PERMISSIONS.STATUS_VIEW])

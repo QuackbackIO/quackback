@@ -142,7 +142,6 @@ export const UnauthorizedErrorSchema = z
     error: z.object({
       code: z.literal('UNAUTHORIZED'),
       message: z.string(),
-      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({

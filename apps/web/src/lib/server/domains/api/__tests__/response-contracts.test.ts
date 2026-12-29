@@ -36,9 +36,12 @@ describe('OpenAPI response contracts', () => {
         error: { properties: { details: { $ref: '#/components/schemas/ErrorDetails' } } },
       },
     }
-    for (const status of [400, 401, 403, 404]) {
+    for (const status of [400, 403, 404]) {
       expect(response('delete', '/statuses/{statusId}', status)).toMatchObject(shared)
     }
+    expect(response('delete', '/statuses/{statusId}', 401)).not.toHaveProperty(
+      'properties.error.properties.details'
+    )
     expect(response('patch', '/statuses/{statusId}', 409)).toMatchObject(shared)
   })
 

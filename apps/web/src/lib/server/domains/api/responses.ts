@@ -131,12 +131,9 @@ export function badRequestResponse(message: string, details?: Record<string, unk
   return errorResponse('BAD_REQUEST', message, 400, details)
 }
 
-export function unauthorizedResponse(
-  message = 'Authentication required',
-  details?: Record<string, unknown>
-): Response {
+export function unauthorizedResponse(message = 'Authentication required'): Response {
   return jsonResponse(
-    { error: { code: 'UNAUTHORIZED', message, details } },
+    { error: { code: 'UNAUTHORIZED', message } },
     { status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="Quackback API"' } }
   )
 }
@@ -408,7 +405,7 @@ export function handleDomainError(error: unknown): Response {
         return forbiddenResponse(domainError.message, refusalDetails(error, 'FORBIDDEN'))
 
       case 'API_UNAUTHORIZED':
-        return unauthorizedResponse(domainError.message, refusalDetails(error, 'UNAUTHORIZED'))
+        return unauthorizedResponse(domainError.message)
 
       default: {
         // Fall back to the error's own statusCode for any DomainException whose

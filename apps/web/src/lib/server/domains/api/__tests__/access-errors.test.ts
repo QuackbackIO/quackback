@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PERMISSIONS as P } from '@/lib/shared/permissions'
-import { assertMayResumeSync, syncPermissions } from '@/lib/server/integrations/sync-permissions'
+import { syncPermissions } from '@/lib/server/integrations/sync-permissions'
 import { assertSettingsScope } from '../../settings-registry/http'
 import { assertCanSubscribeToEvents } from '../../webhooks/webhook-event-access'
 import { assertCredentialCanChangeAiItem } from '../ai-knowledge'
@@ -10,6 +10,7 @@ import {
   assertApiScope,
   assertApiWriteAccess,
 } from '../auth'
+import { checkSync } from '../integrations'
 import { handleDomainError } from '../responses'
 import { personalContext } from './personal-context'
 
@@ -72,18 +73,37 @@ describe('access requirements in API errors', () => {
       { requiredScope: 'write:feedback' },
     ],
     [
-      'label sync',
-      () => assertMayResumeSync({ labelToPost: { enabled: true } }, []),
+      'label sync without permission',
+      () => checkSync(personalContext(['write:feedback']), { labelToPost: { enabled: true } }),
       { requiredPermission: 'post.create' },
     ],
     [
-      'status sync',
+      'label sync without scope',
       () =>
-        assertMayResumeSync(
-          { statusSyncEnabled: true },
-          syncPermissions.filter((p) => p !== P.TICKET_VIEW_ALL)
+        checkSync(personalContext(['read:feedback'], P.POST_CREATE), {
+          labelToPost: { enabled: true },
+        }),
+      { requiredPermission: 'post.create', requiredScope: 'write:feedback' },
+    ],
+    [
+      'status sync without permission',
+      () =>
+        checkSync(
+          personalContext(
+            ['write:feedback', 'write:chat'],
+            ...syncPermissions.filter((p) => p !== P.TICKET_VIEW_ALL)
+          ),
+          { statusSyncEnabled: true }
         ),
       { requiredPermission: 'ticket.view_all' },
+    ],
+    [
+      'status sync without scope',
+      () =>
+        checkSync(personalContext(['write:feedback', 'read:chat'], ...syncPermissions), {
+          statusSyncEnabled: true,
+        }),
+      { requiredPermission: 'ticket.set_status', requiredScope: 'write:chat' },
     ],
     [
       'alternative permissions',

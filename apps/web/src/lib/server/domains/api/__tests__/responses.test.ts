@@ -266,7 +266,6 @@ describe('API Responses', () => {
         'VALIDATION_ERROR',
         'Invalid slug',
       ],
-      [new UnauthorizedError('Invalid key'), 401, 'UNAUTHORIZED', 'Invalid key'],
       [new ForbiddenError('UNAUTHORIZED', 'Team only'), 403, 'FORBIDDEN', 'Team only'],
       [new ForbiddenError('CANNOT_DELETE_DEFAULT', 'Default'), 403, 'FORBIDDEN', 'Default'],
       [new ForbiddenError('CANNOT_DELETE_IN_USE', 'In use'), 403, 'FORBIDDEN', 'In use'],
@@ -708,11 +707,13 @@ describe('API Responses', () => {
       expect(body.error.message).toBe('Widget not found')
     })
 
-    // WWW-Authenticate header on 401
-    it('should include WWW-Authenticate header on unauthorizedResponse', () => {
-      const response = handleDomainError({ code: 'API_UNAUTHORIZED', message: 'Invalid key' })
+    it('challenges an invalid key without repeating the authentication error as a reason', async () => {
+      const response = handleDomainError(new UnauthorizedError('Invalid key'))
       expect(response.status).toBe(401)
       expect(response.headers.get('www-authenticate')).not.toBeNull()
+      expect(await response.json()).toEqual({
+        error: { code: 'UNAUTHORIZED', message: 'Invalid key' },
+      })
     })
 
     it('should return 500 for unknown errors', async () => {
