@@ -4755,7 +4755,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Enter an HTTPS MCP server URL",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Enter a bearer token for this server.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Another connector already uses a similar name. Choose a distinct name.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "This connector is already authorized.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "This server does not let apps register automatically. If it offers an access token, connect with a bearer token instead.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Another skill already uses this name. Choose a distinct name.",
   "admin.shell.errorNotice.code.managedSetting": "This AI agent setting is managed by your deployment configuration.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Your plan doesn't allow this. Upgrade to continue.",
