@@ -485,12 +485,21 @@ function storableEmail(parsed: ParsedInboundEmail): ParsedInboundEmail {
  * webhook and the IMAP poller.
  */
 export async function ingestParsedEmail(
-  received: ParsedInboundEmail
+  received: ParsedInboundEmail,
+  { logAll = false } = {}
 ): Promise<IngestInboundResult> {
   // Cleaned before anything else, so the refusal below logs what would be stored too.
   const parsed = storableEmail(received)
   try {
-    return await routeParsedEmail(parsed)
+    const routed = await routeParsedEmail(parsed)
+    // Resend logs every outcome. The other transports also need a record
+    // when a refused write ends in a drop on retry.
+    if ('droppedReply' in routed) {
+      await logInboundResult(parsed, routed)
+      return routed.droppedReply
+    }
+    if (logAll) void logInboundResult(parsed, routed)
+    return routed
   } catch (err) {
     // The one failure that is not worth a retry: the message write refused
     // this message and will refuse it again (see InboundEmailRefusedError).
@@ -511,7 +520,9 @@ export async function ingestParsedEmail(
   }
 }
 
-async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+type RoutedEmail = IngestInboundResult | { droppedReply: IngestInboundResult }
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<RoutedEmail> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -625,7 +636,7 @@ interface ReplyDelivery extends EmailReplyBody {
 
 async function deliverReply(
   deliver: (delivery: ReplyDelivery) => Promise<IngestInboundResult>
-): Promise<IngestInboundResult> {
+): Promise<RoutedEmail> {
   const delivery: ReplyDelivery = { pendingEmailFiles: [] }
   try {
     return await deliver(delivery)
@@ -648,7 +659,12 @@ async function deliverReply(
     // Recheck delivery ID, owner, address, block and rate limit. Reuse the
     // uploaded files, including full-email.txt. The write checks their owner
     // again. A second refusal is final. Database errors still reach the provider.
-    return deliver(delivery)
+    const result = await deliver(delivery)
+    return result.status === 'ingested' ||
+      result.status === 'ingested_ticket' ||
+      result.status === 'duplicate'
+      ? result
+      : { droppedReply: result }
   }
 }
 
@@ -1265,34 +1281,26 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
     if (full?.html) parsed.html = full.html
   }
 
-  const result = await ingestParsedEmail(parsed)
-  // Already in the email log, with its reason.
-  if (result.status === 'unstorable') return result
-  // The log row is stored too, so it takes the same cleaned strings the message did.
-  const logged = storableEmail(parsed)
-  void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+  return ingestParsedEmail(parsed, { logAll: true })
+}
+
+function logInboundResult(logged: ParsedInboundEmail, routed: RoutedEmail) {
+  const result = 'droppedReply' in routed ? routed.droppedReply : routed
+  const received = result.status === 'ingested' || result.status === 'ingested_ticket'
+  return import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
-      emailType:
-        result.status === 'ingested'
-          ? 'reply'
-          : result.status === 'quarantined'
-            ? 'rejected'
-            : result.status === 'ingested_ticket'
-              ? 'reply'
-              : result.status === 'no_conversation'
-                ? 'cold_inbound'
-                : 'rejected',
+      emailType: received
+        ? 'reply'
+        : 'status' in routed && routed.status === 'no_conversation'
+          ? 'cold_inbound'
+          : 'rejected',
       address: logged.from ?? '',
       subject: logged.subject,
       conversationId: 'conversationId' in result ? result.conversationId : null,
       ticketId: 'ticketId' in result ? result.ticketId : null,
-      status:
-        result.status === 'ingested' || result.status === 'ingested_ticket'
-          ? 'received'
-          : 'rejected',
+      status: received ? 'received' : 'rejected',
       error: result.status,
       messageId: logged.messageId,
     })
   )
-  return result
 }

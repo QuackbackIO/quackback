@@ -19,6 +19,7 @@ import {
   conversationMessageMentions,
   type ConversationMessage,
   type ConversationMessageMetadata,
+  type Transaction,
 } from '@/lib/server/db'
 import type { ConversationMessageId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
@@ -43,7 +44,12 @@ import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { lockConversationForPreview, newestCustomerVisibleMessage } from './conversation.preview'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
-import { assertMessageParentVisible, permissionParentOf } from './message-parent'
+import {
+  assertMessageParentVisible,
+  lockGitHubMessageForChange,
+  permissionParentOf,
+  type MessageParent,
+} from './message-parent'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import {
   conversationToDTO,
@@ -173,11 +179,12 @@ export async function editConversationMessage(
   })
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
 
-  return applyEdit(message, rawContent, contentJson, actor, viewerId)
+  return applyEdit(message, parent, rawContent, contentJson, actor, viewerId)
 }
 
 async function applyEdit(
   message: ConversationMessage,
+  parent: MessageParent,
   rawContent: string,
   contentJson: TiptapContent | null,
   actor: Actor,
@@ -203,10 +210,13 @@ async function applyEdit(
 
   const githubCommentId =
     message.conversationId && !message.isInternal ? message.metadata?.githubCommentId : undefined
+  const lockForEdit = (tx: Transaction) =>
+    lockGitHubMessageForChange(tx, message, parent, actor, 'edit')
   if (githubCommentId && message.conversationId) {
     const { updateGitHubIssueComment } =
       await import('@/lib/server/domains/channels/github-deliver')
     const { contentJsonToMarkdown } = await import('@/lib/server/markdown-tiptap')
+    await db.transaction(lockForEdit)
     await updateGitHubIssueComment(
       message.conversationId,
       githubCommentId,
@@ -217,7 +227,9 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
-    if (message.conversationId && !message.isInternal) {
+    if (githubCommentId) {
+      await lockForEdit(tx)
+    } else if (message.conversationId && !message.isInternal) {
       await lockConversationForPreview(tx, message.conversationId)
     }
     const [row] = await tx

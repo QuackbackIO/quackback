@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createId, toUuid } from '@quackback/ids'
@@ -15,6 +15,7 @@ import {
 import {
   conversationMessages,
   conversations,
+  emailLog,
   eq,
   files,
   principal,
@@ -32,13 +33,15 @@ import { MAX_EMAIL_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { FULL_EMAIL_TEXT_FILE_NAME } from '../conversation.email-body'
 import { inboundReplyToAddress, inboundTicketReplyToAddress } from '../conversation.email-channel'
 import type { ParsedInboundEmail } from '../conversation.email-inbound'
-import { ingestParsedEmail } from '../conversation.email-inbound.service'
+import { ingestInboundEmail, ingestParsedEmail } from '../conversation.email-inbound.service'
 import { assertConversationSendRate } from '../conversation.ratelimit'
+import { handleCloudflareInboundEmail } from '../email-cloudflare-handler'
 
 process.env.BASE_URL = 'https://quackback.test'
 process.env.SECRET_KEY ||= 'x'.repeat(32)
 process.env.EMAIL_INBOUND_DOMAIN = 'mail.example.test'
 process.env.EMAIL_INBOUND_SIGNING_SECRET = 'whsec_dGVzdHNlY3JldA=='
+process.env.INBOUND_HMAC_SECRET = 'test-inbound-secret'
 
 // Pause just before the write checks the uploaded files, on either route.
 const beforeWrite = vi.hoisted(() => vi.fn<() => Promise<void>>())
@@ -62,7 +65,7 @@ vi.mock('@/lib/server/storage/s3', async (orig) => ({
   },
   getPublicUrlOrNull: (key: string) => (key ? `https://quackback.test/api/storage/${key}` : null),
 }))
-vi.mock('@/lib/server/email/email-log.sink', () => ({ recordInboundEmailLog: vi.fn() }))
+vi.mock('../../settings/settings.support', () => ({ isConversationsEnabled: async () => true }))
 vi.mock('@/lib/server/jobs/job-queue', () => ({ enqueueJob: vi.fn() }))
 vi.mock('../conversation.notify', () => ({ notifyVisitorMessage: vi.fn() }))
 vi.mock('../conversation.webhooks', () => ({
@@ -271,6 +274,21 @@ async function thread(path: Path, kind: Merge = 'sign-in') {
 
 type Thread = Awaited<ReturnType<typeof thread>>
 
+async function expectRejection(mail: ParsedInboundEmail, error: string) {
+  await vi.waitFor(async () => {
+    const rows = await db.select().from(emailLog).where(eq(emailLog.messageId, mail.messageId!))
+    expect(rows).toMatchObject([
+      {
+        direction: 'inbound',
+        emailType: 'rejected',
+        status: 'rejected',
+        address: mail.from,
+        error,
+      },
+    ])
+  })
+}
+
 async function queuedReply(
   { conversationId, ticketId, merge, deliver }: Thread,
   hold: 'chat' | 'ticket' = 'chat'
@@ -382,6 +400,7 @@ for (const path of ['conversation', 'paired ticket'] as const) {
       beforeWrite.mockImplementationOnce(t.merge)
       expect(await t.deliver()).toEqual({ status: 'rate_limited' })
       expect(await t.messages()).toEqual([])
+      await expectRejection(t.mail, 'rate_limited')
     })
 
     it('checks the address again after the merge', async () => {
@@ -396,9 +415,55 @@ for (const path of ['conversation', 'paired ticket'] as const) {
       })
       expect(await t.deliver()).toEqual({ status: 'from_mismatch' })
       expect(await t.messages()).toEqual([])
+      await expectRejection(t.mail, 'from_mismatch')
     })
   })
 }
+
+it('logs a reply whose conversation disappeared during the merge as rejected', async () => {
+  const t = await thread('conversation')
+  beforeWrite.mockImplementationOnce(async () => {
+    await t.merge()
+    await db.delete(conversations).where(eq(conversations.id, t.conversationId))
+  })
+  expect(await t.deliver()).toEqual({ status: 'no_conversation' })
+  await expectRejection(t.mail, 'no_conversation')
+})
+
+it.each(['Cloudflare', 'Resend'])('acks and logs a dropped %s retry once', async (route) => {
+  const t = await thread('conversation')
+  const { from, toAddresses: to, messageId, text } = t.mail
+  await db.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, t.survivor))
+  beforeWrite.mockImplementationOnce(t.merge)
+  if (route === 'Cloudflare') {
+    const body = `From: ${from}\r\nMessage-ID: ${messageId}\r\n\r\n${text}`
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const slug = workspace.email.mailSlug!
+    const request = new Request('https://quackback.test/api/chat/email/inbound', {
+      method: 'POST',
+      headers: {
+        'content-type': 'message/rfc822',
+        'x-qb-envelope-to': to[0]!,
+        'x-qb-mail-slug': slug,
+        'x-qb-timestamp': timestamp,
+        'x-qb-signature': createHmac('sha256', process.env.INBOUND_HMAC_SECRET!)
+          .update(`${timestamp}.${slug}.${body}`)
+          .digest('hex'),
+      },
+      body,
+    })
+    const response = await inbound.run(() => handleCloudflareInboundEmail(request))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ status: 'suppressed' })
+  } else {
+    const result = await inbound.run(() =>
+      ingestInboundEmail({ data: { from, to, message_id: messageId, text } })
+    )
+    expect(result).toEqual({ status: 'suppressed' })
+  }
+  expect(await t.messages()).toEqual([])
+  await expectRejection(t.mail, 'suppressed')
+})
 
 it('keeps a file uploaded while the merge is already moving the ticket', async () => {
   const t = await thread('paired ticket')

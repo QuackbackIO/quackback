@@ -1,10 +1,19 @@
 /** Public message actions accept conversation and ticket parents. Private
  * Copilot transcripts stay outside this boundary. */
-import type { Conversation, ConversationMessage } from '@/lib/server/db'
+import {
+  and,
+  conversationMessages,
+  eq,
+  type Conversation,
+  type ConversationMessage,
+  type Transaction,
+} from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { NotFoundError, isNotFoundError } from '@/lib/shared/errors'
 import type { Actor } from '@/lib/server/policy/types'
+import { canDeleteMessage, canEditMessage } from '@/lib/server/policy/conversation'
 import { assertConversationVisible, loadConversationOr404 } from './conversation-visibility'
+import { lockConversationForPreview } from './conversation.preview'
 
 export type MessageParent =
   | { kind: 'ticket'; ticketId: TicketId }
@@ -21,6 +30,54 @@ export type MessageParent =
  *  acted on through its ticket. */
 export function permissionParentOf(parent: MessageParent): 'conversation' | 'ticket' {
   return parent.kind === 'ticket' || parent.via === 'pair' ? 'ticket' : 'conversation'
+}
+
+// Check in a short transaction before calling GitHub and again in the write.
+// The author can change while we wait for a removal or merge to release the chat.
+export async function lockGitHubMessageForChange(
+  tx: Transaction,
+  message: ConversationMessage,
+  parent: MessageParent,
+  actor: Actor,
+  action: 'edit' | 'delete'
+) {
+  if (parent.kind !== 'conversation')
+    throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  const locked = await lockConversationForPreview(tx, parent.conversationId)
+  const [current] = await tx
+    .select({
+      principalId: conversationMessages.principalId,
+      deletedAt: conversationMessages.deletedAt,
+    })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.id, message.id),
+        eq(conversationMessages.conversationId, parent.conversationId)
+      )
+    )
+    .limit(1)
+  if (!locked || !current) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  // A different moderator can still delete a reassigned message. The
+  // removed author cannot use their old moderator permissions to do so.
+  if (
+    current.principalId !== message.principalId &&
+    (action === 'edit' || actor.principalId === message.principalId)
+  ) {
+    throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  }
+  const authored = {
+    senderType: message.senderType,
+    authorPrincipalId: current.principalId,
+    parent: permissionParentOf(parent),
+    isInternal: message.isInternal,
+  }
+  const allowed =
+    action === 'edit'
+      ? !current.deletedAt && canEditMessage(actor, authored).allowed
+      : canDeleteMessage(actor, authored, locked).allowed
+  if (!allowed) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  return locked
 }
 
 /**

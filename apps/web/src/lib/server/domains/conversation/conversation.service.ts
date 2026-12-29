@@ -125,7 +125,11 @@ import {
   notifyConversationStarted,
 } from './conversation.notify'
 import { resolveReplyRecipient } from './conversation.recipient'
-import { assertMessageParentVisible, permissionParentOf } from './message-parent'
+import {
+  assertMessageParentVisible,
+  lockGitHubMessageForChange,
+  permissionParentOf,
+} from './message-parent'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   conversationToDTO,
@@ -2437,26 +2441,30 @@ export async function deleteConversationMessage(
   const decision = canDeleteMessage(actor, authored, conversation)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
 
-  if (
-    conversation.channel === 'github' &&
-    !message.isInternal &&
-    message.metadata?.githubCommentId
-  ) {
+  const githubCommentId =
+    conversation.channel === 'github' && !message.isInternal
+      ? message.metadata?.githubCommentId
+      : undefined
+  const lockForDelete = async (tx: Transaction) => {
+    if (githubCommentId) return lockGitHubMessageForChange(tx, message, parent, actor, 'delete')
+    const locked = await lockConversationForPreview(tx, conversationId)
+    if (!locked || !canDeleteMessage(actor, authored, locked).allowed) {
+      throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+    }
+    return locked
+  }
+  if (githubCommentId) {
     const { deleteGitHubIssueComment } =
       await import('@/lib/server/domains/channels/github-deliver')
-    await deleteGitHubIssueComment(conversationId, message.metadata.githubCommentId)
+    await db.transaction(lockForDelete)
+    await deleteGitHubIssueComment(conversationId, githubCommentId)
   }
 
   // The delete and the preview it may move land together. Only a
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
   const movedPreview = await db.transaction(async (tx) => {
-    const locked = await lockConversationForPreview(tx, conversationId)
-    // A removal or merge may have taken the chat away from the visitor
-    // while we waited. A moderator can still delete the message.
-    if (!locked || !canDeleteMessage(actor, authored, locked).allowed) {
-      throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
-    }
+    const locked = await lockForDelete(tx)
     const deleted = await tx
       .update(conversationMessages)
       .set({
