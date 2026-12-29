@@ -4657,7 +4657,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Εισαγάγετε ένα URL διακομιστή MCP με HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Εισαγάγετε ένα bearer token για αυτόν τον διακομιστή.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Ένα άλλο connector χρησιμοποιεί ήδη παρόμοιο όνομα. Επιλέξτε ένα διαφορετικό όνομα.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Αυτό το connector έχει ήδη εξουσιοδοτηθεί.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Αυτός ο διακομιστής δεν επιτρέπει στις εφαρμογές να εγγράφονται αυτόματα. Αν προσφέρει διακριτικό πρόσβασης, συνδεθείτε με διακριτικό bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Μια άλλη δεξιότητα χρησιμοποιεί ήδη αυτό το όνομα. Επιλέξτε ένα διαφορετικό όνομα.",
   "admin.shell.errorNotice.code.managedSetting": "Αυτή η ρύθμιση του πράκτορα AI ελέγχεται από τη διαμόρφωση της εγκατάστασής σας.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Το πρόγραμμά σας δεν το επιτρέπει. Κάντε αναβάθμιση για να συνεχίσετε.",

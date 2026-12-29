@@ -1,15 +1,15 @@
 /**
  * Enforcement for the authored-content re-attribution registry: every
- * ON DELETE RESTRICT reference to a principal must have a step, because
- * RESTRICT is precisely the set that aborts the principal delete. A new
- * RESTRICT column added without a step reintroduces the foreign-key failure
- * that surfaces to an admin as a generic database error, so it fails here
- * with instructions instead.
+ * reference that aborts the principal delete must have a step. That is a
+ * RESTRICT or NO ACTION reference, and a SET NULL one on a NOT NULL column,
+ * which Postgres tries to clear and cannot. A new one added without a step
+ * reintroduces the failure that surfaces to an admin as a generic database
+ * error, so it fails here with instructions instead.
  *
  * The walk reads the schema rather than a hand-kept list, so it cannot drift
- * from the tables that actually exist. CASCADE and SET NULL references are
- * deliberately out of scope: Postgres already resolves them, and they carry
- * derived or actor state rather than authored content.
+ * from the tables that actually exist. CASCADE references, and SET NULL ones on
+ * a nullable column, are deliberately out of scope: Postgres already resolves
+ * them, and they carry derived or actor state rather than authored content.
  */
 import { describe, it, expect } from 'vitest'
 import { getTableName, is } from 'drizzle-orm'
@@ -25,45 +25,50 @@ import {
   type ReattributeStep,
 } from '../principal-reattribute'
 
-/** Every `table.column` whose FK to principal.id is ON DELETE RESTRICT. */
-function walkRestrictReferences(): Set<string> {
+/** Every `table.column` whose FK to principal.id aborts deleting the principal. */
+function walkBlockingReferences(): Set<string> {
   const hits = new Set<string>()
   for (const exported of Object.values(schema)) {
     if (!is(exported, PgTable)) continue
     const tableName = getTableName(exported)
     if (tableName === 'principal') continue // the referenced entity itself
     for (const fk of getTableConfig(exported).foreignKeys) {
-      if (fk.onDelete !== 'restrict') continue
       const ref = fk.reference()
       if (getTableName(ref.foreignTable) !== 'principal') continue
-      for (const column of ref.columns) hits.add(`${tableName}.${column.name}`)
+      // Drizzle leaves onDelete unset for Postgres's default, NO ACTION.
+      const refuses = !fk.onDelete || fk.onDelete === 'restrict' || fk.onDelete === 'no action'
+      for (const column of ref.columns) {
+        if (refuses || (fk.onDelete === 'set null' && column.notNull)) {
+          hits.add(`${tableName}.${column.name}`)
+        }
+      }
     }
   }
   return hits
 }
 
 /** The schema walk is pure and the schema is fixed; compute it once for the suite. */
-const RESTRICT_REFERENCES = walkRestrictReferences()
+const BLOCKING_REFERENCES = walkBlockingReferences()
 
 /** Pure checker so the failure mode itself is testable (see below). */
 function auditCoverage(steps: readonly Pick<ReattributeStep, 'table' | 'column'>[]): string[] {
   const covered = new Set(steps.map((s) => `${s.table}.${s.column}`))
   const violations: string[] = []
 
-  for (const key of RESTRICT_REFERENCES) {
+  for (const key of BLOCKING_REFERENCES) {
     if (!covered.has(key)) {
       violations.push(
-        `${key} is an ON DELETE RESTRICT reference to principal.id with no re-attribution step. ` +
+        `${key} is a reference to principal.id that blocks deleting it, with no re-attribution step. ` +
           `Add one to REATTRIBUTE_STEPS in principal-reattribute.ts, otherwise removing a portal ` +
-          `user who owns one of these rows fails with a raw foreign-key violation.`
+          `user who owns one of these rows fails with a raw database error.`
       )
     }
   }
   for (const step of steps) {
     const key = `${step.table}.${step.column}`
-    if (!RESTRICT_REFERENCES.has(key)) {
+    if (!BLOCKING_REFERENCES.has(key)) {
       violations.push(
-        `Stale step: ${key} is no longer an ON DELETE RESTRICT reference to principal.id; ` +
+        `Stale step: ${key} is no longer a reference that blocks deleting a principal; ` +
           `remove it from REATTRIBUTE_STEPS.`
       )
     }
@@ -72,16 +77,19 @@ function auditCoverage(steps: readonly Pick<ReattributeStep, 'table' | 'column'>
 }
 
 describe('principal re-attribution completeness', () => {
-  it('finds the restrict references the removal path trips over', () => {
-    expect(RESTRICT_REFERENCES.has('posts.principal_id')).toBe(true)
-    expect(RESTRICT_REFERENCES.has('post_comments.principal_id')).toBe(true)
-    expect(RESTRICT_REFERENCES.has('conversations.visitor_principal_id')).toBe(true)
-    // Cascade and set-null references are resolved by Postgres, not by a step.
-    expect(RESTRICT_REFERENCES.has('post_votes.principal_id')).toBe(false)
-    expect(RESTRICT_REFERENCES.has('posts.owner_principal_id')).toBe(false)
+  it('finds the references the removal path trips over', () => {
+    expect(BLOCKING_REFERENCES.has('posts.principal_id')).toBe(true)
+    expect(BLOCKING_REFERENCES.has('post_comments.principal_id')).toBe(true)
+    expect(BLOCKING_REFERENCES.has('conversations.visitor_principal_id')).toBe(true)
+    // SET NULL on a NOT NULL column: Postgres cannot clear it.
+    expect(BLOCKING_REFERENCES.has('post_edit_history.editor_principal_id')).toBe(true)
+    expect(BLOCKING_REFERENCES.has('post_comment_edit_history.editor_principal_id')).toBe(true)
+    // Cascade and nullable set-null references are resolved by Postgres, not by a step.
+    expect(BLOCKING_REFERENCES.has('post_votes.principal_id')).toBe(false)
+    expect(BLOCKING_REFERENCES.has('posts.owner_principal_id')).toBe(false)
   })
 
-  it('every restrict reference to a principal has a re-attribution step', () => {
+  it('every blocking reference to a principal has a re-attribution step', () => {
     expect(auditCoverage(REATTRIBUTE_STEPS)).toEqual([])
   })
 

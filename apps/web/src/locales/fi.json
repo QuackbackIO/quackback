@@ -4657,7 +4657,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Anna MCP-palvelimen HTTPS-URL",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Anna tälle palvelimelle bearer-tunnus.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Toinen liitin käyttää jo samankaltaista nimeä. Valitse erottuva nimi.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Tämä liitin on jo valtuutettu.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Tämä palvelin ei anna sovellusten rekisteröityä automaattisesti. Jos se tarjoaa käyttöoikeustunnuksen, muodosta yhteys bearer-tunnuksella.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Toinen taito käyttää jo tätä nimeä. Valitse erottuva nimi.",
   "admin.shell.errorNotice.code.managedSetting": "Tätä tekoälyagentin asetusta hallitaan käyttöönoton määrityksissä.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Pakettisi ei salli tätä. Päivitä paketti jatkaaksesi.",

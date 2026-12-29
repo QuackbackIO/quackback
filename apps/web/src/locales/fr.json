@@ -4782,7 +4782,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Saisissez l'URL HTTPS d'un serveur MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Saisissez un jeton Bearer pour ce serveur.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Un autre connecteur utilise déjà un nom similaire. Choisissez un nom distinct.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ce connecteur est déjà autorisé.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Ce serveur ne permet pas aux applications de s’enregistrer automatiquement. S’il propose un jeton d’accès, connectez-vous plutôt avec un jeton bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Une autre compétence utilise déjà ce nom. Choisissez un nom distinct.",
   "admin.shell.errorNotice.code.managedSetting": "Ce réglage de l'agent IA est géré par la configuration de votre déploiement.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Votre offre ne permet pas cela. Passez à une offre supérieure pour continuer.",

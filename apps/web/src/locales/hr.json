@@ -4657,7 +4657,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Unesite HTTPS URL MCP poslužitelja",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Unesite bearer token za ovaj poslužitelj.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Drugi konektor već koristi sličan naziv. Odaberite drugačiji naziv.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ovaj konektor je već autoriziran.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Ovaj poslužitelj ne dopušta aplikacijama automatsku registraciju. Ako nudi pristupni token, povežite se pomoću bearer tokena.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Druga vještina već koristi ovaj naziv. Odaberite drugačiji naziv.",
   "admin.shell.errorNotice.code.managedSetting": "Ovom postavkom AI agenta upravlja konfiguracija vaše instalacije.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Vaš paket to ne dopušta. Nadogradite paket za nastavak.",

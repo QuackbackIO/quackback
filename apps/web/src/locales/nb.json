@@ -4657,7 +4657,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Skriv inn en HTTPS-URL til en MCP-server",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Skriv inn et bearer-token for denne serveren.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "En annen kobling bruker allerede et lignende navn. Velg et annet navn.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Denne koblingen er allerede autorisert.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Denne serveren lar ikke apper registrere seg automatisk. Hvis den tilbyr et tilgangstoken, kan du koble til med et bearer-token i stedet.",
   "admin.shell.errorNotice.code.skillDuplicateName": "En annen ferdighet bruker allerede dette navnet. Velg et annet navn.",
   "admin.shell.errorNotice.code.managedSetting": "Denne innstillingen for KI-agenten administreres av konfigurasjonen for installasjonen din.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Planen din tillater ikke dette. Oppgrader for å fortsette.",

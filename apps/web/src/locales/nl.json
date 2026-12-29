@@ -4782,7 +4782,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Voer een HTTPS-URL van een MCP-server in",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Voer een Bearer-token in voor deze server.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Een andere koppeling gebruikt al een vergelijkbare naam. Kies een andere naam.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Deze koppeling is al geautoriseerd.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Deze server laat apps zich niet automatisch registreren. Als de server een toegangstoken biedt, maak dan verbinding met een bearer-token.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Een andere vaardigheid gebruikt deze naam al. Kies een andere naam.",
   "admin.shell.errorNotice.code.managedSetting": "Deze instelling van de AI-agent wordt beheerd door de configuratie van je installatie.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Je abonnement staat dit niet toe. Upgrade je abonnement om door te gaan.",

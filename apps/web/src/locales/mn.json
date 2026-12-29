@@ -4657,7 +4657,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "HTTPS MCP серверийн URL оруулна уу",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Энэ серверт bearer токен оруулна уу.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Өөр холбогч ижил төстэй нэр ашиглаж байна. Ялгаатай нэр сонгоно уу.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Энэ холбогчийг аль хэдийн зөвшөөрсөн байна.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Энэ сервер аппуудыг автоматаар бүртгүүлэхийг зөвшөөрдөггүй. Хэрэв хандалтын токен өгдөг бол bearer токеноор холбогдоно уу.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Өөр ур чадвар энэ нэрийг ашиглаж байна. Ялгаатай нэр сонгоно уу.",
   "admin.shell.errorNotice.code.managedSetting": "AI агентын энэ тохиргоог таны байршуулалтын тохиргоо удирддаг.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Таны багц үүнийг зөвшөөрөхгүй. Үргэлжлүүлэхийн тулд багцаа ахиулна уу.",
