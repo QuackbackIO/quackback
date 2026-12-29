@@ -947,6 +947,14 @@ export async function opkeys({ check, cli, api }) {
       await execute('keys', 'revoke', id)
       await asKey(rotated, ['boards', 'list'], 4)
       assert.ok(!(await run('keys', 'list')).data.some((row) => row.id === id))
+
+      const temporary = await execute(...args, 'read:feedback')
+      const token = await secret(temporary)
+      const revoke = ['api', 'delete', '/me/key']
+      assert.equal((await asKey(token, revoke, 3)).error.code, 'confirmation_required')
+      const result = await asKey(token, [...revoke, '--yes'])
+      assert.deepEqual(result.data, { id: temporary.data.id, revoked: true })
+      await asKey(token, ['boards', 'list'], 4)
     }
   )
 }

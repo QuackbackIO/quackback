@@ -278,7 +278,8 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
       ? scope('chipName').replace('{domain}', scope('feedback')).replace('{level}', scope('read'))
       : 'Feedback: Read'
     await page.getByRole('button', { name: readFeedback, exact: true }).click()
-    assert.ok(await submit.isEnabled())
+    // Approve waits for the code lookup.
+    await expect(submit).toBeEnabled()
     step('check the code, scope and approval controls fit the viewport')
     const fit = await page.locator('#cli-user-code').evaluate(async (input) => {
       await document.fonts.ready

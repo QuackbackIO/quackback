@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "Апликација",
   "oauthDevice.ready.subtitle": "жели да се пријави у ваше име",
   "oauthDevice.ready.codeLabel": "Код приказан на уређају",
+  "oauthDevice.ready.requestedFrom": "Захтев са уређаја: {device}",
   "oauthDevice.ready.warning": "Одобрите само ако сте ово сами започели и ако се код поклапа. Ко год има код, може да делује у ваше име.",
   "oauthDevice.ready.stayTitle": "Задржи пријаву",
   "oauthDevice.ready.stayHint": "Дозволите апликацији {client} да обнавља приступ без поновног питања",
