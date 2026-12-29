@@ -14,6 +14,7 @@
  * EventTicketMessageData): ticket events only ever reach admin-configured
  * consumers, never a per-user or public subscription.
  */
+import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
 import { db, eq, and, isNull, tickets, type Ticket } from '@/lib/server/db'
 import type { TicketId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
@@ -227,13 +228,14 @@ function eventContent(message: ConversationMessageDTO): string {
 export async function emitTicketReplied(
   actor: Actor,
   ticket: Ticket,
-  message: ConversationMessageDTO
+  message: ConversationMessageDTO,
+  outbox?: { collect: CollectEvent; authorName: string | null }
 ): Promise<void> {
-  await safe('ticket.replied', async () => {
+  const write = async () => {
     // Requester replies notify only other watchers, so keep the support name.
     // Agent replies also notify the requester and must use the public label.
     let author = message.author
-    if (author && message.senderType !== 'visitor') {
+    if (!outbox && author && message.senderType !== 'visitor') {
       author = (await loadAuthors([author.principalId])).get(author.principalId) ?? null
     }
     return dispatchTicketReplied(
@@ -244,10 +246,13 @@ export async function emitTicketReplied(
       messageAttachments(message),
       message.senderType === 'visitor' ? 'visitor' : 'agent',
       ticket.title,
-      author?.displayName ?? null,
-      ticket.requesterPrincipalId ?? null
+      outbox ? outbox.authorName : (author?.displayName ?? null),
+      ticket.requesterPrincipalId ?? null,
+      outbox?.collect
     )
-  })
+  }
+  if (outbox) return write()
+  await safe('ticket.replied', write)
 }
 
 /** An agent-only internal note added to a ticket thread (never customer-visible). */
