@@ -5,6 +5,9 @@
  * throw/catch semantics while preserving structured error information.
  */
 
+import type { ApiKeyScope } from './api-key-scopes'
+import type { PermissionKey } from './permissions'
+
 /**
  * Base class for all domain exceptions
  * Includes HTTP status code for API response mapping
@@ -75,9 +78,15 @@ export class ValidationError extends DomainException {
  */
 export class ForbiddenError extends DomainException {
   readonly statusCode = 403
+  declare readonly requiredPermission?: PermissionKey
+  declare readonly requiredScope?: ApiKeyScope
 
   constructor(code: string, message: string, cause?: unknown) {
     super(code, message, cause)
+  }
+
+  requiring({ permission, scope }: { permission?: PermissionKey; scope?: ApiKeyScope }) {
+    return Object.assign(this, { requiredPermission: permission, requiredScope: scope })
   }
 }
 
