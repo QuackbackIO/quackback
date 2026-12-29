@@ -266,6 +266,15 @@ for (const [command, suggestion] of [
   })
 }
 
+test('apply stops before confirmation if the server no longer reports hosting', async (t) => {
+  const { me, save, run, posts } = await billing(t)
+  await save()
+  delete me.deployment
+  const { error } = await run(apply, 1)
+  assert.match(error.message, /did not report.*newer CLI/)
+  assert.equal(posts().length, 1)
+})
+
 test('apply checks the current switch before confirmation and still returns stored results', async (t) => {
   const { me, save, run, review, posts } = await billing(t)
   await save()

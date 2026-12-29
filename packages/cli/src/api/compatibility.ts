@@ -52,26 +52,13 @@ export function apiInfo(value: unknown): Api | undefined {
   }
 }
 
-function upgradeHint() {
-  const path = import.meta.url
-  if (path.includes('/.bun/install/global/')) return 'Run bun add -g @quackback/cli@latest.'
-  if (path.includes('/pnpm/global/')) return 'Run pnpm add -g @quackback/cli@latest.'
-  if (
-    path.includes('/lib/node_modules/@quackback/cli/') ||
-    path.includes('/npm/node_modules/@quackback/cli/')
-  )
-    return 'Run npm install -g @quackback/cli@latest.'
-  if (path.includes('/packages/cli/dist/')) return 'Update your checkout and run bun run cli:build.'
-  return 'Upgrade Quackback CLI with the tool you used to install it.'
-}
-
 export function checkVersion(api?: Api) {
   if (api?.minCliVersion && newer(api.minCliVersion))
     throw new Problem(
       'cli_too_old',
       `This workspace needs CLI ${api.minCliVersion} or later. You have ${pkg.version}.`,
       1,
-      { hint: upgradeHint() }
+      { hint: 'Update the CLI the same way you installed it.' }
     )
 }
 
@@ -90,16 +77,15 @@ export function missingOperation(
     )
   )
     return error
-  const build =
-    operation === 'GET /me' || operation === 'GET /me/permissions' ? ' 0.18.0 or later' : ''
+  const hint =
+    operation === 'GET /me' || operation === 'GET /me/permissions'
+      ? 'Update to a Quackback version newer than 0.18.0.'
+      : 'Update to a Quackback build that includes this operation.'
   return new Problem(
     'server_too_old',
     'This server does not support ' + operation + '.',
     1,
-    {
-      ...error.details,
-      hint: 'Update to a Quackback' + build + ' build that includes this operation.',
-    },
+    { ...error.details, hint },
     error.status
   )
 }

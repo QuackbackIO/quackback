@@ -193,7 +193,8 @@ const importHints: Record<string, Hint> = {
 }
 
 // Older servers publish these reasons directly as error codes.
-const managementErrors: Record<string, [string, Hint]> = {
+const managementErrors: Record<string, [string, Hint?]> = {
+  BOARD_READ_ONLY: ['This board is read-only.'],
   INVITE_HELD: [
     'This portal invitation is held.',
     'Do not resend it. Quackback sends it automatically if the daily limit allows before it expires.',
@@ -217,8 +218,8 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
   LIMIT_READ_ONLY: ['This board is read-only.', 'Choose a candidate that can receive feedback.'],
   STALE_REVIEW: [
-    'The settings have changed since your review.',
-    'Read the current settings, compare your changes and submit the new revision.',
+    'This review is out of date.',
+    'Review the current details and submit the new revision.',
   ],
   SUPPORT_DISABLED: [
     'Support inbox is disabled.',
@@ -299,7 +300,7 @@ const managementErrors: Record<string, [string, Hint]> = {
   ],
   INTEGRATION_RECONNECT_REQUIRED: [
     'The connection needs to be renewed.',
-    'Reconnect the provider before enabling status sync.',
+    'Reconnect the provider before trying again.',
   ],
   SYNC_CHANGED: [
     'This sync changed.',
@@ -374,7 +375,10 @@ function serverError(
     const problem = planLimitProblem(body, details, profileFlag, path, method)
     if (problem) return problem
   }
-  const importHint = cause && Object.hasOwn(importHints, cause) ? importHints[cause] : undefined
+  const importHint =
+    path.startsWith('/imports/') && cause && Object.hasOwn(importHints, cause)
+      ? importHints[cause]
+      : undefined
   let hint: string | undefined
   let code = 'request_failed',
     message = 'The server rejected the request.',
@@ -535,7 +539,7 @@ function serverError(
   ) {
     const [description, action] = managementErrors[cause]!
     message = description
-    hint = forWorkspace(action, profileFlag)
+    hint = action && forWorkspace(action, profileFlag)
   }
   if (importHint && cause && !requiredScope && !requiredPermission) {
     hint = forWorkspace(importHint, profileFlag)

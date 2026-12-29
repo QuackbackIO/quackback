@@ -279,6 +279,39 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   )
 })
 
+const upgrade = ['upgrade', 'pro', '--period', 'monthly']
+for (const [name, flags, action, feature] of [
+  ['missing deployment', null, upgrade, 'Cloud billing'],
+  ['unknown hosting', { hosting: 'managed' }, upgrade, 'Cloud billing'],
+  ['missing hosting', { hosting: undefined }, upgrade, 'Cloud billing'],
+  ['missing billing', { billing: undefined }, upgrade, 'Cloud billing'],
+  ['unknown billing', { billing: 0 }, upgrade, 'Cloud billing'],
+  ['trial', { canUpgrade: undefined }, ['trial', 'pro'], 'Upgrade'],
+  ['portal', { canManageBilling: undefined }, ['portal', '--flow', 'card'], 'Manage subscription'],
+  ['missing upgrade flag', { canUpgrade: undefined }, upgrade, 'Upgrade'],
+  [
+    'missing management flag',
+    { canUpgrade: false, canManageBilling: undefined },
+    upgrade,
+    'Upgrade',
+  ],
+]) {
+  test('unreported billing support stays unknown for ' + name, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await basic(t, { deployment: flags && { ...deployment, ...flags } })
+    const { error } = await cli(['billing', ...action, '--dry-run'], { env, code: 1 })
+    assert.equal(error.code, 'billing_unavailable')
+    assert.match(error.message, /did not report.*newer CLI/)
+    const { data } = await cli(['access', 'explain', 'billing', action[0]], { env, code: 3 })
+    assert.equal(data.restriction, error.message)
+    const doctor = await cli(['doctor'], { env })
+    const row = doctor.data.features.find((item) => item.feature === feature)
+    assert.equal(row.state, 'unknown')
+    assert.match(row.reason, /did not report.*newer CLI/)
+    assert.ok(calls.every((call) => call.method === 'GET'))
+  })
+}
+
 test('doctor distinguishes disabled subscription changes from key and plan restrictions', async (t) => {
   const { cli } = await sandbox(t)
   const state = { deployment: { ...deployment, canManageBilling: true } }
@@ -306,7 +339,6 @@ test('invalid server claims fail before a command can act on them', async (t) =>
     { protocol: 0 },
     { protocol: -1 },
     { protocol: 0.5 },
-    { billing: 0 },
     { subscriptionChanges: null },
     { subscriptionChanges: 'false' },
     { browserLogin: null },

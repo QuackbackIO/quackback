@@ -12,7 +12,12 @@ function serverText(raw: unknown, key?: string) {
   // Include enough of the tail to redact a credential crossing the display limit.
   const text = raw.slice(0, 4096 + 300)
   const message = sanitize(key ? text.replaceAll(key, '[redacted]') : text)
+    .replace(/(\b[a-z][\w+.-]*:\/\/)(?:[^\s/?#]*@)?([^\s?]*)(?:\?\S*)?/gi, '$1$2')
     .replace(/Bearer\s+\S+|qb_[\w.-]+|[^\s@]+@[^\s@]+/gi, '[redacted]')
+    .replace(
+      /((?:\b|_)(?:secret|token|password|api[ _-]?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi,
+      '$1[redacted]'
+    )
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300)

@@ -299,19 +299,17 @@ if (process.platform === 'linux') {
   test('server hints keep the selected profile and exclude server text', async (t) => {
     const { cli } = await sandbox(t)
     const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    let code
     const { origin, calls } = await mock(t, ({ url }, send) => {
       if (url.pathname === '/api/v1/me') return send({ data: identity })
-      return send(
-        { error: { code: url.searchParams.get('search'), message: 'private details' } },
-        409
-      )
+      return send({ error: { code, message: 'private details' } }, 409)
     })
     const profile = ['--profile', 'work']
     await cli(['auth', 'login', ...profile, '--url', origin, '--with-token'], {
       input: 'qb_SYNTHETIC_LOGIN\n',
       env,
     })
-    for (const [code, command] of Object.entries({
+    for (const [reason, command] of Object.entries({
       IMPORT_BOARD_NOT_FOUND: 'boards list',
       IMPORT_CATEGORY_NOT_FOUND: 'categories list',
       IMPORT_AUTHOR: 'members list',
@@ -332,7 +330,9 @@ if (process.platform === 'linux') {
       MAPPING_UNSUPPORTED_STRIPPED: 'identity mapping',
       PROVIDER_CHANGED: 'identity providers',
     })) {
-      const { error } = await cli(['posts', 'list', '--search', code, ...profile], { env, code: 1 })
+      code = reason
+      const args = code.startsWith('IMPORT_') ? ['import', 'history'] : ['posts', 'list']
+      const { error } = await cli([...args, ...profile], { env, code: 1 })
       assert.equal(error.serverCode, code)
       assert.ok(error.hint.includes('quackback ' + command + ' --profile work '), code)
       assert.doesNotMatch(error.hint, /private details/)

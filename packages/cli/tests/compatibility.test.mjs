@@ -1,13 +1,11 @@
 import { strict as assert } from 'node:assert'
-import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
-import { promisify } from 'node:util'
 import { test } from 'node:test'
 import { mock, sandbox } from './helpers.mjs'
+import { examples } from './operation-inputs.mjs'
 
 const suffix = '01h455vb4pex5vsknk084sn02q'
 const status = 'post_status_' + suffix
-const api = { revision: 1, appVersion: '0.18.0', minCliVersion: '0.1.0-0' }
+const api = { revision: 1, appVersion: '0.18.1', minCliVersion: '0.1.0-0' }
 const deployment = {
   protocol: 1,
   hosting: 'self-hosted',
@@ -52,7 +50,7 @@ for (const command of ['version', 'doctor']) {
       const { run } = await workspace(t, state)
       const args = [command, '--human']
       const current = await run(args)
-      assert.match(current.stdout, /App version +0\.18\.0/)
+      assert.match(current.stdout, /App version +0\.18\.1/)
       assert.match(current.stdout, /API revision +1/)
       state.me = { ...me, api: undefined }
       assert.match((await run(args)).stdout, /App version +unknown/)
@@ -145,7 +143,7 @@ test('minimum CLI compares numeric and prerelease identifiers before sending a w
     const { error } = await run(['statuses', 'delete', status, '--yes'], 1)
     assert.equal(error.code, 'cli_too_old')
     assert.ok(error.message.includes(minCliVersion))
-    if (!process.env.QB_TEST_BINARY) assert.match(error.hint, /bun run cli:build/)
+    assert.equal(error.hint, 'Update the CLI the same way you installed it.')
   }
   assert.ok(calls.every(({ method }) => method === 'GET'))
 })
@@ -157,7 +155,7 @@ test('only a Quackback description can confirm an absent operation, with no cred
     const { error } = await run(args, 1)
     assert.equal(error.code, 'server_too_old')
     assert.match(error.message, /GET \/me/)
-    assert.match(error.hint, /0\.18\.0/)
+    assert.match(error.hint, /a Quackback version newer than 0\.18\.0/)
   }
   assert.equal(calls.filter(({ url }) => url.pathname.endsWith('/openapi/json')).length, 4)
   state.me = me
@@ -235,32 +233,60 @@ test('server text is bounded, single-line and untrusted only on client errors', 
   assert.doesNotMatch(JSON.stringify(await run(args, 1)), /Refused|untrusted/)
 })
 
-test('an installed CLI recommends its own upgrade command', async (t) => {
-  const { file } = await sandbox(t)
-  const { env } = await mock(t, (_, send) =>
-    send({ data: { ...me, api: { ...api, minCliVersion: '2.0.0' } } })
-  )
-  const binary = await readFile(
-    process.env.QB_TEST_BINARY ?? new URL('../dist/quackback.js', import.meta.url)
-  )
-  for (const [directory, command] of [
-    ['lib', 'npm install -g'],
-    ['.bun/install/global', 'bun add -g'],
-    ['pnpm/global/5', 'pnpm add -g'],
+test('server text hides URL credentials, query strings and labelled secrets', async (t) => {
+  const message =
+    'Refused https://example.test/path?code=hidden1&next=hidden2 ' +
+    'https://hidden3:hidden4@safe.test/info secret: hidden5 TOKEN=hidden6 ' +
+    'password = "hidden7 hidden8" api key: hidden9 api_key=hidden10'
+  const { run } = await workspace(t, { status: 400, error: { message } })
+  const { error } = await run(['posts', 'list'], 1)
+  assert.ok(error.serverMessage.includes('https://safe.test/info'))
+  assert.doesNotMatch(error.serverMessage, /hidden|code=|next=/)
+})
+
+test('only import routes give import advice for a read-only board', async (t) => {
+  const error = { code: 'FORBIDDEN', details: { reason: 'BOARD_READ_ONLY' } }
+  const { run } = await workspace(t, { status: 403, error })
+  const imported = await run(['import', 'history'], 1)
+  assert.match(imported.error.hint, /accepts new posts/)
+  for (const args of [
+    ['posts', 'vote', 'post_' + suffix],
+    ['posts', 'create', '--title', 'Test', '--board', 'board_' + suffix],
   ]) {
-    const installed = await file(
-      directory + '/node_modules/@quackback/cli/dist/quackback.js',
-      binary
-    )
-    await assert.rejects(
-      promisify(execFile)(process.execPath, [installed, 'auth', 'status', '--json'], { env }),
-      (e) => {
-        assert.equal(e.code, 1)
-        assert.ok(JSON.parse(e.stdout).error.hint.includes(command + ' @quackback/cli@latest'))
-        return true
-      }
-    )
+    const { error } = await run([...args, '--yes'], 1)
+    assert.equal(error.message, 'This board is read-only.')
+    assert.equal(error.hint, undefined)
   }
+  error.details.reason = 'IMPORT_STATUS'
+  const other = await run(['posts', 'list'], 1)
+  assert.equal(other.error.code, 'forbidden')
+  assert.equal(other.error.hint, undefined)
+})
+
+test('a stale ticket review does not suggest changing settings', async (t) => {
+  const error = { code: 'CONFLICT', details: { reason: 'STALE_REVIEW' } }
+  const { run } = await workspace(t, { status: 409, error })
+  const body = { provider: examples.provider, message: 'omit', revision: examples.revision }
+  const args = [
+    'tickets',
+    'create-issue',
+    'ticket_' + suffix,
+    '--data',
+    JSON.stringify(body),
+    '--yes',
+  ]
+  const result = await run(args, 1)
+  assert.match(result.error.message, /review/i)
+  assert.doesNotMatch(result.error.message + result.error.hint, /settings/i)
+})
+
+test('reconnecting to list destinations does not suggest enabling status sync', async (t) => {
+  const error = { code: 'BAD_REQUEST', details: { reason: 'INTEGRATION_RECONNECT_REQUIRED' } }
+  const { run } = await workspace(t, { status: 400, error })
+  const args = ['integrations', 'destinations', 'integration_' + suffix, '--kind', 'repo']
+  const result = await run(args, 1)
+  assert.match(result.error.hint, /Reconnect/)
+  assert.doesNotMatch(result.error.hint, /status sync/)
 })
 
 test('missing operations are checked on 406 and 405 too', async (t) => {
@@ -271,6 +297,7 @@ test('missing operations are checked on 406 and 405 too', async (t) => {
     const { error } = await run(['access', 'permissions'], 1)
     assert.equal(error.code, 'server_too_old')
     assert.match(error.message, /GET \/me\/permissions/)
+    assert.match(error.hint, /a Quackback version newer than 0\.18\.0/)
   }
 })
 
