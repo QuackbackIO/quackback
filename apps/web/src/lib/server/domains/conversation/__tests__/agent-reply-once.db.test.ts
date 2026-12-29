@@ -286,6 +286,73 @@ describe('a reply sent again after its confirmation was lost', () => {
     expect(spies.emitTicketReplied).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['paired', 'standalone'])(
+    'keeps a %s reply when publishing the first response fails',
+    async (kind) => {
+      const ticketId = await newTicket('customer')
+      if (kind === 'paired') await pair(ticketId)
+      await testDb.insert(conversationMessages).values({
+        ticketId,
+        principalId: customer,
+        senderType: 'visitor',
+        content: 'Question',
+        createdAt: new Date(Date.now() - 60_000),
+      })
+      const firstResponse = await import('../../tickets/ticket-first-response')
+      const publish = vi
+        .spyOn(firstResponse, 'publishFirstResponseChange')
+        .mockImplementationOnce(() => {
+          throw new Error('unavailable')
+        })
+      const input = { ticketId, content: `Fixed ${suffix()}`, attemptId: newAttempt() }
+      const sent = await sendTicketMessage(actorOf(teammate), input)
+      expect(publish).toHaveBeenCalledOnce()
+      expect(await messagesWith(input.content)).toHaveLength(1)
+      expect((await sendTicketMessage(actorOf(teammate), input)).message.id).toBe(sent.message.id)
+    }
+  )
+
+  it('keeps a tracker reply if loading the linked tickets fails', async () => {
+    const ticketId = await newTicket('tracker')
+    const links = await import('../../tickets/ticket-links.service')
+    vi.spyOn(links, 'listLinkedTicketIds').mockRejectedValueOnce(new Error('unavailable'))
+    const input = {
+      ticketId,
+      content: `Fixed ${suffix()}`,
+      replyAll: true,
+      attemptId: newAttempt(),
+    }
+    const sent = await sendTicketMessage(actorOf(teammate), input)
+    expect((await sendTicketMessage(actorOf(teammate), input)).message.id).toBe(sent.message.id)
+    expect(await messagesWith(input.content)).toHaveLength(1)
+  })
+
+  it.each(['notification', 'translation publish'])(
+    'keeps a translated reply if the %s throws',
+    async (step) => {
+      const conversationId = await newConversation()
+      const content = `Bonjour ${suffix()}`
+      const fail = () => {
+        throw new Error('unavailable')
+      }
+      const realtime = await import('@/lib/server/realtime/conversation-channels')
+      if (step === 'notification') spies.notifyAgentReply.mockImplementationOnce(fail)
+      else vi.mocked(realtime.publishAgentConversationEvent).mockImplementationOnce(fail)
+      const translatedFrom = { originalContent: 'Hello', sourceLocale: 'en', targetLocale: 'fr' }
+      const { message } = await sendAgentMessage(
+        conversationId,
+        content,
+        { principalId: teammate },
+        actorOf(teammate),
+        undefined,
+        null,
+        { translatedFrom }
+      )
+      expect(message.translatedFrom).toEqual(translatedFrom)
+      expect((await messagesWith(content)).map((row) => row.id)).toEqual([message.id])
+    }
+  )
+
   it('does not fan a tracker reply out to its customer tickets a second time', async () => {
     const tracker = await newTicket('tracker')
     const standalone = await newTicket('customer')

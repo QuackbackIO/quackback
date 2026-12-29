@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { createId } from '@quackback/ids'
+import { createId, toUuid, type ConversationMessageId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
@@ -66,7 +66,9 @@ const { Route: conversationReply } =
   await import('@/routes/api/v1/conversations/$conversationId.reply')
 const { Route: ticketReply } = await import('@/routes/api/v1/tickets/$ticketId.reply')
 const notify = vi.spyOn(await import('../../conversation/conversation.notify'), 'notifyAgentReply')
-const replied = vi.spyOn(await import('../../tickets/ticket.webhooks'), 'emitTicketReplied')
+const realtime = await import('@/lib/server/realtime/conversation-channels')
+const query = await import('../../conversation/conversation.query')
+const subscriptions = await import('../../tickets/ticket-subscription.service')
 
 function workspaceKey(): ApiAuthContext {
   const key = personalContext(['write:chat'], ...ALL_PERMISSIONS)
@@ -141,9 +143,9 @@ afterAll(async () => {
   }
 }, 60_000)
 
-// Both sends launch work after commit. Drain it before counting persisted effects.
+// Drain the real notification work before counting outbound emails.
 async function delivered() {
-  await Promise.all([...notify.mock.results, ...replied.mock.results].map((result) => result.value))
+  await Promise.all(notify.mock.results.map((result) => result.value))
 }
 
 afterEach(async () => {
@@ -151,7 +153,11 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-async function thread(kind: 'tickets' | 'conversations', email = false) {
+async function thread(
+  kind: 'tickets' | 'conversations',
+  email = false,
+  link: 'paired' | 'standalone' | 'none' = kind === 'tickets' ? 'paired' : 'none'
+) {
   const conversationId = createId('conversation')
   const ticketId = createId('ticket')
   await db.insert(conversations).values({
@@ -160,13 +166,15 @@ async function thread(kind: 'tickets' | 'conversations', email = false) {
     visitorPrincipalId: visitor,
     visitorEmail: email ? 'visitor@example.test' : null,
   })
-  if (kind === 'tickets') {
+  if (link !== 'none') {
     await db
       .insert(tickets)
       .values({ id: ticketId, statusId, title: 'Question', requesterPrincipalId: visitor })
-    await db
-      .insert(ticketConversations)
-      .values({ ticketId, conversationId, ticketType: 'customer' })
+    if (link === 'paired') {
+      await db
+        .insert(ticketConversations)
+        .values({ ticketId, conversationId, ticketType: 'customer' })
+    }
     await db
       .insert(ticketSubscriptions)
       .values({ ticketId, principalId: visitor, reason: 'requester' })
@@ -186,14 +194,62 @@ async function thread(kind: 'tickets' | 'conversations', email = false) {
     const body: unknown = await response.json()
     expect(response.status, JSON.stringify(body)).toBe(201)
     expect(body).toMatchObject({ data: { id: expect.stringMatching(/^conversation_msg_/) } })
-    return body as { data: { id: string } }
+    return body as { data: { id: ConversationMessageId } }
   }
   const messages = () =>
     db
       .select()
       .from(conversationMessages)
-      .where(eq(conversationMessages.conversationId, conversationId))
-  return { send, post, messages, conversationId, ticketId }
+      .where(
+        link === 'standalone'
+          ? eq(conversationMessages.ticketId, ticketId)
+          : eq(conversationMessages.conversationId, conversationId)
+      )
+  async function expectDeliveredOnce(messageId: ConversationMessageId) {
+    await delivered()
+    expect(await messages()).toHaveLength(1)
+    const emails = await db
+      .select()
+      .from(conversationOutboundEmails)
+      .where(eq(conversationOutboundEmails.conversationId, conversationId))
+    // A standalone ticket's email is driven by the ticket.replied dispatch job.
+    expect(emails).toHaveLength(link === 'standalone' ? 0 : 1)
+    expect(notify).toHaveBeenCalledTimes(link === 'standalone' ? 0 : 1)
+    const events = await pool`
+      select e.type, e.payload, e.xmin = m.xmin as same_tx, j.queue
+      from events e
+      join conversation_messages m on m.id = ${toUuid(messageId)}
+      left join job_queue j on j.payload->>'eventId' = e.event_id and j.queue = 'event-dispatch'
+      where e.entity_id in (${conversationId}, ${ticketId})
+      order by e.id
+    `
+    expect(events.map((e) => e.type)).toEqual([
+      ...(link === 'standalone' ? [] : ['message.created']),
+      ...(link === 'none' ? [] : ['ticket.replied']),
+    ])
+    for (const event of events) {
+      expect(event).toMatchObject({ same_tx: true, queue: 'event-dispatch' })
+      if (event.type === 'ticket.replied') {
+        expect(event.payload).toMatchObject({
+          ticket: { id: ticketId },
+          messageId,
+          content: 'Ready',
+          senderType: 'agent',
+          authorName: 'Test key',
+          requesterPrincipalId: visitor,
+          title: 'Question',
+          attachments: null,
+        })
+      }
+    }
+  }
+  async function checkRetry() {
+    const original = await send('retry')
+    await expectDeliveredOnce(original.data.id)
+    expect(await send('retry')).toEqual(original)
+    await expectDeliveredOnce(original.data.id)
+  }
+  return { send, post, messages, conversationId, ticketId, expectDeliveredOnce, checkRetry }
 }
 
 describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kind) => {
@@ -201,58 +257,39 @@ describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kin
     'returns the committed reply with one outbound email and one set of dispatch jobs',
     { timeout: 30_000 },
     async () => {
-      const { send, messages, conversationId, ticketId } = await thread(kind, true)
+      const { send, expectDeliveredOnce } = await thread(kind, true)
       const key = 'Az0._:-'.padEnd(128, '9')
       const original = await send(key)
-      await delivered()
-      const retry = await send(key)
-      await delivered()
-      expect(await messages()).toHaveLength(1)
-      expect(retry).toEqual(original)
-      const emails = await db
-        .select()
-        .from(conversationOutboundEmails)
-        .where(eq(conversationOutboundEmails.conversationId, conversationId))
-      expect(emails).toHaveLength(1)
-      const jobs = await pool`
-        select e.type from events e join job_queue j on j.payload->>'eventId' = e.event_id
-        where j.queue = 'event-dispatch' and e.entity_id in (${conversationId}, ${ticketId})
-        order by e.type
-      `
-      expect(jobs.map((job) => job.type)).toEqual(
-        kind === 'tickets' ? ['message.created', 'ticket.replied'] : ['message.created']
-      )
+      expect(await send(key)).toEqual(original)
+      await expectDeliveredOnce(original.data.id)
     }
   )
 
-  it('returns the same message to two overlapping callers', async () => {
-    const { post, messages } = await thread(kind)
-    let pending: ReturnType<typeof post>[] = []
-    try {
-      await pool.begin(async (gate) => {
-        // Hold both inserts until both callers have missed the early receipt read.
-        await gate`lock table conversation_messages in share mode`
-        pending = [post('x'), post('x')]
-        await vi.waitFor(
-          async () => {
-            const blocked = await gate`
-              select pid from pg_locks where relation = 'conversation_messages'::regclass
-              and mode = 'RowExclusiveLock' and not granted
-            `
-            expect(blocked).toHaveLength(2)
-          },
-          { timeout: 10_000 }
-        )
-      })
-    } finally {
-      await Promise.allSettled(pending)
+  it.each(['conversation DTO', 'conversation update', 'message publish'])(
+    'starts delivery before a failed %s and answers the retry',
+    async (step) => {
+      const { checkRetry } = await thread(kind, true, 'paired')
+      const dto = vi.spyOn(query, 'conversationToDTO')
+      const failure = new Error('unavailable')
+      if (step === 'conversation DTO') dto.mockRejectedValueOnce(failure)
+      if (step === 'conversation update')
+        vi.mocked(realtime.publishConversationUpdate).mockRejectedValueOnce(failure)
+      if (step === 'message publish')
+        vi.mocked(realtime.publishConversationMessage).mockImplementationOnce(() => {
+          throw failure
+        })
+      await checkRetry()
+      expect(notify).toHaveBeenCalledBefore(dto)
     }
-    const [a, b] = await Promise.all(pending)
-    expect([a.status, b.status]).toEqual([201, 201])
-    const stored = await messages()
-    expect(stored).toHaveLength(1)
-    for (const response of [a, b]) {
-      expect(await response.json()).toMatchObject({ data: { id: stored[0].id } })
+  )
+
+  it('answers the retry if updating the paired ticket fails', async () => {
+    const { checkRetry } = await thread(kind, true, 'paired')
+    await pool`alter table tickets add constraint reject_update check (false) not valid`
+    try {
+      await checkRetry()
+    } finally {
+      await pool`alter table tickets drop constraint reject_update`
     }
   })
 
@@ -326,5 +363,78 @@ describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kin
     const { send, messages } = await thread(kind)
     expect((await send()).data.id).not.toBe((await send()).data.id)
     expect(await messages()).toHaveLength(2)
+  })
+})
+
+describe.each(['paired', 'standalone'] as const)('%s ticket reply', (link) => {
+  it.each(['ticket publish', 'subscription'])('survives a failed %s', async (step) => {
+    const { checkRetry } = await thread('tickets', true, link)
+    const fail = () => {
+      throw new Error('unavailable')
+    }
+    if (step === 'ticket publish')
+      vi.mocked(realtime.publishTicketEvent).mockImplementationOnce(fail)
+    if (step === 'subscription')
+      vi.spyOn(subscriptions, 'safeSubscribeToTicket').mockImplementationOnce(fail)
+    await checkRetry()
+  })
+})
+
+describe.each([
+  ['tickets', 'paired'],
+  ['tickets', 'standalone'],
+  ['conversations', 'paired'],
+] as const)('%s reply on a %s ticket', (kind, link) => {
+  it('returns the same message to two overlapping callers', async () => {
+    const { post, messages, expectDeliveredOnce } = await thread(kind, true, link)
+    let pending: ReturnType<typeof post>[] = []
+    try {
+      await pool.begin(async (gate) => {
+        // Hold both inserts until both callers have missed the early receipt read.
+        await gate`lock table conversation_messages in share mode`
+        pending = [post('x'), post('x')]
+        await vi.waitFor(
+          async () => {
+            const blocked = await gate`
+              select pid from pg_locks where relation = 'conversation_messages'::regclass
+              and mode = 'RowExclusiveLock' and not granted
+            `
+            expect(blocked).toHaveLength(2)
+          },
+          { timeout: 10_000 }
+        )
+      })
+    } finally {
+      await Promise.allSettled(pending)
+    }
+    const [a, b] = await Promise.all(pending)
+    expect([a.status, b.status]).toEqual([201, 201])
+    const stored = await messages()
+    expect(stored).toHaveLength(1)
+    await expectDeliveredOnce(stored[0].id)
+    for (const response of [a, b]) {
+      expect(await response.json()).toMatchObject({ data: { id: stored[0].id } })
+    }
+  })
+
+  it('rolls back the message, receipt and all events when ticket.replied cannot be stored', async () => {
+    const { post, send, messages, conversationId, ticketId, expectDeliveredOnce } = await thread(
+      kind,
+      true,
+      link
+    )
+    await pool`alter table events add constraint reject_reply check (type <> 'ticket.replied') not valid`
+    try {
+      expect((await post('rollback')).status).toBe(500)
+      expect(await messages()).toHaveLength(0)
+      expect(
+        await pool`select id from events where entity_id in (${conversationId}, ${ticketId})`
+      ).toHaveLength(0)
+      expect(notify).not.toHaveBeenCalled()
+    } finally {
+      await pool`alter table events drop constraint reject_reply`
+    }
+    const saved = await send('rollback')
+    await expectDeliveredOnce(saved.data.id)
   })
 })

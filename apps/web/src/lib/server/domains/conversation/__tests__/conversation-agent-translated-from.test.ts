@@ -27,6 +27,9 @@ const emit = vi.hoisted(() => ({
   emitConversationCsatCommentAdded: vi.fn(),
 }))
 vi.mock('../conversation.webhooks', () => emit)
+vi.mock('../../tickets/ticket-reply', () => ({
+  pairedTicketForReply: vi.fn(async () => undefined),
+}))
 
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationEvent: (...args: unknown[]) => publishConversationEvent(...args),
