@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { profileArgument } from '../selection'
 import { permissionNames } from './wire.generated'
 import { checkOperation, listForDetail } from './contract'
 import { planLimitProblem } from './plan-limit'
@@ -59,7 +60,7 @@ export const protocolError = () =>
 const previewUnknown = (details: Problem['details'] = {}) =>
   new Problem(
     'preview_unconfirmed',
-    'The server did not confirm the preview. No records were applied. An encrypted preview may remain for up to one hour.',
+    'The server did not confirm the preview. No records were applied. An encrypted preview may be available for up to 24 hours.',
     1,
     {
       ...details,
@@ -697,11 +698,11 @@ export class Client {
     return { origin: this.origin, profile: this.profile ?? null }
   }
   // Saved names are validated by Profiles. Keep credentials out of suggested commands.
+  get profileArgument() {
+    return this.profile && profileArgument(this.profile, this.#key)
+  }
   get profileFlag() {
-    const name = this.profile
-    if (!name) return ''
-    if (/^qb_/i.test(name) || (this.#key && name.includes(this.#key))) return ' --profile "<name>"'
-    return ' --profile ' + name
+    return this.profileArgument ? ' --profile ' + this.profileArgument : ''
   }
   // Paths are provided by registered operations. No absolute URL, arbitrary
   // header or fetched schema can change where the bearer token is sent.

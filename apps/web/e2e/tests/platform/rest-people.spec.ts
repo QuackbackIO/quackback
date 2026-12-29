@@ -671,21 +671,25 @@ test.describe('REST portal users', () => {
       const writer = await keyApi(playwright, baseURL, { creatorEmail: adminEmail })
       const user = await identify(writer.api, `${marker}@customers.example`)
 
+      const scopeDetails = { requiredScope: 'write:feedback', requiredPermission: 'people.manage' }
       const scopeMessage =
         "This API key is missing the 'write:feedback' scope required by 'people.manage'"
       await expectForbidden(
         await readOnly.api.post('/api/v1/users/identify', {
           data: { email: `${marker}-new@customers.example` },
         }),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       await expectForbidden(
         await readOnly.api.patch(`/api/v1/users/${user.principalId}`, { data: { name: 'x' } }),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       await expectForbidden(
         await readOnly.api.delete(`/api/v1/users/${user.principalId}`),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       // The same key reads.
       await expectJson(await readOnly.api.get(`/api/v1/users/${user.principalId}`), 200)
@@ -702,7 +706,8 @@ test.describe('REST portal users', () => {
       ]) {
         await expectForbidden(
           await chat.api.get(path),
-          `This API key is missing the 'read:feedback' scope required by '${permission}'`
+          `This API key is missing the 'read:feedback' scope required by '${permission}'`,
+          { requiredScope: 'read:feedback', requiredPermission: permission }
         )
         await expectJson(await writer.api.get(path), 200)
       }
@@ -712,7 +717,8 @@ test.describe('REST portal users', () => {
       const personal = await keyApi(playwright, baseURL, { creatorEmail: mate.email })
       await expectForbidden(
         await personal.api.get('/api/v1/users'),
-        "Requires the 'people.view' permission"
+        "Requires the 'people.view' permission",
+        { requiredPermission: 'people.view' }
       )
       await expectJson(await personal.api.get('/api/v1/principals'), 200)
       for (const k of [readOnly, writer, chat, personal]) await k.api.dispose()
