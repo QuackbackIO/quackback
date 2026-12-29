@@ -75,6 +75,9 @@ vi.mock('../mcp-client', () => ({
 }))
 vi.mock('@modelcontextprotocol/sdk/client/auth.js', async (original) => ({
   ...(await original<typeof import('@modelcontextprotocol/sdk/client/auth.js')>()),
+  discoverOAuthServerInfo: async () => ({
+    authorizationServerUrl: 'https://authorization.example.test',
+  }),
   auth: async (provider: OAuthClientProvider) => {
     const state = await provider.state!()
     await provider.saveCodeVerifier('synthetic-code-verifier-' + state)
@@ -187,7 +190,7 @@ describe.skipIf(!fixture.available)(
         const { authorize, principalId } = await start()
         const finish = await authorize()
         session.check.mockResolvedValueOnce(result)
-        expect((await finish()).headers.get('location')).toContain('oauth=error')
+        expect((await finish()).headers.get('location')).toContain(`reason=${result}`)
         expect(session.check).toHaveBeenCalledWith(expect.any(Headers), principalId)
         expect(remote.exchange).not.toHaveBeenCalled()
         // Signing in as that teammate and returning still works.
@@ -232,7 +235,7 @@ describe.skipIf(!fixture.available)(
       expect(result.status).toBe(302)
       const location = new URL(result.headers.get('location')!)
       expect(location.pathname).toBe('/admin/settings/ai/actions/' + row.id)
-      expect(location.search).toBe('?oauth=error')
+      expect(location.search).toBe('?oauth=error&reason=exchange_failed')
       expect(remote.discover).not.toHaveBeenCalled()
     })
     it('expires an unfinished approval after ten minutes', async () => {

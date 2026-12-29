@@ -5,6 +5,15 @@ import { connectorGuard, connectorManagementScopes } from './connector-access'
 import { readSecrets } from './connector-secrets'
 import type { ConnectorRow } from './connectors.service'
 
+/** Why a returning sign-in was not accepted. The settings page puts it in words. */
+export type SignInRefusal = 'state_expired' | 'auth_required' | 'session_mismatch'
+export class ConnectorSignInRefusedError extends ForbiddenError {
+  constructor(public readonly reason: SignInRefusal) {
+    super('FORBIDDEN', 'Start authorization again.')
+    this.name = 'ConnectorSignInRefusedError'
+  }
+}
+
 const ttl = 600
 const prefix = 'connector:consent:'
 interface Pending {
@@ -46,12 +55,12 @@ export async function rememberConsent(row: ConnectorRow, initiator: Initiator, a
 export async function claimConsent(row: ConnectorRow, attempt: string, headers: Headers) {
   const grant = await kvGet<Pending>(prefix + attempt)
   if (!grant || grant.binding !== binding(row))
-    throw new ForbiddenError('FORBIDDEN', 'Start authorization again.')
+    throw new ConnectorSignInRefusedError('state_expired')
   const { checkCallbackSession } = await import('@/lib/server/auth/callback-session')
-  if ((await checkCallbackSession(headers, grant.initiator.principalId)) !== 'ok')
-    throw new ForbiddenError('FORBIDDEN', 'Sign in as the teammate who started this.')
+  const session = await checkCallbackSession(headers, grant.initiator.principalId)
+  if (session !== 'ok') throw new ConnectorSignInRefusedError(session)
   if (!(await kvSetNx(prefix + 'used:' + attempt, true, ttl)))
-    throw new ForbiddenError('FORBIDDEN', 'Start authorization again.')
+    throw new ConnectorSignInRefusedError('state_expired')
   await checkInitiator(row, grant.initiator)
   return grant.initiator
 }

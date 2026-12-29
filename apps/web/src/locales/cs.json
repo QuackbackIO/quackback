@@ -4632,7 +4632,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Zadejte URL serveru MCP s HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Zadejte bearer token pro tento server.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Podobný název už používá jiný konektor. Zvolte odlišný název.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Tento konektor už je autorizovaný.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Tento server neumožňuje aplikacím automatickou registraci. Pokud nabízí přístupový token, připojte se pomocí bearer tokenu.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Tento název už používá jiná dovednost. Zvolte odlišný název.",
   "admin.shell.errorNotice.code.managedSetting": "Toto nastavení AI agenta je spravováno konfigurací vašeho nasazení.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Váš tarif to neumožňuje. Pokud chcete pokračovat, přejděte na vyšší tarif.",
