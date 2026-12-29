@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { id, prefixes, examples, request } from './operation-inputs.mjs'
 import { sandbox } from './helpers.mjs'
+import { tasks, holdout, targetedActions } from './search-phrases.mjs'
 
 // Build the same registry as the installed executable, without starting a fresh
 // Node process for every parser combination. The workspace suite separately
@@ -17,7 +18,7 @@ before(async (t) => {
   await build({
     stdin: {
       contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation, listForDetail } from './api/contract';",
+        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,kinds,pathNames} from './api/catalog'; export {prepareInputs} from './api/inputs'; export { operation, listForDetail } from './api/contract';",
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -275,8 +276,12 @@ test('task search distinguishes short names and points to the requested action',
   assert.ok(!ai.data.some(({ path }) => ['email', 'maintenance'].includes(path[0])))
   const publish = await invoke(['commands', '--search', 'publish draft release'])
   assert.ok(!publish.data.some(({ path }) => path[1] === 'unpublish'))
+  const undo = await invoke(['commands', '--search', 'undo article publish'])
+  assert.ok(!undo.data.some(({ path }) => path[1] === 'publish'))
+  const merge = await invoke(['commands', '--search', 'merge duplicate posts'])
+  assert.ok(!merge.data.some(({ path }) => path[1] === 'unmerge'))
   const unknown = await invoke(['commands', '--search', 'invoice no-such-task'])
-  assert.equal(unknown.meta.matches, 0)
+  assert.equal(unknown.meta.closest, true)
 })
 
 test('every registered operation can be resolved to a concrete path, validated offline or directed to its reviewed workflow', async () => {
@@ -535,4 +540,335 @@ test('named query flags use literal terms. Generic api takes JSON', async () => 
     assert.deepEqual(named.data, raw.data)
     assert.deepEqual(named.data.queryFields, ['query'])
   }
+})
+
+for (const [name, phrases] of Object.entries({ tasks, holdout })) {
+  test('top three task search results: ' + name, async (t) => {
+    const discovery = specs.find((s) => s.path === 'commands')
+    const missed = []
+    for (const [search, ...expected] of phrases) {
+      const { data } = await discovery.run([], { search })
+      const top = data.slice(0, 3).map((c) => c.path.join(' '))
+      if (!expected.some((path) => top.includes(path))) missed.push({ search, top })
+    }
+    t.diagnostic(phrases.length - missed.length + '/' + phrases.length + ' in top three')
+    assert.ok(missed.length <= (name === 'tasks' ? 3 : 2), JSON.stringify(missed))
+  })
+}
+
+test('a weak search labels the three closest commands and tolerates misspellings', async () => {
+  for (const search of ['ticktes', 'no-such-task', 'invoice no-such-task']) {
+    const { data, meta, human } = await invoke(['commands', '--search', search])
+    assert.equal(data.length, 3)
+    assert.equal(meta.closest, true)
+    assert.match(human, /three closest/i)
+    if (search === 'ticktes') assert.equal(data[0].path[0], 'tickets')
+    if (search === 'invoice no-such-task') assert.deepEqual(data[0].path, ['billing', 'invoices'])
+  }
+})
+
+test('vague and mistyped searches avoid destructive actions', async () => {
+  for (const search of [
+    'delete',
+    'revoke',
+    'disconnect',
+    'remove',
+    'purge',
+    'cancel',
+    'rotate',
+    'posts del',
+    'keys revok',
+    'tickets delet',
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    assert.ok(data.length, search)
+    assert.ok(['offline', 'read'].includes(data[0].effect), search)
+    assert.ok(
+      !data.some(({ path }) => /delete|purge|revoke|disconnect|cancel|rotate/.test(path[1])),
+      search
+    )
+  }
+})
+
+test('task synonyms and uncommon words outweigh generic matches', async () => {
+  for (const [search, expected] of [
+    ['set up slack', 'integrations catalog'],
+    ['list open tickets', 'tickets list'],
+    ['open tickets', 'tickets list'],
+    ['unread tickets', 'inbox list'],
+    ['how do I sign in', 'auth login'],
+    ['import docusaurus', 'import inspect'],
+    ['list docusaurus', 'import inspect'],
+    ['install slack', 'integrations catalog'],
+    ['turn off integration sync', 'integrations disable-sync'],
+    ['list all my slack connections', 'integrations list'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    assert.equal(data[0]?.path.join(' '), expected, search)
+  }
+})
+
+test('the JSON index lists each summary once and keeps full command detail on demand', async () => {
+  const { data, meta } = await cli(['commands', '--json'])
+  assert.equal(data.length, specs.length)
+  assert.ok(
+    data.every(
+      (row) =>
+        Object.keys(row).join() === 'path,description,effect' && !row.description.includes('\n')
+    )
+  )
+  const group = await cli(['commands', 'posts', '--json'])
+  const single = await cli(['commands', 'posts', 'create', '--json'])
+  assert.ok(single.data.flags.some((f) => f.flag.startsWith('--board ')))
+  assert.deepEqual(
+    group.data.find((row) => row.path[1] === 'create'),
+    single.data
+  )
+  assert.deepEqual(meta.globalFlags, single.data.globalFlags)
+  assert.deepEqual(meta.exitCodes, single.data.exitCodes)
+  assert.ok(meta.globalFlags.some((f) => f.flag === '--json'))
+  assert.equal(meta.exitCodes[2], 'invalid_usage')
+})
+
+test('JSON-only arrays have working inline examples and reject comma lists', async () => {
+  let count = 0
+  for (const ep of registry.catalog.values()) {
+    if (!ep.command) continue
+    const spec = specs.find((s) => s.path === ep.command)
+    for (const { name, flag, schema } of registry.inputs(ep)) {
+      if (schema.description || !registry.kinds(schema).includes('array')) continue
+      const [option, help] = spec.options.find(([o]) => o.startsWith('--' + flag + ' '))
+      if (!option.endsWith('<json>')) continue
+      count++
+      assert.doesNotMatch(help, /comma-separated/i)
+      const example = help.match(/'(.+)'/)?.[1]
+      assert.ok(JSON.parse(example).length, spec.path + ' ' + flag)
+      const { args, body } = request(ep)
+      delete body[name]
+      const cmd = [
+        ...spec.path.split(' '),
+        ...args,
+        '--dry-run',
+        '--data',
+        JSON.stringify(body),
+        '--' + flag,
+      ]
+      assert.equal((await invoke([...cmd, example])).meta.sent, false)
+      await assert.rejects(() => invoke([...cmd, 'one,two']), /valid JSON/)
+    }
+  }
+  assert.equal(count, 20)
+  for (const group of ['tickets', 'conversations']) {
+    const spec = specs.find((s) => s.path === group + ' set-attribute')
+    assert.match(spec.options.find(([f]) => f === '--value <value>')[1], /text.*--data/i)
+  }
+  const update = specs.find((s) => s.path === 'posts update')
+  assert.match(update.options.find(([f]) => f.startsWith('--tags '))[1], /comma-separated/i)
+})
+
+test('missing options point to the relevant ID list and preserve profile selection', async () => {
+  for (const [args, lists] of [
+    [['posts', 'create'], ['boards list']],
+    [['api', 'post', '/posts'], ['boards list']],
+    [['tickets', 'status', id('ticket')], ['tickets statuses']],
+    [
+      ['articles', 'create'],
+      ['categories list', 'members list'],
+    ],
+    [
+      ['posts', 'bulk-status'],
+      ['posts list', 'statuses list'],
+    ],
+    [['keys', 'create'], ['keys roles']],
+    [['workflows', 'reorder'], ['workflows list']],
+  ]) {
+    const { error } = await cli([...args, '--dry-run'], { code: 2 })
+    assert.match(error.message, /Missing/)
+    for (const list of lists)
+      assert.ok(error.hint.includes('Run quackback ' + list + ' to find the ID.'), error.hint)
+    assert.doesNotMatch(error.message, /api describe/)
+    for (const list of lists) assert.equal(specs.find((s) => s.path === list)?.effect, 'read')
+  }
+  const { error } = await cli(['posts', 'create', '--profile', 'test', '--dry-run'], { code: 2 })
+  assert.match(error.hint, /boards list --profile "<name>" to find the ID/)
+  const other = await cli(['boards', 'create', '--dry-run'], { code: 2 })
+  assert.match(other.error.message, /api describe/)
+})
+
+test('a vague search for a harmful action needs a target before it can rank first', async () => {
+  for (const search of ['close', 'end', 'undo', 'dismiss', 'replace', 'keep', 'reset']) {
+    const { data } = await invoke(['commands', '--search', search])
+    assert.ok(['read', 'offline'].includes(data[0].effect), search)
+  }
+})
+
+test('a partial match can return a write with a clear target and an extra word', async () => {
+  const { data, meta } = await invoke(['commands', '--search', 'create ticket tomorrow'])
+  assert.deepEqual(data[0].path, ['tickets', 'create'])
+  assert.equal(meta.closest, undefined)
+})
+
+test('explicit actions with everyday targets rank the named command first', async () => {
+  const missed = []
+  for (const [search, expected, second] of [
+    ...targetedActions,
+    ['revoke key right now', 'keys revoke'],
+    ['downgrade plan', 'billing downgrade'],
+    ['archive ticket type', 'ticket-types archive'],
+    ['remove sending domain', 'email remove-domain'],
+    ['close a conversation', 'conversations close', 'conversations end'],
+    ['end my trial', 'billing cancel'],
+    ['open a post', 'posts get'],
+    ['undo a post merge', 'posts unmerge'],
+    ['delete a customer', 'users delete'],
+    ['delete api post', 'posts delete'],
+    ['how do I log in', 'auth login'],
+    ['open a ticket', 'tickets create'],
+    ['list how to import consenting changelog subscribers', 'changelog import-subscribers'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    const first = data[0]?.path.join(' ')
+    if (first !== expected) missed.push({ search, first, expected })
+    if (second) assert.equal(data[1]?.path.join(' '), second, search)
+  }
+  assert.deepEqual(missed, [])
+})
+
+test('removing a relationship or disabling a workflow ranks above deleting a record', async () => {
+  const missed = []
+  for (const [search, expected] of [
+    ['remove user', 'users delete'],
+    ['remove tag from user', 'users untag'],
+    ['remove user from company', 'users detach-company'],
+    ['remove vote from post', 'posts unvote-for'],
+    ['remove reaction from message', 'messages unreact'],
+    ['remove pin from comment', 'comments unpin'],
+    ['remove pin from inbox view', 'inbox-views unpin'],
+    ['remove message from saved', 'messages unsave'],
+    ['disable workflow', 'workflows status'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    const first = data[0]?.path.join(' ')
+    if (first !== expected) missed.push({ search, first, expected })
+  }
+  assert.deepEqual(missed, [])
+})
+
+test('a list as the object of an import does not favor reads', async () => {
+  const { data } = await invoke(['commands', '--search', 'import a list of subscribers'])
+  assert.deepEqual(
+    data
+      .slice(0, 2)
+      .map((c) => c.path.join(' '))
+      .sort(),
+    ['changelog import-subscribers', 'status-subscribers import']
+  )
+})
+
+test('destructive requests only suggest writes for the requested action and target', async () => {
+  for (const [search, ...expected] of [
+    ['delete everything'],
+    ['delete my account'],
+    ['delete a customer', 'users delete'],
+    ['delete or revoke'],
+    ['cancel it all'],
+    ['cancel everything now'],
+    ['cancel scheduled maintenance'],
+    ['undo a post edit'],
+    ['undo a post merge', 'posts unmerge'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    assert.ok(data.length, search)
+    const writes = data.filter((c) => !['read', 'offline'].includes(c.effect))
+    assert.deepEqual(
+      writes.map((c) => c.path.join(' ')),
+      expected,
+      search
+    )
+  }
+})
+
+test('missing inputs point to the records eligible for the action', async () => {
+  const missed = []
+  for (const [args, list, field] of [
+    [['tickets', 'link', id('ticket')], 'tickets list --type tracker', 'id'],
+    [['tickets', 'unlink', id('ticket')], 'tickets links <ticket-id>', 'trackerTicketId'],
+    [
+      ['integrations', 'remove-channel', id('integration')],
+      'integrations get <integration-id>',
+      'mappings',
+    ],
+    [['posts', 'unvote-for', id('post')], 'posts voters <post-id>', 'principalId'],
+    [['segments', 'remove-members', 'beta'], 'segments members <slug>', 'id'],
+  ]) {
+    const { error } = await cli([...args, '--dry-run'], { code: 2 })
+    if (!error.hint?.includes('Run quackback ' + list + ' '))
+      missed.push({ args, hint: error.hint })
+    const [group, action] = list.split(' ')
+    const detail = (await invoke(['commands', group, action])).data
+    assert.ok(detail.output.fields.includes(field), list)
+    if (list.includes('<')) assert.equal(list, [group, action, detail.arguments].join(' '))
+    if (field === 'mappings') {
+      assert.ok(detail.output.fields.includes('revision'))
+      assert.match(error.hint, /--revision/)
+    }
+  }
+  const tickets = (await invoke(['commands', 'tickets', 'list'])).data
+  assert.match(tickets.flags.find((f) => f.flag.startsWith('--type ')).description, /tracker/)
+  assert.deepEqual(missed, [])
+})
+
+test('keep commands find candidates and revisions in the matching limits', async () => {
+  for (const group of ['billing', 'workspace']) {
+    const limits = await invoke(['commands', group, 'limits'])
+    assert.ok(limits.data.output.fields.includes('choices'))
+    for (const choice of ['board', 'seats', 'components', 'domains']) {
+      const args = [group, 'keep-' + choice]
+      const ep = registry.catalog.get(specs.find((s) => s.path === args.join(' ')).operation)
+      const { body } = request(ep)
+      delete body.revision
+      for (const input of [{}, body, { revision: examples.revision }]) {
+        await assert.rejects(
+          () => registry.prepareInputs(ep, { data: JSON.stringify(input) }, true),
+          (error) => {
+            const { hint } = error.details
+            assert.ok(hint?.includes('Run quackback ' + group + ' limits '), hint)
+            assert.match(hint, /--revision/)
+            return true
+          }
+        )
+      }
+    }
+  }
+})
+
+test('every missing input hint names an existing read command', async () => {
+  const lists = new Set()
+  for (const ep of registry.catalog.values()) {
+    const required = registry.inputs(ep).filter((p) => p.required)
+    if (!required.length || ep.dedicated) continue
+    const { body } = request(ep)
+    for (const { name } of required) delete body[name]
+    try {
+      await registry.prepareInputs(
+        ep,
+        Object.keys(body).length ? { data: JSON.stringify(body) } : {},
+        true
+      )
+    } catch (error) {
+      if (!error.details.hint) continue
+      for (const [, path] of error.details.hint.matchAll(/Run quackback (\S+ \S+)/g)) {
+        assert.equal(specs.find((s) => s.path === path)?.effect, 'read', path)
+        lists.add(path)
+      }
+    }
+  }
+  for (const path of [
+    'tickets links',
+    'segments members',
+    'posts voters',
+    'billing limits',
+    'workspace limits',
+  ])
+    assert.ok(lists.has(path), path)
 })
