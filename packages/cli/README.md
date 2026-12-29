@@ -2,6 +2,18 @@
 
 Find feedback, check a migration and review changes from a terminal or an agent. This is a **private preview** for Node.js 22.13 or newer. The executable is `quackback`. It has no telemetry or automatic update step.
 
+## Command stability
+
+Run `quackback commands` for the full list. With `--json`, each command has a `stability` field.
+
+| Stability    | Examples                                                                         | Promise                                                                              |
+| ------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| supported    | Feedback, support, help articles, releases, workspace settings and billing reads | Commands keep working within a minor version.                                        |
+| preview      | File imports, roadmaps, people, teams and analytics                              | These commands work, but inputs and output may still change. Tell us what’s missing. |
+| experimental | Workflows, website imports, draft sync, bulk macros and direct API writes        | Commands can change or be removed.                                                   |
+
+Experimental writes print one notice on stderr. JSON output and `--quiet` suppress it.
+
 ## Try it without an account
 
 From a Quackback checkout with Bun dependencies installed, run these commands at the repository root.
@@ -83,9 +95,12 @@ quackback auth status --profile work
 quackback auth list
 quackback auth switch work
 quackback doctor --json
+quackback version
 ```
 
-`doctor --url` checks only the public API, with no key or profile selected. `auth status` checks the selected credential. A compatible server supplies a workspace ID, the effective actor, key kind, scopes and capabilities at `GET /api/v1/me`. Older servers can return HTTP 404 or 406 for this endpoint. In that case, `doctor` and `auth status` report `configured` with `meta.verified: false`. Use process credentials for compatible reads. Profiles and changes require verified identity. A saved profile checks its workspace ID before each read command, including when an existing host starts serving a different workspace.
+`doctor --url` checks only the public API, with no key or profile selected. `auth status` checks the selected credential. A compatible server supplies a workspace ID, the effective actor, key kind, scopes and capabilities at `GET /api/v1/me`. The CLI ignores unfamiliar grants and hosting values. Process credentials can still read compatible endpoints on older servers. Profiles and changes require verified identity. A saved profile checks its workspace ID before each read command, including when an existing host starts serving a different workspace.
+
+With a selected workspace, `version` and `doctor` show the app version, API revision and minimum CLI version when available. In JSON, see `data.identity.api`. If your CLI is too old, `cli_too_old` gives upgrade instructions. Use `--version` to check the CLI offline.
 
 Use `doctor` with a profile or process credential pair to see browser policy, available imports, workspace export authority, billing access and unavailable plan features. A public `doctor --url` check reads the API specification and login compatibility without authenticating. Older installations may support a scoped key but lack browser approval. If a credential is rejected, use the workspace's API key settings to check whether it was revoked or expired.
 
@@ -96,7 +111,7 @@ On the matching preview server, a new personal key starts with no grants selecte
 ```sh
 quackback access permissions --json
 quackback access check billing.manage
-quackback access explain billing upgrade
+quackback access explain billing status
 quackback access explain settings plan help_center
 quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
@@ -120,7 +135,7 @@ quackback access explain members update --profile work
 quackback access check member.manage --profile work
 ```
 
-When assigning a role that includes `billing.manage`, such as Owner, the caller must also hold that permission and grant the key `write:billing`. Treat this as permission to make subscription changes. Leave it off routine automation. A `GRANT_CEILING` error means the caller cannot delegate all of the requested authority. Check the role and current grants before retrying.
+When assigning a role that includes `billing.manage`, such as Owner, the caller must also hold that permission and grant the key `write:billing`. Leave it off routine automation. A `GRANT_CEILING` error means the caller cannot delegate all of the requested authority. Check the role and current grants before retrying.
 
 ### Setting up a self-hosted workspace
 
@@ -179,7 +194,7 @@ Confirming `articles publish` publishes the article immediately. The changelog e
 
 ## Find and read records
 
-Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of matches. If no command is a good match, search shows the three closest read or offline commands and sets `meta.closest` to `true`.
 
 Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
 
@@ -201,7 +216,7 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+`commands --json` lists paths, descriptions, effects and stability. Global flags and exit codes appear once in `meta`. Use `commands <group> --json` for full details about a group. `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
 
 Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
 
@@ -214,7 +229,7 @@ quackback statuses list --fields id,name,slug --json
 quackback tickets list --fields id,reference,status,assigneePrincipalId --json
 ```
 
-`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. The CLI allows only billing reads, including through `api`.
 
 | Commands                                                               | Starting grants and limits                                                                                                                                                                                                                                     |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -506,7 +521,11 @@ Edit `articles.json` between inspection and planning. For a website, start with 
 }
 ```
 
-Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+
+Check `data.omissions` before planning a local import. Adjust the selection or use `--allow-excluded-pages` to leave out the listed files and folders. Use `--skip-unsupported-pages` to leave out the listed pages with images, HTML, components or dynamic content. Use the same flags for `import inspect` and `import plan` or `docs plan`. Fix links to skipped pages before planning. The private plan and apply receipt list the omissions. Local filenames stay on your machine, so keep the receipt alongside the verification report.
+
+All imported articles start as drafts. Check `data.sourceDrafts` for pages marked `draft: true` at the source. Footnotes appear as plain text. The reader removes HTML comments only when it can preserve the Markdown structure. Remove any comments flagged during inspection or use `--skip-unsupported-pages` to leave those pages out.
 
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
 
@@ -595,6 +614,10 @@ quackback tickets resolve "$TICKET_ID" --dry-run
 quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
 ```
 
+Ticket and conversation replies and notes get a fresh retry key unless you pass `--retry-key`. If the result is unknown, the CLI never resends the message automatically. Check the thread first. JSON errors include `retryKey`, `checkCommand` and `retryCommand`. Repeat commands use a file or stdin to keep the message out of the error.
+
+On servers that support reply receipts, use the same account, thread, key, text and files within 24 hours of the first send. Changing the text or files sends a new reply. Older servers may ignore the key. Internal notes and bulk macros can send again. If the CLI cannot confirm protection, repeat only after you verify the message was not saved.
+
 Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. The first line identifies the message type and sender role. The name appears below it, indented even when it wraps. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
 
 `tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
@@ -657,50 +680,20 @@ quackback email clear-forwarding --address sales@example.test --dry-run
 
 The first address remains the default. Removing it promotes the next one. Omitting `--address` from `clear-forwarding` removes the first address. Omitting both `--add` and `--previous` replaces the first address or creates it if the list is empty. These older forms can change a different address if the list changes. The CLI checks the chosen server and key for `workflowRevisions` or `inboundAddresses` before sending a change that uses these new fields.
 
-## Review a Cloud subscription change
+## Check billing
 
-This workflow requires a compatible Quackback Cloud server and a personal key created by a teammate with `billing.manage`. Explicitly grant `read:billing` to inspect plans and usage. Grant `write:billing` only when charging a payment method or changing a subscription is intended. It includes billing reads. Legacy full-access keys, workspace keys, OAuth and MCP sessions cannot make this change.
+Use a personal key with `read:billing` and the `billing.manage` permission to check the workspace plan and invoices.
 
 ```sh
 quackback billing status
 quackback billing plans
 quackback billing usage
+quackback billing limits
 quackback billing invoices
-quackback billing upgrade business --period monthly --dry-run
-quackback billing upgrade business --period monthly --out review.json
+quackback billing open
 ```
 
-Both preview commands create a server review that expires after 10 minutes. `--out` also saves a private copy. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration.
-
-Without `--out` or `--dry-run`, the CLI asks for approval in an interactive terminal. In CI, with `--json`, with `--no-input` or with a pipe, the same upgrade command exits with code 3 and makes no change.
-
-**Applying an approved change can charge the saved payment method.** Keep the same workspace and key. In non-interactive jobs, use `billing apply review.json --profile work --yes` only after separate approval.
-
-```sh
-quackback billing apply review.json
-quackback billing review "$REVIEW_ID"
-quackback billing status
-quackback billing invoices
-```
-
-Use the review ID from the first response. Reviews and outcomes are available for one day. If Cloud subscription data is temporarily unavailable, you can still run `billing review` with the original personal key and billing permission.
-
-- A `reviewed` result means the server has no submission recorded yet. Use the original private file with `quackback billing apply <file>` if you still want the change. After a dry run, save the review with `--out`. If a submission was interrupted and you have no file, wait for the review to expire and check the subscription before starting again. The CLI uses the local clock to flag expiry.
-- A `declined` result means the request was refused. Check the subscription before creating another review.
-- A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
-- If you cancel an active trial, the preview says “This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.” For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
-- Removing the branding add-on is a separate action. Preview it with `quackback billing branding-remove --dry-run`. Approval can restore Quackback branding immediately. Check `quackback billing status` for the add-on and `quackback billing invoices` for charges or credits.
-- Starting a trial does not start a paid plan or charge you. After approval, `quackback billing status` shows when the trial ends.
-- A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
-- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
-- If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
-- Check `meta.note` in the JSON output of `--dry-run`, `--out` or `billing review`. The local review file does not contain this note. The note includes known charge and timing warnings. A missing note does not rule out a charge. If `billing apply` exits 3 with `confirmation_required`, read `error.warnings` before deciding whether to approve. The CLI omits this field when there is no specific warning.
-- An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
-- `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
-- If the request was interrupted or the review shows `pending` or `unknown`, do not repeat the change. Check the review, subscription and invoices. The server can block new changes for up to 11 minutes. The original result can still be `unknown` after the hold ends.
-- If checkout or a billing portal is required, open the private file named in `data.linkFile` and delete it when finished. `--show-url` exposes the sensitive link in the output. A replay does not reissue it.
-
-In scripts, check `data.status` on the review and subscription and each invoice's `status`. The CLI includes guidance in `meta.note` or `error.hint` when you need to check a payment.
+`billing open` uses a saved profile or `QUACKBACK_URL` without reading a key. It prints the workspace’s **Plan & billing** address and opens it in your browser in an interactive terminal. With `--json` or without a terminal, it only prints the address. In JSON, read `data.url`.
 
 ## Export a workspace
 
@@ -715,6 +708,8 @@ A full export requires an explicit personal export grant and the underlying data
 If the download exits 11 with `export_pending`, the archive is still being prepared. Set `EXPORT_ID` to `data.id` and continue with `quackback exports download "$EXPORT_ID" --out workspace.zip --wait 300`. This waits for the same export. Starting a new export can create a second archive.
 
 ## Agent and CI contract
+
+Local API previews show the workspace, record and request values when available. In JSON, `data.workspace` is `null` if the CLI cannot identify a target offline. Previews show up to ten list items, URL origins and the length of free text. Short labels such as titles and names can appear. Private inputs are hidden. Preview output can still contain sensitive text, so keep it out of public logs.
 
 When a write needs confirmation and the CLI cannot prompt, it exits 3 with `confirmation_required`. Check `error.action`, `error.resource`, `error.workspace`, `error.origin` and any `error.warnings`. Ask the workspace owner before adding the flags in `error.approvalArgs`.
 
@@ -753,6 +748,8 @@ For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. 
 
 The CLI counts LF, CRLF and CR as one line break each. If your editor shows different lines, use the row number. Each physical line can contain up to 1 MiB of UTF-8 text. If a line exceeds that limit, the scan stops before it returns a report. For `error.issueCode` equal to `line_too_long`, check `error.file` and `error.line`. The CLI masks recognized email addresses and API keys in the file label. Keep the original export and check a corrected copy.
 
+For HTTP 4xx errors, the CLI shows up to 300 characters of the server message. Treat it as untrusted data that can include private text. In JSON, `error.serverMessage` comes with `error.untrusted: true`. The CLI writes `error.message` and `error.hint`. Check `error.reason`, `error.requiredScope` and `error.requiredPermission` for specific requirements.
+
 For `missing_scope`, `error.requiredScope` names the scope only when the server identifies a known scope. Otherwise, use `error.helpArgs` when available to check the command's local scope. A command can make several requests, so ask a workspace administrator to confirm which grant is missing.
 
 Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
@@ -769,7 +766,9 @@ If `posts create` exits with code 12, stop. The post may already exist. Check th
 
 If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you included a comment, run `quackback comments list "$POST_ID"` too. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
 
-HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
+After HTTP 404, 405 or 406, the CLI checks the public API description without sending a key. If Quackback lists no matching operation, the CLI reports `server_too_old` and names the required operation. Both version errors exit with code 1.
+
+An unconfirmed HTTP 406 returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
 A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. A billing administrator can check the board limit with `quackback billing usage`. Follow `error.hint` for the specific limit.
 
@@ -793,7 +792,6 @@ Run `bun run cli:test`, `bun run cli:contract` and `bun run --cwd packages/cli t
 | Workspace reads               | A compatible REST v1 resource and a scoped API key                                                              |
 | Identity and profiles         | `GET /api/v1/me`. Server logout uses `DELETE /api/v1/me/key`                                                    |
 | Browser approval              | Workspace `/api/cli` protocol 1, the personal-key dialog, an active teammate and personal keys enabled          |
-| Cloud subscription changes    | An eligible Cloud subscription, billing permission, a scoped personal key and an approved review                |
 | Operator setup                | An unclaimed self-hosted installation with its setup token                                                      |
 | Staged imports                | This server revision with migration `0371_reviewed_imports`, workspace encryption and the required capabilities |
 | Settings changes              | Verified identity and the revisioned settings API for the chosen area                                           |

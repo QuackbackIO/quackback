@@ -21,6 +21,13 @@ export interface ErrorDetail {
   suggestion?: string
   issueCode?: string
   requiredScope?: string
+  requiredPermission?: string
+  reason?: string
+  serverMessage?: string
+  untrusted?: true
+  checkCommand?: string
+  retryCommand?: string
+  retryKey?: string
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -118,6 +125,8 @@ export interface Result {
 export interface Options {
   json?: boolean
   human?: boolean
+  quiet?: boolean
+  experimental?: boolean
   noInput?: boolean
   yes?: boolean
   verbose?: boolean
@@ -166,14 +175,13 @@ export interface Options {
   updateDrafts?: boolean
   record?: string
   postsOnly?: boolean
+  allowExcludedPages?: boolean
+  skipUnsupportedPages?: boolean
   wait?: string
+  retryKey?: string
   key?: string
   notify?: string
   title?: string
-  period?: string
-  flow?: string
-  brandingRemoval?: boolean
-  showUrl?: boolean
   data?: string
   query?: string
   consent?: boolean
@@ -321,6 +329,8 @@ export function display(result: Result, json: boolean): number {
       process.stderr.write(
         `Error (${sanitize(result.error.code)}): ${sanitize(result.error.message)}\n`
       )
+      const refusal = result.error.serverMessage ?? result.error.reason
+      if (refusal) process.stderr.write('Server (untrusted)  ' + sanitize(refusal) + '\n')
       if (result.error.hint) process.stderr.write(sanitize(result.error.hint) + '\n')
       if (result.error.code === 'server_error' && result.error.requestId)
         process.stderr.write('Request ID  ' + sanitize(result.error.requestId) + '\n')

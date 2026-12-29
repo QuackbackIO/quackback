@@ -1,8 +1,10 @@
+import { checkMarkdownImages } from './markdown-images'
 import { readFileBytes, decode, digest } from '../files'
 import { confirm } from '../prompt'
 import { yesOption, type Spec } from '../registry'
 import { object, Problem, failure, usage, sanitize, type Options, type Result } from '../result'
 import { target } from './plans'
+import { changelogCheck } from './recovery'
 import { uncertain } from './client'
 import { changelogNotice } from './notices'
 import { isId } from './types'
@@ -27,6 +29,7 @@ async function publish(opts: Options): Promise<Result> {
     usage('Supply 1–200,000 characters of Markdown text.')
   if (Buffer.byteLength(JSON.stringify({ key, title, content })) + 128 > 1024 * 1024)
     usage('The JSON request must fit within 1 MiB.')
+  checkMarkdownImages(content, 'publish')
   const payloadDigest = digest(
     JSON.stringify(silent ? ['v2', title, content, 'silent'] : ['v1', title, content])
   )
@@ -83,13 +86,18 @@ async function publish(opts: Options): Promise<Result> {
         { ...error.details, retryable: false }
       )
     if (error.exit !== 12) throw error
+    const check = 'quackback ' + changelogCheck + client.profileFlag
     return {
       data: { key, payloadDigest },
       exit: 12,
       meta: destination,
       error: {
         ...error.toJSON(),
-        hint: 'Retry this exact title, file, notification choice and key in the same workspace to recover the original receipt.',
+        checkCommand: check,
+        hint:
+          `Run ${check} to check the release. ` +
+          (silent ? '' : 'A different key can send notifications again. ') +
+          'Retry this exact title, file, notification choice and key in the same workspace to recover the original receipt.',
       },
     }
   }

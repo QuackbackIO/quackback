@@ -179,7 +179,10 @@ function visit(address: string, opts: Options) {
   process.stderr.write(
     (opts.manual ? 'Open in your browser' : 'Opening in your browser') + '\n  ' + address + '\n'
   )
-  if (opts.manual) return
+  if (!opts.manual) openBrowser(address)
+}
+
+export function openBrowser(address: string) {
   const [executable, args]: [string, string[]] =
     process.platform === 'darwin'
       ? ['/usr/bin/open', [address]]

@@ -1322,27 +1322,6 @@
     "pagination": "none",
     "via": "billing usage"
   },
-  "POST /billing/reviews": {
-    "effect": "stage",
-    "scope": "write:billing",
-    "permission": "billing.manage (personal key only)",
-    "pagination": "none",
-    "dedicated": "billing upgrade"
-  },
-  "GET /billing/reviews/{reviewId}": {
-    "effect": "read",
-    "scope": "write:billing",
-    "permission": "billing.manage (personal key only)",
-    "pagination": "none",
-    "via": "billing review"
-  },
-  "POST /billing/changes": {
-    "effect": "write",
-    "scope": "write:billing",
-    "permission": "billing.manage (personal key only)",
-    "pagination": "none",
-    "dedicated": "billing apply"
-  },
   "GET /ai/documents": {
     "effect": "read",
     "scope": "read:feedback",
@@ -4523,34 +4502,6 @@
     "permission": "billing.manage",
     "pagination": "none",
     "command": "billing limits"
-  },
-  "PUT /billing/limits/board": {
-    "effect": "write",
-    "scope": "write:billing",
-    "permission": "billing.manage",
-    "pagination": "none",
-    "command": "billing keep-board"
-  },
-  "PUT /billing/limits/seats": {
-    "effect": "write",
-    "scope": "write:billing",
-    "permission": "billing.manage",
-    "pagination": "none",
-    "command": "billing keep-seats"
-  },
-  "PUT /billing/limits/components": {
-    "effect": "write",
-    "scope": "write:billing",
-    "permission": "billing.manage",
-    "pagination": "none",
-    "command": "billing keep-components"
-  },
-  "PUT /billing/limits/domains": {
-    "effect": "write",
-    "scope": "write:billing",
-    "permission": "billing.manage",
-    "pagination": "none",
-    "command": "billing keep-domains"
   },
   "GET /workspace/limits": {
     "effect": "read",
