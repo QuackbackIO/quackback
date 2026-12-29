@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Aplikace",
   "oauthDevice.ready.subtitle": "se chce přihlásit vaším jménem",
   "oauthDevice.ready.codeLabel": "Kód zobrazený na vašem zařízení",
+  "oauthDevice.ready.requestedFrom": "Žádost ze zařízení: {device}",
   "oauthDevice.ready.warning": "Schvalte jen v případě, že přihlášení pochází od vás a kód se shoduje. Kdokoli s tímto kódem může jednat vaším jménem.",
   "oauthDevice.ready.stayTitle": "Neodhlašovat",
   "oauthDevice.ready.stayHint": "Aplikace {client} si bude moci obnovit přístup, aniž by se znovu ptala",

@@ -12,6 +12,7 @@ import { incrementBucket } from '@/lib/server/utils/rate-bucket'
 import { requireSettingsCached } from '@/lib/server/domains/settings/settings.helpers'
 import { isPausedTeamSeat } from '@/lib/server/domains/plan-limits/plan-limits.seats'
 import { hostingOf, keyPolicy } from '@/lib/server/domains/api/hosting'
+import { stripInvisible } from '@/lib/shared/files/file-name'
 import { isTeamMember, type Role } from '@/lib/shared/roles'
 import { type PersonalKeyRequest, personalKeyRequest } from '@/lib/shared/personal-key-request'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
@@ -25,16 +26,20 @@ const PREFIX = 'cli:login:'
 const WAIT = PREFIX + 'waiting:'
 const READY = PREFIX + 'approved:'
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+const deviceName = z
+  .string()
+  .transform((name) => stripInvisible(name).trim())
+  .refine((name) => Array.from(name).length <= 60)
 const device = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('begin') }),
+  z.strictObject({ action: z.literal('begin'), device: deviceName.optional() }),
   z.strictObject({
     action: z.literal('exchange'),
     deviceCode: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
   }),
 ])
-const approval = z.object({
-  host: z.string(),
-  workspaceId: z.string(),
+const binding = z.object({ host: z.string(), workspaceId: z.string() })
+const waiting = binding.extend({ device: deviceName.optional() })
+const approval = binding.extend({
   sid: z.string(),
   principalId: z.string(),
   options: personalKeyRequest,
@@ -66,7 +71,7 @@ async function throttle(request: Request, reason: string, maximum: number) {
 
 // Only the CLI receives the high-entropy secret. The browser enters a second
 // code and cannot read the secret. No personal key exists before exchange.
-async function begin(request: Request) {
+async function begin(request: Request, device?: string) {
   if (!(await personalKeysAllowed())) return unavailable()
   const workspace = await requireSettingsCached()
   const host = hostname(request)
@@ -82,7 +87,7 @@ async function begin(request: Request) {
   await db.insert(verification).values({
     id: PREFIX + digest(code),
     identifier: WAIT + digest(deviceCode),
-    value: JSON.stringify({ host, workspaceId: workspace.id }),
+    value: JSON.stringify({ host, workspaceId: workspace.id, device }),
     expiresAt: new Date(now + TTL_SECONDS * 1000),
   })
   return reply({
@@ -94,14 +99,7 @@ async function begin(request: Request) {
   })
 }
 
-// Only the signed-in personal-key page can approve a terminal. No callback URL,
-// key grants or role can be supplied by an anonymous CLI request.
-export async function approveCliLogin(
-  request: Request,
-  auth: AuthContext,
-  userCode: string,
-  options: PersonalKeyRequest
-) {
+async function browserSession(auth: AuthContext, userCode: string) {
   const code = userCode.trim().toUpperCase().replace('-', '')
   const current = await getRequestSession()
   if (
@@ -110,7 +108,55 @@ export async function approveCliLogin(
     current.user.id !== auth.user.id ||
     !/^[A-HJ-NP-Z2-9]{10}$/.test(code)
   )
-    return { ok: false, code: 'INVALID_CODE' } as const
+    return null
+  return { id: PREFIX + digest(code), sid: current.session.id }
+}
+
+function readWaiting(value: string, host: string, workspaceId: string) {
+  const pending = waiting.parse(JSON.parse(value))
+  return pending.host === host && pending.workspaceId === workspaceId ? pending : null
+}
+
+async function pendingLogin(request: Request, auth: AuthContext, id: string) {
+  const [row] = await db
+    .select()
+    .from(verification)
+    .where(
+      and(
+        eq(verification.id, id),
+        gt(verification.expiresAt, new Date()),
+        like(verification.identifier, WAIT + '%')
+      )
+    )
+    .limit(1)
+  if (!row) return null
+  const pending = readWaiting(row.value, hostname(request), auth.settings.id)
+  return pending && { row, pending }
+}
+
+export async function previewCliLogin(request: Request, auth: AuthContext, userCode: string) {
+  const browser = await browserSession(auth, userCode)
+  if (!browser) return { ok: false, code: 'INVALID_CODE' } as const
+  if (await throttle(request, 'preview', 12)) return { ok: false, code: 'RATE_LIMITED' } as const
+  const login = await pendingLogin(request, auth, browser.id)
+  if (!login) return { ok: false, code: 'INVALID_CODE' } as const
+  return {
+    ok: true,
+    device: login.pending.device || null,
+    startedAt: login.row.createdAt.toISOString(),
+  } as const
+}
+
+// Only the signed-in personal-key page can approve a terminal. No callback URL,
+// key grants or role can be supplied by an anonymous CLI request.
+export async function approveCliLogin(
+  request: Request,
+  auth: AuthContext,
+  userCode: string,
+  options: PersonalKeyRequest
+) {
+  const browser = await browserSession(auth, userCode)
+  if (!browser) return { ok: false, code: 'INVALID_CODE' } as const
   if (await throttle(request, 'approve', 12)) return { ok: false, code: 'RATE_LIMITED' } as const
 
   // Only the signed-in browser gets advice about its own key policy or grants.
@@ -122,35 +168,25 @@ export async function approveCliLogin(
     if (error instanceof ForbiddenError) return { ok: false, code: 'INVALID' } as const
     throw error
   }
-  const host = hostname(request)
-  const binding = { host, workspaceId: auth.settings.id }
-  const id = PREFIX + digest(code)
-  const pending = and(
-    eq(verification.id, id),
-    eq(verification.value, JSON.stringify(binding)),
-    gt(verification.expiresAt, new Date()),
-    like(verification.identifier, WAIT + '%')
-  )
-  const [row] = await db
-    .select({ identifier: verification.identifier })
-    .from(verification)
-    .where(pending)
-    .limit(1)
-  if (!row) return { ok: false, code: 'INVALID_CODE' } as const
+  const login = await pendingLogin(request, auth, browser.id)
+  if (!login) return { ok: false, code: 'INVALID_CODE' } as const
+  const { row, pending } = login
   const approved = await db
     .update(verification)
     .set({
       identifier: READY + row.identifier.slice(WAIT.length),
       value: JSON.stringify({
-        ...binding,
-        sid: current.session.id,
+        host: pending.host,
+        workspaceId: pending.workspaceId,
+        sid: browser.sid,
         principalId: auth.principal.id,
         options,
       }),
     })
     .where(
       and(
-        pending,
+        eq(verification.id, row.id),
+        eq(verification.value, row.value),
         eq(verification.identifier, row.identifier),
         gt(verification.expiresAt, new Date())
       )
@@ -211,7 +247,7 @@ async function exchange(request: Request, deviceCode: string) {
   const workspace = await requireSettingsCached()
   const host = hostname(request)
   if (row)
-    return row.value === JSON.stringify({ host, workspaceId: workspace.id })
+    return readWaiting(row.value, host, workspace.id)
       ? reply({ status: 'pending' }, 202)
       : expired()
   // Delete and return the grant as a single operation, including across workers.
@@ -259,7 +295,7 @@ export async function cliEndpoint(request: Request) {
     if (!result.success) return reply({ error: 'bad_request' }, 400)
     if (result.data.action === 'begin') {
       if (await throttle(request, 'begin', 10)) return reply({ error: 'rate_limited' }, 429)
-      return await begin(request)
+      return await begin(request, result.data.device)
     }
     return await exchange(request, result.data.deviceCode)
   } catch (error) {

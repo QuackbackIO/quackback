@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Una aplicació",
   "oauthDevice.ready.subtitle": "vol iniciar la sessió en nom teu",
   "oauthDevice.ready.codeLabel": "Codi que es mostra al dispositiu",
+  "oauthDevice.ready.requestedFrom": "Sol·licitud des de: {device}",
   "oauthDevice.ready.warning": "Aprova-ho només si ho has començat tu i el codi coincideix. Qui tingui el codi podrà actuar en nom teu.",
   "oauthDevice.ready.stayTitle": "Mantén la sessió iniciada",
   "oauthDevice.ready.stayHint": "Permet que {client} renovi l’accés sense tornar-ho a demanar",
