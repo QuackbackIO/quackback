@@ -222,6 +222,16 @@ registerPath('/me', {
               data: z.object({
                 workspaceId: TypeIdSchema,
                 workspaceName: z.string().optional(),
+                api: z
+                  .object({
+                    revision: z.number().int().positive(),
+                    appVersion: z.string(),
+                    minCliVersion: z.string(),
+                  })
+                  .describe(
+                    'API revision, running server version and oldest supported CLI version. Older servers can omit these details.'
+                  )
+                  .optional(),
                 assetUploadLimits: z
                   .object({
                     maxImageBytes: z.number().int().positive().optional(),
