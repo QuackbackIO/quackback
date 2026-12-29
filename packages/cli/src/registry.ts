@@ -58,17 +58,23 @@ const exits = {
   12: 'outcome_unknown',
   13: 'pending',
 }
+function summary(spec: Spec) {
+  return { path: spec.path.split(' '), description: spec.description, effect: spec.effect }
+}
+
+function globalFlags(root: Command) {
+  return root.options.map((o) => ({ flag: o.flags, description: o.description }))
+}
+
 function describe(spec: Spec, root: Command) {
   return {
-    path: spec.path.split(' '),
-    description: spec.description,
-    effect: spec.effect,
+    ...summary(spec),
     arguments: spec.args ?? '',
     ...(spec.argumentHint ? { argumentHint: spec.argumentHint } : {}),
     stdin: spec.path === 'auth login' ? 'token with --with-token' : (spec.stdin ?? 'none'),
     ...(spec.operation ? { operation: spec.operation } : {}),
     flags: (spec.options ?? []).map(([flag, description]) => ({ flag, description })),
-    globalFlags: root.options.map((o) => ({ flag: o.flags, description: o.description })),
+    globalFlags: globalFlags(root),
     scope: spec.scope ?? null,
     permission: spec.permission ?? null,
     output: {
@@ -94,51 +100,100 @@ function pluralOf(word: string) {
   return word + (/(?:s|x|ch|sh)$/.test(word) ? 'es' : 's')
 }
 
+const synonyms = new Map<string, string[]>([
+  ['setup', ['connect', 'create', 'configure']],
+  ['connect', ['authorize']],
+  ['install', ['connect', 'authorize', 'installation']],
+  ['remove', ['delete', 'revoke', 'disconnect']],
+  ['delete', ['remove', 'revoke', 'disconnect']],
+  ['ban', ['block']],
+  ['close', ['resolve', 'end']],
+  ['end', ['cancel', 'close']],
+  ['disable', ['disconnect', 'off']],
+  ['open', ['get', 'reopen']],
+  ['unread', ['unreadcount']],
+  ['find', ['list', 'search']],
+  ['csv', ['spreadsheet', 'table']],
+  ['edit', ['update']],
+  ['make', ['create']],
+  ['write', ['create']],
+  ['respond', ['reply']],
+  ['compare', ['diff']],
+  ['people', ['users', 'members']],
+])
+
+const destructiveVerbs = new Set(
+  wordsIn(`end close resolve undo dismiss replace keep reset delete remove revoke disconnect
+    purge cancel clear rotate unpublish archive block disable discard reject merge unmerge
+    unlink downgrade`)
+)
+
 // Keep flags and scopes intact. Also match their individual words, so "connect"
 // isn't a hit for "disconnect" and "ai" doesn't appear in "email".
-function searchScore(spec: Spec, words: string[], phrase: string, literal: string, show: boolean) {
-  if (!words.length) return 0
-  if (spec.path === literal) return Number.MAX_SAFE_INTEGER
-  if (spec.path.replaceAll('-', ' ') === literal) return Number.MAX_SAFE_INTEGER - 1
-  if (spec.path === phrase) return Number.MAX_SAFE_INTEGER - 2
+function searchEntry(spec: Spec) {
   const path = spec.path.split(' ')
   const parts = path.flatMap((part) => part.split('-'))
   const keywords = wordsIn(spec.keywords ?? '')
+  const targets = new Set([...path, ...parts, ...keywords])
+  const raw = /^api (get|post|put|patch|delete)$/.test(spec.path)
   const text = [
     spec.path,
     spec.keywords,
     spec.description,
     spec.scope,
-    spec.permission,
     ...(spec.fields ?? []),
-    ...(spec.options?.map(([flag]) => flag + ' ' + flag.replace(/^--/, '')) ?? []),
+    ...(spec.options?.flatMap(([flag]) => {
+      const name = flag.split(' ')[0]!
+      return [name, name.replace(/^--/, '')]
+    }) ?? []),
   ].join(' ')
-  const terms = wordsIn(text + ' ' + text.replace(/[-_:]/g, ' '))
-  // "Show me my exports" should prefer the list over creating a new export.
-  let score = show && path[1] === 'list' ? 4 : 0
-  for (const word of words) {
-    const plural = pluralOf(word)
-    if (path.includes(word)) score += 9
-    else if (path.includes(plural)) score += 8
-    else if (
-      parts.includes(word) ||
-      (word === 'edit' && path[1] === 'update') ||
-      (word === 'make' && path[1] === 'create')
-    )
-      score += 7
-    else if (parts.includes(plural) || keywords.includes(word)) score += 6
-    else if (terms.includes(word)) score += 2
-    else if (word.length >= 3 && terms.some((t) => t.startsWith(word))) score += 1
-    else return -1
+  const terms = new Set([
+    ...wordsIn(text + ' ' + text.replace(/[-_:]/g, ' ')),
+    ...(spec.permission ? [spec.permission.toLowerCase(), ...wordsIn(spec.permission)] : []),
+  ])
+  const read = spec.effect === 'read' || spec.effect === 'offline'
+  const destructive = !read && path[1]?.split('-').find((verb) => destructiveVerbs.has(verb))
+  return { spec, path, parts, keywords, targets, terms, read, destructive, raw }
+}
+type Entry = ReturnType<typeof searchEntry>
+
+function searchScore({ path, parts, terms, keywords, targets, destructive }: Entry, word: string) {
+  const plural = pluralOf(word)
+  if (path.includes(word) || destructive === word) return 9
+  if (path.includes(plural)) return 8
+  if (parts.includes(word)) return 7
+  // Without a second target, "remove user" still means deleting the user.
+  if (word === 'remove' && keywords.includes(word)) return 4
+  if (parts.includes(plural) || keywords.includes(word)) return 6
+  for (const synonym of synonyms.get(word) ?? []) {
+    if (targets.has(synonym)) return 5
+    if (terms.has(synonym)) return 2
   }
-  return score
+  if (terms.has(word)) return 2
+  if (word.length >= 3) for (const term of terms) if (term.startsWith(word)) return 1
+  return 0
 }
 
-function rank(specs: Spec[], query: string) {
+// Break ties for unknown words by the number of adjacent letter pairs in common.
+function similarity(word: string, part: string) {
+  let pairs = 0
+  for (let i = 1; i < part.length; i++) if (word.includes(part.slice(i - 1, i + 1))) pairs++
+  return pairs / (word.length + part.length)
+}
+
+function rank(entries: Entry[], query: string) {
   const terms = wordsIn(query)
   if (terms[0] === 'quackback' && terms.length > 1) terms.shift()
   const literal = terms.join(' ')
-  const task = terms.filter(
+  const task = wordsIn(
+    literal
+      .replace(/\bset up\b/g, 'setup')
+      .replace(/\bturn off\b/g, 'disable')
+      .replace(/\b(log|sign) out\b/g, '$1out')
+      .replace(/\bsign in\b(?! (methods|domains))/, 'signin')
+      .replace(/(?<!\bemail )\blog in\b/, 'login')
+      .replace(/ list of\b/, '')
+  ).filter(
     (t) =>
       !/^(?:how|do|does|i|am|is|can|could|the|a|an|my|our|please|to|from|in|on|by|with|for|quackback|me|show)$/.test(
         t
@@ -146,22 +201,64 @@ function rank(specs: Spec[], query: string) {
   )
   const words = task.length ? task : terms
   const phrase = words.join(' ')
+  const show = (terms[0] === 'show' && !terms.includes('how')) || words[0] === 'unread'
+  const targets = words.filter(
+    (word) => !destructiveVerbs.has(word) && !/^(or|and|it|all|everything|right|now)$/.test(word)
+  )
+  const verb = words.find((word) => destructiveVerbs.has(word))
+  const actions = (verb ? [verb] : words).flatMap((word) => [word, ...(synonyms.get(word) ?? [])])
+  if (verb === 'undo') actions.push(...words.map((word) => 'un' + word))
+  const matches = entries.map((entry) => {
+    const { spec, path, destructive } = entry
+    const exact = spec.path === literal || spec.path.replaceAll('-', ' ') === literal
+    // Require an explicit verb and its target before suggesting a destructive change.
+    const allowed =
+      exact ||
+      entry.read ||
+      (!destructive && !verb) ||
+      (!show &&
+        (destructive ? actions.includes(destructive) : verb && entry.terms.has(verb)) &&
+        targets.some((word) => entry.targets.has(word) || entry.targets.has(pluralOf(word))))
+    const list = words[0] === 'open' && words.includes(path[0]!)
+    const score = path[1] === 'list' ? (list ? 16 : show ? 6 : 0) : 0
+    return { spec, entry, allowed, exact, score, hits: 0 }
+  })
+  for (const word of words) {
+    const scores = matches.map(({ entry }) => searchScore(entry, word))
+    const frequency = scores.filter(Boolean).length
+    // Inverse document frequency gives rare terms more weight than common verbs.
+    const weight = 1 + Math.log((entries.length + 1) / (frequency + 1)) / 6
+    for (const [i, match] of matches.entries()) {
+      const points = scores[i]!
+      if (points) match.hits++
+      match.score += (points || -2) * weight
+    }
+  }
+  // An explicit action and target suffice even with extra words in the question.
+  const closest = !matches.some(
+    (m) => m.allowed && (m.exact || m.entry.destructive || m.hits > words.length / 2)
+  )
+  if (closest) {
+    for (const m of matches)
+      for (const word of words)
+        m.score += Math.max(...m.entry.path.map((part) => similarity(word, part)))
+  }
   // "Show unread tickets" asks for a read. "tickets unread" marks a ticket unread.
-  const show = terms[0] === 'show' && !terms.includes('how')
-  const readOnly = (spec: Spec) => spec.effect === 'read' || spec.effect === 'offline'
-  return specs
-    .map((spec) => ({ spec, score: searchScore(spec, words, phrase, literal, show) }))
-    .filter((x) => x.score >= 0)
-    .sort((a, b) => {
-      if (show || words[0] === 'list') {
-        const preferRead = Number(readOnly(b.spec)) - Number(readOnly(a.spec))
-        if (preferRead) return preferRead
-      }
-      return b.score - a.score
-    })
+  const preferRead = show || words[0] === 'list'
+  const ranked = matches.filter((m) => (closest ? m.entry.read : m.allowed && (m.exact || m.hits)))
+  const best = Math.max(...ranked.map((m) => m.hits))
+  const preferred = (m: (typeof ranked)[number]) => m.entry.read && m.hits >= best - 1
+  ranked.sort((a, b) => {
+    if (a.exact !== b.exact) return a.exact ? -1 : 1
+    if (a.entry.raw !== b.entry.raw) return a.entry.raw ? 1 : -1
+    if (preferRead && preferred(a) !== preferred(b)) return preferred(a) ? -1 : 1
+    return Number(b.spec.path === phrase) - Number(a.spec.path === phrase) || b.score - a.score
+  })
+  return { matches: ranked, closest }
 }
 
 export function discovery(specs: Spec[], root: Command): Spec {
+  let entries: Entry[] | undefined
   return {
     path: 'commands',
     args: '[path...]',
@@ -201,25 +298,28 @@ export function discovery(specs: Spec[], root: Command): Spec {
         return { data, human }
       }
       const query = opts.search ?? ''
-      // Prefer "login" for "log in", but keep other phrases such as "sign in methods".
-      const joined = query.replace(/\b(log|sign)\s+(in|out)\b/gi, '$1$2')
-      const candidates = group.length ? group : specs
-      let matches = rank(candidates, joined)
-      if (!matches.length && joined !== query) matches = rank(candidates, query)
-      const selected = wordsIn(query).length ? matches.slice(0, 5) : matches
+      const search = wordsIn(query).length > 0
+      const index = !search && !group.length
+      const { matches, closest } = search
+        ? rank((entries ??= specs.map(searchEntry)), query)
+        : { matches: (group.length ? group : specs).map((spec) => ({ spec })), closest: false }
+      const selected = search ? matches.slice(0, closest ? 3 : 5) : matches
       return {
-        data: selected.map(({ spec }) => describe(spec, root)),
-        meta: { matches: matches.length },
+        data: selected.map(({ spec }) => (index ? summary(spec) : describe(spec, root))),
+        meta: {
+          matches: closest ? 0 : matches.length,
+          ...(closest ? { closest: true } : {}),
+          ...(index ? { globalFlags: globalFlags(root), exitCodes: exits } : {}),
+        },
         get human() {
-          if (!selected.length)
-            return 'No matching commands. Try fewer keywords or run quackback commands to list them all.'
           const lines = selected.map(({ spec }) =>
             [
               labelled('', [spec.path, spec.effect, spec.scope].filter(Boolean).join(' · ')),
               labelled('', spec.description, 2),
             ].join('\n')
           )
-          if (selected.length < matches.length)
+          if (closest) lines.unshift('No good match. These are the three closest commands.')
+          else if (selected.length < matches.length)
             lines.push(
               labelled(
                 '',
