@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "En app",
   "oauthDevice.ready.subtitle": "vill logga in som du",
   "oauthDevice.ready.codeLabel": "Koden som visas på din enhet",
+  "oauthDevice.ready.requestedFrom": "Begäran från: {device}",
   "oauthDevice.ready.warning": "Godkänn bara om du själv har startat det här och koden stämmer. Den som har koden kan agera som du.",
   "oauthDevice.ready.stayTitle": "Förbli inloggad",
   "oauthDevice.ready.stayHint": "Låt {client} förnya åtkomsten utan att fråga igen",

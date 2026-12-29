@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Aplikacija",
   "oauthDevice.ready.subtitle": "želi se prijaviti kao vi",
   "oauthDevice.ready.codeLabel": "Kod prikazan na vašem uređaju",
+  "oauthDevice.ready.requestedFrom": "Zahtjev s uređaja: {device}",
   "oauthDevice.ready.warning": "Odobrite samo ako ste ovo sami pokrenuli i ako se kod podudara. Ko god ima kod, može djelovati u vaše ime.",
   "oauthDevice.ready.stayTitle": "Zadrži prijavu",
   "oauthDevice.ready.stayHint": "Dozvoli da {client} obnavlja pristup bez ponovnog pitanja",

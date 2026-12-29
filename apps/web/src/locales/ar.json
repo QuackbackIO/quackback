@@ -2870,6 +2870,7 @@
   "oauthDevice.unnamedClient": "تطبيق",
   "oauthDevice.ready.subtitle": "يريد تسجيل الدخول بحسابك",
   "oauthDevice.ready.codeLabel": "الرمز الظاهر على جهازك",
+  "oauthDevice.ready.requestedFrom": "طُلب تسجيل الدخول من: {device}",
   "oauthDevice.ready.warning": "وافق فقط إذا بدأت هذه العملية بنفسك وكان الرمز مطابقًا. يمكن لأي شخص يملك الرمز أن يتصرف باسمك.",
   "oauthDevice.ready.stayTitle": "البقاء مسجّلًا للدخول",
   "oauthDevice.ready.stayHint": "السماح لـ {client} بتجديد الوصول دون سؤالك مجددًا",

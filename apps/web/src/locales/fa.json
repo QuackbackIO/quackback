@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "یک برنامه",
   "oauthDevice.ready.subtitle": "می‌خواهد به‌جای شما وارد شود",
   "oauthDevice.ready.codeLabel": "کد نمایش‌داده‌شده در دستگاه شما",
+  "oauthDevice.ready.requestedFrom": "درخواست از: {device}",
   "oauthDevice.ready.warning": "فقط در صورتی تأیید کنید که خودتان این کار را شروع کرده‌اید و کد مطابقت دارد. هر کس این کد را داشته باشد می‌تواند به‌جای شما عمل کند.",
   "oauthDevice.ready.stayTitle": "وارد بمانید",
   "oauthDevice.ready.stayHint": "اجازه دهید {client} بدون پرسیدن دوباره، دسترسی را تمدید کند",

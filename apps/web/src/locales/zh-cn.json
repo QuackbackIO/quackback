@@ -2870,6 +2870,7 @@
   "oauthDevice.unnamedClient": "一个应用",
   "oauthDevice.ready.subtitle": "想以你的身份登录",
   "oauthDevice.ready.codeLabel": "设备上显示的代码",
+  "oauthDevice.ready.requestedFrom": "请求来自：{device}",
   "oauthDevice.ready.warning": "仅当这是你自己发起的并且代码一致时才批准。任何持有该代码的人都可以代表你操作。",
   "oauthDevice.ready.stayTitle": "保持登录",
   "oauthDevice.ready.stayHint": "允许 {client} 无需再次询问即可刷新访问权限",

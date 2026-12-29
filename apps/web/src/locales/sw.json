@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Programu",
   "oauthDevice.ready.subtitle": "inataka kuingia kama wewe",
   "oauthDevice.ready.codeLabel": "Msimbo unaoonyeshwa kwenye kifaa chako",
+  "oauthDevice.ready.requestedFrom": "Ombi kutoka: {device}",
   "oauthDevice.ready.warning": "Idhinisha tu ikiwa wewe mwenyewe ndiye uliyeanzisha hili na msimbo unalingana. Yeyote aliye na msimbo anaweza kutenda kama wewe.",
   "oauthDevice.ready.stayTitle": "Endelea kuwa umeingia",
   "oauthDevice.ready.stayHint": "Ruhusu {client} isasishe ufikiaji bila kuuliza tena",

@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Isang application",
   "oauthDevice.ready.subtitle": "gustong mag-sign in bilang ikaw",
   "oauthDevice.ready.codeLabel": "Code na ipinapakita sa iyong device",
+  "oauthDevice.ready.requestedFrom": "Kahilingan mula sa: {device}",
   "oauthDevice.ready.warning": "Aprubahan lang kung ikaw mismo ang nagsimula nito at tugma ang code. Puwedeng kumilos bilang ikaw ang sinumang may hawak ng code.",
   "oauthDevice.ready.stayTitle": "Manatiling naka-sign in",
   "oauthDevice.ready.stayHint": "Payagan ang {client} na i-refresh ang access nang hindi na nagtatanong ulit",

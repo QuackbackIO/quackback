@@ -2775,6 +2775,7 @@
   "oauthDevice.unnamedClient": "Ilova",
   "oauthDevice.ready.subtitle": "sizning nomingizdan kirmoqchi",
   "oauthDevice.ready.codeLabel": "Qurilmangizda koʻrsatilgan kod",
+  "oauthDevice.ready.requestedFrom": "Soʻrov yuborgan qurilma: {device}",
   "oauthDevice.ready.warning": "Faqat buni oʻzingiz boshlagan boʻlsangiz va kod mos kelsa, ruxsat bering. Kim kodga ega boʻlsa, sizning nomingizdan harakat qila oladi.",
   "oauthDevice.ready.stayTitle": "Tizimda qolish",
   "oauthDevice.ready.stayHint": "{client} ilovasiga qayta soʻramasdan ruxsatni yangilashga imkon berish",
