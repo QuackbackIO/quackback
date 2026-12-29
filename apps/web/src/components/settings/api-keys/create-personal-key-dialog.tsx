@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { defineMessage, defineMessages, useIntl, type MessageValue } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
 import { AccessChip, DomainAccessPicker } from '@/components/domain-access-picker'
@@ -48,6 +48,10 @@ import {
 const cliMessages = defineMessages({
   enter: { id: 'oauthDevice.enter.title', defaultMessage: 'Enter the code from your device' },
   code: { id: 'oauthDevice.ready.codeLabel', defaultMessage: 'Code shown on your device' },
+  requestedFrom: defineMessage<{ device: MessageValue }>({
+    id: 'oauthDevice.ready.requestedFrom',
+    defaultMessage: 'Requested from: {device}',
+  }),
   warning: {
     id: 'oauthDevice.ready.warning',
     defaultMessage:
@@ -153,13 +157,41 @@ export function CreatePersonalKeyDialog({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
-  const [name, setName] = useState(cli ? CLI_CLIENT_NAME : '')
+  const [editedName, setName] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ device: string | null; startedAt: string } | null>(null)
+  const suggestedName = preview?.device ? `${CLI_CLIENT_NAME} (${preview.device})` : CLI_CLIENT_NAME
+  const name = editedName ?? (cli ? suggestedName : '')
   const [code, setCode] = useState('')
   const [approved, setApproved] = useState(false)
-  const codeValid = !cli || /^[A-HJ-NP-Z2-9]{5}-?[A-HJ-NP-Z2-9]{5}$/i.test(code.trim())
+  const codeValid = !cli || preview !== null
   const [levels, setLevels] = useState<DomainAccessLevels>(defaultLevels)
   const [expiry, setExpiry] = useState<PersonalKeyExpiry>(DEFAULT_PERSONAL_KEY_EXPIRY)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!cli || !open || !/^[A-HJ-NP-Z2-9]{5}-?[A-HJ-NP-Z2-9]{5}$/i.test(code.trim())) return
+    let current = true
+    async function loadPreview() {
+      try {
+        const { previewCliLoginFn } = await import('@/lib/server/functions/cli-login')
+        const result = await previewCliLoginFn({ data: { userCode: code.trim() } })
+        if (!current) return
+        if (result.ok) setPreview(result)
+        else
+          setError(
+            intl.formatMessage(
+              result.code === 'RATE_LIMITED' ? cliMessages.rateLimited : cliMessages.invalid
+            )
+          )
+      } catch {
+        if (current) setError(intl.formatMessage(m.failed))
+      }
+    }
+    void loadPreview()
+    return () => {
+      current = false
+    }
+  }, [cli, open, code, intl])
 
   const [accountLevel, setAccountLevel] = useState<'read' | 'readWrite' | null>(null)
   const [exportLevel, setExportLevel] = useState<'read' | 'readWrite' | null>(null)
@@ -214,7 +246,8 @@ export function CreatePersonalKeyDialog({
   const expiresAt = personalKeyExpiresAt(expiry)
 
   const reset = () => {
-    setName(cli ? CLI_CLIENT_NAME : '')
+    setName(null)
+    setPreview(null)
     setCode('')
     setApproved(false)
     setLevels(defaultLevels())
@@ -323,7 +356,11 @@ export function CreatePersonalKeyDialog({
                 <Input
                   id="cli-user-code"
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => {
+                    setCode(e.target.value)
+                    setPreview(null)
+                    setError(null)
+                  }}
                   placeholder={CLI_CODE_MASK}
                   autoComplete="off"
                   autoCapitalize="characters"
@@ -335,6 +372,22 @@ export function CreatePersonalKeyDialog({
                   autoFocus
                   className="font-mono uppercase tracking-wider"
                 />
+                {preview && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {preview.device && (
+                      <>
+                        {intl.formatMessage(cliMessages.requestedFrom, {
+                          device: <bdi>{preview.device}</bdi>,
+                        })}
+                        {' · '}
+                      </>
+                    )}
+                    <LocalDate
+                      date={preview.startedAt}
+                      options={{ dateStyle: 'short', timeStyle: 'short' }}
+                    />
+                  </p>
+                )}
               </div>
             )}
             <div className="space-y-2">

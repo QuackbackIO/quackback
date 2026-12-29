@@ -54,7 +54,8 @@ scopes. The billing routes also check key kind and the creator's current
 
 The `KEY_IDENTITY` classification covers `GET /me` and `GET /me/permissions`.
 Both require a verified key with a general API grant and report only that
-key’s own authority. They remain separate from workspace data reads.
+key’s own authority. It also covers `DELETE /me/key`, which lets a verified
+key revoke itself even if it has no scopes or permissions.
 
 ## The CI gates
 

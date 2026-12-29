@@ -20,6 +20,13 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it('documents self-revocation without accepting a target key', () => {
+    const operation = paths?.['/me/key']?.delete
+    expect(response('delete', '/me/key', 200)).toEqual(response('delete', '/keys/{keyId}', 200))
+    expect(operation?.parameters ?? []).toEqual([])
+    expect(operation?.requestBody).toBeUndefined()
+  })
+
   it('reports whether the workspace accepts subscription changes in GET /me', () => {
     expect(response('get', '/me', 200)).toMatchObject({
       properties: {

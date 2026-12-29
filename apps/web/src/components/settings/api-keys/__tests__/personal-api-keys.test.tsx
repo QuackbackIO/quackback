@@ -7,8 +7,15 @@ import userEvent from '@testing-library/user-event'
 import { loadAreaMessages, loadPortalMessages } from '@/lib/shared/i18n'
 import type { ApiKey } from '@/lib/shared/types'
 
-const { createMine, approve } = vi.hoisted(() => ({ createMine: vi.fn(), approve: vi.fn() }))
-vi.mock('@/lib/server/functions/cli-login', () => ({ approveCliLoginFn: approve }))
+const { createMine, approve, preview } = vi.hoisted(() => ({
+  createMine: vi.fn(),
+  approve: vi.fn(),
+  preview: vi.fn(),
+}))
+vi.mock('@/lib/server/functions/cli-login', () => ({
+  approveCliLoginFn: approve,
+  previewCliLoginFn: preview,
+}))
 
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: vi.fn() }),
@@ -260,6 +267,54 @@ describe('CreatePersonalKeyDialog', () => {
     expect(screen.getByRole('button', { name: 'Feedback DE: Lesen' })).toBeInTheDocument()
   })
 
+  it('requires a valid preview before approval and clears the error when the code changes', async () => {
+    preview.mockResolvedValueOnce({ ok: false, code: 'INVALID_CODE' })
+    wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+    const input = screen.getByLabelText('Code shown on your device')
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
+    fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not valid.')
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows untrusted device text and local start time and lets the teammate edit the suggested name', async () => {
+    const startedAt = '2026-04-02T10:15:00.000Z'
+    preview.mockResolvedValueOnce({ ok: true, device: '<b>Desk</b>', startedAt })
+    wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+    const input = screen.getByLabelText('Code shown on your device')
+    fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
+    const name = await screen.findByDisplayValue('Quackback CLI (<b>Desk</b>)')
+    const line = screen.getByText(/Requested from:/)
+    expect(line).toHaveTextContent('Requested from: <b>Desk</b>')
+    expect(line.querySelector('b')).toBeNull()
+    expect(line.querySelector('time')).toHaveAttribute('datetime', startedAt)
+    fireEvent.change(name, { target: { value: 'Desk key' } })
+    expect(name).toHaveValue('Desk key')
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.queryByText(/Requested from:/)).toBeNull()
+    expect(name).toHaveValue('Desk key')
+  })
+
+  it('shows the start time for an older CLI and ignores a late preview for a different code', async () => {
+    const startedAt = '2026-04-02T10:15:00.000Z'
+    const old = Promise.withResolvers<unknown>()
+    preview
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ ok: true, device: null, startedAt })
+    wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+    const input = screen.getByLabelText('Code shown on your device')
+    await act(async () => fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } }))
+    fireEvent.change(input, { target: { value: 'ABCDE-FGHJM' } })
+    await waitFor(() =>
+      expect(document.querySelector('time[datetime="' + startedAt + '"]')).toBeInTheDocument()
+    )
+    await act(async () => old.resolve({ ok: true, device: 'Old device', startedAt }))
+    expect(screen.getByDisplayValue('Quackback CLI')).toBeInTheDocument()
+    expect(screen.queryByText(/Requested from:/)).toBeNull()
+  })
+
   it.each([
     ['POLICY_OFF', 'Your admin has turned off new personal keys.'],
     ['INVALID', 'Check the name and access, then try again.'],
@@ -268,12 +323,18 @@ describe('CreatePersonalKeyDialog', () => {
   ])(
     'explains a CLI approval refusal for %s and keeps the dialog editable',
     async (code, message) => {
+      preview.mockResolvedValueOnce({
+        ok: true,
+        device: null,
+        startedAt: '2026-04-02T10:15:00.000Z',
+      })
       approve.mockResolvedValueOnce({ ok: false, code })
       const created = vi.fn()
       wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={created} />)
       const input = screen.getByLabelText('Code shown on your device')
       fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
       fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled())
       fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
       expect(await screen.findByRole('alert')).toHaveTextContent(message)
       expect(input).toBeEnabled()

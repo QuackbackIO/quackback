@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "אפליקציה",
   "oauthDevice.ready.subtitle": "רוצה להתחבר בשמכם",
   "oauthDevice.ready.codeLabel": "הקוד שמוצג במכשיר שלכם",
+  "oauthDevice.ready.requestedFrom": "הבקשה נשלחה מהמכשיר: {device}",
   "oauthDevice.ready.warning": "אשרו רק אם התחלתם את זה בעצמכם והקוד תואם. מי שמחזיק בקוד יכול לפעול בשמכם.",
   "oauthDevice.ready.stayTitle": "להישאר מחוברים",
   "oauthDevice.ready.stayHint": "לאפשר ל-{client} לרענן את הגישה בלי לשאול שוב",

@@ -1,13 +1,22 @@
 /**
- * Real-Postgres coverage for GET /api/v1/me/permissions: the route handler, key
+ * Real-Postgres coverage for the /api/v1/me routes: the route handler, key
  * verification and authority resolution all run against the live schema inside
- * a rolled-back transaction, so the endpoint reports what the REST gates would
- * actually allow for the key, not what its role name suggests.
+ * a rolled-back transaction, so the endpoint uses the key’s actual authority.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { apiKeys, eq, permissions, principal, rolePermissions, roles, user } from '@/lib/server/db'
+import { runWithAuditAttribution } from '@/lib/server/audit/attribution'
+import {
+  apiKeys,
+  auditLog,
+  eq,
+  permissions,
+  principal,
+  rolePermissions,
+  roles,
+  user,
+} from '@/lib/server/db'
 import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -37,6 +46,7 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   getClientIp: vi.fn(() => '127.0.0.1'),
 }))
 
+import { Route as KeyRoute } from '@/routes/api/v1/me.key'
 import { Route as PermissionsRoute } from '@/routes/api/v1/me.permissions'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
 import {
@@ -173,4 +183,91 @@ describe.skipIf(!fixture.available)('GET /api/v1/me/permissions (real Postgres)'
       })
     )
   })
+})
+
+async function revokeSelf(token: string, query = '') {
+  const request = new Request('https://feedback.example.org/api/v1/me/key' + query, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  type Handler = (ctx: { request: Request }) => Promise<Response>
+  const { DELETE } = (KeyRoute.options as unknown as { server: { handlers: { DELETE: Handler } } })
+    .server.handlers
+  return runWithAuditAttribution(null, () => DELETE({ request }))
+}
+
+describe.skipIf(!fixture.available)('DELETE /api/v1/me/key (real Postgres)', () => {
+  it('revokes only the calling personal key and records the acting key and teammate', async () => {
+    const owner = await seedTeammate('member')
+    const { apiKey, plainTextKey } = await createApiKey(
+      { name: 'Desk', scopes: ['read:chat'] },
+      owner
+    )
+    const sibling = await createApiKey({ name: 'Travel' }, owner)
+    const other = await createApiKey({ name: 'Reader' }, await seedTeammate('member'))
+    expect((await getPermissions(plainTextKey)).status).toBe(200)
+    const response = await revokeSelf(plainTextKey, '?keyId=' + other.apiKey.id)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ data: { id: apiKey.id, revoked: true } })
+    expect((await getPermissions(plainTextKey)).status).toBe(401)
+    expect((await revokeSelf(plainTextKey)).status).toBe(401)
+    expect((await getPermissions(sibling.plainTextKey)).status).toBe(200)
+    expect((await getPermissions(other.plainTextKey)).status).toBe(200)
+    const events = await testDb.select().from(auditLog).where(eq(auditLog.targetId, apiKey.id))
+    expect(events).toMatchObject([
+      {
+        eventType: 'api_key.revoked',
+        authMethod: 'api_key',
+        credentialId: apiKey.id,
+        onBehalfOfPrincipalId: owner,
+        clientName: 'Desk',
+        targetType: 'api_key',
+        targetId: apiKey.id,
+        beforeValue: { name: 'Desk', kind: 'personal' },
+      },
+    ])
+  })
+
+  it('allows a workspace key with no permissions or scopes to revoke itself and demotes its principal', async () => {
+    const { apiKey, plainTextKey } = await createApiKey(
+      { name: 'Sync', kind: 'workspace', roleId: await seedCustomRole([]), scopes: ['read:chat'] },
+      await seedTeammate('admin'),
+      { role: 'admin', permissions: ALL_PERMISSIONS }
+    )
+    // An empty stored array is a legacy full grant. An unknown scope grants nothing.
+    await testDb.update(apiKeys).set({ scopes: '["retired"]' }).where(eq(apiKeys.id, apiKey.id))
+    expect((await getPermissions(plainTextKey)).status).toBe(403)
+    expect((await revokeSelf(plainTextKey)).status).toBe(200)
+    expect((await revokeSelf(plainTextKey)).status).toBe(401)
+    const [actor] = await testDb
+      .select()
+      .from(principal)
+      .where(eq(principal.id, apiKey.principalId))
+    expect(actor.role).toBe('user')
+    const [event] = await testDb.select().from(auditLog).where(eq(auditLog.targetId, apiKey.id))
+    expect(event).toMatchObject({
+      eventType: 'api_key.revoked',
+      credentialId: apiKey.id,
+      onBehalfOfPrincipalId: null,
+      clientName: 'Sync',
+    })
+  })
+
+  it.each(['expired', 'suspended'])(
+    'refuses a credential that is %s without revoking it',
+    async (state) => {
+      const owner = await seedTeammate('member')
+      const { apiKey, plainTextKey } = await createApiKey({ name: 'Desk' }, owner)
+      if (state === 'expired')
+        await testDb
+          .update(apiKeys)
+          .set({ expiresAt: new Date(0) })
+          .where(eq(apiKeys.id, apiKey.id))
+      else
+        await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, owner))
+      expect((await revokeSelf(plainTextKey)).status).toBe(401)
+      const [row] = await testDb.select().from(apiKeys).where(eq(apiKeys.id, apiKey.id))
+      expect(row.revokedAt).toBeNull()
+    }
+  )
 })

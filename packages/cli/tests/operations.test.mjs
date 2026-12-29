@@ -33,6 +33,14 @@ before(async (t) => {
   registry = await import(pathToFileURL(path))
   specs = registry.commands(new registry.Command('quackback'))
 })
+test('only the dedicated logout workflow may revoke the calling key', () => {
+  const entry = registry.catalog.get('DELETE /me/key')
+  assert.equal(entry?.dedicated, 'auth logout')
+  assert.equal(entry.scope, null)
+  assert.equal(entry.permission, null)
+  assert.equal(entry.effect, 'write')
+})
+
 test('route parameters only allow dots in purpose identifiers', () => {
   const { operation } = registry
   assert.equal(operation('GET', '/posts/post_123'), 'GET /posts/{postId}')

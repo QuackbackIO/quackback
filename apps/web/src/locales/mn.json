@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "Нэгэн аппликейшн",
   "oauthDevice.ready.subtitle": "таны нэрээр нэвтрэхийг хүсэж байна",
   "oauthDevice.ready.codeLabel": "Төхөөрөмж дээр харагдаж буй код",
+  "oauthDevice.ready.requestedFrom": "Хүсэлт илгээсэн төхөөрөмж: {device}",
   "oauthDevice.ready.warning": "Үүнийг та өөрөө эхлүүлсэн бөгөөд код таарч байвал л зөвшөөрнө үү. Кодыг эзэмшсэн хүн таны нэрээр үйлдэл хийж чадна.",
   "oauthDevice.ready.stayTitle": "Нэвтэрсэн хэвээр байх",
   "oauthDevice.ready.stayHint": "{client} дахин асуулгүйгээр хандалтаа шинэчилж болно",
