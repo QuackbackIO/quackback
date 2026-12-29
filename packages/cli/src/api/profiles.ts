@@ -4,7 +4,8 @@ import { constants } from 'node:fs'
 import { access, lstat, mkdir, rename, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { Client, originOf, tokenOf, type Credentials } from './client'
+import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
+import { fileStore } from './file-store'
 import { isId } from './types'
 import { digest, FileReplaced, readJson, writeJson, writeNew } from '../files'
 import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
@@ -18,6 +19,8 @@ export type Profile = {
   origin: string
   workspaceId: string
   handle: string
+  store: Store
+  issued?: 'browser'
 } & Display
 function displayOf(input: { hosting?: unknown; workspaceName?: unknown }) {
   const name = workspaceName(input.workspaceName)
@@ -33,35 +36,30 @@ function saveFailed() {
     'Could not save the profile. Check free space and write access in your configuration directory.'
   )
 }
+type Item = Pick<Profile, 'origin' | 'handle' | 'name'>
 export interface SecretStore {
-  get: (profile: Profile) => Promise<string>
-  set: (profile: Profile, key: string) => Promise<void>
-  delete: (profile: Profile) => Promise<void>
+  get: (profile: Item) => Promise<string>
+  set: (profile: Item, key: string) => Promise<void>
+  delete: (profile: Item) => Promise<void>
 }
-export const unavailable = () =>
-  new Problem('keychain_unavailable', 'Could not access the OS credential store.', 3, {
+const unavailable = () =>
+  new Problem('keychain_unavailable', 'The OS credential store is locked or unavailable.', 3, {
     hint:
-      (process.platform === 'linux'
-        ? 'Unlock Secret Service and install secret-tool. '
-        : 'Saving profiles currently requires Linux. ') +
+      (process.platform === 'linux' ? 'Unlock Secret Service and install secret-tool. ' : '') +
+      (process.platform === 'win32'
+        ? ''
+        : 'To save a key in a private file, use auth login --store file. ') +
       'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
   })
 
-// Check before asking for a key or browser approval. The store can still lock later.
-export async function requireKeychain() {
+// Pass the key only over stdin. Bind each item to the origin and handle.
+function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?: string) {
   if (process.platform !== 'linux') throw unavailable()
-  await access('/usr/bin/secret-tool', constants.X_OK).catch(() => {
-    throw unavailable()
-  })
-}
-
-// Never put the key in argv, environment variables, a project or a config
-// file. Bind each keyring item to the original origin as well as its handle.
-function secretTool(action: 'store' | 'lookup' | 'clear', profile: Profile, input?: string) {
-  if (process.platform !== 'linux') throw unavailable()
+  const label =
+    input && profile.name.includes(input) ? 'Quackback CLI' : 'Quackback CLI · ' + profile.name
   const args = [
     action,
-    ...(action === 'store' ? ['--label=Quackback CLI · ' + profile.name] : []),
+    ...(action === 'store' ? ['--label=' + label] : []),
     'service',
     'quackback-cli',
     'account',
@@ -146,8 +144,32 @@ function invalidConfig(): never {
 export class Profiles {
   constructor(
     readonly dir = configDir(),
-    private readonly store: SecretStore = keychain
+    private readonly keyring: SecretStore = keychain
   ) {}
+  private store(kind: Store) {
+    return kind === 'file' ? fileStore(this.dir) : this.keyring
+  }
+  async checkStore(kind: Store) {
+    const store = this.store(kind)
+    const item = { name: 'store-check', handle: randomUUID(), origin: 'https://check.invalid' }
+    const value = randomUUID()
+    const probe = async () => {
+      await store.set(item, value)
+      try {
+        if ((await store.get(item)) !== value) throw unavailable()
+      } finally {
+        await store.delete(item)
+      }
+    }
+    if (kind === 'file') return this.update(probe)
+    if (process.platform !== 'linux') throw unavailable()
+    try {
+      await access('/usr/bin/secret-tool', constants.X_OK)
+      await probe()
+    } catch {
+      throw unavailable()
+    }
+  }
   private get file() {
     return join(this.dir, 'profiles.json')
   }
@@ -188,7 +210,7 @@ export class Profiles {
     )
       invalidConfig()
     const names = new Set<string>()
-    const profiles = state.profiles.map((p: unknown) => {
+    const profiles = state.profiles.map((p: unknown): Profile => {
       if (
         !object(p) ||
         !validName(p.name) ||
@@ -196,6 +218,7 @@ export class Profiles {
         typeof p.origin !== 'string' ||
         p.origin !== originOf(p.origin) ||
         !validId(p.handle) ||
+        (p.store !== undefined && p.store !== 'file' && p.store !== 'keyring') ||
         !isId(p.workspaceId, 'workspace')
       )
         return invalidConfig()
@@ -204,6 +227,8 @@ export class Profiles {
         name: p.name,
         origin: p.origin,
         handle: p.handle,
+        store: p.store ?? 'keyring',
+        issued: p.issued === 'browser' ? 'browser' : undefined,
         workspaceId: p.workspaceId,
         ...displayOf(p),
       }
@@ -256,7 +281,7 @@ export class Profiles {
   }
   async saveLogin(
     name: string,
-    creds: Credentials & { workspaceId: string } & Display,
+    creds: Credentials & { workspaceId: string; issued?: 'browser' } & Display,
     previous?: Profile
   ) {
     if (!isId(creds.workspaceId, 'workspace')) invalidConfig()
@@ -288,11 +313,13 @@ export class Profiles {
           'profile_exists',
           'Choose a new profile name or log out of the existing profile first.'
         )
-      const profile = {
+      const profile: Profile = {
         name,
         origin,
         workspaceId: creds.workspaceId,
         handle: randomUUID(),
+        store: creds.store ?? current?.store ?? 'keyring',
+        issued: creds.issued,
         ...(current && displayOf(current)),
         ...displayOf(creds),
       }
@@ -305,17 +332,19 @@ export class Profiles {
       }
       const key = tokenOf(creds.key)
       try {
-        await this.store.set(profile, key)
+        await this.store(profile.store).set(profile, key)
         await save()
       } catch (e) {
-        await this.store.delete(profile).catch(() => {})
+        await this.store(profile.store)
+          .delete(profile)
+          .catch(() => {})
         throw e
       }
       // A cleanup error after the rename must not suggest another login.
       let cleanupFailed = false
       if (current) {
         try {
-          await this.store.delete(current)
+          await this.store(current.store).delete(current)
         } catch {
           cleanupFailed = true
         }
@@ -349,10 +378,20 @@ export class Profiles {
       return { profile, names: state.profiles.map((p) => p.name) }
     })
   }
-  async forget(name?: string) {
+  async selected(name?: string) {
+    return this.find(await this.read(), name)
+  }
+  async forget(name?: string, expected?: Profile) {
     return this.update(async (state, save) => {
       const profile = this.find(state, name)
-      await this.store.delete(profile)
+      if (
+        expected &&
+        (profile.handle !== expected.handle ||
+          profile.origin !== expected.origin ||
+          profile.store !== expected.store)
+      )
+        throw new Problem('config_busy', 'The profile changed during logout. Check auth list.')
+      await this.store(profile.store).delete(profile)
       state.profiles = state.profiles.filter((p) => p !== profile)
       if (state.active === profile.name) state.active = null
       await save()
@@ -360,10 +399,12 @@ export class Profiles {
     })
   }
   async client(selected?: string) {
-    const profile = this.find(await this.read(), selected)
+    return this.clientFor(await this.selected(selected))
+  }
+  async clientFor(profile: Profile) {
     let key: string
     try {
-      key = await this.store.get(profile)
+      key = await this.store(profile.store).get(profile)
     } catch (e) {
       // A replacement can remove the old entry after we read the file.
       // Ask before using a key that may have a different owner or scope.
@@ -377,6 +418,7 @@ export class Profiles {
     }
     return new Client({
       profile: profile.name,
+      store: profile.store,
       origin: profile.origin,
       key,
       workspaceId: profile.workspaceId,

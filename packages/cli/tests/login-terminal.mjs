@@ -5,8 +5,10 @@ import processTools from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import files from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
+import os from 'node:os'
 import prompts from 'node:readline/promises'
 
+os.hostname = () => 'sample-device.private.test'
 const origin = process.env.LOGIN_TEST_ORIGIN
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 const answers = JSON.parse(process.env.LOGIN_TEST_ANSWERS)
@@ -36,16 +38,24 @@ files.access = async (path, mode) => {
   if (path !== '/usr/bin/secret-tool') return access(path, mode)
 }
 processTools.spawn = () => assert.fail('Unexpected browser launch')
+const items = new Map()
 processTools.execFile = (program, args, options, callback) => {
   assert.equal(program, '/usr/bin/secret-tool')
-  const clear = args[0] === 'clear' && process.env.LOGIN_TEST_REPLACE === 'yes'
-  if (!clear) assert.equal(args[0], 'store')
+  assert.doesNotMatch(JSON.stringify([args, options.env]), /qb_SYNTHETIC_LOGIN/)
+  const handle = args[args.indexOf('account') + 1]
   const stdin = new EventEmitter()
   stdin.end = (input) => {
-    assert.equal(input, clear ? undefined : 'qb_SYNTHETIC_LOGIN')
-    process.stderr.write(
-      clear ? 'Test keyring cleared one item\n' : 'Test keyring saved one item\n'
-    )
+    if (args[0] === 'lookup') return callback(null, items.get(handle))
+    if (args[0] === 'clear') {
+      if (!items.delete(handle)) {
+        assert.equal(process.env.LOGIN_TEST_REPLACE, 'yes')
+        process.stderr.write('Test keyring cleared one item\n')
+      }
+    } else {
+      assert.equal(args[0], 'store')
+      if (input === 'qb_SYNTHETIC_LOGIN') process.stderr.write('Test keyring saved one item\n')
+      items.set(handle, input)
+    }
     callback(null, '')
   }
   return { stdin }

@@ -6,7 +6,9 @@ import { assetPath } from './asset-uploads'
 import pkg from '../../package.json'
 import { object, Problem, usage, type RecordData } from '../result'
 
+export type Store = 'keyring' | 'file'
 export interface Credentials {
+  store?: Store
   origin: string
   key: string
   profile?: string
@@ -676,6 +678,7 @@ function retryDelay(headers: Headers) {
 
 export class Client {
   readonly origin: string
+  readonly store?: Store
   readonly profile?: string
   readonly workspaceId?: string
   readonly #key?: string
@@ -689,6 +692,7 @@ export class Client {
     this.origin = originOf(creds.origin)
     this.#key = creds.key === undefined ? undefined : tokenOf(creds.key)
     this.profile = creds.profile
+    this.store = 'store' in creds ? creds.store : undefined
     this.#keySource = creds.profile ? 'profile' : source
     this.workspaceId = creds.workspaceId
   }
@@ -719,6 +723,8 @@ export class Client {
         throw uncertain(path, opts.method, this.profileFlag)
       throw protocolError()
     }
+    if (path === '/me' && this.#key && JSON.stringify(response.body.data).includes(this.#key))
+      throw protocolError()
     return {
       data: response.body.data,
       meta: object(response.body.meta) ? response.body.meta : undefined,

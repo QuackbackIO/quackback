@@ -23,15 +23,27 @@ if (process.env.TEST_PROFILE_WRITE_FAILURE) {
     return open(path, flags, mode)
   }
 }
-processes.execFile = (file, [action], _, done) => {
+const items = new Map()
+processes.execFile = (file, args, options, done) => {
+  const action = args[0]
+  const handle = args[args.indexOf('account') + 1]
+  assert.doesNotMatch(JSON.stringify([args, options.env]), /qb_SYNTHETIC_LOGIN/)
   assert.equal(file, '/usr/bin/secret-tool')
   assert.ok(['store', 'lookup', 'clear'].includes(action))
   const stdin = new EventEmitter()
   stdin.end = (input) => {
-    if (action === 'store')
-      assert.ok(['qb_SYNTHETIC_LOGIN', 'qb_' + 'a'.repeat(48)].includes(input))
-    if (process.env.TEST_PROFILE_FAILURE === action) return done(new Error('Test keyring error'))
-    done(null, action === 'lookup' ? 'qb_SYNTHETIC_LOGIN' : '')
+    const probe = process.env.TEST_STORE_FAILURE
+    if (action === probe) return done(new Error('Locked store'))
+    if (action === 'lookup' && probe === 'mismatch') return done(null, 'wrong')
+    if (action === 'store') {
+      if (process.env.TEST_PROFILE_FAILURE === action && input === 'qb_SYNTHETIC_LOGIN')
+        return done(new Error('Test keyring error'))
+      items.set(handle, input)
+    }
+    if (!items.has(handle) && process.env.TEST_PROFILE_FAILURE === action)
+      return done(new Error('Test keyring error'))
+    if (action === 'clear') items.delete(handle)
+    done(null, action === 'lookup' ? (items.get(handle) ?? 'qb_SYNTHETIC_LOGIN') : '')
   }
   return { stdin }
 }
