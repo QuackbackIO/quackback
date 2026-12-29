@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "Sovellus",
   "oauthDevice.ready.subtitle": "haluaa kirjautua sisään sinuna",
   "oauthDevice.ready.codeLabel": "Laitteesi näyttämä koodi",
+  "oauthDevice.ready.requestedFrom": "Pyyntö laitteelta: {device}",
   "oauthDevice.ready.warning": "Hyväksy vain, jos aloitit tämän itse ja koodi täsmää. Koodin haltija voi toimia sinun nimissäsi.",
   "oauthDevice.ready.stayTitle": "Pysy kirjautuneena",
   "oauthDevice.ready.stayHint": "Anna sovelluksen {client} uusia käyttöoikeus kysymättä uudelleen",

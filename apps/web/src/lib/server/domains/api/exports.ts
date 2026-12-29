@@ -2,7 +2,10 @@ import type { ExportRunId } from '@quackback/ids'
 import { type z } from 'zod'
 import { db } from '@/lib/server/db'
 import { recordAuditEvent } from '@/lib/server/audit/log'
-import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
+import {
+  canExportWorkspace,
+  WORKSPACE_EXPORT_PERMISSIONS,
+} from '@/lib/shared/workspace-export-access'
 import {
   ConflictError,
   ForbiddenError,
@@ -25,7 +28,7 @@ function requireExport(auth: ApiAuthContext, scope: 'read:exports' | 'write:expo
     throw new ForbiddenError(
       'FORBIDDEN',
       'A personal export grant and access to all included records are required'
-    )
+    ).requiring({ permission: WORKSPACE_EXPORT_PERMISSIONS.find((p) => !auth.permissions.has(p)) })
   return auth.scopePrincipalId
 }
 const exportId = (id: string) => parseTypeId<ExportRunId>(id, 'export_run', 'export ID')

@@ -17,6 +17,7 @@ const key = z.object({
   lastUsedAt: z.string().nullable(),
   revokedAt: z.string().nullable(),
 })
+const revoked = z.object({ id, revoked: z.boolean() })
 const managed = key.extend({
   role: z.object({ id, name: z.string() }).nullable(),
   creatorName: z.string().nullable(),
@@ -30,6 +31,14 @@ const roleLimit = ' The API returns 402 if the plan blocks the selected custom r
 const mint =
   write +
   ' The caller must hold the delegated scopes and be allowed to grant the role. The new secret is returned once.'
+resource('/me/key', 'API keys', {
+  delete: {
+    summary: 'Revoke the calling API key',
+    description:
+      'Revokes only the personal or workspace key used for this request. No scope or permission is required.',
+    data: revoked,
+  },
+})
 resource('/keys', 'API keys', {
   get: {
     summary: 'List live keys and their grants without showing secrets',
@@ -67,7 +76,7 @@ resource('/keys/{keyId}', 'API keys', {
   delete: {
     summary: 'Revoke a workspace or personal key',
     description: write,
-    data: z.object({ id, revoked: z.boolean() }),
+    data: revoked,
   },
 })
 resource('/keys/{keyId}/rotate', 'API keys', {

@@ -8,7 +8,8 @@
  *   - sendVisitorMessage: the conversation owner posts (senderType 'visitor').
  *   - sendAgentMessage:    a team member replies (senderType 'agent').
  */
-import { loadReplyProfiles } from '../principals/principal-display'
+import { afterReply } from '@/lib/server/messages/after-reply'
+import { fallbackAuthor, loadReplyProfiles } from '../principals/principal-display'
 import type { ConversationStatusOrigin } from '@/lib/server/events/types'
 import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import {
@@ -26,6 +27,7 @@ import {
   principal,
   user,
   type Conversation,
+  type Ticket,
   type ConversationSystemEvent,
   withWorkflowAttribution,
   type AssistantPendingActionSurface,
@@ -112,7 +114,11 @@ import {
   richMessageFallbackLabel,
   resolveMessageContent,
 } from '@/lib/server/messages/message-core'
-import { newestCustomerVisibleMessage, previewOfStoredMessage } from './conversation.preview'
+import {
+  lockConversationForPreview,
+  newestCustomerVisibleMessage,
+  previewOfStoredMessage,
+} from './conversation.preview'
 import { singleLineSubject } from '@quackback/email/subject'
 import { resolveAttachments, linkFilesToMessage } from '@/lib/server/domains/files/files.service'
 import {
@@ -121,10 +127,17 @@ import {
   notifyConversationStarted,
 } from './conversation.notify'
 import { resolveReplyRecipient } from './conversation.recipient'
-import { assertMessageParentVisible, permissionParentOf } from './message-parent'
+import {
+  assertMessageParentVisible,
+  lockGitHubMessageForChange,
+  permissionParentOf,
+} from './message-parent'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   conversationToDTO,
+  slaDtoFor,
+  toConversationDTO,
+  translationStateFrom,
   toMessageDTO,
   authorFromInput,
   resolveAuthor,
@@ -443,11 +456,15 @@ export async function sendVisitorMessage(
     }
     let conversation: Conversation
     if (input.conversationId) {
+      // Lock the chat before inserting, in the same order as visitor removal.
+      // A rating must not upgrade its lock while another insert holds KEY SHARE
+      // on the chat and waits to update it.
+      const isRating = resolvedBlockReply?.metadata.blockReply?.kind === 'csat'
       const [existing] = await tx
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .limit(1)
+        .for(isRating ? 'update' : 'no key update')
       if (!existing) {
         throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
       }
@@ -459,23 +476,12 @@ export async function sendVisitorMessage(
         }
         throw new ForbiddenError('FORBIDDEN', decision.reason)
       }
-      // A rating is only taken on a closed conversation. A rating tapped
-      // while it is open (or snoozed) is refused before anything is stored:
-      // a stored reply would mark the block answered, and the customer could
-      // not rate once the conversation closes. Read under the row lock, as
-      // recordCsat does, so a close or reopen that lands first wins.
-      if (resolvedBlockReply?.metadata.blockReply?.kind === 'csat') {
-        const [locked] = await tx
-          .select({ status: conversations.status })
-          .from(conversations)
-          .where(eq(conversations.id, existing.id))
-          .for('update')
-        if (locked?.status !== 'closed') {
-          throw new ConflictError(
-            CSAT_CONVERSATION_OPEN,
-            'This conversation is still open. It can be rated once it is resolved.'
-          )
-        }
+      // Refuse before storing a reply so the block stays answerable after close.
+      if (isRating && existing.status !== 'closed') {
+        throw new ConflictError(
+          CSAT_CONVERSATION_OPEN,
+          'This conversation is still open. It can be rated once it is resolved.'
+        )
       }
       conversation = existing
       priorStatus = existing.status
@@ -925,9 +931,10 @@ export interface SendAgentMessageOptions extends SystemCascadeOptions {
    *  the opening message of a ticket a teammate filed for them, which the
    *  ticket's own confirmation email announces. */
   notifyCustomer?: boolean
-  /** The ticket side wrote this reply onto its pair and signals
-   *  `ticket.replied` itself. */
+  /** A ticket write already resolved the pair. Only a reply carries a
+   *  ticket for the outbox, not an opening message or a tracker copy. */
   fromTicketThread?: boolean
+  replyTicket?: Ticket
   /** A shared card (a post or ticket embed), not a reply, so it signals
    *  nothing on the ticket. */
   card?: boolean
@@ -1036,6 +1043,10 @@ export async function sendAgentMessage(
     visible?.assignedAgentPrincipalId,
   ])
   const authored = await resolveAuthorAudiences(agent, profiles.audiences)
+  const ticketService =
+    !opts?.fromTicketThread && !opts?.card
+      ? await import('@/lib/server/domains/tickets/ticket-reply')
+      : undefined
   const sendTx = db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -1111,7 +1122,10 @@ export async function sendAgentMessage(
       .returning()
 
     // A retry with the same receipt returns the saved reply without running
-    // this send again. Both events must be durable when that receipt appears.
+    // this send again. All events must be durable when that receipt appears.
+    const messageDTO = toMessageDTO(message, authored.supportAuthor)
+    const pair = await ticketService?.pairedTicketForReply(tx, conversationId)
+    const replyTicket = opts?.replyTicket ?? pair
     const claimed = currentOwner === null && owner !== existing.assignedAgentPrincipalId
     await writeEventsToOutbox(tx, async (collect) => {
       await emitMessageCreated(
@@ -1132,8 +1146,21 @@ export async function sendAgentMessage(
           collect
         )
       }
+      if (replyTicket) {
+        const { emitTicketReplied } = await import('@/lib/server/domains/tickets/ticket.webhooks')
+        await emitTicketReplied(actor, replyTicket, messageDTO, {
+          collect,
+          authorName: authored.publicAuthor.displayName ?? null,
+        })
+      }
     })
-    return { message, conversation: updated, claimed }
+    return {
+      messageDTO,
+      conversation: updated,
+      claimed,
+      pairId: pair?.id,
+      channelDelivery: message.metadata?.channelDelivery ?? null,
+    }
   })
   const txResult = await sendTx.catch(async (error: unknown) => {
     if (!receiptKey || !(error instanceof ReplyAlreadySentError)) throw error
@@ -1145,39 +1172,38 @@ export async function sendAgentMessage(
     return sent
   }
 
-  // Inbox sees the account name. The visitor channel keeps the public name,
-  // even though both are plain message DTOs (translatedFrom stays off this
-  // event — see the message_updated broadcast below).
-  const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor)
-  // Agent-side DTO so the inbox keeps agent-only fields; publishConversationUpdate
-  // strips them from the visitor's copy.
+  const { messageDTO, conversation, pairId } = txResult
   // A transfer can change the participants while a reply is being prepared.
-  // Fall back to fresh lookups when the committed row names someone else.
-  const { visitorPrincipalId, assignedAgentPrincipalId } = txResult.conversation
+  const { visitorPrincipalId, assignedAgentPrincipalId } = conversation
   const participants =
     profiles.audiences.has(visitorPrincipalId) &&
     (!assignedAgentPrincipalId || profiles.audiences.has(assignedAgentPrincipalId))
       ? profiles
       : undefined
-  const conversationDTO = await conversationToDTO(txResult.conversation, 'agent', participants)
-
-  // A reply that claims an unassigned conversation takes it out of the
-  // Unassigned queue, so the update names it as it was: every other scoped
-  // teammate who held it gets its removal.
-  const claimed = txResult.claimed
-  await publishConversationUpdate(
-    conversationDTO.id,
-    conversationDTO,
-    claimed
-      ? conversationScopeOf({ ...txResult.conversation, assignedAgentPrincipalId: null })
-      : undefined,
-    participants?.audiences
+  const conversationDTO = await afterReply(messageDTO.id, 'conversation details', () =>
+    conversationToDTO(conversation, 'agent', participants)
   )
-  publishConversationMessage(
-    txResult.conversation.id,
-    { visitor: toMessageDTO(txResult.message, authored.customerAuthor), agent: messageDTO },
-    { conversationUpdated: true },
-    conversationScopeOf(txResult.conversation)
+  // Never broadcast a partial conversation. The message can still reach both audiences.
+  const conversationUpdated =
+    conversationDTO &&
+    (await afterReply(messageDTO.id, 'conversation update', async () => {
+      await publishConversationUpdate(
+        conversation.id,
+        conversationDTO,
+        txResult.claimed
+          ? conversationScopeOf({ ...conversation, assignedAgentPrincipalId: null })
+          : undefined,
+        participants?.audiences
+      )
+      return true
+    }))
+  await afterReply(messageDTO.id, 'message publish', () =>
+    publishConversationMessage(
+      conversation.id,
+      { visitor: { ...messageDTO, author: authored.customerAuthor }, agent: messageDTO },
+      { conversationUpdated: !!conversationUpdated },
+      conversationScopeOf(conversation)
+    )
   )
 
   // P2-D.1: surface translatedFrom on the DTO returned to the sending agent,
@@ -1191,63 +1217,75 @@ export async function sendAgentMessage(
     flaggedAt: null,
     postSuggestion: null,
     translatedFrom: extraMetadata?.translatedFrom ?? null,
-    channelDelivery: txResult.message.metadata?.channelDelivery ?? null,
+    channelDelivery: txResult.channelDelivery,
   }
   if (agentMessageDTO.translatedFrom) {
     // Inbox channel ONLY (never the visitor's conversation channel, unlike
     // publishConversationEvent above) — mirrors message.actions.ts's
     // publishMessageUpdated pattern for agent-only message enrichment.
-    publishAgentConversationEvent({
-      kind: 'message_updated',
-      conversationId: txResult.conversation.id,
-      message: agentMessageDTO,
-    })
-  }
-
-  if (opts?.notifyCustomer !== false)
-    void notifyAgentReply({
-      conversationId: txResult.conversation.id,
-      visitorPrincipalId: txResult.conversation.visitorPrincipalId,
-      // Full text, not the truncated preview — notify derives its own excerpt.
-      content: content || preview(fallbackLabel, attachments),
-      contentJson: safeContentJson,
-      // The name the customer's thread shows: an API key shows as the team.
-      agentName: authored.customerAuthor.displayName ?? 'Support',
-      agentIsTeam: authored.shownAsTeam,
-      capturedEmail: txResult.conversation.visitorEmail,
-      channel: txResult.conversation.channel,
-      messageId: txResult.message.id,
-      attachments,
-    })
-
-  // A reply on a conversation paired with a customer ticket is a reply on that
-  // ticket, whichever view it was typed in: the replier watches the ticket,
-  // the ticket counts as updated, and ticket.replied gives its watchers their
-  // bell and integrations their webhook. Off the send's own path, best-effort:
-  // the reply itself already landed. The ticket side does this for its own
-  // writes, and a shared card is not a reply.
-  if (!opts?.fromTicketThread && !opts?.card) {
-    void import('@/lib/server/domains/tickets/ticket-message.service')
-      .then((m) => m.emitPairTicketReplied(txResult.conversation.id, actor, messageDTO))
-      .catch((err) =>
-        log.warn(
-          { err, conversationId: txResult.conversation.id },
-          'pair ticket reply signal failed'
-        )
-      )
-  }
-  // A teammate's own reply to their test customer finishes the launch plan's
-  // support try-out. Never the AI agent, an API key or a shared card.
-  if (actor.principalType === 'user' && !opts?.card) {
-    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
-      m.markTriedForTestConversation(
-        txResult.conversation.visitorPrincipalId as PrincipalId | null,
-        'supportReplied'
-      )
+    await afterReply(messageDTO.id, 'translation publish', () =>
+      publishAgentConversationEvent({
+        kind: 'message_updated',
+        conversationId: conversation.id,
+        message: agentMessageDTO,
+      })
     )
   }
 
-  return { conversation: conversationDTO, message: agentMessageDTO }
+  // A thread's delivery status can arrive as soon as notification starts.
+  if (opts?.notifyCustomer !== false) {
+    void afterReply(messageDTO.id, 'customer notification', () =>
+      notifyAgentReply({
+        conversationId: conversation.id,
+        visitorPrincipalId,
+        content: content || preview(fallbackLabel, attachments),
+        contentJson: safeContentJson,
+        agentName: authored.customerAuthor.displayName ?? 'Support',
+        agentIsTeam: authored.shownAsTeam,
+        capturedEmail: conversation.visitorEmail,
+        channel: conversation.channel,
+        messageId: messageDTO.id,
+        attachments,
+      })
+    )
+  }
+
+  if (ticketService && pairId) {
+    await ticketService.finishPairAgentReply(pairId, actor, messageDTO)
+  }
+  if (actor.principalType === 'user' && !opts?.card) {
+    void afterReply(messageDTO.id, 'support try-out', async () => {
+      const { markTriedForTestConversation } =
+        await import('@/lib/server/domains/onboarding/try-it')
+      await markTriedForTestConversation(visitorPrincipalId, 'supportReplied')
+    })
+  }
+
+  return {
+    conversation:
+      conversationDTO ??
+      toConversationDTO(
+        conversation,
+        profiles.authors.get(visitorPrincipalId) ?? fallbackAuthor(visitorPrincipalId),
+        assignedAgentPrincipalId && !profiles.removedTeammates.has(assignedAgentPrincipalId)
+          ? (profiles.authors.get(assignedAgentPrincipalId) ??
+              fallbackAuthor(assignedAgentPrincipalId))
+          : null,
+        0,
+        conversation.visitorEmail,
+        [],
+        conversation.endNote,
+        conversation.snoozedUntil?.toISOString() ?? null,
+        conversation.assignedTeamId,
+        slaDtoFor(conversation),
+        conversation.customAttributes as ConversationDTO['customAttributes'],
+        translationStateFrom(conversation, null),
+        conversation.spamReason as ConversationSpamFiledBy | null,
+        false,
+        conversation.csatComment
+      ),
+    message: agentMessageDTO,
+  }
 }
 
 /**
@@ -2440,20 +2478,30 @@ export async function deleteConversationMessage(
   const decision = canDeleteMessage(actor, authored, conversation)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
 
-  if (
-    conversation.channel === 'github' &&
-    !message.isInternal &&
-    message.metadata?.githubCommentId
-  ) {
+  const githubCommentId =
+    conversation.channel === 'github' && !message.isInternal
+      ? message.metadata?.githubCommentId
+      : undefined
+  const lockForDelete = async (tx: Transaction) => {
+    if (githubCommentId) return lockGitHubMessageForChange(tx, message, parent, actor, 'delete')
+    const locked = await lockConversationForPreview(tx, conversationId)
+    if (!locked || !canDeleteMessage(actor, authored, locked).allowed) {
+      throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+    }
+    return locked
+  }
+  if (githubCommentId) {
     const { deleteGitHubIssueComment } =
       await import('@/lib/server/domains/channels/github-deliver')
-    await deleteGitHubIssueComment(conversationId, message.metadata.githubCommentId)
+    await db.transaction(lockForDelete)
+    await deleteGitHubIssueComment(conversationId, githubCommentId)
   }
 
   // The delete and the preview it may move land together. Only a
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
   const movedPreview = await db.transaction(async (tx) => {
+    const locked = await lockForDelete(tx)
     const deleted = await tx
       .update(conversationMessages)
       .set({
@@ -2466,7 +2514,7 @@ export async function deleteConversationMessage(
     if (deleted.length === 0 || message.isInternal || message.senderType === 'system') return null
     const latest = await newestCustomerVisibleMessage(tx, conversationId)
     const nextPreview = latest ? previewOfStoredMessage(latest) : null
-    if (nextPreview === conversation.lastMessagePreview) return null
+    if (nextPreview === locked.lastMessagePreview) return null
     const [updated] = await tx
       .update(conversations)
       .set({ lastMessagePreview: nextPreview, updatedAt: new Date() })
