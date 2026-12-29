@@ -112,11 +112,7 @@ import { messageCanMoveFirstResponse, recomputeTicketFirstResponse } from './tic
 import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
 import { emitTicketReplied, emitTicketNoteAdded } from './ticket.webhooks'
 import { safeSubscribeToTicket } from './ticket-subscription.service'
-import {
-  finishRedirectedMessage,
-  publishTicketMessage,
-  subscribePairVisitorReply,
-} from './ticket-reply'
+import { finishRedirectedMessage, publishTicketMessage } from './ticket-reply'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -479,12 +475,13 @@ async function sendViaPairConversation(
 }
 
 /**
- * A visitor reply written straight on the pair's conversation: bumps
- * `tickets.updatedAt`, makes the requester who replied a watcher again (reason
- * 'requester', as appendRequesterReply does) and a customer the ticket was
- * shared with likewise (reason 'participant'; an existing row and its mute are
- * left alone), then signals `ticket.replied`. Agent replies on a pair record
- * `ticket.replied` in the send transaction and finish through `ticket-reply.ts`.
+ * A visitor reply written straight on the pair's conversation (the widget,
+ * the portal Messages thread, an email reply to the conversation's address).
+ * Bumps `tickets.updatedAt` (listMyTickets orders by it), makes the requester
+ * who replied a watcher again (reason 'requester', as appendRequesterReply
+ * does) and a customer the ticket was shared with likewise (reason
+ * 'participant'); an existing row and its mute are left alone. Then signals
+ * `ticket.replied`.
  */
 export async function emitPairTicketReplied(
   conversationId: ConversationId,
@@ -496,8 +493,17 @@ export async function emitPairTicketReplied(
   const updatedAt = new Date(message.createdAt)
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
-  if (message.senderType === 'visitor') {
-    await subscribePairVisitorReply(conversationId, ticket, actor)
+  if (message.senderType === 'visitor' && actor.principalId) {
+    if (actor.principalId === ticket.requesterPrincipalId) {
+      await safeSubscribeToTicket(actor.principalId, ticketId, 'requester')
+    } else {
+      const { hasParticipantThreadAccess } =
+        await import('@/lib/server/domains/conversation/conversation-participant.service')
+      if (await hasParticipantThreadAccess(conversationId, actor.principalId)) {
+        // A customer the ticket was shared with watches it again the same way.
+        await safeSubscribeToTicket(actor.principalId, ticketId, 'participant')
+      }
+    }
   }
   await emitTicketReplied(actor, ticket, message)
 }

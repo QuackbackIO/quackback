@@ -21,7 +21,8 @@ const page = (row) => ({
 
 test('all nine list schemas and offline help describe the fields returned by default', async (t) => {
   const { cli } = await sandbox(t)
-  const catalogue = (await cli(['commands'])).data
+  const catalogue = []
+  for (const group of Object.keys(lists)) catalogue.push(...(await cli(['commands', group])).data)
   const declared = catalogue.filter((spec) => spec.output.defaultFields)
   assert.deepEqual(
     declared.map((spec) => spec.path.join(' ')).sort(),
