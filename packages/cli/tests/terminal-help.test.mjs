@@ -108,7 +108,11 @@ test('JSON help is identical at a terminal and in a pipe', async (t) => {
 test('help, guides and unattended examples name the workspace selector', async (t) => {
   const { cli } = await sandbox(t)
   const { data } = await cli(['commands'])
-  const examples = data.filter((spec) => spec.example.includes('--yes'))
+  const examples = []
+  for (const group of new Set(data.map((spec) => spec.path[0]))) {
+    const details = await cli(['commands', group])
+    examples.push(...details.data.filter((spec) => spec.example?.includes('--yes')))
+  }
   assert.ok(examples.length)
   for (const spec of examples) assert.match(spec.example, /--profile work --yes/)
   for (const args of [
