@@ -121,7 +121,7 @@ const overview = [
   '  quackback guide import',
   '  quackback import inspect ./export --human',
   '',
-  'Save a profile with Linux Secret Service or a private file on macOS or Linux.',
+  "Save a profile in your system's credential store. On macOS and Linux, --store file uses a private file instead.",
   '  quackback auth login',
   '  quackback auth login --url "$WORKSPACE_URL"',
   '  quackback auth login --store file',

@@ -169,19 +169,18 @@ function dpapi(action: 'Protect' | 'Unprotect', id: string, input: string) {
   const protect = action === 'Protect'
   const script = `
     $ErrorActionPreference = 'Stop'
-    Add-Type -AssemblyName System.Security
+    [void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
     $inputText = [Console]::In.ReadToEnd()
     $data = ${protect ? '[Text.Encoding]::UTF8.GetBytes($inputText)' : '[Convert]::FromBase64String($inputText)'}
     $entropy = [Text.Encoding]::ASCII.GetBytes('${id}')
     $result = [System.Security.Cryptography.ProtectedData]::${action}($data, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
     [Console]::Write(${protect ? '[Convert]::ToBase64String($result)' : '[Text.Encoding]::UTF8.GetString($result)'})
   `
-  const powershell = root + '\\System32\\WindowsPowerShell\\v1.0'
-  // Without a module path, loading the assembly takes over 20 seconds.
+  // Call .NET only. A cmdlet makes PowerShell scan all modules, which can take 30 seconds.
   return runHelper(
-    powershell + '\\powershell.exe',
+    root + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', script],
-    { SystemRoot: root, PSModulePath: powershell + '\\Modules' },
+    { SystemRoot: root },
     input
   )
 }
