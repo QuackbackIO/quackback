@@ -218,6 +218,7 @@ test.describe('webhooks over REST', () => {
           code: 'FORBIDDEN',
           message:
             "This API key is missing the 'write:settings' scope required by 'webhook.manage'",
+          details: { requiredScope: 'write:settings', requiredPermission: 'webhook.manage' },
         })
         await json(await readOnly.get('/api/v1/webhooks'), 200)
 
@@ -330,6 +331,7 @@ test.describe('webhooks over REST', () => {
         expect((await json<{ error: Json }>(missing, 404)).error).toEqual({
           code: 'NOT_FOUND',
           message: 'Webhook not found',
+          details: { reason: 'WEBHOOK_NOT_FOUND' },
         })
       } finally {
         await api.dispose()
@@ -430,6 +432,7 @@ test.describe('webhooks over REST', () => {
             expect((await json<{ error: Json }>(http, 400)).error).toEqual({
               code: 'VALIDATION_ERROR',
               message: 'Invalid webhook URL: must be HTTPS and cannot target private networks',
+              details: { reason: 'WEBHOOK_URL_NOT_ALLOWED' },
             })
             expect((await getHook(api, hook.id)).url).toBe(sink.url(moved))
           },

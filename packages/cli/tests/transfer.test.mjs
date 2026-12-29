@@ -91,7 +91,7 @@ async function setup(t) {
           state.mode === 'wrongPreviewWorkspace' ? 'workspace_' + '0'.repeat(26) : body.workspaceId,
         sourceDigest: body.sourceDigest,
         mappingDigest: body.mappingDigest,
-        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
         kind: body.kind,
         excluded: body.excluded,
         ...(body.kind === 'post'
@@ -924,6 +924,7 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
       assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
     }
     assert.equal(error.code, 'confirmation_required')
+    assert.equal(error.resource, planId)
     assert.match(error.warnings[0], /unpublished drafts/)
     assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
     assert.match(error.warnings[1], /no import undo/)
@@ -1192,10 +1193,13 @@ if (process.platform === 'linux') {
     state.interrupt = 'imports/plans/' + planId
     for (const http of [429, 403]) {
       state.status = http
-      const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+      const { error } = await cli([...apply, '--profile', name, '--yes'], { env: store, code: 1 })
       assert.match(error.hint, /--profile "<name>"/)
       assert.doesNotMatch(JSON.stringify(error), /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
-      const human = await cli([...apply, '--yes', '--human'], { env: store, code: 1 })
+      const human = await cli([...apply, '--profile', name, '--yes', '--human'], {
+        env: store,
+        code: 1,
+      })
       assert.doesNotMatch(human.stdout + human.stderr, /qb_SYNTHETIC_LOGIN|work\.qb_|do not show/)
     }
     assert.equal(state.writes, 0)
@@ -1209,7 +1213,10 @@ if (process.platform === 'linux') {
     })
     await cli(plan, { env: store })
     state.disconnect = 'me'
-    const { error } = await cli([...apply, '--yes'], { env: store, code: 1 })
+    const { error } = await cli([...apply, '--profile', 'qb_PRIVATE', '--yes'], {
+      env: store,
+      code: 1,
+    })
     assert.match(error.hint, /--profile "<name>"/)
     assert.doesNotMatch(error.hint, /qb_PRIVATE|qb_SYNTHETIC_LOGIN/)
     assert.equal(state.writes, 0)
@@ -1223,8 +1230,8 @@ if (process.platform === 'linux') {
       const name = 'Team.qa-7_work'
       const profile = ['--profile', name]
       for (const [label, url] of [
-        [name, origin],
         ['other', other.origin],
+        [name, origin],
       ]) {
         await cli(['auth', 'login', '--profile', label, '--url', url, '--with-token'], {
           input: 'qb_SYNTHETIC_LOGIN\n',
@@ -1726,7 +1733,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       return send({ data: { discovery, review: null } })
     const review = {
       planId,
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       workspaceId: identity.workspaceId,
       snapshot: 'a'.repeat(64),
       sourceDigest: 'b'.repeat(64),
@@ -1863,6 +1870,12 @@ test('a rejected import preview keeps HTTP 413 and does not save a plan', async 
   await assert.rejects(stat(join(cwd, 'plan.json')), { code: 'ENOENT' })
 })
 
+test('offline API help gives the 24-hour import review window', async (t) => {
+  const { cli } = await sandbox(t)
+  const { data } = await cli(['api', 'describe', 'POST', '/imports/plans'])
+  assert.match(data.summary, /24 hours/)
+})
+
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {
   const { cli, state, calls, env } = await setup(t)
   for (const mode of ['lostPreview', 'invalidPreview', 'failedPreview', 'redirectPreview']) {
@@ -1870,6 +1883,7 @@ test('an interrupted preview cannot imply applied posts or trigger a write retry
     const result = await cli(plan, { env, code: 1 })
     assert.equal(result.error.code, 'preview_unconfirmed')
     assert.match(result.error.message, /No records were applied/)
+    assert.match(result.error.message, /24 hours/)
     assert.equal(result.error.retryable, true)
   }
   assert.equal(calls.filter((c) => c.method === 'POST').length, 4)

@@ -120,12 +120,12 @@ if (process.platform !== 'linux') {
         })
         const cloud = hosting === 'cloud'
         const { stdout, stderr } = await login(
-          cloud ? { args: [], answers: ['', '3', origin + '/admin', 'yes'] } : undefined
+          cloud ? { args: [], answers: ['1', '3', origin + '/admin', 'yes'] } : undefined
         )
         assert.match(stderr, /ABCDE-FGHJK/)
         assert.ok(stderr.includes(origin + '/settings/api-keys?cli=1'))
         assert.equal(stderr.match(/Test keyring saved/g)?.length, 1)
-        if (cloud) assert.match(stderr, /Cloud \(default\)/)
+        if (cloud) assert.doesNotMatch(stderr, /Cloud \(default\)/)
         else assert.doesNotMatch(stderr, /app\.quackback\.io/)
         assert.match(stdout, /read:feedback/)
         assert.deepEqual(
@@ -152,6 +152,15 @@ if (process.platform !== 'linux') {
       }
     )
   }
+
+  test('an empty hosting choice asks again before any login request', async (t) => {
+    const { login, calls } = await device(t)
+    const { stderr } = await login({ args: [], answers: ['', 'q'], code: 3 })
+    assert.equal(stderr.match(/Choose hosting/g)?.length, 2)
+    assert.match(stderr, /Choose a listed option/)
+    assert.doesNotMatch(stderr, /Cloud workspace|Cloud \(default\)/)
+    assert.deepEqual(calls, [])
+  })
 
   test('declining a browser approval ends login at discovery', async (t) => {
     const { login, calls } = await device(t)
