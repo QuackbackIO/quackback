@@ -79,7 +79,7 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
         'Tabular records are outside this documentation selection.',
         { file: tables[0] }
       )
-    documents(scan)
+    documents(scan, opts)
     return scan
   }
   if (!tables.length)
@@ -176,7 +176,14 @@ export function planning(
           ? 'Regenerate the ZIP on an updated server if the totals differ.'
           : 'Compare the totals with the source workspace. Restore is unavailable.',
     }
-  const blockers = selectionBlockers(scan)
+  const exclusions = [
+    opts.allowExcludedPages && '--allow-excluded-pages',
+    opts.skipUnsupportedPages && '--skip-unsupported-pages',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const keep = exclusions ? ' Keep ' + exclusions + '.' : ''
+  const blockers = selectionBlockers(scan, opts)
   const reasons = blockers.map(({ message }) => message).join(' ')
   if (scan.exit) {
     const feedback = feedbackNext(scan, opts, map)
@@ -244,6 +251,7 @@ export function planning(
                 ' with the same batch ID.'
               : '') +
             (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
+            keep +
             ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan before planning the next batch.'
         ),
       }
@@ -257,7 +265,9 @@ export function planning(
       opts,
       (flag) =>
         (flag ? 'Run quackback import plan' + flag : 'Use import plan') +
-        ' with this mapping and a new --out file. Planning uploads the selected content.'
+        ' with this mapping and a new --out file.' +
+        keep +
+        ' Planning uploads the selected content.'
     ),
   }
 }
@@ -273,6 +283,8 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
     usage('Use --include-labels only with a feedback export.')
   if (opts.postsOnly && (scan.unit !== 'posts' || !map || inventoryOnly.includes(scan.type)))
     usage('Use --posts-only with a feedback mapping to check explicit exclusions.')
+  if ((opts.allowExcludedPages || opts.skipUnsupportedPages) && scan.unit !== 'articles')
+    usage('Use page exclusions with local documentation only.')
   const next = planning(scan, opts, map)
   if (next.status === 'blocked' && opts.writeMap)
     next.message += ' Use a new file name if you save another template.'
