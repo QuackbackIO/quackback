@@ -31,7 +31,10 @@ export const sourceOption: OptionSpec = [
 export const mapOption: OptionSpec = ['--map <file>', 'Read a reviewed JSON mapping']
 export const outOption: OptionSpec = ['--out <file>', 'Save to a new private file']
 export const diffOption: OptionSpec = ['--exit-code', 'Return exit code 10 for a non-empty plan']
-export const yesOption: OptionSpec = ['--yes', 'Confirm this exact change in a trusted job']
+export const yesOption: OptionSpec = [
+  '--yes',
+  'Confirm with --profile, QUACKBACK_PROFILE or both QUACKBACK_URL and QUACKBACK_API_KEY',
+]
 export const reportOption: OptionSpec = [
   '--report <file>',
   'Write a private JSON report without replacing an existing file',

@@ -1,6 +1,6 @@
 import { lstat, open, unlink } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
-import { outOption, yesOption, type Spec } from '../registry'
+import { outOption, type Spec } from '../registry'
 import { object, Problem, sanitize, usage, type Options, type Result } from '../result'
 import { confirm, readToken } from '../prompt'
 import { Client, originOf, uncertain } from './client'
@@ -115,7 +115,12 @@ async function setup(opts: Options): Promise<Result> {
       human: [summary, ...warnings, previewNotice].join('\n'),
     }
   }
-  await confirm(summary, opts, undefined, warnings)
+  await confirm(
+    { action: 'Create workspace', resource: workspaceName, summary },
+    opts,
+    { origin },
+    warnings
+  )
   const token = await readToken(opts, 'setup')
   if (!/^[\x21-\x7e]{32,4096}$/.test(token) || /^qb_[0-9a-f]{48}$/.test(token))
     usage(
@@ -165,7 +170,7 @@ async function setup(opts: Options): Promise<Result> {
     }
     const note =
       process.platform === 'linux'
-        ? 'Login saves this key as the default profile. Choose an unused profile name and unset QUACKBACK_URL and QUACKBACK_API_KEY first.'
+        ? 'Login keeps the current default profile if there is one. Choose an unused profile name and unset QUACKBACK_URL and QUACKBACK_API_KEY first.'
         : undefined
     return {
       data,
@@ -200,7 +205,7 @@ export const setupCommand: Spec = {
     ['--with-token', 'Read the operator setup token from stdin instead of the masked prompt'],
     ['--dry-run', 'Validate the setup fields offline without reading a token'],
     outOption,
-    yesOption,
+    ['--yes', 'Confirm setup on the server selected with --url'],
   ],
   stdin: 'Operator setup token with --with-token',
   permission: 'One-time operator setup token on a new self-hosted server',

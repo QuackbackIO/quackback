@@ -47,6 +47,8 @@ test('setup requires a distinct operator token, explicit approval, private exclu
   assert.equal(preview.meta.sent, false)
   const refused = await cli([...args(origin), '--with-token'], { input: operator, code: 3 })
   assert.equal(refused.error.code, 'confirmation_required')
+  assert.equal(refused.error.resource, fields.workspaceName)
+  assert.equal(refused.error.origin, origin)
   assert.match(refused.error.warnings[0], /verified account.*signed out/)
   assert.match(refused.error.warnings[1], /Owner workspace key/)
   assert.deepEqual(preview.meta.warnings, refused.error.warnings)

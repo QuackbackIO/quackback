@@ -523,7 +523,11 @@ export async function call(
         'This server or key cannot confirm audience restrictions. Check Help Center management access and update the server.'
       )
     await confirm(
-      promptFor(ep, path, client.origin, workspaceId, keys, body),
+      {
+        action: ep.summary,
+        resource: path,
+        summary: promptFor(ep, path, client.origin, workspaceId, keys, body),
+      },
       opts,
       client,
       requestWarnings(ep, keys, body, { flag: client.profileFlag })

@@ -267,6 +267,14 @@ function isTrialCancellation(status: string, terms: BillingReview['terms']) {
   return status === 'downgraded' && terms.selection.action === 'cancel' && terms.trialActive
 }
 
+function changeLabel(t: BillingReview['terms']) {
+  const s = t.selection
+  if (s.action === 'cancel' && t.trialActive) return 'End the trial'
+  if (s.action === 'resume' && t.scheduledDowngrade)
+    return 'Cancel the downgrade and keep the current plan'
+  return actions[s.action] + (s.action === 'portal' ? ' (' + s.flow + ')' : '')
+}
+
 function summary(review: BillingReview, origin: string) {
   const t = review.terms,
     s = t.selection
@@ -294,13 +302,7 @@ function summary(review: BillingReview, origin: string) {
       ? (endingTrial ? 'Original trial end  ' : 'Trial ends ') + sanitize(t.trialEndsAt)
       : '',
     t.scheduledDowngrade ? pendingLine(t.scheduledDowngrade) : '',
-    (endingTrial && review.status !== 'reviewed' ? 'Request  ' : 'Change   ') +
-      (endingTrial
-        ? 'End the trial'
-        : s.action === 'resume' && t.scheduledDowngrade
-          ? 'Cancel the downgrade and keep the current plan'
-          : actions[s.action]) +
-      (s.action === 'portal' ? ' (' + s.flow + ')' : ''),
+    (endingTrial && review.status !== 'reviewed' ? 'Request  ' : 'Change   ') + changeLabel(t),
     t.effectiveAt ? 'Starts   ' + t.effectiveAt : '',
     ['portal', 'branding-remove', 'branding'].includes(s.action)
       ? ''
@@ -589,7 +591,11 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
         hint: `Run quackback billing usage${client.profileFlag} before you create a new review.`,
       })
     await confirm(
-      summary(review, client.origin),
+      {
+        action: changeLabel(review.terms),
+        resource: reviewId,
+        summary: summary(review, client.origin),
+      },
       opts,
       client,
       approvalWarnings(review.terms, client.profileFlag)
