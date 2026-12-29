@@ -2467,6 +2467,7 @@ export const responseFields = {
   'GET /me': [
     'workspaceId',
     'workspaceName',
+    'api',
     'assetUploadLimits',
     'deployment',
     'principalId',
@@ -4950,6 +4951,7 @@ export type ReleaseInput = {
 export type IdentityResponse = {
   workspaceId: string
   workspaceName?: string
+  api?: { revision: number; appVersion: string; minCliVersion: string }
   assetUploadLimits?: {
     maxImageBytes?: number
     maxHeaderSvgBytes?: number
@@ -4960,6 +4962,7 @@ export type IdentityResponse = {
     hosting: 'cloud' | 'self-hosted'
     browserLogin: boolean
     billing: boolean
+    subscriptionChanges: boolean
     canUpgrade: boolean
     canManageBilling: boolean
     entitlements: Record<string, boolean>

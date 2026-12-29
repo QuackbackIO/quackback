@@ -45,6 +45,25 @@ describe('OpenAPI response contracts', () => {
     expect(response('patch', '/statuses/{statusId}', 409)).toMatchObject(shared)
   })
 
+  it('reports whether the workspace accepts subscription changes in GET /me', () => {
+    expect(response('get', '/me', 200)).toMatchObject({
+      properties: {
+        data: {
+          properties: {
+            deployment: {
+              required: expect.arrayContaining(['subscriptionChanges']),
+              properties: { subscriptionChanges: { type: 'boolean' } },
+            },
+          },
+        },
+      },
+    })
+  })
+
+  it.each(['/billing/reviews', '/billing/changes'])('documents the opt-in for POST %s', (path) => {
+    expect(paths?.[path]?.post?.description).toContain('409 BILLING_CHANGES_OFF')
+  })
+
   it.each([
     '/principals/{principalId}',
     '/members/{principalId}',
