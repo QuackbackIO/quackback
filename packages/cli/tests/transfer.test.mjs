@@ -2157,6 +2157,19 @@ test('escaped footnotes stay separate from the following Markdown block', async 
   assert.equal(record.title, 'Notes')
 })
 
+test('a footnote keeps its indented line and its quote', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file(
+    'manual/notes.md',
+    '# Notes\n\n[^a]: https://example.com\n    Accessed in May.\n\n> [^b]: One\n> [^c]: Two'
+  )
+  await cli(planArticles, { env })
+  assert.equal(
+    state.selected.records[0].content,
+    '# Notes\n\n\\[^a]: https://example.com\n    Accessed in May.\n\n> \\[^b]: One\n> \\[^c]: Two'
+  )
+})
+
 test('safe HTML comments leave the surrounding Markdown and source lines intact', async (t) => {
   const { file, cli, env, state } = await manual(t, 0)
   const source =

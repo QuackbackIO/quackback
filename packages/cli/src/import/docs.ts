@@ -182,7 +182,15 @@ function escapeFootnotes(scan: Scan, page: Page, root: Root, following: Map<numb
       cursor = start
       const next = stack.at(-1)
       const line = node.position!.end.line + 1
-      if (next?.position?.start.line === line) following.set(line, structure(next))
+      // An indented line belongs to the note. A gap would turn it into code.
+      if (
+        next?.position?.start.line === line &&
+        !/^[^\r\n]*(?:\r\n?|\n)(?: {4}| {0,3}\t)/.test(
+          page.text.slice(node.position!.end.offset)
+        ) &&
+        root.children.some((block) => block === next)
+      )
+        following.set(line, structure(next))
     }
     if (note || (node.type === 'text' && /\[\^[^\]\r\n]+\]/.test(node.value)))
       scan.coverage.footnotes = 'Footnotes appear as plain text without links or numbering.'

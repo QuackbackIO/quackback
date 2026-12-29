@@ -30,7 +30,7 @@ export function removeComments(text: string, root: Root, blocks: Set<number>) {
       const standalone = block === comment && root.children[i - 1]?.type !== 'list'
       if (
         (block.type !== 'paragraph' && !standalone) ||
-        comment.value.trim().replace(/<!--[\s\S]*?-->\s*/gy, '')
+        !/^(?:<!--(?:(?!-->)[\s\S])*-->\s*)+$/.test(comment.value.trim())
       ) {
         const prefix = comment.value.slice(0, comment.value.indexOf('<!--'))
         return { line: start.line + prefix.split(/\r\n|\r|\n/).length - 1 }
