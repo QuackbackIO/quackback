@@ -349,7 +349,7 @@ const idLists: Record<string, string> = {
   postIds: 'posts list',
   voterPrincipalId: 'users list',
   targetPrincipalId: 'users list',
-  trackerTicketId: 'tickets list',
+  trackerTicketId: 'tickets list --type tracker',
   ticketIds: 'tickets list',
   orderedIds: 'tickets statuses',
   conversationId: 'conversations list',
@@ -357,12 +357,10 @@ const idLists: Record<string, string> = {
   tagId: 'labels list',
   companyId: 'companies list',
   monitorIds: 'monitors list',
-  componentIds: 'monitors list',
   groupIds: 'monitor-groups list',
   targetId: 'incidents linkable',
   roadmapIds: 'roadmaps list',
   ruleIds: 'guidance list',
-  sendingDomainIds: 'domains sending',
   roleId: 'keys roles',
   workspaceId: 'workspace get',
   purposeId: 'email switches',
@@ -371,7 +369,12 @@ const idLists: Record<string, string> = {
 }
 
 function listForInput(ep: Endpoint, name: string) {
-  const group = ep.command?.split(' ')[0]
+  const [group, action] = ep.command?.split(' ') ?? []
+  if (action?.startsWith('keep-')) return group + ' limits'
+  if (ep.command === 'integrations remove-channel') return 'integrations get <integration-id>'
+  if (ep.command === 'tickets unlink') return 'tickets links <ticket-id>'
+  if (ep.command === 'posts unvote-for') return 'posts voters <post-id>'
+  if (ep.command === 'segments remove-members') return 'segments members <slug>'
   if (name === 'statusId') return group === 'tickets' ? 'tickets statuses' : 'statuses list'
   if (name === 'ids') return group + ' list'
   if (name === 'messageId')
@@ -390,11 +393,22 @@ function listForInput(ep: Endpoint, name: string) {
 function requiredError(ep: Endpoint, names: string[], named: boolean, opts: Options) {
   const labels = names.map((n) => (named ? '--' + flag(n) : n))
   const message = 'Missing ' + labels.join(', ') + '.'
-  const lists = new Set(names.map((name) => listForInput(ep, name)).filter(Boolean))
+  const lists = new Set(
+    names.map((name) => listForInput(ep, name)).filter((list) => list !== undefined)
+  )
   if (lists.size)
     throw new Problem('invalid_usage', message, 2, {
       hint: localHint(opts, (profile) =>
-        [...lists].map((list) => 'Run quackback ' + list + profile + ' to find the ID.').join(' ')
+        [...lists]
+          .map((list) => {
+            const goal = list.endsWith(' limits')
+              ? 'the available IDs and --revision'
+              : ep.command === 'integrations remove-channel'
+                ? 'the configured channel IDs and --revision'
+                : 'the ID'
+            return 'Run quackback ' + list + profile + ' to find ' + goal + '.'
+          })
+          .join(' ')
       ),
     })
   usage(message + ' Run quackback api describe ' + ep.key + ' for the schema.')

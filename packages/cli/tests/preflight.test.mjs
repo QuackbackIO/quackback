@@ -325,7 +325,7 @@ test('dry runs hide private inputs, secret fields and credentials inside text', 
     }),
     '--dry-run',
   ])
-  assert.equal(attrs.data.body.attributes.region, 'North')
+  assert.equal(attrs.data.body.attributes, '[hidden]')
   assert.doesNotMatch(JSON.stringify(attrs), /sensitive/)
   const field = await cli([
     'tickets',
@@ -347,4 +347,115 @@ test('dry runs hide private inputs, secret fields and credentials inside text', 
     '--dry-run',
   ])
   assert.doesNotMatch(JSON.stringify(text), /SUPER_SECRET/)
+})
+
+test('quoted credentials and Basic authentication are hidden in ordinary text', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const title of [
+    '{"password":"example"}',
+    String.raw`{\"token\":\"example\"}`,
+    'Basic dXNlcjpwYXNz',
+  ]) {
+    const { data } = await cli(['posts', 'update', id('post'), '--title', title, '--dry-run'])
+    assert.equal(data.body.title, '[hidden]')
+  }
+})
+
+test('monitor previews hide even unmarked check bodies on every route', async (t) => {
+  const { cli } = await sandbox(t)
+  const component = id('status_component')
+  const check = { method: 'POST', url: 'https://example.test/status', body: 'private payload' }
+  for (const args of [
+    ['monitors', 'create'],
+    ['monitors', 'update', component],
+    ...['components', 'services', 'monitors'].flatMap((group) => [
+      ['api', 'post', '/status/' + group],
+      ['api', 'patch', '/status/' + group + '/' + component],
+    ]),
+  ]) {
+    const preview = await cli([
+      ...args,
+      '--data',
+      JSON.stringify({ name: 'Home', check }),
+      '--dry-run',
+    ])
+    assert.deepEqual(preview.data.body.check, { ...check, body: '[hidden]' })
+    assert.doesNotMatch(JSON.stringify(preview), /private payload/)
+  }
+})
+
+test('workflow webhook previews show only the destination origin', async (t) => {
+  const { cli } = await sandbox(t)
+  const origin = 'https://example.test:8443'
+  for (const args of [
+    ['workflows', 'webhook-secret'],
+    ['api', 'post', '/workflows/webhook-secret'],
+  ]) {
+    const preview = await cli([
+      ...args,
+      '--data',
+      JSON.stringify({ url: origin + '/hidden-path' }),
+      '--dry-run',
+    ])
+    assert.equal(preview.data.body.url, origin)
+    assert.doesNotMatch(JSON.stringify(preview), /hidden-path/)
+  }
+})
+
+test('user attributes and internal notes stay private', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const [args, field] of [
+    [
+      [
+        'users',
+        'identify',
+        '--email',
+        'reader@example.test',
+        '--attributes',
+        JSON.stringify({ region: secret }),
+      ],
+      'attributes',
+    ],
+    [['tickets', 'note', id('ticket'), '--content', secret], 'content'],
+    [['conversations', 'note', id('conversation'), '--content', secret], 'content'],
+    [['conversations', 'end', id('conversation'), '--reason', 'other', '--note', secret], 'note'],
+  ]) {
+    const preview = await cli([...args, '--dry-run'])
+    assert.equal(preview.data.body[field], '[hidden]')
+    assert.ok(!JSON.stringify(preview).includes(secret))
+  }
+})
+
+test('attribute values use their sibling key inside macro actions and at the root', async (t) => {
+  const { cli } = await sandbox(t)
+  const actions = ['private_key', 'accessKey', 'passphrase', 'password', 'region'].map((key) => ({
+    type: 'set_attribute',
+    key,
+    value: key === 'region' ? 'North' : secret,
+  }))
+  const preview = await cli([
+    'macros',
+    'create',
+    '--data',
+    JSON.stringify({ name: 'Reply', body: 'Welcome', actions }),
+    '--dry-run',
+  ])
+  assert.equal(preview.data.body.body, 'Welcome')
+  assert.deepEqual(
+    preview.data.body.actions.map((a) => a.value),
+    ['[hidden]', '[hidden]', '[hidden]', '[hidden]', 'North']
+  )
+  for (const { key } of actions.slice(0, 3)) {
+    const result = await cli([
+      'tickets',
+      'set-attribute',
+      id('ticket'),
+      '--key',
+      key,
+      '--value',
+      secret,
+      '--dry-run',
+    ])
+    assert.equal(result.data.body.value, '[hidden]')
+  }
 })

@@ -42,15 +42,22 @@ export async function previewTarget(ep: Endpoint, path: string, opts: Options) {
 
 const hidden = '[hidden]'
 const privateField =
-  /secret|password|token|credential|api.?key|authorization|headers|cookie|signature|^emails?$|^graph$|^comment$|^customAttr/i
+  /secret|password|passphrase|token|credential|(?:api|private|access).?key|authorization|headers|cookie|signature|^emails?$|^graph$|^comment$|^customAttr|^attributes$|^note$/i
+
+function previewField(record: RecordData, key: string, depth: number) {
+  const name = key === 'value' && typeof record.key === 'string' ? record.key : key
+  return previewValue(record[key], name, depth)
+}
 
 export function previewBody(ep: Endpoint, body: RecordData, keys: string[]) {
   if (ep.privateInput) return hidden
   return Object.fromEntries(
     keys.map((key) => {
-      const privateText = key === 'content' && body.isPrivate === true
-      const name = key === 'value' && typeof body.key === 'string' ? body.key : key
-      return [key, privateText ? hidden : previewValue(body[key], name)]
+      if (key === 'url' && ep.command === 'workflows webhook-secret')
+        return [key, new URL(String(body.url)).origin]
+      if (key === 'content' && (body.isPrivate === true || ep.command?.endsWith(' note')))
+        return [key, hidden]
+      return [key, previewField(body, key, 0)]
     })
   )
 }
@@ -58,7 +65,11 @@ export function previewBody(ep: Endpoint, body: RecordData, keys: string[]) {
 export function previewValue(value: unknown, name = '', depth = 0): unknown {
   if (privateField.test(name)) return hidden
   if (typeof value === 'string') {
-    if (/qb_|bearer\s|@|https?:\/\/\S*[?#]|(?:secret|password|token|api.?key)\s*[:=]/i.test(value))
+    if (
+      /qb_|(?:bearer|basic)\s|@|https?:\/\/\S*[?#]|(?:secret|password|passphrase|token|(?:api|private|access).?key)(?:\\?["'])?\s*[:=]/i.test(
+        value
+      )
+    )
       return hidden
     const text = sanitize(value.slice(0, 161))
     return text.length > 160 ? text.slice(0, 160) + '…' : text
@@ -71,7 +82,10 @@ export function previewValue(value: unknown, name = '', depth = 0): unknown {
   }
   if (object(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, previewValue(item, key, depth + 1)])
+      Object.keys(value).map((key) => [
+        key,
+        name === 'check' && key === 'body' ? hidden : previewField(value, key, depth + 1),
+      ])
     )
   }
   return value

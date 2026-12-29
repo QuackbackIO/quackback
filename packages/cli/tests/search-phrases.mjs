@@ -94,3 +94,17 @@ export const holdout = [
   ['start a new workspace export', 'exports start', 'exports workspace'],
   ['list saved login profiles', 'auth list'],
 ]
+
+export const targetedActions = [
+  ['cancel subscription', 'billing cancel'],
+  ['cancel my trial', 'billing cancel'],
+  ['cancel a team invitation', 'invitations cancel'],
+  ['delete a saved reply', 'macros delete'],
+  ['delete incident template', 'incident-templates delete'],
+  ['delete api key', 'keys revoke'],
+  ['delete a team member', 'members delete'],
+  ['remove teammate', 'members delete'],
+  ['disconnect an installation', 'integrations disconnect'],
+  ['revoke a personal key', 'keys revoke'],
+  ['revoke a workspace key', 'keys revoke'],
+]

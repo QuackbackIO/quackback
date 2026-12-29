@@ -579,6 +579,7 @@ const taskKeywords: Partial<Record<Operation, string>> = {
   'PATCH /posts/{postId}': 'edit feedback',
   'POST /conversations/{conversationId}/note': 'private',
   'POST /conversations/{conversationId}/tags': 'label add-label',
+  'DELETE /members/{principalId}': 'teammate',
   'POST /invitations': 'add teammate',
   'POST /posts': 'add feedback feature request',
   'POST /tickets/{ticketId}/note': 'private',

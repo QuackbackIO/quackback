@@ -95,8 +95,9 @@ const synonyms = new Map<string, string[]>([
   ['connect', ['authorize']],
   ['install', ['connect', 'authorize', 'installation']],
   ['remove', ['delete', 'revoke', 'disconnect']],
+  ['delete', ['remove', 'revoke', 'disconnect']],
   ['ban', ['block']],
-  ['close', ['resolve']],
+  ['close', ['resolve', 'end']],
   ['disable', ['disconnect', 'off']],
   ['open', ['active', 'stage']],
   ['unread', ['unreadcount']],
@@ -144,6 +145,8 @@ function searchEntry(spec: Spec) {
   const path = spec.path.split(' ')
   const parts = path.flatMap((part) => part.split('-'))
   const keywords = wordsIn(spec.keywords ?? '')
+  const targets = new Set([...path, ...parts, ...keywords, ...wordsIn(spec.description)])
+  const raw = /^api (get|post|put|patch|delete)$/.test(spec.path)
   const text = [
     spec.path,
     spec.keywords,
@@ -151,18 +154,21 @@ function searchEntry(spec: Spec) {
     spec.scope,
     spec.permission,
     ...(spec.fields ?? []),
-    ...(spec.options?.map(([flag]) => flag + ' ' + flag.replace(/^--/, '')) ?? []),
+    ...(spec.options?.flatMap(([flag]) => {
+      const name = flag.split(' ')[0]!
+      return [name, name.replace(/^--/, '')]
+    }) ?? []),
   ].join(' ')
   const terms = new Set(wordsIn(text + ' ' + text.replace(/[-_:]/g, ' ')))
   const read = spec.effect === 'read' || spec.effect === 'offline'
   const destructive = !read && path[1]?.split('-').find((verb) => destructiveVerbs.has(verb))
-  return { spec, path, parts, keywords, terms, read, destructive }
+  return { spec, path, parts, keywords, targets, terms, read, destructive, raw }
 }
 type Entry = ReturnType<typeof searchEntry>
 
-function searchScore({ path, parts, terms, keywords }: Entry, word: string) {
+function searchScore({ path, parts, terms, keywords, destructive }: Entry, word: string) {
   const plural = pluralOf(word)
-  if (path.includes(word)) return 9
+  if (path.includes(word) || destructive === word) return 9
   if (path.includes(plural)) return 8
   if (parts.includes(word)) return 7
   if (parts.includes(plural) || keywords.includes(word)) return 6
@@ -193,7 +199,9 @@ function rank(entries: Entry[], query: string) {
       .replace(/\bturn off\b/g, 'disable')
       .replace(/\b(log|sign) out\b/g, '$1out')
       .replace(/\bsign in\b(?! (methods|domains))/, 'signin')
-      .replace(/^log in\b/, 'login')
+      .replace(/(?<!\bemail )\blog in\b/, 'login')
+      .replace(/\bopen an?\b/, 'create')
+      .replace(/ list of\b/, '')
   ).filter(
     (t) =>
       !/^(?:how|do|does|i|am|is|can|could|the|a|an|my|our|please|to|from|in|on|by|with|for|quackback|me|show)$/.test(
@@ -201,10 +209,13 @@ function rank(entries: Entry[], query: string) {
       )
   )
   const words = task.length ? task : terms
+  if (words[0] === 'close' && words.includes('conversation')) words[0] = 'end'
   const phrase = words.join(' ')
-  const show =
-    (terms[0] === 'show' && !terms.includes('how')) || words[0] === 'open' || words[0] === 'unread'
-  const vague = words.length === 1 && destructiveVerbs.has(words[0]!)
+  const show = (terms[0] === 'show' && !terms.includes('how')) || words[0] === 'unread'
+  const targets = words.filter(
+    (word) => !destructiveVerbs.has(word) && !/^(or|and|it|all|everything|right|now)$/.test(word)
+  )
+  const vague = !targets.length && words.some((word) => destructiveVerbs.has(word))
   const actions = new Set(words.flatMap((word) => [word, ...(synonyms.get(word) ?? [])]))
   const matches = entries.map((entry) => {
     const { spec, path, destructive } = entry
@@ -214,9 +225,9 @@ function rank(entries: Entry[], query: string) {
       !destructive ||
       (!show &&
         actions.has(destructive) &&
-        words.some((word) => path[0] === word || path[0] === pluralOf(word)))
+        targets.some((word) => entry.targets.has(word) || entry.targets.has(pluralOf(word))))
     const allowed = exact || entry.read || (!vague && targeted)
-    const score = show && path[1] === 'list' ? 6 : 0
+    const score = (show || words[0] === 'open') && path[1] === 'list' ? 6 : 0
     return { spec, entry, allowed, exact, score, hits: 0 }
   })
   for (const word of words) {
@@ -230,22 +241,26 @@ function rank(entries: Entry[], query: string) {
       match.score += (points || -2) * weight
     }
   }
-  // A majority of the task words must match before we claim a good result.
-  const closest = !matches.some((m) => m.allowed && (m.exact || m.hits > words.length / 2))
+  // An explicit action and target suffice even with extra words in the question.
+  const closest = !matches.some(
+    (m) => m.allowed && (m.exact || m.entry.destructive || m.hits > words.length / 2)
+  )
   if (closest) {
     for (const m of matches)
       for (const word of words)
         m.score += Math.max(...m.entry.path.map((part) => similarity(word, part)))
   }
   // "Show unread tickets" asks for a read. "tickets unread" marks a ticket unread.
-  const preferRead = show || words.includes('list')
-  const ranked = matches
-    .filter((m) => (closest ? m.entry.read : m.allowed && (m.exact || m.hits)))
-    .sort((a, b) => {
-      if (a.exact !== b.exact) return a.exact ? -1 : 1
-      if (preferRead && a.entry.read !== b.entry.read) return a.entry.read ? -1 : 1
-      return Number(b.spec.path === phrase) - Number(a.spec.path === phrase) || b.score - a.score
-    })
+  const preferRead = show || words[0] === 'list'
+  const ranked = matches.filter((m) => (closest ? m.entry.read : m.allowed && (m.exact || m.hits)))
+  const best = Math.max(...ranked.map((m) => m.hits))
+  const preferred = (m: (typeof ranked)[number]) => m.entry.read && m.hits >= best - 1
+  ranked.sort((a, b) => {
+    if (a.exact !== b.exact) return a.exact ? -1 : 1
+    if (a.entry.raw !== b.entry.raw) return a.entry.raw ? 1 : -1
+    if (preferRead && preferred(a) !== preferred(b)) return preferred(a) ? -1 : 1
+    return Number(b.spec.path === phrase) - Number(a.spec.path === phrase) || b.score - a.score
+  })
   return { matches: ranked, closest }
 }
 

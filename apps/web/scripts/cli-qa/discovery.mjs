@@ -83,9 +83,10 @@ export async function discovery({ cli, check, origin, api }) {
   )
   await check('All command descriptions match installed help, flags and effects', async () => {
     const index = (await cli(['commands'], offline)).data
-    const data = []
+    const groups = []
     for (const group of new Set(index.map((c) => c.path[0])))
-      data.push(...(await cli(['commands', group], offline)).data)
+      groups.push((await cli(['commands', group], offline)).data)
+    const data = groups.flat()
     assert.equal(data.length, index.length)
     const manifest = JSON.parse(
       await readFile(

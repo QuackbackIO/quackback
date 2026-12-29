@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { id, prefixes, examples, request } from './operation-inputs.mjs'
 import { sandbox } from './helpers.mjs'
-import { tasks, holdout } from './search-phrases.mjs'
+import { tasks, holdout, targetedActions } from './search-phrases.mjs'
 
 // Build the same registry as the installed executable, without starting a fresh
 // Node process for every parser combination. The workspace suite separately
@@ -18,7 +18,7 @@ before(async (t) => {
   await build({
     stdin: {
       contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,kinds,pathNames} from './api/catalog'; export { operation, listForDetail } from './api/contract';",
+        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,kinds,pathNames} from './api/catalog'; export {prepareInputs} from './api/inputs'; export { operation, listForDetail } from './api/contract';",
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -670,7 +670,6 @@ test('missing options point to the relevant ID list and preserve profile selecti
       ['posts list', 'statuses list'],
     ],
     [['keys', 'create'], ['keys roles']],
-    [['tickets', 'link', id('ticket')], ['tickets list']],
     [['workflows', 'reorder'], ['workflows list']],
   ]) {
     const { error } = await cli([...args, '--dry-run'], { code: 2 })
@@ -697,4 +696,133 @@ test('a partial match can return a write with a clear target and an extra word',
   const { data, meta } = await invoke(['commands', '--search', 'create ticket tomorrow'])
   assert.deepEqual(data[0].path, ['tickets', 'create'])
   assert.equal(meta.closest, undefined)
+})
+
+test('explicit actions with everyday targets rank the named command first', async () => {
+  const missed = []
+  for (const [search, expected] of [
+    ...targetedActions,
+    ['revoke key right now', 'keys revoke'],
+    ['downgrade plan', 'billing downgrade'],
+    ['archive ticket type', 'ticket-types archive'],
+    ['remove sending domain', 'email remove-domain'],
+    ['close conversation', 'conversations end'],
+    ['delete api post', 'posts delete'],
+    ['how do I log in', 'auth login'],
+    ['open a ticket', 'tickets create'],
+    ['list how to import consenting changelog subscribers', 'changelog import-subscribers'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    const first = data[0]?.path.join(' ')
+    if (first !== expected) missed.push({ search, first, expected })
+  }
+  assert.deepEqual(missed, [])
+})
+
+test('a list as the object of an import does not favor reads', async () => {
+  const { data } = await invoke(['commands', '--search', 'import a list of subscribers'])
+  assert.deepEqual(
+    data
+      .slice(0, 2)
+      .map((c) => c.path.join(' '))
+      .sort(),
+    ['changelog import-subscribers', 'status-subscribers import']
+  )
+})
+
+test('vague destructive requests only suggest reads', async () => {
+  for (const search of [
+    'delete everything',
+    'delete or revoke',
+    'cancel it all',
+    'cancel everything now',
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    assert.ok(data.length && data.every((c) => ['read', 'offline'].includes(c.effect)), search)
+  }
+})
+
+test('missing inputs point to the records eligible for the action', async () => {
+  const missed = []
+  for (const [args, list, field] of [
+    [['tickets', 'link', id('ticket')], 'tickets list --type tracker', 'id'],
+    [['tickets', 'unlink', id('ticket')], 'tickets links <ticket-id>', 'trackerTicketId'],
+    [
+      ['integrations', 'remove-channel', id('integration')],
+      'integrations get <integration-id>',
+      'mappings',
+    ],
+    [['posts', 'unvote-for', id('post')], 'posts voters <post-id>', 'principalId'],
+    [['segments', 'remove-members', 'beta'], 'segments members <slug>', 'id'],
+  ]) {
+    const { error } = await cli([...args, '--dry-run'], { code: 2 })
+    if (!error.hint?.includes('Run quackback ' + list + ' '))
+      missed.push({ args, hint: error.hint })
+    const [group, action] = list.split(' ')
+    const detail = (await invoke(['commands', group, action])).data
+    assert.ok(detail.output.fields.includes(field), list)
+    if (list.includes('<')) assert.equal(list, [group, action, detail.arguments].join(' '))
+    if (field === 'mappings') {
+      assert.ok(detail.output.fields.includes('revision'))
+      assert.match(error.hint, /--revision/)
+    }
+  }
+  const tickets = (await invoke(['commands', 'tickets', 'list'])).data
+  assert.match(tickets.flags.find((f) => f.flag.startsWith('--type ')).description, /tracker/)
+  assert.deepEqual(missed, [])
+})
+
+test('keep commands find candidates and revisions in the matching limits', async () => {
+  for (const group of ['billing', 'workspace']) {
+    const limits = await invoke(['commands', group, 'limits'])
+    assert.ok(limits.data.output.fields.includes('choices'))
+    for (const choice of ['board', 'seats', 'components', 'domains']) {
+      const args = [group, 'keep-' + choice]
+      const ep = registry.catalog.get(specs.find((s) => s.path === args.join(' ')).operation)
+      const { body } = request(ep)
+      delete body.revision
+      for (const input of [{}, body, { revision: examples.revision }]) {
+        await assert.rejects(
+          () => registry.prepareInputs(ep, { data: JSON.stringify(input) }, true),
+          (error) => {
+            const { hint } = error.details
+            assert.ok(hint?.includes('Run quackback ' + group + ' limits '), hint)
+            assert.match(hint, /--revision/)
+            return true
+          }
+        )
+      }
+    }
+  }
+})
+
+test('every missing input hint names an existing read command', async () => {
+  const lists = new Set()
+  for (const ep of registry.catalog.values()) {
+    const required = registry.inputs(ep).filter((p) => p.required)
+    if (!required.length || ep.dedicated) continue
+    const { body } = request(ep)
+    for (const { name } of required) delete body[name]
+    try {
+      await registry.prepareInputs(
+        ep,
+        Object.keys(body).length ? { data: JSON.stringify(body) } : {},
+        true
+      )
+    } catch (error) {
+      if (!error.details.hint) continue
+      for (const [, path] of error.details.hint.matchAll(/Run quackback (\S+ \S+)/g)) {
+        assert.equal(specs.find((s) => s.path === path)?.effect, 'read', path)
+        lists.add(path)
+      }
+    }
+  }
+  for (const path of [
+    'tickets links',
+    'segments members',
+    'posts voters',
+    'billing limits',
+    'workspace limits',
+  ])
+    assert.ok(lists.has(path), path)
 })
