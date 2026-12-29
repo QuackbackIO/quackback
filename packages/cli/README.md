@@ -176,7 +176,7 @@ Confirming `articles publish` publishes the article immediately. The changelog e
 
 ## Find and read records
 
-Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of matches. If no command is a good match, search shows the three closest read or offline commands and sets `meta.closest` to `true`.
 
 Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
 
@@ -198,7 +198,7 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+`commands --json` lists paths, descriptions and effects. Global flags and exit codes appear once in `meta`. Use `commands <group> --json` for full details about a group. `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
 
 Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
 
@@ -503,7 +503,11 @@ Edit `articles.json` between inspection and planning. For a website, start with 
 }
 ```
 
-Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+
+Check `data.omissions` before planning a local import. Adjust the selection or use `--allow-excluded-pages` to leave out the listed files and folders. Use `--skip-unsupported-pages` to leave out the listed pages with images, HTML, components or dynamic content. Use the same flags for `import inspect` and `import plan` or `docs plan`. Fix links to skipped pages before planning. The private plan and apply receipt list the omissions. Local filenames stay on your machine, so keep the receipt alongside the verification report.
+
+All imported articles start as drafts. Check `data.sourceDrafts` for pages marked `draft: true` at the source. Footnotes appear as plain text. The reader removes HTML comments only when it can preserve the Markdown structure. Remove any comments flagged during inspection or use `--skip-unsupported-pages` to leave those pages out.
 
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
 
@@ -712,6 +716,8 @@ A full export requires an explicit personal export grant and the underlying data
 If the download exits 11 with `export_pending`, the archive is still being prepared. Set `EXPORT_ID` to `data.id` and continue with `quackback exports download "$EXPORT_ID" --out workspace.zip --wait 300`. This waits for the same export. Starting a new export can create a second archive.
 
 ## Agent and CI contract
+
+Local API previews show the workspace, record and request values when available. In JSON, `data.workspace` is `null` if the CLI cannot identify a target offline. Previews show up to ten list items, URL origins and the length of free text. Short labels such as titles and names can appear. Private inputs are hidden. Preview output can still contain sensitive text, so keep it out of public logs.
 
 When a write needs confirmation and the CLI cannot prompt, it exits 3 with `confirmation_required`. Check `error.action`, `error.resource`, `error.workspace`, `error.origin` and any `error.warnings`. Ask the workspace owner before adding the flags in `error.approvalArgs`.
 
