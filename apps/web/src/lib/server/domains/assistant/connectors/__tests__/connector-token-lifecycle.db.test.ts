@@ -11,17 +11,23 @@ import {
   type ConnectorRow,
 } from '../connectors.service'
 import { refreshConnector } from '../connectors.health'
-import { finishConnectorOAuth, startConnectorOAuth } from '../oauth-provider'
+import {
+  connectorClientMetadataDocument,
+  finishConnectorOAuth,
+  startConnectorOAuth,
+} from '../oauth-provider'
 import { readSecrets, writeSecrets } from '../connector-secrets'
-import { connectorFetch, ConnectorReconnectRequiredError } from '../connector-tokens'
+import { ConnectorReconnectRequiredError } from '../connector-tokens'
 import { openRowSession } from '../connector-session'
-import { createFakeMcpServer, SERVER } from './fake-mcp-server'
+import { AUTH, createFakeMcpServer, SERVER } from './fake-mcp-server'
 
 const remote = vi.hoisted(() => ({
   fetch: (() => {
     throw new Error('no server')
   }) as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
   baseUrl: 'https://workspace.example.test',
+  /** Whether the workspace's address is one the internet can reach. */
+  isPublic: true,
 }))
 vi.mock('@/lib/server/secret-key', async (original) => ({
   ...(await original<typeof import('@/lib/server/secret-key')>()),
@@ -54,7 +60,9 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.seats', () => ({
 vi.mock('@/lib/server/auth/callback-session', () => ({ checkCallbackSession: async () => 'ok' }))
 vi.mock('@/lib/server/content/ssrf-guard', async (original) => ({
   ...(await original<typeof import('@/lib/server/content/ssrf-guard')>()),
-  checkUrlSafety: async () => ({ safe: true }),
+  checkUrlSafety: async (url: string) => ({
+    safe: !url.startsWith(remote.baseUrl) || remote.isPublic,
+  }),
   safePinnedFetch: (input: RequestInfo | URL, init?: RequestInit) => remote.fetch(input, init),
 }))
 
@@ -79,17 +87,15 @@ async function pending(): Promise<ConnectorRow> {
 async function signIn(row: ConnectorRow) {
   const callback = `${remote.baseUrl}/oauth/connector/callback`
   const headers = { host: new URL(remote.baseUrl).host, 'x-forwarded-proto': 'https' }
-  const { authorizationUrl } = await startConnectorOAuth(
-    row.id,
-    new Request(callback, { headers }),
-    initiator,
-    guard
-  )
+  const { authorizationUrl } = await startConnectorOAuth(row.id, initiator, guard)
   const authorization = new URL(authorizationUrl)
   const back = new URL(callback)
   back.searchParams.set('state', authorization.searchParams.get('state')!)
-  back.searchParams.set('code', 'code')
-  const finish = () => finishConnectorOAuth(new Request(back, { headers }))
+  /** Return with the given answer, by default an approval from the right server. */
+  const finish = (answer: Record<string, string> = { code: 'code', iss: AUTH }) => {
+    for (const [name, value] of Object.entries(answer)) back.searchParams.set(name, value)
+    return finishConnectorOAuth(new Request(back, { headers }))
+  }
   return { authorization, finish }
 }
 
@@ -125,6 +131,7 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
     server = createFakeMcpServer()
     remote.fetch = server.fetch
     remote.baseUrl = 'https://workspace.example.test'
+    remote.isPublic = true
     const principalId = createId('principal')
     const userId = createId('user')
     await testDb
@@ -135,7 +142,10 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
       .values({ id: principalId, userId, role: 'admin', type: 'user', createdAt: new Date() })
     initiator = { principalId }
   })
-  afterEach(() => fixture.rollback())
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await fixture.rollback()
+  })
   afterAll(() => fixture.close())
 
   it('signs in, lists tools and calls one', async () => {
@@ -260,19 +270,51 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
   })
 
   it('does not carry out a call whose token arrived after the caller gave up', async () => {
-    const row = await connected()
+    const session = await openRowSession(await connected())
     server.expireAccess()
-    server.requests.length = 0
+    server.methods.length = 0
     const start = Date.now()
     const clock = vi.spyOn(Date, 'now')
     server.duringTokenRequest = async () => void clock.mockReturnValue(start + 11_000)
     try {
-      await expect(connectorFetch(row)(SERVER, { method: 'POST', body: '{}' })).rejects.toThrow()
+      expect(await session.callTool('lookup', {})).toMatchObject({ ok: false })
     } finally {
       clock.mockRestore()
     }
-    // The rejected request, and no second one.
-    expect(server.requests.filter((request) => request === 'POST /mcp')).toHaveLength(1)
+    expect(server.methods).not.toContain('tools/call')
+  })
+
+  it('counts every wait for a token against the same call', async () => {
+    const row = await connected()
+    const session = await openRowSession(row)
+    await expiring(row)
+    server.methods.length = 0
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    server.beforeRefreshArrives = async () => {
+      now += 6_000
+      server.expireAccess()
+      server.duringTokenRequest = async () => void (now += 5_000)
+    }
+    try {
+      expect(await session.callTool('lookup', {})).toMatchObject({ ok: false })
+    } finally {
+      clock.mockRestore()
+    }
+    expect(refreshes()).toHaveLength(2)
+    expect(server.methods).not.toContain('tools/call')
+  })
+
+  it('refreshes once when calls that share a session are rejected one after the other', async () => {
+    const session = await openRowSession(await connected())
+    server.expireAccess()
+    server.slowRejections = [0, 150]
+    const calls = await Promise.all([
+      session.callTool('lookup', {}),
+      session.callTool('lookup', {}),
+    ])
+    expect(calls.map((call) => call.ok)).toEqual([true, true])
+    expect(refreshes()).toHaveLength(1)
   })
 
   it('keeps the grant through an authorization server outage', async () => {
@@ -418,10 +460,189 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
     expect(authorization.searchParams.get('scope')).toBe('items:read offline_access')
   })
 
+  it.each([
+    ['another server', { code: 'code', iss: 'https://other.example.test' }],
+    ['a server that leaves its name out', { code: 'code' }],
+    ['another server declining', { error: 'access_denied', iss: 'https://other.example.test' }],
+  ])('refuses an answer from %s without spending its code', async (_case, answer) => {
+    const row = await pending()
+    const { finish } = await signIn(row)
+    expect((await finish(answer as Record<string, string>)).headers.get('location')).toContain(
+      'reason=exchange_failed'
+    )
+    expect(server.tokenRequests).toHaveLength(0)
+  })
+
+  it('signs in with its metadata document where a server takes no registrations', async () => {
+    server.allowRegistration = false
+    server.acceptsMetadataDocuments = true
+    const row = await pending()
+    const { authorization, finish } = await signIn(row)
+    const document = connectorClientMetadataDocument()
+    expect(document.client_id).toBe(
+      'https://workspace.example.test/oauth/connector/client-metadata.json'
+    )
+    expect(authorization.searchParams.get('client_id')).toBe(document.client_id)
+    expect(document.redirect_uris).toEqual([authorization.searchParams.get('redirect_uri')])
+    expect((await finish()).headers.get('location')).toContain('oauth=connected')
+    server.expireAccess()
+    expect(await lookup((await getConnector(row.id))!)).toMatchObject({ ok: true })
+    // Signing in again reuses it.
+    expect((await signIn(row)).authorization.searchParams.get('client_id')).toBe(document.client_id)
+  })
+
+  it('uses its metadata document before registering where a server takes both', async () => {
+    server.acceptsMetadataDocuments = true
+    const { authorization } = await signIn(await pending())
+    expect(authorization.searchParams.get('client_id')).toBe(
+      'https://workspace.example.test/oauth/connector/client-metadata.json'
+    )
+    expect(server.registrations.size).toBe(0)
+  })
+
+  it('stops using its metadata document when its address becomes private', async () => {
+    server.acceptsMetadataDocuments = true
+    const row = await connected()
+    remote.isPublic = false
+    expect((await signIn(row)).authorization.searchParams.get('client_id')).toBe('client-1')
+  })
+
+  it.each([
+    ['its address is private', () => void (remote.isPublic = false)],
+    [
+      'callbacks return through a gateway on another origin',
+      () => void vi.stubEnv('INTEGRATION_OAUTH_GATEWAY_URL', 'https://gateway.example.test'),
+    ],
+  ])('registers instead when %s', async (_case, arrange) => {
+    server.acceptsMetadataDocuments = true
+    arrange()
+    const { authorization } = await signIn(await pending())
+    expect(authorization.searchParams.get('client_id')).toBe('client-1')
+  })
+
+  it('asks for the scopes a refused call needed at every later sign-in', async () => {
+    server.challengeScope = 'items:read'
+    const row = await connected()
+    server.missingScope = 'items:write'
+    await expect(lookup(row)).rejects.toBeInstanceOf(ConnectorReconnectRequiredError)
+    const again = await signIn((await getConnector(row.id))!)
+    expect(again.authorization.searchParams.get('scope')).toBe('items:read items:write')
+    server.missingScope = ''
+    expect((await again.finish()).headers.get('location')).toContain('oauth=connected')
+    const later = await signIn((await getConnector(row.id))!)
+    expect(later.authorization.searchParams.get('scope')).toBe('items:read items:write')
+    // Until the server says it does not have that scope.
+    await later.finish({ error: 'invalid_scope', iss: AUTH })
+    const last = await signIn((await getConnector(row.id))!)
+    expect(last.authorization.searchParams.get('scope')).toBe('items:read')
+  })
+
+  it('still asks for the refused scope after the tokens are refreshed', async () => {
+    server.challengeScope = 'items:read'
+    const row = await connected()
+    server.missingScope = 'items:write'
+    await expect(lookup(row)).rejects.toBeInstanceOf(ConnectorReconnectRequiredError)
+    server.missingScope = ''
+    server.expireAccess()
+    await lookup((await getConnector(row.id))!)
+    const { authorization } = await signIn((await getConnector(row.id))!)
+    expect(authorization.searchParams.get('scope')).toBe('items:read items:write')
+  })
+
+  it('keeps every listed scope when it is not known which ones are held', async () => {
+    const row = await connected()
+    const { oauth } = readSecrets(row)
+    await writeSecrets(row, { oauth: { ...oauth, scope: undefined, stepUpScope: 'items:write' } })
+    const { authorization } = await signIn(row)
+    expect(authorization.searchParams.get('scope')).toBe('everything items:write')
+  })
+
+  it('registers after a sign-in with its metadata document that never came back', async () => {
+    server.acceptsMetadataDocuments = true
+    const row = await pending()
+    const first = await signIn(row)
+    expect(first.authorization.searchParams.get('client_id')).toContain('client-metadata.json')
+    const second = await signIn((await getConnector(row.id))!)
+    expect(second.authorization.searchParams.get('client_id')).toBe('client-1')
+  })
+
+  it('registers when a server stops accepting its metadata document', async () => {
+    server.acceptsMetadataDocuments = true
+    const row = await connected()
+    server.acceptsMetadataDocuments = false
+    const { authorization } = await signIn(row)
+    expect(authorization.searchParams.get('client_id')).toBe('client-1')
+  })
+
+  it('uses the older handshake when a server never answers the question', async () => {
+    server.ignoresUnknownMethods = true
+    expect(await lookup(await connected())).toMatchObject({ ok: true })
+  }, 60_000)
+
+  it('sends the older handshake once to a server that never completes it', async () => {
+    const row = await connected()
+    server.ignoresMethod = 'initialize'
+    server.methods.length = 0
+    await expect(lookup(row)).rejects.toThrow()
+    expect(server.methods.filter((method) => method === 'initialize')).toHaveLength(1)
+  }, 60_000)
+
+  it('tells the server when it gives up on a call', async () => {
+    const session = await openRowSession(await connected())
+    server.ignoresMethod = 'tools/call'
+    expect(await session.callTool('lookup', {})).toMatchObject({ ok: false })
+    await vi.waitFor(() => expect(server.methods).toContain('notifications/cancelled'))
+  }, 60_000)
+
+  it('uses the older handshake when the question makes a server fail', async () => {
+    server.failsOnUnknownMethods = true
+    expect(await lookup(await connected())).toMatchObject({ ok: true })
+  })
+
+  it('keeps the tools of a server that does not declare them', async () => {
+    server.capabilities = {}
+    expect((await connected()).tools.map((tool) => tool.name)).toEqual(['lookup'])
+  })
+
+  it('does not wait long for a server to end the session', async () => {
+    server.sessionId = 'session-1'
+    const session = await openRowSession(await connected())
+    server.neverEndsSessions = true
+    const start = Date.now()
+    await session.close()
+    expect(Date.now() - start).toBeLessThan(5000)
+  })
+
+  it('ends the session a server opened', async () => {
+    server.sessionId = 'session-1'
+    const row = await connected()
+    server.requests.length = 0
+    await lookup(row)
+    expect(server.requests.at(-1)).toBe('DELETE /mcp')
+  })
+
+  it.each([
+    [true, ['server/discover', 'tools/call']],
+    [false, ['server/discover', 'initialize', 'notifications/initialized', 'tools/call']],
+  ])('speaks the newest protocol the server knows (modern: %s)', async (modern, methods) => {
+    server.modern = modern
+    const row = await connected()
+    server.methods.length = 0
+    expect(await lookup(row)).toMatchObject({ ok: true })
+    expect(server.methods).toEqual(methods)
+  })
+
   it('says when a server does not let apps register', async () => {
     server.allowRegistration = false
     const row = await pending()
     await expect(signIn(row)).rejects.toMatchObject({ code: 'CONNECTOR_REGISTRATION_UNSUPPORTED' })
+  })
+
+  it('refuses a server that does not say it checks PKCE', async () => {
+    server.advertisesPkce = false
+    await expect(signIn(await pending())).rejects.toMatchObject({
+      code: 'CONNECTOR_DISCOVER_FAILED',
+    })
   })
 
   it('gives one plain error when the server cannot be reached', async () => {
@@ -434,11 +655,8 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
 
   it('returns a declined sign-in to its connector and keeps the current one', async () => {
     const row = await connected()
-    const { authorization } = await signIn(row)
-    const declined = new URL(`${remote.baseUrl}/oauth/connector/callback`)
-    declined.searchParams.set('state', authorization.searchParams.get('state')!)
-    declined.searchParams.set('error', 'access_denied')
-    const response = await finishConnectorOAuth(new Request(declined))
+    const { finish } = await signIn(row)
+    const response = await finish({ error: 'access_denied', iss: AUTH })
     expect(response.headers.get('location')).toBe(
       `${remote.baseUrl}/admin/settings/ai/actions/${row.id}?oauth=error&reason=oauth_denied`
     )
