@@ -48,6 +48,7 @@ test('a release key requires approval and names both notification channels witho
   for (const choice of [[], ['--notify', 'true'], ['--notify', 'false']]) {
     const { error } = await cli([...publish, ...choice, '--no-input'], { env, code: 3 })
     assert.equal(error.code, 'confirmation_required')
+    assert.equal(error.resource, 'org/repo@v1')
     const text = error.warnings.join(' ')
     assert.match(text, /new release.*immediately/i)
     assert.match(text, /email and in-app notifications/)
