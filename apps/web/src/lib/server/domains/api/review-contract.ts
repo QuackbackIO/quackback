@@ -4,7 +4,7 @@ import { isValidTypeId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { readBoundedJson } from './bounded-json'
 
-export const PLAN_LIFETIME_SECONDS = 60 * 60
+export const PLAN_LIFETIME_SECONDS = 24 * 60 * 60
 export const MAX_PLAN_BYTES = 4 * 1024 * 1024
 export const MAX_REVIEW_ROWS = 500
 export const digest = (value: unknown) =>
