@@ -392,6 +392,57 @@ beforeEach(() => {
 const anyServiceCalled = () => Object.values(services).some((fn) => fn.mock.calls.length > 0)
 
 describe('REST reads require the read scope', () => {
+  it('names the missing scope and the permission that requires it', async () => {
+    useKey(['read:chat'], [PERMISSIONS.STATUS_VIEW])
+    const scope = await get(StatusesRoute)({ request: request('statuses'), params: {} })
+    expect(scope.status).toBe(403)
+    expect(await scope.json()).toEqual({
+      error: {
+        code: 'FORBIDDEN',
+        message: "This API key is missing the 'read:feedback' scope required by 'status.view'",
+        details: { requiredScope: 'read:feedback', requiredPermission: 'status.view' },
+      },
+    })
+  })
+
+  it('names the permission when the key has the scope', async () => {
+    useKey(['read:feedback'], [])
+    const permission = await get(StatusesRoute)({ request: request('statuses'), params: {} })
+    expect(permission.status).toBe(403)
+    expect(await permission.json()).toEqual({
+      error: {
+        code: 'FORBIDDEN',
+        message: "Requires the 'status.view' permission",
+        details: { requiredPermission: 'status.view' },
+      },
+    })
+  })
+
+  it('keeps the bearer challenge on a missing key', async () => {
+    const result = await get(StatusesRoute)({
+      request: new Request('https://example.test/api/v1/statuses'),
+      params: {},
+    })
+    expect(result.status).toBe(401)
+    expect(result.headers.get('www-authenticate')).toBe('Bearer realm="Quackback API"')
+    expect((await result.json()).error).toMatchObject({
+      code: 'UNAUTHORIZED',
+      details: { reason: 'API_UNAUTHORIZED' },
+    })
+  })
+
+  it('keeps a failed status lookup private', async () => {
+    useKey(['read:feedback'], [PERMISSIONS.STATUS_VIEW])
+    services.listStatuses.mockRejectedValueOnce(
+      Object.assign(new Error('private'), { code: 'LOOKUP_FAILED' })
+    )
+    const result = await get(StatusesRoute)({ request: request('statuses'), params: {} })
+    expect(result.status).toBe(500)
+    expect(await result.json()).toEqual({
+      error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+    })
+  })
+
   it.each(CASES.map((c) => [c.name, c] as const))(
     '%s refuses a key without read:feedback',
     async (_name, c) => {

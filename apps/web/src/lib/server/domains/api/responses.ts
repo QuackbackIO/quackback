@@ -13,6 +13,7 @@ import {
   noteIfDatabaseUnavailable,
 } from '@/lib/server/database-unavailable'
 import { DATABASE_UNAVAILABLE_MESSAGE } from '@/lib/shared/error-reference'
+import { refusalDetails } from './error-details'
 import { parseLimit } from './request'
 
 const log = logger.child({ component: 'api' })
@@ -130,23 +131,29 @@ export function badRequestResponse(message: string, details?: Record<string, unk
   return errorResponse('BAD_REQUEST', message, 400, details)
 }
 
-export function unauthorizedResponse(message = 'Authentication required'): Response {
+export function unauthorizedResponse(
+  message = 'Authentication required',
+  details?: Record<string, unknown>
+): Response {
   return jsonResponse(
-    { error: { code: 'UNAUTHORIZED', message } },
+    { error: { code: 'UNAUTHORIZED', message, details } },
     { status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="Quackback API"' } }
   )
 }
 
-export function forbiddenResponse(message = 'Access denied'): Response {
-  return errorResponse('FORBIDDEN', message, 403)
+export function forbiddenResponse(
+  message = 'Access denied',
+  details?: Record<string, unknown>
+): Response {
+  return errorResponse('FORBIDDEN', message, 403, details)
 }
 
-export function notFoundResponse(resource: string): Response {
-  return errorResponse('NOT_FOUND', `${resource} not found`, 404)
+export function notFoundResponse(resource: string, details?: Record<string, unknown>): Response {
+  return errorResponse('NOT_FOUND', `${resource} not found`, 404, details)
 }
 
-export function conflictResponse(message: string): Response {
-  return errorResponse('CONFLICT', message, 409)
+export function conflictResponse(message: string, details?: Record<string, unknown>): Response {
+  return errorResponse('CONFLICT', message, 409, details)
 }
 
 export function validationErrorResponse(
@@ -299,7 +306,7 @@ export function handleDomainError(error: unknown): Response {
 
     const resourceName = NOT_FOUND_RESOURCES[domainError.code]
     if (resourceName) {
-      return notFoundResponse(resourceName)
+      return notFoundResponse(resourceName, refusalDetails(error, 'NOT_FOUND'))
     }
 
     switch (domainError.code) {
@@ -377,14 +384,19 @@ export function handleDomainError(error: unknown): Response {
       case 'DUPLICATE_KEY':
       case 'DUPLICATE_NAME':
       case 'CONFLICT':
-        return conflictResponse(domainError.message)
+        return conflictResponse(domainError.message, refusalDetails(error, 'CONFLICT'))
 
       // Sign-in management clients can tell a grant ceiling from missing
       // recovery options without treating provider rejection as a retry.
       case 'VERIFIED_SENDER_REQUIRED':
       case 'GRANT_CEILING':
       case 'RECOVERY_CODES_REQUIRED':
-        return errorResponse(domainError.code, domainError.message, 403)
+        return errorResponse(
+          domainError.code,
+          domainError.message,
+          403,
+          refusalDetails(error, domainError.code)
+        )
       case 'SSO_TEST_REQUIRED':
         return errorResponse(
           domainError.code,
@@ -393,10 +405,10 @@ export function handleDomainError(error: unknown): Response {
         )
       case 'FORBIDDEN':
       case 'UNAUTHORIZED':
-        return forbiddenResponse(domainError.message)
+        return forbiddenResponse(domainError.message, refusalDetails(error, 'FORBIDDEN'))
 
       case 'API_UNAUTHORIZED':
-        return unauthorizedResponse(domainError.message)
+        return unauthorizedResponse(domainError.message, refusalDetails(error, 'UNAUTHORIZED'))
 
       default: {
         // Fall back to the error's own statusCode for any DomainException whose
@@ -419,12 +431,23 @@ export function handleDomainError(error: unknown): Response {
               'Configure file storage before uploading assets.',
               503
             )
-          if (s === 400) return validationErrorResponse(domainError.message)
-          if (s === 403) return forbiddenResponse(domainError.message)
+          if (s === 400)
+            return validationErrorResponse(
+              domainError.message,
+              refusalDetails(error, 'VALIDATION_ERROR')
+            )
+          if (s === 403)
+            return forbiddenResponse(domainError.message, refusalDetails(error, 'FORBIDDEN'))
           if (s === 404) {
-            return errorResponse('NOT_FOUND', unmappedNotFoundMessage(domainError.message), 404)
+            return errorResponse(
+              'NOT_FOUND',
+              unmappedNotFoundMessage(domainError.message),
+              404,
+              refusalDetails(error, 'NOT_FOUND')
+            )
           }
-          if (s === 409) return conflictResponse(domainError.message)
+          if (s === 409)
+            return conflictResponse(domainError.message, refusalDetails(error, 'CONFLICT'))
           // Preconditions and locks keep their own codes: a client branches on them.
           if (s === 412 || s === 423 || s === 428) {
             const details =

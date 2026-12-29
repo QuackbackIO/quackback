@@ -7,6 +7,9 @@ import {
   ConflictError,
   NotFoundError,
   ServiceUnavailableError,
+  InternalError,
+  UnauthorizedError,
+  LockedError,
 } from '@/lib/shared/errors'
 
 // Type for error response body
@@ -256,6 +259,78 @@ describe('API Responses', () => {
   })
 
   describe('handleDomainError', () => {
+    it.each([
+      [
+        new ValidationError('INVALID_SLUG', 'Invalid slug'),
+        400,
+        'VALIDATION_ERROR',
+        'Invalid slug',
+      ],
+      [new UnauthorizedError('Invalid key'), 401, 'UNAUTHORIZED', 'Invalid key'],
+      [new ForbiddenError('UNAUTHORIZED', 'Team only'), 403, 'FORBIDDEN', 'Team only'],
+      [new ForbiddenError('CANNOT_DELETE_DEFAULT', 'Default'), 403, 'FORBIDDEN', 'Default'],
+      [new ForbiddenError('CANNOT_DELETE_IN_USE', 'In use'), 403, 'FORBIDDEN', 'In use'],
+      [new NotFoundError('STATUS_NOT_FOUND', 'Private ID'), 404, 'NOT_FOUND', 'Status not found'],
+      [new NotFoundError('TEAM_NOT_FOUND', 'Team'), 404, 'NOT_FOUND', 'Team not found'],
+      [new ConflictError('DUPLICATE_SLUG', 'Taken'), 409, 'CONFLICT', 'Taken'],
+      [new ConflictError('DUPLICATE_KEY', 'Taken'), 409, 'CONFLICT', 'Taken'],
+      [new ConflictError('DUPLICATE_NAME', 'Taken'), 409, 'CONFLICT', 'Taken'],
+      [new ConflictError('LAST_TEAM', 'Last team'), 409, 'CONFLICT', 'Last team'],
+    ] as const)(
+      'keeps the public status and body for %s and adds only its reason',
+      async (error, status, code, message) => {
+        const response = handleDomainError(error)
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({
+          error: { code, message, details: { reason: error.code } },
+        })
+      }
+    )
+
+    it.each([
+      new ValidationError('INVALID_CURSOR', 'Restart'),
+      new ValidationError('VALIDATION_ERROR', 'Invalid', { field: 'name', reason: 'INVALID_NAME' }),
+      new LockedError('FIELD_LOCKED', 'Locked', { fields: ['name'] }),
+      new ConflictError('CONFLICT', 'Conflict'),
+      new ForbiddenError('FORBIDDEN', "Requires the 'status.manage' permission", { secret: true }),
+    ])('leaves an already published code and its details intact for %s', async (error) => {
+      const response = handleDomainError(error)
+      expect(response.status).toBe(error.statusCode)
+      const details = error instanceof ForbiddenError ? undefined : error.cause
+      expect(await response.text()).toBe(
+        JSON.stringify({ error: { code: error.code, message: error.message, details } })
+      )
+    })
+
+    it.each(['', 'lowercase', 'BAD-CODE', 'WITH SPACE', 'BAD\n', 'A'.repeat(65)])(
+      'drops malformed reasons %j',
+      async (code) => {
+        expect(await handleDomainError(new ValidationError(code, 'Invalid')).json()).toEqual({
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid' },
+        })
+      }
+    )
+
+    it('accepts a 64 character code and never forwards its cause', async () => {
+      const code = 'A_12'.repeat(16)
+      const response = handleDomainError(new ConflictError(code, 'Taken', { secret: 'internal' }))
+      expect((await response.json()).error.details).toEqual({ reason: code })
+    })
+
+    it.each([
+      new NotFoundError('COMMENT_NOT_FOUND', 'Comment not found'),
+      new NotFoundError('POST_NOT_FOUND', 'Post not found'),
+      new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found'),
+      new NotFoundError('VIEW_NOT_FOUND', 'View not found'),
+      new NotFoundError('IMPORT_NOT_FOUND', 'Review unavailable'),
+      new InternalError('PRINCIPAL_NOT_FOUND', 'Missing key principal'),
+      new ForbiddenError('PRIVATE_COMMENT_FORBIDDEN', 'Private'),
+      new InternalError('DATABASE_ERROR', 'Private'),
+      Object.assign(new Error('Unexpected'), { code: 'NETWORK_ERROR', statusCode: 400 }),
+    ])('does not expose a hidden record or unexpected failure for %s', async (error) => {
+      expect((await handleDomainError(error).json()).error).not.toHaveProperty('details')
+    })
+
     it.each([
       [new ConflictError('EXPORT_ACTIVE', 'Resume the existing export.'), 409],
       [new NotFoundError('EXPORT_EXPIRED', 'Start a new export.'), 404],
