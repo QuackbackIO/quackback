@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { defineMessage, defineMessages, useIntl, type MessageValue } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
 import { AccessChip, DomainAccessPicker } from '@/components/domain-access-picker'
@@ -48,12 +48,21 @@ import {
 const cliMessages = defineMessages({
   enter: { id: 'oauthDevice.enter.title', defaultMessage: 'Enter the code from your device' },
   code: { id: 'oauthDevice.ready.codeLabel', defaultMessage: 'Code shown on your device' },
+  requestedFrom: defineMessage<{ device: MessageValue }>({
+    id: 'oauthDevice.ready.requestedFrom',
+    defaultMessage: 'Requested from: {device}',
+  }),
   warning: {
     id: 'oauthDevice.ready.warning',
     defaultMessage:
       'Approve only if you started this yourself and the code matches. Whoever holds the code can act as you.',
   },
   approve: { id: 'oauthDevice.ready.approve', defaultMessage: 'Approve' },
+  retry: { id: 'oauthDevice.retry', defaultMessage: 'Try again' },
+  error: {
+    id: 'oauthDevice.problem.error',
+    defaultMessage: 'Something went wrong. Please try again.',
+  },
   approving: { id: 'oauthDevice.ready.approving', defaultMessage: 'Approving...' },
   approved: { id: 'oauthDevice.done.approvedTitle', defaultMessage: 'Approved' },
   finish: defineMessage<{ client: string }>({
@@ -153,13 +162,38 @@ export function CreatePersonalKeyDialog({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
-  const [name, setName] = useState(cli ? CLI_CLIENT_NAME : '')
+  const [editedName, setName] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ device: string | null; startedAt: string } | null>(null)
+  const [previewError, setPreviewError] = useState<'rateLimited' | 'error' | 'invalid' | null>(null)
+  const [previewAttempt, setPreviewAttempt] = useState(0)
+  const suggestedName = preview?.device ? `${CLI_CLIENT_NAME} (${preview.device})` : CLI_CLIENT_NAME
+  const name = editedName ?? (cli ? suggestedName : '')
   const [code, setCode] = useState('')
   const [approved, setApproved] = useState(false)
-  const codeValid = !cli || /^[A-HJ-NP-Z2-9]{5}-?[A-HJ-NP-Z2-9]{5}$/i.test(code.trim())
+  const codeValid = !cli || preview !== null
   const [levels, setLevels] = useState<DomainAccessLevels>(defaultLevels)
   const [expiry, setExpiry] = useState<PersonalKeyExpiry>(DEFAULT_PERSONAL_KEY_EXPIRY)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!cli || !open || !/^[A-HJ-NP-Z2-9]{5}-?[A-HJ-NP-Z2-9]{5}$/i.test(code.trim())) return
+    let current = true
+    async function loadPreview() {
+      try {
+        const { previewCliLoginFn } = await import('@/lib/server/functions/cli-login')
+        const result = await previewCliLoginFn({ data: { userCode: code.trim() } })
+        if (!current) return
+        if (result.ok) setPreview(result)
+        else setPreviewError(result.code === 'RATE_LIMITED' ? 'rateLimited' : 'invalid')
+      } catch {
+        if (current) setPreviewError('error')
+      }
+    }
+    void loadPreview()
+    return () => {
+      current = false
+    }
+  }, [cli, open, code, previewAttempt])
 
   const [accountLevel, setAccountLevel] = useState<'read' | 'readWrite' | null>(null)
   const [exportLevel, setExportLevel] = useState<'read' | 'readWrite' | null>(null)
@@ -214,7 +248,9 @@ export function CreatePersonalKeyDialog({
   const expiresAt = personalKeyExpiresAt(expiry)
 
   const reset = () => {
-    setName(cli ? CLI_CLIENT_NAME : '')
+    setName(null)
+    setPreview(null)
+    setPreviewError(null)
     setCode('')
     setApproved(false)
     setLevels(defaultLevels())
@@ -323,7 +359,12 @@ export function CreatePersonalKeyDialog({
                 <Input
                   id="cli-user-code"
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => {
+                    setCode(e.target.value)
+                    setPreview(null)
+                    setPreviewError(null)
+                    setError(null)
+                  }}
                   placeholder={CLI_CODE_MASK}
                   autoComplete="off"
                   autoCapitalize="characters"
@@ -335,6 +376,39 @@ export function CreatePersonalKeyDialog({
                   autoFocus
                   className="font-mono uppercase tracking-wider"
                 />
+                {previewError && (
+                  <div role="alert" className="text-sm text-destructive">
+                    {intl.formatMessage(cliMessages[previewError])}
+                    {previewError !== 'invalid' && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        onClick={() => {
+                          setPreviewError(null)
+                          setPreviewAttempt((attempt) => attempt + 1)
+                        }}
+                      >
+                        {intl.formatMessage(cliMessages.retry)}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {preview && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {preview.device && (
+                      <>
+                        {intl.formatMessage(cliMessages.requestedFrom, {
+                          device: <bdi>{preview.device}</bdi>,
+                        })}
+                        {' · '}
+                      </>
+                    )}
+                    <LocalDate
+                      date={preview.startedAt}
+                      options={{ dateStyle: 'short', timeStyle: 'short' }}
+                    />
+                  </p>
+                )}
               </div>
             )}
             <div className="space-y-2">

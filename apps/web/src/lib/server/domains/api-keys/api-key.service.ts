@@ -17,7 +17,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
 import {
-  setPrincipalRole,
+  demoteApiKeyPrincipal,
   updatePrincipalFields,
   syncPrincipalProfileById,
 } from '@/lib/server/domains/principals/principal.factory'
@@ -435,13 +435,7 @@ export async function revokeApiKey(id: ApiKeyId, filter: ApiKeyFilter = {}): Pro
     throw new NotFoundError('API_KEY_NOT_FOUND', 'API key not found or already revoked')
   }
 
-  // Downgrade the service principal so it no longer counts as admin/member
-  const revokedKey = result[0]
-  if (revokedKey.principalId) {
-    // The factory resolves the row's userId and busts PRINCIPAL_BY_USER if set.
-    // A service principal has no userId, so this stays a no-op cache-wise, as before.
-    await setPrincipalRole({ principalId: revokedKey.principalId }, 'user')
-  }
+  await demoteApiKeyPrincipal(result[0])
 
   // Emit the deletion event. The actor isn't threaded into this signature, so
   // it is attributed to the service plane; callers record the audit row.

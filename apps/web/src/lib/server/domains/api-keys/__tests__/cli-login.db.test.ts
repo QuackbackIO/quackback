@@ -7,7 +7,7 @@ import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import type { PersonalKeyRequest } from '@/lib/shared/personal-key-request'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 
-import { approveCliLogin, cliEndpoint } from '../cli-login'
+import { approveCliLogin, cliEndpoint, previewCliLogin } from '../cli-login'
 import { personalKeysAllowed } from '../personal-key-issue'
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }))
@@ -109,7 +109,7 @@ function invoke(input?: object, origin = url) {
   )
 }
 
-async function loginRequest() {
+async function loginRequest(device?: string) {
   const person = { id: createId('user'), email: 'login@example.test', name: 'Maya', image: null }
   const member = { id: createId('principal'), type: 'user', role: 'admin' } as const
   const sid = 'dashboard-' + person.id
@@ -131,7 +131,7 @@ async function loginRequest() {
     scope: 'dashboard',
     settings: { id, name: 'Local pairing', slug: 'local-pairing', logoKey: null },
   }
-  const started = await invoke({ action: 'begin' })
+  const started = await invoke({ action: 'begin', device })
   expect(started.status).toBe(200)
   const { userCode, deviceCode } = (await started.json()) as {
     userCode: string
@@ -153,6 +153,8 @@ async function loginRequest() {
     person,
     auth,
     approve,
+    preview: (actor: AuthContext = auth, origin = url) =>
+      previewCliLogin(new Request(origin), actor, userCode),
     collect: (origin = url) => invoke({ action: 'exchange', deviceCode }, origin),
   }
 }
@@ -168,6 +170,56 @@ async function expectNoKey() {
 }
 
 describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', () => {
+  it.each([
+    [undefined, null],
+    ['  Studio laptop  ', 'Studio laptop'],
+    ['\u0000\r\n\u202e<de\u200bsk>\u2066\u2069\u200f\u061c\u0085\u2028 ', '<desk>'],
+    [' \u202e\t ', null],
+    ['  ' + 'a'.repeat(60) + '  ', 'a'.repeat(60)],
+    ['📱'.repeat(60), '📱'.repeat(60)],
+  ])('shows the pending request time and cleaned device for %j', async (device, expected) => {
+    const { preview, approve, collect } = await loginRequest(device)
+    const [pending] = await testDb.select().from(verification)
+    expect(await preview()).toEqual({
+      ok: true,
+      device: expected,
+      startedAt: pending.createdAt.toISOString(),
+    })
+    expect((await collect()).status).toBe(202)
+    await expectNoKey()
+    expect(await approve()).toEqual({ ok: true })
+    expect(await preview()).toEqual({ ok: false, code: 'INVALID_CODE' })
+    expect((await collect()).status).toBe(200)
+    const [key] = await testDb.select().from(apiKeys)
+    expect(key.name).toBe('Reader')
+  })
+
+  it.each(['a'.repeat(61), 12])(
+    'refuses invalid device %j before saving a request',
+    async (device) => {
+      expect((await invoke({ action: 'begin', device })).status).toBe(400)
+      expect(await testDb.select().from(verification)).toEqual([])
+    }
+  )
+
+  it('limits previews to a live request in the same dashboard and workspace', async () => {
+    const { preview, auth } = await loginRequest('Desk')
+    const invalid = { ok: false, code: 'INVALID_CODE' }
+    expect(await preview({ ...auth, scope: 'portal' })).toEqual(invalid)
+    expect(await preview(auth, anotherOrigin)).toEqual(invalid)
+    expect(
+      await preview({ ...auth, settings: { ...auth.settings, id: createId('workspace') } })
+    ).toEqual(invalid)
+    rate.mockResolvedValueOnce({ count: 13 })
+    expect(await preview()).toEqual({ ok: false, code: 'RATE_LIMITED' })
+    const [request] = await testDb.select().from(verification)
+    await testDb
+      .update(verification)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(verification.id, request.id))
+    expect(await preview()).toEqual(invalid)
+  })
+
   it('records only the error class on an unexpected service failure', async () => {
     warn.mockClear()
     rate.mockRejectedValueOnce(new TypeError('synthetic internal detail'))
