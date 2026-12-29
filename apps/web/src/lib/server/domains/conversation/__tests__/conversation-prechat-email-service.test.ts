@@ -9,7 +9,8 @@ import type { Actor } from '@/lib/server/policy/types'
 
 const insertedConversations: Record<string, unknown>[] = []
 const updatedSets: Record<string, unknown>[] = []
-// Drives the tx.select(...).limit() result for the existing-conversation path.
+const lockedTables: string[] = []
+// Drives the tx.select(...).for() result for the existing-conversation path.
 let existingConversation: Record<string, unknown> | null = null
 
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
@@ -88,16 +89,16 @@ vi.mock('@/lib/server/db', () => {
       if (label === 'conversations') updatedSets.push(vals)
       return c
     }
-    // tx.select() has no table; .from(conversations) relabels so limit() resolves.
+    // tx.select() has no table; .from(conversations) identifies the row to lock.
     c.from = (t: { __name?: string }) => chain(t?.__name ?? label)
     c.where = () => c
     c.for = async (mode: string) => {
-      expect(label).toBe('principal')
+      lockedTables.push(label)
       expect(mode).toBe('no key update')
+      if (label === 'conversations') return existingConversation ? [existingConversation] : []
+      expect(label).toBe('principal')
       return [{ id: 'principal_visitor' }]
     }
-    c.limit = async () =>
-      label === 'conversations' && existingConversation ? [existingConversation] : []
     c.returning = async () => {
       if (label === 'conversations') return [freshConversation()]
       if (label === 'conversation_messages')
@@ -142,6 +143,7 @@ const visitorActor: Actor = {
 beforeEach(() => {
   insertedConversations.length = 0
   updatedSets.length = 0
+  lockedTables.length = 0
   existingConversation = null
   vi.clearAllMocks()
 })
@@ -154,6 +156,7 @@ describe('sendVisitorMessage pre-chat email capture', () => {
       visitorActor
     )
     expect(updatedSets).toHaveLength(1)
+    expect(lockedTables).toEqual(['principal'])
     expect(updatedSets[0].visitorEmail).toBe('jane@example.com')
   })
 
@@ -192,6 +195,7 @@ describe('sendVisitorMessage pre-chat email capture', () => {
       { principalId: visitor },
       visitorActor
     )
+    expect(lockedTables).toEqual(['principal', 'conversations'])
     expect(updatedSets).toHaveLength(1)
     expect('visitorEmail' in updatedSets[0]).toBe(false)
   })

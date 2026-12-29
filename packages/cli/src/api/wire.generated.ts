@@ -309,6 +309,7 @@ export const queryParameters = {
   'POST /apps/unlink': [],
   'POST /apps/posts': [],
   'GET /me': [],
+  'DELETE /me/key': [],
   'POST /imports/plans': [],
   'POST /imports/websites': [],
   'POST /imports/runs': [],
@@ -2476,6 +2477,7 @@ export const responseFields = {
     'scopes',
     'capabilities',
   ],
+  'DELETE /me/key': ['id', 'revoked'],
   'POST /imports/plans': [
     'planId',
     'snapshot',
