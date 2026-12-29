@@ -127,7 +127,9 @@ import { assertMessageParentVisible, permissionParentOf } from './message-parent
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   conversationToDTO,
+  slaDtoFor,
   toConversationDTO,
+  translationStateFrom,
   toMessageDTO,
   authorFromInput,
   resolveAuthor,
@@ -1157,7 +1159,6 @@ export async function sendAgentMessage(
       claimed,
       pairId: pair?.id,
       channelDelivery: message.metadata?.channelDelivery ?? null,
-      notificationContent: content || preview(fallbackLabel, attachments),
     }
   })
   const txResult = await sendTx.catch(async (error: unknown) => {
@@ -1171,23 +1172,6 @@ export async function sendAgentMessage(
   }
 
   const { messageDTO, conversation, pairId } = txResult
-  if (opts?.notifyCustomer !== false) {
-    void afterReply(messageDTO.id, 'customer notification', () =>
-      notifyAgentReply({
-        conversationId: conversation.id,
-        visitorPrincipalId: conversation.visitorPrincipalId,
-        content: txResult.notificationContent,
-        contentJson: safeContentJson,
-        agentName: authored.customerAuthor.displayName ?? 'Support',
-        agentIsTeam: authored.shownAsTeam,
-        capturedEmail: conversation.visitorEmail,
-        channel: conversation.channel,
-        messageId: messageDTO.id,
-        attachments,
-      })
-    )
-  }
-
   // A transfer can change the participants while a reply is being prepared.
   const { visitorPrincipalId, assignedAgentPrincipalId } = conversation
   const participants =
@@ -1247,6 +1231,24 @@ export async function sendAgentMessage(
     )
   }
 
+  // A thread's delivery status can arrive as soon as notification starts.
+  if (opts?.notifyCustomer !== false) {
+    void afterReply(messageDTO.id, 'customer notification', () =>
+      notifyAgentReply({
+        conversationId: conversation.id,
+        visitorPrincipalId,
+        content: content || preview(fallbackLabel, attachments),
+        contentJson: safeContentJson,
+        agentName: authored.customerAuthor.displayName ?? 'Support',
+        agentIsTeam: authored.shownAsTeam,
+        capturedEmail: conversation.visitorEmail,
+        channel: conversation.channel,
+        messageId: messageDTO.id,
+        attachments,
+      })
+    )
+  }
+
   if (ticketService && pairId) {
     await ticketService.finishPairAgentReply(pairId, actor, messageDTO)
   }
@@ -1269,7 +1271,17 @@ export async function sendAgentMessage(
               fallbackAuthor(assignedAgentPrincipalId))
           : null,
         0,
-        conversation.visitorEmail
+        conversation.visitorEmail,
+        [],
+        conversation.endNote,
+        conversation.snoozedUntil?.toISOString() ?? null,
+        conversation.assignedTeamId,
+        slaDtoFor(conversation),
+        conversation.customAttributes as ConversationDTO['customAttributes'],
+        translationStateFrom(conversation, null),
+        conversation.spamReason as ConversationSpamFiledBy | null,
+        false,
+        conversation.csatComment
       ),
     message: agentMessageDTO,
   }

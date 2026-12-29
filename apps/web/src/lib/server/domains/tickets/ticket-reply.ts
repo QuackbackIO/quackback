@@ -3,6 +3,7 @@ import {
   and,
   db,
   eq,
+  isNull,
   ticketConversations,
   tickets,
   type Ticket,
@@ -29,7 +30,8 @@ export async function pairedTicketForReply(tx: Transaction, conversationId: Conv
     .where(
       and(
         eq(ticketConversations.conversationId, conversationId),
-        eq(ticketConversations.ticketType, 'customer')
+        eq(ticketConversations.ticketType, 'customer'),
+        isNull(tickets.deletedAt)
       )
     )
     .limit(1)

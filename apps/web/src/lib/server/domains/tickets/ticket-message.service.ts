@@ -313,6 +313,13 @@ export async function insertTicketMessage(
 
   const views = opts.agentReply ? (await loadAuthorAudiences([principalId])).get(principalId) : null
   const { row, reply, ticket, firstResponse } = await db.transaction(async (tx) => {
+    // Take the first-response lock before the insert's foreign key takes
+    // KEY SHARE. Otherwise overlapping sends can deadlock upgrading it.
+    await tx
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(eq(tickets.id, input.ticketId))
+      .for('update')
     const [row] = await tx
       .insert(conversationMessages)
       .values({
@@ -524,9 +531,7 @@ export async function sendTicketMessage(
   // keeps a relayed copy from fanning again; a non-tracker ticket ignores the
   // ask (its own reply already went to its one thread).
   if (input.replyAll && ticket.type === 'tracker' && !input.metadata?.repliedAllFromTicketId) {
-    await afterReply(message.id, 'tracker reply all', () =>
-      cascadeTrackerReplyAll(ticket, input, principalId, actor)
-    )
+    await cascadeTrackerReplyAll(ticket, input, principalId, actor)
   }
   return { message }
 }

@@ -117,6 +117,8 @@ beforeAll(async () => {
     ]) {
       await tx`create table ${pool(table)} (like public.${pool(table)} including all)`
     }
+    // LIKE omits foreign keys. The insert takes KEY SHARE on the ticket through this one.
+    await tx`alter table conversation_messages add foreign key (ticket_id) references tickets(id) on delete cascade`
   })
   await db.insert(settings).values({ name: 'Test', slug: 'test', createdAt: new Date() })
   await db.insert(ticketStatuses).values({ id: statusId, name: 'Open', slug: 'open' })
@@ -266,12 +268,12 @@ describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kin
   )
 
   it.each(['conversation DTO', 'conversation update', 'message publish'])(
-    'starts delivery before a failed %s and answers the retry',
+    'still delivers after a failed %s and answers the retry',
     async (step) => {
       const { checkRetry } = await thread(kind, true, 'paired')
-      const dto = vi.spyOn(query, 'conversationToDTO')
       const failure = new Error('unavailable')
-      if (step === 'conversation DTO') dto.mockRejectedValueOnce(failure)
+      if (step === 'conversation DTO')
+        vi.spyOn(query, 'conversationToDTO').mockRejectedValueOnce(failure)
       if (step === 'conversation update')
         vi.mocked(realtime.publishConversationUpdate).mockRejectedValueOnce(failure)
       if (step === 'message publish')
@@ -279,7 +281,6 @@ describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kin
           throw failure
         })
       await checkRetry()
-      expect(notify).toHaveBeenCalledBefore(dto)
     }
   )
 
@@ -366,6 +367,36 @@ describe.each(['tickets', 'conversations'] as const)('POST /%s/{id}/reply', (kin
   })
 })
 
+it('saves the conversation reply without notifying or watching a deleted ticket', async () => {
+  const { conversationId, ticketId, messages } = await thread('conversations', false, 'paired')
+  await db.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, ticketId))
+  const principalId = createId('principal')
+  await db
+    .insert(principal)
+    .values({ id: principalId, type: 'user', role: 'admin', createdAt: new Date() })
+  const { sendAgentMessage } = await import('../../conversation/conversation.service')
+  await sendAgentMessage(
+    conversationId,
+    'Ready',
+    { principalId },
+    {
+      principalId,
+      principalType: 'user',
+      role: 'admin',
+      segmentIds: new Set(),
+    }
+  )
+
+  expect(await messages()).toHaveLength(1)
+  const events = await pool`select type from events where entity_id = ${ticketId}`
+  expect.soft(events.map((row) => row.type)).not.toContain('ticket.replied')
+  const watchers = await db
+    .select()
+    .from(ticketSubscriptions)
+    .where(eq(ticketSubscriptions.ticketId, ticketId))
+  expect(watchers.map((row) => row.principalId)).toEqual([visitor])
+})
+
 describe.each(['paired', 'standalone'] as const)('%s ticket reply', (link) => {
   it.each(['ticket publish', 'subscription'])('survives a failed %s', async (step) => {
     const { checkRetry } = await thread('tickets', true, link)
@@ -390,14 +421,16 @@ describe.each([
     let pending: ReturnType<typeof post>[] = []
     try {
       await pool.begin(async (gate) => {
-        // Hold both inserts until both callers have missed the early receipt read.
-        await gate`lock table conversation_messages in share mode`
+        // Hold the receipt claim after the insert. The other send waits on
+        // the ticket, or reaches the same gate if the ticket wasn't locked.
+        await gate`lock table kv_store in share mode`
         pending = [post('x'), post('x')]
         await vi.waitFor(
           async () => {
             const blocked = await gate`
-              select pid from pg_locks where relation = 'conversation_messages'::regclass
-              and mode = 'RowExclusiveLock' and not granted
+              select distinct pid from pg_locks
+              where relation in ('kv_store'::regclass, 'tickets'::regclass)
+              and cardinality(pg_blocking_pids(pid)) > 0
             `
             expect(blocked).toHaveLength(2)
           },
