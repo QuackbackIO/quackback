@@ -170,8 +170,10 @@ test('older servers can return 406 for missing permission and API routes', async
     assert.equal(error.serverCode, 'NOT_ACCEPTABLE')
     assert.equal(error.requestId, 'req-406')
     assert.equal(error.retryable, false)
-    assert.doesNotMatch(JSON.stringify(error), /Internal proxy message/)
-    if (calls.at(-1).url.pathname === '/api/v1/me/permissions') {
+    assert.equal(error.serverMessage, 'Internal proxy message')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /Internal proxy message/)
+    if (calls.at(-2).url.pathname === '/api/v1/me/permissions') {
       assert.match(error.hint, /GET \/me\/permissions/)
     }
   }
@@ -180,8 +182,12 @@ test('older servers can return 406 for missing permission and API routes', async
   assert.match(stderr, /HTTP 406/)
   assert.match(stderr, /GET \/me\/permissions/)
   assert.match(stderr, /quackback doctor/)
-  assert.doesNotMatch(stderr, /Internal proxy message/)
-  assert.equal(calls.length, commands.length + 1)
+  assert.match(stderr, /Server \(untrusted\) +Internal proxy message/)
+  assert.equal(calls.length, (commands.length + 1) * 2)
+  for (const probe of calls.filter((_, i) => i % 2 === 1)) {
+    assert.equal(probe.url.pathname, '/api/v1/openapi/json')
+    assert.equal(probe.headers.authorization, undefined)
+  }
 })
 
 test('compatibility hints keep missing resources and denied access distinct', async (t) => {
@@ -202,11 +208,13 @@ test('compatibility hints keep missing resources and denied access distinct', as
   assert.match(denied.hint, /auth status.*workspace administrator/)
   assert.doesNotMatch(denied.hint, /doctor|GET \/me\/permissions/)
   status = 406
-  const auth = await cli(['auth', 'status'], { env })
+  const auth = await cli(['auth', 'status'], { env, code: 1 })
+  assert.equal(auth.error.code, 'unsupported_response')
   assert.equal(auth.meta.verified, false)
   assert.equal(auth.data.identity, null)
   assert.equal((await run('access', 'explain', 'billing', 'upgrade')).code, 'identity_unavailable')
-  assert.equal(calls.length, 5)
+  assert.equal(calls.filter((call) => call.headers.authorization).length, 5)
+  assert.equal(calls.filter((call) => !call.headers.authorization).length, 4)
 })
 
 test('doctor explains a non-JSON 406 without asking to run doctor again', async (t) => {
@@ -271,6 +279,39 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   )
 })
 
+const upgrade = ['upgrade', 'pro', '--period', 'monthly']
+for (const [name, flags, action, feature] of [
+  ['missing deployment', null, upgrade, 'Cloud billing'],
+  ['unknown hosting', { hosting: 'managed' }, upgrade, 'Cloud billing'],
+  ['missing hosting', { hosting: undefined }, upgrade, 'Cloud billing'],
+  ['missing billing', { billing: undefined }, upgrade, 'Cloud billing'],
+  ['unknown billing', { billing: 0 }, upgrade, 'Cloud billing'],
+  ['trial', { canUpgrade: undefined }, ['trial', 'pro'], 'Upgrade'],
+  ['portal', { canManageBilling: undefined }, ['portal', '--flow', 'card'], 'Manage subscription'],
+  ['missing upgrade flag', { canUpgrade: undefined }, upgrade, 'Upgrade'],
+  [
+    'missing management flag',
+    { canUpgrade: false, canManageBilling: undefined },
+    upgrade,
+    'Upgrade',
+  ],
+]) {
+  test('unreported billing support stays unknown for ' + name, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await basic(t, { deployment: flags && { ...deployment, ...flags } })
+    const { error } = await cli(['billing', ...action, '--dry-run'], { env, code: 1 })
+    assert.equal(error.code, 'billing_unavailable')
+    assert.match(error.message, /did not report.*newer CLI/)
+    const { data } = await cli(['access', 'explain', 'billing', action[0]], { env, code: 3 })
+    assert.equal(data.restriction, error.message)
+    const doctor = await cli(['doctor'], { env })
+    const row = doctor.data.features.find((item) => item.feature === feature)
+    assert.equal(row.state, 'unknown')
+    assert.match(row.reason, /did not report.*newer CLI/)
+    assert.ok(calls.every((call) => call.method === 'GET'))
+  })
+}
+
 test('doctor distinguishes disabled subscription changes from key and plan restrictions', async (t) => {
   const { cli } = await sandbox(t)
   const state = { deployment: { ...deployment, canManageBilling: true } }
@@ -295,11 +336,9 @@ test('invalid server claims fail before a command can act on them', async (t) =>
   const state = {}
   const { env, calls } = await basic(t, state)
   for (const bad of [
-    { hosting: 'managed' },
     { protocol: 0 },
     { protocol: -1 },
     { protocol: 0.5 },
-    { billing: 0 },
     { subscriptionChanges: null },
     { subscriptionChanges: 'false' },
     { browserLogin: null },
