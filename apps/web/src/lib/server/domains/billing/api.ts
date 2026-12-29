@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { config } from '@/lib/server/config'
 import { db } from '@/lib/server/db'
 import { kvGet, kvSet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
@@ -51,6 +52,14 @@ export function requireBilling(auth: ApiAuthContext, write: boolean) {
     throw new ForbiddenError(
       'FORBIDDEN',
       'Use a personal key with explicit billing access and billing.manage.'
+    )
+}
+
+function requireBillingChanges() {
+  if (!config.apiBillingChanges)
+    throw new ConflictError(
+      'BILLING_CHANGES_OFF',
+      'Subscription changes through the API are off. Open Plan & billing in your workspace settings.'
     )
 }
 
@@ -153,6 +162,7 @@ export async function reviewBilling(
   selection: BillingSelection
 ) {
   requireBilling(auth, true)
+  requireBillingChanges()
   if ((await apiWorkspaceId()) !== workspaceId) throw stale()
   // A claim locks its generation for lifetime + 60 seconds. After an unknown
   // outcome the generation is not rotated, so a review issued during that lock
@@ -250,6 +260,7 @@ export async function applyBilling(
   })
   const existing = await kvGet<Outcome>(key)
   if (existing) return receipt(existing, true)
+  requireBillingChanges()
   if (Date.parse(review.expiresAt) <= Date.now() || review.generation !== (await generation()))
     throw stale()
   // JSONB reorders object keys. Reparse through the strict schema to get the

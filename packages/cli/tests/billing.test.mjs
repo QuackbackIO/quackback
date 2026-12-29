@@ -249,6 +249,25 @@ test('open invoices give a next step even when the subscription is still active'
   )
 })
 
+for (const step of ['preview', 'apply']) {
+  test('disabled billing changes direct ' + step + ' to workspace settings', async (t) => {
+    const { run, save, response, posts } = await billing(t)
+    if (step === 'apply') await save()
+    response.status = 409
+    response.reviewError = 'BILLING_CHANGES_OFF'
+    response.errorCode = 'BILLING_CHANGES_OFF'
+    const { error } = await run(
+      step === 'apply' ? [...apply, '--yes'] : [...upgrade, '--dry-run'],
+      1
+    )
+    assert.equal(error.serverCode, 'BILLING_CHANGES_OFF')
+    assert.equal(error.retryable, false)
+    assert.equal(error.message, 'Subscription changes through the API are off.')
+    assert.equal(error.hint, 'Open Plan & billing in your workspace settings.')
+    assert.equal(posts().length, step === 'apply' ? 2 : 1)
+  })
+}
+
 test('a billing hold explains the wait without retrying the request', async (t) => {
   const { run, response, posts } = await billing(t)
   response.status = 409

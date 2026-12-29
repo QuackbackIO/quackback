@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { resetConfig } from '@/lib/server/config'
 import { apiKeys, eq, principal, sql, user } from '@/lib/server/db'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { ControlPlaneUnavailableError } from '@/lib/server/control-plane/client'
@@ -64,6 +65,16 @@ const workspaceId = createId('workspace')
 const creator = createId('principal') as PrincipalId
 const selection = { action: 'upgrade', planId: 'pro', billingPeriod: 'monthly' }
 const order = { workspaceId, selection }
+const changesOff = {
+  status: 409,
+  body: {
+    error: {
+      code: 'BILLING_CHANGES_OFF',
+      message:
+        'Subscription changes through the API are off. Open Plan & billing in your workspace settings.',
+    },
+  },
+}
 const privateLink = 'https://example.org/private-one-use-link'
 const catalogue = (price = 3600) => ({
   version: 1,
@@ -119,7 +130,15 @@ async function review() {
   return { workspaceId, reviewId, revision }
 }
 
+function setBillingChanges(value: string | undefined) {
+  vi.stubEnv('QUACKBACK_API_BILLING_CHANGES', value)
+  resetConfig()
+}
+
 beforeEach(async () => {
+  vi.stubEnv('BASE_URL', 'https://example.org')
+  vi.stubEnv('SECRET_KEY', 'x'.repeat(48))
+  setBillingChanges('true')
   await fixture.begin()
   const userId = createId('user') as UserId
   await testDb.insert(user).values({ id: userId, name: 'Tester', email: userId + '@example.org' })
@@ -135,6 +154,8 @@ beforeEach(async () => {
   owner = await createApiKey({ name: 'Billing', scopes: ['write:billing'] }, creator)
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
+  resetConfig()
   vi.restoreAllMocks()
   Date.now = realNow
   vi.resetAllMocks()
@@ -143,6 +164,54 @@ afterEach(async () => {
 afterAll(() => fixture.close())
 
 describe('reviewed billing operations', () => {
+  it('refuses reviews by default before checking the workspace or storing a review', async () => {
+    setBillingChanges(undefined)
+    expect(await call(Preview, order)).toMatchObject(changesOff)
+    expect(await call(Preview, { ...order, workspaceId: createId('workspace') })).toMatchObject(
+      changesOff
+    )
+    const rows = await testDb.execute(
+      sql`SELECT key FROM kv_store WHERE key LIKE 'billing-review:%'`
+    )
+    expect(rows).toHaveLength(0)
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+    expect((await call(Plans)).status).toBe(200)
+  })
+
+  it('checks access first and leaves an unconfirmed review unclaimed when changes are off', async () => {
+    const input = await review()
+    const read = await createApiKey({ name: 'Read', scopes: ['read:billing'] }, creator)
+    setBillingChanges('false')
+    vi.clearAllMocks()
+    const forbidden = { status: 403, body: { error: { code: 'FORBIDDEN' } } }
+    expect(await call(Preview, order, read.plainTextKey)).toMatchObject(forbidden)
+    expect(await call(Change, input, read.plainTextKey)).toMatchObject(forbidden)
+    expect(await call(Change, input)).toMatchObject(changesOff)
+    expect(await kvGet('billing-review:claim:initial')).toBeNull()
+    expect(await kvGet('billing-review:result:' + input.reviewId)).toBeNull()
+    const status = await call(Status, undefined, owner.plainTextKey, input.reviewId)
+    expect(status.body.data).toMatchObject({ status: 'reviewed' })
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+  })
+
+  it('still returns stored receipts after changes are switched off', async () => {
+    const input = await review()
+    expect((await call(Change, input)).status).toBe(200)
+    setBillingChanges('0')
+    vi.clearAllMocks()
+    const replay = await call(Change, input)
+    expect(replay.body.data).toEqual({
+      workspaceId,
+      reviewId: input.reviewId,
+      status: 'checkout_required',
+      replayed: true,
+    })
+    const status = await call(Status, undefined, owner.plainTextKey, input.reviewId)
+    expect(status.body.data).toMatchObject({ status: 'checkout_required' })
+    expect(await call(Preview, order)).toMatchObject(changesOff)
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+  })
+
   it('requires explicit personal scopes, including for reads, and redacts invoice URLs', async () => {
     const legacy = await createApiKey({ name: 'Standard' }, creator)
     const read = await createApiKey({ name: 'Read', scopes: ['read:billing'] }, creator)

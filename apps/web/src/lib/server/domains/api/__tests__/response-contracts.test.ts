@@ -20,6 +20,10 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it.each(['/billing/reviews', '/billing/changes'])('documents the opt-in for POST %s', (path) => {
+    expect(paths?.[path]?.post?.description).toContain('409 BILLING_CHANGES_OFF')
+  })
+
   it.each([
     '/principals/{principalId}',
     '/members/{principalId}',
