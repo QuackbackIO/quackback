@@ -197,10 +197,14 @@ async function runExport(
   let run: ReturnType<typeof runDetails>
   if (isNew) {
     await confirm(
-      [
-        'Workspace  ' + destination.origin + ' · ' + destination.workspaceId,
-        ...(save ? ['Save to    ' + sanitize(opts.out)] : []),
-      ].join('\n'),
+      {
+        action: 'Start a workspace export',
+        resource: destination.workspaceId,
+        summary: [
+          'Workspace  ' + destination.origin + ' · ' + destination.workspaceId,
+          ...(save ? ['Save to    ' + sanitize(opts.out)] : []),
+        ].join('\n'),
+      },
       opts,
       client,
       [
@@ -315,7 +319,7 @@ export function exportCommands(): Spec[] {
       keywords: 'backup migrate data full archive',
       options: [out, wait, yesOption],
       fields: [...fields, 'path', 'checksumVerified'],
-      example: 'quackback exports workspace --out workspace.zip --yes',
+      example: 'quackback exports workspace --out workspace.zip --profile work --yes',
       run: (args, opts) => runExport('workspace', args, opts),
     },
     {
@@ -327,7 +331,7 @@ export function exportCommands(): Spec[] {
       permission: grant,
       options: [yesOption],
       fields,
-      example: 'quackback exports start --yes',
+      example: 'quackback exports start --profile work --yes',
       run: (args, opts) => runExport('start', args, opts),
     },
     {
