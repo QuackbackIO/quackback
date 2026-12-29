@@ -89,19 +89,22 @@ export const createConnectorFn = createServerFn({ method: 'POST' })
     } catch (err) {
       if (!(err instanceof ConnectorOAuthRequiredError)) throw err
       const row = err.row
-      await audit(row.id, { name: row.name, url: row.url, authMode: row.authMode })
       const { startConnectorOAuth } =
         await import('@/lib/server/domains/assistant/connectors/oauth-provider')
-      const headers = getRequestHeaders()
-      const host = headers.get('x-forwarded-host') ?? headers.get('host') ?? 'localhost'
-      const proto = headers.get('x-forwarded-proto') ?? 'https'
-      const request = new Request(`${proto}://${host}/oauth/connector/callback`, { headers })
+      const guard = connectorGuard(new Set(ctx.permissions))
       const { authorizationUrl } = await startConnectorOAuth(
         row.id,
-        request,
         { principalId: ctx.principal.id },
-        connectorGuard(new Set(ctx.permissions))
-      )
+        guard
+      ).catch(async (startError: unknown) => {
+        // The dialog stays open with the reason. Leaving the row behind would
+        // refuse the next try for using the same name.
+        const { deleteConnector } =
+          await import('@/lib/server/domains/assistant/connectors/connectors.health')
+        await deleteConnector(row.id, guard)
+        throw startError
+      })
+      await audit(row.id, { name: row.name, url: row.url, authMode: row.authMode })
       return { ...toConnectorDTO(row), authorizationUrl }
     }
   })
@@ -163,13 +166,8 @@ export const startConnectorOAuthFn = createServerFn({ method: 'POST' })
     assertAnyPermission(ctx, AI_ANY_PERMISSIONS)
     const { startConnectorOAuth } =
       await import('@/lib/server/domains/assistant/connectors/oauth-provider')
-    const headers = getRequestHeaders()
-    const host = headers.get('x-forwarded-host') ?? headers.get('host') ?? 'localhost'
-    const proto = headers.get('x-forwarded-proto') ?? 'https'
-    const request = new Request(`${proto}://${host}/oauth/connector/callback`, { headers })
     return startConnectorOAuth(
       data.id as ConnectorId,
-      request,
       { principalId: ctx.principal.id },
       connectorGuard(new Set(ctx.permissions))
     )

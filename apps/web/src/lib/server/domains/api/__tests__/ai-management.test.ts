@@ -102,9 +102,8 @@ it('uses the personal approver and assignment check for connector consent', asyn
     authorizationUrl,
     expiresInSeconds: 600,
   })
-  const [id, request, who, check] = operations.startConnectorOAuth.mock.calls[0]!
+  const [id, who, check] = operations.startConnectorOAuth.mock.calls[0]!
   expect(id).toBe(connector)
-  expect(request.url).toBe('https://workspace.example.test/oauth/connector/callback')
   expect(who).toEqual({
     principalId: auth.scopePrincipalId,
     key: { id: auth.apiKey.id, prefix: auth.apiKey.keyPrefix },

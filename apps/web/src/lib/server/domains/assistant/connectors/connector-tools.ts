@@ -26,10 +26,10 @@ import {
   type AssistantToolContext,
   type AssistantToolSpec,
 } from '../assistant.toolspec'
-import { openConnectorSession } from './mcp-client'
 import type { ConnectorRow } from './connectors.service'
 import { recordConnectorCall } from './connectors.health'
-import { getValidConnectorAccessToken } from './oauth-provider'
+import { openRowSession } from './connector-session'
+import { ConnectorReconnectRequiredError } from './connector-tokens'
 
 export const connectorToolOutputSchema = z.object({
   ok: z.boolean(),
@@ -112,22 +112,11 @@ export function buildConnectorToolSpec(
     approvalPolicy: policy,
     definition,
     execute: async (args: unknown, ctx: AssistantToolContext) => {
-      const { createConnectorOAuthProvider, ConnectorOAuthRedirect } =
-        await import('./oauth-provider')
-      const token = await getValidConnectorAccessToken(row)
       try {
         let session = ctx.mcpConnectorSessions?.get(row.id)
         const owned = !session
         if (!session) {
-          session = await openConnectorSession({
-            url: row.url,
-            auth: {
-              mode: row.authMode,
-              bearerToken: row.authMode === 'bearer' ? (token ?? undefined) : undefined,
-              accessToken: row.authMode === 'oauth' ? (token ?? undefined) : undefined,
-            },
-            authProvider: row.authMode === 'oauth' ? createConnectorOAuthProvider(row) : undefined,
-          })
+          session = await openRowSession(row)
           ctx.mcpConnectorSessions?.set(row.id, session)
         }
         try {
@@ -143,7 +132,7 @@ export function buildConnectorToolSpec(
           if (owned && !ctx.mcpConnectorSessions) await session.close()
         }
       } catch (err) {
-        if (err instanceof ConnectorOAuthRedirect) {
+        if (err instanceof ConnectorReconnectRequiredError) {
           await recordConnectorCall(row.id, {
             ok: false,
             error: 'Authorization expired',
@@ -154,6 +143,7 @@ export function buildConnectorToolSpec(
             note: 'This connector needs to be reconnected.',
           }
         }
+        await recordConnectorCall(row.id, { ok: false, error: 'Could not reach the server' })
         throw err
       }
     },

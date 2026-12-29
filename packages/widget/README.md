@@ -203,6 +203,8 @@ onAnalyticsConsent((granted) => Quackback.tracking(granted))
 
 The launcher and panel work either way; only pageview tracking waits for consent. Withdrawing with `tracking(false)` stops future pageviews and removes the stored device id; visits the instance already recorded stay in its analytics.
 
+A browser that sends Do Not Track or Global Privacy Control is not counted and keeps no device id, whatever `tracking` says. If the visitor turns the signal on while the page is open, the id goes the next time the page loads.
+
 ### `identify` shapes
 
 ```ts
