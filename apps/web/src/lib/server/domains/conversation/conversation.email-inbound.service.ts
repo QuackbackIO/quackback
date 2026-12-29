@@ -73,6 +73,7 @@ import {
   InboundEmailRefusedError,
   sendEmailVisitorMessage,
   type EmailHtmlCut,
+  type EmailReplyBody,
 } from './conversation.email-body'
 import {
   addressesPlatformInbox,
@@ -294,7 +295,8 @@ function convertibleHtml(parsed: ParsedInboundEmail): { html: string | undefined
  */
 async function rehostInboundMedia(
   parsed: ParsedInboundEmail,
-  senderPrincipalId: PrincipalId | null
+  senderPrincipalId: PrincipalId | null,
+  pendingEmailFiles?: EmailReplyBody['pendingEmailFiles']
 ): Promise<RehostedInboundMedia> {
   const { html: sourceHtml, cut } = convertibleHtml(parsed)
   const parts = parsed.attachments ?? []
@@ -361,6 +363,7 @@ async function rehostInboundMedia(
         declaredType: declared || null,
         source: 'email',
         uploadedById: senderPrincipalId,
+        pendingEmailFiles,
       })
       uploads++
       attachments.push(attachmentFromFile(row))
@@ -581,7 +584,7 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // there is no recipient this drop can be routed around. Conversation addresses
   // (`c` marker) skip this entirely.
   const ticketId = ticketIdFromRecipients(recipients)
-  if (ticketId) return ingestTicketReply(parsed, ticketId)
+  if (ticketId) return deliverReply((delivery) => ingestTicketReply(parsed, ticketId, delivery))
   if (recipientsBearTicketMarker(recipients)) {
     log.warn(
       { reason: 'unverified_ticket_address' },
@@ -609,6 +612,51 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // our inbound routes (§4.8 Layer 2 cold inbound), else there's nothing to do.
   if (!conversationId) return ingestColdInbound(parsed)
 
+  const route = conversationId
+  return deliverReply((delivery) => ingestConversationReply(parsed, route, delivery))
+}
+
+// One email delivery can outlive its sender's anonymous account. Keep the
+// route fixed, including for replies found through Message-ID correlation.
+interface ReplyDelivery extends EmailReplyBody {
+  sender?: PrincipalId
+  media?: RehostedInboundMedia
+}
+
+async function deliverReply(
+  deliver: (delivery: ReplyDelivery) => Promise<IngestInboundResult>
+): Promise<IngestInboundResult> {
+  const delivery: ReplyDelivery = { pendingEmailFiles: [] }
+  try {
+    return await deliver(delivery)
+  } catch (err) {
+    const sender = delivery.sender
+    if (!sender || !(err instanceof InboundEmailRefusedError)) throw err
+    // A merge also moves the uploaded files. The old sender can fail the
+    // attachment check before the write has a chance to check ownership.
+    if (
+      err.code !== 'CONVERSATION_NOT_FOUND' &&
+      err.code !== 'PRINCIPAL_NOT_FOUND' &&
+      !(err.code === 'VALIDATION_ERROR' && delivery.fitted?.attachments.length)
+    )
+      throw err
+    if (
+      await db.query.principal.findFirst({ where: eq(principal.id, sender), columns: { id: true } })
+    )
+      throw err
+
+    // Recheck delivery ID, owner, address, block and rate limit. Reuse the
+    // uploaded files, including full-email.txt. The write checks their owner
+    // again. A second refusal is final. Database errors still reach the provider.
+    return deliver(delivery)
+  }
+}
+
+async function ingestConversationReply(
+  parsed: ParsedInboundEmail,
+  conversationId: ConversationId,
+  delivery: ReplyDelivery
+): Promise<IngestInboundResult> {
   // Idempotency first: a redelivered message short-circuits before any other
   // read (the common retry case). The partial unique index on
   // (metadata->>'emailMessageId') is the hard backstop; this makes a retry a
@@ -703,7 +751,12 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // rich doc + its plaintext mirror: text/plain keeps precedence for `content`
   // (the sender's own quote-trimmed words); the HTML supplies `contentJson` and,
   // for an HTML-only message, the `content` fallback.
-  const media = await rehostInboundMedia(parsed, visitorPrincipalId)
+  delivery.sender = visitorPrincipalId
+  const media = (delivery.media ??= await rehostInboundMedia(
+    parsed,
+    visitorPrincipalId,
+    delivery.pendingEmailFiles
+  ))
   const converted = media.html ? emailHtmlToContent(media.html) : null
   const content =
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
@@ -719,7 +772,8 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
     { principalId: visitorPrincipalId, displayName: visitor.displayName },
     actor,
     contentJson,
-    htmlCutOf(plainText, media, converted)
+    htmlCutOf(plainText, media, converted),
+    delivery
   )
 
   return { status: 'ingested', conversationId }
@@ -1057,7 +1111,8 @@ async function ingestTestAliasMail(
  */
 async function ingestTicketReply(
   parsed: ParsedInboundEmail,
-  ticketId: TicketId
+  ticketId: TicketId,
+  delivery: ReplyDelivery
 ): Promise<IngestInboundResult> {
   // Idempotency: a redelivered message is a graceful no-op. The append stamps
   // `metadata.emailMessageId`, so this shares the same partial unique index the
@@ -1159,7 +1214,12 @@ async function ingestTicketReply(
   // spends an upload. Same content precedence as the conversation path: text/plain
   // (quote-trimmed) owns `content`; the rewritten HTML supplies `contentJson` and
   // the HTML-only `content` fallback.
-  const media = await rehostInboundMedia(parsed, requesterPrincipalId)
+  delivery.sender = requesterPrincipalId
+  const media = (delivery.media ??= await rehostInboundMedia(
+    parsed,
+    requesterPrincipalId,
+    delivery.pendingEmailFiles
+  ))
   const converted = media.html ? emailHtmlToContent(media.html) : null
   const content =
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
@@ -1174,7 +1234,8 @@ async function ingestTicketReply(
       metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
     },
     normalizePrincipalType(requester.type),
-    htmlCutOf(plainText, media, converted)
+    htmlCutOf(plainText, media, converted),
+    delivery
   )
 
   return { status: 'ingested_ticket', ticketId }
