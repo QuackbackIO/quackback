@@ -8,6 +8,7 @@
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
+import { ERROR_REASON_PATTERN } from '../error-details'
 
 // This checks the format only. The server also parses the principal TypeID.
 export const PrincipalIdSchema = z
@@ -120,6 +121,22 @@ export const PaginationMetaSchema = z
   })
 
 // Common error response schemas
+export const ErrorDetailsSchema = z
+  .looseObject({
+    reason: z.string().regex(ERROR_REASON_PATTERN).optional().meta({
+      description: 'Specific reason when the public error code covers several cases.',
+    }),
+    requiredScope: z
+      .string()
+      .optional()
+      .meta({ description: 'API key scope required for this action.' }),
+    requiredPermission: z
+      .string()
+      .optional()
+      .meta({ description: 'Permission required for this action.' }),
+  })
+  .meta({ id: 'ErrorDetails' })
+
 export const UnauthorizedErrorSchema = z
   .object({
     error: z.object({
@@ -136,6 +153,7 @@ export const NotFoundErrorSchema = z
     error: z.object({
       code: z.literal('NOT_FOUND'),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({
@@ -150,7 +168,7 @@ export const ValidationErrorSchema = z
           'Either code means the request was rejected as invalid. Read message and details for the reason.',
       }),
       message: z.string(),
-      details: z.record(z.string(), z.unknown()).optional(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({
@@ -166,7 +184,7 @@ export const AssignValidationErrorSchema = z
           'INVALID_ASSIGNEE means the selected person is not an active teammate with permission to view the assigned item. The other codes mean the request was rejected as invalid; read message and details for the reason.',
       }),
       message: z.string(),
-      details: z.record(z.string(), z.unknown()).optional(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({
