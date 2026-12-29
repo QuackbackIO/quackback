@@ -44,11 +44,17 @@ exclude_docs: |
     assert.equal(result.data.inventory.articles, 1)
     assert.equal(result.data.inventory.listedPages, 1)
     assert.equal(result.data.inventory.excludedPages, 4)
-    assert.equal(result.meta.planning.status, 'needs_mapping')
-    assert.deepEqual(result.data.issueCounts, { mkdocs_extension: 1 })
+    assert.equal(result.meta.planning.status, 'needs_review')
+    assert.deepEqual(result.data.issueCounts, { mkdocs_extension: 1, excluded_pages: 4 })
+    assert.deepEqual(result.data.omissions, [
+      { folder: '.', pages: 1 },
+      { folder: 'docs', pages: 1 },
+      { folder: 'pages', pages: 1 },
+      { folder: 'pages/unpublished', pages: 1 },
+    ])
     assert.equal(result.data.issues[0].file, 'mkdocs.yml')
     assert.equal(result.data.issues[0].line, 4)
-    assert.doesNotMatch(JSON.stringify(result), /twemoji|fence_code_format|unpublished|Unselected/)
+    assert.doesNotMatch(JSON.stringify(result), /twemoji|fence_code_format|example.md|Unselected/)
   }
   await assert.rejects(access(join(cwd, 'unexpected')))
   assert.equal(calls.length, 0)
@@ -168,4 +174,33 @@ test('an inventory with only skipped output pages explains the selection', async
   await file('manual/mkdocs.yml', 'site_name: Internal')
   const unsupported = await cli(inspect, { code: 1 })
   assert.match(unsupported.error.hint, /Skipped build.*select that folder directly/)
+})
+
+test('other project roots list omitted folders and distinguish shared snippets', async (t) => {
+  const { file, cli } = await sandbox(t)
+  for (const [marker, config] of [
+    ['mkdocs.yml', 'site_name: Manual'],
+    ['.gitbook.yaml', 'root: docs'],
+    ['docs.json', '{"navigation":{"pages":["docs/start"]}}'],
+    ['docs.yml', 'navigation:\n  - page: Guide\n    path: docs/start.md'],
+    ['_order.yaml', '- docs'],
+  ]) {
+    const root = marker + '-project'
+    await file(root + '/book/' + marker, config)
+    await file(
+      root + '/book/docs/' + (marker === '_order.yaml' ? 'index' : 'start') + '.md',
+      '# Start'
+    )
+    await file(root + '/extra/first.md', '# One')
+    await file(root + '/extra/second.md', '# Two')
+    const result = await cli(['import', 'inspect', root])
+    assert.deepEqual(result.data.omissions, [{ folder: 'extra', pages: 2 }], marker)
+    assert.equal(result.meta.planning.status, 'needs_review')
+  }
+  await file('site/docs.json', '{"navigation":{"pages":["guide"]}}')
+  await file('site/guide.md', '# Guide')
+  await file('site/snippets/intro.mdx', '<Widget />')
+  const result = await cli(['import', 'inspect', 'site'])
+  assert.equal(result.meta.planning.status, 'needs_mapping')
+  assert.match(result.data.coverage.snippets, /shared.*articles/i)
 })

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
+import { zip } from './zip.mjs'
 
 const suffix = '01h455vb4pex5vsknk084sn02q'
 const planId = 'import_run_' + suffix
@@ -1977,4 +1978,204 @@ test('ReadMe category order, implied index and sibling page links survive stagin
     ['Last', 'Home', 'Examples', 'B', 'A', 'Closing']
   )
   assert.deepEqual(next.map((r) => r.id).sort(), records.map((r) => r.id).sort())
+})
+
+test('each excluded collection needs explicit approval, including nested configured paths', async (t) => {
+  const { file, cli, env, calls, state, cwd } = await manual(t, 0)
+  await file(
+    'manual/docusaurus.config.js',
+    `
+    require('node:fs').writeFileSync('ran', 'yes')
+    module.exports = { plugins: [
+      ['@docusaurus/plugin-content-docs', { path: 'collections/reference' }],
+      ['@docusaurus/plugin-content-docs', { path: 'collections/tutorials' }]
+    ] }
+  `
+  )
+  for (const page of [
+    'docs/start',
+    'api-docs/a',
+    'api-docs/nested/b',
+    'collections/reference/a',
+    'collections/tutorials/b',
+  ])
+    await file('manual/' + page + '.md', '# Guide')
+  const folders = [
+    { folder: 'api-docs', pages: 2 },
+    { folder: 'collections/reference', pages: 1 },
+    { folder: 'collections/tutorials', pages: 1 },
+  ]
+  const checked = await cli(inspectArticles, { env })
+  assert.equal(checked.meta.planning.status, 'needs_review')
+  assert.deepEqual(checked.data.omissions, folders)
+  for (const { folder, pages } of folders) {
+    const issue = checked.data.issues.find((item) => item.file === folder)
+    assert.ok(issue.message.includes(pages + ' page'))
+    assert.match(issue.message, /separately.*--allow-excluded-pages/)
+  }
+  await cli(planArticles, { env, code: 1 })
+  await cli([...planArticles, '--skip-unsupported-pages'], { env, code: 1 })
+  assert.equal(calls.length, 0)
+  await assert.rejects(stat(join(cwd, 'ran')))
+  const planned = await cli([...planArticles, '--allow-excluded-pages'], { env })
+  assert.deepEqual(planned.meta.omissions, folders)
+  assert.equal(state.selected.records.length, 1)
+  assert.doesNotMatch(JSON.stringify(state.selected), /api-docs|collections/)
+  const receipt = await cli([...apply, '--yes'], { env })
+  assert.deepEqual(receipt.data.omissions, folders)
+  const human = await cli(
+    [...planArticles.slice(0, -1), 'second.json', '--allow-excluded-pages', '--human'],
+    { env }
+  )
+  assert.doesNotMatch(human.stdout, /Excluded +None/)
+  for (const { folder } of folders) assert.ok(human.stdout.includes(folder))
+})
+
+test('unsupported pages are listed beyond the issue cap and skipped before draft planning', async (t) => {
+  const { file, cli, env, calls, state, cwd } = await manual(t, 1)
+  await file('manual/component.mdx', '# Demo\n\n<Playground />')
+  await file('manual/html.md', '# Details\n\n' + '<b>More</b>\n\n'.repeat(101))
+  await file('manual/image.md', '# Image\n\n![Shot](missing.png)')
+  await file('manual/remote.md', '# Remote\n\n![Shot](https://example.test/image.png)')
+  await file('manual/widget.mdx', '# Widget\n\n{value}')
+  const omissions = [
+    { file: 'component.mdx', reasons: ['Component'] },
+    { file: 'html.md', reasons: ['Raw HTML'] },
+    { file: 'image.md', reasons: ['Image'] },
+    { file: 'remote.md', reasons: ['Image'] },
+    { file: 'widget.mdx', reasons: ['Dynamic content'] },
+  ]
+  const stopped = await cli(planArticles, { env, code: 1 })
+  assert.deepEqual(stopped.data.omissions, omissions)
+  assert.match(stopped.meta.planning.message, /--skip-unsupported-pages/)
+  assert.equal(calls.length, 0)
+  const flag = '--skip-unsupported-pages'
+  const checked = await cli([...inspectArticles, flag, '--report', 'report.json'], { env })
+  assert.equal(checked.meta.planning.status, 'ready')
+  assert.equal(checked.data.inventory.selectedArticles, 1)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'report.json'))).data.omissions, omissions)
+  const planned = await cli(['docs', ...planArticles.slice(1), flag], { env })
+  assert.deepEqual(planned.meta.omissions, omissions)
+  const unknown = await cli([...apply, '--yes'], { env: expireRequest(env, 3), code: 12 })
+  assert.deepEqual(unknown.data.omissions, omissions)
+  assert.equal(unknown.error.code, 'outcome_unknown')
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 1']
+  )
+  assert.doesNotMatch(JSON.stringify(state.selected), /missing.png|html.md|widget.mdx/)
+  const receipt = await cli(['docs', 'apply', 'plan.json', '--yes'], { env })
+  assert.deepEqual(receipt.data.omissions, omissions)
+  const human = await cli([...apply, '--yes', '--human'], { env })
+  for (const item of omissions) assert.ok(human.stdout.includes(item.file))
+})
+
+test('skipping pages cannot leave a dangling link or an empty plan', async (t) => {
+  const { file, cli, env, calls } = await manual(t, 0)
+  const args = [...planArticles, '--skip-unsupported-pages']
+  await file('manual/image.md', '# Photo\n\n![Image](a.png)')
+  assert.equal((await cli(args, { env, code: 1 })).data.issueCounts.no_articles, 1)
+  await file('manual/start.md', '# Start\n\n[Photo](image.md#photo)')
+  const result = await cli(args, { env, code: 1 })
+  const link = result.data.issues.find((issue) => issue.code === 'skipped_page_link')
+  assert.equal(link.file, 'start.md')
+  assert.equal(link.line, 3)
+  assert.match(link.message, /image.md/)
+  assert.equal(calls.length, 0)
+})
+
+test('comments stay private and footnotes survive as text, including single-word notes', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file(
+    'manual/notes.mdx',
+    '# Notes\n\nHi[^1]. Also[^more]. <!-- private -->\n\n<!--\n<Demo /> {secret}\n-->\n\n[^1]: Example\n[^more]: Some words here.\n\n`<!-- sample -->`'
+  )
+  const result = await cli(inspectArticles, { env })
+  assert.equal(result.meta.planning.status, 'ready')
+  assert.match(result.data.coverage.footnotes, /plain text/)
+  assert.equal(result.data.inventory.htmlBlocks, undefined)
+  await cli(planArticles, { env })
+  const [record] = state.selected.records
+  assert.deepEqual(record.links, [])
+  assert.doesNotMatch(record.content, /secret|private/)
+  assert.ok(record.content.includes('`<!-- sample -->`'))
+  assert.ok(record.content.includes('\\[^1]: Example'))
+  assert.ok(record.content.includes('[^more]: Some words here.'))
+})
+
+test('source drafts are named separately from other restricted articles', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file('manual/draft.md', '---\ndraft: true\n---\n# Draft')
+  await file('manual/hidden.md', '---\nhidden: true\n---\n# Hidden')
+  const scan = await cli(inspectArticles, { env })
+  assert.deepEqual(scan.data.sourceDrafts, ['draft.md'])
+  assert.match(
+    (await cli([...inspectArticles, '--human'], { env })).stdout,
+    /Source draft.*draft.md/
+  )
+  await cli(planArticles, { env })
+  assert.equal(state.selected.records.length, 2)
+  assert.ok(state.selected.records.every((row) => !('publishedAt' in row)))
+})
+
+test('only staging and applying local imports get a minute, and an apply timeout names the receipt', async (t) => {
+  const { cli, env, cwd } = await manual(t, 1)
+  const hook = `
+    import { appendFileSync } from 'node:fs'
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    AbortSignal.timeout = ms => {
+      appendFileSync('timeouts', ms + '\\n')
+      return timeout(ms)
+    }
+  `
+  const timed = {
+    ...env,
+    NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+  }
+  await cli(planArticles, { env: timed })
+  const lost = await cli([...apply, '--yes'], { env: expireRequest(env, 3), code: 12 })
+  assert.equal(lost.error.code, 'outcome_unknown')
+  assert.ok(lost.error.hint.includes('quackback import status ' + planId))
+  await cli([...apply, '--yes'], { env: timed })
+  const times = (await readFile(join(cwd, 'timeouts'), 'utf8')).trim().split('\n').map(Number)
+  assert.deepEqual(
+    times.map((ms) => Math.round(ms / 1000)),
+    [15, 60, 15, 15, 60]
+  )
+})
+
+test('a long omission list survives the private plan and a malformed entry stops approval', async (t) => {
+  const { file, cli, cwd, env, state } = await manual(t, 0)
+  const files = { 'start.md': '# Guide' }
+  for (let i = 0; i < 1400; i++) files[i + '目'.repeat(238) + '.md'] = '# Example\n\n<Note />'
+  await file('manual.zip', zip(files))
+  await cli(
+    ['import', 'plan', 'manual.zip', ...planArticles.slice(3), '--skip-unsupported-pages'],
+    { env }
+  )
+  const saved = JSON.parse(await readFile(join(cwd, 'plan.json')))
+  assert.equal(saved.omissions.length, 1400)
+  assert.ok((await stat(join(cwd, 'plan.json'))).size > 1024 * 1024)
+  const receipt = await cli([...apply, '--yes'], { env })
+  assert.deepEqual(receipt.data.omissions, saved.omissions)
+  saved.omissions[0].reasons = [42]
+  await file('bad.json', JSON.stringify(saved))
+  await cli(['import', 'apply', 'bad.json', '--yes'], { env, code: 2 })
+  assert.equal(state.writes, 1)
+})
+
+test('page flags apply only to local documentation', async (t) => {
+  const { file, cli, env, calls } = await setup(t)
+  await file('articles.json', JSON.stringify(articleMap))
+  for (const flag of ['--allow-excluded-pages', '--skip-unsupported-pages']) {
+    for (const args of [
+      ['import', 'inspect', 'export'],
+      plan,
+      ['docs', 'plan', 'https://example.test/docs', ...planArticles.slice(3)],
+    ]) {
+      const result = await cli([...args, flag], { env, code: 2 })
+      assert.match(result.error.message, /local documentation/)
+    }
+  }
+  assert.equal(calls.length, 0)
 })

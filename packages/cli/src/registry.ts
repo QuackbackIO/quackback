@@ -28,6 +28,10 @@ export const sourceOption: OptionSpec = [
   '--from <format>',
   'Choose a source reader. For public website plans use website, docusaurus or mintlify',
 ]
+export const pageOptions: OptionSpec[] = [
+  ['--allow-excluded-pages', 'Accept the listed folders outside the documentation selection'],
+  ['--skip-unsupported-pages', 'Leave out the listed pages with images, HTML or dynamic content'],
+]
 export const mapOption: OptionSpec = ['--map <file>', 'Read a reviewed JSON mapping']
 export const outOption: OptionSpec = ['--out <file>', 'Save to a new private file']
 export const diffOption: OptionSpec = ['--exit-code', 'Return exit code 10 for a non-empty plan']

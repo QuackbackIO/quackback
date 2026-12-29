@@ -1,3 +1,4 @@
+import { checkMarkdownImages } from './markdown-images'
 import { readFileBytes, decode, digest } from '../files'
 import { confirm } from '../prompt'
 import { yesOption, type Spec } from '../registry'
@@ -27,6 +28,7 @@ async function publish(opts: Options): Promise<Result> {
     usage('Supply 1–200,000 characters of Markdown text.')
   if (Buffer.byteLength(JSON.stringify({ key, title, content })) + 128 > 1024 * 1024)
     usage('The JSON request must fit within 1 MiB.')
+  checkMarkdownImages(content, 'changelog')
   const payloadDigest = digest(
     JSON.stringify(silent ? ['v2', title, content, 'silent'] : ['v1', title, content])
   )

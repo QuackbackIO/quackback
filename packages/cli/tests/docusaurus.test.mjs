@@ -178,6 +178,7 @@ test('a generated Docusaurus category does not add fictitious sidebar IDs', asyn
   const result = await cli(inspect)
   assert.equal(result.data.inventory.listedPages, 1)
   assert.equal(result.data.inventory.generatedIndexes, 1)
+  assert.match(result.data.coverage.indexPages, /Generated navigation/)
   assert.equal(result.data.issueCounts.missing_navigation_page, undefined)
   assert.equal(result.meta.planning.status, 'ready')
 })

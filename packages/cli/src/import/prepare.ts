@@ -40,7 +40,7 @@ export function selection(scan: Scan, map: Mapping, opts: Options) {
 
 // Report content problems before asking someone to edit a mapping that
 // could never pass plan. Keep the same checks in both paths.
-export function selectionBlockers(scan: Scan) {
+export function selectionBlockers(scan: Scan, opts: Options) {
   const reasons: { code: string; message: string }[] = []
   function add(code: string, message: string) {
     reasons.push({ code, message })
@@ -51,27 +51,35 @@ export function selectionBlockers(scan: Scan) {
       'Select unrestricted posts only. Check moderation and visibility in the source. Ignoring a column cannot remove a restriction.'
     )
   if (scan.unit !== 'articles') return reasons
-  if (scan.counts.html_conversion)
+  if (scan.inventory.excludedPages && !opts.allowExcludedPages)
+    add(
+      'excluded_pages',
+      'Import each listed folder separately or use --allow-excluded-pages to leave it out.'
+    )
+  if (scan.counts.html_conversion && !opts.skipUnsupportedPages)
     add(
       'html_conversion',
-      'HTML can only be inspected. Convert the selected pages to Markdown before planning.'
+      'Convert HTML to Markdown or use --skip-unsupported-pages to leave it out.'
     )
   if (scan.counts.excluded_tables)
     add('excluded_tables', 'Select only the Markdown pages. Review database tables separately.')
-  if (scan.inventory.imageReferences || scan.inventory.remoteAssets)
+  if (!opts.skipUnsupportedPages && (scan.inventory.imageReferences || scan.inventory.remoteAssets))
     add(
       'article_images',
-      'Article images need an asset transfer. Select static pages without image references.'
+      'Transfer images separately or use --skip-unsupported-pages to leave these pages out.'
     )
   if (scan.inventory.unmappedLinks || scan.counts.ambiguous_link || scan.counts.missing_anchor)
     add(
       'article_links',
       'Resolve every internal link and heading before planning a documentation transfer.'
     )
-  if (scan.inventory.htmlBlocks || scan.inventory.components || scan.counts.dynamic_content)
+  if (
+    !opts.skipUnsupportedPages &&
+    (scan.inventory.htmlBlocks || scan.inventory.components || scan.counts.dynamic_content)
+  )
     add(
       'article_markup',
-      'Select static Markdown without raw HTML, components or dynamic expressions.'
+      'Replace HTML, components and dynamic expressions or use --skip-unsupported-pages to leave these pages out.'
     )
   if (
     scan.inventory.versionFolders ||
@@ -89,7 +97,7 @@ export function sourceHint(scan: Scan) {
 }
 
 function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
-  const reasons = selectionBlockers(scan)
+  const reasons = selectionBlockers(scan, opts)
   if (reasons.length) block(reasons.map(({ message }) => message).join(' '))
   if (map.source.endsWith(':replace-me') || map.source === 'replace-me') usage(sourceHint(scan))
   if (inventoryOnly.includes(scan.type)) block('This format supports inventory checks only.')
@@ -134,6 +142,8 @@ function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
       ...(opts.updateDrafts ? { updateDrafts: true as const } : {}),
     }
   }
+  if (opts.skipUnsupportedPages || opts.allowExcludedPages)
+    usage('Use page exclusions with local documentation only.')
   if (opts.updateDrafts)
     usage(
       'Draft sync accepts documentation only. Use import plan without --update-drafts for feedback.'

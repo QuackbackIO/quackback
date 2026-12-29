@@ -1,11 +1,11 @@
 import { posix as path } from 'node:path'
-import { docusaurusPage, docusaurusSources } from './docusaurus'
+import { collectionPaths, docusaurusPage, docusaurusSources } from './docusaurus'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Nodes } from 'mdast'
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
 import { parseDocument } from 'yaml'
 import { digest } from '../files'
-import { object, type RecordData } from '../result'
+import { object, type Options, type RecordData } from '../result'
 import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
@@ -92,6 +92,8 @@ interface Page {
   docusaurus?: { linkBase: string; docsRoot: string }
   locale?: string
   article?: Scan['articles'][number]
+  unsupported: Set<string>
+  skipped?: boolean
   refs: Reference[]
   anchors: Set<string>
   mkdocs?: ReturnType<typeof mkdocsTargets>
@@ -115,7 +117,46 @@ function visibleText(node: Nodes): string {
   return ''
 }
 
-function markdown(scan: Scan, page: Page, framework: string) {
+// The server reads a one-word footnote as a link definition. Escape that
+// definition so the label and note both survive as text. Work from parser
+// positions to leave code examples intact and preserve source line numbers.
+function articleMarkdown(scan: Scan, page: Page) {
+  const root = fromMarkdown(page.text)
+  if (!page.text.includes('<!--') && !page.text.includes('[^')) return root
+  const stack: Nodes[] = [root]
+  const parts: string[] = []
+  let cursor = 0
+  while (stack.length) {
+    const node = stack.pop()!
+    const start = node.position?.start.offset
+    if (start === undefined) continue
+    if (node.type === 'html' && node.value.trimStart().startsWith('<!--')) {
+      // A block node can contain several comments and trailing markup.
+      const raw = page.text.slice(start, node.position?.end.offset)
+      const comments = /\s*<!--[\s\S]*?-->/gy
+      let match
+      while ((match = comments.exec(raw))) {
+        const end = start + comments.lastIndex
+        parts.push(page.text.slice(cursor, start + match.index), match[0].replace(/[^\r\n]/g, ''))
+        cursor = end
+      }
+    }
+    const note = node.type === 'definition' && node.identifier.startsWith('^')
+    if (note) {
+      parts.push(page.text.slice(cursor, start), '\\')
+      cursor = start
+    }
+    if (note || (node.type === 'text' && /\[\^[^\]\r\n]+\]/.test(node.value)))
+      scan.coverage.footnotes = 'Footnotes appear as plain text without links or numbering.'
+    if ('children' in node)
+      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
+  }
+  if (!parts.length) return root
+  page.text = parts.join('') + page.text.slice(cursor)
+  return fromMarkdown(page.text)
+}
+
+function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: boolean) {
   const file = page.name
   let offset = 0
   if (/^---[ \t]*\r?\n/.test(page.text)) {
@@ -129,6 +170,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const value = meta[field]
       if (typeof value === 'string' && value.trim()) page[field] = value.trim()
     }
+    if (meta.draft === true) scan.sourceDrafts.push(safeImportLabel(file))
     if (
       meta.draft ||
       meta.hidden ||
@@ -150,11 +192,13 @@ function markdown(scan: Scan, page: Page, framework: string) {
       )
     }
   }
+  const notes = page.mkdocsOptions?.footnotes
+    ? footnoteLabels(page.text.split(/\r\n|\r|\n/))
+    : undefined
+  const root = articleMarkdown(scan, page)
   const lines = page.text.split(/\r\n|\r|\n/)
-  const root = fromMarkdown(page.text)
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
-  const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
   if (page.mkdocsOptions?.critic) {
     const edit = trackedEditLine(root, page.text)
     if (edit !== undefined)
@@ -191,10 +235,11 @@ function markdown(scan: Scan, page: Page, framework: string) {
   function reportComponent(component: string, line: number) {
     if (visited.has(component)) return
     visited.add(component)
+    page.unsupported.add('Component')
     scan.count('components')
     const interactive = /^(?:Playground|Sandbox|Interactive|Live|Demo|Embed)/.test(component)
     scan.issue(
-      interactive ? 'error' : 'warning',
+      interactive && !skipUnsupported ? 'error' : 'warning',
       'unsupported_component',
       interactive
         ? 'Replace the interactive component with a static alternative.'
@@ -350,14 +395,9 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const component = /^[ \t]*<\/?([A-Z][\w.]*)\b/.exec(node.value)?.[1]
       if (component) reportComponent(component, line)
       else if (!htmlLines.has(line)) {
+        page.unsupported.add('Raw HTML')
         htmlLines.add(line)
-        scan.issue(
-          'warning',
-          'raw_html',
-          'Replace raw HTML with Markdown. Remove HTML comments before planning.',
-          { file, line },
-          file
-        )
+        scan.issue('warning', 'raw_html', 'Replace raw HTML with Markdown.', { file, line }, file)
       }
       for (const attr of node.value.matchAll(/\b(?:id|name)=["']([^"']+)["']/gi))
         page.anchors.add(attr[1]!)
@@ -435,6 +475,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
       (/\{[^{}]*\}/.test(expression) && /\.mdx$/i.test(file))
     ) {
       if (!visited.has('#dynamic')) {
+        page.unsupported.add('Dynamic content')
         visited.add('#dynamic')
         scan.issue(
           'warning',
@@ -466,6 +507,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
   }
 }
 function html(scan: Scan, page: Page) {
+  page.unsupported.add('HTML page')
   type Node = DefaultTreeAdapterTypes.Node
   const doc = parseHtml(page.text, { sourceCodeLocationInfo: true })
   const nodes: { node: Node; heading: boolean }[] = [{ node: doc, heading: false }]
@@ -592,6 +634,16 @@ function checkRef(
   const dest = pages.get(file) ?? (localFile ? undefined : routes.get(file))
   if (dest === null) {
     scan.issue('warning', 'ambiguous_link', 'Several pages share this route.', loc, page.name)
+    return
+  }
+  if (dest?.skipped && !ref.image) {
+    scan.issue(
+      'error',
+      'skipped_page_link',
+      `This link points to skipped page ${safeImportLabel(dest.name)}. Fix the page or replace the link.`,
+      loc,
+      page.name
+    )
     return
   }
   const mapped =
@@ -723,9 +775,17 @@ function checkRef(
     )
 }
 
-export function documents(scan: Scan) {
+export function documents(scan: Scan, opts: Options) {
   scan.unit = 'articles'
-  inspectPages(scan)
+  inspectPages(scan, opts)
+  if (opts.allowExcludedPages && scan.inventory.excludedPages)
+    scan.coverage.excludedPages = 'Accepted with --allow-excluded-pages.'
+  if (scan.inventory.skippedPages)
+    scan.coverage.skippedPages = 'Accepted with --skip-unsupported-pages.'
+  if (scan.inventory.snippets)
+    scan.coverage.snippets = 'Shared snippets and partials are not standalone articles.'
+  if (scan.inventory.indexPages || scan.inventory.generatedIndexes)
+    scan.coverage.indexPages = 'Generated navigation indexes are not articles.'
   // Report skipped output after content issues so it cannot hide the files
   // that need repair in the first few examples.
   for (const file of scan.input.skippedOutputs)
@@ -737,7 +797,7 @@ export function documents(scan: Scan) {
     )
 }
 
-function inspectPages(scan: Scan) {
+function inspectPages(scan: Scan, opts: Options) {
   const names = [...scan.input.files.keys()]
   const detected = detectDocs(names)
   if (scan.type === 'markdown' && detected !== 'markdown') scan.coverage.framework = detected
@@ -799,14 +859,27 @@ function inspectPages(scan: Scan) {
   }
   const hasDocsRoot = names.some((n) => n.startsWith(prefix + 'docs/'))
   const docsPrefix = hasDocsRoot ? prefix + 'docs/' : prefix
+  const excluded = new Map<string, number>()
+  const collections =
+    framework === 'docusaurus' && markers[0]
+      ? collectionPaths(textFile(scan.input, markers[0]), prefix)
+      : new Set<string>()
+  function exclude(name: string) {
+    scan.count('excludedPages')
+    let folder = path.dirname(name)
+    while (folder !== '.' && !collections.has(folder)) {
+      const parent = path.dirname(folder)
+      if (parent === '.' || parent === contentRoot || contentRoot.startsWith(parent + '/')) break
+      folder = parent
+    }
+    excluded.set(folder, (excluded.get(folder) ?? 0) + 1)
+  }
   if (framework === 'docusaurus')
     scan.coverage.routes = 'Default /docs paths. Check custom paths separately.'
   for (const name of names) {
     if (name === project?.summary) continue
-    if (!name.startsWith(contentPrefix) || project?.excluded?.(name)) {
-      if (docsPattern.test(name)) scan.count('excludedPages')
-      continue
-    }
+    const outside = !name.startsWith(contentPrefix) || project?.excluded?.(name)
+    if (outside && !docsPattern.test(name)) continue
     if (mediaPattern.test(name)) {
       scan.count(/\.(?:mp4|wav|webm|mov|mp3|pdf)$/i.test(name) ? 'otherMedia' : 'images')
       continue
@@ -829,14 +902,6 @@ function inspectPages(scan: Scan) {
       scan.count('snippets')
       continue
     }
-    if (
-      framework === 'docusaurus' &&
-      hasDocsRoot &&
-      !/^(?:docs|versioned_docs|i18n)\//.test(name.slice(prefix.length))
-    ) {
-      scan.count('excludedPages')
-      continue
-    }
     if (framework === 'docusaurus' && /(^|\/)_/.test(name.slice(prefix.length))) {
       scan.count('snippets')
       scan.issue(
@@ -847,6 +912,15 @@ function inspectPages(scan: Scan) {
       )
       continue
     }
+    if (
+      outside ||
+      (framework === 'docusaurus' &&
+        hasDocsRoot &&
+        !/^(?:docs|versioned_docs|i18n)\//.test(name.slice(prefix.length)))
+    ) {
+      exclude(name)
+      continue
+    }
     scan.item(name)
     const page: Page = {
       name,
@@ -854,6 +928,7 @@ function inspectPages(scan: Scan) {
       title: '',
       id: '',
       slug: '',
+      unsupported: new Set(),
       refs: [],
       anchors: new Set(),
       mkdocsOptions: mkdocs,
@@ -870,7 +945,7 @@ function inspectPages(scan: Scan) {
     }
     try {
       if (/\.html?$/i.test(name)) html(scan, page)
-      else markdown(scan, page, framework)
+      else markdown(scan, page, framework, !!opts.skipUnsupportedPages)
     } catch (error) {
       scan.issue(
         'error',
@@ -882,6 +957,22 @@ function inspectPages(scan: Scan) {
         name
       )
       continue
+    }
+    if (page.refs.some((ref) => ref.image)) page.unsupported.add('Image')
+    if (page.unsupported.size) {
+      const reasons = [...page.unsupported]
+      scan.omissions.push({ file: safeImportLabel(name), reasons })
+      if (opts.skipUnsupportedPages) {
+        page.skipped = true
+        scan.count('skippedPages')
+        scan.issue(
+          'warning',
+          'skipped_page',
+          'Left out this page. ' + reasons.join(', '),
+          { file: name },
+          name
+        )
+      }
     }
     const stem = name.replace(docsPattern, '')
     page.title ||= path.basename(stem).replace(/[-_]+/g, ' ')
@@ -966,6 +1057,15 @@ function inspectPages(scan: Scan) {
     }
     scan.articles.push(page.article)
   }
+  for (const [folder, pages] of excluded) {
+    scan.omissions.push({ folder: safeImportLabel(folder), pages })
+    scan.issue(
+      'warning',
+      'excluded_pages',
+      `${pages} ${pages === 1 ? 'page' : 'pages'} left out. Import this folder separately or use --allow-excluded-pages to leave it out.`,
+      { file: folder }
+    )
+  }
   scan.count('articles', scan.readiness.ready + scan.readiness.review + scan.readiness.blocked)
   scan.count('categories', folders.size)
   scan.count('explicitLocales', locales.size)
@@ -984,10 +1084,11 @@ function inspectPages(scan: Scan) {
           article.path
         )
   scan.count('versionFolders', versions.size)
-  if (!pages.size) scan.issue('error', 'no_articles', 'No readable articles were supplied.')
+
   if (new Set(scan.articles.map((a) => a.source_id)).size !== scan.articles.length)
     scan.issue('error', 'duplicate_article_id', 'Several articles share the same source identity.')
   for (const page of pages.values()) {
+    if (page.skipped) continue
     for (const ref of page.refs) checkRef(scan, page, ref, pages, routes, contentRoot)
     if (page.redirects && page.article) {
       const content = rewriteMkdocsLinks(page.article.content, page.redirects)
@@ -1020,4 +1121,13 @@ function inspectPages(scan: Scan) {
     project,
     prefix
   )
+  // Resolve navigation against the full source before selecting drafts.
+  if (scan.inventory.skippedPages) {
+    const selected = scan.articles.filter((article) => !pages.get(article.path)?.skipped)
+    scan.articles.length = 0
+    scan.articles.push(...selected)
+    scan.count('selectedArticles', selected.length)
+  }
+  if (!scan.articles.length)
+    scan.issue('error', 'no_articles', 'No readable articles were selected.')
 }
