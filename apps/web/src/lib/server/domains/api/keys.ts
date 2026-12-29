@@ -3,7 +3,7 @@ import type { RoleId } from '@quackback/ids'
 import { hasApiScope } from '@/lib/shared/api-key-scopes'
 import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
-import { recordAuditEvent } from '@/lib/server/audit/log'
+import { recordAuditEvent, snapshotAuditActorRole } from '@/lib/server/audit/log'
 import {
   listManagedApiKeys,
   listWorkspaceKeyRoleOptions,
@@ -63,12 +63,13 @@ async function audit(
   auth: ApiAuthContext,
   headers: Headers,
   key: ApiKey,
-  event: 'api_key.created' | 'api_key.updated' | 'api_key.rotated' | 'api_key.revoked'
+  event: 'api_key.created' | 'api_key.updated' | 'api_key.rotated' | 'api_key.revoked',
+  actor = apiKeyAuditActor(auth)
 ) {
   const value = apiKeyAuditView(key)
   await recordAuditEvent({
     event,
-    actor: apiKeyAuditActor(auth),
+    actor,
     headers,
     target: { type: 'api_key', id: key.id },
     ...(event === 'api_key.revoked' ? { before: value } : { after: value }),
@@ -137,7 +138,11 @@ export async function changeRole(
 }
 export async function revoke(auth: ApiAuthContext, id: string, headers: Headers) {
   const key = await keyInfo(id)
+  const actor =
+    key.kind === 'workspace' && key.id === auth.apiKey.id
+      ? await snapshotAuditActorRole(apiKeyAuditActor(auth))
+      : undefined
   await revokeApiKey(key.id)
-  await audit(auth, headers, key, 'api_key.revoked')
+  await audit(auth, headers, key, 'api_key.revoked', actor)
   return { id: key.id, revoked: true }
 }
