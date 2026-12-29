@@ -4632,7 +4632,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Įveskite HTTPS MCP serverio URL",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Įveskite šio serverio bearer prieigos raktą.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Kita jungtis jau naudoja panašų pavadinimą. Pasirinkite kitokį pavadinimą.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ši jungtis jau autorizuota.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Šis serveris neleidžia programoms registruotis automatiškai. Jei jis siūlo prieigos raktą, prisijunkite naudodami „bearer“ raktą.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Kitas įgūdis jau naudoja šį pavadinimą. Pasirinkite kitokį pavadinimą.",
   "admin.shell.errorNotice.code.managedSetting": "Šį DI agento nustatymą valdo jūsų diegimo konfigūracija.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Jūsų planas to neleidžia. Pakeiskite planą į aukštesnį, kad galėtumėte tęsti.",
