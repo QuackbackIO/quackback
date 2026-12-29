@@ -11,6 +11,7 @@ import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { ControlPlaneUnavailableError } from '@/lib/server/control-plane/client'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
 import type { BillingConfirmation } from '@/lib/server/domains/api/billing-contract'
+import { Route as Billing } from '@/routes/api/v1/billing/index'
 import { Route as Preview } from '@/routes/api/v1/billing/reviews/index'
 import { Route as Status } from '@/routes/api/v1/billing/reviews/$reviewId'
 import { Route as Change } from '@/routes/api/v1/billing/changes'
@@ -28,12 +29,12 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   checkRateLimit: async () => ({ allowed: true, remaining: 100 }),
   getClientIp: () => '127.0.0.1',
 }))
+const cloud = vi.hoisted(() => vi.fn())
 const remote = vi.hoisted(() => ({
   catalogue: vi.fn(),
   checkout: vi.fn(),
   trial: vi.fn(),
   invoices: vi.fn(),
-  cloud: vi.fn(),
 }))
 vi.mock('@/lib/server/control-plane/client', async (original) => ({
   ...(await original<typeof import('@/lib/server/control-plane/client')>()),
@@ -43,7 +44,7 @@ vi.mock('@/lib/server/control-plane/client', async (original) => ({
   startWorkspaceTrial: remote.trial,
 }))
 vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
-  getCloudConfig: remote.cloud,
+  getCloudConfig: cloud,
 }))
 vi.mock('@/lib/server/domains/api/identity', () => ({ apiWorkspaceId: async () => workspaceId }))
 vi.mock('../../billing/projection-overview', () => ({
@@ -55,7 +56,7 @@ vi.mock('../../billing/projection-overview', () => ({
     cancellationAt: null,
     renewalAt: null,
     canUpgrade: true,
-    canManageBilling: false,
+    canManageBilling: true,
     hideBranding: false,
   }),
 }))
@@ -146,7 +147,7 @@ beforeEach(async () => {
     .insert(principal)
     .values({ id: creator, userId, role: 'admin', type: 'user', createdAt: new Date() })
   remote.catalogue.mockResolvedValue(catalogue())
-  remote.cloud.mockResolvedValue({ enabled: true, plan: 'free' })
+  cloud.mockResolvedValue({ enabled: true, plan: 'free' })
   remote.checkout.mockResolvedValue({ url: privateLink })
   remote.invoices.mockResolvedValue([
     { id: 'invoice-1', url: privateLink, pdfUrl: privateLink, amountCents: 3600 },
@@ -164,7 +165,37 @@ afterEach(async () => {
 afterAll(() => fixture.close())
 
 describe('reviewed billing operations', () => {
-  it('refuses reviews by default before checking the workspace or storing a review', async () => {
+  it.each(['true', 'false', undefined])(
+    'limits billing status with the switch set to %s',
+    async (value) => {
+      setBillingChanges(value)
+      expect((await call(Billing)).body.data).toMatchObject({
+        plan: 'free',
+        canUpgrade: value === 'true',
+        canManageBilling: value === 'true',
+      })
+    }
+  )
+
+  it.each(['true', 'false', undefined])(
+    'reports missing billing before checking the switch set to %s',
+    async (value) => {
+      const input = await review()
+      setBillingChanges(value)
+      cloud.mockResolvedValue({ enabled: true, plan: null })
+      vi.clearAllMocks()
+      const disabled = { status: 409, body: { error: { code: 'BILLING_DISABLED' } } }
+      expect.soft(await call(Preview, order)).toMatchObject(disabled)
+      expect.soft(await call(Change, input)).toMatchObject(disabled)
+      const rows = await testDb.execute(
+        sql`SELECT key FROM kv_store WHERE key LIKE 'billing-review:%'`
+      )
+      expect(rows).toEqual([{ key: 'billing-review:plan:' + input.reviewId }])
+      for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses reviews by default before checking the workspace ID or storing a review', async () => {
     setBillingChanges(undefined)
     expect(await call(Preview, order)).toMatchObject(changesOff)
     expect(await call(Preview, { ...order, workspaceId: createId('workspace') })).toMatchObject(
@@ -199,6 +230,8 @@ describe('reviewed billing operations', () => {
     expect((await call(Change, input)).status).toBe(200)
     setBillingChanges('0')
     vi.clearAllMocks()
+    expect(await call(Preview, order)).toMatchObject(changesOff)
+    cloud.mockResolvedValue({ enabled: false })
     const replay = await call(Change, input)
     expect(replay.body.data).toEqual({
       workspaceId,
@@ -208,7 +241,6 @@ describe('reviewed billing operations', () => {
     })
     const status = await call(Status, undefined, owner.plainTextKey, input.reviewId)
     expect(status.body.data).toMatchObject({ status: 'checkout_required' })
-    expect(await call(Preview, order)).toMatchObject(changesOff)
     for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
   })
 
@@ -238,7 +270,7 @@ describe('reviewed billing operations', () => {
       expect(JSON.stringify(result.body)).not.toContain(privateLink)
     }
     expect(remote.catalogue).not.toHaveBeenCalled()
-    remote.cloud.mockResolvedValueOnce({ enabled: false })
+    cloud.mockResolvedValueOnce({ enabled: false })
     expect((await call(Preview, order)).status).toBe(409)
     expect(remote.catalogue).not.toHaveBeenCalled()
   })

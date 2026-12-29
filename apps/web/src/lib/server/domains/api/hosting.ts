@@ -30,15 +30,16 @@ export async function workspaceFeatures(
   const cloud = resolveCloudConfig(workspace.cloud)
   const hosting = await hostingOf(workspace.cloud)
   const billing = cloud.enabled && !!cloud.plan
-  // An API client cannot change the subscription while these changes are off.
-  const billingChanges = billing && config.apiBillingChanges && hasBillingAccess(auth, true)
+  const subscriptionChanges = billing && config.apiBillingChanges
+  const canChange = subscriptionChanges && hasBillingAccess(auth, true)
   return {
     protocol: 1 as const,
     hosting,
     browserLogin: keyPolicy(workspace.developerConfig),
     billing,
-    canUpgrade: billingChanges && cloud.canUpgrade === true,
-    canManageBilling: billingChanges && cloud.canManageBilling === true,
+    subscriptionChanges,
+    canUpgrade: canChange && cloud.canUpgrade === true,
+    canManageBilling: canChange && cloud.canManageBilling === true,
     // Return effective feature grants separately from the actor's permissions.
     // Do not expose customer, subscription or invoice details here.
     entitlements: {

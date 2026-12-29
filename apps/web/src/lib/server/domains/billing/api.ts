@@ -115,13 +115,14 @@ export async function billingRead(
   if (!overview) throw stale()
   return {
     ...overview,
+    canUpgrade: config.apiBillingChanges && overview.canUpgrade,
+    canManageBilling: config.apiBillingChanges && overview.canManageBilling,
     billingPeriod: catalog.currentBillingPeriod ?? null,
     ...(catalog.scheduledDowngrade ? { scheduledDowngrade: catalog.scheduledDowngrade } : {}),
   }
 }
 
 async function prepare(selection: BillingSelection) {
-  await available()
   const catalog = await fetchBillingCatalogue()
   const overview = await getBillingProjectionOverview(catalog)
   if (!overview) throw stale()
@@ -162,6 +163,7 @@ export async function reviewBilling(
   selection: BillingSelection
 ) {
   requireBilling(auth, true)
+  await available()
   requireBillingChanges()
   if ((await apiWorkspaceId()) !== workspaceId) throw stale()
   // A claim locks its generation for lifetime + 60 seconds. After an unknown
@@ -260,6 +262,7 @@ export async function applyBilling(
   })
   const existing = await kvGet<Outcome>(key)
   if (existing) return receipt(existing, true)
+  await available()
   requireBillingChanges()
   if (Date.parse(review.expiresAt) <= Date.now() || review.generation !== (await generation()))
     throw stale()

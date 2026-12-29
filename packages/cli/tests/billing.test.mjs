@@ -249,6 +249,41 @@ test('open invoices give a next step even when the subscription is still active'
   )
 })
 
+for (const [command, suggestion] of [
+  [['status'], 'billing resume'],
+  [['plans'], 'billing upgrade'],
+  [['review', reviewId], 'billing apply'],
+]) {
+  test('billing ' + command[0] + ' suggests changes only when accepted', async (t) => {
+    const { human, me, subscription } = await billing(t)
+    Object.assign(subscription, { plan: 'business', scheduledDowngrade: scheduled })
+    for (const flag of [undefined, true, false]) {
+      me.deployment.subscriptionChanges = flag
+      const text = await human(command)
+      assert.equal(text.includes(suggestion), flag !== false, text)
+      assert.equal(text.includes('Open Plan & billing in your workspace settings.'), flag === false)
+    }
+  })
+}
+
+test('apply checks the current switch before confirmation and still returns stored results', async (t) => {
+  const { me, save, run, review, posts } = await billing(t)
+  await save()
+  for (const flag of [undefined, true, false]) {
+    me.deployment.subscriptionChanges = flag
+    const blocked = flag === false
+    const { error } = await run(apply, blocked ? 1 : 3)
+    assert.equal(error.code, blocked ? 'billing_unavailable' : 'confirmation_required')
+    if (blocked) assert.match(error.message, /Open Plan & billing in your workspace settings/)
+  }
+  assert.equal((await run([...apply, '--yes'], 1)).error.code, 'billing_unavailable')
+  review.status = 'updated'
+  const { data } = await run(apply)
+  assert.equal(data.replayed, true)
+  assert.equal(data.status, 'updated')
+  assert.equal(posts().length, 1)
+})
+
 for (const step of ['preview', 'apply']) {
   test('disabled billing changes direct ' + step + ' to workspace settings', async (t) => {
     const { run, save, response, posts } = await billing(t)

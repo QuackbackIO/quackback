@@ -93,12 +93,15 @@ describe('GET /me', () => {
     })
     const deployment = async () => (await (await get()).json()).data.deployment
     expect(await deployment()).toMatchObject({ canUpgrade: true, canManageBilling: true })
-    setBillingChanges(undefined)
-    expect(await deployment()).toMatchObject({
-      billing: true,
-      canUpgrade: false,
-      canManageBilling: false,
-    })
+    for (const value of ['false', undefined]) {
+      setBillingChanges(value)
+      expect(await deployment()).toMatchObject({
+        billing: true,
+        subscriptionChanges: false,
+        canUpgrade: false,
+        canManageBilling: false,
+      })
+    }
   })
 
   it('recognizes a provisioned workspace before its first billing projection', async () => {
@@ -107,6 +110,7 @@ describe('GET /me', () => {
     expect(body.data.deployment).toMatchObject({
       hosting: 'cloud',
       billing: false,
+      subscriptionChanges: false,
       canUpgrade: false,
     })
   })
@@ -266,6 +270,7 @@ describe('GET /me', () => {
       expect(data.deployment).toMatchObject({
         hosting: 'cloud',
         billing: true,
+        subscriptionChanges: true,
         canUpgrade: upgrade,
         canManageBilling: manage,
         entitlements: {
