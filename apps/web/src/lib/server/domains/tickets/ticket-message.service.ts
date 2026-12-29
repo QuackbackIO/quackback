@@ -46,9 +46,9 @@
  * ticket's `firstResponseAt` is worked out from the pair's message rows
  * (ticket-first-response.ts): a ticket-parented write recomputes it in its own
  * transaction, and a redirected write leaves it to the ticket-first-response
- * reaction to the conversation's `message.created`. The caller-side `ticket.replied`
- * emission (sendTicketMessage / appendRequesterReply) fires alongside the
- * delegate's `message.created` — the notification matrix's watcher fan-out.
+ * reaction to the conversation's `message.created`. A teammate's reply records
+ * `ticket.replied` in the same transaction as the message, after the
+ * delegate's conversation events on a pair.
  *
  * PHASE 1a/1b BOUNDARY: the redirect only governs writes on already-linked
  * pairs. Phase 1b (createTicketCore's `withBackingConversation` intake path)
@@ -70,6 +70,7 @@
 import {
   db,
   conversationMessages,
+  principal,
   tickets,
   eq,
   type Ticket,
@@ -107,15 +108,15 @@ import {
 import { syncConversationMessageMentions } from '../conversation/sync-conversation-mentions'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { crossPostTicketNote } from './ticket-conversation-link.service'
-import {
-  messageCanMoveFirstResponse,
-  publishFirstResponseChange,
-  recomputeTicketFirstResponse,
-} from './ticket-first-response'
+import { messageCanMoveFirstResponse, recomputeTicketFirstResponse } from './ticket-first-response'
 import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
 import { emitTicketReplied, emitTicketNoteAdded } from './ticket.webhooks'
 import { safeSubscribeToTicket } from './ticket-subscription.service'
-import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
+import {
+  finishRedirectedMessage,
+  publishTicketMessage,
+  subscribePairVisitorReply,
+} from './ticket-reply'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -123,6 +124,8 @@ import type { PermissionKey } from '@/lib/shared/permissions'
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { ReplyAlreadySentError, claimReply } from '../conversation/reply-receipt'
 import { sentTicketReply, ticketReplyReceiptKey } from './ticket-reply-receipt'
+import { afterReply } from '@/lib/server/messages/after-reply'
+import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'ticket-message' })
@@ -245,6 +248,9 @@ interface InsertTicketMessageOpts {
   /** The longest `content` this write stores: the composer's limit unless the
    *  caller is the reply-by-email path, whose bound is its own. */
   maxContentLength?: number
+  /** Only the original teammate reply signals ticket.replied. Opening
+   *  messages and tracker copies also use this insert. */
+  agentReply?: boolean
   /** The composer's receipt for this send attempt, claimed with the message.
    *  A second write with the same key throws `ReplyAlreadySentError` and
    *  stores nothing. */
@@ -310,7 +316,22 @@ export async function insertTicketMessage(
     }
   }
 
-  const { row: messageRow, firstResponse } = await db.transaction(async (tx) => {
+  const views = opts.agentReply ? (await loadAuthorAudiences([principalId])).get(principalId) : null
+  const { row, reply, ticket, firstResponse } = await db.transaction(async (tx) => {
+    // Deleting a person locks them first and then their tickets, so take the
+    // author's lock before the ticket's.
+    await tx
+      .select({ id: principal.id })
+      .from(principal)
+      .where(eq(principal.id, principalId))
+      .for('key share')
+    // Take the first-response lock before the insert's foreign key takes
+    // KEY SHARE. Otherwise overlapping sends can deadlock upgrading it.
+    await tx
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(eq(tickets.id, input.ticketId))
+      .for('update')
     const [row] = await tx
       .insert(conversationMessages)
       .values({
@@ -332,34 +353,34 @@ export async function insertTicketMessage(
     // right. Skipped when this message cannot move it: a note, or a message
     // written after a first response already set.
     const canMove = messageCanMoveFirstResponse(existing.firstResponseAt, row, 'added')
-    return {
-      row,
-      firstResponse: canMove ? await recomputeTicketFirstResponse(input.ticketId, tx) : null,
+    const firstResponse = canMove ? await recomputeTicketFirstResponse(input.ticketId, tx) : null
+    const ticket = {
+      ...existing,
+      updatedAt: row.createdAt,
+      firstResponseAt: firstResponse ? firstResponse.firstResponseAt : existing.firstResponseAt,
     }
+    const reply = opts.agentReply
+      ? toMessageDTO(row, views?.supportAuthor ?? fallbackAuthor(principalId))
+      : null
+    if (reply) {
+      await writeEventsToOutbox(tx, (collect) =>
+        emitTicketReplied(opts.actor, ticket, reply, {
+          collect,
+          authorName: views?.publicAuthor.displayName ?? null,
+        })
+      )
+    }
+    return { row, reply, ticket, firstResponse }
   })
 
-  const author =
-    (await loadAuthors([principalId], { preferAccountName: true })).get(principalId) ??
-    fallbackAuthor(principalId)
-  const message = toMessageDTO(messageRow, author)
-  // Realtime signal (unified inbox §3.2, M3): the one low-level write shared
-  // by the agent reply, the internal note, AND the requester reply (see
-  // sendTicketMessage / addTicketNote / requester.service's replyToMyTicket),
-  // so one publish call here covers all three. Safe to publish an internal
-  // note on both the ticket + inbox channels unstripped — both audiences are
-  // team-member-only in this phase (routes/api/chat/stream.ts's `ticketId`
-  // scope gate), unlike the conversation domain's visitor-facing channel.
-  // No envelope: `existing` was read before this write, and the ticket may
-  // have moved since. The publish reads its owner at send time.
-  publishTicketEvent(input.ticketId, { kind: 'ticket_message', ticketId: input.ticketId, message })
-  // The ticket as the write left it, so a caller's webhook carries the new
-  // edit time and first response.
-  const ticket: Ticket = {
-    ...existing,
-    updatedAt: messageRow.createdAt,
-    firstResponseAt: firstResponse ? firstResponse.firstResponseAt : existing.firstResponseAt,
-  }
-  if (firstResponse) publishFirstResponseChange(ticket)
+  const message =
+    reply ??
+    toMessageDTO(
+      row,
+      (await loadAuthors([principalId], { preferAccountName: true })).get(principalId) ??
+        fallbackAuthor(principalId)
+    )
+  await publishTicketMessage(ticket, message, !!opts.agentReply, !!firstResponse)
   return { message, ticket }
 }
 
@@ -375,18 +396,16 @@ export async function insertTicketMessage(
  * (a requester reply arms the NRT clock; an agent reply stops it), the read
  * stamps and status transitions, `emitMessageCreated` (sla.event-hooks.ts's
  * FRT/NRT settle/resume/re-arm rides it), the conversation-channel realtime,
- * and the notification dispatch (presence-gated requester email on an agent
- * reply — the matrix keeps it alongside the ticket-side email, no cross-channel
- * dedupe in v1). The already-validated/sanitized write inputs are threaded
+ * and the notification dispatch (including the requester's email on an agent
+ * reply). The already-validated/sanitized write inputs are threaded
  * through; the delegates' own validation passes are idempotent over them.
  *
  * Redirect invariants the delegate does NOT own (they're ticket-side):
  * `tickets.updatedAt` keeps being bumped (listMyTickets orders by it), and the
  * `ticket_message` realtime is dual-published on the team-only ticket channel
  * so agent ticket-thread views update live (the conversation-channel publish
- * is the delegate's). The ticket's `firstResponseAt` is not written here: the
- * ticket-first-response reaction to the delegate's `message.created` works it
- * out from the pair's rows, a few seconds after the reply.
+ * is the delegate's). The reaction to `message.created` also recomputes the
+ * first response if the immediate update fails.
  */
 async function sendViaPairConversation(
   input: SendTicketMessageInput,
@@ -440,11 +459,11 @@ async function sendViaPairConversation(
             input.metadata as ConversationMessageMetadata | undefined,
             // The agent caller checked the ticket, and a tracker reply-all is
             // a system effect, so the pair's conversation is not checked again.
-            // This module's caller owns the ticket.replied signal for it.
             {
               systemCascade: true,
               notifyCustomer: opts.notifyCustomer,
               fromTicketThread: true,
+              replyTicket: opts.agentReply ? ticket : undefined,
               receiptKey: opts.receiptKey,
             }
           ).then((result) => {
@@ -456,47 +475,16 @@ async function sendViaPairConversation(
         ).message
   const message = { ...sent, author: supportAuthor }
 
-  const updatedAt = new Date(message.createdAt)
-  await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, input.ticketId))
-  // No envelope: `ticket` was read before the pair send, which may have moved
-  // it. The publish reads its owner at send time.
-  publishTicketEvent(input.ticketId, { kind: 'ticket_message', ticketId: input.ticketId, message })
-  // The reaction to the conversation's message also recomputes the first
-  // response, but only a few seconds later, so a reply that sets it does so
-  // here too and the caller's webhook carries it. Best-effort: the message
-  // landed, and the reaction corrects the value if this fails.
-  let firstResponseAt = ticket.firstResponseAt
-  const added = { createdAt: updatedAt, isInternal: false }
-  if (opts.senderType === 'agent' && messageCanMoveFirstResponse(firstResponseAt, added, 'added')) {
-    try {
-      const change = await recomputeTicketFirstResponse(input.ticketId)
-      if (change) firstResponseAt = change.firstResponseAt
-    } catch (err) {
-      log.warn(
-        { err, ticket_id: input.ticketId },
-        'ticket first response recompute after a paired reply failed'
-      )
-    }
-  }
-  const updated: Ticket = { ...ticket, updatedAt, firstResponseAt }
-  if (firstResponseAt !== ticket.firstResponseAt) publishFirstResponseChange(updated)
-  return { message, ticket: updated }
+  return { message, ticket: await finishRedirectedMessage(ticket, message, !!opts.agentReply) }
 }
 
 /**
- * A message written straight on a pair's conversation is a reply on its
- * ticket: a customer message (the widget, the portal Messages thread, an
- * email reply to the conversation's address) or a teammate's reply typed in
- * the conversation view. Does what a reply from the ticket view does: bumps
- * `tickets.updatedAt` (listMyTickets orders by it), makes a teammate who
- * replied a watcher (reason 'replier'; never a service principal such as an
- * API key), makes the requester who replied a watcher again (reason
+ * A visitor reply written straight on the pair's conversation: bumps
+ * `tickets.updatedAt`, makes the requester who replied a watcher again (reason
  * 'requester', as appendRequesterReply does) and a customer the ticket was
- * shared with likewise (reason 'participant'); an existing row and its mute
- * are left alone. Then signals `ticket.replied`. Called by the conversation send
- * after its own `message.created`; a conversation with no customer ticket
- * does nothing. Messages the ticket side writes onto the pair never come
- * through here: their callers do all of this for themselves.
+ * shared with likewise (reason 'participant'; an existing row and its mute are
+ * left alone), then signals `ticket.replied`. Agent replies on a pair record
+ * `ticket.replied` in the send transaction and finish through `ticket-reply.ts`.
  */
 export async function emitPairTicketReplied(
   conversationId: ConversationId,
@@ -508,23 +496,8 @@ export async function emitPairTicketReplied(
   const updatedAt = new Date(message.createdAt)
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
-  if (message.senderType === 'agent' && actor.principalType === 'user' && actor.principalId) {
-    await safeSubscribeToTicket(actor.principalId, ticketId, 'replier')
-  } else if (
-    message.senderType === 'visitor' &&
-    ticket.requesterPrincipalId &&
-    actor.principalId === ticket.requesterPrincipalId
-  ) {
-    await safeSubscribeToTicket(ticket.requesterPrincipalId, ticketId, 'requester')
-  } else if (
-    message.senderType === 'visitor' &&
-    actor.principalId &&
-    (await (
-      await import('@/lib/server/domains/conversation/conversation-participant.service')
-    ).hasParticipantThreadAccess(conversationId, actor.principalId))
-  ) {
-    // A customer the ticket was shared with watches it again the same way.
-    await safeSubscribeToTicket(actor.principalId, ticketId, 'participant')
+  if (message.senderType === 'visitor') {
+    await subscribePairVisitorReply(conversationId, ticket, actor)
   }
   await emitTicketReplied(actor, ticket, message)
 }
@@ -556,6 +529,7 @@ export async function sendTicketMessage(
     ticket: visible,
     senderType: 'agent',
     isInternal: false,
+    agentReply: true,
     actor,
     receiptKey,
   }).catch((error: unknown) => {
@@ -571,7 +545,9 @@ export async function sendTicketMessage(
   const { message, ticket } = written
   // Replying opts the agent in as a watcher (reason 'replier'). Must never
   // fail the send itself; note authors and visitor replies subscribe nobody.
-  await safeSubscribeToTicket(principalId, input.ticketId, 'replier')
+  await afterReply(message.id, 'ticket subscription', () =>
+    safeSubscribeToTicket(principalId, input.ticketId, 'replier')
+  )
   // A tracker's reply-all fans the reply onto every customer ticket it tracks
   // (§4.9's message-axis counterpart of the status cascade). The stamp guard
   // keeps a relayed copy from fanning again; a non-tracker ticket ignores the
@@ -579,11 +555,6 @@ export async function sendTicketMessage(
   if (input.replyAll && ticket.type === 'tracker' && !input.metadata?.repliedAllFromTicketId) {
     await cascadeTrackerReplyAll(ticket, input, principalId, actor)
   }
-  // Agent/integration-facing signal, fire-and-forget after the write commits.
-  // On a linked pair this rides ALONGSIDE the delegate's `message.created`
-  // (notification matrix: the watcher fan-out — the requester included through
-  // their subscription row, B18 — is ticket-side, unchanged by the redirect).
-  void emitTicketReplied(actor, ticket, message)
   return { message }
 }
 
@@ -626,11 +597,8 @@ async function cascadeTrackerReplyAll(
         principalId,
         { senderType: 'agent', isInternal: false, actor }
       )
-    } catch (err) {
-      log.warn(
-        { err, tracker_id: tracker.id, linked_id: linkedId },
-        'tracker reply-all: link failed'
-      )
+    } catch {
+      log.warn({ tracker_id: tracker.id, linked_id: linkedId }, 'tracker reply-all: link failed')
     }
   }
 }
