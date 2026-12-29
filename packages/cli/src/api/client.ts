@@ -49,6 +49,7 @@ interface Request {
   query?: Record<string, string>
   body?: unknown
   revision?: string
+  retryKey?: string
   validation?: { method: string; template: string; labels: ReadonlyMap<string, string> }
   // True only when the operation is guaranteed to have no persistent effects.
   preview?: boolean
@@ -706,6 +707,24 @@ export class Client {
     return (await (this.#spec ??= this.loadSpec())).summary
   }
 
+  // Revision 1 includes servers both with and without reply receipts.
+  async supportsReplyKey(template: string) {
+    const spec = await (this.#spec ??= this.loadSpec(Date.now() + 3000)).catch(() => undefined)
+    const route = spec?.paths?.[template]
+    if (!object(route) || !object(route.post)) return false
+    const params = route.post.parameters
+    return (
+      Array.isArray(params) &&
+      params.some(
+        (p) =>
+          object(p) &&
+          p.in === 'header' &&
+          typeof p.name === 'string' &&
+          p.name.toLowerCase() === 'idempotency-key'
+      )
+    )
+  }
+
   async download(path: string) {
     const response = await this.send(path, {}, true, true)
     if (!(response.body instanceof Response)) throw protocolError()
@@ -757,6 +776,7 @@ export class Client {
       )
     if (opts.body !== undefined)
       headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json'
+    if (opts.retryKey) headers['Idempotency-Key'] = opts.retryKey
     if (opts.revision) headers['If-Match'] = opts.revision
     const body =
       opts.body === undefined

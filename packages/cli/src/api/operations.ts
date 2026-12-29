@@ -24,10 +24,12 @@ import {
   postStatusChange,
   subscriberImport,
   textField,
+  threadMessage,
   type Endpoint,
   type Input,
   type Method,
 } from './catalog'
+import { macroWarning } from './notices'
 import { call } from './call'
 import { target } from './plans'
 import { connectForRead } from './identity'
@@ -46,6 +48,10 @@ const secret: Flags[number] = [
 const data: Flags[number] = [
   '--data <json>',
   'JSON body, @file or - for stdin. Use a private file for sensitive values',
+]
+const retryKey: Flags[number] = [
+  '--retry-key <key>',
+  'Ticket and conversation replies and notes get a new key by default. On supported servers, reply keys last 24 hours. Changing the text or files sends a new reply. Notes can be sent again.',
 ]
 const query: Flags[number] = [
   '--query <json>',
@@ -116,6 +122,7 @@ function requestFlags(ep: Endpoint) {
       ep.privateInput ? ['--data <source>', 'Private JSON from @file or - for stdin'] : data
     )
   }
+  if (threadMessage(ep)) options.push(retryKey)
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
   if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
@@ -496,6 +503,7 @@ function apiCommands(): Spec[] {
             ['--file <path>', 'Raw upload or UTF-8 text for supported requests'],
             ...writes,
           ]
+      if (method === 'POST') options.push(retryKey)
       options.push(secret)
       const samples = {
         GET: '/roadmaps',
@@ -558,7 +566,8 @@ function named(ep: Endpoint): Spec {
     keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
-    description: ep.summary,
+    description:
+      ep.command === 'conversations bulk' ? ep.summary + '. ' + macroWarning : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,

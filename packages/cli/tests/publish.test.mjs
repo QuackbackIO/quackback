@@ -104,6 +104,7 @@ test('publication requires a capability and confirmation and never replays a los
   assert.equal(writes, 0)
   const unknown = await cli(yes, { env, code: 12 })
   assert.equal(unknown.data.payloadDigest, payloadDigest)
+  assert.match(unknown.error.hint, /quackback changelog list/)
   assert.equal(unknown.error.retryable, false)
   assert.equal(writes, 1)
   const replay = await cli(yes, { env })

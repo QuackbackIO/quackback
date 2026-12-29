@@ -3,6 +3,7 @@ import { confirm } from '../prompt'
 import { yesOption, type Spec } from '../registry'
 import { object, Problem, failure, usage, sanitize, type Options, type Result } from '../result'
 import { target } from './plans'
+import { writeCheck } from './recovery'
 import { uncertain } from './client'
 import { changelogNotice } from './notices'
 import { isId } from './types'
@@ -83,13 +84,17 @@ async function publish(opts: Options): Promise<Result> {
         { ...error.details, retryable: false }
       )
     if (error.exit !== 12) throw error
+    const check = writeCheck('POST /changelog/releases', '/changelog/releases', client.profileFlag)
     return {
       data: { key, payloadDigest },
       exit: 12,
       meta: destination,
       error: {
         ...error.toJSON(),
-        hint: 'Retry this exact title, file, notification choice and key in the same workspace to recover the original receipt.',
+        checkCommand: check,
+        hint:
+          (check ? 'Run ' + check + ' to check the release. ' : '') +
+          'Retry this exact title, file, notification choice and key in the same workspace to recover the original receipt.',
       },
     }
   }

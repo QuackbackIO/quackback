@@ -595,6 +595,10 @@ quackback tickets resolve "$TICKET_ID" --dry-run
 quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
 ```
 
+Ticket and conversation replies and notes get a fresh retry key unless you pass `--retry-key`. If the result is unknown, the CLI never resends the message automatically. Check the thread first. JSON errors include `retryKey`, `checkCommand` and `retryCommand`. Repeat commands use a file or stdin to keep the message out of the error.
+
+On servers that support reply receipts, use the same account, thread, key, text and files within 24 hours of the first send. Changing the text or files sends a new reply. Older servers may ignore the key. Internal notes and bulk macros can send again. If the CLI cannot confirm protection, repeat only after you verify the message was not saved.
+
 Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. The first line identifies the message type and sender role. The name appears below it, indented even when it wraps. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
 
 `tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
