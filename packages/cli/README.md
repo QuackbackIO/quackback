@@ -2,6 +2,18 @@
 
 Find feedback, check a migration and review changes from a terminal or an agent. This is a **private preview** for Node.js 22.13 or newer. The executable is `quackback`. It has no telemetry or automatic update step.
 
+## Command stability
+
+Check `quackback --help` for groups or add `--help` to a command. In `quackback commands --json`, each command has a `stability` field.
+
+| Stability    | Commands                                                                                                                                                                           | Promise                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| supported    | Posts, comments, boards, tags, statuses, changelog, articles, inbox, tickets, settings, keys, webhooks, exports, audit, billing, auth, doctor, help, commands, guide and API reads | Commands keep working within a minor version.                   |
+| preview      | File imports                                                                                                                                                                       | Try these before automating them. Inputs and output may change. |
+| experimental | All other groups, website imports, draft sync, bulk macros and direct API writes                                                                                                   | Commands can change or be removed.                              |
+
+Experimental writes print one notice on stderr. JSON output and `--quiet` suppress it.
+
 ## Try it without an account
 
 From a Quackback checkout with Bun dependencies installed, run these commands at the repository root.
@@ -93,7 +105,7 @@ On the matching preview server, a new personal key starts with no grants selecte
 ```sh
 quackback access permissions --json
 quackback access check billing.manage
-quackback access explain billing upgrade
+quackback access explain billing status
 quackback access explain settings plan help_center
 quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
@@ -117,7 +129,7 @@ quackback access explain members update --profile work
 quackback access check member.manage --profile work
 ```
 
-When assigning a role that includes `billing.manage`, such as Owner, the caller must also hold that permission and grant the key `write:billing`. Treat this as permission to make subscription changes. Leave it off routine automation. A `GRANT_CEILING` error means the caller cannot delegate all of the requested authority. Check the role and current grants before retrying.
+When assigning a role that includes `billing.manage`, such as Owner, the caller must also hold that permission and grant the key `write:billing`. Leave it off routine automation. A `GRANT_CEILING` error means the caller cannot delegate all of the requested authority. Check the role and current grants before retrying.
 
 ### Setting up a self-hosted workspace
 
@@ -198,7 +210,7 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands --json` lists paths, descriptions and effects. Global flags and exit codes appear once in `meta`. Use `commands <group> --json` for full details about a group. `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+`commands --json` lists paths, descriptions, effects and stability. Global flags and exit codes appear once in `meta`. Use `commands <group> --json` for full details about a group. `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
 
 Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
 
@@ -211,7 +223,7 @@ quackback statuses list --fields id,name,slug --json
 quackback tickets list --fields id,reference,status,assigneePrincipalId --json
 ```
 
-`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. The CLI allows only billing reads, including through `api`.
 
 | Commands                                                               | Starting grants and limits                                                                                                                                                                                                                                     |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -654,50 +666,20 @@ quackback email clear-forwarding --address sales@example.test --dry-run
 
 The first address remains the default. Removing it promotes the next one. Omitting `--address` from `clear-forwarding` removes the first address. Omitting both `--add` and `--previous` replaces the first address or creates it if the list is empty. These older forms can change a different address if the list changes. The CLI checks the chosen server and key for `workflowRevisions` or `inboundAddresses` before sending a change that uses these new fields.
 
-## Review a Cloud subscription change
+## Check billing
 
-This workflow requires a compatible Quackback Cloud server and a personal key created by a teammate with `billing.manage`. Explicitly grant `read:billing` to inspect plans and usage. Grant `write:billing` only when charging a payment method or changing a subscription is intended. It includes billing reads. Legacy full-access keys, workspace keys, OAuth and MCP sessions cannot make this change.
+Use a personal key with `read:billing` and the `billing.manage` permission to check the workspace plan and invoices.
 
 ```sh
 quackback billing status
 quackback billing plans
 quackback billing usage
+quackback billing limits
 quackback billing invoices
-quackback billing upgrade business --period monthly --dry-run
-quackback billing upgrade business --period monthly --out review.json
+quackback billing open
 ```
 
-Both preview commands create a server review that expires after 10 minutes. `--out` also saves a private copy. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration.
-
-Without `--out` or `--dry-run`, the CLI asks for approval in an interactive terminal. In CI, with `--json`, with `--no-input` or with a pipe, the same upgrade command exits with code 3 and makes no change.
-
-**Applying an approved change can charge the saved payment method.** Keep the same workspace and key. In non-interactive jobs, use `billing apply review.json --profile work --yes` only after separate approval.
-
-```sh
-quackback billing apply review.json
-quackback billing review "$REVIEW_ID"
-quackback billing status
-quackback billing invoices
-```
-
-Use the review ID from the first response. Reviews and outcomes are available for one day. If Cloud subscription data is temporarily unavailable, you can still run `billing review` with the original personal key and billing permission.
-
-- A `reviewed` result means the server has no submission recorded yet. Use the original private file with `quackback billing apply <file>` if you still want the change. After a dry run, save the review with `--out`. If a submission was interrupted and you have no file, wait for the review to expire and check the subscription before starting again. The CLI uses the local clock to flag expiry.
-- A `declined` result means the request was refused. Check the subscription before creating another review.
-- A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
-- If you cancel an active trial, the preview says “This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.” For other cancellations, the review does not show the end date. After approval, run `quackback billing status` to check the plan and any scheduled end date. The renewal date alone cannot confirm it.
-- Removing the branding add-on is a separate action. Preview it with `quackback billing branding-remove --dry-run`. Approval can restore Quackback branding immediately. Check `quackback billing status` for the add-on and `quackback billing invoices` for charges or credits.
-- Starting a trial does not start a paid plan or charge you. After approval, `quackback billing status` shows when the trial ends.
-- A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
-- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
-- If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
-- Check `meta.note` in the JSON output of `--dry-run`, `--out` or `billing review`. The local review file does not contain this note. The note includes known charge and timing warnings. A missing note does not rule out a charge. If `billing apply` exits 3 with `confirmation_required`, read `error.warnings` before deciding whether to approve. The CLI omits this field when there is no specific warning.
-- An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
-- `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
-- If the request was interrupted or the review shows `pending` or `unknown`, do not repeat the change. Check the review, subscription and invoices. The server can block new changes for up to 11 minutes. The original result can still be `unknown` after the hold ends.
-- If checkout or a billing portal is required, open the private file named in `data.linkFile` and delete it when finished. `--show-url` exposes the sensitive link in the output. A replay does not reissue it.
-
-In scripts, check `data.status` on the review and subscription and each invoice's `status`. The CLI includes guidance in `meta.note` or `error.hint` when you need to check a payment.
+`billing open` uses a saved profile or `QUACKBACK_URL` without reading a key. It prints the workspace’s **Plan & billing** address and opens it in your browser in an interactive terminal. With `--json` or without a terminal, it only prints the address. In JSON, read `data.url`.
 
 ## Export a workspace
 
@@ -792,7 +774,6 @@ Run `bun run cli:test`, `bun run cli:contract` and `bun run --cwd packages/cli t
 | Workspace reads               | A compatible REST v1 resource and a scoped API key                                                              |
 | Identity and profiles         | `GET /api/v1/me`. Stored credentials currently require Linux Secret Service                                     |
 | Browser approval              | Workspace `/api/cli` protocol 1, the personal-key dialog, an active teammate and personal keys enabled          |
-| Cloud subscription changes    | An eligible Cloud subscription, billing permission, a scoped personal key and an approved review                |
 | Operator setup                | An unclaimed self-hosted installation with its setup token                                                      |
 | Staged imports                | This server revision with migration `0371_reviewed_imports`, workspace encryption and the required capabilities |
 | Settings changes              | Verified identity and the revisioned settings API for the chosen area                                           |

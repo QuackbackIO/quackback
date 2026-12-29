@@ -510,26 +510,12 @@ function serverError(
       path === '/openapi/json'
         ? 'Check the workspace URL and whether the server and proxy support JSON API responses.'
         : `Run quackback doctor${profileFlag} to check compatibility. Older servers may lack this API route.`
-  } else if (
-    status === 409 &&
-    serverCode === 'BILLING_CHANGES_OFF' &&
-    path.startsWith('/billing/')
-  ) {
-    code = 'conflict'
-    message = 'Subscription changes through the API are off.'
-    hint = 'Open Plan & billing in your workspace settings.'
-  } else if (status === 409 && serverCode === 'BILLING_PENDING' && path.startsWith('/billing/')) {
-    code = 'conflict'
-    message = 'Quackback could not complete this billing request.'
-    hint = `An earlier request can block billing changes for up to 11 minutes. Do not repeat it. Check the original review. Run quackback billing status${profileFlag} and quackback billing invoices${profileFlag} to check for updates.`
   } else if (status === 409) {
     code = 'conflict'
     message = 'The requested change conflicts with current workspace data.'
     hint = path.startsWith('/imports/')
       ? 'Check the import status and review a new plan before applying changes.'
-      : path.startsWith('/billing/')
-        ? `Run quackback billing status${profileFlag} to check the current subscription before you create a new review.`
-        : 'Check the current record in the same workspace. Resolve the conflict before you try again.'
+      : 'Check the current record in the same workspace. Resolve the conflict before you try again.'
   } else if (status === 410) {
     code = 'expired'
     message = 'This plan or receipt has expired. Review a fresh plan.'
@@ -551,8 +537,6 @@ function serverError(
     else if (
       !hasContent ||
       policy?.effect === 'read' ||
-      path === '/billing/reviews' ||
-      path === '/billing/changes' ||
       path === '/imports/runs' ||
       path === '/imports/websites' ||
       path === '/setup'

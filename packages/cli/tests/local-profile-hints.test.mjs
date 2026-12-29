@@ -12,9 +12,6 @@ const post = ['posts', 'update', id('post')]
 const invalid = [
   [[...post, '--status', 'planned'], 'statuses list'],
   [[...post, '--notify', 'false'], 'statuses list'],
-  [['billing', 'trial', 'free'], 'billing plans'],
-  [['billing', 'upgrade', 'free', '--period', 'monthly'], 'billing plans'],
-  [['billing', 'trial'], 'billing plans'],
 ]
 const warnings = [
   [['labels', 'archive', id('conversation_tag')], 'labels restore'],
@@ -205,7 +202,6 @@ test('missing arguments, access checks and ticket IDs use the same placeholder',
 test('API calls that require a dedicated workflow keep the selected profile', async (t) => {
   const { cli } = await sandbox(t)
   for (const [path, action] of [
-    ['/billing/reviews', 'billing upgrade'],
     ['/imports/plans', 'import plan'],
     ['/exports', 'exports start'],
   ]) {

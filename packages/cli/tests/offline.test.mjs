@@ -41,7 +41,7 @@ test('root help groups every command once and introduces daily tasks before the 
   const groups = new Set((await cli(['commands'])).data.map((c) => c.path[0]))
   const directory = help.slice(help.indexOf('Find commands and connect'))
   const names = [...directory.matchAll(/^  ([a-z-]+)(?:\s|$)/gm)].map((match) => match[1])
-  assert.deepEqual(names.sort(), [...groups, 'help'].sort())
+  assert.deepEqual(names.sort(), [...groups].sort())
   assert.match(directory, /Feedback and roadmaps\n(?: [^\n]*\n)*  posts /)
   assert.match(directory, /Support\n(?: [^\n]*\n)*  tickets /)
   assert.match(directory, /Service status\n(?: [^\n]*\n)*  status /)
@@ -109,7 +109,12 @@ test('nested help and typo corrections only print registered names', async (t) =
   const group = (await cli(['commands', 'posts'])).data
   const all = (await cli(['commands'])).data
   assert.deepEqual(
-    group.map(({ path, description, effect }) => ({ path, description, effect })),
+    group.map(({ path, description, effect, stability }) => ({
+      path,
+      description,
+      effect,
+      stability,
+    })),
     all.filter((c) => c.path[0] === 'posts')
   )
   for (const verb of [

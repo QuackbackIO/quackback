@@ -3,6 +3,7 @@ import { test, before } from 'node:test'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import manifest from '../src/api/manifest.json' with { type: 'json' }
 import { id, prefixes, examples, request } from './operation-inputs.mjs'
 import { sandbox } from './helpers.mjs'
 import { tasks, holdout, targetedActions } from './search-phrases.mjs'
@@ -159,7 +160,15 @@ test('the command catalog has unique paths, discoverable arguments, no option co
     assert.ok(spec.example.startsWith('quackback ' + spec.path), spec.path)
     const flags = (spec.options ?? []).map(([flag]) => flag.split(' ')[0])
     assert.equal(new Set(flags).size, flags.length, spec.path)
-    for (const flag of ['--json', '--human', '--version', '--profile', '--no-input', '--help'])
+    for (const flag of [
+      '--json',
+      '--human',
+      '--quiet',
+      '--version',
+      '--profile',
+      '--no-input',
+      '--help',
+    ])
       assert.ok(!flags.includes(flag), spec.path + ' ' + flag)
   }
   const list = (await cli(['api', 'list'])).data
@@ -605,7 +614,8 @@ test('the JSON index lists each summary once and keeps full command detail on de
   assert.ok(
     data.every(
       (row) =>
-        Object.keys(row).join() === 'path,description,effect' && !row.description.includes('\n')
+        Object.keys(row).join() === 'path,description,effect,stability' &&
+        !row.description.includes('\n')
     )
   )
   const group = await cli(['commands', 'posts', '--json'])
@@ -704,11 +714,9 @@ test('explicit actions with everyday targets rank the named command first', asyn
   for (const [search, expected, second] of [
     ...targetedActions,
     ['revoke key right now', 'keys revoke'],
-    ['downgrade plan', 'billing downgrade'],
     ['archive ticket type', 'ticket-types archive'],
     ['remove sending domain', 'email remove-domain'],
     ['close a conversation', 'conversations close', 'conversations end'],
-    ['end my trial', 'billing cancel'],
     ['open a post', 'posts get'],
     ['undo a post merge', 'posts unmerge'],
     ['delete a customer', 'users delete'],
@@ -810,25 +818,23 @@ test('missing inputs point to the records eligible for the action', async () => 
 })
 
 test('keep commands find candidates and revisions in the matching limits', async () => {
-  for (const group of ['billing', 'workspace']) {
-    const limits = await invoke(['commands', group, 'limits'])
-    assert.ok(limits.data.output.fields.includes('choices'))
-    for (const choice of ['board', 'seats', 'components', 'domains']) {
-      const args = [group, 'keep-' + choice]
-      const ep = registry.catalog.get(specs.find((s) => s.path === args.join(' ')).operation)
-      const { body } = request(ep)
-      delete body.revision
-      for (const input of [{}, body, { revision: examples.revision }]) {
-        await assert.rejects(
-          () => registry.prepareInputs(ep, { data: JSON.stringify(input) }, true),
-          (error) => {
-            const { hint } = error.details
-            assert.ok(hint?.includes('Run quackback ' + group + ' limits '), hint)
-            assert.match(hint, /--revision/)
-            return true
-          }
-        )
-      }
+  const limits = await invoke(['commands', 'workspace', 'limits'])
+  assert.ok(limits.data.output.fields.includes('choices'))
+  for (const choice of ['board', 'seats', 'components', 'domains']) {
+    const args = ['workspace', 'keep-' + choice]
+    const ep = registry.catalog.get(specs.find((s) => s.path === args.join(' ')).operation)
+    const { body } = request(ep)
+    delete body.revision
+    for (const input of [{}, body, { revision: examples.revision }]) {
+      await assert.rejects(
+        () => registry.prepareInputs(ep, { data: JSON.stringify(input) }, true),
+        (error) => {
+          const { hint } = error.details
+          assert.ok(hint?.includes('Run quackback workspace limits '), hint)
+          assert.match(hint, /--revision/)
+          return true
+        }
+      )
     }
   }
 })
@@ -854,12 +860,79 @@ test('every missing input hint names an existing read command', async () => {
       }
     }
   }
-  for (const path of [
-    'tickets links',
-    'segments members',
-    'posts voters',
-    'billing limits',
-    'workspace limits',
-  ])
+  for (const path of ['tickets links', 'segments members', 'posts voters', 'workspace limits'])
     assert.ok(lists.has(path), path)
+})
+
+test('every registered command has explicit stability in discovery and help', async () => {
+  const { data } = await cli(['commands', '--json'])
+  const groups = (await cli(['--help'])).stdout
+  const supported = new Set(
+    'commands help auth doctor guide posts comments boards tags statuses changelog articles inbox tickets settings keys webhooks exports audit billing'.split(
+      ' '
+    )
+  )
+  for (const { path, effect, stability } of data) {
+    const group = path[0]
+    const expected =
+      supported.has(group) || (group === 'api' && effect !== 'write')
+        ? 'supported'
+        : group === 'import'
+          ? 'preview'
+          : 'experimental'
+    assert.equal(stability, expected, path.join(' '))
+  }
+  for (const [name, level] of [
+    ['help', 'supported'],
+    ['posts list', 'supported'],
+    ['import plan', 'preview'],
+    ['workflows create', 'experimental'],
+    ['api post', 'experimental'],
+  ]) {
+    const path = name.split(' ')
+    const { stdout } = await cli([...path, '--help'])
+    assert.ok(stdout.includes('Stability: ' + level), name)
+    assert.equal((await cli(['commands', ...path])).data.stability, level)
+  }
+  assert.match(groups, /posts .*\[supported\]/)
+  assert.match(groups, /workflows .*\[experimental\]/)
+  assert.match(groups, /import .*\[preview\]/)
+  assert.match((await cli(['api', '--help'])).stdout, /post .*\[experimental\]/)
+  assert.match((await cli(['commands', 'posts', '--human'])).stdout, /posts list .*supported/)
+  assert.match(
+    (await cli(['import', 'plan', '--help'])).stdout,
+    /website imports and draft sync\s+are experimental/i
+  )
+})
+
+test('a new command group needs a stability entry before registration', () => {
+  const root = new registry.Command('quackback')
+  const unknown = { ...specs[0], path: 'unclassified list' }
+  assert.throws(() => registry.install(root, [unknown], () => {}), /stability.*unclassified/i)
+})
+
+test('the operation manifest and command registry expose only billing reads and open', () => {
+  const reads = [
+    'GET /billing',
+    'GET /billing/plans',
+    'GET /billing/usage',
+    'GET /billing/invoices',
+    'GET /billing/limits',
+  ]
+  for (const [key, ep] of Object.entries(manifest)) {
+    assert.doesNotMatch(ep.scope ?? '', /write:billing/, key)
+    if (!/ \/billing(?:\/|$)/.test(key)) continue
+    assert.ok(reads.includes(key), key)
+    assert.equal(ep.effect, 'read', key)
+  }
+  for (const key of reads) assert.ok(registry.catalog.has(key), key)
+  const paths = []
+  for (const spec of specs) {
+    assert.doesNotMatch(spec.scope ?? '', /write:billing/, spec.path)
+    if (spec.operation?.includes(' /billing')) assert.ok(reads.includes(spec.operation), spec.path)
+    if (!spec.path.startsWith('billing ')) continue
+    assert.ok(['offline', 'read'].includes(spec.effect), spec.path)
+    paths.push(spec.path.slice(8))
+  }
+  assert.deepEqual(paths.sort(), ['invoices', 'limits', 'open', 'plans', 'status', 'usage'])
 })

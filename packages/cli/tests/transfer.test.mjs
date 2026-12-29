@@ -1714,6 +1714,9 @@ test('a website inventory is kept separate from the redacted reference and a par
         },
       })
     }
+    if (url.pathname === '/api/v1/imports/plans/' + planId) return send({ data: approved })
+    if (url.pathname === '/api/v1/imports/runs')
+      return send({ data: { runId: planId, status: 'completed', summary: approved } })
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
     if (mode === 'oversize') return send({}, 413)
     if (mode === 'mapping') return send({ error: { code: 'IMPORT_TARGET_CHANGED' } }, 409)
@@ -1824,6 +1827,8 @@ test('a website inventory is kept separate from the redacted reference and a par
   const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
   assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
   assert.equal(JSON.parse(await readFile(join(cwd, 'urls.json'))).meta.planId, planId)
+  const applied = await cli([...apply, '--human', '--yes'], { env })
+  assert.match(applied.stderr, /experimental/i)
   const verifySite = [...verify, '--inventory', 'urls.json']
   const missing = await cli([...verifySite, '--report', 'checked.json'], { env, code: 11 })
   assert.equal(missing.meta.matched, 1)

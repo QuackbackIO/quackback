@@ -42,7 +42,7 @@ function commandPath(command: Command): string {
 function inputAdvice(command: Command, description: string) {
   const { flag, note } = localProfile(command.optsWithGlobals())
   if (!flag) return description
-  const example = description.match(/\bquackback (?:[a-z-]+ list|billing plans)\b/)?.[0]
+  const example = description.match(/\bquackback [a-z-]+ list\b/)?.[0]
   if (!example) return description
   // A full stop next to the closing quote becomes part of a pasted name.
   return (
@@ -205,6 +205,7 @@ async function main(argv: string[]): Promise<number> {
     .version(pkg.version, '-V, --version')
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
+    .option('--quiet', 'Hide experimental command notices')
     .option('--no-input', 'Do not prompt for input')
     .option(
       '--profile <name>',
@@ -221,7 +222,7 @@ async function main(argv: string[]): Promise<number> {
   // Avoid creating hundreds of unused parsers on every invocation. Keep all
   // group names for help and suggestions. Fall back to the full tree whenever
   // the position of the subcommand is ambiguous.
-  const group = argv.find((arg) => !['--json', '--human', '--no-input'].includes(arg))
+  const group = argv.find((arg) => !['--json', '--human', '--no-input', '--quiet'].includes(arg))
   const specs = commands(root)
   install(
     root,
@@ -231,25 +232,6 @@ async function main(argv: string[]): Promise<number> {
     },
     group && !group.startsWith('-') && group !== 'help' ? group : undefined
   )
-  // Commander's built-in help stops at the first path component.
-  root
-    .command('help [path...]')
-    .description('Show help for a group or command')
-    .action((parts: string[]) => {
-      let command = root
-      for (const name of parts) {
-        const next = command.commands.find((child) => child.name() === name)
-        if (!next)
-          throw new Problem(
-            'invalid_usage',
-            'Unknown command path.',
-            2,
-            usageHelp(commandPath(command))
-          )
-        command = next
-      }
-      command.help()
-    })
   groupHelp(root)
   installUsageErrors(root)
   let active: Command | undefined

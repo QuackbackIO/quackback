@@ -211,7 +211,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
         error: null,
         meta: { planId: v.planId, snapshot: v.snapshot },
       })
-    await writeJson(opts.out, { version: 1, kind, destination, review: v })
+    await writeJson(opts.out, { version: 1, kind, destination, review: v, website: true })
     const warnings = approvalWarnings(v, website.profileFlag)
     return {
       data: v,
@@ -440,17 +440,17 @@ async function loadPlan(
       'stale_plan',
       'The staged review differs from the selected file. Create and check a new plan.'
     )
-  return { current, client, destination }
+  return { current, client, destination, website: artifact.website === true }
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
-  const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
+  const { current, client, destination, website } = await loadPlan(file, opts, syncOnly, 'apply')
   await confirm(
     {
       action: 'Apply import plan',
       resource: current.planId,
       summary: summary(client.origin, current, []),
     },
-    opts,
+    { ...opts, experimental: opts.experimental || website || !!current.updates },
     client,
     approvalWarnings(current, client.profileFlag)
   )
@@ -712,7 +712,8 @@ export function transferCommands(): Spec[] {
       args: '<source>',
       ...access,
       effect: 'stage',
-      description: 'Stage selected files or discover an authorized public HTTPS documentation path',
+      description:
+        'Stage files or an authorized public HTTPS path. Website imports and draft sync are experimental',
       keywords: 'migration feedback draft docs transfer website URL sitemap',
       options: [
         sourceOption,
@@ -741,7 +742,8 @@ export function transferCommands(): Spec[] {
       args: '<plan>',
       ...access,
       effect: 'write',
-      description: 'Confirm a reviewed snapshot and obtain its durable run ID',
+      description:
+        'Apply a reviewed plan and get its run ID. Website imports and draft sync are experimental',
       options: [yesOption],
       example: 'quackback import apply plan.json',
       run: ([file], opts) => apply(file!, opts),

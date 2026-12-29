@@ -92,40 +92,13 @@ const planLabels: Record<string, string> = {
   aiDrafts: 'Macro library',
 }
 
-export function subscriptionChangeRestriction(d: Deployment | undefined) {
-  return d?.billing && d.subscriptionChanges === false
-    ? 'This workspace does not accept subscription changes through the API. Open Plan & billing in your workspace settings.'
-    : undefined
-}
-
 export function deploymentRestriction(
   command: string,
-  d: Deployment | undefined,
-  billingManager = false
+  d: Deployment | undefined
 ): string | undefined {
   if (!d) return
-  // A managed workspace can temporarily lack its subscription data. Looking
-  // up a receipt only needs the original personal key and billing permission.
-  if (command === 'billing review' && d.hosting === 'cloud') return
   if (command.startsWith('billing ') && (!d.billing || d.hosting !== 'cloud'))
     return 'Cloud billing is unavailable on this workspace.'
-  // The provider decides plan-specific eligibility when reviewing a change.
-  // These are the same prerequisites as the server's reviewSelection.
-  // Keep saved reviews accessible for reconciliation after the plan changes.
-  if (
-    /^billing (portal|trial|upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(
-      command
-    )
-  ) {
-    const restriction = subscriptionChangeRestriction(d)
-    if (restriction || !billingManager) return restriction
-    if (command === 'billing portal' && !d.canManageBilling)
-      return 'This subscription does not offer the billing portal.'
-    if (command === 'billing trial' && !d.canUpgrade)
-      return 'This subscription does not offer new trials.'
-    if (!d.canManageBilling && !d.canUpgrade)
-      return 'This subscription does not accept new changes.'
-  }
   const key = planRequirements.get(command)
   if (key && d.entitlements[key] === false)
     return (
@@ -186,37 +159,18 @@ export function diagnostics(me: Identity | null) {
     )
   }
   const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && me.scopes !== null
-  const restriction = subscriptionChangeRestriction(d)
   add(
     'Cloud billing',
     d
       ? d.hosting === 'cloud' && d.billing && billingKey && me?.capabilities.billingRead === true
       : undefined,
-    restriction
-      ? 'Read subscription status.'
-      : 'Read subscription status. Changes require a billing review.',
+    'Read subscription status.',
     d?.hosting === 'self-hosted'
       ? 'Only Cloud workspaces have a subscription.'
       : !d?.billing
         ? 'Billing is unavailable on this workspace.'
         : 'Use a personal key with read:billing and billing.manage.'
   )
-  if (d?.hosting === 'cloud') {
-    const canChange =
-      billingKey && d.billing && !restriction && me?.capabilities.billingManage === true
-    add(
-      'Upgrade',
-      canChange && (d.canUpgrade || d.canManageBilling),
-      'Request a billing review before confirming.',
-      restriction ?? 'Check write:billing, billing.manage and available plan changes.'
-    )
-    add(
-      'Manage subscription',
-      canChange && d.canManageBilling,
-      'Subscription management is enabled.',
-      restriction ?? 'Requires a manageable subscription and billing authority.'
-    )
-  }
   add(
     'Operator setup',
     me ? false : undefined,

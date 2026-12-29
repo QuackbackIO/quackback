@@ -118,6 +118,8 @@ export interface Result {
 export interface Options {
   json?: boolean
   human?: boolean
+  quiet?: boolean
+  experimental?: boolean
   noInput?: boolean
   yes?: boolean
   verbose?: boolean
@@ -166,10 +168,6 @@ export interface Options {
   key?: string
   notify?: string
   title?: string
-  period?: string
-  flow?: string
-  brandingRemoval?: boolean
-  showUrl?: boolean
   data?: string
   query?: string
   consent?: boolean
