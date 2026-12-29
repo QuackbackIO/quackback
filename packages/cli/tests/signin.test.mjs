@@ -9,6 +9,8 @@ import {
   readdir,
   rename,
   symlink,
+  unlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -99,23 +101,61 @@ test(
       await writeFile(profiles, JSON.stringify(altered))
       const denied = await run(['auth', 'status', '--json'], { code: 3 })
       assert.equal(denied.error.code, 'file_store_unavailable')
+      assert.match(denied.error.message, /lab/)
+      assert.match(denied.error.hint, /auth login --replace.*auth logout --local-only/)
     }
     assert.equal(calls.length, count)
     assert.equal(other.calls.length, 0)
   }
 )
 
+test('a bad binding only blocks use of that key', posix, async (t) => {
+  const { login, run, profiles, calls } = await workspace(t)
+  const lab = ['--profile', 'lab']
+  await login(['--store', 'file', ...lab])
+  await login(['--store', 'file'])
+  const state = JSON.parse(await readFile(profiles, 'utf8'))
+  state.profiles[0].binding = 'changed'
+  await writeFile(profiles, JSON.stringify(state))
+  assert.equal((await run(['auth', 'list'])).data.length, 2)
+  await run(['auth', 'status'])
+  await run(['auth', 'switch', 'lab'])
+  const { error } = await run(['auth', 'status'], { code: 3 })
+  assert.equal(error.code, 'file_store_unavailable')
+  assert.equal(calls.length, 3)
+  await login([...lab, '--replace'])
+  await run(['auth', 'status'])
+  await writeFile(profiles, JSON.stringify(state))
+  await run([...logout, '--local-only', ...lab])
+  assert.deepEqual(
+    (await run(['auth', 'list'])).data.map((p) => p.name),
+    ['default']
+  )
+})
+
+test('switching upgrades a version 1 file key and preserves it in version 2', posix, async (t) => {
+  const { login, run, profiles } = await workspace(t)
+  await login(['--store', 'file'])
+  const state = JSON.parse(await readFile(profiles, 'utf8'))
+  await writeFile(profiles, JSON.stringify({ ...state, version: 1 }))
+  await run(['auth', 'switch', 'default'])
+  assert.equal(JSON.parse(await readFile(profiles, 'utf8')).version, 2)
+  await run(['auth', 'status'])
+})
+
 test('an explicit replace can move legacy keyring profiles to file and back', linux, async (t) => {
   const { login, run, profiles } = await workspace(t)
   const profile = ['--profile', 'lab']
   await login(profile)
   const state = JSON.parse(await readFile(profiles, 'utf8'))
+  assert.equal(state.version, 1)
   assert.equal(state.profiles[0].store, 'keyring')
   delete state.profiles[0].store
   await writeFile(profiles, JSON.stringify(state))
   assert.equal((await run(['auth', 'list'])).data[0].store, 'keyring')
   for (const store of ['file', 'keyring']) {
     await login([...profile, '--replace', '--store', store])
+    assert.equal(JSON.parse(await readFile(profiles, 'utf8')).version, store === 'file' ? 2 : 1)
     assert.equal((await run(['auth', 'status'])).data.store, store)
   }
 })
@@ -139,7 +179,18 @@ test('file login warns in JSON and human output, including replacement', posix, 
   assert.match(stdout, fileWarning)
 })
 
-for (const problem of ['symlink', 'mode', 'owner', 'read-only', 'executable']) {
+test('profiles with owner-only permissions remain readable', posix, async (t) => {
+  const { login, run, profiles } = await workspace(t)
+  await login(['--store', 'file'])
+  for (const mode of [0o400, 0o700]) {
+    await chmod(profiles, mode)
+    await run(['auth', 'status'])
+  }
+  await run(['auth', 'switch', 'default'])
+  assert.equal((await lstat(profiles)).mode & 0o777, 0o600)
+})
+
+for (const problem of ['symlink', 'mode', 'owner']) {
   test(
     'file store refuses ' + problem + ' on profiles.json before login and on read',
     posix,
@@ -148,8 +199,6 @@ for (const problem of ['symlink', 'mode', 'owner', 'read-only', 'executable']) {
       await login(['--store', 'file'])
       const path = join(dir, 'profiles.json')
       let env = {}
-      if (problem === 'read-only') await chmod(path, 0o400)
-      if (problem === 'executable') await chmod(path, 0o700)
       if (problem === 'mode') await chmod(path, 0o640)
       if (problem === 'symlink') {
         await rename(path, path + '.real')
@@ -206,7 +255,7 @@ const interruptSave = hook(`
   `)
 
 test(
-  'interrupted file logout leaves a usable profile and the next login recovers',
+  'interrupted file logout leaves a usable profile and a lock for manual removal',
   posix,
   async (t) => {
     const { dir, profiles, login, run, calls } = await workspace(t)
@@ -214,6 +263,10 @@ test(
     await assert.rejects(run(logout, { env: interruptSave }), /CLI received SIGKILL/)
     await run(['auth', 'status', '--json'])
     assert.equal(calls.at(-1).headers.authorization, 'Bearer ' + key)
+    const lock = profiles + '.lock'
+    assert.ok((await lstat(lock)).isFile())
+    assert.equal((await run(logout, { code: 1 })).error.code, 'config_busy')
+    await unlink(lock)
     await writeFile(profiles + '.backup', 'keep')
     await login(['--profile', 'default', '--replace'], { input: 'qb_SYNTHETIC_NEW' })
     assert.deepEqual((await readdir(dir)).sort(), ['profiles.json', 'profiles.json.backup'])
@@ -226,7 +279,7 @@ test(
   'a killed replacement leaves no key in a stale temporary file after recovery',
   posix,
   async (t) => {
-    const { dir, login, run } = await workspace(t)
+    const { dir, login, run, profiles } = await workspace(t)
     await login(['--store', 'file'])
     await assert.rejects(
       login(['--profile', 'default', '--replace'], {
@@ -235,6 +288,7 @@ test(
       }),
       /CLI received SIGKILL/
     )
+    await unlink(profiles + '.lock')
     await run(['auth', 'switch', 'default'])
     assert.deepEqual(await readdir(dir), ['profiles.json'])
     assert.ok(!(await readFile(join(dir, 'profiles.json'), 'utf8')).includes('qb_SYNTHETIC_NEW'))
@@ -485,24 +539,51 @@ test('logout keeps the key when the origin serves another workspace', posix, asy
   assert.ok(calls.every((c) => c.method === 'GET'))
 })
 
-test('a missing keyring entry does not block logout', linux, async (t) => {
+test('a silent keyring failure keeps the profile unless logout is local only', linux, async (t) => {
   const { login, run, calls } = await workspace(t)
+  const env = { ...keyring, TEST_MISSING_ITEM: 'yes' }
+  await login()
   for (const args of [logout, revoke]) {
-    await login()
-    const { data } = await run(args, { env: { ...keyring, TEST_MISSING_ITEM: 'yes' } })
-    assert.equal(data.revoked, false)
-    assert.deepEqual((await run(['auth', 'list'])).data, [])
+    const { error } = await run(args, { env, code: 3 })
+    assert.equal(error.code, 'keychain_unavailable')
+    assert.equal((await run(['auth', 'list'])).data.length, 1)
   }
-  assert.equal(calls.length, 2)
+  const { data } = await run([...logout, '--local-only'], { env })
+  assert.equal(data.revoked, false)
+  assert.match(data.message, /key may still be in the keyring/i)
+  assert.deepEqual((await run(['auth', 'list'])).data, [])
+  assert.equal(calls.length, 1)
 })
 
-test('only a dead PID allows takeover of a legacy profile lock', posix, async (t) => {
-  const { login, run, profiles } = await workspace(t)
-  await login(['--store', 'file'])
-  const lock = profiles + '.lock'
-  await writeFile(lock, String(process.pid))
-  assert.equal((await run(logout, { code: 1 })).error.code, 'config_busy')
-  await writeFile(lock, '2147483647')
-  await run(logout)
+test('local logout warns if the keyring cannot clear the key', linux, async (t) => {
+  const { login, run } = await workspace(t)
+  await login()
+  const env = { ...keyring, TEST_PROFILE_FAILURE: 'clear' }
+  const { stdout } = await run([...logout, '--local-only', '--human'], { env })
+  assert.match(stdout, /key may still be in the keyring/i)
   assert.deepEqual((await run(['auth', 'list'])).data, [])
 })
+
+test(
+  'profile updates leave existing locks alone and explain how to remove old ones',
+  posix,
+  async (t) => {
+    const { login, run, profiles } = await workspace(t)
+    await login(['--store', 'file'])
+    const lock = profiles + '.lock'
+    await writeFile(lock, String(process.pid))
+    const fresh = await run(logout, { code: 1 })
+    assert.equal(fresh.error.code, 'config_busy')
+    assert.doesNotMatch(fresh.error.hint ?? '', /delete/i)
+    const old = new Date(Date.now() - 121000)
+    await utimes(lock, old, old)
+    const { error } = await run(logout, { code: 1 })
+    assert.equal(error.code, 'config_busy')
+    assert.match(error.hint, /interrupted.*delete/i)
+    assert.ok(error.hint.includes(lock))
+    assert.equal(await readFile(lock, 'utf8'), String(process.pid))
+    await writeFile(lock, '2147483647')
+    assert.equal((await run(logout, { code: 1 })).error.code, 'config_busy')
+    assert.equal((await run(['auth', 'list'])).data.length, 1)
+  }
+)

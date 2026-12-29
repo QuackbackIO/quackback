@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
+import { access, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
 import { isId } from './types'
@@ -31,8 +31,8 @@ function displayOf(input: { hosting?: unknown; workspaceName?: unknown }) {
     ...(name ? { workspaceName: name } : {}),
   }
 }
-type Entry = Profile & { key?: string; binding?: string }
-type State = { version: 1; active: string | null; profiles: Entry[] }
+type Entry = Profile & { key?: unknown; binding?: unknown }
+type State = { version: 1 | 2; active: string | null; profiles: Entry[] }
 const profileLimit = 1024 * 1024
 
 function metadata({ key: _key, binding: _binding, ...profile }: Entry): Profile {
@@ -103,12 +103,7 @@ function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?:
       '/usr/bin/secret-tool',
       args,
       { env, timeout: 20000, maxBuffer: 8192 },
-      (err, out, stderr) => {
-        // secret-tool exits silently with status 1 when there is no match.
-        if (err?.code === 1 && !stderr && action !== 'store') {
-          if (action === 'clear') return resolve('')
-          return reject(new Problem('keychain_missing', 'The saved key is missing.', 3))
-        }
+      (err, out) => {
         if (err) reject(unavailable())
         else resolve(out.replace(/\r?\n$/, ''))
       }
@@ -163,21 +158,8 @@ export async function privateDirectory(dir: string) {
 function invalidConfig(): never {
   throw new Problem(
     'invalid_config',
-    'Check the format of profiles.json. It must be a regular file owned by you with mode 0600.'
+    'Check the format of profiles.json. It must be a regular file owned by you with no group or other access.'
   )
-}
-
-function dead(pid: unknown) {
-  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return false
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ESRCH'
-  }
-}
-function busy() {
-  return new Problem('config_busy', 'Check profiles.json.lock for another profile update.')
 }
 
 export class Profiles {
@@ -228,7 +210,7 @@ export class Profiles {
       }
       if (
         !info.isFile() ||
-        (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o7777) !== 0o600))
+        (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
       )
         invalidConfig()
       await privateDirectory(this.dir)
@@ -248,7 +230,7 @@ export class Profiles {
     const state = await this.snapshot()
     if (
       !object(state) ||
-      state.version !== 1 ||
+      (state.version !== 1 && state.version !== 2) ||
       !Array.isArray(state.profiles) ||
       (state.active !== null && !validName(state.active))
     )
@@ -278,43 +260,36 @@ export class Profiles {
       }
       if (profile.store === 'keyring') return profile
       requireFileStore()
-      if (typeof p.key !== 'string' || p.binding !== binding(profile, p.key))
-        throw new Problem('file_store_unavailable', 'The saved key does not match this profile.', 3)
-      return { ...profile, key: tokenOf(p.key), binding: p.binding }
+      return { ...profile, key: p.key, binding: p.binding }
     })
     if (state.active !== null && !names.has(state.active)) invalidConfig()
-    return { version: 1, active: state.active, profiles }
+    return { version: state.version, active: state.active, profiles }
   }
   private async update<T>(change: (state: State, save: () => Promise<void>) => Promise<T>) {
     await privateDirectory(this.dir)
     const lock = this.file + '.lock'
-    const host = digest(hostname())
-    const owner = [host, process.pid, randomUUID()].join('.')
+    try {
+      await writeNew(lock, String(process.pid))
+    } catch (e) {
+      if (!(e instanceof Problem && e.code === 'file_exists')) throw saveFailed()
+      const info = await lstat(lock).catch(() => null)
+      throw new Problem('config_busy', 'Another profile update may be in progress.', 1, {
+        hint:
+          info && Date.now() - info.mtimeMs > 120000
+            ? 'An interrupted command probably left this lock. If no update is running, delete ' +
+              lock
+            : 'Wait a moment and try again.',
+      })
+    }
     const temp = this.file + '.' + randomUUID()
     try {
-      // Publish a unique claim before checking for other writers. A concurrent
-      // takeover can only remove the dead owner's claim, never its successor.
-      const existing = await lstat(lock).catch(() => null)
-      if (existing && !existing.isDirectory()) {
-        // Earlier versions wrote just the local PID to the lock file.
-        if (!dead(await readJson(lock, 32).catch(() => null))) throw busy()
-        await unlink(lock)
-      }
-      await mkdir(join(lock, owner), { recursive: true, mode: 0o700 }).catch(() => {
-        throw saveFailed()
-      })
-      for (const name of await readdir(lock)) {
-        if (name === owner) continue
-        const [machine, pid] = name.split('.')
-        if (machine !== host || !dead(Number(pid))) throw busy()
-        await rmdir(join(lock, name))
-      }
       for (const name of await readdir(this.dir))
         if (/^profiles\.json\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(name))
           await unlink(join(this.dir, name))
       const state = await this.load()
       return await change(state, async () => {
         try {
+          state.version = state.profiles.some((p) => p.store === 'file' || p.issued) ? 2 : 1
           const body = JSON.stringify(state, null, 2) + '\n'
           if (Buffer.byteLength(body) > profileLimit) throw saveFailed()
           await writeNew(temp, body)
@@ -325,8 +300,7 @@ export class Profiles {
       })
     } finally {
       await unlink(temp).catch(() => {})
-      await rmdir(join(lock, owner)).catch(() => {})
-      await rmdir(lock).catch(() => {})
+      await unlink(lock).catch(() => {})
     }
   }
   async forReplacement(name: string, origin: string) {
@@ -451,14 +425,19 @@ export class Profiles {
   async selected(name?: string) {
     return metadata(this.find(await this.load(), name))
   }
-  async forget(name?: string, expected?: Profile) {
+  async forget(name?: string, expected?: Profile, localOnly = false) {
     return this.update(async (state, save) => {
       const profile = this.find(state, name, expected)
-      if (profile.store === 'keyring') await this.keyring.delete(profile)
+      let cleanupFailed = false
+      if (profile.store === 'keyring')
+        await this.keyring.delete(profile).catch((error) => {
+          if (!localOnly) throw error
+          cleanupFailed = true
+        })
       state.profiles = state.profiles.filter((p) => p !== profile)
       if (state.active === profile.name) state.active = null
       await save()
-      return metadata(profile)
+      return { ...metadata(profile), cleanupFailed }
     })
   }
   async clientFor(profile: Profile) {
@@ -466,16 +445,28 @@ export class Profiles {
   }
   async client(selected?: string, expected?: Profile) {
     const profile = this.find(await this.load(), selected, expected)
-    let key: string
-    try {
-      key = profile.key ?? (await this.keyring.get(profile))
-    } catch (e) {
-      // A replacement can remove the old entry after we read the file.
-      // Ask before using a key that may have a different owner or scope.
-      this.find(await this.load(), profile.name, profile)
-      throw e
-    }
     const { name, store, origin, workspaceId } = profile
+    let key: string
+    if (store === 'file') {
+      if (typeof profile.key !== 'string' || profile.binding !== binding(profile, profile.key))
+        throw new Problem(
+          'file_store_unavailable',
+          'The saved key does not match profile ' + name + '.',
+          3,
+          {
+            hint: `Run auth login --replace --profile ${name} --url ORIGIN or auth logout --local-only --profile ${name}.`,
+          }
+        )
+      key = profile.key
+    } else {
+      try {
+        key = await this.keyring.get(profile)
+      } catch (e) {
+        // A replacement can remove the old entry after we read the file.
+        this.find(await this.load(), name, profile)
+        throw e
+      }
+    }
     return new Client({ profile: name, store, origin, key, workspaceId })
   }
 }

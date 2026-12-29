@@ -434,10 +434,7 @@ export async function browserKey(target: LoginDestination, opts: Options) {
       const { data: v, status } = reply
       // Never abandon an in-flight exchange. If a key has just been issued,
       // finish saving it so cancellation does not leave an untracked live key.
-      if (status === 202 && v.status === 'pending') {
-        mayHaveIssued = false
-        continue
-      }
+      if (status === 202 && v.status === 'pending') continue
       if (
         status !== 200 ||
         v.status !== 'approved' ||

@@ -170,6 +170,7 @@ if (process.platform !== 'linux') {
         assert.equal(profiles[0].hosting, hosting)
         const config = await readFile(join(cwd, 'config', 'quackback', 'profiles.json'), 'utf8')
         assert.ok(!config.includes(key) && !config.includes(deviceCode))
+        assert.equal(JSON.parse(config).version, 2)
         assert.equal(JSON.parse(config).profiles[0].issued, 'browser')
       }
     )
@@ -203,7 +204,7 @@ if (process.platform !== 'linux') {
     [[504, 503, 403], 'login_outcome_unknown'],
     [[429], 'login_expired'],
     [[503, 400], 'login_outcome_unknown'],
-    [[502, 'pending', 410], 'login_expired'],
+    [[502, 'pending', 410], 'login_outcome_unknown'],
   ]) {
     test('browser approval reports ' + expected + ' after ' + exchange.join(', '), async (t) => {
       const { login, calls } = await device(t, {
