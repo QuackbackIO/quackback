@@ -1,5 +1,9 @@
 # @quackback/widget
 
+## Unreleased
+
+- A browser that sends Do Not Track or Global Privacy Control no longer gets a device id in the host page's `localStorage`, and one stored earlier is removed the next time the widget loads. Page views from these browsers were already not counted.
+
 ## 0.1.7 - 2026-12-14
 
 The reply preview, the What's new card, the updates dot, the `message` and `whats-new` events, a working `email-submitted` event, the `unread` breakdown and the phone safe areas need Quackback 0.17.0 or later. With an older server they stay off and everything else works as in 0.1.6.

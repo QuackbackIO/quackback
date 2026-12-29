@@ -330,6 +330,9 @@ const configSchema = z
       z.coerce.number().int().positive().optional()
     ),
 
+    // Public API
+    apiBillingChanges: envBoolean.default(false),
+
     // Telemetry (optional)
     disableTelemetry: envBoolean,
 
@@ -527,6 +530,9 @@ function buildConfigFromEnv(): unknown {
 
     // Feedback post translation
     postTranslationDailyLimit: env('POST_TRANSLATION_DAILY_LIMIT'),
+
+    // Public API
+    apiBillingChanges: env('QUACKBACK_API_BILLING_CHANGES'),
 
     // Telemetry
     disableTelemetry: env('DISABLE_TELEMETRY'),
@@ -859,6 +865,11 @@ export const config = {
   },
   get aiCombinedToolsAndSchema() {
     return loadConfig().aiCombinedToolsAndSchema
+  },
+
+  // Public API
+  get apiBillingChanges() {
+    return loadConfig().apiBillingChanges
   },
 
   // Telemetry

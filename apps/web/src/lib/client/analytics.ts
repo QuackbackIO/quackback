@@ -57,13 +57,35 @@ function scrubObject(props: Record<string, unknown>): Record<string, unknown> {
  * their own properties by the time an event reaches this.
  */
 export function scrubEventUrls<T extends { properties?: Record<string, unknown> }>(event: T): T {
-  if (!event.properties) return event
-  const properties = scrubObject(event.properties)
-  for (const key of ['$set', '$set_once']) {
-    const nested = event.properties[key]
+  // Identifying someone puts the person properties on the event itself.
+  const scrubbed = scrubPersonProperties(event)
+  if (!event.properties) return scrubbed
+  const properties = scrubPersonProperties(scrubObject(event.properties))
+  return { ...scrubbed, properties }
+}
+
+/** The same object when there is nothing to scrub. */
+function scrubPersonProperties<T extends object>(holder: T): T {
+  let out = holder
+  for (const key of ['$set', '$set_once'] as const) {
+    const nested = (holder as Record<string, unknown>)[key]
     if (nested && typeof nested === 'object') {
-      properties[key] = scrubObject(nested as Record<string, unknown>)
+      out = { ...out, [key]: scrubObject(nested as Record<string, unknown>) }
     }
   }
-  return { ...event, properties }
+  return out
+}
+
+/** An uploaded file's address ends in a random id and the name it was uploaded with. */
+const UPLOADED_NAME = /(\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})-[^/]*$/i
+
+/**
+ * The same rule for a session replay, which keeps the page's address and the
+ * addresses it fetched outside any event property. A search on an admin screen
+ * puts what was typed, often a customer's name, in the query string. The name of
+ * an uploaded file goes too.
+ */
+export function scrubReplayRequest<T extends { name?: string }>(request: T): T {
+  const name = withoutQuery(request.name)
+  return { ...request, name: typeof name === 'string' ? name.replace(UPLOADED_NAME, '$1') : name }
 }

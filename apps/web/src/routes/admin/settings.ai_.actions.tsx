@@ -8,6 +8,7 @@ import { AddConnectorDialog } from '@/components/admin/automation/connectors/add
 import { UpdateBearerDialog } from '@/components/admin/automation/connectors/update-bearer-dialog'
 import { ConnectorMark } from '@/components/admin/automation/connectors/connector-mark'
 import { ConnectorStatusBadge } from '@/components/admin/automation/connectors/connector-status-badge'
+import { useOAuthResult } from '@/components/admin/settings/integrations/use-oauth-result'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -56,6 +57,8 @@ function ConnectorsPage() {
   const refresh = useRefreshConnector()
   const startOAuth = useStartConnectorOAuth()
   const connectors = list.data?.connectors ?? []
+  // Only a callback that names no connector returns here, so there is no name to say.
+  useOAuthResult('oauth', '')
 
   const addButton = (
     <NewButton noun="MCP server" onClick={() => setAddOpen(true)}>
