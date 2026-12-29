@@ -34,32 +34,38 @@ function nextStep(origin: string, file: string) {
 
 function refused(error: unknown): never {
   if (!(error instanceof Problem)) throw error
+  const { serverMessage, untrusted } = error.details
+  const details = { serverMessage, untrusted }
   switch (error.status) {
     case 401:
       throw new Problem(
         'invalid_setup_token',
         'The setup token was refused. Check the operator token for this installation.',
-        4
+        4,
+        details
       )
     case 404:
       throw new Problem(
         'setup_unavailable',
         'This installation is already set up, hosted, or has no active setup token.',
-        3
+        3,
+        details
       )
     case 409:
       throw new Problem(
         'setup_conflict',
-        error.details.serverCode === 'SETUP_ACCOUNT_UNVERIFIED'
+        (error.details.reason ?? error.details.serverCode) === 'SETUP_ACCOUNT_UNVERIFIED'
           ? 'The proposed admin must verify this address in a browser first.'
           : 'Another administrator already completed setup.',
-        3
+        3,
+        details
       )
     case 400:
       throw new Problem(
         'invalid_setup',
         'Check the workspace name, admin name and email address.',
-        2
+        2,
+        details
       )
   }
   throw error

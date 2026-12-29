@@ -21,6 +21,10 @@ export interface ErrorDetail {
   suggestion?: string
   issueCode?: string
   requiredScope?: string
+  requiredPermission?: string
+  reason?: string
+  serverMessage?: string
+  untrusted?: true
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -319,6 +323,8 @@ export function display(result: Result, json: boolean): number {
       process.stderr.write(
         `Error (${sanitize(result.error.code)}): ${sanitize(result.error.message)}\n`
       )
+      const refusal = result.error.serverMessage ?? result.error.reason
+      if (refusal) process.stderr.write('Server (untrusted)  ' + sanitize(refusal) + '\n')
       if (result.error.hint) process.stderr.write(sanitize(result.error.hint) + '\n')
       if (result.error.code === 'server_error' && result.error.requestId)
         process.stderr.write('Request ID  ' + sanitize(result.error.requestId) + '\n')

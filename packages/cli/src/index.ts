@@ -135,7 +135,7 @@ const overview = [
 // their original order. New groups stay visible until they get a heading.
 function groupHelp(root: Command) {
   const headings: Record<string, string> = {
-    'Find commands and connect': 'commands help auth doctor workspace access profile',
+    'Find commands and connect': 'commands help auth doctor version workspace access profile',
     'Feedback and roadmaps':
       'posts post-views boards statuses tags suggestions moderation comments roadmaps apps',
     Support:
