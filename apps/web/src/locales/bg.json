@@ -4628,7 +4628,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Въведете HTTPS URL адрес на MCP сървър",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Въведете bearer токен за този сървър.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Друг конектор вече използва подобно име. Изберете различно име.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Този конектор вече е авторизиран.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Този сървър не позволява на приложенията да се регистрират автоматично. Ако предлага токен за достъп, свържете се с bearer токен.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Друго умение вече използва това име. Изберете различно име.",
   "admin.shell.errorNotice.code.managedSetting": "Тази настройка на AI агента се управлява от конфигурацията на вашето внедряване.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Планът ви не позволява това. Надградете, за да продължите.",

@@ -8,6 +8,7 @@
  * like) count a page once. Enabled only when the instance's server config
  * says so; honors DNT/GPC; never throws into the host page.
  */
+import { browserOptedOut } from './opt-out'
 
 export interface Tracker {
   start(): void
@@ -21,10 +22,6 @@ export function createTracker(instanceUrl: string, deviceId: string | null = nul
   let originalReplaceState: History['replaceState'] | null = null
   let installedPushState: History['pushState'] | null = null
   let installedReplaceState: History['replaceState'] | null = null
-
-  const optedOut = () =>
-    navigator.doNotTrack === '1' ||
-    (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true
 
   function send(): void {
     if (!active) return
@@ -50,7 +47,7 @@ export function createTracker(instanceUrl: string, deviceId: string | null = nul
 
   return {
     start() {
-      if (active || optedOut()) return
+      if (active || browserOptedOut()) return
       active = true
 
       const h = window.history

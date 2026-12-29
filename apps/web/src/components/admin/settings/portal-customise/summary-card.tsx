@@ -140,7 +140,7 @@ export function PortalSummaryCard({ summary }: { summary: SummaryRow[] }) {
     >
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <div
-          className="relative shrink-0 overflow-hidden rounded-lg border border-border bg-background"
+          className="ph-no-capture relative shrink-0 overflow-hidden rounded-lg border border-border bg-background"
           style={{ width: THUMB.width, height: THUMB.height }}
           aria-hidden="true"
         >
