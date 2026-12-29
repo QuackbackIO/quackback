@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "Μια εφαρμογή",
   "oauthDevice.ready.subtitle": "θέλει να συνδεθεί ως εσείς",
   "oauthDevice.ready.codeLabel": "Κωδικός που εμφανίζεται στη συσκευή σας",
+  "oauthDevice.ready.requestedFrom": "Αίτημα από: {device}",
   "oauthDevice.ready.warning": "Εγκρίνετε μόνο αν ξεκινήσατε εσείς αυτή τη διαδικασία και ο κωδικός ταιριάζει. Όποιος έχει τον κωδικό μπορεί να ενεργεί ως εσείς.",
   "oauthDevice.ready.stayTitle": "Παραμονή σε σύνδεση",
   "oauthDevice.ready.stayHint": "Να επιτρέπεται στην εφαρμογή {client} να ανανεώνει την πρόσβαση χωρίς να ρωτά ξανά",

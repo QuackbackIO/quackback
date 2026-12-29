@@ -23,6 +23,13 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it('documents self-revocation without accepting a target key', () => {
+    const operation = paths?.['/me/key']?.delete
+    expect(response('delete', '/me/key', 200)).toEqual(response('delete', '/keys/{keyId}', 200))
+    expect(operation?.parameters ?? []).toEqual([])
+    expect(operation?.requestBody).toBeUndefined()
+  })
+
   it('shares optional error details across client refusals', () => {
     expect(components?.schemas?.ErrorDetails).toMatchObject({
       properties: {
