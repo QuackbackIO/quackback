@@ -23,18 +23,18 @@ const callback = (query: string) =>
 afterEach(() => vi.unstubAllEnvs())
 
 describe('finishConnectorOAuth', () => {
-  it('returns a provider error to the workspace address, not the request host', async () => {
+  it('returns to the workspace address, not the request host', async () => {
     const response = await callback('?error=access_denied')
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toBe(
-      'https://workspace.example.test/admin/settings/ai/actions?oauth=error'
+      'https://workspace.example.test/admin/settings/ai/actions?oauth=error&reason=invalid_state'
     )
   })
 
   it('returns a callback with no usable state to the Connectors settings page', async () => {
     const response = await callback('?code=abc&state=not-a-signed-state')
     expect(response.headers.get('location')).toBe(
-      'https://workspace.example.test/admin/settings/ai/actions?oauth=error'
+      'https://workspace.example.test/admin/settings/ai/actions?oauth=error&reason=invalid_state'
     )
   })
 })

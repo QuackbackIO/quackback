@@ -4715,7 +4715,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Wpisz adres HTTPS serwera MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Wpisz token typu Bearer dla tego serwera.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Inny konektor ma już podobną nazwę. Wybierz inną nazwę.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Ten konektor jest już autoryzowany.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Ten serwer nie pozwala aplikacjom rejestrować się automatycznie. Jeśli udostępnia token dostępu, połącz się za pomocą tokena bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Inna umiejętność ma już tę nazwę. Wybierz inną nazwę.",
   "admin.shell.errorNotice.code.managedSetting": "Tym ustawieniem agenta AI zarządza konfiguracja Twojego wdrożenia.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Twój plan na to nie pozwala. Ulepsz swój plan, aby kontynuować.",

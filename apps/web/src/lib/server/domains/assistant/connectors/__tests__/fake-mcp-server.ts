@@ -30,6 +30,15 @@ export function createFakeMcpServer() {
   const server = {
     expiresIn: 3600,
     issueRefreshTokens: true,
+    /** Where the resource metadata lives. Only the 401 challenge names it. */
+    metadataPath: '/.well-known/oauth-protected-resource/mcp',
+    /** Scopes the 401 challenge asks for. */
+    challengeScope: '',
+    /** Scopes the resource metadata lists. */
+    scopes: ['everything'],
+    /** Set to name a metadata address in the challenge that does not answer. */
+    challengeIsUnreachable: false,
+    allowRegistration: true,
     /** Set to answer the token endpoint with an outage. */
     tokenOutage: false,
     /** Set to refuse tokens without naming an OAuth error. */
@@ -61,17 +70,22 @@ export function createFakeMcpServer() {
       const request = new Request(input, init)
       const url = new URL(request.url)
       server.requests.push(`${request.method} ${url.pathname}`)
+      if (url.href === new URL(server.metadataPath, SERVER).href) {
+        if (server.metadataAnswer) return server.metadataAnswer()
+        return Response.json({
+          resource: SERVER,
+          authorization_servers: [AUTH],
+          scopes_supported: server.scopes,
+        })
+      }
       switch (url.origin + url.pathname) {
-        case 'https://mcp.example.test/.well-known/oauth-protected-resource/mcp':
-          if (server.metadataAnswer) return server.metadataAnswer()
-          return Response.json({ resource: SERVER, authorization_servers: [AUTH] })
         case `${AUTH}/.well-known/oauth-authorization-server`:
           if (server.authMetadataOutage) return new Response('unavailable', { status: 502 })
           return Response.json({
             issuer: AUTH,
             authorization_endpoint: `${AUTH}/authorize`,
             token_endpoint: `${AUTH}/token`,
-            registration_endpoint: `${AUTH}/register`,
+            ...(server.allowRegistration ? { registration_endpoint: `${AUTH}/register` } : {}),
             response_types_supported: ['code'],
             code_challenge_methods_supported: ['S256'],
             token_endpoint_auth_methods_supported: ['none'],
@@ -107,7 +121,14 @@ export function createFakeMcpServer() {
         }
         case SERVER: {
           if (request.headers.get('authorization') !== `Bearer ${valid.access}`)
-            return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer' } })
+            return new Response(null, {
+              status: 401,
+              headers: {
+                'www-authenticate':
+                  `Bearer resource_metadata="${new URL(server.challengeIsUnreachable ? '/internal' : server.metadataPath, SERVER)}"` +
+                  (server.challengeScope ? `, scope="${server.challengeScope}"` : ''),
+              },
+            })
           if (request.method !== 'POST') return new Response(null, { status: 405 })
           if (server.missingScope)
             return new Response(null, {

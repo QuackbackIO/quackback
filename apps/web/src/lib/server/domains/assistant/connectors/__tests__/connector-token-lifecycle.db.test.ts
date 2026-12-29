@@ -262,6 +262,7 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
   it('does not carry out a call whose token arrived after the caller gave up', async () => {
     const row = await connected()
     server.expireAccess()
+    server.requests.length = 0
     const start = Date.now()
     const clock = vi.spyOn(Date, 'now')
     server.duringTokenRequest = async () => void clock.mockReturnValue(start + 11_000)
@@ -270,7 +271,8 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
     } finally {
       clock.mockRestore()
     }
-    expect(server.requests.filter((request) => request === 'POST /mcp').length).toBe(4)
+    // The rejected request, and no second one.
+    expect(server.requests.filter((request) => request === 'POST /mcp')).toHaveLength(1)
   })
 
   it('keeps the grant through an authorization server outage', async () => {
@@ -388,6 +390,59 @@ describe.skipIf(!fixture.available)('connector tokens over their lifetime', () =
       'https://moved.example.test/oauth/connector/callback',
     ])
     expect((await finish()).headers.get('location')).toContain('oauth=connected')
+  })
+
+  it('uses the metadata address and scopes the server names in its challenge', async () => {
+    server.metadataPath = '/meta/resource'
+    server.challengeScope = 'items:read items:write'
+    const row = await pending()
+    const { authorization, finish } = await signIn(row)
+    expect(authorization.origin).toBe('https://auth.example.test')
+    expect(authorization.searchParams.get('scope')).toBe('items:read items:write')
+    server.requests.length = 0
+    expect((await finish()).headers.get('location')).toContain('oauth=connected')
+    // The code goes where sign-in happened, without looking the server up again.
+    expect(server.requests[0]).toBe('POST /token')
+  })
+
+  it('falls back to the well-known address when the named one does not answer', async () => {
+    server.challengeIsUnreachable = true
+    const { finish } = await signIn(await pending())
+    expect((await finish()).headers.get('location')).toContain('oauth=connected')
+  })
+
+  it('asks to stay signed in when the challenge leaves that out', async () => {
+    server.challengeScope = 'items:read'
+    server.scopes = ['items:read', 'offline_access']
+    const { authorization } = await signIn(await pending())
+    expect(authorization.searchParams.get('scope')).toBe('items:read offline_access')
+  })
+
+  it('says when a server does not let apps register', async () => {
+    server.allowRegistration = false
+    const row = await pending()
+    await expect(signIn(row)).rejects.toMatchObject({ code: 'CONNECTOR_REGISTRATION_UNSUPPORTED' })
+  })
+
+  it('gives one plain error when the server cannot be reached', async () => {
+    const row = await pending()
+    remote.fetch = async () => {
+      throw new TypeError('connect ECONNREFUSED 192.0.2.1:443')
+    }
+    await expect(signIn(row)).rejects.toMatchObject({ code: 'CONNECTOR_DISCOVER_FAILED' })
+  })
+
+  it('returns a declined sign-in to its connector and keeps the current one', async () => {
+    const row = await connected()
+    const { authorization } = await signIn(row)
+    const declined = new URL(`${remote.baseUrl}/oauth/connector/callback`)
+    declined.searchParams.set('state', authorization.searchParams.get('state')!)
+    declined.searchParams.set('error', 'access_denied')
+    const response = await finishConnectorOAuth(new Request(declined))
+    expect(response.headers.get('location')).toBe(
+      `${remote.baseUrl}/admin/settings/ai/actions/${row.id}?oauth=error&reason=oauth_denied`
+    )
+    expect(await lookup((await getConnector(row.id))!)).toMatchObject({ ok: true })
   })
 
   it('leaves a bearer connector to its own token', async () => {
