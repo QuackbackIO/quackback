@@ -1107,6 +1107,7 @@ test.describe('REST keys and refusals', () => {
       expect(body.error).toEqual({
         code: 'FORBIDDEN',
         message: "This API key is missing the 'write:chat' scope required by 'conversation.reply'",
+        details: { requiredScope: 'write:chat', requiredPermission: 'conversation.reply' },
       })
       await api.dispose()
     }

@@ -43,10 +43,15 @@ import {
   toMessageDTO,
 } from '@/lib/server/messages/message-core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
-import { newestCustomerVisibleMessage } from './conversation.preview'
+import { lockConversationForPreview, newestCustomerVisibleMessage } from './conversation.preview'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
-import { assertMessageParentVisible, permissionParentOf } from './message-parent'
+import {
+  assertMessageParentVisible,
+  lockGitHubMessageForChange,
+  permissionParentOf,
+  type MessageParent,
+} from './message-parent'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import {
   conversationToDTO,
@@ -145,8 +150,8 @@ export async function editConversationMessage(
   contentJson: TiptapContent | null,
   actor: Actor
 ): Promise<AgentConversationMessageDTO> {
-  const { message, viewerId } = await loadEditableMessage(messageId, actor)
-  return applyEdit(message, rawContent, contentJson, actor, viewerId)
+  const { message, parent, viewerId } = await loadEditableMessage(messageId, actor)
+  return applyEdit(message, parent, rawContent, contentJson, actor, viewerId)
 }
 
 /**
@@ -178,7 +183,7 @@ export async function editMirroredMessage(
     message.principalId !== actor.principalId
   )
     throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
-  return applyEdit(message, rawContent, contentJson, actor, actor.principalId)
+  return applyEdit(message, null, rawContent, contentJson, actor, actor.principalId)
 }
 
 /**
@@ -190,7 +195,7 @@ export async function editMirroredMessage(
 export async function loadEditableMessage(
   messageId: ConversationMessageId,
   actor: Actor
-): Promise<{ message: ConversationMessage; viewerId: PrincipalId }> {
+): Promise<{ message: ConversationMessage; parent: MessageParent; viewerId: PrincipalId }> {
   const [message] = await db
     .select()
     .from(conversationMessages)
@@ -226,11 +231,12 @@ export async function loadEditableMessage(
   if (message.metadata?.channelDelivery?.status === 'pending') {
     throw new ValidationError('VALIDATION_ERROR', 'This message is still sending')
   }
-  return { message, viewerId }
+  return { message, parent, viewerId }
 }
 
 async function applyEdit(
   message: ConversationMessage,
+  parent: MessageParent | null,
   rawContent: string,
   contentJson: TiptapContent | null,
   actor: Actor,
@@ -251,9 +257,11 @@ async function applyEdit(
   const githubCommentId =
     message.conversationId && !message.isInternal ? message.metadata?.githubCommentId : undefined
   if (githubCommentId && message.conversationId) {
+    if (!parent) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
     const { updateGitHubIssueComment } =
       await import('@/lib/server/domains/channels/github-deliver')
     const { contentJsonToMarkdown } = await import('@/lib/server/markdown-tiptap')
+    await db.transaction((tx) => lockGitHubMessageForChange(tx, message, parent, actor, 'edit'))
     await updateGitHubIssueComment(
       message.conversationId,
       githubCommentId,
@@ -264,6 +272,9 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
+    if (message.conversationId && !message.isInternal) {
+      await lockConversationForPreview(tx, message.conversationId)
+    }
     const [row] = await tx
       .update(conversationMessages)
       .set({
@@ -273,7 +284,17 @@ async function applyEdit(
         editedAt: now,
         updatedAt: now,
       })
-      .where(and(eq(conversationMessages.id, message.id), isNull(conversationMessages.deletedAt)))
+      .where(
+        and(
+          eq(conversationMessages.id, message.id),
+          isNull(conversationMessages.deletedAt),
+          // Removal may have reassigned the message while the edit waited.
+          // An edit that GitHub already shows is kept.
+          !githubCommentId && message.principalId
+            ? eq(conversationMessages.principalId, message.principalId)
+            : undefined
+        )
+      )
       .returning()
     if (!row) return null
 

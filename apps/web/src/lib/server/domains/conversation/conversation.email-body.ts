@@ -30,7 +30,7 @@
  * is retried. At this bound the vector stays well under that (about 57% at
  * worst) whatever the text is made of (pinned in email-long-reply.db.test.ts).
  */
-import type { PrincipalId } from '@quackback/ids'
+import type { FileId, PrincipalId } from '@quackback/ids'
 import { db, sql } from '@/lib/server/db'
 import type { ConversationAttachment, ConversationMessageMetadata } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
@@ -41,6 +41,7 @@ import {
 } from '@/lib/shared/conversation/types'
 import {
   storeFile,
+  claimPendingEmailFiles,
   attachmentFromFile,
   FileRejectedError,
 } from '@/lib/server/domains/files/files.service'
@@ -93,7 +94,8 @@ export function cutOnCodePoint(text: string, limit: number): string {
  */
 async function storeWholeText(
   whole: string,
-  senderPrincipalId: PrincipalId | null
+  senderPrincipalId: PrincipalId | null,
+  pendingEmailFiles?: FileId[]
 ): Promise<{ file: ConversationAttachment | null; outage?: unknown }> {
   if (!isS3Usable()) return { file: null }
   try {
@@ -106,6 +108,7 @@ async function storeWholeText(
       // Text this code wrote out, not a file the sender attached: stored as
       // text even when the email happens to begin the way a program does.
       serverWrittenText: true,
+      pendingEmailFiles,
     })
     return { file: attachmentFromFile(row) }
   } catch (err) {
@@ -158,7 +161,8 @@ export async function fitEmailBody(
   rawContent: string,
   attachments: ConversationAttachment[] | undefined,
   senderPrincipalId: PrincipalId | null,
-  htmlCut?: EmailHtmlCut
+  htmlCut?: EmailHtmlCut,
+  pendingEmailFiles?: FileId[]
 ): Promise<FittedEmailBody> {
   const kept = attachments ?? []
   const whole = rawContent?.trim() ?? ''
@@ -173,7 +177,7 @@ export async function fitEmailBody(
   }
 
   const sizes = { bodyChars: whole.length, keptChars: MAX_EMAIL_MESSAGE_LENGTH }
-  const { file, outage } = await storeWholeText(whole, senderPrincipalId)
+  const { file, outage } = await storeWholeText(whole, senderPrincipalId, pendingEmailFiles)
   if (file) {
     // The whole text outranks the last of a full tray of files: a message
     // holds a fixed number of attachments and the words are the message.
@@ -260,6 +264,31 @@ export async function refusedForGood<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
+export interface EmailReplyBody {
+  fitted?: FittedEmailBody
+  pendingEmailFiles: FileId[]
+}
+
+export async function fitReplyBody(
+  delivery: EmailReplyBody,
+  input: { content: string; attachments?: ConversationAttachment[] },
+  sender: PrincipalId,
+  htmlCut?: EmailHtmlCut
+) {
+  if (delivery.fitted) {
+    await claimPendingEmailFiles(delivery.pendingEmailFiles, sender)
+    return delivery.fitted
+  }
+  delivery.fitted = await fitEmailBody(
+    input.content,
+    input.attachments,
+    sender,
+    htmlCut,
+    delivery.pendingEmailFiles
+  )
+  return delivery.fitted
+}
+
 /**
  * Append an email reply to its conversation as the visitor's message: the
  * ordinary visitor send, with the body fitted to the email bound and that
@@ -271,12 +300,13 @@ export async function sendEmailVisitorMessage(
   author: ConversationAuthorInput,
   actor: Actor,
   contentJson?: TiptapContent | null,
-  htmlCut?: EmailHtmlCut
+  htmlCut?: EmailHtmlCut,
+  delivery: EmailReplyBody = { pendingEmailFiles: [] }
 ): Promise<SendVisitorMessageResult> {
   // Imported here so the fit above stays cheap to import: the ticket and
   // first-email writes use it without loading the conversation service.
   const { sendVisitorMessage } = await import('./conversation.service')
-  const fitted = await fitEmailBody(input.content, input.attachments, author.principalId, htmlCut)
+  const fitted = await fitReplyBody(delivery, input, author.principalId, htmlCut)
   return refusedForGood(() =>
     sendVisitorMessage(
       {

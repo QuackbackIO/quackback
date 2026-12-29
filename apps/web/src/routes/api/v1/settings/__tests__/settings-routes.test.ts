@@ -14,7 +14,8 @@ const state = vi.hoisted(() => ({
   undo: { status: 'undone', result: { id: 'audit_1', undone: true } } as unknown,
 }))
 
-vi.mock('@/lib/server/domains/api/auth', () => ({
+vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: async () => ({
     apiKey: { id: 'api_key_1', name: 'CI', scopes: state.scopes, createdById: 'principal_owner' },
     principalId: 'principal_key',
@@ -126,7 +127,9 @@ describe('PATCH /settings/:area', () => {
 
   it('refuses a key without the write:settings scope', async () => {
     state.scopes = ['read:settings']
-    expect((await patch({ 'if-match': 'rev1' })).status).toBe(403)
+    const response = await patch({ 'if-match': 'rev1' })
+    expect(response.status).toBe(403)
+    expect((await response.json()).error.details).toEqual({ requiredScope: 'write:settings' })
     expect(state.calls).toEqual([])
   })
 

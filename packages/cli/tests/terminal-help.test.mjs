@@ -104,3 +104,19 @@ test('JSON help is identical at a terminal and in a pipe', async (t) => {
     for (const width of [40, 128]) assert.deepEqual(await cli(args, terminal(width)), baseline)
   }
 })
+
+test('help, guides and unattended examples name the workspace selector', async (t) => {
+  const { cli } = await sandbox(t)
+  const { data } = await cli(['commands'])
+  const examples = data.filter((spec) => spec.example.includes('--yes'))
+  assert.ok(examples.length)
+  for (const spec of examples) assert.match(spec.example, /--profile work --yes/)
+  for (const args of [
+    ['posts', 'delete', '--help'],
+    ['guide', '--human'],
+    ['guide', 'import', 'csv', '--human'],
+  ]) {
+    const { stdout } = await cli(args)
+    assert.match(tidy(stdout), /--yes.*--profile.*QUACKBACK_PROFILE/)
+  }
+})
