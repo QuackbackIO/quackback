@@ -109,6 +109,19 @@ test(
   }
 )
 
+test('logout needs a named profile when several are saved', posix, async (t) => {
+  const { login, run, calls } = await workspace(t)
+  await login(['--store', 'file', '--profile', 'work'])
+  await login(['--store', 'file', '--profile', 'stage'])
+  const before = calls.length
+  for (const flags of [[], ['--revoke'], ['--local-only']]) {
+    const { error } = await run([...logout, ...flags], { code: 3 })
+    assert.equal(error.code, 'workspace_required')
+  }
+  assert.equal(calls.length, before)
+  assert.equal((await run(['auth', 'list'])).data.length, 2)
+})
+
 test('a bad binding only blocks use of that key', posix, async (t) => {
   const { login, run, profiles, calls } = await workspace(t)
   const lab = ['--profile', 'lab']
