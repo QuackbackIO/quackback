@@ -5,6 +5,7 @@ import { db as defaultDb, connectors } from '@/lib/server/db'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
 import type { ConnectorId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
+import { ConnectorReconnectRequiredError } from './connector-tokens'
 import { discoverInto, getConnector } from './connectors.service'
 
 const log = logger.child({ component: 'assistant-connectors' })
@@ -18,12 +19,15 @@ export async function refreshConnector(
   if (!existing) return null
   authorize(existing.assignments)
   // Remote discovery happens outside the transaction. A separate edit of
-  // permissions or authentication always wins over an in-flight refresh.
+  // permissions or authentication always wins over an in-flight refresh. A
+  // token renewed on the way is written to `existing` too, so it is no conflict.
   let diff: Awaited<ReturnType<typeof discoverInto>> | undefined
+  let failure = 'Refresh failed'
   try {
     diff = await discoverInto(existing, execDb)
-  } catch {
-    log.warn({ id }, 'connector refresh failed')
+  } catch (err) {
+    if (err instanceof ConnectorReconnectRequiredError) failure = 'Authorization expired'
+    log.warn({ id, code: (err as Error).name }, 'connector refresh failed')
   }
   return execDb.transaction(async (tx) => {
     const [row] = await tx.select().from(connectors).where(eq(connectors.id, id)).for('update')
@@ -53,7 +57,7 @@ export async function refreshConnector(
             }
           : {
               status: 'error',
-              lastError: 'Refresh failed',
+              lastError: failure,
               lastErrorAt: now,
               errorCount: row.errorCount + 1,
               updatedAt: now,
