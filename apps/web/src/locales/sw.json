@@ -4652,7 +4652,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Weka URL ya HTTPS ya seva ya MCP",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Weka tokeni ya bearer ya seva hii.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Kiunganishi kingine tayari kinatumia jina linalofanana. Chagua jina tofauti.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Kiunganishi hiki tayari kimeidhinishwa.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Seva hii hairuhusu programu kujisajili kiotomatiki. Ikiwa inatoa tokeni ya ufikiaji, unganisha kwa tokeni ya bearer badala yake.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Ujuzi mwingine tayari unatumia jina hili. Chagua jina tofauti.",
   "admin.shell.errorNotice.code.managedSetting": "Mpangilio huu wa wakala wa AI unasimamiwa na usanidi wa usambazaji wako.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Mpango wako hauruhusu hili. Pandisha daraja ili kuendelea.",

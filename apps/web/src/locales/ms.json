@@ -4649,7 +4649,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "Masukkan URL pelayan MCP HTTPS",
   "admin.shell.errorNotice.code.connectorBearerRequired": "Masukkan token bearer untuk pelayan ini.",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "Penyambung lain sudah menggunakan nama yang serupa. Pilih nama yang berbeza.",
-  "admin.shell.errorNotice.code.connectorOauthReady": "Penyambung ini sudah dibenarkan.",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "Pelayan ini tidak membenarkan aplikasi mendaftar secara automatik. Jika ia menawarkan token akses, sambung dengan token bearer.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Kemahiran lain sudah menggunakan nama ini. Pilih nama yang berbeza.",
   "admin.shell.errorNotice.code.managedSetting": "Tetapan ejen AI ini diurus oleh konfigurasi pelaksanaan anda.",
   "admin.shell.errorNotice.code.tierLimitExceeded": "Pelan anda tidak membenarkan tindakan ini. Naik taraf untuk meneruskan.",
