@@ -546,6 +546,7 @@ test('a silent keyring failure keeps the profile unless logout is local only', l
   for (const args of [logout, revoke]) {
     const { error } = await run(args, { env, code: 3 })
     assert.equal(error.code, 'keychain_unavailable')
+    assert.match(error.hint, /--local-only --profile default/)
     assert.equal((await run(['auth', 'list'])).data.length, 1)
   }
   const { data } = await run([...logout, '--local-only'], { env })

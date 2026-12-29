@@ -453,12 +453,23 @@ function profileSelection(names: string[], savedDefault: string | null, flag?: s
   }
 }
 
+// secret-tool gives the same answer for a locked and a missing item.
+function keyringHelp(error: unknown, name: string) {
+  const { code, message, exit, details } = failure(error)
+  if (code !== 'keychain_unavailable') return new Problem(code, message, exit, details)
+  return new Problem(code, message, exit, {
+    hint: `Unlock the keyring and try again. If the saved key is gone, run quackback auth logout --local-only --profile ${name} and remove the key in workspace settings.`,
+  })
+}
+
 async function logoutProfile(profiles: Profiles, profile: Profile, opts: Options) {
   const { name, origin } = profile
   let revoked = false
   let message = 'The key still works until you remove it in workspace settings.'
   if (!opts.localOnly && (opts.revoke || profile.issued === 'browser')) {
-    const client = await profiles.clientFor(profile)
+    const client = await profiles.clientFor(profile).catch((error) => {
+      throw keyringHelp(error, name)
+    })
     try {
       await verified(client)
       const { data } = await client.request('/me/key', { method: 'DELETE' })
@@ -498,7 +509,7 @@ async function logoutProfile(profiles: Profiles, profile: Profile, opts: Options
     const { cleanupFailed } = await profiles.forget(name, profile, opts.localOnly)
     if (cleanupFailed) message += ' The key may still be in the keyring.'
   } catch (error) {
-    const problem = failure(error)
+    const problem = keyringHelp(error, name)
     throw new Problem(
       problem.code,
       message + ' Local cleanup failed. ' + problem.message,
