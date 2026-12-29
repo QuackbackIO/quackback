@@ -2757,6 +2757,7 @@
   "oauthDevice.unnamedClient": "Sebuah aplikasi",
   "oauthDevice.ready.subtitle": "ingin masuk sebagai Anda",
   "oauthDevice.ready.codeLabel": "Kode yang tampil di perangkat Anda",
+  "oauthDevice.ready.requestedFrom": "Permintaan dari: {device}",
   "oauthDevice.ready.warning": "Setujui hanya jika Anda sendiri yang memulainya dan kodenya cocok. Siapa pun yang memegang kode ini bisa bertindak sebagai Anda.",
   "oauthDevice.ready.stayTitle": "Tetap masuk",
   "oauthDevice.ready.stayHint": "Izinkan {client} memperbarui akses tanpa bertanya lagi",

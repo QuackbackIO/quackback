@@ -122,7 +122,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     const c: Record<string, unknown> = {}
     c.from = () => c
     c.where = () => c
-    c.limit = async () => (label === 'conversations' ? [conversationRow] : [])
+    c.for = async () => (label === 'conversations' ? [conversationRow] : [])
     c.values = (row: Record<string, unknown>) => {
       if (label === 'conversation_messages') insertedMessage.current = row
       return c
