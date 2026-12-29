@@ -1508,13 +1508,9 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
     return { status: 'answered', ...delivered }
   } finally {
     await closeWorkspaceMcp?.()
-    for (const session of toolContext.mcpConnectorSessions?.values() ?? []) {
-      try {
-        await session.close()
-      } catch {
-        /* already closed */
-      }
-    }
+    await Promise.allSettled(
+      [...(toolContext.mcpConnectorSessions?.values() ?? [])].map((session) => session.close())
+    )
   }
 }
 

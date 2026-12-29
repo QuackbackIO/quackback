@@ -251,7 +251,7 @@ export function PortalPreview({
       className={cn('relative flex min-h-0 justify-center overflow-hidden', className)}
     >
       <div
-        className="relative shrink-0 origin-top overflow-hidden rounded-lg border border-border bg-background shadow-sm transition-[width,height,transform] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
+        className="ph-no-capture relative shrink-0 origin-top overflow-hidden rounded-lg border border-border bg-background shadow-sm transition-[width,height,transform] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
         style={
           {
             width,

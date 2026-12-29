@@ -24,7 +24,8 @@ vi.mock('@/lib/client/mutations', () => ({
   useDeleteIntegration: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
-import { OAuthConnectionActions, oauthErrorMessage } from '../oauth-connection-actions'
+import { OAuthConnectionActions } from '../oauth-connection-actions'
+import { oauthErrorMessage } from '../use-oauth-result'
 
 function renderActions() {
   render(
