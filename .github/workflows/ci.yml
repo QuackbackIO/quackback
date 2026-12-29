@@ -80,6 +80,45 @@ jobs:
       - run: bun run build
         env:
           SKIP_ENV_VALIDATION: true
+      - name: Run the built CLI against the built application
+        timeout-minutes: 8
+        env:
+          SECRET_KEY: cli-smoke-secret-key-for-ci-only-at-least-32-characters
+          BASE_URL: http://127.0.0.1:3000
+          DISABLE_TELEMETRY: 'true'
+          DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          # Compare the PR merge with its first parent before starting Postgres.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            packages/cli scripts/pin-cli-api.mjs apps/web/scripts/cli-qa \
+            apps/web/scripts/create-ci-api-key.ts apps/web/src/routes/api/v1 \
+            apps/web/src/lib/server/domains/{api,api-keys} 'apps/web/src/lib/shared/api-key-*.ts' \
+            .github/workflows/ci.yml; then
+            exit 0
+          fi
+
+          postgres=$(docker run -d --rm -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=password -e POSTGRES_DB=quackback_test pgvector/pgvector:pg17)
+          cleanup() {
+            if [ -n "${server:-}" ]; then kill "$server" || true; fi
+            docker stop "$postgres" > /dev/null
+          }
+          trap cleanup EXIT
+          timeout 60 bash -c 'until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+          bun run db:migrate
+          bun run db:seed
+          QUACKBACK_API_KEY=$(bun apps/web/scripts/create-ci-api-key.ts)
+          echo "::add-mask::$QUACKBACK_API_KEY"
+          QUACKBACK_READ_ONLY_API_KEY=$(bun apps/web/scripts/create-ci-api-key.ts --read-only)
+          echo "::add-mask::$QUACKBACK_READ_ONLY_API_KEY"
+
+          NODE_ENV=production QUACKBACK_ROLE=web HOST=127.0.0.1 PORT=3000 \
+            bun apps/web/.output/server/index.mjs > "$RUNNER_TEMP/quackback-cli.log" 2>&1 &
+          server=$!
+          curl --fail --silent --retry 90 --retry-delay 1 --retry-connrefused \
+            "$BASE_URL/api/health/ready" > /dev/null || { cat "$RUNNER_TEMP/quackback-cli.log"; exit 1; }
+          export QUACKBACK_URL="$BASE_URL" QUACKBACK_API_KEY QUACKBACK_READ_ONLY_API_KEY
+          node --test packages/cli/tests/live/smoke.test.mjs
       # A server function the client graph never references is left out of the
       # generated manifest, so calling it 500s at request time and only in a
       # production build. Compare the built bundle's call sites against the
