@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, rename, rm, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { Client, originOf, tokenOf, type Credentials, type Store } from './client'
@@ -106,10 +106,16 @@ function secretTool(action: 'store' | 'lookup' | 'clear', profile: Item, input?:
   return runHelper('/usr/bin/secret-tool', args, env, input)
 }
 
-function runHelper(program: string, args: string[], env: NodeJS.ProcessEnv, input?: string) {
+function runHelper(
+  program: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  input?: string,
+  accept?: number
+) {
   return new Promise<string>((resolve, reject) => {
     const child = execFile(program, args, { env, timeout: 20000, maxBuffer: 8192 }, (err, out) => {
-      if (err) reject(unavailable())
+      if (err && (accept === undefined || err.code !== accept)) reject(unavailable())
       else resolve(out.replace(/\r?\n$/, ''))
     })
     child.stdin?.on('error', () => reject(unavailable()))
@@ -126,16 +132,15 @@ const linux: SecretStore = {
   },
 }
 
-function security(args: string[], input?: string) {
-  return runHelper('/usr/bin/security', args, {}, input)
+function security(args: string[], input?: string, accept?: number) {
+  return runHelper('/usr/bin/security', args, {}, input, accept)
 }
 
-async function macItem(id: string) {
-  const login = await security(['login-keychain', '-d', 'user'])
-  const path = /^[ \t]*"(\/[^"\\\x00-\x1f]+)"$/.exec(login)?.[1]
-  if (!path) throw unavailable()
+// The default Keychain is used. Its items trust the security program, so other
+// processes running as this user can read them too.
+function macItem(id: string) {
   const item = ['-s', 'quackback-cli', '-a', id]
-  const read = () => security(['find-generic-password', ...item, '-w', path])
+  const read = () => security(['find-generic-password', ...item, '-w'])
   return {
     async get() {
       const data = await read()
@@ -143,18 +148,17 @@ async function macItem(id: string) {
       if (Buffer.from(key).toString('base64') !== data) throw unavailable()
       return tokenOf(key)
     },
-    // The item trusts the security program, so other processes running as this
-    // user can read it too. Only base64 enters the command parser, whose line
-    // buffer holds 4096 bytes.
+    // Only base64 enters the command parser, whose line buffer holds 4096 bytes.
     async set(key: string) {
       const data = Buffer.from(tokenOf(key)).toString('base64')
-      const line = `add-generic-password ${item.join(' ')} -w ${data} "${path}"\n`
+      const line = `add-generic-password ${item.join(' ')} -w ${data}\n`
       if (Buffer.byteLength(line) >= 4096) throw unavailable()
       await security(['-i'], line)
       if ((await read()) !== data) throw unavailable()
     },
     async delete() {
-      await security(['delete-generic-password', ...item, path])
+      const missing = 44
+      await security(['delete-generic-password', ...item], undefined, missing)
     },
   }
 }
@@ -172,10 +176,12 @@ function dpapi(action: 'Protect' | 'Unprotect', id: string, input: string) {
     $result = [System.Security.Cryptography.ProtectedData]::${action}($data, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
     [Console]::Write(${protect ? '[Convert]::ToBase64String($result)' : '[Text.Encoding]::UTF8.GetString($result)'})
   `
+  const powershell = root + '\\System32\\WindowsPowerShell\\v1.0'
+  // Without a module path, loading the assembly takes over 20 seconds.
   return runHelper(
-    root + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    powershell + '\\powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', script],
-    { SystemRoot: root },
+    { SystemRoot: root, PSModulePath: powershell + '\\Modules' },
     input
   )
 }
@@ -193,13 +199,13 @@ async function windowsItem(id: string, dir: string) {
       if (data.length <= key.length) throw unavailable()
       await writeNew(path, data)
     },
-    delete: () => unlink(path),
+    delete: () => rm(path, { force: true }),
   }
 }
 
 function keychain(dir: string): SecretStore {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return linux
-  function item({ origin, handle }: Item) {
+  async function item({ origin, handle }: Item) {
     const id = digest(['quackback-cli', origin, handle].join('\n'))
     return process.platform === 'darwin' ? macItem(id) : windowsItem(id, dir)
   }

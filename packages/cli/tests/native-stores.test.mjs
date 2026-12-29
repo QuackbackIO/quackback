@@ -105,6 +105,7 @@ for (const platform of native ? [process.platform] : ['darwin', 'win32']) {
         await writeFile(join(dir, current), original)
         await assert.rejects(store.get(next), unavailable)
       }
+      await store.delete(next)
       await profiles.forget('team')
       await assert.rejects(store.get(next), unavailable)
       assert.deepEqual(await readdir(dir), ['profiles.json'])

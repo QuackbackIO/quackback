@@ -10,19 +10,14 @@ if (existsSync('denied') && input) {
 }
 
 if (program === '/usr/bin/security') {
-  const login = '/Users/Test User/Library/Keychains/login.keychain-db'
-  if (args[0] === 'login-keychain') {
-    process.stdout.write('    "' + login + '"\n')
-  } else if (args[0] === '-i') {
+  if (args[0] === '-i') {
     const match =
-      /^add-generic-password -s quackback-cli -a ([a-f0-9]+) -w ([a-zA-Z0-9+/=]+) "([^"]+)"\n$/.exec(
-        input
-      )
-    if (!match || match[3] !== login || input.length >= 4096) process.exit(1)
+      /^add-generic-password -s quackback-cli -a ([a-f0-9]+) -w ([a-zA-Z0-9+/=]+)\n$/.exec(input)
+    if (!match || input.length >= 4096) process.exit(1)
     writeFileSync(match[1], match[2], { flag: 'wx' })
   } else {
     const account = args[args.indexOf('-a') + 1]
-    if (args.at(-1) !== login || !existsSync(account)) process.exit(44)
+    if (!existsSync(account)) process.exit(44)
     if (args[0] === 'find-generic-password')
       process.stdout.write(existsSync('corrupt') ? 'Cg==' : readFileSync(account) + '\n')
     else if (args[0] === 'delete-generic-password') unlinkSync(account)
