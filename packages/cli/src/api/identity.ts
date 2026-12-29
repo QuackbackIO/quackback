@@ -1,5 +1,5 @@
 import { failure, object, Problem, table, usage, type Options, type Result } from '../result'
-import { hasEnvironmentKeyOrUrl, profileOf } from '../selection'
+import { hasEnvironmentKeyOrUrl, profileArgument, profileOf } from '../selection'
 import { interactive, question, readToken } from '../prompt'
 import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
@@ -54,7 +54,7 @@ export async function identity(client: Client, deadline?: number): Promise<Ident
     name,
     value.workspaceId,
     details?.hosting,
-    client.profile
+    client.profileArgument
   )
   return {
     ...(details ? { deployment: details } : {}),
@@ -183,6 +183,8 @@ async function check(client: Client, diagnose = false): Promise<Result> {
 
 async function login(opts: Options): Promise<Result> {
   requireProfilesOnly()
+  if (opts.default && opts.replace)
+    usage('Omit --default with --replace. Use auth switch to change the default.')
   if (opts.replace && (!opts.profile || !opts.url))
     usage(
       'Use --replace with --profile NAME and --url ORIGIN. Run quackback auth list to check both.'
@@ -276,16 +278,22 @@ async function login(opts: Options): Promise<Result> {
     const saved = await profiles.saveLogin(
       name,
       { origin, key, workspaceId, workspaceName, hosting },
-      previous
+      previous,
+      opts.default
     )
     const selection = profileSelection(saved.names, saved.active)
     const warning = saved.cleanupFailed
       ? 'The new key is saved. The keyring could not remove the old local key. Check the new key before revoking the old one in Quackback.'
       : undefined
     const savedHosting = !hosting && saved.display.hosting
+    const hint =
+      saved.active === name
+        ? 'To change the default, run quackback auth switch <name>.'
+        : 'To make this profile the default, run quackback auth switch ' +
+          profileArgument(name, key)
     const meta = previous
       ? { ...selection, replaced: true, warning, ...(savedHosting && { hostingSource: 'saved' }) }
-      : selection
+      : { ...selection, hint }
     return {
       data: {
         profile: name,
@@ -297,13 +305,20 @@ async function login(opts: Options): Promise<Result> {
       },
       meta,
       human:
-        (previous ? 'Replaced the key for profile ' : 'Saved default profile ') +
+        (previous
+          ? 'Replaced the key for profile '
+          : saved.active === name
+            ? 'Saved default profile '
+            : 'Saved profile ') +
         name +
         ' for ' +
         destinationLabel(origin, saved.display.workspaceName, workspaceId, saved.display.hosting) +
         '.' +
         (savedHosting ? '\nThe server omitted the hosting mode. Showing the saved value.' : '') +
-        (previous && saved.active ? '\nSaved default  ' + saved.active : '') +
+        (saved.active && (previous || saved.active !== name)
+          ? '\nSaved default  ' + saved.active
+          : '') +
+        (previous ? '' : '\n' + hint) +
         (previous ? '\nCheck access with quackback auth status --profile ' + name : '') +
         (warning ? '\n' + warning : '') +
         (grant ? '\nApproved scopes  ' + me.scopes!.join(', ') : '') +
@@ -437,6 +452,7 @@ export function authCommands(): Spec[] {
         'Verify Cloud or self-hosted access and save a profile with Linux Secret Service',
       options: [
         ['--url <origin>', 'HTTPS workspace origin'],
+        ['--default', 'Make the new profile the default. Otherwise keep the current default'],
         ['--replace', 'Replace the key for --profile at the same --url and keep the saved default'],
         ['--with-token', 'Read one key from stdin'],
         ['--cloud', 'Select a Cloud workspace in the browser'],
