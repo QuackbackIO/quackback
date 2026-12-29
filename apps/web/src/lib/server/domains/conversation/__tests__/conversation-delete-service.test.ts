@@ -81,6 +81,7 @@ vi.mock('@/lib/server/db', () => {
     c.where = () => c
     c.limit = async () =>
       label === 'conversation_messages' ? (messageRow ? [messageRow] : []) : [conversationRow]
+    c.for = c.limit
     c.returning = async () => (deleteMatched && messageRow ? [{ id: messageRow.id }] : [])
     return c
   }
@@ -120,7 +121,8 @@ vi.mock('@/lib/server/domains/tickets/ticket-first-response', () => ({
 
 // The preview recompute after a delete has its own real-DB coverage
 // (conversation-delete-preview.db.test.ts).
-vi.mock('../conversation.preview', () => ({
+vi.mock('../conversation.preview', async (original) => ({
+  ...(await original<typeof import('../conversation.preview')>()),
   newestCustomerVisibleMessage: vi.fn(async () => undefined),
   previewOfStoredMessage: vi.fn(() => ''),
 }))
