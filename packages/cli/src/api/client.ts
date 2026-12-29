@@ -60,7 +60,7 @@ export const protocolError = () =>
 const previewUnknown = (details: Problem['details'] = {}) =>
   new Problem(
     'preview_unconfirmed',
-    'The server did not confirm the preview. No records were applied. An encrypted preview may remain for up to one hour.',
+    'The server did not confirm the preview. No records were applied. An encrypted preview may be available for up to 24 hours.',
     1,
     {
       ...details,

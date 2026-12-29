@@ -416,7 +416,7 @@ quackback import status "$RUN_ID" --wait 60
 quackback import verify "$RUN_ID" --report verified.json
 ```
 
-`import plan` sends only the selected normalized records and mapping metadata to the verified workspace. A plan holds up to 500 records and 4 MiB of JSON. The server stages an encrypted copy for one hour. It creates no posts, articles, people or import-history rows until apply. The saved file is a reference with counts, exclusions, digests, target and expiry. The plan ID is also the reserved run ID.
+`import plan` sends only the selected normalized records and mapping metadata to the verified workspace. A plan holds up to 500 records and 4 MiB of JSON. The server stages an encrypted copy until you apply the plan or it expires after 24 hours. It creates no posts, articles, people or import-history rows until apply. The saved file is a reference with counts, exclusions, digests, target and expiry. The plan ID is also the reserved run ID.
 
 `import apply` checks the saved review with the issuing key and workspace. Review the destination, visibility and counts before confirming. Use `--profile work --yes` only for a trusted, approved artifact in that workspace. One transaction applies a plan, records its source mappings and writes the completed import history. There is **no import undo command**. For JSON plans, check `data.destination.visibility`. If approval is missing, read `error.warnings` for the audience and the undo limit before you decide whether to proceed.
 

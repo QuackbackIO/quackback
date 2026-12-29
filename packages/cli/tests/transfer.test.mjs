@@ -91,7 +91,7 @@ async function setup(t) {
           state.mode === 'wrongPreviewWorkspace' ? 'workspace_' + '0'.repeat(26) : body.workspaceId,
         sourceDigest: body.sourceDigest,
         mappingDigest: body.mappingDigest,
-        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
         kind: body.kind,
         excluded: body.excluded,
         ...(body.kind === 'post'
@@ -1733,7 +1733,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       return send({ data: { discovery, review: null } })
     const review = {
       planId,
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       workspaceId: identity.workspaceId,
       snapshot: 'a'.repeat(64),
       sourceDigest: 'b'.repeat(64),
@@ -1870,6 +1870,12 @@ test('a rejected import preview keeps HTTP 413 and does not save a plan', async 
   await assert.rejects(stat(join(cwd, 'plan.json')), { code: 'ENOENT' })
 })
 
+test('offline API help gives the 24-hour import review window', async (t) => {
+  const { cli } = await sandbox(t)
+  const { data } = await cli(['api', 'describe', 'POST', '/imports/plans'])
+  assert.match(data.summary, /24 hours/)
+})
+
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {
   const { cli, state, calls, env } = await setup(t)
   for (const mode of ['lostPreview', 'invalidPreview', 'failedPreview', 'redirectPreview']) {
@@ -1877,6 +1883,7 @@ test('an interrupted preview cannot imply applied posts or trigger a write retry
     const result = await cli(plan, { env, code: 1 })
     assert.equal(result.error.code, 'preview_unconfirmed')
     assert.match(result.error.message, /No records were applied/)
+    assert.match(result.error.message, /24 hours/)
     assert.equal(result.error.retryable, true)
   }
   assert.equal(calls.filter((c) => c.method === 'POST').length, 4)
