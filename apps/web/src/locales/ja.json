@@ -2777,6 +2777,7 @@
   "oauthDevice.unnamedClient": "アプリケーション",
   "oauthDevice.ready.subtitle": "がこのアカウントでのログインを求めています",
   "oauthDevice.ready.codeLabel": "デバイスに表示されたコード",
+  "oauthDevice.ready.requestedFrom": "リクエスト元：{device}",
   "oauthDevice.ready.warning": "ご自身で開始し、コードが一致する場合のみ承認してください。コードを持つ人は誰でもこのアカウントとして操作できます。",
   "oauthDevice.ready.stayTitle": "ログインしたままにする",
   "oauthDevice.ready.stayHint": "{client}が再確認なしでアクセスを更新できるようにします",

@@ -2777,6 +2777,7 @@
   "oauthDevice.unnamedClient": "애플리케이션",
   "oauthDevice.ready.subtitle": "내 계정으로 로그인하려고 해요",
   "oauthDevice.ready.codeLabel": "기기에 표시된 코드",
+  "oauthDevice.ready.requestedFrom": "요청한 기기: {device}",
   "oauthDevice.ready.warning": "직접 시작한 요청이고 코드가 일치할 때만 승인해 주세요. 코드를 가진 사람은 누구나 내 계정으로 활동할 수 있어요.",
   "oauthDevice.ready.stayTitle": "로그인 유지",
   "oauthDevice.ready.stayHint": "다시 묻지 않고 {client}에서 액세스를 갱신할 수 있게 해요",

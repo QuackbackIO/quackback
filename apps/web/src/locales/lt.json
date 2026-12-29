@@ -2777,6 +2777,7 @@
   "oauthDevice.unnamedClient": "Programa",
   "oauthDevice.ready.subtitle": "nori prisijungti jūsų vardu",
   "oauthDevice.ready.codeLabel": "Jūsų įrenginyje rodomas kodas",
+  "oauthDevice.ready.requestedFrom": "Užklausa iš įrenginio: {device}",
   "oauthDevice.ready.warning": "Patvirtinkite tik tada, jei patys tai pradėjote ir kodas sutampa. Kodą turintis asmuo gali veikti jūsų vardu.",
   "oauthDevice.ready.stayTitle": "Likti prisijungus",
   "oauthDevice.ready.stayHint": "Leisti programai {client} atnaujinti prieigą daugiau neklausiant",
