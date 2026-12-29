@@ -33,9 +33,10 @@ before(async (t) => {
   registry = await import(pathToFileURL(path))
   specs = registry.commands(new registry.Command('quackback'))
 })
-test('only the dedicated logout workflow may revoke the calling key', () => {
-  const entry = registry.catalog.get('DELETE /me/key')
-  assert.equal(entry?.dedicated, 'auth logout')
+test('the calling key can be revoked directly with api delete', async () => {
+  const { data: entry } = await invoke(['api', 'describe', 'delete', '/me/key'])
+  assert.equal(entry.command, 'api delete')
+  assert.equal(entry.acceptsDirectCall, true)
   assert.equal(entry.scope, null)
   assert.equal(entry.permission, null)
   assert.equal(entry.effect, 'write')

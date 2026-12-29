@@ -1194,7 +1194,7 @@
     "scope": null,
     "permission": null,
     "pagination": "none",
-    "dedicated": "auth logout"
+    "via": "api delete"
   },
   "POST /imports/plans": {
     "effect": "stage",

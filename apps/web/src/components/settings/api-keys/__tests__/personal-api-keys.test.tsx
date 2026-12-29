@@ -279,6 +279,31 @@ describe('CreatePersonalKeyDialog', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it.each([
+    ['rate limit', 'Too many attempts. Try again in a minute.'],
+    ['network error', 'Something went wrong. Please try again.'],
+  ])('retries the same code after a %s before allowing approval', async (failure, message) => {
+    if (failure === 'rate limit') preview.mockResolvedValueOnce({ ok: false, code: 'RATE_LIMITED' })
+    else preview.mockRejectedValueOnce(new TypeError('offline'))
+    wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+    const input = screen.getByLabelText('Code shown on your device')
+    fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    preview.mockResolvedValueOnce({
+      ok: true,
+      device: 'Desk',
+      startedAt: '2026-04-02T10:15:00.000Z',
+    })
+    fireEvent.click(retry)
+    expect(await screen.findByText(/Requested from:/)).toHaveTextContent('Desk')
+    expect(input).toHaveValue('ABCDE-FGHJK')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+  })
+
   it('shows untrusted device text and local start time and lets the teammate edit the suggested name', async () => {
     const startedAt = '2026-04-02T10:15:00.000Z'
     preview.mockResolvedValueOnce({ ok: true, device: '<b>Desk</b>', startedAt })

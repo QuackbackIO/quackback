@@ -58,6 +58,11 @@ const cliMessages = defineMessages({
       'Approve only if you started this yourself and the code matches. Whoever holds the code can act as you.',
   },
   approve: { id: 'oauthDevice.ready.approve', defaultMessage: 'Approve' },
+  retry: { id: 'oauthDevice.retry', defaultMessage: 'Try again' },
+  error: {
+    id: 'oauthDevice.problem.error',
+    defaultMessage: 'Something went wrong. Please try again.',
+  },
   approving: { id: 'oauthDevice.ready.approving', defaultMessage: 'Approving...' },
   approved: { id: 'oauthDevice.done.approvedTitle', defaultMessage: 'Approved' },
   finish: defineMessage<{ client: string }>({
@@ -159,6 +164,8 @@ export function CreatePersonalKeyDialog({
   const [saving, setSaving] = useState(false)
   const [editedName, setName] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ device: string | null; startedAt: string } | null>(null)
+  const [previewError, setPreviewError] = useState<'rateLimited' | 'error' | 'invalid' | null>(null)
+  const [previewAttempt, setPreviewAttempt] = useState(0)
   const suggestedName = preview?.device ? `${CLI_CLIENT_NAME} (${preview.device})` : CLI_CLIENT_NAME
   const name = editedName ?? (cli ? suggestedName : '')
   const [code, setCode] = useState('')
@@ -177,21 +184,16 @@ export function CreatePersonalKeyDialog({
         const result = await previewCliLoginFn({ data: { userCode: code.trim() } })
         if (!current) return
         if (result.ok) setPreview(result)
-        else
-          setError(
-            intl.formatMessage(
-              result.code === 'RATE_LIMITED' ? cliMessages.rateLimited : cliMessages.invalid
-            )
-          )
+        else setPreviewError(result.code === 'RATE_LIMITED' ? 'rateLimited' : 'invalid')
       } catch {
-        if (current) setError(intl.formatMessage(m.failed))
+        if (current) setPreviewError('error')
       }
     }
     void loadPreview()
     return () => {
       current = false
     }
-  }, [cli, open, code, intl])
+  }, [cli, open, code, previewAttempt])
 
   const [accountLevel, setAccountLevel] = useState<'read' | 'readWrite' | null>(null)
   const [exportLevel, setExportLevel] = useState<'read' | 'readWrite' | null>(null)
@@ -248,6 +250,7 @@ export function CreatePersonalKeyDialog({
   const reset = () => {
     setName(null)
     setPreview(null)
+    setPreviewError(null)
     setCode('')
     setApproved(false)
     setLevels(defaultLevels())
@@ -359,6 +362,7 @@ export function CreatePersonalKeyDialog({
                   onChange={(e) => {
                     setCode(e.target.value)
                     setPreview(null)
+                    setPreviewError(null)
                     setError(null)
                   }}
                   placeholder={CLI_CODE_MASK}
@@ -372,6 +376,23 @@ export function CreatePersonalKeyDialog({
                   autoFocus
                   className="font-mono uppercase tracking-wider"
                 />
+                {previewError && (
+                  <div role="alert" className="text-sm text-destructive">
+                    {intl.formatMessage(cliMessages[previewError])}
+                    {previewError !== 'invalid' && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        onClick={() => {
+                          setPreviewError(null)
+                          setPreviewAttempt((attempt) => attempt + 1)
+                        }}
+                      >
+                        {intl.formatMessage(cliMessages.retry)}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 {preview && (
                   <p role="status" className="text-xs text-muted-foreground">
                     {preview.device && (
