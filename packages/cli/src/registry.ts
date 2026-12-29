@@ -150,6 +150,8 @@ function searchScore({ path, parts, terms, keywords, targets, destructive }: Ent
   if (path.includes(word) || destructive === word) return 9
   if (path.includes(plural)) return 8
   if (parts.includes(word)) return 7
+  // Without a second target, "remove user" still means deleting the user.
+  if (word === 'remove' && keywords.includes(word)) return 4
   if (parts.includes(plural) || keywords.includes(word)) return 6
   for (const synonym of synonyms.get(word) ?? []) {
     if (targets.has(synonym)) return 5
@@ -203,8 +205,7 @@ function rank(entries: Entry[], query: string) {
       entry.read ||
       (!destructive && !verb) ||
       (!show &&
-        destructive &&
-        actions.includes(destructive) &&
+        (destructive ? actions.includes(destructive) : verb && entry.terms.has(verb)) &&
         targets.some((word) => entry.targets.has(word) || entry.targets.has(pluralOf(word))))
     const list = words[0] === 'open' && words.includes(path[0]!)
     const score = path[1] === 'list' ? (list ? 16 : show ? 6 : 0) : 0

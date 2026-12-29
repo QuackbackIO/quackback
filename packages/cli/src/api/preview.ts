@@ -48,27 +48,37 @@ function size(value: unknown) {
   return `[text, ${text.length} characters]`
 }
 
+function privateValue(value: unknown) {
+  if (typeof value === 'number') return '[number]'
+  if (typeof value === 'boolean') return '[boolean]'
+  if (typeof value === 'string' && validDate(value)) return '[date]'
+  return size(value)
+}
+
 export function previewFields(ep: Endpoint, record: RecordData, keys?: string[]) {
   if (ep.privateInput) return '[hidden]'
   const fields = inputs(ep).filter((f) => f.source === (keys ? 'body' : 'query'))
   const properties = Object.fromEntries(fields.map((f) => [f.name, f.schema]))
-  return preview(record, { properties }, '', 0, keys)
+  return preview(record, { properties }, ep.body?.$defs, '', 0, keys)
 }
 
 function preview(
   value: unknown,
   rule: Schema = {},
+  defs: Schema['$defs'],
   name = '',
   depth = 0,
   keys?: string[]
 ): unknown {
+  if (rule.$ref) rule = defs?.[rule.$ref.slice('#/$defs/'.length)] ?? {}
   const choices = rule.oneOf ?? rule.anyOf
-  const schema = choices?.find((s) => !validate(s, value, name)) ?? rule
+  const schema = choices?.find((s) => !validate(s, value, name, false, undefined, defs)) ?? rule
   if (typeof value === 'string') {
     if (/^(title|name)$/.test(name) && /qb_|@/i.test(value)) return size(value)
-    const url = URL.parse(value)
-    if (url && url.origin !== 'null') return url.origin
+    const url = /\s/.test(value) ? null : URL.parse(value)
+    if (url && url.origin !== 'null') return value === url.origin ? value : url.origin + '/…'
     if (
+      schema.const === value ||
       schema.enum?.includes(value) ||
       typeIdPattern.test(value) ||
       validDate(value) ||
@@ -83,18 +93,18 @@ function preview(
   }
   if (depth >= 6) return '…'
   if (Array.isArray(value)) {
-    const items = value.slice(0, 10).map((item) => preview(item, schema.items, '', depth + 1))
+    const items = value.slice(0, 10).map((item) => preview(item, schema.items, defs, '', depth + 1))
     if (value.length > items.length) items.push('…')
     return items
   }
   if (!object(value)) return value
   return Object.fromEntries(
     (keys ?? Object.keys(value)).map((key) => {
-      const field = schema.properties?.[key]
-      if (keys && !field) return [key, '[hidden]']
+      if (!schema.properties || !Object.hasOwn(schema.properties, key))
+        return [key, keys ? '[hidden]' : privateValue(value[key])]
       if (key === 'value' && ('key' in value || 'metadataKey' in value || 'attribute' in value))
         return [key, size(value[key])]
-      return [key, preview(value[key], field, key, depth + 1)]
+      return [key, preview(value[key], schema.properties[key], defs, key, depth + 1)]
     })
   )
 }

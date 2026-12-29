@@ -725,6 +725,26 @@ test('explicit actions with everyday targets rank the named command first', asyn
   assert.deepEqual(missed, [])
 })
 
+test('removing a relationship or disabling a workflow ranks above deleting a record', async () => {
+  const missed = []
+  for (const [search, expected] of [
+    ['remove user', 'users delete'],
+    ['remove tag from user', 'users untag'],
+    ['remove user from company', 'users detach-company'],
+    ['remove vote from post', 'posts unvote-for'],
+    ['remove reaction from message', 'messages unreact'],
+    ['remove pin from comment', 'comments unpin'],
+    ['remove pin from inbox view', 'inbox-views unpin'],
+    ['remove message from saved', 'messages unsave'],
+    ['disable workflow', 'workflows status'],
+  ]) {
+    const { data } = await invoke(['commands', '--search', search])
+    const first = data[0]?.path.join(' ')
+    if (first !== expected) missed.push({ search, first, expected })
+  }
+  assert.deepEqual(missed, [])
+})
+
 test('a list as the object of an import does not favor reads', async () => {
   const { data } = await invoke(['commands', '--search', 'import a list of subscribers'])
   assert.deepEqual(

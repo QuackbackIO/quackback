@@ -333,7 +333,7 @@ test('monitor previews hide even unmarked check bodies on every route', async (t
     const preview = await cli([...args, '--data', body, '--dry-run'])
     assert.deepEqual(preview.data.body.check, {
       method: 'POST',
-      url: 'https://example.test',
+      url: 'https://example.test/…',
       body: size(check.body),
     })
     assert.doesNotMatch(JSON.stringify(preview), /private payload/)
@@ -349,7 +349,7 @@ test('workflow webhook previews show only the destination origin', async (t) => 
   ]) {
     const body = JSON.stringify({ url: origin + '/hidden-path' })
     const preview = await cli([...args, '--data', body, '--dry-run'])
-    assert.equal(preview.data.body.url, origin)
+    assert.equal(preview.data.body.url, origin + '/…')
     assert.doesNotMatch(JSON.stringify(preview), /hidden-path/)
   }
 })
@@ -373,19 +373,75 @@ test('notes, comments, message edits and post content show only their size', asy
   assert.deepEqual(data.body, { reason: 'other', note: size(secret) })
 })
 
-test('nested attributes show field names and at most ten values', async (t) => {
+test('only standalone URLs show an origin and mark omitted parts', async (t) => {
   const { cli } = await sandbox(t)
-  const safe = [true, 3, null, id('post'), '2025-03-21', '12:30:00']
-  const values = [...safe, secret, '123', 'active', 'https://example.test/private', 'extra']
-  const attributes = { region: secret, values, name: 'reader@example.test', time: '12:30:00Z' }
-  const args = ['users', 'update', id('principal'), '--attributes']
-  const { data } = await cli([...args, JSON.stringify(attributes), '--dry-run'])
-  assert.deepEqual(data.body.attributes, {
-    region: size(secret),
-    time: attributes.time,
-    name: size(attributes.name),
-    values: [...safe, size(secret), size('123'), size('active'), 'https://example.test', '…'],
+  const origin = 'https://x.example'
+  const note = origin + '/path ' + secret
+  const previews = []
+  for (const content of [origin, origin + '/path?token=hidden', note]) {
+    const args = ['posts', 'update', id('post'), '--content', content, '--dry-run']
+    const { data } = await cli(args)
+    previews.push(data.body.content)
+  }
+  assert.deepEqual(previews, [origin, origin + '/…', size(note)])
+})
+
+test('free map keys cannot expose values by borrowing declared field names', async (t) => {
+  const { cli } = await sandbox(t)
+  const attributes = {
+    name: secret,
+    title: 'https://example.test/private',
+    slug: id('post'),
+    date: '2025-03-21',
+    time: '12:30:00Z',
+    score: 42,
+    emailVerified: true,
+    values: [secret, true, 3],
+  }
+  const body = { name: 'Example', emailVerified: true, attributes }
+  const args = ['users', 'update', id('principal'), '--data', JSON.stringify(body), '--dry-run']
+  const { data } = await cli(args)
+  assert.deepEqual(data.body, {
+    name: body.name,
+    emailVerified: true,
+    attributes: {
+      name: size(secret),
+      title: size(attributes.title),
+      slug: size(attributes.slug),
+      date: '[date]',
+      time: size(attributes.time),
+      score: '[number]',
+      emailVerified: '[boolean]',
+      values: size(JSON.stringify(attributes.values)),
+    },
   })
+})
+
+test('macro action types and referenced workflow rules stay readable', async (t) => {
+  const { cli } = await sandbox(t)
+  const action = { type: 'set_priority', priority: 'low' }
+  const actions = Array(11).fill(action)
+  const macro = await cli([
+    'macros',
+    'update',
+    id('macro'),
+    '--data',
+    JSON.stringify({ actions }),
+    '--dry-run',
+  ])
+  const audience = { all: [{ field: 'conversation.status', op: 'eq', value: secret }] }
+  const workflow = {
+    name: 'Triage',
+    class: 'background',
+    triggerType: 'conversation.created',
+    triggerSettings: { audience },
+  }
+  const args = ['workflows', 'create', '--data', JSON.stringify(workflow), '--dry-run']
+  const { data } = await cli(args)
+  assert.deepEqual(data.body.triggerSettings.audience.all, [
+    { field: 'conversation.status', op: 'eq', value: size(secret) },
+  ])
+  assert.deepEqual(macro.data.body.actions, [...actions.slice(0, 10), '…'])
 })
 
 test('attribute values stay private even when they look like IDs, dates or URLs', async (t) => {
