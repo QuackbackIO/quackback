@@ -16,14 +16,21 @@ import {
   type Result,
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
-import { isPathUuid, postStatusChange, subscriberImport, type Endpoint } from './catalog'
+import {
+  isPathUuid,
+  postStatusChange,
+  subscriberImport,
+  threadMessage,
+  type Endpoint,
+} from './catalog'
 import { checkVersion } from './compatibility'
 import { connectForRead, identity } from './identity'
 import { thread } from './thread'
 import { isId } from './types'
 import { prepareInputs } from './inputs'
+import { recoverWrite } from './recovery'
+import { macroWarning, requestWarnings } from './notices'
 import { previewFields, previewNotice, previewTarget } from './preview'
-import { requestWarnings } from './notices'
 import { target } from './plans'
 import { configDir, connect, privateDirectory } from './profiles'
 import { roadmapPages, offsetHint } from './roadmap-pages'
@@ -185,7 +192,8 @@ async function request(
   ep: Endpoint,
   path: string,
   input: RequestInput,
-  opts: Options
+  opts: Options,
+  retryKey?: string
 ): Promise<Result & { pageLimitCursor?: string }> {
   const { query, body } = input
   if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
@@ -197,6 +205,7 @@ async function request(
   if (ep.pagination === 'none') {
     const result = await client.request(path, {
       method: ep.method,
+      retryKey,
       body,
       query,
       validation: input.validation,
@@ -383,6 +392,12 @@ export async function call(
         flag +
         ' to review this operation. This command requires its dedicated workflow.'
     )
+  if (opts.retryKey !== undefined) {
+    if (!threadMessage(ep))
+      usage('Use --retry-key only for ticket and conversation replies and notes.')
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(opts.retryKey))
+      usage('Use 1 to 128 letters, digits or . _ : - for --retry-key.')
+  }
   if (opts.maxPages !== undefined && !opts.all) usage('Use --max-pages with --all.')
   if (opts.maxPages !== undefined) positive(opts.maxPages, 100, 1000, 'max-pages')
   if (opts.showSecrets && !ep.privateFields?.length)
@@ -545,7 +560,17 @@ export async function call(
       requestWarnings(ep, keys, body, { flag: client.profileFlag })
     )
   }
-  const result = await request(client, ep, path, input, opts)
+  const retryKey = threadMessage(ep) ? (opts.retryKey ?? randomUUID()) : undefined
+  const recover = (error: unknown) =>
+    recoverWrite(
+      error,
+      client,
+      ep,
+      path,
+      body,
+      retryKey ? { key: retryKey, opts, named, labels: input.validation.labels } : undefined
+    )
+  const result = await request(client, ep, path, input, opts, retryKey).catch(recover)
   const statusBatch = ep.key === 'POST /posts/bulk-status'
   if (
     (statusBatch || ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
@@ -553,7 +578,7 @@ export async function call(
   ) {
     const { data } = result
     if (!object(data) || !Array.isArray(data.succeeded) || !Array.isArray(data.failed))
-      throw uncertain(path, ep.method, client.profileFlag)
+      return recover(uncertain(path, ep.method, client.profileFlag))
     const expected = (
       statusBatch ? body.postIds : (body.ticketIds ?? body.conversationIds)
     ) as string[]
@@ -567,7 +592,7 @@ export async function call(
       new Set(returned).size !== expected.length ||
       returned.some((id) => !expected.includes(id))
     )
-      throw uncertain(path, ep.method, client.profileFlag)
+      return recover(uncertain(path, ep.method, client.profileFlag))
     result.meta = { ...result.meta, complete }
     if (data.failed.length) {
       result.exit = 11
@@ -578,9 +603,11 @@ export async function call(
             ' of ' +
             expected.length +
             ' posts were not confirmed. Check the status and comments on each failed post before trying again. Do not repeat the batch.'
-          : data.failed.some((row) => row.code === 'CHECK_REPLY')
-            ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
-            : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
+          : object(body.action) && body.action.type === 'macro'
+            ? 'Check each affected thread. ' + macroWarning
+            : data.failed.some((row) => row.code === 'CHECK_REPLY')
+              ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
+              : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
       }
     }
   }

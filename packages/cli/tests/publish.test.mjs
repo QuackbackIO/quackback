@@ -36,6 +36,24 @@ test('release help explains first publication and the webhook effect', async (t)
   }
 })
 
+test('release images are refused before approval, including uploaded and referenced images', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({ data: identity }))
+  for (const image of [
+    '![shot](https://example.test/shot.png)',
+    '![shot](./shot.png)',
+    '![shot](/api/storage/changelog-images/shot.png)',
+    '![shot](data:image/png;base64,iVBORw0KGgo=)',
+    '![shot][photo]\n\n[photo]: https://example.test/shot.png',
+  ]) {
+    await file('body.md', '# News\n\n' + image)
+    const { error } = await cli([...publish, '--no-input'], { env, code: 2 })
+    assert.match(error.message, /line 3.*remove.*changelog create/i)
+    assert.doesNotMatch(error.message, /assets|shot.png|base64/)
+  }
+  assert.equal(calls.length, 0)
+})
+
 test('a release key requires approval and names both notification channels without private content', async (t) => {
   const { file, cli } = await sandbox(t)
   await file('body.md', 'Private snippet')
@@ -104,6 +122,12 @@ test('publication requires a capability and confirmation and never replays a los
   assert.equal(writes, 0)
   const unknown = await cli(yes, { env, code: 12 })
   assert.equal(unknown.data.payloadDigest, payloadDigest)
+  assert.equal(
+    unknown.error.checkCommand,
+    'quackback changelog list --fields id,title,content,publishedAt'
+  )
+  assert.ok(unknown.error.hint.includes(unknown.error.checkCommand))
+  assert.match(unknown.error.hint, /different key.*can send.*again/i)
   assert.equal(unknown.error.retryable, false)
   assert.equal(writes, 1)
   const replay = await cli(yes, { env })
@@ -138,6 +162,7 @@ test('a lost response for a quiet release can be recovered with the same notific
   assert.equal(unknown.data.payloadDigest, payloadDigest)
   assert.equal(unknown.error.retryable, false)
   assert.match(unknown.error.hint, /notification choice/)
+  assert.doesNotMatch(unknown.error.hint, /send.*again/i)
   const recovered = await cli(args, { env })
   assert.equal(writes.length, 2)
   assert.deepEqual(writes[1], writes[0])

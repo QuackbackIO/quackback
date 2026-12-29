@@ -12,6 +12,7 @@ import {
 } from './result'
 import { install } from './registry'
 import { commands } from './commands'
+import { fileWarning } from './api/profiles'
 
 // Commander quotes user input in diagnostics. Only repeat a suggestion
 // when it matches a name or long flag found in our own registry.
@@ -120,9 +121,11 @@ const overview = [
   '  quackback guide import',
   '  quackback import inspect ./export --human',
   '',
-  'Save a profile on Linux. Choose Cloud or self-hosted, or set WORKSPACE_URL.',
+  'Save a profile with Linux Secret Service or a private file on macOS or Linux.',
   '  quackback auth login',
   '  quackback auth login --url "$WORKSPACE_URL"',
+  '  quackback auth login --store file',
+  fileWarning,
   'On any system, you can set QUACKBACK_URL and QUACKBACK_API_KEY together instead.',
   '',
   'Check your workspace, top requests and inbox',

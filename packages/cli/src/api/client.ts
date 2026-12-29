@@ -8,7 +8,9 @@ import { assetPath } from './asset-uploads'
 import pkg from '../../package.json'
 import { object, Problem, usage, type RecordData } from '../result'
 
+export type Store = 'keyring' | 'file'
 export interface Credentials {
+  store?: Store
   origin: string
   key: string
   profile?: string
@@ -49,6 +51,7 @@ interface Request {
   query?: Record<string, string>
   body?: unknown
   revision?: string
+  retryKey?: string
   validation?: { method: string; template: string; labels: ReadonlyMap<string, string> }
   // True only when the operation is guaranteed to have no persistent effects.
   preview?: boolean
@@ -70,9 +73,9 @@ const previewUnknown = (details: Problem['details'] = {}) =>
     }
   )
 const checkPostUpdate = (profileFlag: string) =>
-  `Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID"${profileFlag} in the same workspace and compare the saved post with your change. If you included a comment, run quackback comments list "$POST_ID"${profileFlag} too. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.`
+  `Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" --fields id,title,content,statusId,tags,ownerPrincipalId,attachments${profileFlag} in the same workspace and compare the saved post with your change. If you included a comment, run quackback comments list "$POST_ID" --fields id,content${profileFlag} too. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.`
 const checkStatusBatch = (profileFlag: string) =>
-  `Check the status and comments on every requested post in the same workspace. For each ID, run quackback posts get "$POST_ID"${profileFlag} and quackback comments list "$POST_ID"${profileFlag} to check the result. Do not repeat the batch. Retry a post only if you can confirm its change was not saved.`
+  `Check the status and comments on every requested post in the same workspace. For each ID, run quackback posts get "$POST_ID" --fields id,statusId${profileFlag} and quackback comments list "$POST_ID" --fields id,content${profileFlag} to check the result. Do not repeat the batch. Retry a post only if you can confirm its change was not saved.`
 
 export function uncertain(path?: string, method?: Request['method'], profileFlag = '') {
   const creatingPost = path === '/posts' && method === 'POST'
@@ -86,7 +89,7 @@ export function uncertain(path?: string, method?: Request['method'], profileFlag
     {
       retryable: false,
       hint: creatingPost
-        ? `Check the board in the same workspace. Run quackback posts list${profileFlag} with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.`
+        ? `Check the board in the same workspace. Run quackback posts list --fields id,title,content,boardId,statusId,tags,authorName,attachments,createdAt${profileFlag} with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.`
         : updatingPost
           ? checkPostUpdate(profileFlag)
           : path === '/posts/bulk-status' && method === 'POST'
@@ -600,6 +603,7 @@ function retryDelay(headers: Headers) {
 
 export class Client {
   readonly origin: string
+  readonly store?: Store
   readonly profile?: string
   readonly workspaceId?: string
   readonly #key?: string
@@ -613,6 +617,7 @@ export class Client {
     this.origin = originOf(creds.origin)
     this.#key = creds.key === undefined ? undefined : tokenOf(creds.key)
     this.profile = creds.profile
+    this.store = 'store' in creds ? creds.store : undefined
     this.#keySource = creds.profile ? 'profile' : source
     this.workspaceId = creds.workspaceId
   }
@@ -643,6 +648,8 @@ export class Client {
         throw uncertain(path, opts.method, this.profileFlag)
       throw protocolError()
     }
+    if (path === '/me' && this.#key && JSON.stringify(response.body.data).includes(this.#key))
+      throw protocolError()
     return {
       data: response.body.data,
       meta: object(response.body.meta) ? response.body.meta : undefined,
@@ -692,6 +699,24 @@ export class Client {
   }
   async publicSpec() {
     return (await (this.#spec ??= this.loadSpec())).summary
+  }
+
+  // Revision 1 includes servers both with and without reply receipts.
+  async supportsReplyKey(template: string) {
+    const spec = await (this.#spec ??= this.loadSpec(Date.now() + 3000)).catch(() => undefined)
+    const route = spec?.paths?.[template]
+    if (!object(route) || !object(route.post)) return false
+    const params = route.post.parameters
+    return (
+      Array.isArray(params) &&
+      params.some(
+        (p) =>
+          object(p) &&
+          p.in === 'header' &&
+          typeof p.name === 'string' &&
+          p.name.toLowerCase() === 'idempotency-key'
+      )
+    )
   }
 
   async download(path: string) {
@@ -745,6 +770,7 @@ export class Client {
       )
     if (opts.body !== undefined)
       headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json'
+    if (opts.retryKey) headers['Idempotency-Key'] = opts.retryKey
     if (opts.revision) headers['If-Match'] = opts.revision
     const body =
       opts.body === undefined
@@ -752,10 +778,15 @@ export class Client {
         : opts.body instanceof Uint8Array
           ? new Uint8Array(opts.body)
           : JSON.stringify(opts.body)
+    const importTimeout =
+      path === '/imports/plans' || path === '/imports/runs'
+        ? 60000
+        : path === '/imports/websites'
+          ? 30000
+          : 15000
     const deadline = Math.min(
       opts.deadline ?? Infinity,
-      Date.now() +
-        (download ? 900000 : binary ? 120000 : path === '/imports/websites' ? 30000 : 15000)
+      Date.now() + (download ? 900000 : binary ? 120000 : importTimeout)
     )
     for (let attempt = 0; ; attempt++) {
       const remaining = deadline - Date.now()

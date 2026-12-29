@@ -459,7 +459,12 @@ if (process.platform === 'linux') {
       '--notify',
       'false',
     ]
-    const read = ['posts get "$POST_ID"', 'comments list "$POST_ID"']
+    const comments = 'comments list "$POST_ID" --fields id,content'
+    const read = [
+      'posts get "$POST_ID" --fields id,title,content,statusId,tags,ownerPrincipalId,attachments',
+      comments,
+    ]
+    const statuses = ['posts get "$POST_ID" --fields id,statusId', comments]
     const list = ['portal-invitations list --json --all --limit 100']
     for (const [http, args, suggestions, result] of [
       [404, ['portal-invitations', 'resend', invite], list],
@@ -467,10 +472,16 @@ if (process.platform === 'linux') {
       [404, update, read],
       [503, update, read],
       [200, update, read],
-      [503, batch, read],
-      [200, batch, read, { succeeded: [], failed: [] }],
-      [200, batch, read, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
-      [200, create, ['posts list']],
+      [503, batch, statuses],
+      [200, batch, statuses, { succeeded: [], failed: [] }],
+      [200, batch, statuses, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
+      [
+        200,
+        create,
+        [
+          'posts list --fields id,title,content,boardId,statusId,tags,authorName,attachments,createdAt',
+        ],
+      ],
       [503, ['exports', 'start'], ['exports list']],
       [409, ['exports', 'start'], ['exports list']],
     ]) {
@@ -691,6 +702,38 @@ async function profileFixture(t) {
   const { Profiles, verified } = await import(pathToFileURL(entry))
   return { Profiles, verified, cwd }
 }
+
+test(
+  'file profiles expose the key only to the matching client',
+  { skip: !process.getuid },
+  async (t) => {
+    const { Profiles, cwd } = await profileFixture(t)
+    const dir = join(cwd, 'saved')
+    const profiles = new Profiles(dir)
+    const key = 'qb_PRIVATE_CREDENTIAL'
+    const origin = 'https://team.example'
+    await profiles.saveLogin('work', {
+      origin,
+      key,
+      workspaceId: identity.workspaceId,
+      store: 'file',
+    })
+    const entry = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8')).profiles[0]
+    assert.equal(entry.key, key)
+    const state = await profiles.read()
+    assert.ok(!JSON.stringify(state).includes(key))
+    const selected = state.profiles[0]
+    assert.ok(!Object.hasOwn(selected, 'key'))
+    assert.ok(!JSON.stringify(await profiles.select('work')).includes(key))
+    for (const change of [
+      { origin: 'https://other.example' },
+      { handle: 'changed' },
+      { workspaceId: 'workspace_' + '0'.repeat(26) },
+    ])
+      await assert.rejects(profiles.clientFor({ ...selected, ...change }), { code: 'config_busy' })
+    assert.ok(!JSON.stringify(await profiles.forget('work')).includes(key))
+  }
+)
 
 test('key replacement commits one verified local entry and rejects an outdated selection', async (t) => {
   const { Profiles, cwd } = await profileFixture(t)
