@@ -140,13 +140,14 @@ export async function keyRow(keyId: string): Promise<Wire> {
   return row ?? null
 }
 
-/** Expect a v1 403 with this exact message. */
+/** Expect a v1 403 with the exact message and access requirements. */
 export async function expectForbidden(
   res: Awaited<ReturnType<APIRequestContext['get']>>,
-  message: string
+  message: string,
+  details: { requiredPermission?: string; requiredScope?: string; reason?: string }
 ): Promise<void> {
   const body = await expectJson(res, 403)
-  expect(body.error).toEqual({ code: 'FORBIDDEN', message })
+  expect(body.error).toEqual({ code: 'FORBIDDEN', message, details })
 }
 
 /** The roles.key support-api-fixtures.ts gives a custom role made by newTeammate(name). */
