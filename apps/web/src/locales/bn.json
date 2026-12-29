@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "একটি অ্যাপ্লিকেশন",
   "oauthDevice.ready.subtitle": "আপনার পরিচয়ে সাইন ইন করতে চায়",
   "oauthDevice.ready.codeLabel": "আপনার ডিভাইসে দেখানো কোড",
+  "oauthDevice.ready.requestedFrom": "অনুরোধ এসেছে: {device}",
   "oauthDevice.ready.warning": "শুধু তখনই অনুমোদন করুন, যদি আপনি নিজেই এটি শুরু করে থাকেন এবং কোডটি মিলে যায়। কোডটি যার কাছে থাকবে, তিনিই আপনার হয়ে কাজ করতে পারবেন।",
   "oauthDevice.ready.stayTitle": "সাইন ইন থাকুন",
   "oauthDevice.ready.stayHint": "আবার জিজ্ঞাসা না করেই {client}-কে অ্যাক্সেস রিফ্রেশ করতে দিন",

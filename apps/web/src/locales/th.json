@@ -2899,6 +2899,7 @@
   "oauthDevice.unnamedClient": "แอปพลิเคชัน",
   "oauthDevice.ready.subtitle": "ต้องการลงชื่อเข้าใช้ในนามของคุณ",
   "oauthDevice.ready.codeLabel": "รหัสที่แสดงบนอุปกรณ์ของคุณ",
+  "oauthDevice.ready.requestedFrom": "ส่งคำขอจาก: {device}",
   "oauthDevice.ready.warning": "อนุมัติเฉพาะเมื่อคุณเริ่มเองและรหัสตรงกัน ผู้ที่มีรหัสนี้สามารถดำเนินการในนามของคุณได้",
   "oauthDevice.ready.stayTitle": "ให้ลงชื่อเข้าใช้ต่อไป",
   "oauthDevice.ready.stayHint": "ให้ {client} ต่ออายุการเข้าถึงโดยไม่ต้องถามอีก",

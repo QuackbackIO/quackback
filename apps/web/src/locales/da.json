@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "En app",
   "oauthDevice.ready.subtitle": "vil logge ind som dig",
   "oauthDevice.ready.codeLabel": "Kode vist på din enhed",
+  "oauthDevice.ready.requestedFrom": "Anmodning fra: {device}",
   "oauthDevice.ready.warning": "Godkend kun, hvis du selv har startet dette, og koden passer. Den, der har koden, kan handle som dig.",
   "oauthDevice.ready.stayTitle": "Forbliv logget ind",
   "oauthDevice.ready.stayHint": "Lad {client} forny adgangen uden at spørge igen",

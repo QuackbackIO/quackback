@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "Uma aplicação",
   "oauthDevice.ready.subtitle": "pretende iniciar sessão em seu nome",
   "oauthDevice.ready.codeLabel": "Código apresentado no seu dispositivo",
+  "oauthDevice.ready.requestedFrom": "Pedido de: {device}",
   "oauthDevice.ready.warning": "Aprove apenas se foi o próprio a iniciar este processo e o código corresponder. Quem tiver o código pode agir em seu nome.",
   "oauthDevice.ready.stayTitle": "Manter sessão iniciada",
   "oauthDevice.ready.stayHint": "Permitir que {client} renove o acesso sem voltar a perguntar",

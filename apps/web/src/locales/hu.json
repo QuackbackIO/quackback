@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "Egy alkalmazás",
   "oauthDevice.ready.subtitle": "a nevedben szeretne bejelentkezni",
   "oauthDevice.ready.codeLabel": "Az eszközödön látható kód",
+  "oauthDevice.ready.requestedFrom": "Kérés erről az eszközről: {device}",
   "oauthDevice.ready.warning": "Csak akkor hagyd jóvá, ha te magad kezdeményezted, és a kód egyezik. Aki a kódot birtokolja, a nevedben járhat el.",
   "oauthDevice.ready.stayTitle": "Maradj bejelentkezve",
   "oauthDevice.ready.stayHint": "{client} újabb kérdés nélkül frissítheti a hozzáférést",

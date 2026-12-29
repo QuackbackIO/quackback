@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "Nimetu rakendus",
   "oauthDevice.ready.subtitle": "soovib sinu nimel sisse logida",
   "oauthDevice.ready.codeLabel": "Sinu seadmes näidatud kood",
+  "oauthDevice.ready.requestedFrom": "Taotlus seadmest: {device}",
   "oauthDevice.ready.warning": "Kiida heaks ainult siis, kui alustasid seda ise ja kood ühtib. Koodi omaja saab tegutseda sinu nimel.",
   "oauthDevice.ready.stayTitle": "Jää sisselogituks",
   "oauthDevice.ready.stayHint": "Luba, et {client} uuendaks ligipääsu ilma uuesti küsimata",

@@ -2790,6 +2790,7 @@
   "oauthDevice.unnamedClient": "Bir uygulama",
   "oauthDevice.ready.subtitle": "sizin adınıza giriş yapmak istiyor",
   "oauthDevice.ready.codeLabel": "Cihazınızda gösterilen kod",
+  "oauthDevice.ready.requestedFrom": "İsteğin geldiği cihaz: {device}",
   "oauthDevice.ready.warning": "Yalnızca bu işlemi kendiniz başlattıysanız ve kod eşleşiyorsa onaylayın. Kodu elinde bulunduran kişi sizin adınıza işlem yapabilir.",
   "oauthDevice.ready.stayTitle": "Oturumu açık tut",
   "oauthDevice.ready.stayHint": "{client} uygulaması erişimi tekrar sormadan yenileyebilsin",
