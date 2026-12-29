@@ -16,6 +16,18 @@ export const PrincipalIdSchema = z
   .regex(/^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
   .meta({ description: 'Principal ID', example: 'principal_01h455vb4pex5vsknk084sn02q' })
 
+export const replyIdempotencyKeyParam = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  required: false,
+  schema: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' },
+  description: 'Reuse this key when retrying the same reply.',
+} as const
+
+export const REPLY_IDEMPOTENCY_DESCRIPTION =
+  'With Idempotency-Key, retries by the same principal on this thread return the saved reply ' +
+  'with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.'
+
 export const cursorListParameters = [
   {
     name: 'strictCursor',
