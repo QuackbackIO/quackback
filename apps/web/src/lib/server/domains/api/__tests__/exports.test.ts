@@ -63,7 +63,7 @@ describe('workspace export API', () => {
         ['write:exports'],
         ...permissions.filter((p) => p !== missing)
       )
-      const denied = { code: 'FORBIDDEN' }
+      const denied = { code: 'FORBIDDEN', requiredPermission: missing }
       await expect(recentExports(narrowed)).rejects.toMatchObject(denied)
       await expect(exportDetails(narrowed, id)).rejects.toMatchObject(denied)
       await expect(startExport(narrowed, { workspaceId }, headers)).rejects.toMatchObject(denied)

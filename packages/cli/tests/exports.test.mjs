@@ -73,8 +73,8 @@ if (process.platform === 'linux') {
       send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
     )
     for (const [profile, server] of [
-      ['work', selected],
       ['work.', other],
+      ['work', selected],
     ])
       await cli(['auth', 'login', '--profile', profile, '--url', server.origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -207,6 +207,7 @@ test('a lost POST is never repeated and generic API commands cannot bypass works
   enabled = true
   const refused = await cli(start.slice(0, -1), { env, code: 3 })
   assert.equal(refused.error.code, 'confirmation_required')
+  assert.equal(refused.error.action, 'Start a workspace export')
   assert.match(refused.error.warnings[0], /private notes, messages and personal data/)
   assert.match(refused.error.warnings[1], /seven days/)
   assert.equal(writes, 0)
