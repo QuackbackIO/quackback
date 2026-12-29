@@ -19,10 +19,10 @@ import {
 import { deleteConnector, refreshConnector } from '../connectors.health'
 import {
   createConnectorOAuthProvider,
-  getValidConnectorAccessToken,
   finishConnectorOAuth,
   startConnectorOAuth,
 } from '../oauth-provider'
+import { getValidConnectorAccessToken } from '../connector-tokens'
 import type { DiscoveredMcpTool } from '../mcp-client'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 
@@ -60,6 +60,9 @@ vi.mock('@/lib/server/content/ssrf-guard', async (original) => ({
   }),
 }))
 
+const session = vi.hoisted(() => ({ check: vi.fn(async () => 'ok') }))
+vi.mock('@/lib/server/auth/callback-session', () => ({ checkCallbackSession: session.check }))
+
 // The two remote services are synthetic. The key, grant, signed state,
 // connector, permission checks and token writes use production code.
 const remote = vi.hoisted(() => ({
@@ -74,7 +77,7 @@ vi.mock('@modelcontextprotocol/sdk/client/auth.js', async (original) => ({
   ...(await original<typeof import('@modelcontextprotocol/sdk/client/auth.js')>()),
   auth: async (provider: OAuthClientProvider) => {
     const state = await provider.state!()
-    await provider.saveCodeVerifier('synthetic-code-verifier')
+    await provider.saveCodeVerifier('synthetic-code-verifier-' + state)
     const url = new URL(remote.authorizationEndpoint())
     url.searchParams.set('state', state)
     await provider.redirectToAuthorization(url)
@@ -178,6 +181,19 @@ describe.skipIf(!fixture.available)(
         expect(remote.discover).not.toHaveBeenCalled()
       }
     )
+    it.each(['auth_required', 'session_mismatch'])(
+      'does not store an account approved in another browser (%s)',
+      async (result) => {
+        const { authorize, principalId } = await start()
+        const finish = await authorize()
+        session.check.mockResolvedValueOnce(result)
+        expect((await finish()).headers.get('location')).toContain('oauth=error')
+        expect(session.check).toHaveBeenCalledWith(expect.any(Headers), principalId)
+        expect(remote.exchange).not.toHaveBeenCalled()
+        // Signing in as that teammate and returning still works.
+        expect((await finish()).headers.get('location')).toContain('oauth=connected')
+      }
+    )
     it('does not send the user to an HTTP consent page', async () => {
       const { authorize } = await start()
       remote.authorizationEndpoint.mockReturnValueOnce('http://authorization.example.test/login')
@@ -185,11 +201,15 @@ describe.skipIf(!fixture.available)(
       expect(remote.exchange).not.toHaveBeenCalled()
     })
     it('keeps a newer provider save when the URL, mode and assistants are unchanged', async () => {
-      const { row } = await start()
+      const { row, principalId } = await start()
+      const request = new Request('https://workspace.example.test/oauth/connector/callback')
+      const flow = { stage: 'finish', attempt: 'a'.repeat(48), initiator: { principalId } } as const
+      const started = createConnectorOAuthProvider(row, request, { ...flow, stage: 'start' })
+      await started.saveCodeVerifier('synthetic-code-verifier')
       const prior = await getConnector(row.id)
       const current = await getConnector(row.id)
-      const early = createConnectorOAuthProvider(prior!)
-      const late = createConnectorOAuthProvider(current!)
+      const early = createConnectorOAuthProvider(prior!, request, flow)
+      const late = createConnectorOAuthProvider(current!, request, flow)
       await early.saveTokens!({ access_token: 'current-synthetic-value', token_type: 'Bearer' })
       await expect(
         late.saveTokens!({ access_token: 'outdated-synthetic-value', token_type: 'Bearer' })

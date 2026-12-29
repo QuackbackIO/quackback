@@ -46,7 +46,7 @@ describe('connector callback address and state', () => {
       new Request('https://workspace.example.test/admin', {
         headers: { host: 'workspace.example.test', 'x-forwarded-proto': 'https' },
       }),
-      { attempt: 'a'.repeat(48), initiator: { principalId: 'principal_1' } }
+      { stage: 'start', attempt: 'a'.repeat(48), initiator: { principalId: 'principal_1' } }
     )
 
   it.each([

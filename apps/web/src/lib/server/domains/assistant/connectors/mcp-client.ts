@@ -8,8 +8,8 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { ConnectorReconnectRequiredError } from './connector-tokens'
 import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
 import {
@@ -23,7 +23,6 @@ const log = logger.child({ component: 'assistant-connectors-mcp' })
 export interface ConnectorMcpAuth {
   mode: 'none' | 'bearer' | 'oauth'
   bearerToken?: string
-  accessToken?: string
 }
 
 export interface DiscoveredMcpTool {
@@ -67,16 +66,15 @@ function serializeConnectorResult(value: unknown): ConnectorToolCallResult {
 }
 
 function authHeaders(auth: ConnectorMcpAuth): Record<string, string> {
-  const token =
-    auth.mode === 'bearer' ? auth.bearerToken : auth.mode === 'oauth' ? auth.accessToken : undefined
-  if (!token) return {}
-  return { Authorization: `Bearer ${token}` }
+  if (auth.mode !== 'bearer' || !auth.bearerToken) return {}
+  return { Authorization: `Bearer ${auth.bearerToken}` }
 }
 
 export async function openConnectorSession(input: {
   url: string
   auth: ConnectorMcpAuth
-  authProvider?: OAuthClientProvider
+  /** Sends the requests. An OAuth connector passes one that adds its token. */
+  fetch?: FetchLike
   transport?: Transport
 }): Promise<ConnectorMcpSession> {
   const client = new Client({ name: 'quackback-connectors', version: '1.0.0' })
@@ -84,8 +82,7 @@ export async function openConnectorSession(input: {
     input.transport ??
     new StreamableHTTPClientTransport(new URL(input.url), {
       requestInit: { headers: authHeaders(input.auth) },
-      fetch: safePinnedFetch,
-      authProvider: input.authProvider,
+      fetch: input.fetch ?? safePinnedFetch,
     })
   await client.connect(transport)
 
@@ -118,6 +115,7 @@ export async function openConnectorSession(input: {
           structured: result.structuredContent ?? undefined,
         })
       } catch (err) {
+        if (err instanceof ConnectorReconnectRequiredError) throw err
         log.warn({ err, tool: name }, 'connector tool call failed')
         return {
           ok: false,

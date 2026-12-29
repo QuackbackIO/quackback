@@ -25,8 +25,8 @@ import {
   type ConnectorToolDTO,
   type ConnectorUpdateInput,
 } from '@/lib/shared/assistant/connectors'
+import type { ConnectorSecrets } from './connector-secrets'
 import { applyCatalogDiff, groupForCachedTool, isNewTool } from './discovery'
-import { openConnectorSession } from './mcp-client'
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
 
 const log = logger.child({ component: 'assistant-connectors' })
@@ -46,18 +46,6 @@ function isUnauthorized(err: unknown): boolean {
 }
 
 export type ConnectorRow = typeof connectors.$inferSelect
-
-interface ConnectorSecrets {
-  bearerToken?: string
-  oauth?: {
-    accessToken?: string
-    refreshToken?: string
-    expiresAt?: string
-    clientId?: string
-    clientSecret?: string
-    tokenEndpoint?: string
-  }
-}
 
 function invalidConnector(error: unknown): never {
   return validationError('connector', error)
@@ -169,20 +157,8 @@ export async function discoverInto(
   row: Pick<ConnectorRow, 'id' | 'url' | 'authMode' | 'secrets' | 'tools' | 'toolPolicies'>,
   execDb: Executor
 ) {
-  const { getValidConnectorAccessToken, createConnectorOAuthProvider } =
-    await import('./oauth-provider')
-  const token = await getValidConnectorAccessToken(row as ConnectorRow, execDb)
-  const authProvider =
-    row.authMode === 'oauth' ? createConnectorOAuthProvider(row as ConnectorRow) : undefined
-  const session = await openConnectorSession({
-    url: row.url,
-    auth: {
-      mode: row.authMode,
-      bearerToken: row.authMode === 'bearer' ? (token ?? undefined) : undefined,
-      accessToken: row.authMode === 'oauth' ? (token ?? undefined) : undefined,
-    },
-    authProvider,
-  })
+  const { openRowSession } = await import('./connector-session')
+  const session = await openRowSession(row as ConnectorRow, execDb)
   try {
     const discovered = await session.listTools()
     return applyCatalogDiff(row.tools, discovered, row.toolPolicies)
