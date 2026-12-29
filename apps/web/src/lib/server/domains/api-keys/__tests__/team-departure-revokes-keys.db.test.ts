@@ -126,6 +126,19 @@ if (fixture.available) {
 }
 
 describe.skipIf(!fixture.available)('API keys end with team membership (real Postgres)', () => {
+  it('leaves another key’s service principal alone when revoking a departing teammate’s keys', async () => {
+    const { creator, manager, apiKey } = await seedAdminKey()
+    const other = await createApiKey({ name: 'Reader' }, manager.principalId)
+    await testDb
+      .update(apiKeys)
+      .set({ principalId: other.apiKey.principalId })
+      .where(eq(apiKeys.id, apiKey.id))
+
+    await leaveTeamSelf(creator.principalId)
+    expect((await keyRow(apiKey)).revokedAt).not.toBeNull()
+    expect(await keyRow(other.apiKey)).toEqual({ revokedAt: null, serviceRole: 'admin' })
+  })
+
   it('revokes the keys of a removed teammate, and re-adding them does not revive any', async () => {
     const { creator, manager, apiKey, token } = await seedAdminKey()
 

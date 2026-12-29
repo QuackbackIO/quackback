@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "एक ऐप्लिकेशन",
   "oauthDevice.ready.subtitle": "आपके रूप में साइन इन करना चाहता है",
   "oauthDevice.ready.codeLabel": "आपके डिवाइस पर दिखा कोड",
+  "oauthDevice.ready.requestedFrom": "अनुरोध इस डिवाइस से आया: {device}",
   "oauthDevice.ready.warning": "मंज़ूरी सिर्फ़ तभी दें जब यह आपने खुद शुरू किया हो और कोड मेल खाता हो। जिसके पास यह कोड है, वह आपकी तरह काम कर सकता है।",
   "oauthDevice.ready.stayTitle": "साइन इन रहें",
   "oauthDevice.ready.stayHint": "{client} को बिना दोबारा पूछे ऐक्सेस रीफ़्रेश करने दें",

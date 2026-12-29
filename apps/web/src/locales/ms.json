@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "Sebuah aplikasi",
   "oauthDevice.ready.subtitle": "ingin log masuk sebagai anda",
   "oauthDevice.ready.codeLabel": "Kod yang ditunjukkan pada peranti anda",
+  "oauthDevice.ready.requestedFrom": "Permintaan daripada: {device}",
   "oauthDevice.ready.warning": "Luluskan hanya jika anda sendiri yang memulakannya dan kod itu sepadan. Sesiapa yang memegang kod itu boleh bertindak sebagai anda.",
   "oauthDevice.ready.stayTitle": "Kekal log masuk",
   "oauthDevice.ready.stayHint": "Benarkan {client} memperbaharui akses tanpa bertanya lagi",
