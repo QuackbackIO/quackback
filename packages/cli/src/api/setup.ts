@@ -5,6 +5,7 @@ import { object, Problem, sanitize, usage, type Options, type Result } from '../
 import { confirm, readToken } from '../prompt'
 import { Client, originOf, uncertain } from './client'
 import { isId } from './types'
+import { previewNotice } from './preview'
 import { checkOperatorHost } from './login'
 
 function name(field: string, raw?: string) {
@@ -116,8 +117,8 @@ async function setup(opts: Options): Promise<Result> {
     if (opts.yes || opts.withToken) usage('Run --dry-run without --yes or --with-token.')
     return {
       data: { origin, ...input, keyFile: opts.out },
-      meta: { sent: false, warnings },
-      human: [summary, ...warnings, 'Preview only. No token read or request sent.'].join('\n'),
+      meta: { sent: false, warnings, notice: previewNotice },
+      human: [summary, ...warnings, previewNotice].join('\n'),
     }
   }
   await confirm(

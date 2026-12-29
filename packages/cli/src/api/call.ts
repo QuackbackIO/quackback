@@ -22,6 +22,7 @@ import { connectForRead, identity } from './identity'
 import { thread } from './thread'
 import { isId } from './types'
 import { prepareInputs } from './inputs'
+import { previewFields, previewNotice, previewTarget } from './preview'
 import { requestWarnings } from './notices'
 import { target } from './plans'
 import { configDir, connect, privateDirectory } from './profiles'
@@ -418,6 +419,7 @@ export async function call(
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
+      ...(await previewTarget(ep, path, opts)),
       ...(warnings.length ? { warnings } : {}),
       ...(postStatusChange(ep) && object(body) && body.statusId
         ? {
@@ -439,24 +441,27 @@ export async function call(
             uniqueAddresses: new Set(body.emails.map((v) => String(v).trim().toLowerCase())).size,
           }
         : {}),
-      ...(Object.keys(query).length ? { queryFields: Object.keys(query).sort() } : {}),
+      ...(Object.keys(query).length
+        ? { queryFields: Object.keys(query).sort(), query: previewFields(ep, query) }
+        : {}),
       ...(body instanceof Uint8Array
         ? { uploadBytes: body.byteLength, sha256: digest(body) }
         : body
-          ? { bodyFields: keys }
+          ? {
+              bodyFields: keys,
+              body: previewFields(ep, body, keys),
+            }
           : {}),
     }
     return {
       data,
-      // Keep the quoted profile placeholder copyable in a terminal.
-      ...(profile.flag && warnings.some((line) => line.includes(profile.flag))
-        ? {
-            human: [JSON.stringify({ ...data, warnings: undefined }, null, 2), ...warnings].join(
-              '\n'
-            ),
-          }
-        : {}),
+      human: [
+        JSON.stringify({ ...data, warnings: undefined }, null, 2),
+        ...warnings,
+        previewNotice,
+      ].join('\n'),
       meta: {
+        notice: previewNotice,
         offline: true,
         sent: false,
         scope: ep.scope,

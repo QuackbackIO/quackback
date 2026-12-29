@@ -333,6 +333,7 @@ export function kinds(schema: Schema): string[] {
 }
 export function longFlag(input: Input) {
   const types = kinds(input.schema)
+  if (types.includes('string') && types.includes('array')) return '--' + input.flag + ' <value>'
   const arg = input.schema.enum?.length
     ? 'value'
     : types.includes('boolean')
