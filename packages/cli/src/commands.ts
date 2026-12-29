@@ -17,6 +17,7 @@ import {
   searchOption,
   sourceOption,
   mapOption,
+  pageOptions,
   reportOption,
 } from './registry'
 
@@ -59,6 +60,7 @@ export function commands(root: Command): Spec[] {
       options: [
         sourceOption,
         mapOption,
+        ...pageOptions,
         ['--write-map <file>', 'Create a suggested mapping without overwriting a file'],
         ['--include-labels', 'Add source status and board labels to the private feedback map'],
         reportOption,
@@ -73,6 +75,8 @@ export function commands(root: Command): Spec[] {
         'source',
         'inventory',
         'readiness',
+        'omissions',
+        'sourceDrafts',
         'coverage',
         'mappings',
         'issueCounts',

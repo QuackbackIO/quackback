@@ -770,10 +770,15 @@ export class Client {
         : opts.body instanceof Uint8Array
           ? new Uint8Array(opts.body)
           : JSON.stringify(opts.body)
+    const importTimeout =
+      path === '/imports/plans' || path === '/imports/runs'
+        ? 60000
+        : path === '/imports/websites'
+          ? 30000
+          : 15000
     const deadline = Math.min(
       opts.deadline ?? Infinity,
-      Date.now() +
-        (download ? 900000 : binary ? 120000 : path === '/imports/websites' ? 30000 : 15000)
+      Date.now() + (download ? 900000 : binary ? 120000 : importTimeout)
     )
     for (let attempt = 0; ; attempt++) {
       const remaining = deadline - Date.now()

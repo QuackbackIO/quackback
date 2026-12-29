@@ -37,3 +37,15 @@ export function docusaurusPage(
   if (route === '..' || route.startsWith('../') || /[\\?#]/.test(route)) return
   return { sidebar, route, directory: slug ? slug.endsWith('/') || route === '.' : index }
 }
+
+// Literal paths can distinguish sibling collections under the same folder.
+// They are labels only. Never load the config or use a path to select files.
+export function collectionPaths(source: string, prefix: string) {
+  const paths = new Set<string>()
+  for (const match of source.matchAll(/\bpath["']?\s*:\s*(["'`])([^"'`\r\n]+)\1/g)) {
+    const value = match[2]!
+    if (!value.includes('..') && !value.startsWith('/'))
+      paths.add(path.join(prefix, value).replace(/\/$/, ''))
+  }
+  return paths
+}
