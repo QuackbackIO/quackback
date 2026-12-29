@@ -90,10 +90,10 @@ jobs:
         run: |
           # Compare the PR merge with its first parent before starting Postgres.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-            packages/cli scripts/pin-cli-api.mjs apps/web/scripts/cli-qa \
-            apps/web/scripts/create-ci-api-key.ts apps/web/src/routes/api/v1 \
-            apps/web/src/lib/server/domains/{api,api-keys} 'apps/web/src/lib/shared/api-key-*.ts' \
-            .github/workflows/ci.yml; then
+            packages ':!packages/widget' scripts bun.lock package.json apps/web/package.json \
+            apps/web/scripts apps/web/src/routes/api apps/web/src/lib/server \
+            apps/web/src/lib/shared .github/workflows/ci.yml; then
+            echo '::notice::Skipped the live CLI check. No server, package or CLI file changed.'
             exit 0
           fi
 
