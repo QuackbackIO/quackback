@@ -9,6 +9,7 @@ import { object, type Options, type RecordData } from '../result'
 import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
+import { removeComments } from './markdown-comments'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
@@ -117,33 +118,36 @@ function visibleText(node: Nodes): string {
   return ''
 }
 
-// The server reads a one-word footnote as a link definition. Escape that
-// definition so the label and note both survive as text. Work from parser
-// positions to leave code examples intact and preserve source line numbers.
-function articleMarkdown(scan: Scan, page: Page) {
-  const root = fromMarkdown(page.text)
-  if (!page.text.includes('<!--') && !page.text.includes('[^')) return root
+function articleMarkdown(scan: Scan, page: Page, offset: number) {
+  let root = fromMarkdown(page.text)
+  if (page.text.includes('<!--')) {
+    const result = removeComments(page.text, root)
+    if (result.line !== undefined) {
+      const file = page.name
+      const line = result.line + offset
+      page.unsupported.add('HTML comment')
+      scan.count('htmlBlocks')
+      scan.issue(
+        'warning',
+        'html_comment',
+        `Remove the HTML comment on line ${line}.`,
+        { file, line },
+        file
+      )
+      return
+    }
+    root = result.root
+    page.text = result.text
+  }
+  // Escape one-word footnote definitions so the server keeps them as text.
+  if (!page.text.includes('[^')) return root
   const stack: Nodes[] = [root]
   const parts: string[] = []
-  const separators = new Set<Nodes>()
   let cursor = 0
   while (stack.length) {
     const node = stack.pop()!
     const start = node.position?.start.offset
     if (start === undefined) continue
-    if (node.type === 'html' && node.value.trimStart().startsWith('<!--')) {
-      // A block node can contain several comments and trailing markup.
-      const raw = page.text.slice(start, node.position?.end.offset)
-      const comments = /\s*<!--[\s\S]*?-->/gy
-      let match
-      while ((match = comments.exec(raw))) {
-        const end = start + comments.lastIndex
-        parts.push(page.text.slice(cursor, start + match.index))
-        if (!match.index && separators.has(node)) parts.push('<!-- -->')
-        parts.push(match[0].replace(/[^\r\n]/g, ''))
-        cursor = end
-      }
-    }
     const note = node.type === 'definition' && node.identifier.startsWith('^')
     if (note) {
       parts.push(page.text.slice(cursor, start), '\\')
@@ -152,17 +156,7 @@ function articleMarkdown(scan: Scan, page: Page) {
     if (note || (node.type === 'text' && /\[\^[^\]\r\n]+\]/.test(node.value)))
       scan.coverage.footnotes = 'Footnotes appear as plain text without links or numbering.'
     if ('children' in node)
-      for (let i = node.children.length - 1; i >= 0; i--) {
-        const child = node.children[i]!
-        const next = node.children[i + 1]
-        if (
-          child.type === 'html' &&
-          node.children[i - 1]?.type === 'list' &&
-          (next?.type === 'list' || next?.type === 'code' || next?.type === 'html')
-        )
-          separators.add(child)
-        stack.push(child)
-      }
+      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
   }
   if (!parts.length) return root
   page.text = parts.join('') + page.text.slice(cursor)
@@ -208,7 +202,8 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
   const notes = page.mkdocsOptions?.footnotes
     ? footnoteLabels(page.text.split(/\r\n|\r|\n/))
     : undefined
-  const root = articleMarkdown(scan, page)
+  const root = articleMarkdown(scan, page, offset)
+  if (!root) return
   const lines = page.text.split(/\r\n|\r|\n/)
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
@@ -241,8 +236,6 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
   const codeLines = new Set<number>()
   const headingIds = new Set<number>()
   const normalized: string[] = []
-  let separator: string | undefined
-  let lowered = false
   let cursor = 0
   let firstHeading = ''
   const visited = new Set<string>()
@@ -300,7 +293,7 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
           page.text.slice(start, start + node.depth) !== '#'.repeat(node.depth)
         )
           throw Error()
-        if (!lowered)
+        if (!normalized.length)
           scan.issue(
             'warning',
             'heading_depth',
@@ -309,7 +302,6 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
             file
           )
         scan.count('loweredHeadings')
-        lowered = true
         normalized.push(page.text.slice(cursor, start), '###')
         cursor = start + node.depth
       }
@@ -404,14 +396,6 @@ function markdown(scan: Scan, page: Page, framework: string, skipUnsupported: bo
     } else if (node.type === 'code') {
       scan.count('codeBlocks')
       for (let n = line; n <= (node.position?.end.line ?? line) + offset; n++) codeLines.add(n)
-    } else if (node.type === 'html' && node.value.trim() === '<!-- -->') {
-      // Blank lines alone let the editor fold a following list or code block
-      // into the list. An unused link definition separates them invisibly.
-      separator ??= '[qb-' + digest(page.text).slice(0, 16) + ']: <>'
-      const { start, end } = node.position!
-      const prefix = lines[start.line - 1]!.slice(0, start.column - 1)
-      normalized.push(page.text.slice(cursor, start.offset), '\n', prefix, separator)
-      cursor = end.offset!
     } else if (node.type === 'html') {
       scan.count('htmlBlocks')
       // CommonMark can return separate opening and closing nodes, including
@@ -1044,7 +1028,7 @@ function inspectPages(scan: Scan, opts: Options) {
           docsRoot: docsPrefix || '.',
         }
         if (!hasDocsRoot) route(stem, page)
-      } else
+      } else if (!page.skipped)
         scan.issue(
           'incomplete',
           'unsupported_document_route',

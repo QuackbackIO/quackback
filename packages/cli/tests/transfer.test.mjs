@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fromMarkdown } from 'mdast-util-from-markdown'
 import { mock, sandbox } from './helpers.mjs'
 import { zip } from './zip.mjs'
 
@@ -2139,30 +2138,69 @@ test('comments stay private and footnotes survive as text, including single-word
   assert.ok(record.content.includes('[^more]: Some words here.'))
 })
 
-test('removing block comments keeps separate lists and indented code', async (t) => {
+test('safe HTML comments leave the surrounding Markdown and source lines intact', async (t) => {
   const { file, cli, env, state } = await manual(t, 0)
   const source =
-    '# Steps\n\n- One\n\n<!-- -->\n\n- Two\n<!-- -->\n- Three\n\n<!-- private -->\n\n    sample'
+    '<!-- top -->\n# Steps\n\nOne<!-- inline --> two.\n<!-- between\nparagraphs -->\nThree.\n<!-- before -->\n- Four'
   await file('manual/steps.md', source)
   await cli(planArticles, { env })
   const [record] = state.selected.records
-  const blocks = (text) =>
-    fromMarkdown(text).children.filter((node) => node.type !== 'html' && node.type !== 'definition')
-  const structure = (text) =>
-    JSON.stringify(blocks(text), (key, value) => (key === 'position' ? undefined : value))
-  assert.deepEqual(
-    blocks(source).map((node) => node.type),
-    ['heading', 'list', 'list', 'list', 'code']
-  )
-  assert.equal(structure(record.content), structure(source))
-  assert.doesNotMatch(record.content, /<!--|private/)
-  assert.deepEqual(record.links, [])
+  assert.equal(record.content, '\n# Steps\n\nOne two.\n\n\nThree.\n\n- Four')
   const broken = source + '\n\n[Missing](missing.md)'
   await file('manual/steps.md', broken)
   const { data } = await cli(inspectArticles, { env, code: 1 })
   assert.equal(
     data.issues.find((issue) => issue.code === 'broken_link').line,
     broken.split('\n').length
+  )
+})
+
+test('unsafe HTML comments are reported by source line and skipped only on request', async (t) => {
+  const { file, cli, env, state } = await manual(t, 1)
+  const pages = [
+    ['code', '- One\n\n<!-- private -->\n\n    sample', 6],
+    ['heading', '# Title <!-- private -->', 4],
+    ['item', '- One <!-- private --> two', 4],
+    ['lists', '- One\n\n<!-- -->\n\n- Two', 6],
+    ['mixed', '<div>\n<!-- private -->\n</div>', 5],
+    ['paragraph', '- One\n\n<!-- private -->\n\n  Two', 6],
+    ['quote', '> <!-- private\n> note -->\n> Two', 4],
+    ['structure', '<!-- top -->\n#<!-- private --> Title', 5],
+    ['trailing', '<!-- private --> Visible', 4],
+  ]
+  const omissions = []
+  for (const [name, body] of pages) {
+    await file('manual/' + name + '.md', '---\ntitle: Steps\n---\n' + body)
+    omissions.push({ file: name + '.md', reasons: ['HTML comment'] })
+  }
+  const { data, meta } = await cli(inspectArticles, { env })
+  assert.deepEqual(data.omissions, omissions)
+  assert.equal(meta.planning.status, 'needs_review')
+  for (const [name, , line] of pages) {
+    const issue = data.issues.find((item) => item.file === name + '.md')
+    assert.equal(issue.line, line, name)
+    assert.match(issue.message, new RegExp('remove.*comment.*line ' + line, 'i'))
+  }
+  assert.doesNotMatch(JSON.stringify(data), /private/)
+  await cli(planArticles, { env, code: 1 })
+  const plan = await cli([...planArticles, '--skip-unsupported-pages'], { env })
+  assert.deepEqual(plan.meta.omissions, omissions)
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 1']
+  )
+})
+
+test('a bad Docusaurus slug on a skipped page does not stop the plan', async (t) => {
+  const { file, cli, env, state } = await manual(t, 0)
+  await file('manual/docusaurus.config.js', 'module.exports = {}')
+  await file('manual/docs/start.md', '# Start')
+  await file('manual/docs/old.md', '---\nslug: ../../elsewhere\n---\n![Dot](dot.png)')
+  const plan = await cli([...planArticles, '--skip-unsupported-pages'], { env })
+  assert.deepEqual(plan.meta.omissions, [{ file: 'docs/old.md', reasons: ['Image'] }])
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Start']
   )
 })
 

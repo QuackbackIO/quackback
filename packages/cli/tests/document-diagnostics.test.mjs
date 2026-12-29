@@ -175,7 +175,7 @@ test('adjacent comments never hide markup and code examples remain literal', asy
   assert.equal(checked.data.inventory.htmlBlocks, undefined)
   await file('manual/two.md', '# More\n\n<!-- hidden --> <b>Visible</b>')
   const blocked = await cli(inspect)
-  assert.deepEqual(blocked.data.omissions, [{ file: 'two.md', reasons: ['Raw HTML'] }])
+  assert.deepEqual(blocked.data.omissions, [{ file: 'two.md', reasons: ['HTML comment'] }])
 })
 
 test('accepting page omissions cannot waive ordinary broken links or unrelated source problems', async (t) => {

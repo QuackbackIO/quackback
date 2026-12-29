@@ -506,7 +506,7 @@ Select one version in the main workspace language. Resolve internal links within
 
 Check `data.omissions` before planning a local import. Adjust the selection or use `--allow-excluded-pages` to leave out the listed files and folders. Use `--skip-unsupported-pages` to leave out the listed pages with images, HTML, components or dynamic content. Use the same flags for `import inspect` and `import plan` or `docs plan`. Fix links to skipped pages before planning. The private plan and apply receipt list the omissions. Local filenames stay on your machine, so keep the receipt alongside the verification report.
 
-All imported articles start as drafts. Check `data.sourceDrafts` for pages marked `draft: true` at the source. Footnotes appear as plain text. HTML comments are removed.
+All imported articles start as drafts. Check `data.sourceDrafts` for pages marked `draft: true` at the source. Footnotes appear as plain text. The reader removes HTML comments only when it can preserve the Markdown structure. Remove any comments flagged during inspection or use `--skip-unsupported-pages` to leave those pages out.
 
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
 
