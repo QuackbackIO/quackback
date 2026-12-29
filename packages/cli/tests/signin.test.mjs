@@ -384,13 +384,20 @@ test('logout rejects --revoke with --local-only before removing anything', posix
 
 for (const status of [200, 401, 404, 405, 406]) {
   test('logout contacts the server before removing the profile on ' + status, linux, async (t) => {
-    const { calls, login, run, profiles } = await workspace(t, async (_, send) => {
+    const { calls, login, run, profiles } = await workspace(t, async ({ url }, send) => {
       assert.equal(JSON.parse(await readFile(profiles, 'utf8')).profiles.length, 1)
+      // An older server describes its own operations.
+      if (url.pathname === '/api/v1/openapi/json')
+        return send({
+          openapi: '3.1.0',
+          info: { title: 'Quackback API', version: '0.18.0' },
+          paths: { '/me': { get: {} } },
+        })
       send(status === 200 ? { data: { revoked: true } } : { error: { message: key } }, status)
     })
     await login()
     const { data } = await run(revoke)
-    assert.equal(calls.length, 3)
+    assert.equal(calls.length, status >= 404 ? 4 : 3)
     assert.equal(calls[1].url.pathname, '/api/v1/me')
     assert.equal(calls[2].url.pathname, '/api/v1/me/key')
     assert.equal(calls[2].method, 'DELETE')
@@ -402,7 +409,11 @@ for (const status of [200, 401, 404, 405, 406]) {
         data.message,
         /server rejected this key.*revocation could not be confirmed.*personal API keys in workspace settings/i
       )
-    if (status >= 404) assert.match(data.message, /still works.*settings/i)
+    if (status >= 404) {
+      assert.equal(calls[3].url.pathname, '/api/v1/openapi/json')
+      assert.equal(calls[3].headers.authorization, undefined)
+      assert.match(data.message, /still works.*settings/i)
+    }
     assert.deepEqual((await run(['auth', 'list'])).data, [])
   })
 }
