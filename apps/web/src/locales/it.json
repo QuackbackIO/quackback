@@ -2753,6 +2753,7 @@
   "oauthDevice.unnamedClient": "Un’applicazione",
   "oauthDevice.ready.subtitle": "vuole accedere a tuo nome",
   "oauthDevice.ready.codeLabel": "Codice mostrato sul tuo dispositivo",
+  "oauthDevice.ready.requestedFrom": "Richiesta da: {device}",
   "oauthDevice.ready.warning": "Approva solo se hai avviato tu questa procedura e il codice corrisponde. Chi possiede il codice può agire a tuo nome.",
   "oauthDevice.ready.stayTitle": "Mantieni l’accesso",
   "oauthDevice.ready.stayHint": "Consenti a {client} di rinnovare l’accesso senza chiederlo di nuovo",

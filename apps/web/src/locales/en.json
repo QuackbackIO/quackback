@@ -2846,6 +2846,7 @@
   "oauthDevice.unnamedClient": "An application",
   "oauthDevice.ready.subtitle": "wants to sign in as you",
   "oauthDevice.ready.codeLabel": "Code shown on your device",
+  "oauthDevice.ready.requestedFrom": "Requested from: {device}",
   "oauthDevice.ready.warning": "Approve only if you started this yourself and the code matches. Whoever holds the code can act as you.",
   "oauthDevice.ready.stayTitle": "Stay signed in",
   "oauthDevice.ready.stayHint": "Let {client} refresh access without asking again",
