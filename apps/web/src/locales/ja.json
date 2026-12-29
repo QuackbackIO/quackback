@@ -4625,7 +4625,7 @@
   "admin.shell.errorNotice.code.connectorUrlInvalid": "MCPサーバーのHTTPSのURLを入力してください",
   "admin.shell.errorNotice.code.connectorBearerRequired": "このサーバーのBearerトークンを入力してください。",
   "admin.shell.errorNotice.code.connectorDuplicateSlug": "似た名前のコネクターがすでにあります。別の名前を選んでください。",
-  "admin.shell.errorNotice.code.connectorOauthReady": "このコネクターはすでに認可されています。",
+  "admin.shell.errorNotice.code.connectorRegistrationUnsupported": "このサーバーはアプリの自動登録に対応していません。アクセストークンが提供されている場合は、代わりに Bearer トークンで接続してください。",
   "admin.shell.errorNotice.code.skillDuplicateName": "この名前はすでに別のスキルで使用されています。別の名前を選んでください。",
   "admin.shell.errorNotice.code.managedSetting": "このAIエージェントの設定は、デプロイ構成で管理されています。",
   "admin.shell.errorNotice.code.tierLimitExceeded": "現在のプランではこの操作はできません。続けるにはアップグレードしてください。",
