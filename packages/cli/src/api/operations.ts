@@ -52,7 +52,7 @@ const data: Flags[number] = [
 ]
 const retryKey: Flags[number] = [
   '--retry-key <key>',
-  'Ticket and conversation replies and notes get a new key by default. On supported servers, reply keys last 24 hours. Changing the text or files sends a new reply. Notes can be sent again.',
+  'Repeat a reply without sending it twice: use the same key, text and files within 24 hours on a supported server. Each reply gets a new key by default. Notes are not protected and can be sent twice.',
 ]
 const query: Flags[number] = [
   '--query <json>',
