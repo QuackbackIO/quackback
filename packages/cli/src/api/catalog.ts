@@ -306,6 +306,14 @@ export function inputs(ep: Endpoint) {
   }
   return all
 }
+export function threadMessage(ep: Endpoint) {
+  return (
+    ep.key === 'POST /tickets/{ticketId}/reply' ||
+    ep.key === 'POST /tickets/{ticketId}/note' ||
+    ep.key === 'POST /conversations/{conversationId}/reply' ||
+    ep.key === 'POST /conversations/{conversationId}/note'
+  )
+}
 export function postStatusChange(ep: Endpoint) {
   return ep.key === 'PATCH /posts/{postId}' || ep.key === 'POST /posts/bulk-status'
 }
