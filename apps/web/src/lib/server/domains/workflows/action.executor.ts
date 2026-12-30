@@ -788,11 +788,14 @@ export async function applyAction(
           action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate')
         )
       } catch (err) {
-        // The value already there stands and the customer's answer is not saved.
-        // That is a decision, not a failure, so the workflow carries on.
-        const kept = err instanceof ValidationError && err.code === CUSTOMER_ATTRIBUTE_LOCKED_CODE
-        if (action.src !== 'customer' || !kept) throw err
-        return label(`kept ${action.key}`)
+        // The customer answered, but the field already has a value or was
+        // archived since. Their answer is not saved, and they still get the rest
+        // of the workflow.
+        const unsaved =
+          err instanceof ValidationError &&
+          (err.code === CUSTOMER_ATTRIBUTE_LOCKED_CODE || err.code === 'ATTRIBUTE_ARCHIVED')
+        if (action.src !== 'customer' || !unsaved) throw err
+        return label(`${action.key} not changed`)
       }
       return label(`set ${action.key}`)
     case 'send_webhook': {

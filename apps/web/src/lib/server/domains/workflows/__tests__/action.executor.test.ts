@@ -617,21 +617,24 @@ describe('applyAction', () => {
     )
   })
 
-  it('carries on when the team already filled the field a customer answered', async () => {
-    const locked = new ValidationError('ATTRIBUTE_LOCKED', 'already set')
-    const action = { type: 'set_attribute', key: 'plan', value: 'Pro' } as const
-    setConversationAttribute.mockRejectedValueOnce(locked)
-    await expect(applyAction({ ...action, src: 'customer' }, ctx)).resolves.toEqual({
-      label: 'kept plan',
-    })
+  it.each(['ATTRIBUTE_LOCKED', 'ATTRIBUTE_ARCHIVED'])(
+    'carries on when a customer answer cannot be saved: %s',
+    async (code) => {
+      const refused = new ValidationError(code, 'refused')
+      const action = { type: 'set_attribute', key: 'plan', value: 'Pro' } as const
+      setConversationAttribute.mockRejectedValueOnce(refused)
+      await expect(applyAction({ ...action, src: 'customer' }, ctx)).resolves.toEqual({
+        label: 'plan not changed',
+      })
 
-    // Any other refusal, or the same one for a step's own value, still fails.
-    setConversationAttribute.mockRejectedValueOnce(locked)
-    await expect(applyAction(action, ctx)).rejects.toBe(locked)
-    const invalid = new ValidationError('VALIDATION_ERROR', 'expects a number')
-    setConversationAttribute.mockRejectedValueOnce(invalid)
-    await expect(applyAction({ ...action, src: 'customer' }, ctx)).rejects.toBe(invalid)
-  })
+      // Any other refusal, or the same one for a step's own value, still fails.
+      setConversationAttribute.mockRejectedValueOnce(refused)
+      await expect(applyAction(action, ctx)).rejects.toBe(refused)
+      const invalid = new ValidationError('VALIDATION_ERROR', 'expects a number')
+      setConversationAttribute.mockRejectedValueOnce(invalid)
+      await expect(applyAction({ ...action, src: 'customer' }, ctx)).rejects.toBe(invalid)
+    }
+  )
 
   it('propagates a service failure to the caller', async () => {
     setConversationStatus.mockRejectedValueOnce(new Error('boom'))

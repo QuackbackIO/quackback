@@ -493,7 +493,7 @@ test(
 )
 
 test(
-  'each kind of answer is saved, and a field the team already filled does not stop the workflow',
+  'a field the team filled or archived while the customer answers does not stop the workflow',
   { tag: '@core' },
   async ({ page, marker, request }) => {
     await app.start(request)
@@ -537,6 +537,9 @@ test(
         await submit.click()
 
         await expect(page.getByText('When do you renew?', { exact: true })).toBeVisible()
+        // The field is archived while the customer is answering it.
+        await supportDb()`UPDATE conversation_attribute_definitions SET archived_at = now()
+          WHERE key = ${renewal}`
         await page.locator('input[type=date]:visible').fill('2027-03-01')
         await submit.click()
 
@@ -561,7 +564,7 @@ test(
         }).toMatchObject({
           state: 'done',
           company: { v: 'Acme', src: 'customer' },
-          renewal: { v: '2027-03-01', src: 'customer' },
+          renewal: undefined,
           plan: { v: 'opt_pro', src: 'teammate' },
           transcript: [
             marker,
