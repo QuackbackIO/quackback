@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Node } from '@typescript/typescript6'
 import { expect, test } from '../../support/fixtures'
+import { apiFor } from '../../support/api-client'
 import { keyApi } from '../../product/api-rest-keys'
 import { client, type Method } from '../../product/rest-journeys'
 
@@ -527,9 +528,18 @@ for (const [scope, table] of Object.entries(routes)) {
         kind: 'personal',
         scopes: [scope === 'read:article' ? 'read:chat' : 'read:article'],
       })
-      const api = client(key)
+      const contexts = [key.api]
+      let api = client(key)
+      let sent = 0
       try {
         for (const line of table.trim().split('\n')) {
+          if (sent >= 80) {
+            const next = await apiFor(playwright, baseURL, key.key)
+            contexts.push(next)
+            api = client({ ...key, api: next })
+            sent = 0
+          }
+          sent++
           const [method, path, permission] = line.split(' ')
           await test.step(line, async () => {
             await api.refused(
@@ -543,7 +553,7 @@ for (const [scope, table] of Object.entries(routes)) {
         }
       } finally {
         await api.remove('me/key')
-        await key.api.dispose()
+        for (const ctx of contexts) await ctx.dispose()
       }
     }
   )
