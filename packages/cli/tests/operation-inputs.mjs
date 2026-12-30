@@ -100,7 +100,6 @@ const examples = {
   address: 'support@example.test',
   senderName: 'Help desk',
   forwardingTarget: 'inbox@example.test',
-  reviewId: 'da71bfaa-71da-461f-93a4-d987225b2cda',
   purposeId: 'feedback.new_comment',
   locale: 'fr',
   slug: 'new',
