@@ -28,7 +28,8 @@ export async function readFileBytes(path: string, cap: number, snapshot?: Stats)
       throw new Problem('invalid_file', 'The file changed while being opened.')
     if (
       current.ino !== original.ino ||
-      current.dev !== original.dev ||
+      // Older Node versions report two different device numbers on Windows.
+      (process.platform !== 'win32' && current.dev !== original.dev) ||
       (snapshot && (current.uid !== snapshot.uid || current.mode !== snapshot.mode))
     )
       throw new FileReplaced()
