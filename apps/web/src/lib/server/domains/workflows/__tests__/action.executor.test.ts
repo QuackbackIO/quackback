@@ -84,6 +84,7 @@ vi.mock('@/lib/server/domains/conversation/conversation-tag.service', () => ({
 vi.mock('@/lib/server/domains/sla/sla.service', () => ({ applySlaToConversation }))
 vi.mock('@/lib/server/domains/sla/ticket-sla.service', () => ({ applySlaToTicket }))
 vi.mock('@/lib/server/domains/conversation-attributes/set-attribute.service', () => ({
+  CUSTOMER_ATTRIBUTE_LOCKED_CODE: 'ATTRIBUTE_LOCKED',
   setConversationAttribute,
 }))
 vi.mock('@/lib/server/domains/assistant/assistant.principal', () => ({ ensureAssistantPrincipal }))
@@ -614,6 +615,22 @@ describe('applyAction', () => {
       'visitor@example.com',
       'customer' // NOT 'workflow', despite the service actor
     )
+  })
+
+  it('carries on when the team already filled the field a customer answered', async () => {
+    const locked = new ValidationError('ATTRIBUTE_LOCKED', 'already set')
+    const action = { type: 'set_attribute', key: 'plan', value: 'Pro' } as const
+    setConversationAttribute.mockRejectedValueOnce(locked)
+    await expect(applyAction({ ...action, src: 'customer' }, ctx)).resolves.toEqual({
+      label: 'kept plan',
+    })
+
+    // Any other refusal, or the same one for a step's own value, still fails.
+    setConversationAttribute.mockRejectedValueOnce(locked)
+    await expect(applyAction(action, ctx)).rejects.toBe(locked)
+    const invalid = new ValidationError('VALIDATION_ERROR', 'expects a number')
+    setConversationAttribute.mockRejectedValueOnce(invalid)
+    await expect(applyAction({ ...action, src: 'customer' }, ctx)).rejects.toBe(invalid)
   })
 
   it('propagates a service failure to the caller', async () => {

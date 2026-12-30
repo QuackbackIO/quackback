@@ -111,7 +111,10 @@ import * as conversationService from '@/lib/server/domains/conversation/conversa
 import * as tagService from '@/lib/server/domains/conversation/conversation-tag.service'
 import { applySlaToConversation } from '@/lib/server/domains/sla/sla.service'
 import { applySlaToTicket } from '@/lib/server/domains/sla/ticket-sla.service'
-import { setConversationAttribute } from '@/lib/server/domains/conversation-attributes/set-attribute.service'
+import {
+  CUSTOMER_ATTRIBUTE_LOCKED_CODE,
+  setConversationAttribute,
+} from '@/lib/server/domains/conversation-attributes/set-attribute.service'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
 import {
   isConversationRated,
@@ -130,7 +133,7 @@ import {
   resolveReplyTime,
   type ReplyTime,
 } from '@/lib/shared/widget/reply-time'
-import { ConflictError, NotFoundError } from '@/lib/shared/errors'
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import * as ticketService from '@/lib/server/domains/tickets/ticket.service'
 import {
   resolveTicketTypeForCreate,
@@ -777,12 +780,20 @@ export async function applyAction(
       // Provenance: an explicit src (the graph walker's collect resume) wins;
       // otherwise it follows the actor — the engine's synthetic service actor
       // is a workflow write, a human actor (macro) is the invoking teammate.
-      await setConversationAttribute(
-        { conversationId },
-        action.key,
-        action.value,
-        action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate')
-      )
+      try {
+        await setConversationAttribute(
+          { conversationId },
+          action.key,
+          action.value,
+          action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate')
+        )
+      } catch (err) {
+        // The value already there stands and the customer's answer is not saved.
+        // That is a decision, not a failure, so the workflow carries on.
+        const kept = err instanceof ValidationError && err.code === CUSTOMER_ATTRIBUTE_LOCKED_CODE
+        if (action.src !== 'customer' || !kept) throw err
+        return label(`kept ${action.key}`)
+      }
       return label(`set ${action.key}`)
     case 'send_webhook': {
       // EVENTING-V2 WO-10: outbound webhook action. Delivered through safeFetch
