@@ -15,6 +15,7 @@ const entry = (n: number) => ({
 let items = [entry(1)]
 let nextCursor: string | null = null
 let serverTime: string | undefined
+let listCalls = 0
 const auth: { user: { id: string } | null; identityResolved: boolean } = {
   user: null,
   identityResolved: true,
@@ -29,7 +30,10 @@ vi.mock('../widget-auth-provider', () => ({
 }))
 vi.mock('@/lib/client/widget-auth', () => ({ getWidgetAuthHeaders: () => ({}) }))
 vi.mock('@/lib/server/functions/widget/changelog', () => ({
-  widgetListPublicChangelogsFn: () => Promise.resolve({ items, nextCursor, serverTime }),
+  widgetListPublicChangelogsFn: () => {
+    listCalls++
+    return Promise.resolve({ items, nextCursor, serverTime })
+  },
   widgetListChangelogCategoriesFn: () => Promise.resolve([]),
 }))
 
@@ -40,6 +44,7 @@ beforeEach(() => {
   items = [entry(1)]
   nextCursor = null
   serverTime = undefined
+  listCalls = 0
   auth.user = null
   auth.identityResolved = true
 })
@@ -69,6 +74,26 @@ it('badges an entry published later for a visitor who never opened the Changelog
   items = [entry(2), entry(1)]
   await act(() => qc.invalidateQueries())
   await waitFor(() => expect(result.current.unread).toBe(1))
+})
+
+it('looks for a new entry every ten minutes, not every minute', async () => {
+  vi.useFakeTimers()
+  try {
+    const { wrapper } = setup()
+    const { result, unmount } = renderHook(() => useChangelogUnread(true), { wrapper })
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(listCalls).toBe(1)
+
+    items = [entry(2), entry(1)]
+    await act(() => vi.advanceTimersByTimeAsync(9 * 60_000))
+    expect(listCalls).toBe(1)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(listCalls).toBe(2)
+    expect(result.current.unread).toBe(1)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('reads and writes no marker until the identity round trip settles', async () => {
