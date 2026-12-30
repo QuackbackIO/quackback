@@ -11,7 +11,7 @@ import {
   type Result,
 } from '../result'
 import { validDate } from '../import/relationships'
-import { catalog, inputs, longFlag } from './catalog'
+import { catalog, inputs, longFlag, type Endpoint } from './catalog'
 import { prepareInputs } from './inputs'
 import { checkRead } from './contract'
 import { connectForRead } from './identity'
@@ -366,6 +366,18 @@ function queryOf(r: Resource, opts: Options) {
   if (opts.from) query.dateFrom = opts.from
   if (opts.to) query.dateTo = opts.to
   return query
+}
+
+export function visibleFields(get: Endpoint, fields: readonly string[]) {
+  const resource = resources.find((r) => r.path === get.template)
+  const available = resource?.listFields ?? get.fields
+  const id = available.includes('id') ? 'id' : 'principalId'
+  const selected = new Set<string>()
+  for (const name of [id, ...fields]) {
+    const field = available.includes(name) ? name : name.replace(/Id(s?)$/, '$1')
+    if (available.includes(field) && !get.privateFields?.includes(field)) selected.add(field)
+  }
+  return [...selected]
 }
 
 function localizedColumns(r: Resource) {

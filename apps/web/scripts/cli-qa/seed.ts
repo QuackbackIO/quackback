@@ -464,9 +464,6 @@ if (name.startsWith('cloud') || name === 'selfbilling' || name === 'oplimits') {
   keys.billing = (
     await createApiKey({ name: 'Personal billing', scopes: ['write:billing'] }, authorId)
   ).plainTextKey
-  keys.otherBilling = (
-    await createApiKey({ name: 'Other personal billing', scopes: ['write:billing'] }, authorId)
-  ).plainTextKey
   keys.readBilling = (
     await createApiKey({ name: 'Billing reader', scopes: ['read:billing'] }, authorId)
   ).plainTextKey
@@ -491,7 +488,7 @@ if (name.startsWith('cloud')) {
     subscriptionStatus: paid ? 'active' : null,
     trialStartedAt: null,
     trialExpiresAt: null,
-    entitlements: { hideBranding: name === 'cloudbranded' },
+    entitlements: { hideBranding: false },
     freeLimits: { ...limits, maxBoards: 1 },
     planLimits: limits,
     planLimitsExpireAt: null,
