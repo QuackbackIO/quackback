@@ -20,7 +20,7 @@ import {
   releaseHookDelivery,
 } from '../hook-idempotency'
 import { EVENTS_LEASE_MS, RetryAfterError } from '@/lib/server/jobs/definitions'
-import { db, webhooks, eq } from '@/lib/server/db'
+import { db, webhooks, events, eq } from '@/lib/server/db'
 import { decryptWebhookSecret } from '@/lib/server/domains/webhooks/encryption'
 import { webhookSignatureHeaders } from '@/lib/server/domains/webhooks/signing'
 import { logger } from '@/lib/server/logger'
@@ -78,11 +78,8 @@ export const webhookHook: HookHandler = {
     // A confirmed send survives losing the queue acknowledgement, even
     // if the endpoint was edited or removed between attempts.
     const jobId = ctx?.jobId
-    if (jobId) {
-      const prior = await hookDeliveryReceipt(jobId)
-      if (prior?.outcome === 'completed') return { success: true }
-      if (prior?.outcome === 'failed') return PREVIOUSLY_FAILED
-    }
+    const prior = jobId ? await hookDeliveryReceipt(jobId) : undefined
+    if (prior?.outcome === 'completed') return { success: true }
 
     // Delivery-time re-validation (mirrors the app-webhook hook): the
     // enqueue-time snapshot — including the queued target URL — is superseded
@@ -97,7 +94,18 @@ export const webhookHook: HookHandler = {
       const row = await db.query.webhooks.findFirst({
         where: eq(webhooks.id, webhookId),
         columns: { secret: true, url: true, status: true, deletedAt: true },
+        // Older workers may have queued a delivery before checking the
+        // subscription cutoff. Legacy events without an outbox row still pass.
+        extras: (hook, { sql }) => ({
+          predatesHook: sql<boolean>`exists (
+            select 1 from ${events} e
+            where e.event_id = ${event.id}
+              and coalesce((e.context->>'writtenAt')::timestamptz, e.occurred_at) < ${hook.createdAt}
+          )`.as('predates_hook'),
+        }),
       })
+      if (row?.predatesHook) return { success: true }
+      if (prior?.outcome === 'failed') return PREVIOUSLY_FAILED
       if (!row || row.status !== 'active' || row.deletedAt !== null) {
         // Deleted or disabled after this delivery was enqueued — a retry
         // can't make it deliverable again.
@@ -228,14 +236,15 @@ async function settleClaim(jobId: string | undefined, retryable: boolean): Promi
  */
 async function updateWebhookSuccess(webhookId: WebhookId): Promise<void> {
   try {
-    await db
-      .update(webhooks)
-      .set({
-        failureCount: 0,
-        lastTriggeredAt: new Date(),
-        lastError: null,
-      })
-      .where(eq(webhooks.id, webhookId))
+    const lastTriggeredAt = new Date()
+    // A single statement still needs a dedicated connection. Otherwise
+    // the driver can queue visitor reads behind a locked webhook row.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(webhooks)
+        .set({ failureCount: 0, lastTriggeredAt, lastError: null })
+        .where(eq(webhooks.id, webhookId))
+    })
   } catch (error) {
     log.error({ err: error, webhook_id: webhookId }, 'failed to update webhook success status')
   }
