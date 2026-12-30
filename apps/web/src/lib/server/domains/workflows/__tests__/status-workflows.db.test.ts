@@ -69,7 +69,10 @@ import {
 } from '../../status/__tests__/status-monitor-post-harness'
 import { claimedDispatch } from './dispatch-fixture'
 import { dispatchWorkflowsForEvent } from '../event-trigger'
-import { resolveStatusFacts, runStatusWorkflow } from '../status-dispatcher'
+import { applyStatusAction } from '../status-action.executor'
+import { commitStatusEffect } from '../status-publication'
+import { checkpoint, startCheckpoint } from '../workflow-checkpoint'
+import { continueStatusRun, resolveStatusFacts, runStatusWorkflow } from '../status-dispatcher'
 import { statusEventToWorkflowTrigger } from '../status-trigger'
 import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
 
@@ -281,6 +284,67 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     const updates = await updatesOf(incident.id)
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
   })
+
+  it.each(['current', 'legacy', 'ambiguous', 'after second update', 'after consuming receipt'])(
+    'records only an identifiable recovered publication (%s)',
+    async (mode) => {
+      await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      const first = {
+        type: 'add_status_incident_update',
+        status: 'identified',
+        body: 'Found it.',
+        notifySubscribers: false,
+      } as const
+      const second = { ...first, status: 'monitoring', body: 'Watching.' } as const
+      const id = await addStatusWorkflow('status.incident_posted', [first, second])
+      await goDown(monitor)
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      const trigger = statusEventToWorkflowTrigger(await lastEvent('status.incident_created'))!
+      const facts = (await resolveStatusFacts(trigger))!
+      const [workflow] = await testDb.select().from(workflows).where(eq(workflows.id, id))
+      const progress = await (await claimedDispatch())()
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({
+          workflowId: id,
+          state: 'running',
+          graph: workflow.graph,
+          cursor: startCheckpoint(progress.jobId),
+        })
+        .returning()
+      const context = { workflow, trigger, facts, progress }
+      await applyStatusAction(first, { ...context, run, index: 0, nodeId: 'step0' })
+      if (mode === 'after second update') {
+        const [published] = await runsOf(id)
+        await applyStatusAction(second, {
+          ...context,
+          run: published,
+          index: 1,
+          nodeId: 'step1',
+          previousUpdateId: checkpoint(published)!.statusUpdateId,
+        })
+      } else if (mode === 'after consuming receipt') {
+        // Lose the retry after it records the skip but before it starts step 1.
+        const [published] = await runsOf(id)
+        await commitStatusEffect(published, 0, async () => ({ skipped: 'already_posted' }))
+        expect(await runEventKinds(run.id)).toEqual(['status_skipped:already_posted'])
+      }
+      const [saved] = await runsOf(id)
+      if (mode === 'legacy' || mode === 'ambiguous') delete checkpoint(saved)!.statusUpdateIndex
+      if (mode === 'ambiguous') checkpoint(saved)!.next = 2
+      await continueStatusRun(saved, workflow, trigger, facts, progress)
+      if (mode === 'ambiguous') {
+        expect(await runEventKinds(run.id)).toEqual(['completed'])
+        return
+      }
+      const [incident] = await incidents()
+      expect((await updatesOf(incident.id)).slice(1).map((row) => row.body)).toEqual([
+        'Found it.',
+        'Watching.',
+      ])
+      expect(await runEventKinds(run.id)).toEqual(['status_skipped:already_posted', 'completed'])
+    }
+  )
 
   // A teammate's update between the two still means the incident changed.
   it.each([false, true])(

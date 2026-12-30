@@ -43,6 +43,7 @@ import { completeRunning, currentRun } from './workflow.engine'
 import { mayStart } from './workflow-pause'
 import { failurePolicy, handleActionFailure } from './workflow-failure'
 import { beginAction, checkpoint, finishAction, startCheckpoint } from './workflow-checkpoint'
+import { commitStatusEffect } from './status-publication'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -203,8 +204,35 @@ export async function continueStatusRun(
   steps = statusSteps(run.graph)
 ) {
   const finished = await runWithAuditAttribution(workflowAttribution(workflow), async () => {
-    let previousUpdateId = checkpoint(run)?.statusUpdateId
-    for (let index = checkpoint(run)?.next ?? 0; index < steps.length; index++) {
+    const saved = checkpoint(run)
+    let previousUpdateId = saved?.statusUpdateId
+    // Only a retry immediately after publication has this step's receipt.
+    // Consume it with the skip so another restart cannot log it twice.
+    // Older workers kept the last update ID across later steps. Only
+    // infer its position when no earlier publication could own it.
+    let posted = saved?.statusUpdateIndex
+    if (
+      saved &&
+      posted === undefined &&
+      saved.next > 0 &&
+      !steps
+        .slice(0, saved.next - 1)
+        .some((step) => step.action.type === 'add_status_incident_update')
+    )
+      posted = saved.next - 1
+    if (
+      previousUpdateId &&
+      posted != null &&
+      saved?.next === posted + 1 &&
+      steps[posted]?.action.type === 'add_status_incident_update'
+    ) {
+      const skipped = await commitStatusEffect(run, posted, async () => ({
+        skipped: 'already_posted',
+      }))
+      if (!skipped) return
+      run.cursor = skipped.cursor
+    }
+    for (let index = saved?.next ?? 0; index < steps.length; index++) {
       const step = steps[index]!
       if (!(await beginAction(run, step.action))) return
       try {

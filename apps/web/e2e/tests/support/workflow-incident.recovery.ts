@@ -493,7 +493,7 @@ for (const outcome of ['rejected', 'unknown'] as const) {
   })
 }
 
-test('an incident completion survives a lost timeline write without repeating its webhook', async ({
+test('an incident completion survives a lost timeline write without repeating its webhook or update', async ({
   request,
   marker,
   playwright,
@@ -501,7 +501,15 @@ test('an incident completion survives a lost timeline write without repeating it
 }) => {
   const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
   const service = await createService(admin, 'Uploads ' + marker)
-  const rule = incidentRule(service.id, [{ type: 'send_webhook', url: sink.url(marker) }])
+  const rule = incidentRule(service.id, [
+    { type: 'send_webhook', url: sink.url(marker) },
+    {
+      type: 'add_status_incident_update',
+      status: 'identified',
+      body: announcement,
+      notifySubscribers: false,
+    },
+  ])
   const sql = supportDb()
   await sink.respondWith(marker, 'hold')
   try {
@@ -530,7 +538,11 @@ test('an incident completion survives a lost timeline write without repeating it
       await app.start(request)
       await postedJob(incident.id)
       expect(await sink.deliveries(marker)).toHaveLength(1)
-      expect(await reasons(id)).toEqual(['started', 'completed'])
+      expect((await incidentUpdates(incident.id)).map((u) => u.body)).toEqual([
+        'We are checking upload delays.',
+        announcement,
+      ])
+      expect(await reasons(id)).toEqual(['started', 'status_skipped:already_posted', 'completed'])
     })
   } finally {
     await sink.respondWith(marker, 200)
