@@ -25,6 +25,9 @@ export interface ErrorDetail {
   reason?: string
   serverMessage?: string
   untrusted?: true
+  checkCommand?: string
+  retryCommand?: string
+  retryKey?: string
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -173,6 +176,7 @@ export interface Options {
   allowExcludedPages?: boolean
   skipUnsupportedPages?: boolean
   wait?: string
+  retryKey?: string
   key?: string
   notify?: string
   title?: string
