@@ -33,7 +33,7 @@ const mapping = {
 }
 
 test('the CLI compatibility table names registered database migrations', async () => {
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
   const directory = new URL('../../db/drizzle/', import.meta.url)
   const { entries } = JSON.parse(await readFile(new URL('meta/_journal.json', directory), 'utf8'))
   const migrations = [...readme.matchAll(/migration `(\d{4}_[a-z0-9_]+)`/g)]

@@ -49,7 +49,7 @@ test('root help groups every command once and introduces daily tasks before the 
 
 test('everyday write examples preview the documented requests without a connection', async (t) => {
   const { cli } = await sandbox(t)
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
   const section = readme.split('## Everyday tasks\n')[1].split('## Find and read records\n')[0]
   assert.match(section, /UTC timestamp ending in `Z`/)
   const suffix = '_01h455vb4pex5vsknk084sn02q'
