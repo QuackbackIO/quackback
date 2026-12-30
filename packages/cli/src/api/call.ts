@@ -544,13 +544,18 @@ export async function call(
         'targeting_unavailable',
         'This server or key cannot confirm audience restrictions. Check Help Center management access and update the server.'
       )
+    const bulkMacro =
+      ep.command === 'conversations bulk' &&
+      object(body) &&
+      object(body.action) &&
+      body.action.type === 'macro'
     await confirm(
       {
         action: ep.summary,
         resource: path,
         summary: promptFor(ep, path, client.origin, workspaceId, keys, body),
       },
-      opts,
+      { ...opts, experimental: opts.experimental || bulkMacro },
       client,
       requestWarnings(ep, keys, body, { flag: client.profileFlag })
     )

@@ -115,11 +115,7 @@ async function grantsFor(opts: Options) {
     // File uploads require a matching pair of scope AND permission.
     const crossGrantMissing =
       command === 'files upload' && !permission?.split(' | ').some((p) => allowed.has(p))
-    const unavailable = deploymentRestriction(
-      command,
-      me.deployment,
-      me.capabilities.billingManage === true
-    )
+    const unavailable = deploymentRestriction(command, me.deployment)
     const denied = unavailable || scopes.missing || permissions.missing || crossGrantMissing
     const conditional =
       scopes.conditional ||
@@ -164,7 +160,7 @@ export function explainAccess(specs: Spec[]): Spec {
     effect: 'read',
     description:
       'Check a command without executing it. Add a settings area or an import type (posts, articles or website) for a more precise check.',
-    example: 'quackback access explain billing upgrade',
+    example: 'quackback access explain billing status',
     keywords: 'rbac permissions capabilities grant diagnose denied',
     async run([group, action, context], opts) {
       const command = group + ' ' + action

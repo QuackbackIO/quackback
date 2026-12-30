@@ -141,58 +141,17 @@ const planLabels: Record<string, string> = {
 
 const unknownBilling =
   'This server did not report hosting or billing support. You may need a newer CLI.'
-const unknownChanges =
-  'This server did not report support for this change. You may need a newer CLI.'
-
-function changeSupport(d: Deployment) {
-  if (d.canUpgrade || d.canManageBilling) return true
-  if (d.canUpgrade === false && d.canManageBilling === false) return false
-  return undefined
-}
-
-export function subscriptionChangeRestriction(d: Deployment | undefined) {
-  if (!d?.hosting || d.billing === undefined) return unknownBilling
-  return d.billing && d.subscriptionChanges === false
-    ? 'This workspace does not accept subscription changes through the API. Open Plan & billing in your workspace settings.'
-    : undefined
-}
 
 export function deploymentRestriction(
   command: string,
-  d: Deployment | undefined,
-  billingManager = false
+  d: Deployment | undefined
 ): string | undefined {
-  const change =
-    /^billing (portal|trial|upgrade|switch|downgrade|cancel|resume|branding|branding-remove)$/.test(
-      command
-    )
   // Older servers without deployment data can still answer billing reads.
-  if (!d) return change || command === 'billing apply' ? unknownBilling : undefined
-  // A managed workspace can temporarily lack its subscription data. Looking
-  // up a receipt only needs the original personal key and billing permission.
-  if (command === 'billing review' && d.hosting === 'cloud') return
+  if (!d) return
   if (command.startsWith('billing ')) {
     if (!d.hosting || d.billing === undefined) return unknownBilling
     if (!d.billing || d.hosting !== 'cloud')
       return 'Cloud billing is unavailable on this workspace.'
-  }
-  // The provider decides plan-specific eligibility when reviewing a change.
-  // These are the same prerequisites as the server's reviewSelection.
-  // Keep saved reviews accessible for reconciliation after the plan changes.
-  if (change) {
-    const restriction = subscriptionChangeRestriction(d)
-    if (restriction || !billingManager) return restriction
-    const support =
-      command === 'billing portal'
-        ? d.canManageBilling
-        : command === 'billing trial'
-          ? d.canUpgrade
-          : changeSupport(d)
-    if (support === undefined) return unknownChanges
-    if (support) return
-    if (command === 'billing portal') return 'This subscription does not offer the billing portal.'
-    if (command === 'billing trial') return 'This subscription does not offer new trials.'
-    return 'This subscription does not accept new changes.'
   }
   const key = planRequirements.get(command)
   if (key && d.entitlements[key] === false)
@@ -254,15 +213,12 @@ export function diagnostics(me: Identity | null) {
     )
   }
   const billingKey = me?.keyKind === 'personal' && !!me.scopePrincipalId && !!me.scopes?.length
-  const restriction = subscriptionChangeRestriction(d)
   add(
     'Cloud billing',
     d?.hosting
       ? d.hosting === 'cloud' && d.billing && billingKey && me?.capabilities.billingRead === true
       : undefined,
-    restriction
-      ? 'Read subscription status.'
-      : 'Read subscription status. Changes require a billing review.',
+    'Read subscription status.',
     d?.hosting === 'self-hosted'
       ? 'Only Cloud workspaces have a subscription.'
       : !d?.billing
@@ -270,24 +226,6 @@ export function diagnostics(me: Identity | null) {
         : 'Use a personal key with read:billing and billing.manage.',
     unknownBilling
   )
-  if (d?.hosting === 'cloud') {
-    const canChange =
-      d.billing && !restriction && billingKey && me?.capabilities.billingManage === true
-    add(
-      'Upgrade',
-      canChange && changeSupport(d),
-      'Request a billing review before confirming.',
-      restriction ?? 'Check write:billing, billing.manage and available plan changes.',
-      restriction ?? unknownChanges
-    )
-    add(
-      'Manage subscription',
-      canChange && d.canManageBilling,
-      'Subscription management is enabled.',
-      restriction ?? 'Requires a manageable subscription and billing authority.',
-      restriction ?? unknownChanges
-    )
-  }
   add(
     'Operator setup',
     me ? false : undefined,
