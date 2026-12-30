@@ -773,28 +773,35 @@ test.describe('portal feed', () => {
   )
 
   test(
-    'FBP-L-21 scrolling to the end loads the next 20 posts',
-    { tag: '@nightly' },
+    'FBP-L-21 scrolling loads every tied post once',
+    { tag: '@core' },
     async ({ browser, marker }) => {
       const board = await createBoard(marker)
+      const createdAt = new Date()
       const posts: TestPost[] = []
       for (let i = 0; i < 25; i++) {
         posts.push(
           await seedPost(board, {
             title: `${marker} n${String(i).padStart(2, '0')}`,
-            voteCount: 100 - i,
+            voteCount: i === 0 ? 11 : 10,
+            createdAt,
           })
         )
       }
+      // One leader, then identical scores and dates on both sides of the page break.
+      const tied = posts.slice(1).sort((a, b) => b.uuid.localeCompare(a.uuid))
+      const expected = [posts[0], ...tied].map((post) => post.id)
       const anon = await visitor(browser, marker)
       const p1 = await feed(anon.request, { boardSlug: board.slug, sort: 'top', page: 1 })
       const p2 = await feed(anon.request, { boardSlug: board.slug, sort: 'top', page: 2 })
       expect(p1.items).toHaveLength(20)
       expect(p1.hasMore).toBe(true)
-      expect([...ids(p1), ...ids(p2)]).toEqual(posts.map((p) => p.id))
+      expect(p2.hasMore).toBe(false)
+      expect([...ids(p1), ...ids(p2)]).toEqual(expected)
 
       await anon.page.goto(`/?board=${board.slug}&sort=top`)
       await expect(anon.page.locator('.post-card[data-post-id]')).toHaveCount(20)
+      expect(await cardOrder(anon.page)).toEqual(expected.slice(0, 20))
       // Scroll until the sentinel's observer (attached after hydration) loads page two.
       await expect(async () => {
         await anon.page.mouse.wheel(0, -400)
@@ -804,6 +811,7 @@ test.describe('portal feed', () => {
           timeout: 2_000,
         })
       }).toPass({ timeout: 20_000 })
+      expect(await cardOrder(anon.page)).toEqual(expected)
     }
   )
 

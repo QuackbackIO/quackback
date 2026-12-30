@@ -153,6 +153,20 @@ export async function apiFor(
   })
 }
 
+/** Retire only the fresh keys these contexts were created with. */
+export async function disposeKeys(...clients: APIRequestContext[]) {
+  const failures: unknown[] = []
+  for (const api of clients) {
+    try {
+      await expectJson(await api.delete('/api/v1/me/key'), 200)
+    } catch (error) {
+      failures.push(error)
+    }
+    await api.dispose().catch((error) => failures.push(error))
+  }
+  if (failures.length) throw failures[0]
+}
+
 /** Read a JSON body, failing with the raw text when the status is not `status`. */
 export async function expectJson<T = Wire>(res: APIResponse, status: number): Promise<T> {
   const text = await res.text()
