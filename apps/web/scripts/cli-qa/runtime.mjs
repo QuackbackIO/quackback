@@ -308,7 +308,6 @@ export async function runLab(run, signal, packed, upgrade = false) {
           ? {
               QB_CLI_BILLING_FIXTURE: name,
               QB_CLI_BILLING_DIR: subdir,
-              QUACKBACK_API_BILLING_CHANGES: 'true',
               QUACKBACK_CONTROL_PLANE_URL: 'https://billing.example.test',
             }
           : {}

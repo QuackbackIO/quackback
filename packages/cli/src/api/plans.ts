@@ -33,7 +33,8 @@ export function validTarget(value: unknown): value is Target {
 
 export async function readArtifact(path: string, kind: string, cap?: number): Promise<RecordData> {
   const info = await lstat(path).catch(() => null)
-  if (!info || !info.isFile()) usage('Supply a regular file from a trusted, reviewed run.')
+  if (!info) usage('No readable file at that path. Check the file name and folder.')
+  if (!info.isFile()) usage('Supply a regular file from a trusted, reviewed run.')
   if (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022) !== 0))
     throw new Problem(
       'unsafe_file',

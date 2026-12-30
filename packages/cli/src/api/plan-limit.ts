@@ -1,7 +1,7 @@
 import { object, Problem } from '../result'
 
 // Tier limits use a flat response instead of the usual nested API error.
-// Render locally known labels and bounded counts. Never echo server prose.
+// Build the CLI message from locally known labels and bounded counts.
 const counters: Readonly<Record<string, string>> = {
   maxBoards: 'board',
   maxPosts: 'post',
@@ -56,7 +56,7 @@ function plan(value: unknown) {
 
 function entitlementProblem(
   body: Record<string, unknown>,
-  requestId: string | undefined,
+  details: Problem['details'],
   profileFlag: string
 ) {
   const entitlement =
@@ -79,8 +79,8 @@ function entitlementProblem(
     message,
     1,
     {
+      ...details,
       serverCode: 'entitlement_required',
-      requestId,
       entitlement,
       currentPlan,
       requiredPlan,
@@ -127,13 +127,13 @@ function lockedRoleHint(path: string, method: string, profileFlag: string) {
 
 export function planLimitProblem(
   body: unknown,
-  requestId: string | undefined,
+  details: Problem['details'],
   profileFlag: string,
   path: string,
   method: string
 ) {
   if (!object(body)) return
-  if (body.error === 'entitlement_required') return entitlementProblem(body, requestId, profileFlag)
+  if (body.error === 'entitlement_required') return entitlementProblem(body, details, profileFlag)
   if (body.error !== 'tier_limit_exceeded') return
   const limit =
     typeof body.limit === 'string' && Object.hasOwn(counters, body.limit) ? body.limit : undefined
@@ -154,8 +154,8 @@ export function planLimitProblem(
     message,
     1,
     {
+      ...details,
       serverCode: body.error,
-      requestId,
       limit,
       max,
       current,

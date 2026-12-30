@@ -53,6 +53,9 @@ export class RecoveryApp {
     opts?: {
       /** Only for an explicit local upgrade test. The next start uses this checkout again. */
       previousWebRoot?: string
+      /** Use a hard limit across all queues during the saturation check. */
+      maxJobs?: number
+      defaultPolling?: boolean
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
       pauseWaits?: boolean
@@ -90,8 +93,9 @@ export class RecoveryApp {
           HOME: process.env.HOME,
           ...env.app,
           ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
+          ...(opts?.maxJobs ? { JOB_MAX_CONCURRENCY: String(opts.maxJobs) } : {}),
           JOB_REAP_INTERVAL_MS: '500',
-          JOB_POLL_INTERVAL_MS: '100',
+          ...(!opts?.defaultPolling ? { JOB_POLL_INTERVAL_MS: '100' } : {}),
         },
         stdio: ['ignore', log, log],
       })

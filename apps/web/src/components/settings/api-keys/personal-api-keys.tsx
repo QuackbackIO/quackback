@@ -151,7 +151,8 @@ export function PersonalApiKeys({
         description={intl.formatMessage(m.actsAsYou)}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {canCreate && (
+            {/* Only the CLI's own link opens this until people can install the CLI. */}
+            {canCreate && connectCli && (
               <Button
                 type="button"
                 variant="outline"
