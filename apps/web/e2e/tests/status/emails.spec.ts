@@ -11,6 +11,7 @@
  * subject, and unsubscribes them at the end. "Gets nothing" is always proved
  * against a later mail or bell the same person (or a sibling) must get.
  */
+import { toUuid } from '@quackback/ids'
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { callServerFn, personApi } from '../../support/server-fns'
@@ -96,22 +97,44 @@ test(
     const a = await createService(admin, `${marker} Web`)
     const b = await createService(admin, `${marker} Db`)
     const sub = await subscriber(playwright, marker, 'page')
-    const inc = await createIncident(admin, {
-      title: `${marker} outage`,
-      body: `${marker} line one\nline two`,
-      services: [
-        [a.id, 'degraded_performance'],
-        [b.id, 'major_outage'],
-      ],
-      notifySubscribers: true,
+    const opening = `${marker} line one\nline two`
+    const later = `${marker} found the fault`
+    // Hold subscriber lookup until both updates are committed. Otherwise
+    // even a worker reading the latest update could send the opening text.
+    const inc = await supportDb().begin(async (tx) => {
+      await tx`SET LOCAL lock_timeout = '5s'`
+      await tx`LOCK TABLE status_subscriptions IN ACCESS EXCLUSIVE MODE`
+      const incident = await createIncident(admin, {
+        title: `${marker} outage`,
+        body: opening,
+        services: [
+          [a.id, 'degraded_performance'],
+          [b.id, 'major_outage'],
+        ],
+        notifySubscribers: true,
+      })
+      await postUpdate(admin, incident.id, 'identified', later, { notifySubscribers: false })
+      // Tie the timestamps so the update id decides which came first.
+      const id = toUuid(incident.id as `status_incident_${string}`)
+      await tx`UPDATE status_incident_updates SET created_at = (
+          SELECT created_at FROM status_incident_updates WHERE incident_id = ${id} AND body = ${later}
+        ) WHERE incident_id = ${id} AND body = ${opening}`
+      return incident
     })
+    const updates = await incidentUpdates(inc.id)
+    expect(updates.map((u) => u.body)).toEqual([opening, later])
+    expect(updates[0].created_at).toEqual(updates[1].created_at)
+    await waitForEventHandled(inc.id, { type: 'status.incident_created' })
+    await waitForEventHandled(inc.id, { type: 'status.incident_updated' })
     const mail = await waitForMail({ to: sub.email, subject: `Incident: ${marker} outage` })
     expect(mail.Subject).toBe(`Incident: ${marker} outage`)
     const body = text(mail)
     expect(body).toMatch(/New incident reported/i)
     expect(body).toContain('just posted an update to its status page.')
     expect(body).toContain('Critical impact · Investigating')
-    expect(body).toContain(`${marker} line one`)
+    expect(body).toContain(opening.replace('\n', ' '))
+    expect(body).not.toContain(later)
+    expect(await mailsWith(sub.email, marker)).toHaveLength(1)
     expect(body).toContain('Affected services')
     expect(body).toContain(`${marker} Web: Degraded performance`)
     expect(body).toContain(`${marker} Db: Major outage`)

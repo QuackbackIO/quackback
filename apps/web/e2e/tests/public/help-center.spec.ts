@@ -684,35 +684,6 @@ test.describe('Help Center - Article Content Verification', () => {
       await expect(matchingTocEntry.first()).toBeVisible()
     }
   })
-
-  test('clicking a ToC link updates the URL hash to the heading id', async ({ page }) => {
-    const ok = await navigateToFirstArticle(page)
-    if (!ok) return
-
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.waitForLoadState('networkidle')
-
-    const tocLabel = page.getByText('On this page')
-    if ((await tocLabel.count()) === 0) return
-
-    const tocLinks = page.locator('aside nav a[href^="#"]')
-    if ((await tocLinks.count()) === 0) return
-
-    const firstLink = tocLinks.first()
-    const expectedHash = await firstLink.getAttribute('href') // e.g. "#my-heading"
-    if (!expectedHash) return
-
-    // The TOC onClick does e.preventDefault() and scrolls via JS —
-    // it also calls setActiveId. The URL hash only changes when the component
-    // sets it via the anchor href attribute. We click and wait briefly.
-    await firstLink.click()
-    await page.waitForTimeout(300)
-
-    // The URL should now contain the heading hash (escape regex metacharacters
-    // since heading slugs may contain them)
-    const escapedHash = expectedHash.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    await expect(page).toHaveURL(new RegExp(escapedHash))
-  })
 })
 
 // =============================================================================

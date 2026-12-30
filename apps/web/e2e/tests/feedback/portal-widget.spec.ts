@@ -639,7 +639,7 @@ test.describe('widget feedback', () => {
     for (const reply of [false, true]) {
       test(
         `FBP-W-16${reply ? 'b' : 'a'} an identified customer can ${reply ? 'reply' : 'start a comment'} and recover from a lost response`,
-        { tag: ['@nightly', '@isolated'] },
+        { tag: ['@core', '@isolated'] },
         async ({ page, marker }) => {
           await withSettings(WIDGET_ON, async () => {
             const word = wordFor(marker),

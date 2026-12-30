@@ -11,11 +11,15 @@ import {
   ISOLATED,
   ISOLATED_SKIP,
   deleteWorkflow,
+  messagesOf,
   openInboxThread,
   replyInInbox,
   runsFor,
   waitForRun,
 } from '../../support/automation'
+import { getMailHeaders } from '../../support/mailpit'
+import { waitForEventHandled } from '../../support/bells'
+import { waitForWorkflowDispatch } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
 import {
   conversationReplyAddress,
@@ -25,6 +29,8 @@ import {
 import {
   conversationForMessage,
   conversationTypeId,
+  header,
+  mailsMatching,
   rawMime,
   sendRawMime,
   waitForMailMatching,
@@ -192,19 +198,42 @@ test(
       await replyInInbox(admin, id, text)
       const reply = await waitForMailMatching({ to: customerEmail, body: text })
       expect(reply.From.Address).toBe(studio)
+      const firstHeaders = await getMailHeaders(reply.ID)
+      expect(header(firstHeaders, 'Reply-To')).toBe(conversationReplyAddress(id))
+      expect(header(firstHeaders, 'In-Reply-To')).toBe(messageId)
+      const firstId = header(firstHeaders, 'Message-ID')
+      expect(firstId).toBeTruthy()
       const responseId = '<reply-' + marker + '@customers.example>'
+      const question = `Can I share it again? ${marker}`
       const inbound = await sendInboundEmail(request, {
         messageId: responseId,
         from: customerEmail,
-        to: conversationReplyAddress(id),
+        to: header(firstHeaders, 'Reply-To')!,
+        inReplyTo: firstId,
         cc: [docs],
         subject: 'Re: ' + subject,
-        text: 'Thanks, that worked.',
+        text: question,
       })
       expect(inbound.ok()).toBe(true)
       expect((await conversationForMessage(responseId)).id).toBe(row.id)
+      await waitForWorkflowDispatch(question, 'message.created')
       const transferred = await assignment()
       expect(transferred).toMatchObject({ inbound_address: studio, assigned_team_id: fallback.id })
+
+      const followUp = `Yes, select Share again. ${marker}`
+      await replyInInbox(admin, id, followUp)
+      await expect(
+        admin.locator('[data-message-id]').getByText(question, { exact: true })
+      ).toBeVisible()
+      const second = await waitForMailMatching({ to: customerEmail, body: followUp })
+      expect(second.From.Address).toBe(studio)
+      expect(header(await getMailHeaders(second.ID), 'In-Reply-To')).toBe(responseId)
+      expect((await messagesOf(id)).filter((m) => !m.is_internal).map((m) => m.content)).toEqual([
+        'How do I share an album?',
+        text,
+        question,
+        followUp,
+      ])
 
       // Redeliver this email's original dispatch after a teammate moved the thread.
       // Keep the queue payload intact so the real worker sees its saved progress.
@@ -233,6 +262,37 @@ test(
       await admin.reload()
       await expect(button('Team · ' + fallback.name)).toBeVisible()
       await expect(admin.getByTitle(studio, { exact: true })).toBeVisible()
+      await waitForEventHandled(followUp, { type: 'message.created' })
+      expect(await mailsMatching({ to: customerEmail, subject })).toHaveLength(2)
+
+      // This address has no branch. Otherwise picks the team, while the
+      // address the customer wrote to still determines who replies.
+      const other = `docs-${marker}@customers.example`
+      const otherId = `<docs-${marker}@customers.example>`
+      const otherSubject = `Sharing notes ${marker}`
+      const unmatched = rawMime({
+        from: other,
+        to: docs,
+        subject: otherSubject,
+        messageId: otherId,
+        text: 'How do I share a note?',
+        headers: { 'Authentication-Results': headers['Authentication-Results'] },
+      })
+      const delivery = await sendRawMime(request, unmatched, { envelopeTo: supportInboxAddress() })
+      expect(await delivery.json()).toEqual({ status: 'ingested' })
+      const otherThread = conversationTypeId((await conversationForMessage(otherId)).id)
+      await waitForWorkflowDispatch(otherThread, 'conversation.created')
+      expect(await runsFor(otherThread, workflowId)).toMatchObject([{ state: 'done' }])
+      await openInboxThread(admin, otherThread)
+      await expect(button('Team · ' + fallback.name)).toBeVisible()
+      await expect(admin.getByTitle(docs, { exact: true })).toBeVisible()
+      const answer = `Select Share in the note. ${marker}`
+      await replyInInbox(admin, otherThread, answer)
+      const mail = await waitForMailMatching({ to: other, body: answer })
+      expect(mail.From.Address).toBe(docs)
+      expect(header(await getMailHeaders(mail.ID), 'In-Reply-To')).toBe(otherId)
+      await waitForEventHandled(answer, { type: 'message.created' })
+      expect(await mailsMatching({ to: other, subject: otherSubject })).toHaveLength(1)
     } finally {
       if (workflowId) deleteWorkflow(workflowId)
       // Only the two marker-scoped addresses and team created by this test.
