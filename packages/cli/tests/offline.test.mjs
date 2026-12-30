@@ -24,6 +24,67 @@ test('offline assistance, flags, discovery and usage errors', async (t) => {
   assert.equal(JSON.parse(bad.stdout).error.code, 'invalid_usage')
 })
 
+test('root help groups every command once and introduces daily tasks before the directory', async (t) => {
+  const { cli } = await sandbox(t)
+  const { help } = (await cli(['--help', '--json'])).data
+  assert.equal((await cli(['help'], { raw: true })).stdout.trimEnd(), help)
+  assert.doesNotMatch(help, /Other commands/)
+  const start = help.slice(0, help.indexOf('Options:'))
+  for (const example of [
+    'quackback auth login --store file',
+    'quackback auth login --url "$WORKSPACE_URL"',
+    'quackback posts list --sort votes --limit 5',
+    'quackback inbox list --limit 5',
+    'quackback import inspect ./export --human',
+  ])
+    assert.ok(start.includes(example), example)
+  const groups = new Set((await cli(['commands'])).data.map((c) => c.path[0]))
+  const directory = help.slice(help.indexOf('Find commands and connect'))
+  const names = [...directory.matchAll(/^  ([a-z-]+)(?:\s|$)/gm)].map((match) => match[1])
+  assert.deepEqual(names.sort(), [...groups].sort())
+  assert.match(directory, /Feedback and roadmaps\n(?: [^\n]*\n)*  posts /)
+  assert.match(directory, /Support\n(?: [^\n]*\n)*  tickets /)
+  assert.match(directory, /Service status\n(?: [^\n]*\n)*  status /)
+})
+
+test('everyday write examples preview the documented requests without a connection', async (t) => {
+  const { cli } = await sandbox(t)
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
+  const section = readme.split('## Everyday tasks\n')[1].split('## Find and read records\n')[0]
+  assert.match(section, /UTC timestamp ending in `Z`/)
+  const suffix = '_01h455vb4pex5vsknk084sn02q'
+  const vars = {
+    $BOARD_ID: 'board' + suffix,
+    $TICKET_ID: 'ticket' + suffix,
+    $ARTICLE_ID: 'article' + suffix,
+    $ENTRY_ID: 'changelog' + suffix,
+    $PUBLISH_AT: '2030-01-15T08:00:00Z',
+  }
+  assert.ok(section.includes(vars.$PUBLISH_AT))
+  const requests = []
+  for (const [, example] of section.matchAll(/^quackback (.+ --dry-run)$/gm)) {
+    const args = example.match(/"[^"]*"|\S+/g).map((token) => {
+      const value = token.replace(/^"|"$/g, '')
+      return vars[value] ?? value
+    })
+    const { data, meta } = await cli(args)
+    assert.equal(meta.sent, false)
+    assert.equal(meta.offline, true)
+    if (args.includes(vars.$PUBLISH_AT)) {
+      const offset = args.map((v) => (v === vars.$PUBLISH_AT ? '2030-01-15T09:00:00+01:00' : v))
+      assert.equal((await cli(offset, { code: 2 })).error.code, 'invalid_usage')
+    }
+    requests.push([data.method, data.path, data.bodyFields])
+  }
+  assert.deepEqual(requests, [
+    ['POST', '/api/v1/posts', ['boardId', 'content', 'title']],
+    ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/reply', ['content']],
+    ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/note', ['content']],
+    ['PATCH', '/api/v1/help-center/articles/' + vars.$ARTICLE_ID, ['publishedAt']],
+    ['PATCH', '/api/v1/changelog/' + vars.$ENTRY_ID, ['notify', 'publishedAt']],
+  ])
+})
+
 test('usage errors name missing inputs without quoting unknown values or credentials', async (t) => {
   const { cli } = await sandbox(t)
   const missing = await cli(
@@ -48,7 +109,12 @@ test('nested help and typo corrections only print registered names', async (t) =
   const group = (await cli(['commands', 'posts'])).data
   const all = (await cli(['commands'])).data
   assert.deepEqual(
-    group,
+    group.map(({ path, description, effect, stability }) => ({
+      path,
+      description,
+      effect,
+      stability,
+    })),
     all.filter((c) => c.path[0] === 'posts')
   )
   for (const verb of [
@@ -99,6 +165,9 @@ test('the full source catalogue separates local readers from guidance', async (t
     [8, 9, 7]
   )
   assert.equal(catalog.data.filter((c) => c.support === 'guide' && c.transfer === null).length, 63)
+  const contacts = await cli(['guide', 'import', 'contacts', '--human'])
+  assert.match(contacts.stdout, /quackback guide import people/)
+  assert.match(contacts.stdout, /Keep the original export. Use a copy/)
   const table = (await cli(['import', 'sources', '--human'])).stdout
   assert.match(table, /canny\s+inspect\s+posts\s/)
   assert.match(table, /mintlify\s+inspect\s+draft articles\s/)
@@ -171,6 +240,10 @@ test('mapping guidance names the actual documentation source and both lookup com
   const input = [...inspect, 'docs', '--from', 'markdown']
   const initial = await cli([...input, '--write-map', 'map.json'])
   assert.match(initial.meta.planning.message, /quackback categories list.*quackback members list/)
+  assert.match(
+    initial.meta.planning.message,
+    /In the mapping file, set source to a name such as markdown:acme/
+  )
   const map = JSON.parse(await readFile(join(cwd, 'map.json'), 'utf8'))
   const check = async (expected) => {
     await file('current.json', JSON.stringify(map))
@@ -187,6 +260,48 @@ test('mapping guidance names the actual documentation source and both lookup com
   await check(/import plan/)
 })
 const good = 'id,title,body,author_email\n001,Better filters,"one,\ntwo",person@example.org\n'
+
+test('detected columns still need a mapping file and repeat checks need unused output paths', async (t) => {
+  const { cli, file } = await sandbox(t)
+  await file('sample.csv', good)
+  const args = [...inspect, 'sample.csv']
+  const first = await cli([...args, '--report', 'report.json'])
+  assert.equal(first.meta.planning.status, 'needs_mapping')
+  assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
+  assert.match(
+    first.meta.planning.message,
+    /In the mapping file, set source to a name such as intermediate:acme.*different name for each source account.*same source name for repeat imports from that account/
+  )
+  assert.match(
+    first.meta.planning.message,
+    /quackback boards list for targetBoardId.*private visibility.*audience\.kind set to team/
+  )
+  assert.match(
+    first.meta.planning.message,
+    /needs a mapping file.*--write-map mapping.json.*must not already exist/
+  )
+  assert.match(first.meta.planning.message, /Omit --report/)
+  const saved = await cli([...args, '--write-map', 'mapping.json'])
+  assert.equal(saved.meta.mapWritten, true)
+  assert.match(saved.meta.planning.message, /intermediate:acme/)
+  await file('mapped.csv', 'source_id,title,author_name\none,First post,Jo\n')
+  const mapped = await cli([...inspect, 'mapped.csv'])
+  assert.match(mapped.meta.planning.message, /csv:acme/)
+  assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report|did not save/)
+  await file('broken.csv', 'source_id,title,author_name\na,,Author\n')
+  const blocked = await cli(
+    [...inspect, 'broken.csv', '--report', 'issues.json', '--write-map', 'template.json'],
+    { code: 1 }
+  )
+  assert.equal(blocked.error.issueCode, 'missing_title')
+  assert.match(blocked.meta.planning.message, /same source.*--map.*new file name.*Omit --report/)
+  assert.doesNotMatch(blocked.meta.planning.message, /--write-map/)
+  await file('broken.csv', 'source_id,title,author_name\na,Ready,Author\n')
+  const checked = await cli([...inspect, 'broken.csv', '--map', 'template.json'])
+  assert.equal(checked.data.readiness.ready, 1)
+  assert.equal(checked.meta.uploaded, false)
+  assert.equal(checked.meta.planning.status, 'needs_review')
+})
 
 test('detect Canny classic and save private reusable templates without event data', async (t) => {
   const { cli, file, cwd } = await sandbox(t)
@@ -554,8 +669,15 @@ test('task discovery and nested help point to usable flags and fields', async (t
   assert.match(detail.stdout, /--sort <order>/)
   const unknown = await cli(['auth', 'typo'], { code: 2 })
   assert.match(unknown.error.hint, /login, status/)
+  const { stdout } = await cli(['commands', '--search', 'posts', '--human'])
+  const many = await cli(['commands', '--search', 'posts'])
+  assert.equal(many.data.length, 5)
+  assert.ok(many.meta.matches > many.data.length)
+  assert.ok(stdout.includes('Showing 5 of ' + many.meta.matches + ' matches.'))
+  const exact = await cli(['commands', '--search', 'integrations connect', '--human'])
+  assert.match(exact.stdout, /^integrations connect · write/)
   const none = await cli(['commands', '--search', 'no-such-task', '--human'])
-  assert.match(none.stdout, /fewer keywords/)
+  assert.match(none.stdout, /three closest/i)
 })
 
 test('Notion single-part wrappers match their inner ZIP, exclude the export index and reject missing parts', async (t) => {

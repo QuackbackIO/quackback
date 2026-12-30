@@ -51,6 +51,11 @@ export class RecoveryApp {
   async start(
     request: APIRequestContext,
     opts?: {
+      /** Only for an explicit local upgrade test. The next start uses this checkout again. */
+      previousWebRoot?: string
+      /** Use a hard limit across all queues during the saturation check. */
+      maxJobs?: number
+      defaultPolling?: boolean
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
       pauseWaits?: boolean
@@ -62,6 +67,7 @@ export class RecoveryApp {
     }
   ) {
     if (this.child) {
+      if (opts?.previousWebRoot) throw new Error('Stop the current build before switching versions')
       this.checkRunning()
       return
     }
@@ -77,17 +83,19 @@ export class RecoveryApp {
     // Explicit sweep tests own the clock. A scheduled pass in the same
     // minute would consume the crossing before the test advances time.
     if (this.manualWorkflowSweep) paused.push('workflow-sweep')
+    const webRoot = opts?.previousWebRoot ?? root
     const log = openSync(resolve(SUPPORT_RUN_DIR, 'app.log'), 'a')
     try {
-      this.child = spawn('bun', ['--no-env-file', resolve(root, '.output/server/index.mjs')], {
-        cwd: root,
+      this.child = spawn('bun', ['--no-env-file', resolve(webRoot, '.output/server/index.mjs')], {
+        cwd: webRoot,
         env: {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           ...env.app,
           ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
+          ...(opts?.maxJobs ? { JOB_MAX_CONCURRENCY: String(opts.maxJobs) } : {}),
           JOB_REAP_INTERVAL_MS: '500',
-          JOB_POLL_INTERVAL_MS: '100',
+          ...(!opts?.defaultPolling ? { JOB_POLL_INTERVAL_MS: '100' } : {}),
         },
         stdio: ['ignore', log, log],
       })

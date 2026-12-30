@@ -3,6 +3,7 @@ import { type Mapping, type Post, Scan } from './report'
 import type { Cells, Table } from './tables'
 import { emailOk, family, relations, validDate } from './relationships'
 import { columns } from './feedback-columns'
+import { labelKey } from './mapping'
 
 function nonnegative(value: string) {
   return /^\d+$/.test(value) && Number(value) <= 2147483647
@@ -70,8 +71,8 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     const get = columns(scan, t, map, used)
     if (!t.rows.length)
       scan.issue('error', 'empty_table', 'The table contains no data rows.', { file: t.file })
-    for (const { cells: row, n, malformed } of t.rows) {
-      const loc = { file: t.file, row: n }
+    for (const { cells: row, n, line, malformed } of t.rows) {
+      const loc = { file: t.file, row: n, line }
       const id = get(row, 'source_id')
       const title = get(row, 'title'),
         content = get(row, 'content')
@@ -121,17 +122,19 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
       scan.count('posts')
       scan.item(item)
       if (malformed) fail('malformed_row', 'Check the number of columns, quoting and value types.')
-      if (!title) fail('missing_title', 'Supply a title.', 'title')
-      if (title.length > 200) fail('title_too_long', 'The title exceeds 200 characters.', 'title')
+      if (!title) fail('missing_title', 'Add a title.', 'title')
+      if (title.length > 200)
+        fail('title_too_long', 'Shorten the title to 200 characters or fewer.', 'title')
       if (content.length > 10000)
-        fail('content_too_long', 'The post exceeds 10,000 characters.', 'content')
-      if (!author && !email) fail('missing_author', 'Supply an author name or email.', 'author')
+        fail('content_too_long', 'Shorten the post to 10,000 characters or fewer.', 'content')
+      if (!author && !email)
+        fail('missing_author', 'Add the author’s name or email address.', 'author')
       if (email && !emailOk(email))
         fail('invalid_email', 'Use a valid author email.', 'author_email')
       if (created && !validDate(created))
         fail(
           'invalid_date',
-          'Use an ISO date, including timezone when a time is present.',
+          'Use an ISO date such as 2026-05-01. If you include a time, include the time zone.',
           'created_at'
         )
       if (!id) {
@@ -153,9 +156,14 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
         if (nonnegative(votes)) scan.count('historicalVotes', Number(votes))
         else fail('invalid_votes', 'A vote count must be a nonnegative integer.', 'vote_count')
       }
+      let mappedStatus = status
       if (status) {
         scan.statuses.add(status)
-        if ((map?.statuses?.[status] ?? status).length > 160)
+        if (map?.statuses) {
+          const key = labelKey('status', status)
+          if (Object.hasOwn(map.statuses, key)) mappedStatus = map.statuses[key] || status
+        }
+        if (mappedStatus.length > 160)
           fail('invalid_status', 'A mapped status can have up to 160 characters.', 'status')
       }
       if (author && !author.includes('@') && author.length > 200)
@@ -244,14 +252,11 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
       if (email) post.author_email = email
       if (author) post.author_name = author
       if (created) post.created_at = created
-      if (status)
-        post.status =
-          map?.statuses?.[status] && Object.hasOwn(map.statuses, status)
-            ? map.statuses[status]
-            : status
+      if (mappedStatus) post.status = mappedStatus
       if (board) post.board = board
       if (tags) post.tags = tags
-      if (votes && nonnegative(votes) && map?.votes !== 'none') post.vote_count = Number(votes)
+      // Keep the original number locally to count omitted votes per batch.
+      if (votes && nonnegative(votes)) post.vote_count = Number(votes)
       scan.posts.push(post)
     }
   }
@@ -259,7 +264,7 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     scan.issue(
       'error',
       'unknown_column',
-      'A column named in the mapping was not found in the supplied post files.'
+      'A mapped column was not found. If a heading changed or moved, generate a new template with --write-map and review your choices.'
     )
   scan.count('boards', scan.boards.size)
   scan.count('statuses', scan.statuses.size)
@@ -271,11 +276,23 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     scan.coverage.selection = 'confirm filters and visible columns'
   if (scan.type === 'featurebase') scan.coverage.requesterCounts = 'separate from votes'
   relations(scan, tables, ids)
+  if (map?.votes === 'none' && scan.inventory.historicalVotes)
+    scan.issue(
+      'warning',
+      'excluded_vote_totals',
+      'The mapping excludes post vote totals. To include them, set votes to counts_only and check the source again.'
+    )
   if (scan.inventory.votes && countColumn)
     scan.issue(
       'warning',
       'mixed_vote_sources',
-      'Named votes and totals are both present. Never add them together.'
+      'Named votes and totals are both present. Never add them together. Only the post totals can transfer. To exclude related tables, use --map with --posts-only.'
+    )
+  else if (scan.inventory.votes)
+    scan.issue(
+      'warning',
+      'named_votes',
+      'Named votes cannot transfer. The CLI does not turn voter rows into totals. To exclude related tables, use --map with --posts-only.'
     )
   if (map?.votes === 'individual' && !scan.inventory.votes)
     scan.issue(

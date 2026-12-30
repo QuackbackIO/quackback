@@ -16,6 +16,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import {
   createTicketStatus,
+  updateTicketStatusEntity,
   softDeleteTicketStatus,
   listTicketStatuses,
   reorderTicketStatuses,
@@ -56,6 +57,12 @@ describe.skipIf(!fixture.available)('ticket-status.service (real DB, rolled back
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('returns the active status when the settings form sends no edits', async () => {
+    await cleanSlate()
+    const status = await seedStatus({ category: 'open' })
+    expect(await updateTicketStatusEntity(status.id, {})).toEqual(status)
+  })
 
   it('createTicketStatus derives a slug and appends after the last position', async () => {
     await cleanSlate()

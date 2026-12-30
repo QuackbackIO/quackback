@@ -1,4 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
+import type { JSONContent } from '@tiptap/core'
 import {
   markdownToTiptapJson,
   tiptapJsonToMarkdown,
@@ -85,10 +86,205 @@ describe('markdownToTiptapJson', () => {
 
   test('converts images', () => {
     const result = markdownToTiptapJson('![Alt text](https://example.com/image.png)')
-    const image = result.content!.find((n) => n.type === 'image')
+    expect(result.content!.map((n) => n.type)).toEqual(['paragraph'])
+    const image = result.content![0].content!.find((n) => n.type === 'image')
     expect(image).toBeDefined()
     expect(image!.attrs?.src).toBe('https://example.com/image.png')
     expect(image!.attrs?.alt).toBe('Alt text')
+  })
+
+  describe('an image paragraph in a list item reads back in place', () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const src = 'https://example.com/image.png'
+    const image = { type: 'paragraph', content: [{ type: 'image', attrs: { src } }] }
+    const outline = (node: JSONContent): unknown =>
+      node.type === 'text'
+        ? node.text
+        : node.type === 'image'
+          ? node.attrs?.src
+          : [node.type, ...(node.content ?? []).map(outline)]
+    const before: [string, JSONContent[]][] = [
+      ['text', []],
+      [
+        'a nested list',
+        [{ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('Inner')] }] }],
+      ],
+      ['a quote', [{ type: 'blockquote', content: [paragraph('Quoted')] }]],
+      ['a code block', [{ type: 'codeBlock', content: [{ type: 'text', text: 'code' }] }]],
+    ]
+    test.each([
+      ...before.map(([name, nodes]) => ['bulletList', name, nodes] as const),
+      ['orderedList', 'text', []] as const,
+      ['taskList', 'text', []] as const,
+    ])('%s, after %s', (list, _name, nodes) => {
+      const item =
+        list === 'taskList' ? { type: 'taskItem', attrs: { checked: false } } : { type: 'listItem' }
+      const doc: JSONContent = {
+        type: 'doc',
+        content: [
+          { type: list, content: [{ ...item, content: [paragraph('Save'), ...nodes, image] }] },
+        ],
+      }
+      expect(outline(markdownToTiptapJson(tiptapJsonToMarkdown(doc)))).toEqual(outline(doc))
+    })
+  })
+
+  describe('text after another block in a list item stays formatted', () => {
+    const outline = (node: JSONContent): unknown =>
+      node.type === 'text'
+        ? [node.text, ...(node.marks ?? []).map((mark) => mark.type)]
+        : node.type === 'image'
+          ? node.attrs?.src
+          : [node.type, ...(node.content ?? []).map(outline)]
+    const src = 'https://example.com/image.png'
+
+    const formatted = ['paragraph', ['Then '], ['bold', 'bold'], [' and '], ['link', 'link']]
+    const text = 'Then **bold** and [link](https://example.com)'
+    const outer = (markdown: string) =>
+      (markdownToTiptapJson(markdown) as JSONContent).content![0].content![0]
+
+    test.each([
+      ['a numbered list', '  1. Inner\n\n'],
+      ['a task list', '  - [ ] Inner\n\n'],
+      ['a heading', '  ## Inner\n\n'],
+      ['a code block', '  ```\n  code\n  ```\n'],
+      ['a table', '  | a | b |\n  |---|---|\n  | 1 | 2 |\n\n'],
+    ])('after %s', (_name, before) => {
+      const start = `- Save\n${before}  `
+      expect(outline(outer(start + text).content!.at(-1)!)).toEqual(formatted)
+      expect(outline(outer(`${start}![](${src})`).content!.at(-1)!)).toEqual(['paragraph', src])
+    })
+
+    test('an image alone in an item is one paragraph', () => {
+      expect(outer(`- ![](${src})`).content!.map(outline)).toEqual([['paragraph', src]])
+    })
+
+    test('at the start of an item, with a nested list and more text after it', () => {
+      const item = outer(`- ${text}\n  - ## Inner\n  ${text}`)
+      expect(item.content!.map(outline)).toEqual([
+        formatted,
+        ['bulletList', ['listItem', ['paragraph', ['Inner']]]],
+        formatted,
+      ])
+    })
+
+    test.each([
+      ['a numbered item', '- Save\n  1. Inner\n    ## Heading\n    '],
+      ['a task item', '- - [ ] Inner\n    ## Heading\n    '],
+    ])('in %s inside another list', (_name, start) => {
+      const inner = outer(start + text).content!.at(-1)!.content![0]
+      expect(inner.content!.map(outline)).toEqual([
+        ['paragraph', ['Inner']],
+        ['heading', ['Heading']],
+        formatted,
+      ])
+    })
+  })
+
+  test.each([
+    ['aligned on the right', '  9. A\n 10. B\n     Text\n 11. C', [['A'], ['B Text'], ['C']]],
+    ['far apart', '       1. A\n   10. B', [['A'], ['B']]],
+    ['in a nested list', '1. A\n    9. B\n   10. C\n2. D', [['A', [['B'], ['C']]], ['D']]],
+    [
+      'with a list under a later item',
+      '  1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+    [
+      'with a list in line with the first item',
+      '   1. A\n2. B\n   1. C\n3. D',
+      [['A'], ['B', [['C']]], ['D']],
+    ],
+    ['with a list that starts another way', '    2. A\n4) B\n   5. C', [['A'], ['B', [['C']]]]],
+    [
+      'with a list far under a later item',
+      ' 1. A\n4. B\n   70. C\n  6. D',
+      [['A'], ['B', [['C'], ['D']]]],
+    ],
+  ])('keeps every numbered item when they do not line up: %s', (_name, markdown, expected) => {
+    const items = (list: JSONContent): unknown[] =>
+      list.content!.map((item) =>
+        item.content!.map((node) =>
+          node.type === 'orderedList'
+            ? items(node)
+            : node.content!.map((child) => child.text!.replace(/\s+/g, ' ')).join('')
+        )
+      )
+    const doc = markdownToTiptapJson(markdown) as JSONContent
+    expect(doc.content).toHaveLength(1)
+    expect(items(doc.content![0])).toEqual(expected)
+  })
+
+  describe('a numbered list that does not line up reads as if it did', () => {
+    const code = (fence: string, indent: string) =>
+      [fence, 'code', '  two', '', '2. run', 'a) x', fence].map((line) => indent + line).join('\n')
+
+    test.each([
+      ['backticks later', `9. A\n 10. B\n${code('```', '     ')}\n 11. C`],
+      ['tildes later', `9. A\n 10. B\n${code('~~~', '     ')}\n 11. C`],
+      ['indented code later', '9. A\n 10. B\n\n         code\n           two\n\n 11. C'],
+      ['a fence closed at the margin', '9. A\n 10. B\n     ```\n     code\n```\n 11. C'],
+      ['text at the margin', '9. A\n 10. B\ntext\n 11. C'],
+      ['text that starts like a marker', '9. A\n 10. B\n     Total. text\nSum. text\n 11. C'],
+      ['tabs', '9. A\n 10. B\n\ttext\n\t- Inner\n 11. C'],
+    ])('%s', (_name, rest) => {
+      const doc = markdownToTiptapJson(`   ${rest}`)
+      expect(doc).toEqual(markdownToTiptapJson(` ${rest}`))
+      expect(doc.content![0].content!.length).toBeGreaterThan(1)
+    })
+
+    test.each(['```', '~~~'])('%s under the item that sets the indent', (fence) => {
+      const list = (indent: string) =>
+        markdownToTiptapJson(`${indent}9. A\n${code(fence, `${indent}   `)}\n 10. B\n 11. C`)
+      expect(list('   ')).toEqual(list(' '))
+      expect(list('   ').content![0].content).toHaveLength(3)
+    })
+  })
+
+  test.each([
+    ['one space', ' ```\n code\n ```'],
+    ['three spaces', '   ```\n   code\n   ```'],
+    ['tildes', '  ~~~\n  code\n  ~~~'],
+    ['a quote', '>  ```\n>  code\n>  ```'],
+    ['a bullet item', '- Save\n\n   ```\n   code\n   ```'],
+    ['a task item', '- [ ] Save\n   ```\n   code\n   ```'],
+    ['a bullet in a numbered item', '1. Save\n   - Inner\n     ```\n     code\n     ```'],
+  ])('keeps a code block whose fence is indented: %s', (_name, markdown) => {
+    const blocks: JSONContent[] = []
+    const collect = (node: JSONContent) => {
+      if (node.type === 'codeBlock') blocks.push(node)
+      node.content?.forEach(collect)
+    }
+    collect(markdownToTiptapJson(markdown) as JSONContent)
+    expect(blocks.map((block) => block.content)).toEqual([[{ type: 'text', text: 'code' }]])
+  })
+
+  test.each(['```', '~~~'])(
+    'takes only its own indent off the code in an indented %s fence',
+    (fence) => {
+      const lines = ['  key:', '    child: 1', '', ' less', '\tif a:', '\t\tb', '  \tc']
+      const doc = markdownToTiptapJson([`  ${fence}`, ...lines, `  ${fence}`].join('\n'))
+      expect(doc.content).toHaveLength(1)
+      expect(doc.content![0].content).toEqual([
+        { type: 'text', text: 'key:\n  child: 1\n\nless\n\tif a:\n\t\tb\n\tc' },
+      ])
+    }
+  )
+
+  test.each([
+    ['ends in code', ['a', '  b'], 'a\n  b'],
+    ['ends in blank lines', ['a', '  b', '', '', ''], 'a\n  b\n\n'],
+  ])('keeps every line of an indented fence that is never closed: %s', (_name, lines, code) => {
+    const doc = markdownToTiptapJson(
+      ['```js', ...lines].map((line) => line && `  ${line}`).join('\n')
+    )
+    expect(doc.content![0].content).toEqual([{ type: 'text', text: code }])
+    expect(doc).toEqual(markdownToTiptapJson(['```js', ...lines].join('\n')))
+  })
+
+  test.each(['```', '~~~'])('takes the indent of a %s fence off a line of spaces once', (fence) => {
+    const doc = markdownToTiptapJson(` ${fence}js\n a\n    \n\n`)
+    expect(doc.content![0].content).toEqual([{ type: 'text', text: 'a\n   \n' }])
   })
 
   test('converts blockquotes', () => {
@@ -132,6 +328,51 @@ describe('markdownToTiptapJson', () => {
     expect(headings.length).toBeGreaterThanOrEqual(2)
     const lists = result.content!.filter((n) => n.type === 'bulletList')
     expect(lists.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('a task with a Unicode line or paragraph separator in it', () => {
+  const task = (checked: boolean, text: string): JSONContent => ({
+    type: 'taskItem',
+    attrs: { checked },
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+
+  test.each([
+    ['line separator', '\u2028'],
+    ['paragraph separator', '\u2029'],
+  ])('keeps its text and its checkbox: %s', (_name, separator) => {
+    const line = `- [x] Send${separator}the invoice`
+    const list = { type: 'taskList', content: [task(true, 'Send the invoice')] }
+    expect(markdownToTiptapJson(line).content).toEqual([list])
+    // With a plain bullet in the list, the parser reads its tasks elsewhere.
+    expect(markdownToTiptapJson(`${line}\n- Call`).content![0]).toEqual(list)
+    expect(markdownToTiptapJson(`- Call\n${line}`).content![1]).toEqual(list)
+    expect(markdownToTiptapJson(`> ${line}`).content![0]!.content).toEqual([list])
+  })
+
+  test.each(['- [X] ', '+ [x] ', '* [x] ', '>- [x] '])(
+    'is read with every way to write a task, and every separator in it: %s',
+    (marker) => {
+      const [node] = markdownToTiptapJson(`${marker}a\u2028b\u2029c`).content!
+      const list = marker.startsWith('>') ? node!.content![0] : node
+      expect(list).toEqual({ type: 'taskList', content: [task(true, 'a b c')] })
+    }
+  )
+
+  test('reads the same again after it is written as Markdown', () => {
+    const doc = markdownToTiptapJson('> - [ ] a\u2028b\n>   - [x] c\u2029d\n> - e')
+    const markdown = tiptapJsonToMarkdown(doc)
+    expect(markdown).toContain('- [ ] a b\n>   - [x] c d')
+    expect(markdownToTiptapJson(markdown)).toEqual(doc)
+  })
+
+  test('other lines keep the separator', () => {
+    const text = 'one\u2028two'
+    expect(markdownToTiptapJson(`- [ ] a\u2028b\n\n${text}`).content![1]).toEqual({
+      type: 'paragraph',
+      content: [{ type: 'text', text }],
+    })
   })
 })
 

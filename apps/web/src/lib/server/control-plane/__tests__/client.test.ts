@@ -15,7 +15,9 @@ import {
   fetchOwnerWorkspaces,
   leaveCloudWorkspace,
   pushWorkspaceMembership,
+  previewWorkspaceDeletion,
   wipeCloudWorkspace,
+  ControlPlaneUnavailableError,
   openOwnerWorkspace,
   transferWorkspaceOwnership,
   reportTrialActivation,
@@ -34,6 +36,59 @@ beforeEach(() => {
 })
 
 describe('workspace control-plane credential', () => {
+  const revision = '7921840f-d98d-4d6d-9683-6ddfd064142e'
+  const effectiveAt = '2030-01-01T00:00:00.000Z'
+  const scheduledDowngrade = {
+    planId: 'pro',
+    billingPeriod: 'annual',
+    brandingRemoval: true,
+    revision,
+    effectiveAt,
+  }
+
+  it('validates scheduled changes and drops unrecognized provider fields', async () => {
+    const read = (change: object) => {
+      hoisted.fetch.mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          plans: [],
+          currency: 'usd',
+          recommendedPlanId: 'pro',
+          paidDowngradeAt: effectiveAt,
+          scheduledDowngrade: change,
+        })
+      )
+      return fetchBillingCatalogue()
+    }
+    expect(
+      (await read({ ...scheduledDowngrade, privateField: 'provider' })).scheduledDowngrade
+    ).toEqual(scheduledDowngrade)
+    for (const patch of [{ revision: 'bad' }, { effectiveAt: 'yesterday' }, { planId: 'free' }]) {
+      await expect(read({ ...scheduledDowngrade, ...patch })).rejects.toThrow()
+    }
+  })
+
+  it('requires a matching outcome when scheduling or keeping a plan', async () => {
+    const checkout = {
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'annual',
+      downgrade: { planId: 'business', billingPeriod: 'monthly', effectiveAt, revision: null },
+    } as const
+    const keep = { action: 'keep-plan', revision } as const
+    for (const [input, expected, wrong] of [
+      [checkout, 'scheduled', 'updated'],
+      [keep, 'updated', 'scheduled'],
+    ] as const) {
+      hoisted.fetch.mockResolvedValueOnce(Response.json({ status: expected }))
+      expect(await createHostedBillingSession(input)).toEqual({ status: expected })
+      for (const result of [{ status: wrong }, { url: 'https://example.test/payment' }]) {
+        hoisted.fetch.mockResolvedValueOnce(Response.json(result))
+        await expect(createHostedBillingSession(input)).rejects.toThrow()
+      }
+    }
+  })
+
   it('matches the stable per-workspace derivation contract', () => {
     const a = deriveControlPlaneCredential('workspace-a-secret-key-000000000000000000')
     const b = deriveControlPlaneCredential('workspace-b-secret-key-000000000000000000')
@@ -418,4 +473,38 @@ describe('workspace control-plane credential', () => {
     expect(String(init.body)).not.toContain('workspaceId')
     expect(String(init.body)).not.toContain('instanceId')
   })
+
+  it('keeps the status and code of a refused deletion', async () => {
+    hoisted.fetch.mockResolvedValue(
+      Response.json({ error: 'billing_stop_failed' }, { status: 409 })
+    )
+    await expect(wipeCloudWorkspace()).rejects.toMatchObject({
+      status: 409,
+      message: 'billing_stop_failed',
+    })
+  })
+
+  it('reads the deletion preview over GET', async () => {
+    const preview = {
+      host: 'portal.example.test',
+      paid: false,
+      planName: null,
+      endsAt: null,
+      purgeAt: '2099-03-22T00:00:00.000Z',
+      openInvoice: false,
+    }
+    hoisted.fetch.mockResolvedValue(Response.json(preview))
+    await expect(previewWorkspaceDeletion()).resolves.toEqual(preview)
+    const [url, init] = hoisted.fetch.mock.calls[0] as [URL, RequestInit]
+    expect(url.pathname).toBe('/api/v1/internal/lifecycle/soft-delete')
+    expect(init.method).toBe('GET')
+  })
+
+  it.each([[{}], [{ paid: 'yes' }], [{ paid: null }], [null]])(
+    'treats the malformed deletion preview %j as unavailable',
+    async (body) => {
+      hoisted.fetch.mockResolvedValue(Response.json(body))
+      await expect(previewWorkspaceDeletion()).rejects.toBeInstanceOf(ControlPlaneUnavailableError)
+    }
+  )
 })

@@ -48,9 +48,8 @@ const hoisted = vi.hoisted(() => ({
   // The accept handler now uses RETURNING to detect zero-row writes
   // (concurrent cancel / expiry / accept race). Tests can override this
   // per-case to simulate the race.
-  mockDbUpdateReturning: vi.fn(
-    (): Promise<Array<{ id: string; magicLinkTokens?: string[] }>> =>
-      Promise.resolve([{ id: 'invite_1' }])
+  mockDbUpdateReturning: vi.fn((): Promise<Array<{ id: string; magicLinkTokens?: string[] }>> =>
+    Promise.resolve([{ id: 'invite_1' }])
   ),
   mockDbQuery: {
     invitation: { findFirst: vi.fn() },
@@ -235,6 +234,20 @@ describe('acceptPortalInviteFn — not found', () => {
     await expect(acceptHandler({ data: { inviteId: 'invite_missing' } })).rejects.toThrow(
       'PORTAL_INVITE_NOT_FOUND'
     )
+  })
+
+  it('treats a held invite as not found: it has not been sent, so it cannot be accepted', async () => {
+    hoisted.mockDbQuery.invitation.findFirst.mockResolvedValue({
+      ...PENDING_INVITE,
+      status: 'held',
+    })
+
+    await expect(acceptHandler({ data: { inviteId: 'invite_1' } })).rejects.toMatchObject({
+      code: 'PORTAL_INVITE_NOT_FOUND',
+      statusCode: 404,
+    })
+    expect(hoisted.mockDbUpdate).not.toHaveBeenCalled()
+    expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
   })
 })
 
@@ -555,6 +568,20 @@ describe('acceptPortalInviteFn — TOCTOU concurrent state', () => {
 
     const result = await acceptHandler({ data: { inviteId: 'invite_1' } })
     expect((result as { status: string }).status).toBe('expired')
+    expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
+  })
+
+  it('throws not found when zero-row UPDATE + re-read shows the invite held', async () => {
+    // A released invite whose email could not be sent goes back to held
+    // between our read and our write. It is not expired: it is not sent yet.
+    hoisted.mockDbUpdateReturning.mockResolvedValueOnce([])
+    hoisted.mockDbQuery.invitation.findFirst
+      .mockResolvedValueOnce(PENDING_INVITE)
+      .mockResolvedValueOnce({ ...PENDING_INVITE, status: 'held' })
+
+    await expect(acceptHandler({ data: { inviteId: 'invite_1' } })).rejects.toMatchObject({
+      code: 'PORTAL_INVITE_NOT_FOUND',
+    })
     expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
   })
 

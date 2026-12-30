@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { conflictErrors, validationErrors } from './errors'
 import {
   chooseBoard,
   chooseMembers,
@@ -31,6 +32,14 @@ const summary = z.object({
   choices: z.array(choice),
 })
 const applied = z.object({ ok: z.literal(true) })
+const choices = {
+  ...validationErrors('LIMIT_UNKNOWN', 'LIMIT_TOO_MANY'),
+  ...conflictErrors('STALE_LIMITS', 'LIMIT_INACTIVE'),
+}
+const boardChoices = {
+  ...choices,
+  ...validationErrors('LIMIT_UNKNOWN', 'LIMIT_TOO_MANY', 'LIMIT_READ_ONLY'),
+}
 const choiceReview =
   'Supply the revision for this choice from the latest limits response. This selection leaves your subscription unchanged.'
 const seatReview =
@@ -61,6 +70,7 @@ resource('/billing/limits/board', 'Billing', {
     summary: 'Select a board to keep open for feedback',
     description: choiceReview,
     body: chooseBoard,
+    errors: boardChoices,
     data: applied,
   },
 })
@@ -69,6 +79,7 @@ resource('/billing/limits/seats', 'Billing', {
     summary: 'Choose teammates to keep active seats',
     description: seatReview,
     body: chooseMembers,
+    errors: choices,
     data: applied,
   },
 })
@@ -77,6 +88,7 @@ resource('/billing/limits/components', 'Billing', {
     summary: 'Choose which status components stay public',
     description: choiceReview,
     body: chooseComponents,
+    errors: choices,
     data: applied,
   },
 })
@@ -85,6 +97,7 @@ resource('/billing/limits/domains', 'Billing', {
     summary: 'Choose which sending domains stay active',
     description: choiceReview,
     body: chooseDomains,
+    errors: choices,
     data: applied,
   },
 })
@@ -101,6 +114,7 @@ resource('/workspace/limits/board', 'Workspace', {
     summary: 'Select a board to keep open for feedback',
     description: choiceReview,
     body: chooseBoard,
+    errors: boardChoices,
     data: applied,
   },
 })
@@ -109,6 +123,7 @@ resource('/workspace/limits/seats', 'Workspace', {
     summary: 'Choose teammates to keep active seats',
     description: seatReview,
     body: chooseMembers,
+    errors: choices,
     data: applied,
   },
 })
@@ -117,6 +132,7 @@ resource('/workspace/limits/components', 'Workspace', {
     summary: 'Choose which status components stay public',
     description: choiceReview,
     body: chooseComponents,
+    errors: choices,
     data: applied,
   },
 })
@@ -125,6 +141,7 @@ resource('/workspace/limits/domains', 'Workspace', {
     summary: 'Choose which sending domains stay active',
     description: choiceReview,
     body: chooseDomains,
+    errors: choices,
     data: applied,
   },
 })

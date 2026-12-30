@@ -1,10 +1,21 @@
 import { resolve } from 'node:path'
-import { failure, labelled, Problem, usage, type Options, type Result } from '../result'
+import { batchLabel, batchSummary, type Batch } from './batches'
+import {
+  failure,
+  labelled,
+  Problem,
+  usage,
+  localHint,
+  localProfile,
+  usageMessage,
+  type Options,
+  type Result,
+} from '../result'
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
 import { people, peopleTables } from './people'
-import { sourceName, localSources, docSources, inventoryOnly } from './catalog'
-import { inventory } from './input'
+import { localSource, docSources, inventoryOnly } from './catalog'
+import { inventory, skippedOutputHint } from './input'
 import { detectDocs, documents, docsPattern } from './docs'
 import { detectFeedback } from './feedback-columns'
 import { feedback } from './feedback'
@@ -12,12 +23,10 @@ import { Scan, type Mapping, type PlanningStatus } from './report'
 import { readTables, tabular, textFile } from './tables'
 import { readMapping, template } from './mapping'
 import { workspace } from './workspace'
-import { selectionBlocker, selection } from './prepare'
+import { selectionBlockers, selection, sourceHint } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
-  const override = opts.from && sourceName(opts.from)
-  if (opts.from !== undefined && (!override || !localSources.includes(override)))
-    usage('Unknown or guide-only reader. Supported values: ' + localSources.join(', ') + '.')
+  const override = localSource(source, opts.from)
   const input = await inventory(source)
   const names = [...input.files.keys()]
   const manifests = names.filter(
@@ -67,15 +76,18 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
       scan.issue(
         'warning',
         'excluded_tables',
-        'Tabular records are outside this documentation selection.'
+        'Tabular records are outside this documentation selection.',
+        { file: tables[0] }
       )
-    documents(scan)
+    documents(scan, opts)
     return scan
   }
   if (!tables.length)
     throw new Problem(
       'unknown_source',
-      'No supported documents or tabular exports found. Use quackback guide import.'
+      'No supported documents or tabular exports found. Use quackback guide import.',
+      1,
+      { hint: skippedOutputHint(input.skippedOutputs) }
     )
   const files = readTables(input, tables)
   if (override === 'people' || (!override && peopleTables(files))) {
@@ -109,6 +121,16 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
   return scan
 }
 
+function writeMapHint(scan: Scan) {
+  const columns = Object.keys(scan.mappings).length
+    ? 'The CLI detected column mappings but did not save them. '
+    : ''
+  return (
+    columns +
+    'Planning needs a mapping file. Repeat this check with --write-map mapping.json. The file must not already exist.'
+  )
+}
+
 function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
   if (scan.unit !== 'posts' || scan.exit === 11) return
   const fields = new Set(Object.values(scan.mappings))
@@ -130,11 +152,11 @@ function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
           : 'Map the original submitter to author_name or author_email.'
     )
   if (!steps.length) return
-  if (!opts.writeMap && !map) steps.unshift('Generate a mapping with --write-map mapping.json.')
-  return steps.join(' ') + ' Inspect again with --map.'
+  if (!opts.writeMap && !map) steps.unshift(writeMapHint(scan))
+  return steps.join(' ') + ' Check the same source again with --map and the edited file.'
 }
 
-function planning(
+export function planning(
   scan: Scan,
   opts: Options,
   map?: Mapping
@@ -142,6 +164,8 @@ function planning(
   status: PlanningStatus
   message: string
   code?: string
+  batches?: Batch[]
+  blockers?: ReturnType<typeof selectionBlockers>
 } {
   if (scan.type === 'quackback')
     return {
@@ -152,60 +176,131 @@ function planning(
           ? 'Regenerate the ZIP on an updated server if the totals differ.'
           : 'Compare the totals with the source workspace. Restore is unavailable.',
     }
-  if (scan.exit)
+  const exclusions = [
+    opts.allowExcludedPages && '--allow-excluded-pages',
+    opts.skipUnsupportedPages && '--skip-unsupported-pages',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const keep = exclusions ? ' Keep ' + exclusions + '.' : ''
+  const blockers = selectionBlockers(scan, opts)
+  const reasons = blockers.map(({ message }) => message).join(' ')
+  if (scan.exit) {
+    const feedback = feedbackNext(scan, opts, map)
     return {
       status: 'blocked',
+      ...(blockers.length ? { blockers } : {}),
       message:
-        feedbackNext(scan, opts, map) ??
-        'Resolve the reported issues and inspect the source again.',
+        feedback ??
+        'Fix the errors shown above. Repeat the check with the same source.' +
+          (reasons ? ' ' + reasons : '') +
+          (opts.writeMap ? ' Review the saved template and pass it with --map.' : ''),
     }
+  }
   if (inventoryOnly.includes(scan.type))
     return {
       status: 'inventory_only',
-      message: 'Review the supplied inventory. This reader cannot upload or publish records.',
+      message:
+        scan.type === 'html'
+          ? 'This check only lists HTML pages. For draft articles, convert the pages to Markdown and run quackback guide import markdown.'
+          : 'Review the supplied inventory. This reader cannot upload or publish records.',
     }
-  const blocker = selectionBlocker(scan)
-  if (blocker) return { status: 'needs_review', code: 'unsupported_selection', message: blocker }
+  if (blockers.length)
+    return { status: 'needs_review', code: 'unsupported_selection', message: reasons, blockers }
   const feedback = feedbackNext(scan, opts, map)
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
-  if (!map)
+  if (!map) {
+    const destination = localHint(opts, (flag) =>
+      scan.unit === 'articles'
+        ? 'Run quackback categories list' +
+          flag +
+          ' for targetCategoryId and quackback members list' +
+          flag +
+          ' for authorId.'
+        : 'Run quackback boards list' +
+          flag +
+          ' for targetBoardId. For private visibility, choose a board with audience.kind set to team.'
+    )
     return {
       status: 'needs_mapping',
       message:
         feedback ??
-        (opts.writeMap
-          ? scan.unit === 'articles'
-            ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
-            : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
-          : 'Generate a mapping with --write-map mapping.json and review the selection.'),
+        [opts.writeMap ? '' : writeMapHint(scan), sourceHint(scan), destination]
+          .filter(Boolean)
+          .join(' '),
     }
+  }
   try {
-    selection(scan, map, opts)
+    const { batches } = selection(scan, map, opts)
+    if (batches)
+      return {
+        status: 'needs_review',
+        code: 'unsupported_selection',
+        batches,
+        message: localHint(
+          opts,
+          (flag) =>
+            batchSummary(batches) +
+            ' Run quackback import plan' +
+            flag +
+            ' with the same source and mapping.' +
+            (scan.unit === 'articles'
+              ? ' To update existing drafts, use quackback docs plan' +
+                flag +
+                ' with the same batch ID.'
+              : '') +
+            (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
+            keep +
+            ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan before planning the next batch.'
+        ),
+      }
   } catch (e) {
     const error = failure(e)
-    return { status: 'needs_review', code: error.code, message: error.message }
+    return { status: 'needs_review', code: error.code, message: usageMessage(error, opts) }
   }
   return {
     status: 'ready',
-    message:
-      'Use import plan with this mapping and a new --out file. Planning uploads the selected content.',
+    message: localHint(
+      opts,
+      (flag) =>
+        (flag ? 'Run quackback import plan' + flag : 'Use import plan') +
+        ' with this mapping and a new --out file.' +
+        keep +
+        ' Planning uploads the selected content.'
+    ),
   }
 }
 
 export async function inspectCommand(source: string, opts: Options): Promise<Result> {
+  if (opts.includeLabels && !opts.writeMap)
+    usage('Use --include-labels with --write-map and a new private file.')
   if (opts.report && opts.writeMap && resolve(opts.report) === resolve(opts.writeMap))
     usage('Map and report need different output paths.')
   const map = await readMapping(opts.map)
   const scan = await inspect(source, opts, map)
+  if (opts.includeLabels && (scan.unit !== 'posts' || inventoryOnly.includes(scan.type)))
+    usage('Use --include-labels only with a feedback export.')
   if (opts.postsOnly && (scan.unit !== 'posts' || !map || inventoryOnly.includes(scan.type)))
     usage('Use --posts-only with a feedback mapping to check explicit exclusions.')
+  if ((opts.allowExcludedPages || opts.skipUnsupportedPages) && scan.unit !== 'articles')
+    usage('Use page exclusions with local documentation only.')
   const next = planning(scan, opts, map)
+  if (next.status === 'blocked' && opts.writeMap)
+    next.message += ' Use a new file name if you save another template.'
+  if (opts.report && (next.status === 'blocked' || next.status === 'needs_mapping'))
+    next.message += ' Omit --report or choose a new report file.'
   const result = scan.result(opts.verbose, next.status)
   result.meta = { ...result.meta, planning: next }
   if (opts.writeMap) {
     if (inventoryOnly.includes(scan.type)) usage('This format supports inventory checks only.')
-    await writeJson(opts.writeMap, template(scan, map))
+    const mapping = template(scan, map, opts.includeLabels)
+    if (Buffer.byteLength(JSON.stringify(mapping, null, 2) + '\n') > 1024 * 1024)
+      throw new Problem(
+        'mapping_too_large',
+        'The mapping exceeds 1 MiB. Split the export or omit --include-labels.'
+      )
+    await writeJson(opts.writeMap, mapping)
     result.human += '\nMapping template saved.'
     result.meta = { ...result.meta, mapWritten: true }
   }
@@ -219,22 +314,44 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
     result.human += '\nInspection report saved.'
     result.meta = { ...result.meta, reportWritten: true }
   }
-  result.human += '\n' + labelled('Next', next.message, 6)
+  if (next.batches)
+    result.human +=
+      '\n\n' + next.batches.map((b) => batchLabel(b) + ' · --batch ' + b.id).join('\n')
+  // A hard line break before --profile can turn a pasted suggestion into a
+  // command for the default workspace. Let the terminal wrap these lines.
+  const { flag } = localProfile(opts)
+  result.human +=
+    '\n' +
+    (flag && next.message.includes(flag)
+      ? 'Next  ' + next.message
+      : labelled('Next', next.message, 6))
   if (
     opts.destinations ||
-    (process.stdout.isTTY && !opts.json && !opts.noInput && !process.env.CI)
+    ((next.status === 'ready' || next.status === 'needs_mapping') &&
+      process.stdout.isTTY &&
+      !opts.json &&
+      !opts.noInput &&
+      !process.env.CI)
   ) {
     const destinations = [
-      { label: 'New Cloud workspace', command: 'quackback auth login --cloud --new-workspace' },
-      { label: 'Existing Cloud workspace', command: 'quackback auth login --cloud' },
+      {
+        label: 'New Cloud workspace',
+        command: 'quackback auth login --cloud --new-workspace --profile import',
+      },
+      {
+        label: 'Existing Cloud workspace',
+        command: 'quackback auth login --cloud --profile import',
+      },
       {
         label: 'Self-hosted workspace',
-        command: 'quackback auth login --url https://feedback.example.org --browser',
+        command:
+          'quackback auth login --url https://feedback.example.org --browser --profile import',
       },
     ]
     result.human +=
       '\n\nOptional destinations · nothing uploaded\n' +
       destinations.map((d) => '  ' + d.label + '\n    ' + d.command).join('\n') +
+      '\nThen add --profile import to every command for this import. Your saved default stays the same.' +
       '\nSign-in does not upload your source. Planning a transfer can upload data for review.'
     if (opts.destinations) result.meta = { ...result.meta, destinations, uploaded: false }
   }

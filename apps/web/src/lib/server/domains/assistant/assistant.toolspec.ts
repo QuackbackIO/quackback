@@ -47,6 +47,7 @@ import {
   type AssistantKnowledgeSnapshot,
 } from './retrieval-sources'
 import { ASSISTANT_CITATION_TYPES, type AssistantCitationType } from './citation-types'
+import { ArticleReferences } from './article-references'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { TICKET_TYPES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
@@ -168,6 +169,7 @@ export type AssistantWriteToolPolicy = 'simulate' | 'execute' | 'propose'
 export interface AssistantToolLedger {
   /** Sources surfaced by search this run, keyed by id, for citation assembly. */
   sources: Map<string, AssistantCitation>
+  articleReferences: ArticleReferences
   /**
    * Tool names actually invoked this attempt, in call order. Completion
    * validation and durable tracing use this observed ledger instead of
@@ -202,6 +204,7 @@ export interface AssistantToolLedger {
 export function makeAssistantToolLedger(): AssistantToolLedger {
   return {
     sources: new Map<string, AssistantCitation>(),
+    articleReferences: new ArticleReferences(),
     toolCalls: [],
     toolOutcomes: [],
     handoffRequest: null,
@@ -621,7 +624,12 @@ async function executeSearchKnowledge(
   }
   return {
     results: items.map((item) => ({
-      id: item.id,
+      // Keep real entity IDs for tools that act on a result, such as voting
+      // on a post. Support uses the article ID only for citations.
+      id:
+        ctx.role === 'customer_support' && item.sourceType === 'article'
+          ? ctx.ledger.articleReferences.add(item.id)
+          : item.id,
       kind: item.sourceType,
       title: item.title,
       url: item.citation.url,

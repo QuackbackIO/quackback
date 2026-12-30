@@ -110,6 +110,30 @@ describe.skipIf(!fixture.available)('inbox correlated predicates (real DB)', () 
     expect(list.items.map((p) => p.title)).toEqual(['By Ada'])
   })
 
+  it('keeps the author and team response filters inside a page of search results', async () => {
+    const email = `ada-${suffix()}@acme.test`
+    const ada = await seedPrincipal('Ada', email)
+    const other = await seedPrincipal('Other', `other-${suffix()}@acme.test`)
+    const boardId = await seedBoard()
+    const expected = await seedPost(boardId, ada, 'Dahlia layout')
+    await seedComment(expected, other, true)
+    await seedComment(await seedPost(boardId, other, 'Dahlia search'), ada, true)
+    await seedPost(boardId, ada, 'Dahlia settings')
+    await seedComment(await seedPost(boardId, ada, 'Rose layout'), other, true)
+
+    const page = await listInboxPosts({
+      search: 'dahlia',
+      sort: 'priority',
+      authorEmail: email.toUpperCase(),
+      responded: 'responded',
+      excludeTest: true,
+      limit: 1,
+    })
+    expect(page.items.map((p) => p.id)).toEqual([expected])
+    expect(page.hasMore).toBe(false)
+    expect(page.nextCursor).toBeNull()
+  })
+
   // FBA-I-22
   it('leaves a merged duplicate out of the list, the facet counts and the board count until unmerged', async () => {
     const author = await seedPrincipal('Author')

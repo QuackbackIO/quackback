@@ -142,6 +142,39 @@ function renderView(
 }
 
 describe('BillingPlansView', () => {
+  const scheduledDowngrade = {
+    planId: 'pro' as const,
+    billingPeriod: 'annual' as const,
+    brandingRemoval: true,
+    effectiveAt: '2031-04-18T12:00:00.000Z',
+    revision: '48ec6861-9c03-44ae-8c0c-b9d857a86a87',
+  }
+  it('separates the current plan from the next one and confirms undo for the shown revision', async () => {
+    renderView({ catalogue: { ...catalogue, scheduledDowngrade }, canChangePlan: true })
+    expect(screen.getByText('Pro starts on Apr 18, 2031')).toBeInTheDocument()
+    expect(screen.getByText(/Plan price/)).toHaveTextContent('$348.00/year')
+    expect(screen.getByText(/Plan price/)).toHaveTextContent('$590.00/year')
+    expect(screen.queryByText(/^Renews /)).toBeNull()
+    const form = document.querySelector<HTMLInputElement>('input[value="keep-plan"]')!.form!
+    expect(Object.fromEntries(new FormData(form))).toEqual({
+      action: 'keep-plan',
+      revision: scheduledDowngrade.revision,
+    })
+    const submit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Business' }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(confirm).toHaveTextContent('Cancel the downgrade to Pro?')
+    expect(submit).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep Business' }))
+    expect(submit).toHaveBeenCalledOnce()
+  })
+
+  it('offers no keep-plan form without billing authority', () => {
+    renderView({ catalogue: { ...catalogue, scheduledDowngrade }, canChangePlan: false })
+    expect(screen.getByText(/Pro starts on/)).toBeInTheDocument()
+    expect(document.querySelector('input[value="keep-plan"]')).toBeNull()
+  })
+
   it('shows the trial end as the AI reset during a trial crossing a month', () => {
     renderView({
       overview: {

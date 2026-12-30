@@ -309,6 +309,7 @@ export const queryParameters = {
   'POST /apps/unlink': [],
   'POST /apps/posts': [],
   'GET /me': [],
+  'DELETE /me/key': [],
   'POST /imports/plans': [],
   'POST /imports/websites': [],
   'POST /imports/runs': [],
@@ -327,9 +328,6 @@ export const queryParameters = {
   'GET /billing/plans': [],
   'GET /billing/invoices': [],
   'GET /billing/usage': [],
-  'POST /billing/reviews': [],
-  'GET /billing/reviews/{reviewId}': [],
-  'POST /billing/changes': [],
   'GET /ai/documents': ['cursor', 'limit'],
   'POST /ai/documents': ['fileName', 'title', 'agent', 'copilot'],
   'GET /ai/documents/{documentId}': [],
@@ -796,10 +794,6 @@ export const queryParameters = {
   'POST /boards/{boardId}/tag-backfill': [],
   'GET /members/seats': [],
   'GET /billing/limits': [],
-  'PUT /billing/limits/board': [],
-  'PUT /billing/limits/seats': [],
-  'PUT /billing/limits/components': [],
-  'PUT /billing/limits/domains': [],
   'GET /workspace/limits': [],
   'PUT /workspace/limits/board': [],
   'PUT /workspace/limits/seats': [],
@@ -2467,6 +2461,8 @@ export const responseFields = {
   'GET /me': [
     'workspaceId',
     'workspaceName',
+    'api',
+    'assetUploadLimits',
     'deployment',
     'principalId',
     'scopePrincipalId',
@@ -2474,6 +2470,7 @@ export const responseFields = {
     'scopes',
     'capabilities',
   ],
+  'DELETE /me/key': ['id', 'revoked'],
   'POST /imports/plans': [
     'planId',
     'snapshot',
@@ -2548,6 +2545,7 @@ export const responseFields = {
     'trialPlanName',
     'renewalAt',
     'cancellationAt',
+    'scheduledDowngrade',
     'canUpgrade',
     'canManageBilling',
     'billingPeriod',
@@ -2566,16 +2564,6 @@ export const responseFields = {
   ],
   'GET /billing/invoices': ['id', 'number', 'createdAt', 'amountCents', 'currency', 'status'],
   'GET /billing/usage': ['key', 'label', 'used', 'limit'],
-  'POST /billing/reviews': ['workspaceId', 'reviewId', 'revision', 'terms', 'expiresAt', 'status'],
-  'GET /billing/reviews/{reviewId}': [
-    'workspaceId',
-    'reviewId',
-    'revision',
-    'terms',
-    'expiresAt',
-    'status',
-  ],
-  'POST /billing/changes': ['workspaceId', 'reviewId', 'status', 'replayed', 'url'],
   'GET /ai/documents': [
     'id',
     'title',
@@ -2951,7 +2939,7 @@ export const responseFields = {
     'sdkNeedsUpdate',
   ],
   'GET /conversation-tags': ['id', 'name', 'color'],
-  'POST /conversation-tags': ['id', 'name', 'color'],
+  'POST /conversation-tags': ['id', 'name', 'color', 'description', 'createdAt', 'deletedAt'],
   'GET /conversation-tags/usage': ['id', 'name', 'color', 'archived', 'count'],
   'PATCH /conversation-tags/{labelId}': ['id', 'name', 'color'],
   'DELETE /conversation-tags/{labelId}': ['id', 'archived'],
@@ -3472,7 +3460,7 @@ export const responseFields = {
   'POST /segments/{slug}/evaluate': ['segmentId', 'added', 'removed'],
   'POST /segments/actions/evaluate-all': ['segmentId', 'added', 'removed', 'error'],
   'GET /segments/attributes/values': ['values'],
-  'GET /users/{principalId}/segments': ['id', 'name', 'color'],
+  'GET /users/{principalId}/segments': ['id', 'name', 'color', 'type'],
   'GET /user-tags': ['id', 'name', 'color'],
   'GET /users/{principalId}/tags': ['id', 'name', 'color'],
   'POST /users/{principalId}/tags': ['principalId', 'tagId'],
@@ -4916,10 +4904,6 @@ export const responseFields = {
     'features',
     'choices',
   ],
-  'PUT /billing/limits/board': ['ok'],
-  'PUT /billing/limits/seats': ['ok'],
-  'PUT /billing/limits/components': ['ok'],
-  'PUT /billing/limits/domains': ['ok'],
   'GET /workspace/limits': [
     'enabled',
     'phase',
@@ -4948,11 +4932,18 @@ export type ReleaseInput = {
 export type IdentityResponse = {
   workspaceId: string
   workspaceName?: string
+  api?: { revision: number; appVersion: string; minCliVersion: string }
+  assetUploadLimits?: {
+    maxImageBytes?: number
+    maxHeaderSvgBytes?: number
+    maxFontBytes?: Record<string, number>
+  }
   deployment?: {
     protocol: number
     hosting: 'cloud' | 'self-hosted'
     browserLogin: boolean
     billing: boolean
+    subscriptionChanges: boolean
     canUpgrade: boolean
     canManageBilling: boolean
     entitlements: Record<string, boolean>
@@ -5119,105 +5110,3 @@ export type WebsiteDiscovery = {
   contentDigest?: string
 }
 export type ApplyInput = { planId: string; snapshot: string }
-export type BillingRequest = {
-  workspaceId: string
-  selection:
-    | {
-        action: 'upgrade'
-        planId: 'pro' | 'business' | 'enterprise'
-        billingPeriod: 'annual' | 'monthly'
-        brandingRemoval?: true
-      }
-    | {
-        action: 'switch'
-        planId: 'pro' | 'business' | 'enterprise'
-        billingPeriod: 'annual' | 'monthly'
-        brandingRemoval?: true
-      }
-    | {
-        action: 'downgrade'
-        planId: 'pro' | 'business' | 'enterprise'
-        billingPeriod: 'annual' | 'monthly'
-        brandingRemoval?: true
-      }
-    | { action: 'cancel' }
-    | { action: 'resume' }
-    | { action: 'trial'; planId: 'pro' | 'business' | 'enterprise' }
-    | { action: 'portal'; flow: 'card' | 'details' }
-    | { action: 'branding'; billingPeriod: 'annual' | 'monthly' }
-    | { action: 'branding-remove' }
-}
-export type BillingReview = {
-  workspaceId: string
-  reviewId: string
-  revision: string
-  terms: {
-    currentPlan: 'free' | 'pro' | 'business' | 'enterprise'
-    currentPeriod: 'monthly' | 'annual' | null
-    currentStatus: string | null
-    trialActive: boolean
-    trialEndsAt: string | null
-    cancellationAt: string | null
-    renewalAt: string | null
-    brandingRemoved: boolean
-    selection:
-      | {
-          action: 'upgrade'
-          planId: 'pro' | 'business' | 'enterprise'
-          billingPeriod: 'annual' | 'monthly'
-          brandingRemoval?: true
-        }
-      | {
-          action: 'switch'
-          planId: 'pro' | 'business' | 'enterprise'
-          billingPeriod: 'annual' | 'monthly'
-          brandingRemoval?: true
-        }
-      | {
-          action: 'downgrade'
-          planId: 'pro' | 'business' | 'enterprise'
-          billingPeriod: 'annual' | 'monthly'
-          brandingRemoval?: true
-        }
-      | { action: 'cancel' }
-      | { action: 'resume' }
-      | { action: 'trial'; planId: 'pro' | 'business' | 'enterprise' }
-      | { action: 'portal'; flow: 'card' | 'details' }
-      | { action: 'branding'; billingPeriod: 'annual' | 'monthly' }
-      | { action: 'branding-remove' }
-    currency: 'usd'
-    planId: 'free' | 'pro' | 'business' | 'enterprise'
-    billingPeriod: 'monthly' | 'annual' | null
-    planCents: number | null
-    addOnCents: number | null
-    trialDays: number | null
-    impact: {
-      planId: 'free' | 'pro' | 'business' | 'enterprise'
-      planName: string
-      issues: Array<{
-        key: string
-        used: number
-        cap: number
-        message: string
-        actionLabel: string
-        href: string
-      }>
-      info: Array<{ key: string; used: number; cap: number; message: string }>
-      featuresDisabled: Array<string>
-      featureKeysDisabled: Array<string>
-    } | null
-  }
-  expiresAt: string
-  status:
-    | 'checkout_required'
-    | 'portal_ready'
-    | 'updated'
-    | 'scheduled'
-    | 'downgraded'
-    | 'started'
-    | 'already_started'
-    | 'reviewed'
-    | 'pending'
-    | 'unknown'
-    | 'declined'
-}

@@ -11,11 +11,19 @@ const mocks = vi.hoisted(() => ({
   runAssistantTurn: vi.fn(),
   endSlackTurn: vi.fn(),
   enforceBudget: vi.fn(),
+  providerFetch: vi.fn(),
 }))
 
+vi.mock('@/lib/server/integrations/provider-fetch', () => ({
+  providerFetch: mocks.providerFetch,
+}))
+vi.mock('@/lib/server/config', async (original) => ({
+  ...(await original<typeof import('@/lib/server/config')>()),
+  getBaseUrl: () => 'https://example.invalid',
+}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
-  db: { query: { integrations: { findFirst: mocks.read } } },
+  db: { query: { integrations: { findFirst: mocks.read } }, insert: () => ({ values: vi.fn() }) },
 }))
 vi.mock('@/lib/server/integrations/encryption', async (original) => ({
   ...(await original<typeof import('@/lib/server/integrations/encryption')>()),
@@ -64,6 +72,7 @@ vi.mock('../identity', async (original) => ({
 vi.mock('../sessions', async (original) => ({
   ...(await original<typeof import('../sessions')>()),
   slackThreadSessionIsActive: async () => ({ active: false, lastSpeaker: 'none' }),
+  touchSlackThreadSession: vi.fn(),
 }))
 vi.mock('../turns', async (original) => {
   const actual = await original<typeof import('../turns')>()
@@ -165,4 +174,54 @@ it('replies that the period is used up and to upgrade when the AI budget is spen
       text: 'AI usage for this period is used up. Upgrade your plan for more.',
     })
   )
+})
+
+const reply = {
+  status: 'answered',
+  text: 'Open Orders [1].',
+  identity: { name: 'Assistant' },
+  citations: [{ type: 'article', id: 'a', url: 'https://example.invalid/orders', title: 'Orders' }],
+  proposedActions: [],
+}
+const source = '[1] <https://example.invalid/orders|Orders>'
+
+it('finishes a Slack thread with the verified source number and link', async () => {
+  const append = vi.fn()
+  const stop = vi.fn()
+  mocks.chatStream.mockReturnValue({ append, stop })
+  mocks.runAssistantTurn.mockImplementation(async ({ onTextDelta }) => {
+    onTextDelta('Open ')
+    onTextDelta('Orders [2].')
+    return reply
+  })
+  await handleSlackHookJob(job)
+  expect(append.mock.calls.map(([chunk]) => chunk.markdown_text).join('')).toBe(reply.text)
+  expect(stop).toHaveBeenCalledOnce()
+  expect(stop.mock.calls[0]![0].blocks[0].elements[0].text).toBe(source)
+  expect(mocks.providerFetch).not.toHaveBeenCalled()
+})
+
+it('formats a slash command reply once and includes the final source link', async () => {
+  mocks.providerFetch.mockResolvedValue({ ok: true })
+  mocks.runAssistantTurn.mockResolvedValue({ ...reply, text: '  **Open** <@U1> & Orders [1].  ' })
+  await handleSlackHookJob({
+    payload: {
+      kind: 'commands',
+      encryptedPayload: JSON.stringify({
+        team_id: 'T1',
+        channel_id: 'C1',
+        user_id: 'U1',
+        trigger_id: 'trigger',
+        command: '/quackback',
+        text: 'Show me orders',
+        response_url: 'https://hooks.slack.com/commands/example',
+      }),
+    },
+  } as never)
+  expect(mocks.chatStream).not.toHaveBeenCalled()
+  expect(mocks.providerFetch).toHaveBeenCalledOnce()
+  const body = JSON.parse(mocks.providerFetch.mock.calls[0]![1].body)
+  expect(body.text).toBe('*Open* &lt;@U1&gt; &amp; Orders [1].')
+  expect(body.blocks[0].text.text).toBe(body.text)
+  expect(body.blocks[1].elements[0].text).toBe(source)
 })

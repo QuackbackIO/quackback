@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
-import { createId } from '@quackback/ids'
+import { createId, type ImportRunId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
@@ -15,6 +15,8 @@ import {
   boards,
   changelogEntries,
   eq,
+  helpCenterArticles,
+  helpCenterCategories,
   importRecordLinks,
   importRuns,
   posts,
@@ -25,6 +27,7 @@ import {
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { digest, type FeedbackInput, type ReviewSummary } from '../review-contract'
 import { applyImport, stageImport, verifyImport } from '../../import/review-service'
+import { supportedLanguagesOf } from '../../settings/settings.languages'
 import { publishRelease } from '../../changelog/release-publish'
 
 const state = vi.hoisted(() => ({
@@ -65,7 +68,11 @@ vi.mock('@/lib/server/domains/changelog/changelog-upkeep', () => ({
   queueChangelogDrafts: state.drafts,
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
-  getMainLanguage: async () => 'en',
+  getMainLanguage: async () => {
+    const [row] = await db.select().from(settings)
+    return supportedLanguagesOf(row).defaultLanguage
+  },
+  isFeatureEnabled: async () => true,
 }))
 
 const schema = 'cli_writes_' + randomUUID().replaceAll('-', '')
@@ -73,13 +80,15 @@ const pool = postgres(requireTestDatabaseUrl(), {
   max: 8,
   prepare: false,
   onnotice: () => {},
-  connection: { search_path: schema },
+  connection: { search_path: schema, application_name: schema },
 })
 const db = createDbFromSql(pool)
 state.db = db
 const workspaceId = createId('workspace')
 const boardId = createId('board')
 const principalId = createId('principal')
+const categoryId = createId('kb_category')
+const authorId = createId('principal')
 const auth: ApiAuthContext = {
   principalId,
   principal: null,
@@ -115,6 +124,8 @@ beforeAll(async () => {
     'changelog_entries',
     'changelog_releases',
     'changelog_entry_posts',
+    'kb_categories',
+    'kb_articles',
     'boards',
     'post_tags',
     'post_statuses',
@@ -137,9 +148,16 @@ beforeAll(async () => {
     access: { ...DEFAULT_BOARD_ACCESS, view: 'team' },
   })
   await db.insert(postStatuses).values({ slug: 'open', name: 'Open', isDefault: true })
-  await db
-    .insert(principal)
-    .values({ id: principalId, role: 'admin', type: 'service', createdAt: new Date() })
+  await db.insert(principal).values([
+    { id: principalId, role: 'admin', type: 'service', createdAt: new Date() },
+    { id: authorId, role: 'admin', type: 'user', userId: createId('user'), createdAt: new Date() },
+  ])
+  await db.insert(helpCenterCategories).values({
+    id: categoryId,
+    name: 'Documentation',
+    slug: categoryId,
+    isPublic: false,
+  })
 })
 afterAll(async () => {
   try {
@@ -150,15 +168,18 @@ afterAll(async () => {
 })
 
 it('commits a single receipt and announcement across simultaneous callers and lost acknowledgements', async () => {
+  const announcements = () =>
+    db.select().from(changelogEntries).where(eq(changelogEntries.principalId, principalId))
+  const before = (await announcements()).length
+  state.dispatch.mockClear()
+  state.embed.mockClear()
+  state.drafts.mockClear()
   const results = await Promise.all(Array.from({ length: 8 }, () => publishRelease(auth, input)))
   for (const receipt of results) expect(receipt).toEqual(results[0])
   expect(await publishRelease(auth, input)).toEqual(results[0])
-  const rows = await db
-    .select()
-    .from(changelogEntries)
-    .where(eq(changelogEntries.principalId, principalId))
-  expect(rows).toHaveLength(1)
-  expect(rows[0]?.notifiedAt).toBeInstanceOf(Date)
+  const rows = await announcements()
+  expect(rows).toHaveLength(before + 1)
+  expect(rows.find((row) => row.id === results[0]!.id)?.notifiedAt).toBeInstanceOf(Date)
   expect(state.dispatch).toHaveBeenCalledTimes(1)
   expect(state.embed).toHaveBeenCalledTimes(1)
   expect(state.drafts).toHaveBeenCalledTimes(1)
@@ -285,4 +306,97 @@ it('rechecks the remaining quota across competing plans on separate connections'
   } finally {
     state.limit = null
   }
+})
+
+// Only count connections from this schema, even when another suite uses the
+// same database-wide advisory lock. Poll outside the blocking transaction.
+function waitBehind(blocker: number, operation: string) {
+  return vi.waitFor(
+    async () => {
+      const [waiting] = await pool<{ pid: number }[]>`
+        select pid from pg_stat_activity
+        where application_name = ${schema} and ${blocker} = any(pg_blocking_pids(pid))
+      `
+      if (!waiting) throw new Error(`Expected ${operation} to wait behind backend ${blocker}`)
+      return waiting.pid
+    },
+    { timeout: 10_000, interval: 20 }
+  )
+}
+
+async function raceLanguageChange(title: string, first: 'settings' | 'import') {
+  const writer: ApiAuthContext = {
+    ...auth,
+    apiKey: { ...auth.apiKey, scopes: ['read:article', 'write:article', 'write:settings'] },
+  }
+  const { planId, snapshot, destination } = await stageImport(writer, {
+    version: 1,
+    kind: 'article',
+    workspaceId,
+    account: digest('markdown:test'),
+    sourceDigest: digest(title),
+    mappingDigest: digest('mapping'),
+    excluded: { columns: 0, tables: 0, relatedRecords: 0, authorEmails: 0, voteTotals: 0 },
+    categoryId,
+    authorId,
+    records: [{ id: digest(title), title, content: 'Draft', links: [] }],
+  })
+  expect(destination.locale).toBe('en')
+  const french = JSON.stringify({ mainLanguage: 'fr' })
+  const startApply = () => Promise.allSettled([applyImport(writer, { planId, snapshot })])
+  const change = () => Promise.allSettled([pool`update settings set language_config = ${french}`])
+  let applying: ReturnType<typeof startApply> | undefined
+  let changing: ReturnType<typeof change> | undefined
+  try {
+    await pool.begin(async (gate) => {
+      const [{ pid }] = await gate<{ pid: number }[]>`select pg_backend_pid() as pid`
+      if (first === 'settings') {
+        await gate`select pg_advisory_xact_lock(hashtext('quackback:reviewed-import'))`
+      } else {
+        // Allow the review to read the articles but stop its first insert.
+        await gate`lock table kb_articles in share mode`
+      }
+      applying = startApply()
+      const importerPid = await waitBehind(pid, 'the import')
+      if (first === 'settings') {
+        await gate`update settings set language_config = ${french}`
+      } else {
+        changing = change()
+        await waitBehind(importerPid, 'the settings update')
+      }
+    })
+    if (first === 'import') expect(await changing).toMatchObject([{ status: 'fulfilled' }])
+    const [result] = (await applying)!
+    const [row] = await db.select().from(settings)
+    expect(row?.languageConfig).toBe(french)
+    const pages = await db
+      .select()
+      .from(helpCenterArticles)
+      .where(eq(helpCenterArticles.title, title))
+    return { result, pages, planId: planId as ImportRunId }
+  } finally {
+    // Release the gate before draining both clients, even if a wait failed.
+    await Promise.all([applying, changing])
+    await pool`update settings set language_config = null`
+  }
+}
+
+it(
+  'rejects a draft when the main language changes while apply waits for the import lock',
+  { timeout: 30_000 },
+  async () => {
+    const { result, pages, planId } = await raceLanguageChange('Waiting draft', 'settings')
+    expect(result).toMatchObject({ status: 'rejected', reason: { code: 'STALE_IMPORT' } })
+    expect(pages).toHaveLength(0)
+    expect(await db.select().from(importRuns).where(eq(importRuns.id, planId))).toHaveLength(0)
+  }
+)
+
+it('holds the settings lock until the reviewed draft commits', { timeout: 30_000 }, async () => {
+  const { result, pages, planId } = await raceLanguageChange('Saving draft', 'import')
+  expect(result).toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'completed', runId: planId },
+  })
+  expect(pages).toMatchObject([{ locale: 'en', publishedAt: null }])
 })

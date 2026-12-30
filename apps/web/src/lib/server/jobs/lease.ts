@@ -89,6 +89,8 @@ export interface LeaseClaimGroupInput {
    * simply absent from this object and is not visited.
    */
   groups: Readonly<Record<string, { limit: number; leaseMs: number }>>
+  /** When set, share at most this many claims in group order, one per round. */
+  totalLimit?: number
   /** Stable per-process identity, written to `locked_by`. */
   workerId: string
   /** Columns to return, qualified with the `j` alias. */
@@ -189,15 +191,25 @@ export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
   const extra = input.where ? sql` AND (${input.where})` : sql``
   const spec = JSON.stringify(
     Object.fromEntries(
-      Object.entries(input.groups).map(([group, g]) => [
+      Object.entries(input.groups).map(([group, g], position) => [
         group,
-        { limit: g.limit, leaseSecs: g.leaseMs / 1000 },
+        { limit: g.limit, leaseSecs: g.leaseMs / 1000, position },
       ])
     )
   )
+  // Rank eligible rows *after* SKIP LOCKED and the individual group limits.
+  // Only the rows selected for this pass receive a lease or spend an attempt.
+  // Uncapped polls need neither the window nor the cross-queue sort.
+  const cap =
+    input.totalLimit === undefined
+      ? sql``
+      : sql`
+    ORDER BY row_number() OVER (PARTITION BY s.grp ORDER BY g.run_at, g.id), s.pos
+    LIMIT ${input.totalLimit}`
   return sql`
     WITH spec AS (
       SELECT key AS grp,
+             (value->>'position')::int AS pos,
              (value->>'limit')::int AS lim,
              (value->>'leaseSecs')::numeric AS lease_secs
       FROM jsonb_each(${spec}::jsonb)
@@ -206,7 +218,7 @@ export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
       SELECT g.id, s.lease_secs
       FROM spec s
       CROSS JOIN LATERAL (
-        SELECT id
+        SELECT id, run_at
         FROM ${table}
         WHERE ${column} = s.grp
           AND ${CLAIMABLE}
@@ -215,6 +227,7 @@ export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
         LIMIT s.lim
         FOR UPDATE SKIP LOCKED
       ) g
+      ${cap}
     )
     ${leaseStamp(
       input.table,

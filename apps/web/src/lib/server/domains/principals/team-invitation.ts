@@ -24,6 +24,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { sendInvitationEmail } from '@quackback/email'
+import { recordTeamInviteSends } from './team-invite-limit'
 import { getBaseUrl } from '@/lib/server/config'
 import {
   INVITATION_EXPIRY_MS,
@@ -222,10 +223,10 @@ export async function mintTeamInvites(
 export async function insertTeamInvites(
   tx: Transaction,
   invites: readonly MintedTeamInvite[],
-  details: { role: 'admin' | 'member'; roleId?: RoleId; inviterId: UserId }
+  details: { role: 'admin' | 'member'; roleId?: RoleId; inviterId: UserId; sentAt?: Date }
 ): Promise<void> {
   if (invites.length === 0) return
-  const now = new Date()
+  const now = details.sentAt ?? new Date()
   await tx.insert(invitation).values(
     invites.map((invite) => ({
       id: invite.invitationId,
@@ -240,6 +241,11 @@ export async function insertTeamInvites(
       createdAt: now,
       magicLinkTokens: [invite.magicLinkToken],
     }))
+  )
+  await recordTeamInviteSends(
+    tx,
+    invites.map((invite) => invite.invitationId),
+    now
   )
   // A pending team invite holds a seat; recounted once the invite commits.
   await invalidatePlanLimits()

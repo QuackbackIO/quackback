@@ -17,9 +17,12 @@
  * directory and its activity reads under the user's name.
  */
 
-import { db, inArray, principal } from '@/lib/server/db'
+import { db } from '@/lib/server/db'
 import type { PrincipalId } from '@quackback/ids'
-import { repointPrincipalActivity } from '@/lib/server/domains/principals/principal-repoint'
+import {
+  lockMergePrincipals,
+  repointPrincipalActivity,
+} from '@/lib/server/domains/principals/principal-repoint'
 import { deleteAnonymousIdentity } from '@/lib/server/domains/principals/principal.factory'
 import { NotFoundError, InternalError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
@@ -44,45 +47,37 @@ export async function mergeLeadIntoUser(
   }
 
   try {
-    const rows = await db
-      .select({
-        id: principal.id,
-        userId: principal.userId,
-        type: principal.type,
-        role: principal.role,
-        displayName: principal.displayName,
-      })
-      .from(principal)
-      .where(inArray(principal.id, [leadPrincipalId, targetPrincipalId]))
-
-    const lead = rows.find((r) => r.id === leadPrincipalId)
-    const target = rows.find((r) => r.id === targetPrincipalId)
-
-    if (!lead || lead.type !== 'anonymous' || !lead.userId) {
-      throw new NotFoundError(
-        'MEMBER_NOT_FOUND',
-        `Lead with principal ID ${leadPrincipalId} not found`
-      )
-    }
-    // The target must be an identified portal user: the re-point registry's
-    // collision rules assume the identified side keeps its rows, and merging a
-    // customer into a teammate would re-home portal activity on a staff
-    // identity.
-    if (!target || target.type !== 'user' || target.role !== 'user') {
-      throw new NotFoundError(
-        'MEMBER_NOT_FOUND',
-        `Portal user with principal ID ${targetPrincipalId} not found`
-      )
-    }
-
     await db.transaction(async (tx) => {
+      const rows = await lockMergePrincipals(tx, {
+        principalIds: [leadPrincipalId, targetPrincipalId],
+      })
+      const lead = rows.find((r) => r.id === leadPrincipalId)
+      const target = rows.find((r) => r.id === targetPrincipalId)
+
+      if (!lead || lead.type !== 'anonymous' || !lead.userId) {
+        throw new NotFoundError(
+          'MEMBER_NOT_FOUND',
+          `Lead with principal ID ${leadPrincipalId} not found`
+        )
+      }
+      // The target must be an identified portal user: the re-point registry's
+      // collision rules assume the identified side keeps its rows, and merging a
+      // customer into a teammate would re-home portal activity on a staff
+      // identity.
+      if (!target || target.type !== 'user' || target.role !== 'user') {
+        throw new NotFoundError(
+          'MEMBER_NOT_FOUND',
+          `Portal user with principal ID ${targetPrincipalId} not found`
+        )
+      }
+
       await repointPrincipalActivity(tx, leadPrincipalId, targetPrincipalId, {
         displayNames: {
           from: lead.displayName || 'Anonymous',
           to: target.displayName || 'User',
         },
       })
-      await deleteAnonymousIdentity({ principalId: leadPrincipalId, userId: lead.userId! }, tx)
+      await deleteAnonymousIdentity({ principalId: leadPrincipalId, userId: lead.userId }, tx)
     })
 
     log.info(

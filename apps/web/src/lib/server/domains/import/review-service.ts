@@ -14,7 +14,8 @@ import {
 import { assertApiPermissions, type ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { assertImportAccess } from '../api/review-access'
 import { apiWorkspaceId } from '@/lib/server/domains/api/identity'
-import { getMainLanguage, isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { supportedLanguagesOf } from '../settings/settings.languages'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
 import { openBoardIds } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { encrypt, decrypt } from '@/lib/server/encryption'
@@ -35,6 +36,7 @@ import {
 } from '../api/review-contract'
 import {
   initialDigest,
+  lockImportSettings,
   stale,
   type Context,
   type Review,
@@ -45,7 +47,10 @@ import {
 export { sourceRecordKey } from './review-plan'
 
 const purpose = 'reviewed-import-v1'
-const cacheKey = (id: string) => 'reviewed-import:' + id
+const cacheKey = (id: string) => 'reviewed-import:v2:' + id
+// Plans from a server that kept them for one hour. That server would date posts
+// wrongly from a 24-hour plan, so new plans use a key it does not read.
+const hourKey = (id: string) => 'reviewed-import:' + id
 const unavailable = () =>
   new NotFoundError('IMPORT_NOT_FOUND', 'The review is unavailable or expired.')
 
@@ -53,9 +58,12 @@ export async function checkWebsiteDestination(
   auth: ApiAuthContext,
   input: Pick<DocsInput, 'workspaceId' | 'categoryId' | 'authorId'>
 ) {
-  const { locale } = await context(auth, { kind: 'article', workspaceId: input.workspaceId })
-  await db.transaction((tx) => articleDestination(tx, input))
-  return locale
+  await context(auth, { kind: 'article', workspaceId: input.workspaceId })
+  return db.transaction(async (tx) => {
+    const workspace = await lockImportSettings(tx, input.workspaceId)
+    await articleDestination(tx, input)
+    return supportedLanguagesOf(workspace).defaultLanguage
+  })
 }
 
 async function context(
@@ -67,7 +75,7 @@ async function context(
   if (workspaceId !== input.workspaceId) throw stale()
   if (input.kind === 'article') {
     if (!(await isFeatureEnabled('helpCenter'))) throw unavailable()
-    return { workspaceId, locale: await getMainLanguage(), maxPosts: null, open: null }
+    return { workspaceId, maxPosts: null, open: null }
   }
   if (input.visibility === 'public') assertApiPermissions(auth, [PERMISSIONS.POST_APPROVE])
   if (input.records.some((row) => row.status))
@@ -77,33 +85,48 @@ async function context(
   if (input.records.some((row) => row.voteCount))
     assertApiPermissions(auth, [PERMISSIONS.POST_VOTE_ON_BEHALF])
   const [limits, open] = await Promise.all([getTierLimits(), openBoardIds()])
-  return { workspaceId, locale: '', maxPosts: limits.maxPosts, open }
+  return { workspaceId, maxPosts: limits.maxPosts, open }
 }
 
 // No run, customer, taxonomy or content writes during preview. Only a bounded,
-// encrypted, workspace-scoped selection survives the request, for one hour.
+// encrypted, workspace-scoped selection survives until apply or expiry.
 export async function stageImport(auth: ApiAuthContext, input: PlanInput) {
   const ctx = await context(auth, input)
   const planId = createId('import_run')
-  const expiresAt = new Date(Date.now() + PLAN_LIFETIME_SECONDS * 1000).toISOString()
+  const stagedAt = Date.now()
+  const expiresAt = new Date(stagedAt + PLAN_LIFETIME_SECONDS * 1000).toISOString()
   const summary = await db.transaction(
     async (tx) => (await prepare(tx, ctx, input, planId, expiresAt)).summary
   )
-  const payload = JSON.stringify({ key: auth.apiKey.id, actor: auth.principalId, input, summary })
+  const payload = JSON.stringify({
+    key: auth.apiKey.id,
+    actor: auth.principalId,
+    input,
+    summary,
+    stagedAt,
+  })
   await kvSet(cacheKey(planId), encrypt(payload, purpose), PLAN_LIFETIME_SECONDS)
   return summary
 }
 
 async function staged(auth: ApiAuthContext, planId: ImportRunId) {
-  const encrypted = await kvGet<string>(cacheKey(planId))
+  const encrypted =
+    (await kvGet<string>(cacheKey(planId))) ?? (await kvGet<string>(hourKey(planId)))
   if (!encrypted) throw unavailable()
   let data
   try {
     const value = JSON.parse(decrypt(encrypted, purpose))
     if (value.key !== auth.apiKey.id || value.actor !== auth.principalId) throw unavailable()
+    const summary = reviewSummarySchema.parse(value.summary)
     data = {
-      summary: reviewSummarySchema.parse(value.summary),
+      summary,
       input: planInputSchema.parse(value.input),
+      // One-hour plans stored only the expiry.
+      stagedAt: new Date(
+        typeof value.stagedAt === 'number'
+          ? value.stagedAt
+          : Date.parse(summary.expiresAt) - 60 * 60 * 1000
+      ),
     }
   } catch {
     throw unavailable()
@@ -210,7 +233,7 @@ export async function applyImport(auth: ApiAuthContext, request: ApplyInput) {
     if (Date.parse(summary.expiresAt) <= Date.now()) throw unavailable()
     const current = await prepare(tx, ctx, input, id, summary.expiresAt)
     if (current.summary.snapshot !== summary.snapshot) throw stale()
-    await current.commit()
+    await current.commit(resolved.stagedAt)
     const totals = summary.totals
     await tx.insert(importRuns).values({
       id,
@@ -231,7 +254,7 @@ export async function applyImport(auth: ApiAuthContext, request: ApplyInput) {
     return status(summary)
   })
   // Expiry remains the fallback if the cache is unavailable after commit.
-  await kvDel(cacheKey(id)).catch(() => {})
+  await Promise.all([kvDel(cacheKey(id)), kvDel(hourKey(id))]).catch(() => {})
   return result
 }
 

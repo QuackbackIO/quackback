@@ -79,7 +79,10 @@ async function exercise(lab) {
         }
         return res.data
       }
-      const commands = run(['commands', '--json'])
+      const index = run(['commands', '--json'])
+      const groups = new Set(index.map((c) => c.path[0]))
+      const commands = [...groups].flatMap((group) => run(['commands', group, '--json']))
+      assert.equal(commands.length, index.length)
       const list = new Map(commands.map((c) => [c.path.join(' '), c]))
       assert.equal(list.size, commands.length)
       async function example(name, prompt, answer = 'yes') {
@@ -112,7 +115,10 @@ async function exercise(lab) {
       }
 
       assert.deepEqual((await example('commands'))[0].path, ['posts', 'list'])
-      assert.match(await example('auth login', 'API key (hidden)', keys.admin), /Saved work/)
+      assert.match(
+        await example('auth login', 'API key (hidden)', keys.admin),
+        /Saved default profile work for /
+      )
       await example('auth list')
       await example('auth switch')
       assert.equal((await example('auth status')).identity.workspaceId, workspaceId)

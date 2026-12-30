@@ -12,10 +12,19 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: vi.fn(async () => ({ role: 'admin' })),
 }))
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  db: { query: { principal: { findFirst: vi.fn(async () => undefined) } } },
-}))
+vi.mock('@/lib/server/db', async (importOriginal) => {
+  const lookup = {
+    from: () => lookup,
+    where: () => lookup,
+    limit: () => lookup,
+    for: async () => [],
+  }
+  const tx = { execute: vi.fn(), select: () => lookup }
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    db: { transaction: (run: (database: typeof tx) => Promise<unknown>) => run(tx) },
+  }
+})
 
 import { Route } from '../$principalId'
 

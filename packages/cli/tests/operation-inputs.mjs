@@ -100,7 +100,6 @@ const examples = {
   address: 'support@example.test',
   senderName: 'Help desk',
   forwardingTarget: 'inbox@example.test',
-  reviewId: 'da71bfaa-71da-461f-93a4-d987225b2cda',
   purposeId: 'feedback.new_comment',
   locale: 'fr',
   slug: 'new',
@@ -183,6 +182,8 @@ function request(ep) {
     ep.template.startsWith('/status/') &&
     ep.body?.properties?.notifySubscribers
   )
+    body.notifySubscribers = false
+  if (ep.command === 'posts bulk-status' || (ep.command === 'posts update' && body.statusId))
     body.notifySubscribers = false
   if (ep.command === 'posts set-voter-subscription') body.level = 'none'
   if (ep.command === 'integrations connect')

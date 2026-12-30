@@ -62,7 +62,7 @@ interface Policy {
   effect: 'read' | 'write' | 'stage'
   scope: string | null
   permission: string | null
-  pagination: 'cursor' | 'none'
+  pagination: 'cursor' | 'offset' | 'none'
 }
 export interface Endpoint extends Policy, Definition {
   key: Operation
@@ -154,6 +154,10 @@ export const optionName = (flag: string) =>
   flag.replace(/-([a-z])/g, (_, x: string) => x.toUpperCase())
 
 export const pathNames = (ep: Endpoint) => [...ep.template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!)
+export function isPathUuid(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+}
+
 function pathValue(ep: Endpoint, key: string, value: string) {
   if (value == null || value.length > 200) usage('Supply ' + kebab(key) + ' as a path argument.')
   const prefix = prefixes[key]
@@ -161,11 +165,7 @@ function pathValue(ep: Endpoint, key: string, value: string) {
   if (key === 'purposeId' && /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/.test(value)) return value
   if (key === 'locale' && /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(value)) return value
   if (key === 'slug' && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value)) return value
-  if (
-    (key === 'reviewId' || key === 'operationId') &&
-    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
-  )
-    return value
+  if (key === 'operationId' && isPathUuid(value)) return value
   const param = ep.parameters.find((p) => p.in === 'path' && p.name === key)
   if (param?.schema.enum?.includes(value) && /^[A-Za-z0-9_-]+$/.test(value)) return value
   usage(
@@ -306,6 +306,17 @@ export function inputs(ep: Endpoint) {
   }
   return all
 }
+export function threadMessage(ep: Endpoint) {
+  return (
+    ep.key === 'POST /tickets/{ticketId}/reply' ||
+    ep.key === 'POST /tickets/{ticketId}/note' ||
+    ep.key === 'POST /conversations/{conversationId}/reply' ||
+    ep.key === 'POST /conversations/{conversationId}/note'
+  )
+}
+export function postStatusChange(ep: Endpoint) {
+  return ep.key === 'PATCH /posts/{postId}' || ep.key === 'POST /posts/bulk-status'
+}
 export function subscriberImport(ep: Endpoint) {
   return (
     ep.key === 'POST /status/subscribers/import' || ep.key === 'POST /changelog/subscribers/import'
@@ -330,6 +341,7 @@ export function kinds(schema: Schema): string[] {
 }
 export function longFlag(input: Input) {
   const types = kinds(input.schema)
+  if (types.includes('string') && types.includes('array')) return '--' + input.flag + ' <value>'
   const arg = input.schema.enum?.length
     ? 'value'
     : types.includes('boolean')

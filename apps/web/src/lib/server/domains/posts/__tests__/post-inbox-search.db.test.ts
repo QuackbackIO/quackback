@@ -2,7 +2,15 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { and, eq } from 'drizzle-orm'
-import { boards, mergeSuggestions, posts, principal, user } from '@/lib/server/db'
+import {
+  boards,
+  mergeSuggestions,
+  posts,
+  postTagAssignments,
+  postTags,
+  principal,
+  user,
+} from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
@@ -27,9 +35,14 @@ async function boardWith(
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   await testDb.insert(user).values({ id: userId, name: 'Kaye', email: `${userId}@example.com` })
-  await testDb
-    .insert(principal)
-    .values({ id: principalId, userId, role: 'user', type: 'user', createdAt: new Date() })
+  await testDb.insert(principal).values({
+    id: principalId,
+    userId,
+    role: 'user',
+    type: 'user',
+    displayName: 'Kaye',
+    createdAt: new Date(),
+  })
   const slug = `search-${createId('board').slice(-8)}`
   const [row] = await testDb.insert(boards).values({ name: 'Ideas', slug }).returning()
   const boardId = row!.id as BoardId
@@ -106,6 +119,58 @@ it('pages a best match list without repeating or skipping a post', async () => {
   const similar = await search(boardId, 'exporrt', 'relevance')
   expect(similar.length).toBeGreaterThan(2)
   expect(await search(boardId, 'exporrt', 'relevance', 1)).toEqual(similar)
+})
+
+it('filters before paging search results and loads the related data in page order', async () => {
+  const boardId = await boardWith([
+    { title: 'Red', content: 'Dahlia', votes: 1 },
+    { title: 'Pink', content: 'Dahlia', votes: 3 },
+    { title: 'Gold', content: 'Dahlia', votes: 3 },
+    { title: 'Untagged', content: 'Dahlia', votes: 50 },
+    { title: 'Other flower', content: 'Rose', votes: 60 },
+  ])
+  // Equal dates and tied votes make the final ID ordering observable.
+  const records = await testDb
+    .update(posts)
+    .set({ createdAt: new Date('2024-01-01T00:00:00Z') })
+    .where(eq(posts.boardId, boardId))
+    .returning({ id: posts.id, title: posts.title, votes: posts.voteCount })
+  const [tag] = await testDb
+    .insert(postTags)
+    .values({ name: `flowers-${boardId}` })
+    .returning()
+  const tagged = records.filter((p) => p.title !== 'Untagged')
+  await testDb
+    .insert(postTagAssignments)
+    .values(tagged.map((p) => ({ postId: p.id, tagId: tag!.id })))
+  const matching = tagged.filter((p) => p.title !== 'Other flower')
+  const oldest = matching.map((p) => p.id).sort()
+  const byVotes = matching
+    .sort((a, b) => b.votes - a.votes || b.id.localeCompare(a.id))
+    .map((p) => p.id)
+  for (const sort of ['oldest', 'newest', 'votes', 'priority', 'relevance'] as const) {
+    const params = { boardIds: [boardId], tagIds: [tag!.id], search: 'dahlia', sort, limit: 2 }
+    const first = await listInboxPosts(params)
+    expect(first.items).toHaveLength(2)
+    expect(first.hasMore).toBe(true)
+    expect(first.nextCursor).toBe(first.items[1]!.id)
+    const last = await listInboxPosts({ ...params, cursor: first.nextCursor!, strictCursor: true })
+    expect(last.items).toHaveLength(1)
+    expect(last.hasMore).toBe(false)
+    expect(last.nextCursor).toBeNull()
+    const items = [...first.items, ...last.items]
+    const expected =
+      sort === 'oldest' ? oldest : sort === 'newest' ? [...oldest].reverse() : byVotes
+    expect(
+      items.map((p) => p.id),
+      sort
+    ).toEqual(expected)
+    for (const item of items) {
+      expect(item.board?.id).toBe(boardId)
+      expect(item.authorName).toBe('Kaye')
+      expect(item.tags).toMatchObject([{ id: tag!.id, autoTagged: false }])
+    }
+  }
 })
 
 it('answers a very long word, or many long words, instead of failing', async () => {

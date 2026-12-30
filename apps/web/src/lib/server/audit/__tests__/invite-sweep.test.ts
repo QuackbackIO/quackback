@@ -113,7 +113,7 @@ describe('sweepExpiredPortalInvites', () => {
     await sweepExpiredPortalInvites()
 
     expect(mockDbUpdate).toHaveBeenCalled()
-    expect(mockDbSet).toHaveBeenCalledWith({ status: 'expired' })
+    expect(mockDbSet).toHaveBeenCalledWith({ status: 'expired', heldMessage: null })
     expect(mockDbWhere).toHaveBeenCalled()
   })
 
@@ -127,11 +127,11 @@ describe('sweepExpiredPortalInvites', () => {
     expect(mockDbUpdate).not.toHaveBeenCalled()
   })
 
-  it('pins the bulk UPDATE WHERE to status=pending (TOCTOU guard)', async () => {
+  it('pins the bulk UPDATE WHERE to the swept statuses (TOCTOU guard)', async () => {
     // Regression: without the pin, an invite accepted between SELECT and
     // UPDATE gets stamped 'expired', locking out a user who just clicked
     // their magic link. The WHERE clause must include both inArray(ids)
-    // AND eq(status, 'pending') so only still-pending rows are swept.
+    // AND the pending-or-held status so only rows still waiting are swept.
     mockFindMany.mockResolvedValueOnce([
       fakeInvite('invite_1', 'a@x.com'),
       fakeInvite('invite_2', 'b@x.com'),
@@ -145,7 +145,7 @@ describe('sweepExpiredPortalInvites', () => {
     expect(whereArg.and).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ inArray: ['id', ['invite_1', 'invite_2']] }),
-        expect.objectContaining({ eq: ['status', 'pending'] }),
+        { or: [{ eq: ['status', 'pending'] }, { eq: ['status', 'held'] }] },
       ])
     )
   })
@@ -195,6 +195,6 @@ describe('sweepExpiredPortalInvites', () => {
     expect(count).toBe(1)
     // The status update still proceeds
     expect(mockDbUpdate).toHaveBeenCalled()
-    expect(mockDbSet).toHaveBeenCalledWith({ status: 'expired' })
+    expect(mockDbSet).toHaveBeenCalledWith({ status: 'expired', heldMessage: null })
   })
 })

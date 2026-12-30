@@ -78,6 +78,9 @@ export function isAllowedMediaType(contentType: string): boolean {
 /** Maximum allowed file size in bytes (5MB). */
 export const MAX_FILE_SIZE = 5 * 1024 * 1024
 
+/** The SVG sanitizer accepts up to 512 KiB for a header logo. */
+export const MAX_SVG_UPLOAD_BYTES = 512 * 1024
+
 /** Native feedback recordings may be larger than screenshots. */
 export const MAX_VIDEO_FILE_SIZE = 100 * 1024 * 1024
 

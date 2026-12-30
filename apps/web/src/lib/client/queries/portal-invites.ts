@@ -10,6 +10,7 @@ export interface PortalInvite {
   email: string
   status: string | null
   createdAt: string
+  expiresAt: string
   lastSentAt: string | null
 }
 

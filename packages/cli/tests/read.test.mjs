@@ -25,7 +25,10 @@ test('human tables fit terminal columns, preserve IDs and leave JSON intact', as
   assert.ok(command.split('\n').every((line) => line.length <= 80))
   const publish = (await cli(['commands', 'changelog', 'publish', '--human'])).stdout
   assert.match(publish, /--key <repository@tag>  +Stable/)
-  assert.ok(publish.split('\n').every((line) => line.length <= 80))
+  // An example is one line, so a person can copy it.
+  assert.ok(
+    publish.split('\n').every((line) => line.length <= 80 || line.startsWith('  quackback '))
+  )
   const sources = (await cli(['import', 'sources', '--human'])).stdout.trimEnd().split('\n')
   assert.ok(sources.every((line) => line.length <= 80))
   assert.ok(sources.length <= 100)
@@ -101,6 +104,7 @@ test('a paginated read uses the selected filters, fields, credentials and cursor
     'id,title,voteCount',
   ]
   const once = await cli(args, { env })
+  assert.equal(once.meta.complete, false)
   assert.equal(once.meta.pagination.cursor, first.id)
   assert.equal(once.meta.pagination.pages, 1)
   assert.deepEqual(once.data, [{ id: first.id, title: first.title, voteCount: first.voteCount }])
@@ -110,6 +114,7 @@ test('a paginated read uses the selected filters, fields, credentials and cursor
     [first.id, second.id]
   )
   assert.equal(result.meta.pagination.hasMore, false)
+  assert.equal(result.meta.complete, true)
   assert.equal(result.meta.pagination.pages, 2)
   assert.equal(calls.length, 3)
   for (const c of calls) {
@@ -153,6 +158,10 @@ test('bounded traversal reports missing or repeated cursors and keeps partial re
     assert.equal(result.meta.complete, false)
     assert.equal(result.data.length, ['403', 'dup'].includes(mode) ? 1 : 2)
     assert.equal(result.error.code, mode === '403' ? 'forbidden' : 'incomplete_results')
+    if (mode !== '403') {
+      assert.equal(result.meta.pagination.hasMore, null)
+      assert.equal(result.meta.pagination.cursor, null)
+    }
   }
   const empty = await cli([...list, '--all', '--search', 'empty'], { env, code: 11 })
   assert.match(empty.error.message, /promised another page/)
@@ -184,6 +193,7 @@ test('older article servers cannot silently drop requested locales or claim exha
   const args = ['articles', 'list', '--search', 'guide', '--limit', '1']
   const once = await cli(args, { env })
   assert.equal(once.meta.pagination.mode, 'limited')
+  assert.equal(once.meta.complete, false)
   assert.equal(once.meta.pagination.cursor, one.id)
   assert.equal(once.meta.pagination.hasMore, true)
   const old = await cli([...args, '--all'], { env, code: 11 })
@@ -276,6 +286,7 @@ test('lookup reads and cross-product lists restrict the shape, route and continu
       id: prefix + '_' + suffix,
       title: 'Terminal\u001b[31m injection\nmessage',
       name: 'Filtered',
+      ...(resource === 'boards' ? { audience: { kind: 'team' } } : {}),
       internal: 'surprise',
       content: 'secret',
     }
@@ -323,7 +334,12 @@ test('lookup reads and cross-product lists restrict the shape, route and continu
     hasMore: false,
     cursor: null,
   })
-  assert.equal((await cli(['boards', 'list'], { env })).data[0].id, board)
+  const [teamBoard] = (await cli(['boards', 'list'], { env })).data
+  assert.equal(teamBoard.id, board)
+  assert.equal(teamBoard.audience.kind, 'team')
+  const boardList = (await cli(['boards', 'list', '--human'], { env })).stdout
+  assert.ok(boardList.includes(board))
+  assert.match(boardList, /audience[\s\S]*"kind":"team"/)
   assert.equal((await cli(['categories', 'list'], { env })).data[0].name, 'Filtered')
   assert.equal((await cli(['api', 'get', '/roadmaps'], { env })).data[0].id, 'roadmap_' + suffix)
   const human = await cli(['changelog', 'list', '--published', 'false', '--human'], { env })
@@ -366,6 +382,20 @@ test('credential selection is explicit and ignores project files', async (t) => 
   assert.equal(calls.length, 0)
 })
 
+test('a limit missing from billing usage does not send the caller there', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const limit of ['maxStatusMonitorLocations', 'apiRequestsPerMinute', 'unrecognized']) {
+    const { env, calls } = await mock(t, (_, send) =>
+      send({ error: 'tier_limit_exceeded', limit, current: 2, max: 2 }, 402)
+    )
+    const { error } = await cli(list, { env, code: 1 })
+    assert.equal(calls.length, 1)
+    assert.equal(error.code, 'tier_limit_exceeded')
+    assert.match(error.hint, /administrator/)
+    assert.doesNotMatch(error.hint, /billing usage|unrecognized/)
+  }
+})
+
 test('plan limits name the resource and usage without retrying the request', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, (_, send) =>
@@ -391,11 +421,13 @@ test('plan limits name the resource and usage without retrying the request', asy
   assert.equal(error.requestId, 'req-cap')
   assert.equal(error.retryable, false)
   assert.match(error.message, /board limit of 1.+usage is 4/)
-  assert.match(error.hint, /quackback billing status/)
-  assert.doesNotMatch(JSON.stringify(error), /server text/)
+  assert.match(error.hint, /quackback billing usage/)
+  assert.equal(error.serverMessage, 'server text')
+  assert.equal(error.untrusted, true)
+  assert.doesNotMatch(error.message + error.hint, /server text/)
 })
 
-test('a disabled feature names known plans without disclosing server prose or retrying', async (t) => {
+test('a disabled feature names known plans without disclosing upgrade links or retrying', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, (_, send) =>
     send(
@@ -429,7 +461,12 @@ test('a disabled feature names known plans without disclosing server prose or re
   assert.equal(stdout, '')
   assert.ok(stderr.includes(error.message))
   assert.ok(stderr.includes(error.hint))
-  assert.doesNotMatch(JSON.stringify(error) + stderr, /private|checkout|https:/)
+  assert.equal(error.serverMessage, 'private workspace message')
+  assert.match(stderr, /Server \(untrusted\) +private workspace message/)
+  assert.doesNotMatch(
+    JSON.stringify(error) + stderr,
+    /private pricing|private contract|checkout|https:/
+  )
   assert.equal(calls.length, 2)
   assert.ok(calls.every(({ method, url }) => method === 'GET' && url.pathname.endsWith('/audit')))
 })
@@ -473,7 +510,7 @@ test('feature overrides, newer plan names and missing fields never prompt a down
   )
 })
 
-test('plan limits accept zero and keep unknown fields and messages out of output', async (t) => {
+test('plan limits accept zero and keep unknown fields out of output', async (t) => {
   const { cli } = await sandbox(t)
   const payloads = [
     { error: 'tier_limit_exceeded', limit: 'maxStatusMonitors', current: 0, max: 0 },
@@ -500,7 +537,8 @@ test('plan limits accept zero and keep unknown fields and messages out of output
   assert.equal(errors[2].limit, undefined)
   assert.equal(errors[3].limit, undefined)
   assert.equal(errors[4].code, 'request_failed')
-  assert.doesNotMatch(JSON.stringify(errors), /private server text|unrecognized tier|toString/)
+  assert.ok(errors.every((e) => e.serverMessage === 'private server text' && e.untrusted))
+  assert.doesNotMatch(JSON.stringify(errors), /unrecognized tier|toString/)
 })
 
 test('redirects never carry credentials and read retries are bounded', async (t) => {
@@ -569,16 +607,67 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   const bad = await cli([...list, '--search', '401'], { env, code: 4 })
   assert.equal(bad.error.serverCode, 'UNAUTHORIZED')
   assert.equal(bad.error.requestId, 'req-123')
+  assert.doesNotMatch(bad.error.hint, /auth list|auth login/)
+  assert.match(bad.error.hint, /quackback auth status/)
+  assert.match(bad.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
   assert.doesNotMatch(JSON.stringify(bad), /qb_TEST|Bearer/)
-  assert.equal(
-    (await cli([...list, '--search', '403'], { env, code: 1 })).error.code,
-    'missing_scope'
-  )
+  const denied = await cli([...list, '--search', '403'], { env, code: 1 })
+  assert.equal(denied.error.code, 'missing_scope')
+  assert.equal(denied.error.requiredScope, undefined)
+  assert.match(denied.error.message, /CLI could not confirm which scope/)
+  assert.match(denied.error.hint, /quackback posts list requires read:feedback/)
+  assert.deepEqual(denied.error.helpArgs, ['commands', 'posts', 'list', '--json'])
+  assert.equal((await cli(denied.error.helpArgs)).data.scope, 'read:feedback')
+  assert.match(denied.error.hint, /auth status.*workspace administrator/)
+  assert.match(denied.error.hint, /key scopes.*workspace role/)
+  assert.doesNotMatch(JSON.stringify(denied), /qb_TEST|Bearer/)
   assert.equal(
     (await cli([...list, '--search', '200'], { env, code: 1 })).error.code,
     'invalid_response'
   )
-  assert.equal((await cli(list, { env, code: 1 })).error.code, 'connection_failed')
+  const unavailable = await cli(list, { env, code: 1 })
+  assert.equal(unavailable.error.code, 'connection_failed')
+  assert.match(unavailable.error.hint, /workspace URL.*network/)
+})
+
+test('lookup, conflict and server errors give a next step for the actual request', async (t) => {
+  const { cli } = await sandbox(t)
+  let status = 404
+  let requestId = 'req-1'
+  const { env } = await mock(t, (_, send) =>
+    send({ error: { message: 'private server message', requestId } }, status, {
+      'Retry-After': '0',
+    })
+  )
+  for (const [name, id] of [
+    ['posts', first.id],
+    ['articles', 'article_' + suffix],
+  ]) {
+    const { error } = await cli([name, 'get', id], { env, code: 1 })
+    assert.equal(error.code, 'not_found')
+    assert.ok(error.hint.includes('quackback ' + name + ' list in the same workspace'))
+    assert.equal(error.serverMessage, 'private server message')
+    assert.doesNotMatch(JSON.stringify(error), /qb_TEST/)
+  }
+  status = 409
+  const conflict = await cli(list, { env, code: 1 })
+  assert.match(conflict.error.hint, /current record.*same workspace/)
+  assert.doesNotMatch(
+    conflict.error.message + conflict.error.hint,
+    /plan|review|private server message/
+  )
+  status = 503
+  const failure = await cli(list, { env, code: 1 })
+  assert.equal(failure.error.code, 'server_error')
+  assert.equal(failure.error.requestId, 'req-1')
+  assert.match(failure.error.hint, /Try again later.*request ID/)
+  const human = await cli([...list, '--human'], { env, code: 1 })
+  assert.match(human.stderr, /Request ID +req-1/)
+  assert.doesNotMatch(human.stderr, /private server message|JSON error/)
+  requestId = 'qb_TEST_PRIVATE'
+  const hidden = await cli([...list, '--human'], { env, code: 1 })
+  assert.match(hidden.stderr, /Try again later.*administrator to check the server/)
+  assert.doesNotMatch(hidden.stderr, /qb_TEST|request ID/i)
 })
 
 test('provider conflicts give safe, specific next steps without retrying', async (t) => {
@@ -599,7 +688,8 @@ test('provider conflicts give safe, specific next steps without retrying', async
     const { error } = await cli([...list, '--search', code], { env, code: 1 })
     assert.equal(error.serverCode, code)
     assert.match(error.hint, action)
-    assert.doesNotMatch(JSON.stringify(error), /raw provider details/)
+    assert.equal(error.serverMessage, 'raw provider details')
+    assert.doesNotMatch(error.message + error.hint, /raw provider details/)
   }
   assert.equal(calls.length, Object.keys(actions).length)
 })
@@ -611,6 +701,7 @@ test('older ticket servers remain readable and cannot masquerade as a complete s
   const args = ['tickets', 'list']
   const first = await cli(args, { env })
   assert.equal(first.meta.pagination.mode, 'limited')
+  assert.equal(first.meta.complete, false)
   assert.equal(first.meta.pagination.hasMore, null)
   const partial = await cli([...args, '--all'], { env, code: 11 })
   assert.equal(partial.meta.complete, false)
@@ -634,9 +725,39 @@ test('only known grant names are included in scope guidance', async (t) => {
     )
   )
   const valid = await cli([...list, '--search', 'feedback'], { env, code: 1 })
-  assert.match(valid.error.hint, /read:feedback/)
+  assert.equal(valid.error.requiredScope, 'read:feedback')
+  assert.equal(valid.error.helpArgs, undefined)
+  assert.match(
+    valid.error.hint,
+    /environment credentials.*Set QUACKBACK_API_KEY.*same workspace.*read:feedback/
+  )
+  assert.doesNotMatch(valid.error.hint, /--profile|qb_TEST/)
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
-  assert.doesNotMatch(JSON.stringify(unknown), /private_field/)
+  assert.equal(unknown.error.requiredScope, undefined)
+  assert.doesNotMatch(unknown.error.message + unknown.error.hint, /private_field/)
+})
+
+test('scope guidance recognizes webhook events without repeating event names or unknown grants', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env } = await mock(t, ({ url }, send) => {
+    const hook = url.searchParams.get('search') === 'hook'
+    const error = hook
+      ? {
+          code: 'WEBHOOK_EVENT_NOT_ALLOWED',
+          message:
+            "This API key is missing the 'read:chat' scope required by the 'conversation.created' event",
+        }
+      : { code: 'MISSING_SCOPE', message: "This API key is missing the 'read:everything' scope" }
+    send({ error }, 403)
+  })
+  const hook = await cli([...list, '--search', 'hook'], { env, code: 1 })
+  assert.equal(hook.error.requiredScope, 'read:chat')
+  assert.match(hook.error.hint, /same workspace with read:chat/)
+  assert.doesNotMatch(hook.error.message + hook.error.hint, /conversation\.created|read:feedback/)
+  const unknown = await cli([...list, '--search', 'unknown'], { env, code: 1 })
+  assert.equal(unknown.error.requiredScope, undefined)
+  assert.match(unknown.error.message, /CLI could not confirm which scope/)
+  assert.doesNotMatch(unknown.error.message + unknown.error.hint, /read:everything|did not name/)
 })
 
 test('a dropped read recovers without double-counting pages and shares the retry budget with HTTP errors', async (t) => {
@@ -727,9 +848,8 @@ test('an interrupted error response cannot turn a permanent refusal into a retry
   assert.equal(calls.length, 1)
 })
 
-test('a short response after a post creation leaves the outcome unknown and never retries', async (t) => {
-  const { cli } = await sandbox(t)
-  const { env, calls } = await mock(t, ({ method }, send, res) => {
+function mockPostWrite(t, handle) {
+  return mock(t, ({ method }, send, res) => {
     if (method === 'GET') {
       return send({
         data: {
@@ -742,19 +862,68 @@ test('a short response after a post creation leaves the outcome unknown and neve
         },
       })
     }
-    sendShortReply(res, 201)
+    handle(send, res)
   })
-  const result = await cli(
-    ['posts', 'create', '--board', board, '--title', 'Retry check', '--yes'],
-    {
-      env,
-      code: 12,
-    }
-  )
-  assert.equal(result.error.code, 'outcome_unknown')
-  assert.equal(result.error.retryable, false)
-  assert.deepEqual(
-    calls.map((v) => v.method),
-    ['GET', 'POST']
-  )
+}
+
+test('an unconfirmed post creation explains how to check the board without resubmitting', async (t) => {
+  const { cli } = await sandbox(t)
+  let reply
+  const { env, calls } = await mockPostWrite(t, (send, res) => reply(send, res))
+  const args = ['posts', 'create', '--board', board, '--title', 'Retry check', '--yes']
+  for (reply of [
+    (_, res) => sendShortReply(res, 201),
+    (send) => send({ missing: 'data' }, 201),
+    (send) => send({ data: null }, 201),
+    (send) => send({}, 503, { 'x-request-id': 'request-1' }),
+  ]) {
+    const before = calls.length
+    const { error } = await cli(args, { env, code: 12 })
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.retryable, false)
+    assert.match(error.message, /Do not submit it again/)
+    assert.match(error.hint, /board.*quackback posts list.*empty list/i)
+    assert.match(error.hint, /same profile or environment settings/)
+    assert.match(error.hint, /cannot find the post.*ask a workspace administrator/)
+    assert.match(error.hint, /Submit again only if.*confirm the post was not saved/)
+    assert.doesNotMatch(JSON.stringify(error), /Retry check|qb_TEST|--yes/)
+    assert.deepEqual(
+      calls.slice(before).map((v) => v.method),
+      ['GET', 'POST']
+    )
+  }
+  const { stderr } = await cli([...args, '--human'], { env, code: 12 })
+  assert.match(stderr, /Do not submit it again/)
+  assert.match(stderr, /quackback posts list/)
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 5)
+})
+
+test('an unconfirmed post update points to a read without repeating the change', async (t) => {
+  const { cli } = await sandbox(t)
+  let reply
+  const { env, calls } = await mockPostWrite(t, (send, res) => reply(send, res))
+  const args = ['posts', 'update', first.id, '--data', '{"title":"Private update"}', '--yes']
+  for (reply of [
+    (_, res) => res.destroy(),
+    (_, res) => sendShortReply(res),
+    (send) => send({ data: null }),
+    (send) => send({}, 408),
+    (send) => send({}, 503),
+  ]) {
+    const before = calls.length
+    const { error } = await cli(args, { env, code: 12 })
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.retryable, false)
+    assert.match(error.message, /Do not repeat/)
+    assert.ok(error.hint.includes('quackback posts get "$POST_ID"'))
+    assert.match(error.hint, /same workspace.*compare.*administrator.*Do not retry/)
+    assert.doesNotMatch(JSON.stringify(error), /Private update|post_01|qb_TEST|--yes|posts list/)
+    assert.deepEqual(
+      calls.slice(before).map((v) => v.method),
+      ['GET', 'PATCH']
+    )
+  }
+  const { stderr } = await cli([...args, '--human'], { env, code: 12 })
+  assert.match(stderr, /quackback posts get.*Do not retry/)
+  assert.equal(calls.filter((c) => c.method === 'PATCH').length, 6)
 })

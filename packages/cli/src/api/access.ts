@@ -1,6 +1,6 @@
 import { project, select } from './read'
 import { filters, searchOption, type Spec } from '../registry'
-import { object, table, usage, type Options } from '../result'
+import { labelled, object, table, usage, type Options } from '../result'
 import { deploymentRestriction } from './hosting'
 import { protocolError } from './client'
 import { target } from './plans'
@@ -115,11 +115,7 @@ async function grantsFor(opts: Options) {
     // File uploads require a matching pair of scope AND permission.
     const crossGrantMissing =
       command === 'files upload' && !permission?.split(' | ').some((p) => allowed.has(p))
-    const unavailable = deploymentRestriction(
-      command,
-      me.deployment,
-      me.capabilities.billingManage === true
-    )
+    const unavailable = deploymentRestriction(command, me.deployment)
     const denied = unavailable || scopes.missing || permissions.missing || crossGrantMissing
     const conditional =
       scopes.conditional ||
@@ -141,12 +137,19 @@ async function grantsFor(opts: Options) {
     }
     return { report, scopes, permissions }
   }
-  return { assess, meta: { ...client.destination, keyKind: me.keyKind } }
+  return {
+    assess,
+    profileFlag: client.profileFlag,
+    meta: { ...client.destination, keyKind: me.keyKind },
+  }
 }
 
 const supportsCheck = (spec: Spec) =>
   spec.effect !== 'offline' &&
   spec.effect !== 'local-write' &&
+  // Connection checks have no group and action to explain.
+  spec.path !== 'doctor' &&
+  spec.path !== 'version' &&
   !spec.path.startsWith('api ') &&
   spec.path !== 'workspace setup'
 
@@ -157,7 +160,7 @@ export function explainAccess(specs: Spec[]): Spec {
     effect: 'read',
     description:
       'Check a command without executing it. Add a settings area or an import type (posts, articles or website) for a more precise check.',
-    example: 'quackback access explain billing upgrade',
+    example: 'quackback access explain billing status',
     keywords: 'rbac permissions capabilities grant diagnose denied',
     async run([group, action, context], opts) {
       const command = group + ' ' + action
@@ -219,7 +222,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
     path: 'access commands',
     effect: 'read',
     description: 'List workspace commands by your current key and role, without running them',
-    keywords: 'rbac permissions capabilities grants eligible denied available',
+    keywords: 'rbac permissions capabilities grants eligible denied available what key',
     options: [
       ...filters,
       searchOption,
@@ -232,7 +235,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
         usage('Choose eligible, conditional or denied.')
       const terms = opts.search?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? []
       const selected = opts.fields === undefined ? undefined : select(fields, opts.fields)
-      const { assess, meta } = await grantsFor(opts)
+      const { assess, meta, profileFlag } = await grantsFor(opts)
       const data = specs
         .filter(supportsCheck)
         .flatMap((spec) => {
@@ -260,13 +263,30 @@ export function accessibleCommands(specs: Spec[]): Spec {
           ]
         })
         .sort((a, b) => a.command.localeCompare(b.command, 'en'))
+      // A table can cut off the exact grant or the end of a plan restriction.
+      // Keep explicit column choices and the full JSON rows unchanged.
+      const showReasons = opts.status === 'denied' && !selected && data.length > 0
+      const summary = showReasons
+        ? data
+            .map(({ command, effect, restriction, missing }) =>
+              [
+                command + ' · ' + effect + ' · denied',
+                ...(restriction ? [labelled('', restriction, 2)] : []),
+                ...(missing.length ? [labelled('  Missing', missing.join(', '), 11)] : []),
+              ].join('\n')
+            )
+            .join('\n\n')
+        : table(data, selected ?? ['command', 'effect', 'status'])
       return {
         data: selected ? data.map((row) => project(row, selected)) : data,
         meta: { ...meta, note },
         human: [
-          table(data, selected ?? ['command', 'effect', 'status']),
-          note,
-          'Use quackback access explain <group> <action> for details.',
+          ...(showReasons && data.length >= 10
+            ? [labelled('', data.length + ' denied commands. Use --search to narrow the list.'), '']
+            : []),
+          summary,
+          labelled('', note),
+          `Set GROUP and ACTION to a command from the list. Run quackback access explain "$GROUP" "$ACTION"${profileFlag} for details.`,
         ].join('\n'),
       }
     },

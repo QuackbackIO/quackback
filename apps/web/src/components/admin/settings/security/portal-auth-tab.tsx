@@ -721,7 +721,7 @@ function PortalInvitesSection() {
         {/* Inline success summary after a send — modal closes, this fades. */}
         {portal.lastSentSummary && (
           <AreaMessages area="adminPeople">
-            <InviteSentNotice sent={portal.lastSentSummary} />
+            <InviteSentNotice {...portal.lastSentSummary} />
           </AreaMessages>
         )}
       </div>

@@ -11,7 +11,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button, NewTabHint } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useFormatNumber } from '@/components/ui/format-number'
-import { useLocalDateFormatter, type LocalDateFormatter } from '@/components/ui/local-date'
+import {
+  DAY_WITH_YEAR,
+  useLocalDateFormatter,
+  type LocalDateFormatter,
+} from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { cn } from '@/lib/shared/utils'
 import { formatUsd } from '@/lib/shared/format-usd'
@@ -39,6 +43,7 @@ import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
 import { SubscribeDialog } from './subscribe-dialog'
 import { UsageMeter } from './usage-meter'
 import { resumeState, useResumeSettling } from './use-resume-settling'
+import { ScheduledDowngradeNotice } from './scheduled-downgrade'
 
 const RESUME_REFETCH_MS = 3_000
 import { TrialExpiredBilling } from './trial-expired-billing'
@@ -220,7 +225,13 @@ export function BillingPlansView(props: {
                 plan={plan}
                 period={period}
                 trialDays={trialDays}
-                action={billingPlanAction(plan.id, overview, trialedPlanIds, currentPeriod)}
+                action={billingPlanAction(
+                  plan.id,
+                  overview,
+                  trialedPlanIds,
+                  currentPeriod,
+                  Boolean(catalogue.scheduledDowngrade)
+                )}
                 trialActive={overview.trialActive && overview.plan === plan.id}
                 index={index}
                 subscribeIsContinuation={Boolean(overview.trialActive || overview.trialEnded)}
@@ -236,7 +247,9 @@ export function BillingPlansView(props: {
         catalogue={catalogue}
         period={period}
         hideBranding={overview.hideBranding}
-        canPurchase={overview.canUpgrade || overview.canManageBilling}
+        canPurchase={
+          !catalogue?.scheduledDowngrade && (overview.canUpgrade || overview.canManageBilling)
+        }
       />
 
       <section className="space-y-3">
@@ -350,7 +363,7 @@ function CurrentPlanCard(props: {
       },
       { date: formatDate(format, overview.cancellationAt) }
     )
-  } else if (overview.renewalAt) {
+  } else if (overview.renewalAt && !catalogue?.scheduledDowngrade) {
     renewal = intl.formatMessage(
       { id: 'admin.settings.workspace.billingSettings.renews', defaultMessage: 'Renews {date}' },
       { date: formatDate(format, overview.renewalAt) }
@@ -418,6 +431,14 @@ function CurrentPlanCard(props: {
           ) : null}
         </div>
       </div>
+      {catalogue?.scheduledDowngrade ? (
+        <ScheduledDowngradeNotice
+          key={catalogue.scheduledDowngrade.revision}
+          catalogue={catalogue}
+          currentName={overview.planName}
+          canManage={overview.canManageBilling && props.canChangePlan === true}
+        />
+      ) : null}
       {overview.trialActive ? (
         <TrialSeatsRow overview={overview} />
       ) : overview.trialEnded ? (
@@ -806,7 +827,12 @@ function AddOnsCard(props: {
           {props.hideBranding ? (
             <form method="post" action="/api/billing/session">
               <input type="hidden" name="action" value="branding-remove" />
-              <Button type="submit" size="sm" variant="outline">
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={Boolean(props.catalogue?.scheduledDowngrade)}
+              >
                 <FormattedMessage
                   id="admin.settings.workspace.billingSettings.remove"
                   defaultMessage="Remove"
@@ -1270,5 +1296,5 @@ function PortalButton(props: { label: string; flow: 'card' | 'details' }) {
 
 /** e.g. "Oct 1, 2026"; a value that is not a date reads as given. */
 function formatDate(format: LocalDateFormatter, iso: string): string {
-  return format(iso, { year: 'numeric', month: 'short', day: 'numeric' }) || iso
+  return format(iso, DAY_WITH_YEAR) || iso
 }

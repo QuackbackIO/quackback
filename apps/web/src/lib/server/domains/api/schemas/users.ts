@@ -3,9 +3,11 @@
  */
 import 'zod-openapi'
 import { z } from 'zod'
+import { cursorListErrors } from './errors'
 import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
   PersonLanguageSchema,
+  PrincipalIdSchema,
   TimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
@@ -195,6 +197,7 @@ registerPath('/users', {
       },
     ],
     responses: {
+      ...cursorListErrors,
       200: {
         description: 'List of portal users',
         content: {
@@ -285,15 +288,7 @@ registerPath('/users/{principalId}', {
     tags: ['Users'],
     summary: 'Get a portal user',
     description: 'Get detailed information about a portal user, including their activity',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Portal user details',
@@ -323,15 +318,7 @@ registerPath('/users/{principalId}', {
     description:
       "Update a portal user's profile and attributes. " +
       'User attributes must be configured in Settings > User Attributes before they can be set.',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     requestBody: {
       required: true,
       content: {
@@ -396,15 +383,7 @@ registerPath('/users/{principalId}', {
     tags: ['Users'],
     summary: 'Remove a portal user',
     description: 'Remove a portal user from the workspace',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       204: { description: 'Portal user removed' },
       401: {

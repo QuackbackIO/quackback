@@ -8,16 +8,15 @@
  */
 
 import { MarkdownManager } from '@tiptap/markdown'
-import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
 import Image from '@tiptap/extension-image'
-import TaskItem from '@tiptap/extension-task-item'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
+import { wrapBlockImages } from '@/lib/shared/block-images'
 import { parseEmbedUrl } from '@/lib/shared/embeds/parse-embed-url'
 import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 import { preTextLinks } from '@/lib/shared/email-pre-links'
@@ -26,7 +25,9 @@ import { logger } from '@/lib/server/logger'
 import {
   DEADLINE_MS,
   DeadlineError,
+  LocalStarterKit,
   LocalTable,
+  LocalTaskItem,
   LocalTaskList,
   LocalUnderline,
   RUNTIME_CLOCK,
@@ -56,7 +57,7 @@ import {
  * codeBlock handles ``` fences).
  */
 const SERVER_EXTENSIONS = [
-  StarterKit.configure({
+  LocalStarterKit.configure({
     heading: { levels: [1, 2, 3] },
     // Registered once, below, with its own tokenizer.
     underline: false,
@@ -65,7 +66,7 @@ const SERVER_EXTENSIONS = [
   LocalUnderline,
   Image,
   LocalTaskList,
-  TaskItem.configure({ nested: true }),
+  LocalTaskItem.configure({ nested: true }),
   LocalTable.configure({ resizable: false }),
   TableRow,
   TableCell,
@@ -379,6 +380,22 @@ export function markdownToTiptapJsonWithReview(markdown: string) {
   return prepareForEditor(parseMarkdown(markdown, RUNTIME_CLOCK))
 }
 
+const LINE_SEPARATORS = /[\u2028\u2029]+/g
+const TASK = /(?:^|[\s>])[-+*]\s+\[[ xX]\]\s/
+
+/**
+ * The parser's patterns for a task stop at a Unicode line or paragraph
+ * separator, which text pasted from another editor can hold. The task would
+ * lose its checkbox, or all its text. In a line with a task, read a space.
+ */
+function withReadableTasks(markdown: string): string {
+  if (!/[\u2028\u2029]/.test(markdown)) return markdown
+  return markdown
+    .split('\n')
+    .map((line) => (TASK.test(line) ? line.replace(LINE_SEPARATORS, ' ') : line))
+    .join('\n')
+}
+
 function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
   if (markdown.length > MAX_PARSED_MARKDOWN_LENGTH || !fitsParser(markdown)) {
     return markdownAsPlainDoc(markdown)
@@ -388,7 +405,7 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
   try {
     doc = withRereadingLimit(
       rereadingLimit(markdown.length),
-      () => manager.parse(markdown),
+      () => manager.parse(withReadableTasks(markdown)),
       deadline
     ) as TiptapContent
   } catch (error) {
@@ -416,10 +433,11 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
 }
 
 /**
- * The Markdown manager can emit repeated marks and marks on inline code.
- * ProseMirror rejects both when the editor opens the saved document. Keep
- * links clickable, otherwise preserve code over emphasis. Walk the fresh
- * parse in place without assuming a maximum nesting depth.
+ * The Markdown manager can emit repeated marks, marks on inline code and
+ * images outside a paragraph. The editor's schema allows none of them in the
+ * saved document. Keep links clickable, otherwise preserve code over
+ * emphasis. Walk the fresh parse in place without assuming a maximum nesting
+ * depth.
  */
 function prepareForEditor(doc: TiptapContent) {
   const pending = [doc]
@@ -448,7 +466,7 @@ function prepareForEditor(doc: TiptapContent) {
       for (const child of node.content) pending.push(child)
     }
   }
-  return { doc, simplifiedInlineCode }
+  return { doc: wrapBlockImages(doc), simplifiedInlineCode }
 }
 
 /** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */

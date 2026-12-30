@@ -2,7 +2,8 @@ import 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema as id } from '../openapi'
 import { resource } from './resource'
-import { errorResponses } from './errors'
+import { conflictErrors, errorResponses, PreconditionErrorSchema } from './errors'
+import { NotFoundErrorSchema } from './common'
 import { exportRequest } from '../export-contract'
 import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 
@@ -35,6 +36,21 @@ resource('/exports', 'Exports', {
       ' The archive includes personal data and private messages. A worker prepares the file asynchronously. A completed archive expires after seven days.',
     created: true,
     body: exportRequest,
+    errors: {
+      ...conflictErrors('EXPORT_ACTIVE'),
+      412: {
+        description: 'The workspace ID does not match the workspace for this key.',
+        content: {
+          'application/json': {
+            schema: PreconditionErrorSchema.extend({
+              error: PreconditionErrorSchema.shape.error.extend({
+                code: z.literal('WRONG_WORKSPACE'),
+              }),
+            }),
+          },
+        },
+      },
+    },
     data: run,
   },
 })
@@ -52,7 +68,20 @@ registerPath('/exports/{exportId}/download', {
         description: 'Private ZIP archive',
         content: { 'application/zip': { schema: z.string().meta({ format: 'binary' }) } },
       },
-      ...errorResponses(400, 403, 404, 409),
+      ...errorResponses(400, 403),
+      404: {
+        description: 'The export does not exist or its download has expired.',
+        content: {
+          'application/json': {
+            schema: NotFoundErrorSchema.extend({
+              error: NotFoundErrorSchema.shape.error.extend({
+                code: z.enum(['NOT_FOUND', 'EXPORT_EXPIRED']),
+              }),
+            }),
+          },
+        },
+      },
+      ...conflictErrors('EXPORT_NOT_READY', 'EXPORT_INVALID'),
     },
   },
 })

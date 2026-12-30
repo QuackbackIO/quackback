@@ -28,6 +28,8 @@ interface ConfirmDialogProps {
   isPending?: boolean
   /** Holds the confirm action back until `children` (a typed name, say) is satisfied. */
   confirmDisabled?: boolean
+  /** For long action labels: the buttons and their text wrap instead of running past the dialog. */
+  wrapActions?: boolean
   onConfirm: () => void | Promise<void>
   children?: React.ReactNode
 }
@@ -44,12 +46,14 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   variant = 'default',
   isPending,
   confirmDisabled,
+  wrapActions,
   onConfirm,
   children,
 }: ConfirmDialogProps) {
   const intl = useOptionalIntl()
   const startedRef = useRef(false)
   const [started, setStarted] = useState(false)
+  const wrapLabel = wrapActions && 'h-auto min-h-9 max-w-full whitespace-normal py-1.5'
   const busy = Boolean(isPending) || started
   // Mounted from the first open on (it has no trigger of its own), so the
   // confirm dialogs a list keeps per row cost nothing until one is asked for.
@@ -98,8 +102,8 @@ export const ConfirmDialog = memo(function ConfirmDialog({
           </div>
         )}
 
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>
+        <AlertDialogFooter className={cn(wrapActions && 'sm:flex-wrap-reverse')}>
+          <AlertDialogCancel disabled={busy} className={cn(wrapLabel)}>
             {cancelLabel ?? intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
           </AlertDialogCancel>
           <AlertDialogAction
@@ -122,7 +126,10 @@ export const ConfirmDialog = memo(function ConfirmDialog({
               }
             }}
             disabled={busy || confirmDisabled}
-            className={cn(variant === 'destructive' && buttonVariants({ variant: 'destructive' }))}
+            className={cn(
+              variant === 'destructive' && buttonVariants({ variant: 'destructive' }),
+              wrapLabel
+            )}
           >
             {confirmLabel ??
               intl.formatMessage({ id: 'common.confirm', defaultMessage: 'Confirm' })}

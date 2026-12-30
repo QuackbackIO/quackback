@@ -174,6 +174,7 @@ describe('shared team-people constants', () => {
         'INVITE_PENDING',
         'NOT_ELIGIBLE',
         'SEAT_LIMIT',
+        'TEAM_INVITE_LIMIT',
         'VALIDATION_ERROR',
       ].sort()
     )

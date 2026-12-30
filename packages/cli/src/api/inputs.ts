@@ -1,17 +1,22 @@
+import { checkMarkdownImages } from './markdown-images'
 import { basename } from 'node:path'
+import { lstat } from 'node:fs/promises'
+import { assetPath, assetLimit, oversizedAsset } from './asset-uploads'
+import type { IdentityResponse } from './wire.generated'
 import { decode, parseFileJson, readFileBytes } from '../files'
-import { object, Problem, usage, type Options, type RecordData } from '../result'
+import { localHint, object, Problem, usage, type Options, type RecordData } from '../result'
 import {
   flag,
   inputs,
   kinds,
   optionName,
+  postStatusChange,
   subscriberImport,
   textField,
   type Endpoint,
   type Schema,
 } from './catalog'
-import { requireId } from './types'
+import { isId, requireId } from './types'
 
 const bodyLimit = 4 * 1024 * 1024
 const forbidden = new Set(['__proto__', 'prototype', 'constructor'])
@@ -38,23 +43,44 @@ export function parseJson(text: string, label: string) {
 
 export function inputReader() {
   let consumed = false
-  const bytes = async (file: string, cap = bodyLimit) => {
+  const bytes = async (
+    file: string,
+    cap = bodyLimit,
+    asset?: () => Promise<number | undefined>
+  ) => {
+    const snapshot = file !== '-' && asset ? await lstat(file).catch(() => undefined) : undefined
+    if (asset && file !== '-' && !snapshot?.isFile())
+      usage('Cannot read this input. Supply a regular file that you have permission to read.')
+    if (file === '-' && (consumed || process.stdin.isTTY))
+      usage('Pipe one input to the command when using - for stdin.')
+    if (snapshot?.size === 0) usage('Upload a non-empty file.')
+    const advertised = await asset?.()
+    const local = advertised === undefined || advertised > cap
+    if (!local) cap = advertised
+    if (snapshot && snapshot.size > cap) oversizedAsset(snapshot.size, cap, false, local)
     try {
-      if (file !== '-') return await readFileBytes(file, cap)
-      if (consumed || process.stdin.isTTY)
-        usage('Pipe one input to the command when using - for stdin.')
+      if (file !== '-') return await readFileBytes(file, cap, snapshot)
       consumed = true
       let total = 0
       const buffers: Buffer[] = []
       for await (const chunk of process.stdin) {
         const buf = Buffer.from(chunk)
         total += buf.length
+        if (total > cap && asset) oversizedAsset(total, cap, true, local)
         if (total > cap) usage('Input exceeds the size limit of ' + cap + ' bytes.')
         buffers.push(buf)
       }
       return Buffer.concat(buffers)
     } catch (e) {
-      if (e instanceof Problem && e.code === 'invalid_usage') throw e
+      if (
+        snapshot &&
+        e instanceof Problem &&
+        (e.code === 'invalid_file' || e.code === 'changed_file')
+      )
+        usage('The file changed before the upload. Check the file and run the command again.')
+      if (e instanceof Problem && (e.code === 'invalid_usage' || e.code === 'too_large')) throw e
+      if (file !== '-' && object(e) && (e.code === 'EACCES' || e.code === 'EPERM'))
+        usage('Cannot read this file. Check that you have permission to read it.')
       usage('Cannot read this input. Supply a regular file of at most ' + cap + ' bytes.')
     }
   }
@@ -96,6 +122,15 @@ function matches(value: unknown, type: string) {
   }
 }
 
+// UTC with seconds works both for fields that require Z and for fields
+// that also accept an offset. Never reinterpret an offset as UTC.
+function timestampError(label: string) {
+  return (
+    label +
+    ' needs a valid timestamp. Convert the time to UTC and include seconds and a final Z, as in 2030-01-15T08:00:00Z.'
+  )
+}
+
 // The server rechecks the full domain rules. These diagnostics refer only to
 // pinned field names, never caller values or response messages.
 export function validate(
@@ -103,12 +138,13 @@ export function validate(
   value: unknown,
   label: string,
   strict = false,
+  fieldLabel?: (key: string) => string,
   defs = schema.$defs,
   depth = 0
 ): string | null {
   if (depth > 240) return label + ' exceeds the maximum nesting depth.'
   const nested = (rule: Schema, item: unknown, name: string) =>
-    validate(rule, item, name, false, defs, depth + 1)
+    validate(rule, item, name, false, undefined, defs, depth + 1)
   if (schema.$ref) {
     const key = schema.$ref.slice('#/$defs/'.length)
     if (!schema.$ref.startsWith('#/$defs/') || !defs || !owns(defs, key))
@@ -116,8 +152,15 @@ export function validate(
     return nested(defs[key]!, value, label)
   }
   const choices = schema.oneOf ?? schema.anyOf
-  if (choices && !choices.some((s) => nested(s, value, label) === null))
+  if (choices && !choices.some((s) => nested(s, value, label) === null)) {
+    if (
+      typeof value === 'string' &&
+      choices.some((s) => s.format === 'date-time') &&
+      choices.every((s) => s.type === 'null' || s.format === 'date-time')
+    )
+      return timestampError(label)
     return label + ' does not match an accepted format.'
+  }
   const types = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : []
   if (types.length && !types.some((t) => matches(value, t)))
     return label + ' must be ' + types.join(' or ') + '.'
@@ -138,13 +181,15 @@ export function validate(
         ' characters.'
       )
     if (schema.pattern && !new RegExp(schema.pattern, 'u').test(value))
-      return label + ' does not match the expected format.'
+      return schema.format === 'date-time'
+        ? timestampError(label)
+        : label + ' does not match the expected format.'
     if (
       schema.format === 'date-time' &&
       (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) ||
         !Number.isFinite(Date.parse(value)))
     )
-      return label + ' requires an ISO 8601 timestamp with a time zone.'
+      return timestampError(label)
     if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+$/.test(value))
       return label + ' requires a valid email address.'
     if (schema.format === 'uri' && !URL.canParse(value)) return label + ' requires an absolute URL.'
@@ -173,7 +218,9 @@ export function validate(
       if (!owns(value, name)) return label + '.' + name + ' is required.'
     for (const [key, item] of Object.entries(value)) {
       if (schema.properties && owns(schema.properties, key)) {
-        const error = nested(schema.properties[key]!, item, label + '.' + key)
+        // Only the top-level request has CLI flags. Keep nested keys and
+        // array positions relative to the actual source of the field.
+        const error = nested(schema.properties[key]!, item, fieldLabel?.(key) ?? label + '.' + key)
         if (error) return error
       } else if (typeof schema.additionalProperties === 'object') {
         const error = nested(schema.additionalProperties, item, label + ' entry')
@@ -293,24 +340,87 @@ function validateFieldId(ep: Endpoint, name: string, value: unknown, label: stri
   for (const v of items) requireId(v, prefix, label)
 }
 
-function requiredError(ep: Endpoint, names: string[], named: boolean) {
+const idLists: Record<string, string> = {
+  boardId: 'boards list',
+  boardIds: 'boards list',
+  authorId: 'members list',
+  categoryId: 'categories list',
+  canonicalPostId: 'posts list',
+  postId: 'posts list',
+  postIds: 'posts list',
+  voterPrincipalId: 'users list',
+  targetPrincipalId: 'users list',
+  trackerTicketId: 'tickets list --type tracker',
+  ticketIds: 'tickets list',
+  orderedIds: 'tickets statuses',
+  conversationId: 'conversations list',
+  conversationIds: 'conversations list',
+  tagId: 'labels list',
+  companyId: 'companies list',
+  monitorIds: 'monitors list',
+  groupIds: 'monitor-groups list',
+  targetId: 'incidents linkable',
+  roadmapIds: 'roadmaps list',
+  ruleIds: 'guidance list',
+  roleId: 'keys roles',
+  workspaceId: 'workspace get',
+  purposeId: 'email switches',
+  destinationId: 'integrations destinations <integration-id> --kind <kind>',
+  channelId: 'integrations destinations <integration-id> --kind channel',
+}
+
+function listForInput(ep: Endpoint, name: string) {
+  const [group, action] = ep.command?.split(' ') ?? []
+  if (action?.startsWith('keep-')) return group + ' limits'
+  if (ep.command === 'integrations remove-channel') return 'integrations get <integration-id>'
+  if (ep.command === 'tickets unlink') return 'tickets links <ticket-id>'
+  if (ep.command === 'posts unvote-for') return 'posts voters <post-id>'
+  if (ep.command === 'segments remove-members') return 'segments members <slug>'
+  if (name === 'statusId') return group === 'tickets' ? 'tickets statuses' : 'statuses list'
+  if (name === 'ids') return group + ' list'
+  if (name === 'messageId')
+    return group === 'tickets'
+      ? 'tickets messages <ticket-id>'
+      : 'conversations messages <conversation-id>'
+  if (name === 'principalIds') return group === 'segments' ? 'users list' : 'members list'
+  if (name === 'principalId') {
+    if (ep.command === 'tickets remove-watcher') return 'tickets watchers <ticket-id>'
+    if (group === 'conversations') return 'conversations participants <conversation-id>'
+    return group === 'tickets' ? 'members list' : 'users list'
+  }
+  return idLists[name]
+}
+
+function requiredError(ep: Endpoint, names: string[], named: boolean, opts: Options) {
   const labels = names.map((n) => (named ? '--' + flag(n) : n))
-  usage(
-    'Missing ' +
-      labels.join(', ') +
-      '. Run quackback api describe ' +
-      ep.method +
-      ' ' +
-      ep.template +
-      ' for the schema.'
+  const message = 'Missing ' + labels.join(', ') + '.'
+  const lists = new Set(
+    names.map((name) => listForInput(ep, name)).filter((list) => list !== undefined)
   )
+  if (lists.size)
+    throw new Problem('invalid_usage', message, 2, {
+      hint: localHint(opts, (profile) =>
+        [...lists]
+          .map((list) => {
+            const goal = list.endsWith(' limits')
+              ? 'the available IDs and --revision'
+              : ep.command === 'integrations remove-channel'
+                ? 'the configured channel IDs and --revision'
+                : 'the ID'
+            return 'Run quackback ' + list + profile + ' to find ' + goal + '.'
+          })
+          .join(' ')
+      ),
+    })
+  usage(message + ' Run quackback api describe ' + ep.key + ' for the schema.')
 }
 
 export async function prepareInputs(
   ep: Endpoint,
   opts: Options,
   named: boolean,
-  defaults: RecordData = {}
+  defaults: RecordData = {},
+  limits?: () => Promise<IdentityResponse['assetUploadLimits']>
 ) {
   const reader = inputReader()
   const body: RecordData = Object.create(null)
@@ -345,14 +455,19 @@ export async function prepareInputs(
       )
     Object.assign(body, data)
   }
-  if (named) {
-    const values = opts as RecordData
-    for (const field of inputs(ep)) {
-      const text = values[optionName(field.flag)]
-      if (text === undefined) continue
-      if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
-      set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
-    }
+  // Keep only labels from the bundled operation. A failed request must
+  // point to the input actually used, including JSON and file inputs.
+  const labels = new Map<string, string>()
+  const validation = { method: ep.method, template: ep.template, labels }
+  for (const field of inputs(ep)) {
+    if (owns(field.source === 'body' ? body : q, field.name))
+      labels.set(field.name, field.name + (field.source === 'body' ? ' in --data' : ' in --query'))
+    if (!named) continue
+    const text = (opts as RecordData)[optionName(field.flag)]
+    if (text === undefined) continue
+    if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
+    set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
+    labels.set(field.name, '--' + field.flag)
   }
   for (const [name, value] of Object.entries(defaults)) set(name, value, 'body')
   if (ep.template.endsWith('/assign') && ep.method === 'POST') {
@@ -365,31 +480,24 @@ export async function prepareInputs(
       usage('Select an assignee or explicitly unassign the item.')
   }
   const field = textField(ep)
-  let binary: Buffer | undefined
   if (ep.binary) {
     if (!opts.file) usage('Supply the upload with --file <path>.')
     const name = ep.template === '/files' ? 'name' : 'fileName'
     if (opts.file === '-' && !q[name]) usage('Supply a file name for piped bytes.')
     q[name] ??= basename(opts.file)
-    const asset =
-      ep.template.startsWith('/assets/') ||
-      ep.template === '/profile/avatar' ||
-      ep.template === '/widget/hero'
-    binary = await reader.bytes(
-      opts.file,
-      (asset ? 5 : ep.template === '/files' ? 100 : 50) * 1024 * 1024
-    )
-    if (!binary.length) usage('Upload a non-empty file.')
   } else if (subscriberFile) {
     const { subscriberEmails } = await import('./subscriber-csv')
     set('emails', subscriberEmails(await reader.text(opts.file!)), 'body')
     set('consent', true, 'body')
+    labels.set('emails', '--file')
+    labels.set('consent', '--consent')
   } else if (opts.file !== undefined) {
     if (!field) usage('This operation does not accept a text file. Supply JSON with --data @file.')
     set(field, await reader.text(opts.file), 'body')
+    labels.set(field, '--file')
   }
   const missing = params.filter((p) => p.required && !owns(q, p.name)).map((p) => p.name)
-  if (missing.length) requiredError(ep, missing, named)
+  if (missing.length) requiredError(ep, missing, named, opts)
   for (const [name, raw] of Object.entries(q)) {
     const p = params.find((p) => p.name === name)
     if (!p)
@@ -400,7 +508,7 @@ export async function prepareInputs(
           ep.template +
           '.'
       )
-    const label = named ? '--' + flag(name) : 'query.' + name
+    const label = labels.get(name) ?? (named ? '--' + flag(name) : 'query.' + name)
     const value = typeof raw === 'string' ? coerce(raw, p.schema, label) : raw
     const issue = validate(p.schema, value, label)
     if (issue) usage(issue)
@@ -419,7 +527,19 @@ export async function prepareInputs(
     if (!Number.isFinite(width) || width <= 0 || width > 366 * 86400000)
       usage('Choose a positive report window up to 366 days.')
   }
-  if (!ep.body || ep.binary) return { query, body: binary }
+  if (ep.binary) {
+    const asset = assetPath(ep.template)
+    // The local read cap also applies to offline previews and older servers.
+    const cap = (asset ? 5 : ep.template === '/files' ? 100 : 50) * 1024 * 1024
+    const binary = await reader.bytes(
+      opts.file!,
+      cap,
+      asset ? async () => assetLimit(ep.template, query.fileName!, await limits?.()) : undefined
+    )
+    if (!binary.length) usage('Upload a non-empty file.')
+    return { query, body: binary, validation }
+  }
+  if (!ep.body) return { query, body: undefined, validation }
   if (
     ep.command === 'email set-forwarding' &&
     body.add !== undefined &&
@@ -434,7 +554,7 @@ export async function prepareInputs(
   ) {
     if (opts.data !== undefined)
       usage('An empty request is ambiguous. Specify the intended field or omit --data.')
-    return { query, body: undefined }
+    return { query, body: undefined, validation }
   }
   if (
     ep.command === 'identity save-provider' &&
@@ -491,13 +611,60 @@ export async function prepareInputs(
       'Restoring a subscription requires explicit permission. Include --consent true only if requested.'
     )
   const required = (ep.body.required ?? []).filter((n) => !owns(body, n))
-  if (required.length) requiredError(ep, required, named)
+  if (required.length) requiredError(ep, required, named, opts)
+  if (postStatusChange(ep)) {
+    if (body.statusId === undefined) {
+      if (body.comment !== undefined || body.notifySubscribers !== undefined)
+        usage(
+          (profile) =>
+            (named
+              ? 'Use --comment and --notify only with --status.'
+              : 'Set statusId when using comment or notifySubscribers.') +
+            ' Run quackback statuses list' +
+            profile +
+            ' to find the ID.'
+        )
+    } else {
+      if (!isId(body.statusId, 'post_status'))
+        usage(
+          (profile) =>
+            'Use a post_status_… ID for the new status. Run quackback statuses list' +
+            profile +
+            ' to find it.'
+        )
+      if (typeof body.notifySubscribers !== 'boolean')
+        usage(
+          (profile) =>
+            (named
+              ? 'Choose --notify true or --notify false'
+              : 'Set notifySubscribers to true or false in --data') +
+            ' to decide whether to notify followers. Run quackback posts status-audience <post-id>' +
+            profile +
+            ' to check the audience.'
+        )
+    }
+    if (Array.isArray(body.postIds) && new Set(body.postIds).size !== body.postIds.length)
+      usage('Choose each post ID only once for a status change.')
+  }
   if (ep.command === 'email set-sender' || ep.command === 'email set-support-sender') {
     if ((body.mode === 'address') !== (body.addressId !== undefined))
       usage('Supply --address-id only with --mode address.')
     if (ep.command === 'email set-sender' && body.mode === 'inbox' && body.surface !== 'support')
       usage('Only support replies can come from the inbox.')
   }
+  if (
+    ep.key === 'PATCH /help-center/articles/{articleId}' &&
+    typeof body.publishedAt === 'string' &&
+    Date.parse(body.publishedAt) > Date.now()
+  )
+    usage(
+      (profile) =>
+        'Articles cannot be scheduled. Save your edits without ' +
+        (named ? '--published-at' : 'publishedAt') +
+        '. To publish now, run quackback articles publish <article-id>' +
+        profile +
+        (profile ? ' with the article ID.' : '.')
+    )
   if (ep.command === 'integration-sync recover') {
     if (
       body.action === 'link_existing'
@@ -553,11 +720,20 @@ export async function prepareInputs(
   }
   if (ep.method === 'PATCH' && !Object.keys(body).length)
     usage('Choose at least one field to update.')
-  const problem = validate(ep.body, body, 'body', true)
+  const bodyLabel = (name: string) => {
+    const source = labels.get(name)
+    if (!source) return 'body.' + name
+    return source.startsWith('--') ? source : '--data field ' + name
+  }
+  const problem = validate(ep.body, body, 'body', true, bodyLabel)
   if (problem) usage(problem)
+  if (typeof body.content === 'string') {
+    if (ep.command === 'articles create' || ep.command === 'articles update')
+      checkMarkdownImages(body.content, 'article')
+    if (ep.command?.startsWith('changelog ')) checkMarkdownImages(body.content, 'changelog')
+  }
   for (const [name, value] of Object.entries(body)) {
-    if (owns(ep.body.properties ?? {}, name))
-      validateFieldId(ep, name, value, named ? '--' + flag(name) : 'body.' + name)
+    if (owns(ep.body.properties ?? {}, name)) validateFieldId(ep, name, value, bodyLabel(name))
   }
   if (
     (ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
@@ -587,5 +763,5 @@ export async function prepareInputs(
   }
   if (Buffer.byteLength(JSON.stringify(body)) > bodyLimit)
     usage('The JSON request is too large. Choose a smaller selection.')
-  return { query, body }
+  return { query, body, validation }
 }

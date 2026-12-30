@@ -66,7 +66,7 @@ import { updateHelpCenterLocaleChrome } from '@/lib/server/domains/settings/sett
 import { resolveApiKeyAuthority } from '@/lib/server/domains/api-keys/api-key-authority'
 import { resolveMcpActor } from '@/lib/server/mcp/resolve-actor'
 import type { McpAuthContext } from '@/lib/server/mcp/types'
-import { updateRole } from '@/lib/server/domains/roles/role.service'
+import { deleteRole, updateRole } from '@/lib/server/domains/roles/role.service'
 import { updateMemberRole } from '@/lib/server/domains/principals/principal.service'
 import { createSendingAddress } from '@/lib/server/domains/channel-accounts/channel-account.service'
 import { setEmailSender } from '@/lib/server/domains/channel-accounts/email-senders'
@@ -287,6 +287,32 @@ describe.skipIf(!fixture.available)('custom roles (real DB)', () => {
       )
       if (phase === 'enforced') expect(result).toBe('CUSTOM_ROLES_LOCKED')
       else expect(result).toMatchObject({ name: `Acme Support ${phase}` })
+    })
+  })
+
+  it('checks the role gained by deleting another role only once enforced', async () => {
+    const target = await addRole('Acme Support', [])
+    const editor = { principalId: ownerId, permissions: [] }
+    await inEachPhase({ maxCustomRoles: 0 }, async (phase) => {
+      const source = await addRole(`Acme Old ${phase}`, [])
+      const holder = await addPerson(`Acme Holder ${phase}`, 'member')
+      await assign(holder, source)
+      const result = deleteRole(source, { reassignToRoleId: target }, editor)
+      if (phase === 'enforced') {
+        await expect(result).rejects.toMatchObject({
+          code: 'CUSTOM_ROLES_LOCKED',
+          limit: 'maxCustomRoles',
+          statusCode: 402,
+          message: expect.stringContaining('Pick a built-in role.'),
+        })
+      } else {
+        await expect(result).resolves.toEqual({ reassignedCount: 1 })
+      }
+      const held = await testDb
+        .select({ roleId: principalRoleAssignments.roleId })
+        .from(principalRoleAssignments)
+        .where(eq(principalRoleAssignments.principalId, holder))
+      expect(held).toEqual([{ roleId: phase === 'enforced' ? source : target }])
     })
   })
 

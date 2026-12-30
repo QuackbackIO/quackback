@@ -1,5 +1,6 @@
 import type { BillingCatalogue, HostedBillingSessionInput } from '@/lib/server/control-plane/client'
 import { ConflictError } from '@/lib/shared/errors'
+import { downgradeApproval } from '@/lib/shared/billing/paid-downgrade'
 import {
   billingPlanAction,
   catalogueTrialDays,
@@ -27,13 +28,16 @@ export function reviewSelection(
   catalog: BillingCatalogue
 ) {
   const period = catalog.currentBillingPeriod ?? null
+  const pending = catalog.scheduledDowngrade
   if (catalog.version !== 1 || catalog.currency !== 'usd') refuse('BILLING_PRICE_UNAVAILABLE')
   if (
-    input.action === 'portal'
+    input.action === 'portal' || (input.action === 'resume' && pending)
       ? !current.canManageBilling
       : !(current.canUpgrade || current.canManageBilling)
   )
     refuse()
+  if (pending && !['resume', 'downgrade', 'cancel', 'portal'].includes(input.action))
+    refuse('BILLING_DOWNGRADE_PENDING')
   const plans = catalog.plans
   const find = (id: string) => {
     const matches = plans.filter((p) => p.id === id)
@@ -53,6 +57,7 @@ export function reviewSelection(
     trialEndsAt: current.trialExpiresAt,
     cancellationAt: current.cancellationAt,
     renewalAt: current.renewalAt,
+    ...(pending ? { scheduledDowngrade: pending } : {}),
     brandingRemoved: current.hideBranding,
     selection: input,
     currency: catalog.currency,
@@ -94,10 +99,16 @@ export function reviewSelection(
       checkLimits = lower
       planCents = price(checkoutSummary(find(planId), billingPeriod).unitCents)
       if (input.brandingRemoval) addOnCents = addon(billingPeriod)
+      if (lower && current.cancellationAt) refuse('BILLING_USE_RESUME')
+      if (lower && catalog.paidDowngradeSamePeriodOnly && billingPeriod !== period)
+        refuse('BILLING_INTERVAL_CONFLICT')
+      const downgrade = lower ? downgradeApproval(current, catalog) : null
+      if (downgrade === 'unavailable') refuse('BILLING_DOWNGRADE_UNAVAILABLE')
       action = {
         action: 'checkout',
         planId,
         billingPeriod,
+        ...(downgrade ? { downgrade } : {}),
         ...(input.brandingRemoval ? { brandingRemoval: true } : {}),
       }
       break
@@ -112,9 +123,26 @@ export function reviewSelection(
       billingPeriod = null
       planCents = 0
       checkLimits = true
-      action = { action: 'downgrade', planId: 'free' }
+      action = {
+        action: 'downgrade',
+        planId: 'free',
+        ...(pending ? { revision: pending.revision } : {}),
+      }
       break
     case 'resume':
+      if (pending) {
+        if (
+          !period ||
+          !isPaidPlanId(planId) ||
+          current.cancellationAt ||
+          !isPlanDowngrade(current.plan, pending.planId) ||
+          current.trialActive
+        )
+          refuse('BILLING_CANNOT_RESUME')
+        planCents = price(checkoutSummary(find(planId), period).unitCents)
+        action = { action: 'keep-plan', revision: pending.revision }
+        break
+      }
       if (
         !period ||
         !isPaidPlanId(planId) ||
@@ -159,7 +187,17 @@ export function reviewSelection(
       break
   }
   return {
-    summary: { ...snapshot, planId, billingPeriod, planCents, addOnCents, trialDays },
+    summary: {
+      ...snapshot,
+      planId,
+      billingPeriod,
+      planCents,
+      addOnCents,
+      trialDays,
+      ...(action.action === 'checkout' && action.downgrade
+        ? { effectiveAt: action.downgrade.effectiveAt }
+        : {}),
+    },
     checkLimits,
     action,
   }

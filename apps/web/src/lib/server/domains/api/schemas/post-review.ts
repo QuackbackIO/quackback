@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { validationErrors } from './errors'
 import {
   suggestionFilters,
   previewQuery,
@@ -31,6 +32,7 @@ resource('/posts/{postId}/merge-preview', 'Posts', {
   get: {
     summary: 'Preview the surviving post and combined public counts',
     query: previewQuery,
+    errors: validationErrors('INVALID_MERGE', 'INVALID_MERGE_TARGET'),
     data: z.object({
       canonicalPostId: id,
       canonicalTitle: z.string(),
@@ -83,6 +85,7 @@ resource('/posts/{postId}/voter-subscription', 'Posts', {
     summary: 'Change a voter’s notification level at their request',
     description: 'Requires write:feedback and all corresponding workspace permissions.',
     body: voterNoticeLevel,
+    errors: validationErrors('NOT_A_VOTER'),
     data: z.object({ postId: id, principalId: id, level: z.string() }),
   },
 })

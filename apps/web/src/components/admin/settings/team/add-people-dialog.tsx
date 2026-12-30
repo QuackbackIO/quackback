@@ -254,6 +254,7 @@ function AddPeopleForm({
           principalId: result.principalId,
           needed: result.needed,
           free: result.free,
+          remaining: result.remaining,
         })
         return
       }

@@ -107,7 +107,9 @@ export type AcceptPortalInviteResult =
  *   - `expired`   — invite's expiresAt is in the past.
  *   - `mismatch`  — session email does not match the invite email (case-insensitive).
  *
- * Throws on missing session (unauthenticated) or invite not found.
+ * Throws on missing session (unauthenticated) or invite not found. A held
+ * invite (over the daily invitation limit, not emailed yet) is not found: it
+ * has no link, and it cannot be accepted before it is sent.
  */
 export const acceptPortalInviteFn = createServerFn({ method: 'POST' })
   .validator(portalInviteByIdSchema)
@@ -133,7 +135,8 @@ export const acceptPortalInviteFn = createServerFn({ method: 'POST' })
       where: and(eq(invitation.id, inviteId), eq(invitation.kind, 'portal')),
     })
 
-    if (!inv) {
+    // A held invite has not been sent: to the invitee it does not exist yet.
+    if (!inv || inv.status === 'held') {
       throw new NotFoundError('PORTAL_INVITE_NOT_FOUND', 'PORTAL_INVITE_NOT_FOUND')
     }
 
@@ -209,8 +212,9 @@ export const acceptPortalInviteFn = createServerFn({ method: 'POST' })
       const fresh = await db.query.invitation.findFirst({
         where: and(eq(invitation.id, inviteId), eq(invitation.kind, 'portal')),
       })
-      if (!fresh) {
-        // Vanishingly rare (would require a hard delete) — treat as not-found.
+      if (!fresh || fresh.status === 'held') {
+        // Gone (vanishingly rare: a hard delete), or back to held because its
+        // email could not be sent. Either way there is no invite to accept.
         throw new NotFoundError('PORTAL_INVITE_NOT_FOUND', 'PORTAL_INVITE_NOT_FOUND')
       }
       log.debug(

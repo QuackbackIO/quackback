@@ -5,7 +5,7 @@ import {
 } from '@/lib/shared/schemas/portal-invitation'
 import type { InviteId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
-import { db, invitation, principal, user, eq, and, gt, or, sql } from '@/lib/server/db'
+import { db, invitation, principal, user, eq, and, gt, inArray, sql } from '@/lib/server/db'
 import {
   appendInviteMagicLinkToken,
   removeInviteMagicLinkToken,
@@ -16,11 +16,21 @@ import { sendPortalInviteEmail } from '@quackback/email'
 import { safeEmail } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
 import { ConflictError, DomainException, NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
+import {
+  PORTAL_INVITE_EXPIRY_MS,
+  assertNoInviteAwaiting,
+  awaitingInvitee,
+  claimPortalInviteResend,
+  recordInviteSend,
+  forgetInviteSend,
+  heldInviteError,
+  lockInviteAddress,
+  placePortalInvite,
+  sendOrGiveBack,
+} from './portal-invite-limit'
 
 const log = logger.child({ component: 'portal-invites' })
-
-/** Portal invite lifetime — 30 days. */
-const PORTAL_INVITE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000
 
 /** Magic-link token lifetime — matches the invite's full lifetime so a
  *  link emailed and opened days later still works. The 10-minute sign-in
@@ -36,7 +46,7 @@ const portalInviteCallbackPath = (inviteId: string) => `/portal-invite/${inviteI
 
 type Inviter = { user: { id: string }; settings: { name: string } }
 type Context = { auth: Inviter; actor: AuditActor; headers: Headers }
-async function mintPortalInviteMagicLink(
+export async function mintPortalInviteMagicLink(
   email: string,
   inviteId: string,
   portalUrl: string,
@@ -67,6 +77,8 @@ type SendOnePortalInviteArgs = {
   actor: AuditActor
 }
 
+type SentPortalInvite = { inviteId: string; emailSent: boolean; held?: true }
+
 async function sendOnePortalInvite({
   email,
   message,
@@ -74,7 +86,7 @@ async function sendOnePortalInvite({
   auth,
   headers,
   actor,
-}: SendOnePortalInviteArgs): Promise<{ inviteId: string; emailSent: boolean }> {
+}: SendOnePortalInviteArgs): Promise<SentPortalInvite> {
   // Reject if the email already belongs to a team member. Match
   // case-insensitively: better-auth normalises on the way in, but older
   // rows or OAuth providers can store mixed-case addresses, and `email`
@@ -97,7 +109,7 @@ async function sendOnePortalInvite({
     }
   }
 
-  // Reject if a non-expired pending portal invite already exists.
+  // Reject if a non-expired pending or held portal invite already exists.
   // Same case-insensitive match — an old mixed-case invite row would
   // otherwise sneak past the dedup check.
   const now = new Date()
@@ -105,7 +117,7 @@ async function sendOnePortalInvite({
     where: and(
       sql`lower(${invitation.email}) = ${email}`,
       eq(invitation.kind, 'portal'),
-      eq(invitation.status, 'pending'),
+      awaitingInvitee(),
       gt(invitation.expiresAt, now)
     ),
   })
@@ -117,64 +129,82 @@ async function sendOnePortalInvite({
   }
 
   const inviteId = generateId('invite')
-  const expiresAt = new Date(now.getTime() + PORTAL_INVITE_EXPIRY_MS)
-
-  // Mint before the insert so the row records its token in its token set
-  // (cancel revokes every token in the set). inviteId is fixed above, so the
-  // callback path is known.
   const portalUrl = getBaseUrl()
-  const minted = await mintPortalInviteMagicLink(email, inviteId, portalUrl)
-  const { url: inviteLink, token: magicLinkToken } = minted
+  const { portalInvitesPerDay: limit } = await getTierLimits()
 
-  try {
-    await db.transaction(async (tx) => {
-      // Two editors can pass the initial check together. Serialize the
-      // insert per address without holding a connection during SMTP.
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${'portal-invitation:' + email},0))`
-      )
-      const other = await tx.query.invitation.findFirst({
-        where: and(
-          sql`lower(${invitation.email}) = ${email}`,
-          eq(invitation.kind, 'portal'),
-          eq(invitation.status, 'pending'),
-          gt(invitation.expiresAt, new Date())
-        ),
+  let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
+  let expiresAt: Date
+  let sentAt: Date
+  if (limit === null) {
+    sentAt = now
+    expiresAt = new Date(now.getTime() + PORTAL_INVITE_EXPIRY_MS)
+
+    // Mint before the insert so the row records its token in its token set
+    // (cancel revokes every token in the set). inviteId is fixed above, so the
+    // callback path is known.
+    minted = await mintPortalInviteMagicLink(email, inviteId, portalUrl)
+    const magicLinkToken = minted.token
+
+    try {
+      await db.transaction(async (tx) => {
+        // Two editors can pass the initial check together. Serialize the
+        // insert per address without holding a connection during SMTP.
+        await lockInviteAddress(tx, email)
+        await assertNoInviteAwaiting(tx, email)
+        await tx.insert(invitation).values({
+          id: inviteId,
+          email,
+          name: null,
+          role: null,
+          kind: 'portal',
+          status: 'pending',
+          expiresAt,
+          createdAt: now,
+          lastSentAt: now,
+          inviterId: auth.user.id as UserId,
+          magicLinkTokens: [magicLinkToken],
+        })
+        // Recorded without a limit too, so one that arrives later counts it.
+        await recordInviteSend(tx, inviteId as InviteId, now)
       })
-      if (other)
-        throw new ConflictError('INVITE_PENDING', 'A portal invitation is already pending.')
-      await tx.insert(invitation).values({
-        id: inviteId,
-        email,
-        name: null,
-        role: null,
-        kind: 'portal',
-        status: 'pending',
-        expiresAt,
-        createdAt: now,
-        lastSentAt: now,
-        inviterId: auth.user.id as UserId,
-        magicLinkTokens: [magicLinkToken],
-      })
+    } catch (error) {
+      const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
+      await revokeMagicLinkToken(magicLinkToken)
+      throw error
+    }
+  } else {
+    const placed = await placePortalInvite({
+      inviteId: inviteId as InviteId,
+      email,
+      message,
+      batchId,
+      inviterId: auth.user.id as UserId,
+      limit,
+      actor,
+      headers,
+      mint: () => mintPortalInviteMagicLink(email, inviteId, portalUrl),
     })
-  } catch (error) {
-    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
-    await revokeMagicLinkToken(magicLinkToken)
-    throw error
+    if (placed.held) return { inviteId, emailSent: false, held: true }
+    ;({ minted, expiresAt, sentAt } = placed)
   }
+  const inviteLink = minted.url
 
   // Sealed class: no account exists for the invitee.
   const { sealedRecipient } = await import('@/lib/server/email/recipient')
   // The invitee has no account yet and the request is the inviter's, so the
   // invitation is in the language visitors get: never the inviter's browser.
   const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
-  const delivery = await sendPortalInviteEmail({
-    to: sealedRecipient(minted),
-    i18n: await recipientEmailLocale({ email }),
-    workspaceName: auth.settings.name,
-    inviteLink,
-    personalMessage: message,
-  })
+  // If the email fails, the invitation stays pending with its link, to be
+  // resent, copied or canceled, and gives back its place in the daily limit.
+  const delivery = await sendOrGiveBack(inviteId as InviteId, sentAt, async () =>
+    sendPortalInviteEmail({
+      to: sealedRecipient(minted),
+      i18n: await recipientEmailLocale({ email }),
+      workspaceName: auth.settings.name,
+      inviteLink,
+      personalMessage: message,
+    })
+  )
 
   await recordAuditEvent({
     event: 'portal.invite.sent',
@@ -200,7 +230,7 @@ async function sendOnePortalInvite({
 
 type SendPortalInviteResult = {
   results: Array<
-    | { email: string; ok: true; inviteId: string; emailSent: boolean }
+    | { email: string; ok: true; inviteId: string; emailSent: boolean; held?: true }
     | { email: string; ok: false; error: string; code?: string }
   >
 }
@@ -212,6 +242,10 @@ type SendPortalInviteResult = {
  * throwing on the first bad address. Each successful send emits a
  * `portal.invite.sent` audit event. An optional personal message is
  * forwarded to the email template.
+ *
+ * An address over the workspace's daily invitation limit is still `ok`: its
+ * invitation is held (`held: true`, `emailSent: false`, a
+ * `portal.invite.held` audit event) and sent when the limit allows.
  */
 export async function inviteCustomers(
   data: z.infer<typeof sendPortalInviteSchema>,
@@ -265,25 +299,26 @@ export async function cancelPortalInvitation(inviteId: InviteId, { actor, header
   if (!inv) {
     throw new NotFoundError('PORTAL_INVITE_NOT_FOUND', 'Portal invitation not found.')
   }
-  if (inv.status !== 'pending') {
+  if (inv.status !== 'pending' && inv.status !== 'held') {
     throw new ConflictError(
       'INVITE_NOT_PENDING',
       `Cannot cancel an invitation that is already ${inv.status}.`
     )
   }
 
-  // Include status='pending' in the WHERE clause to guard against a concurrent
-  // accept that flips the row between the SELECT above and this UPDATE.
-  // If the row was concurrently accepted, affected rows = 0 — treat as no-op
-  // and skip the audit event; the admin's next list refresh will see the new state.
+  // Pin the status read above in the WHERE clause to guard against a concurrent
+  // accept (or the release of a held invite) that flips the row between the
+  // SELECT above and this UPDATE. If the row was concurrently changed, affected
+  // rows = 0 — treat as no-op and skip the audit event; the admin's next list
+  // refresh will see the new state. A held invite's stored message goes with it.
   const updated = await db
     .update(invitation)
-    .set({ status: 'canceled' })
+    .set({ status: 'canceled', heldMessage: null })
     .where(
       and(
         eq(invitation.id, inviteId),
         eq(invitation.kind, 'portal'),
-        eq(invitation.status, 'pending')
+        eq(invitation.status, inv.status)
       )
     )
     .returning({ id: invitation.id, magicLinkTokens: invitation.magicLinkTokens })
@@ -296,7 +331,8 @@ export async function cancelPortalInvitation(inviteId: InviteId, { actor, header
   // Invalidate every link this invite ever minted so a cancelled invite can't
   // sign anyone in. Revoking the full set (returned atomically by the status
   // flip) closes the resend/copy/worker-restart windows where a single
-  // rotating pointer could leave a token live but untracked.
+  // rotating pointer could leave a token live but untracked. A held invite
+  // has no links, so its set is empty.
   const { revokeMagicLinkTokens } = await import('@/lib/server/auth/magic-link-mint')
   await revokeMagicLinkTokens(updated[0].magicLinkTokens)
 
@@ -305,7 +341,7 @@ export async function cancelPortalInvitation(inviteId: InviteId, { actor, header
     actor,
     headers,
     target: { type: 'invitation', id: inviteId },
-    before: { email: inv.email, status: 'pending' },
+    before: { email: inv.email, status: inv.status },
     after: { email: inv.email, status: 'canceled' },
   })
 
@@ -319,11 +355,7 @@ export async function resendPortalInvitation(
   log.debug({ invite_id: inviteId }, 'resend portal invite')
 
   const inv = await db.query.invitation.findFirst({
-    where: and(
-      eq(invitation.id, inviteId),
-      eq(invitation.kind, 'portal'),
-      eq(invitation.status, 'pending')
-    ),
+    where: and(eq(invitation.id, inviteId), eq(invitation.kind, 'portal'), awaitingInvitee()),
   })
 
   if (!inv) {
@@ -332,6 +364,9 @@ export async function resendPortalInvitation(
       'Portal invitation not found or is not pending.'
     )
   }
+
+  // A held invitation has never been sent, so there is nothing to resend.
+  if (inv.status === 'held') throw heldInviteError(inv.expiresAt)
 
   if (new Date(inv.expiresAt) < new Date()) {
     throw new ValidationError(
@@ -353,20 +388,11 @@ export async function resendPortalInvitation(
   // expiry-extension. `.returning()` surfaces the zero-row race; we
   // treat it as a terminal-state collision and abort BEFORE any
   // user-visible side effects.
-  const resendNow = new Date()
-  const freshExpiresAt = new Date(resendNow.getTime() + PORTAL_INVITE_EXPIRY_MS)
-  const updated = await db
-    .update(invitation)
-    .set({ lastSentAt: resendNow, expiresAt: freshExpiresAt })
-    .where(
-      and(
-        eq(invitation.id, inviteId),
-        eq(invitation.kind, 'portal'),
-        eq(invitation.status, 'pending'),
-        gt(invitation.expiresAt, resendNow)
-      )
-    )
-    .returning()
+  //
+  // A resend is an email like any other, so with a daily limit the claim is
+  // made under the allowance lock and refused once the limit is reached.
+  const { portalInvitesPerDay: limit } = await getTierLimits()
+  const updated = await claimPortalInviteResend(inviteId, limit)
 
   if (updated.length === 0) {
     // Concurrent state change — invite is no longer pending. Abort
@@ -376,37 +402,48 @@ export async function resendPortalInvitation(
     throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
   }
 
-  const portalUrl = getBaseUrl()
-  const minted = await mintPortalInviteMagicLink(inv.email, inviteId, portalUrl)
-  const { url: inviteLink, token: magicLinkToken } = minted
-
-  // Add the new token to the invite's set (resend is additive — prior links
-  // keep working until accept/cancel/expiry). Recorded the moment it's minted,
-  // so a send failure or worker restart can't leave it live-but-untracked.
-  const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
-  if (!(await appendInviteMagicLinkToken(inviteId, magicLinkToken))) {
-    await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
-    throw new ConflictError(
-      'INVITE_NOT_PENDING',
-      'Invitation is no longer pending — refresh and try again'
-    )
-  }
-
+  // The claim recorded a send. A resend that sends no email, at whichever step
+  // it stopped, takes that record back, so it does not use up a place in the
+  // daily limit.
+  let inviteLink: string
   let result: Awaited<ReturnType<typeof sendPortalInviteEmail>>
   try {
-    const { sealedRecipient } = await import('@/lib/server/email/recipient')
-    // The same language as the first invitation, never the inviter's browser.
-    const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
-    result = await sendPortalInviteEmail({
-      to: sealedRecipient(minted),
-      i18n: await recipientEmailLocale({ email: inv.email }),
-      workspaceName: auth.settings.name,
-      inviteLink,
-    })
-  } catch (sendError) {
-    // The new link never went out — drop it from the set and revoke it.
-    await removeInviteMagicLinkToken(inviteId, magicLinkToken)
-    throw sendError
+    const minted = await mintPortalInviteMagicLink(inv.email, inviteId, getBaseUrl())
+    inviteLink = minted.url
+    const magicLinkToken = minted.token
+
+    // Add the new token to the invite's set (resend is additive — prior links
+    // keep working until accept/cancel/expiry). Recorded the moment it's
+    // minted, so a send failure or worker restart can't leave it
+    // live-but-untracked.
+    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
+    if (!(await appendInviteMagicLinkToken(inviteId, magicLinkToken))) {
+      await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
+      throw new ConflictError(
+        'INVITE_NOT_PENDING',
+        'Invitation is no longer pending — refresh and try again'
+      )
+    }
+
+    try {
+      const { sealedRecipient } = await import('@/lib/server/email/recipient')
+      // The same language as the first invitation, never the inviter's browser.
+      const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
+      result = await sendPortalInviteEmail({
+        to: sealedRecipient(minted),
+        i18n: await recipientEmailLocale({ email: inv.email }),
+        workspaceName: auth.settings.name,
+        inviteLink,
+      })
+    } catch (sendError) {
+      // The new link never went out — drop it from the set and revoke it.
+      await removeInviteMagicLinkToken(inviteId, magicLinkToken)
+      throw sendError
+    }
+    if (!result.sent) await forgetInviteSend(db, inviteId, updated[0].lastSentAt).catch(() => {})
+  } catch (resendError) {
+    await forgetInviteSend(db, inviteId, updated[0].lastSentAt).catch(() => {})
+    throw resendError
   }
 
   await recordAuditEvent({
@@ -430,17 +467,21 @@ export async function recentPortalInvitations() {
   const rows = await db.query.invitation.findMany({
     where: and(
       eq(invitation.kind, 'portal'),
-      or(
-        eq(invitation.status, 'pending'),
-        eq(invitation.status, 'accepted'),
-        eq(invitation.status, 'canceled')
-      )
+      inArray(invitation.status, ['pending', 'held', 'accepted', 'canceled', 'expired'])
     ),
     orderBy: [
-      // Pending first — active invites are most actionable.
-      sql`CASE WHEN "invitation"."status" = 'pending' THEN 0 ELSE 1 END`,
-      sql`"invitation"."last_sent_at" DESC NULLS LAST`,
+      // Pending first — active invites are most actionable. Held ones have yet
+      // to be sent, so they list with them.
+      sql`CASE WHEN "invitation"."status" IN ('pending', 'held') THEN 0 ELSE 1 END`,
+      // A held invitation may expire or be revoked before its first send.
+      // Use its creation date among completed invitations so older rows
+      // cannot push it out of the recent list.
+      sql`CASE WHEN "invitation"."status" IN ('pending', 'held')
+        THEN "invitation"."last_sent_at"
+        ELSE COALESCE("invitation"."last_sent_at", "invitation"."created_at")
+      END DESC NULLS LAST`,
       sql`"invitation"."created_at" DESC`,
+      sql`"invitation"."id" DESC`,
     ],
     limit: 100,
   })
@@ -460,6 +501,8 @@ export async function portalInvitationLink(inviteId: InviteId, { actor, headers 
     where: and(eq(invitation.id, inviteId), eq(invitation.kind, 'portal')),
   })
   if (!inv) throw new NotFoundError('PORTAL_INVITE_NOT_FOUND', 'PORTAL_INVITE_NOT_FOUND')
+  // A held invitation has no link until it is sent.
+  if (inv.status === 'held') throw heldInviteError(inv.expiresAt)
   if (inv.status !== 'pending')
     throw new ConflictError('INVITE_NOT_PENDING', `Invite is ${inv.status}, cannot mint a link`)
   if (inv.expiresAt && inv.expiresAt < new Date())

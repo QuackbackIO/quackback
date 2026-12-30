@@ -1,5 +1,6 @@
 import 'zod-openapi'
 import { z } from 'zod'
+import { scheduledDowngradeSchema } from '@/lib/shared/billing/paid-downgrade'
 import { registerPath, TypeIdSchema, ErrorResponseSchema } from '../openapi'
 import {
   billingRequest,
@@ -24,6 +25,7 @@ const current = z.object({
   trialPlanName: date.optional(),
   renewalAt: date,
   cancellationAt: date,
+  scheduledDowngrade: scheduledDowngradeSchema.optional(),
   canUpgrade: z.boolean(),
   canManageBilling: z.boolean(),
   billingPeriod: period,
@@ -63,6 +65,8 @@ const terms = z.object({
   trialEndsAt: date,
   cancellationAt: date,
   renewalAt: date,
+  effectiveAt: z.iso.datetime({ offset: true }).optional(),
+  scheduledDowngrade: scheduledDowngradeSchema.optional(),
   brandingRemoved: z.boolean(),
   selection: billingSelection,
   currency: z.literal('usd'),
@@ -152,7 +156,7 @@ registerPath('/billing/reviews', {
       'Preview a subscription change for ten minutes. Prices are recurring list prices. Actual charges, credits and tax are calculated by the provider.',
       review,
       true,
-      ' Refused with 409 BILLING_PENDING while an earlier change is being confirmed.'
+      ' Returns 409 BILLING_CHANGES_OFF unless the operator enables API subscription changes. Refused with 409 BILLING_PENDING while an earlier change is being confirmed.'
     ),
     requestBody: body(billingRequest),
   },
@@ -171,7 +175,7 @@ registerPath('/billing/changes', {
       'Apply a reviewed billing change once. May charge the current payment method or return a one-time link.',
       receipt,
       true,
-      ' Bound to the key ID that created the review. Rotating that key keeps its ID, so the rotated secret can still confirm the review within its ten minutes. Returns 409 BILLING_PENDING while another change is being confirmed.'
+      ' Bound to the key ID that created the review. Rotating that key keeps its ID, so the rotated secret can still confirm the review within its ten minutes. Returns 409 BILLING_CHANGES_OFF unless the operator enables API subscription changes. Stored receipts remain available. Returns 409 BILLING_PENDING while another change is being confirmed.'
     ),
     requestBody: body(billingConfirmation),
   },

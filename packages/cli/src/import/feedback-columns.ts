@@ -2,7 +2,7 @@ import { usage } from '../result'
 import type { Mapping, Scan } from './report'
 import type { Table, Cells } from './tables'
 import { family } from './relationships'
-import { normalize, safeHeader } from './mapping'
+import { columnKey, normalize } from './mapping'
 
 const aliases: Record<string, string[]> = {
   source_id: [
@@ -122,14 +122,24 @@ function labels(type: string, table: Table, field: string, keys: string[]) {
 
 export function columns(scan: Scan, t: Table, map: Mapping | undefined, used: Set<string>) {
   const byName = new Map<string, string>()
+  const names = t.headers.map(columnKey)
+  // Older maps can select a hidden heading by its normalized name (e.g.
+  // a line break replaced by a space). An exact reference takes priority.
+  const keys = new Map<string, string>()
+  names.forEach((name, i) => {
+    const exact = name.startsWith('@') && map && Object.hasOwn(map.columns, name)
+    keys.set(exact ? name : t.keys[i]!, t.keys[i]!)
+  })
   for (const [original, field] of Object.entries(map?.columns ?? {})) {
-    const key = normalize(original)
-    if (!t.keys.includes(key)) continue
-    if (byName.has(key)) usage('Multiple mappings select the same column.')
+    const key = keys.get(original.startsWith('@') ? original : normalize(original))
+    if (!key) continue
+    used.add(original)
+    // Two source files can spell the same heading differently.
+    if (byName.get(key) === field) continue
+    if (byName.has(key)) usage('Conflicting mappings select the same column.')
     if (field !== 'ignore' && Array.from(byName.values()).includes(field))
       usage('Several columns map to one field. Mark the unwanted columns as ignore.')
     byName.set(key, field)
-    used.add(original)
   }
   const targets = new Map<string, string>()
   for (const [key, field] of byName) if (field !== 'ignore') targets.set(field, key)
@@ -181,19 +191,17 @@ export function columns(scan: Scan, t: Table, map: Mapping | undefined, used: Se
     scan.issue('error', 'missing_title_column', 'Map a title column before continuing.', {
       file: t.file,
     })
-  for (const [field, key] of targets) {
-    const name = t.headers[t.keys.indexOf(key)]!
-    if (safeHeader(name)) scan.mappings[name] = field
-  }
+  for (const [field, key] of targets) scan.mappings[names[t.keys.indexOf(key)]!] = field
   for (const [key, field] of byName)
-    if (field === 'ignore') scan.mappings[t.headers[t.keys.indexOf(key)]!] = 'ignore'
+    if (field === 'ignore') scan.mappings[names[t.keys.indexOf(key)]!] = 'ignore'
   const selected = new Set(targets.values())
   let unknown = 0
+  let hidden = false
   t.keys.forEach((key, i) => {
     if (!selected.has(key) && !byName.has(key)) {
       unknown++
-      const header = t.headers[i]!
-      if (safeHeader(header)) scan.mappings[header] = 'ignore'
+      if (names[i]!.startsWith('@')) hidden = true
+      scan.mappings[names[i]!] = 'ignore'
     }
   })
   if (unknown) {
@@ -201,7 +209,9 @@ export function columns(scan: Scan, t: Table, map: Mapping | undefined, used: Se
     scan.issue(
       'warning',
       'unmapped_columns',
-      'Some source fields have no post destination. Review the mapping before transfer.',
+      hidden
+        ? 'Review the mapping. Each @column key shows the column number and a fingerprint of its hidden heading. Check the original export before choosing a field or ignore.'
+        : 'Some source fields have no post destination. Review the mapping before transfer.',
       { file: t.file }
     )
   }

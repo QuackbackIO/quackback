@@ -87,7 +87,8 @@ export function billingPlanAction(
   planId: CataloguePlanId,
   overview: BillingProjectionOverview,
   trialedPlanIds: readonly string[] = [],
-  currentPeriod: BillingPeriod | null = null
+  currentPeriod: BillingPeriod | null = null,
+  downgradeScheduled = false
 ): BillingPlanAction {
   const id = canonicalPlanId(planId)
   const canAct = overview.canUpgrade || overview.canManageBilling
@@ -109,6 +110,8 @@ export function billingPlanAction(
     return { kind: 'current' }
   }
   if (!canAct) return { kind: 'unavailable' }
+
+  if (downgradeScheduled && !isPlanDowngrade(overview.plan, id)) return { kind: 'unavailable' }
 
   if (id === 'free') {
     if (overview.trialActive || hasLivePaidSub(overview)) {

@@ -56,6 +56,7 @@ const TICKET_TYPE_ID = createId('ticket_type') as TicketTypeId
 
 const bugType = {
   id: TICKET_TYPE_ID,
+  category: 'tracker',
   fields: [
     {
       key: 'severity',
@@ -124,6 +125,22 @@ describe('createTicketFn — save-path field validation (Phase 5 gate 2)', () =>
     const [input] = hoisted.createTicket.mock.calls[0]
     expect(input.customAttributes).toEqual({ severity: 'High', due: '2026-07-20' })
     expect(input.ticketTypeId).toBe(TICKET_TYPE_ID)
+    expect(input.type).toBe('tracker')
+  })
+
+  it('passes an explicit category through for the service to reject a mismatch', async () => {
+    await createTicketFn({
+      data: {
+        ticketTypeId: TICKET_TYPE_ID,
+        type: 'customer',
+        title: 'CSV export broken',
+        customAttributes: { severity: 'High' },
+      },
+    })
+    expect(hoisted.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'customer', ticketTypeId: TICKET_TYPE_ID }),
+      expect.anything()
+    )
   })
 
   it('still gates on ticket.create', async () => {

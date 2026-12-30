@@ -37,6 +37,8 @@ async function workspace(t) {
           capabilities: {},
         },
       })
+    if (path === 'DELETE /api/v1/me/key')
+      return send({ data: { id: 'api_key_' + suffix, revoked: true } })
     if (path === 'POST /api/v1/keys')
       return send({ data: { id: 'api_key_' + suffix, name: 'Example', secret } }, 201)
     if (path === 'GET /api/v1/webhooks') return send({ data: [webhook] })
@@ -53,7 +55,21 @@ test('noninteractive tag deletion requires confirmation before sending DELETE', 
   const { run, calls } = await workspace(t)
   const result = await run(['tags', 'delete', 'post_tag_' + suffix, '--no-input'], 3)
   assert.equal(result.error.code, 'confirmation_required')
+  assert.deepEqual(result.error.approvalArgs, ['--yes'])
   assert.ok(!calls.some((c) => c.method === 'DELETE'))
+})
+
+test('revoking the calling key sends DELETE only after confirmation', async (t) => {
+  const { run, calls } = await workspace(t)
+  const args = ['api', 'delete', '/me/key', '--no-input']
+  const refused = await run(args, 3)
+  assert.equal(refused.error.code, 'confirmation_required')
+  assert.ok(!calls.some((c) => c.method === 'DELETE'))
+  await run([...args, '--yes'])
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'DELETE').map((c) => c.url.pathname),
+    ['/api/v1/me/key']
+  )
 })
 
 test('creating a key saves one-time credentials privately unless explicitly requested', async (t) => {
@@ -112,3 +128,67 @@ test(
     assert.deepEqual(calls, [])
   }
 )
+
+test('approval with no saved default explains how to select a workspace', async (t) => {
+  const { cli } = await sandbox(t)
+  const { origin, calls } = await mock(t, (_, send) => send({}, 401))
+  const args = ['posts', 'delete', 'post_' + suffix, '--yes']
+  for (const env of [
+    {},
+    { QUACKBACK_PROFILE: '' },
+    { QUACKBACK_URL: origin },
+    { QUACKBACK_API_KEY: key },
+  ]) {
+    const { error } = await cli(args, { env, code: 3 })
+    assert.equal(error.code, 'workspace_required')
+    assert.match(error.message, /QUACKBACK_URL and QUACKBACK_API_KEY/)
+    assert.ok(!JSON.stringify(error).includes(key))
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('experimental writes warn once in human output, except for quiet runs and previews', async (t) => {
+  const { cli } = await sandbox(t)
+  const conversation = 'conversation_' + suffix
+  const { env } = await mock(t, ({ url, method }, send) => {
+    if (url.pathname === '/api/v1/me')
+      return send({
+        data: {
+          workspaceId: 'workspace_' + suffix,
+          principalId: 'principal_' + suffix,
+          scopePrincipalId: null,
+          keyKind: 'workspace',
+          scopes: ['write:access', 'write:chat'],
+          capabilities: {},
+        },
+      })
+    if (method === 'POST' && url.pathname === '/api/v1/conversations/bulk')
+      return send({ data: { succeeded: [conversation], failed: [], complete: true } })
+    if (method === 'DELETE' && url.pathname.startsWith('/api/v1/tags/')) return send(null, 204)
+    if (method === 'GET' && url.pathname === '/api/v1/roles') return send({ data: [] })
+    if (method === 'POST' && url.pathname === '/api/v1/roles')
+      return send({ data: { id: 'role_' + suffix, name: 'Example' } }, 201)
+    send({}, 404)
+  })
+  const tag = 'post_tag_' + suffix
+  const bulk = ['conversations', 'bulk', '--ids', conversation, '--action']
+  for (const args of [
+    ['roles', 'create', '--name', 'Example'],
+    ['api', 'delete', '/tags/' + tag],
+    [...bulk, JSON.stringify({ type: 'macro', macroId: 'macro_' + suffix })],
+  ]) {
+    const result = await cli([...args, '--yes', '--human'], { env })
+    assert.match(result.stderr, /experimental/i)
+    assert.equal(result.stderr.trim().split('\n').length, 1)
+    assert.equal((await cli([...args, '--yes', '--human', '--quiet'], { env })).stderr, '')
+    assert.equal((await cli([...args, '--dry-run', '--human'], { env })).stderr, '')
+    await cli([...args, '--yes', '--json'], { env })
+    await cli([...args, '--yes'], { env })
+  }
+  for (const args of [
+    [...bulk, '{"type":"close"}', '--yes'],
+    ['roles', 'list'],
+    ['tags', 'delete', tag, '--yes'],
+  ])
+    assert.equal((await cli([...args, '--human'], { env })).stderr, '')
+})

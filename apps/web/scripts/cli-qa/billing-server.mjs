@@ -1,7 +1,7 @@
 // Test-only loopback adapter. Bind one synthetic workspace to the same
 // request context, handlers and control-plane client used by the web app.
 import { Route as owned } from '../../src/routes/api/v1/workspace/owned'
-import { readFile, appendFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createDb } from '@quackback/db/client'
 import {
@@ -13,9 +13,6 @@ import { Route as current } from '../../src/routes/api/v1/billing/index'
 import { Route as plans } from '../../src/routes/api/v1/billing/plans'
 import { Route as usage } from '../../src/routes/api/v1/billing/usage'
 import { Route as invoices } from '../../src/routes/api/v1/billing/invoices'
-import { Route as create } from '../../src/routes/api/v1/billing/reviews/index'
-import { Route as get } from '../../src/routes/api/v1/billing/reviews/$reviewId'
-import { Route as changes } from '../../src/routes/api/v1/billing/changes'
 const name = process.env.QB_CLI_BILLING_FIXTURE
 const dir = process.env.QB_CLI_BILLING_DIR
 const origin = process.env.BASE_URL
@@ -71,14 +68,14 @@ globalThis.fetch = Object.assign(async (resource, init) => {
     })
   if (url.pathname === '/api/v1/internal/billing/catalogue') {
     const plans = ['free', 'pro', 'business', 'enterprise'].map((id, rank) => {
-      const price = rank * 2800 + (rank === 1 && mode === 'increase' ? 100 : 0)
+      const price = rank * 2800
       return {
         id,
         name: id,
         rank,
         priceMonthlyCents: price,
         priceYearlyCents: 10 * price,
-        billedPer: mode === 'seat' ? 'seat' : 'workspace',
+        billedPer: 'workspace',
         bestFor: 'synthetic',
         highlights: ['Synthetic plan'],
         recommended: id === 'business',
@@ -93,6 +90,18 @@ globalThis.fetch = Object.assign(async (resource, init) => {
       trialedPlanIds: [],
       recommendedPlanId: 'business',
       currentBillingPeriod: name === 'cloudfree' ? null : 'monthly',
+      ...(name === 'cloudpaid'
+        ? {
+            paidDowngradeAt: '2031-06-01T00:00:00.000Z',
+            scheduledDowngrade: {
+              planId: 'pro',
+              billingPeriod: 'monthly',
+              effectiveAt: '2031-06-01T00:00:00.000Z',
+              brandingRemoval: false,
+              revision: 'eb9da067-0259-4929-8872-96a35d5c3cde',
+            },
+          }
+        : {}),
       brandingRemoval: { monthlyCents: 1000, annualCents: 10000 },
     })
   }
@@ -111,24 +120,7 @@ globalThis.fetch = Object.assign(async (resource, init) => {
         },
       ],
     })
-  if (
-    init?.method !== 'POST' ||
-    !['/api/v1/internal/billing/session', '/api/v1/internal/billing/start-trial'].includes(
-      url.pathname
-    )
-  )
-    throw Error('Unexpected control-plane request.')
-  const action = JSON.parse(init.body)
-  await appendFile(join(dir, 'simulated-actions'), JSON.stringify(action) + '\n', { mode: 0o600 })
-  if (mode === 'delay') await Bun.sleep(175)
-  if (mode === 'disconnect') throw Error('Simulated lost response after accept')
-  if (mode === 'declined')
-    return Response.json({ error: 'private-provider-error' }, { status: 409 })
-  if (url.pathname.endsWith('start-trial')) return Response.json({ status: 'started' })
-  if (mode === 'checkout' || action.action === 'portal')
-    return Response.json({ url: 'https://pay.example.test/private-checkout' })
-  if (action.action === 'downgrade') return Response.json({ status: 'scheduled' })
-  return Response.json({ status: 'updated' })
+  throw Error('Unexpected control-plane request.')
 }, fetchLocal)
 const endpoints = {
   '/api/v1/workspace/owned': owned,
@@ -137,18 +129,14 @@ const endpoints = {
   '/api/v1/billing/plans': plans,
   '/api/v1/billing/usage': usage,
   '/api/v1/billing/invoices': invoices,
-  '/api/v1/billing/reviews': create,
-  '/api/v1/billing/changes': changes,
 }
 Bun.serve({
   hostname: '127.0.0.1',
   port: Number(process.env.PORT),
   fetch(request) {
     const { pathname } = new URL(request.url)
-    const reviewId = /^\/api\/v1\/billing\/reviews\/([a-f0-9-]+)$/.exec(pathname)?.[1]
-    const route = reviewId ? get : endpoints[pathname]
-    const handler = route?.options.server.handlers[request.method]
+    const handler = endpoints[pathname]?.options.server.handlers[request.method]
     if (!handler) return new Response(null, { status: 404 })
-    return runWithWorkspaceScope(scope, () => handler({ request, params: { reviewId } }))
+    return runWithWorkspaceScope(scope, () => handler({ request }))
   },
 })

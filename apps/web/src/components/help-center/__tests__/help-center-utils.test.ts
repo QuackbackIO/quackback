@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { getTopLevelCategories, buildCategoryBreadcrumbs } from '../help-center-utils'
+import {
+  getTopLevelCategories,
+  getChildCategories,
+  buildCategoryBreadcrumbs,
+} from '../help-center-utils'
 
 interface TestCategory {
   id: string
@@ -34,6 +38,26 @@ describe('getTopLevelCategories', () => {
 
   it('returns empty array for empty input', () => {
     expect(getTopLevelCategories([])).toEqual([])
+  })
+})
+
+describe('getChildCategories', () => {
+  it('returns only the direct children, in list order', () => {
+    const categories: TestCategory[] = [
+      { id: '1', parentId: null, slug: 'guides', name: 'Guides' },
+      { id: '2', parentId: '1', slug: 'web', name: 'Web' },
+      { id: '3', parentId: '2', slug: 'deep', name: 'Deep' },
+      { id: '4', parentId: null, slug: 'faq', name: 'FAQ' },
+      { id: '5', parentId: '1', slug: 'apps', name: 'Apps' },
+    ]
+
+    expect(getChildCategories(categories, '1').map((c) => c.slug)).toEqual(['web', 'apps'])
+    expect(getChildCategories(categories, '2').map((c) => c.slug)).toEqual(['deep'])
+  })
+
+  it('returns an empty array for a leaf category', () => {
+    const categories: TestCategory[] = [{ id: '1', parentId: null, slug: 'faq', name: 'FAQ' }]
+    expect(getChildCategories(categories, '1')).toEqual([])
   })
 })
 

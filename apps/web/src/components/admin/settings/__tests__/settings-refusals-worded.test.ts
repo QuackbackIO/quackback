@@ -255,6 +255,16 @@ describe('the settings pages’ refusals', () => {
   })
 
   it.each([german, arabic])(
+    'explains a competing ticket type default change in the teammate language',
+    (intl) => {
+      const error = new ConflictError('TICKET_TYPE_DEFAULT_CHANGED', 'Server fallback')
+      const result = describeError(overTheWire(error), 'x', team, wordsIn(intl))
+      expect(result.title).toBe(intl.messages['automation.agent.save.conflict'])
+      expect(result.title).not.toBe('Server fallback')
+    }
+  )
+
+  it.each([german, arabic])(
     'explains a refused workflow reorder in the teammate language',
     (intl) => {
       const messages = wordsIn(intl)

@@ -24,6 +24,7 @@ import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import type { ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { stageImport, applyImport, importStatus, readReview, verifyImport } from '../review-service'
+import { reviewErrorResponse } from '../../api/review-response'
 import {
   digest,
   planInputSchema,
@@ -260,6 +261,34 @@ describe('reviewed imports', () => {
         .where(eq(importRuns.id, review.planId as ImportRunId))
     ).toEqual([])
   })
+  const invalidArticles: [string, Partial<DocsInput['records'][number]>][] = [
+    ['IMPORT_LOCALE', { locale: 'fr' }],
+    ['IMPORT_CODE', { content: '1. Example\n\n  > ~~~text\n  > quoted\n  > ~~~\n', links: [] }],
+    ['IMPORT_ASSET', { content: '![Diagram](https://example.test/diagram.png)', links: [] }],
+    ['IMPORT_LINK', { content: '[Missing](other.md)', links: [] }],
+    ['IMPORT_LINK', { content: '[Local](#missing)', links: [] }],
+    [
+      'IMPORT_LINK',
+      {
+        content: '[Other](page-0.md#missing)',
+        links: [{ url: 'page-0.md#missing', target: digest(0) }],
+      },
+    ],
+  ]
+  it.each(invalidArticles)(
+    'reports the source record for %s in the second of three articles (case %#)',
+    async (code, change) => {
+      const records = [article(0, 3), { ...article(1, 3), ...change }, article(2, 3)]
+      const error = await stage({ ...docs, records }).catch((e: unknown) => e)
+      expect(error).toMatchObject({ code, cause: { record: 2 } })
+      const response = reviewErrorResponse(error)
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body.error.code).toBe(code)
+      expect(body.error.details).toEqual({ record: 2 })
+    }
+  )
+
   it('requires the main language and never takes over an unrelated article slug', async () => {
     await expect(
       stage({ ...docs, records: docs.records.map((r) => ({ ...r, locale: 'fr' })) })
@@ -305,7 +334,7 @@ describe('reviewed imports', () => {
       testDb.transaction(async (tx) => {
         const plan = await prepare(
           tx,
-          { workspaceId, locale: 'en', maxPosts: null, open: null },
+          { workspaceId, maxPosts: null, open: null },
           changes,
           review.planId as ImportRunId,
           review.expiresAt
@@ -324,7 +353,7 @@ describe('reviewed imports', () => {
             .set({ publishedAt: new Date() })
             .where(eq(helpCenterArticles.categoryId, categoryId))
         }
-        await plan.commit()
+        await plan.commit(new Date())
       })
     ).rejects.toMatchObject({ code })
     expect((await verifyImport(auth, id)).records).toEqual(original.records)
@@ -334,7 +363,7 @@ describe('reviewed imports', () => {
   it('encrypts the selection and keeps the preview out of the import hub and customer tables', async () => {
     const review = await stage(feedback)
     expect(review.totals).toEqual({ rows: 1, create: 1, unchanged: 0 })
-    const blob = await kvGet('reviewed-import:' + review.planId)
+    const blob = await kvGet('reviewed-import:v2:' + review.planId)
     expect(typeof blob).toBe('string')
     expect(JSON.stringify([review, blob])).not.toMatch(
       /Export secret|Historical Person|First request/
@@ -362,7 +391,7 @@ describe('reviewed imports', () => {
     const review = await stage(input)
     const receipt = await run(review)
     const id = receipt.runId as ImportRunId
-    expect(await kvGet('reviewed-import:' + id)).toBeNull()
+    expect(await kvGet('reviewed-import:v2:' + id)).toBeNull()
     expect(await run(review)).toEqual(receipt)
     expect(await importStatus(auth, id)).toEqual(receipt)
     expect(await readReview(auth, id)).toEqual(review)
@@ -433,7 +462,7 @@ describe('reviewed imports', () => {
 
   it('rechecks authority, storage integrity, visibility, quota and closed boards', async () => {
     const review = await stage(feedback)
-    const key = 'reviewed-import:' + review.planId
+    const key = 'reviewed-import:v2:' + review.planId
     const req = { planId: review.planId, snapshot: review.snapshot }
     const revoked = {
       ...auth,
@@ -604,6 +633,43 @@ describe('reviewed imports', () => {
     expect(await pages()).toHaveLength(3)
   })
 
+  const setLanguage = async (mainLanguage: string) => {
+    const languageConfig = JSON.stringify({ mainLanguage })
+    await testDb.update(settings).set({ languageConfig }).where(eq(settings.id, workspaceId))
+  }
+
+  // Simulate the change that committed while apply waited. The settings
+  // service mock still reports English, but the locked row says French.
+  it.each(['create', 'replace'])('checks the locked language on draft %s', async (action) => {
+    const replace = action === 'replace'
+    if (replace) await run(await stage(docs))
+    const records = [{ ...article(0, 2), title: 'Revised' }, article(1, 2)]
+    const review = await stage({ ...docs, updateDrafts: true, records })
+    const id = review.planId as ImportRunId
+    const pages = () => testDb.select().from(helpCenterArticles).orderBy(helpCenterArticles.id)
+    const before = await pages()
+
+    await setLanguage('fr')
+    const code = replace ? 'IMPORT_TARGET_CHANGED' : 'STALE_IMPORT'
+    await expect(run(review)).rejects.toMatchObject({ code })
+    if (replace) {
+      const { draftDifference } = await import('../review-service')
+      const url = new URL('https://example.org/?record=1')
+      await expect(draftDifference(auth, id, url)).rejects.toMatchObject({ code })
+    }
+    expect(await pages()).toEqual(before)
+    await expect(importStatus(auth, id)).rejects.toMatchObject({ code: 'IMPORT_NOT_FOUND' })
+
+    await setLanguage('en')
+    expect((await run(review)).status).toBe('completed')
+  })
+
+  it('keeps a reviewed feedback import valid when only the language changes', async () => {
+    const review = await stage(feedback)
+    await setLanguage('fr')
+    expect((await run(review)).status).toBe('completed')
+  })
+
   it('never rebases a sync over another approved sync with the same counts', async () => {
     await run(await stage(docs))
     const change = (title: string) =>
@@ -704,6 +770,7 @@ describe('reviewed imports', () => {
       }
       await expect(stage({ ...docs, records: [record] })).rejects.toMatchObject({
         code: 'IMPORT_LINK',
+        cause: { record: 1 },
       })
       expect(
         await testDb
@@ -714,9 +781,9 @@ describe('reviewed imports', () => {
     }
   )
 
-  it('preserves exact code indentation from fenced blocks under numbered steps', async () => {
+  it('preserves exact code indentation from fenced blocks under list items', async () => {
     const text =
-      '1. Sample\n\n   ```text\n   alpha\n   \tbeta\n   ```\n\n2. Done\n\n```text\n  final\n```'
+      '1. Sample\n\n   ```text\n   alpha\n   \tbeta\n   ```\n\n2. Done\n\n```text\n  final\n```\n\n- Example\n\n\t~~~text\n\tconst title = "example"\n\t~~~\n'
     const record = { ...docs.records[0]!, content: text, links: [] }
     const request = { ...docs, records: [record] }
     const receipt = await run(await stage(request))
@@ -730,7 +797,8 @@ describe('reviewed imports', () => {
       else for (const c of n.content ?? []) visit(c)
     }
     visit(page!.contentJson!)
-    expect(code).toEqual(['alpha\n\tbeta', '  final'])
+    expect(code).toEqual(['alpha\n\tbeta', '  final', 'const title = "example"'])
+    expect(page!.publishedAt).toBeNull()
     expect(await verifyImport(auth, receipt.runId as ImportRunId)).toMatchObject({
       complete: true,
       matched: 1,

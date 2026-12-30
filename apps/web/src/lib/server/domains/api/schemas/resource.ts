@@ -1,7 +1,8 @@
-import 'zod-openapi'
+import type { ZodOpenApiResponsesObject } from 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema } from '../openapi'
 import { errorResponses } from './errors'
+import { PrincipalIdSchema } from './common'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 interface ResourceOperation {
@@ -13,6 +14,7 @@ interface ResourceOperation {
   query?: z.ZodObject
   data: z.ZodType
   created?: boolean
+  errors?: ZodOpenApiResponsesObject
   notFound?: { description: string; schema: z.ZodType }
 }
 
@@ -23,6 +25,7 @@ export function resource(
   operations: Partial<Record<Method, ResourceOperation>>
 ) {
   const pathTypes: Record<string, z.ZodType> = {
+    principalId: PrincipalIdSchema,
     operationId: z.uuid(),
     locale: z.string().min(2),
     slug: z.string().min(1),
@@ -72,6 +75,7 @@ export function resource(
         responses: {
           [status]: { description: op.summary, content: { 'application/json': { schema } } },
           ...errorResponses(400, 403, 404, 409),
+          ...op.errors,
           ...(op.notFound
             ? {
                 404: {

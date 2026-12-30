@@ -44,7 +44,7 @@ export type SurfaceIntent =
   | 'END_USER'
   /** Bare `withApiKeyAuth(req)`: any valid API key, no permission; public-tier data. */
   | 'PUBLIC_DATA'
-  /** A general API key may inspect its own identity and authority. */
+  /** A key may inspect its own general grant or revoke itself. */
   | 'KEY_IDENTITY'
   /** The MCP handler's bare `withApiKeyAuth(req)`: a valid key enters; per-tool scopes authorize. */
   | 'MCP_ENTRY'
@@ -839,6 +839,10 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     intent: 'KEY_IDENTITY',
     why: 'Only the calling key’s workspace and actor IDs, scopes and capabilities. Internal-only grants are refused.',
   },
+  'routes/api/v1/me.key.ts::DELETE': {
+    intent: 'KEY_IDENTITY',
+    why: 'A valid key can give up its own access even when it has no scopes or permissions.',
+  },
   'routes/api/v1/me.permissions.ts::GET': {
     intent: 'KEY_IDENTITY',
     why: 'Only the calling key’s effective permissions. Internal-only grants are refused.',
@@ -847,6 +851,9 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // as its creator, so it can never hold more than they do.
   'lib/server/functions/personal-api-keys.ts::fetchMyApiKeysFn': END_USER(
     'self-service: lists personal API keys of the caller; team members only (inline isTeamMember), and the key is filtered to kind personal and createdById = caller'
+  ),
+  'lib/server/functions/cli-login.ts::previewCliLoginFn': END_USER(
+    'A signed-in teammate can see the device and start time for a pending code in this workspace.'
   ),
   'lib/server/functions/cli-login.ts::approveCliLoginFn': END_USER(
     'A signed-in teammate approves personal access for their own terminal. The workspace rechecks the session, team membership, policy and requested scopes at collection.'
@@ -1687,6 +1694,9 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // Cloud-workspace wipe: reachable self-hosted too, where the fn no-ops
   // without a control plane. The gate is identity, not role: only the owner
   // address may wipe, and the control plane re-checks when configured.
+  'lib/server/functions/workspace-wipe.ts::previewWorkspaceDeletionFn': END_USER(
+    'requires a verified workspace owner before reading the deletion preview'
+  ),
   'lib/server/functions/workspace-wipe.ts::wipeCloudWorkspaceFn': END_USER(
     'refuses unless the caller own session address equals the current owner; the control plane re-checks'
   ),
@@ -1711,6 +1721,11 @@ export const INLINE_CLASSIFICATIONS: Record<string, Classification> = {
     intent: 'SECONDARY_GATE',
     roleBar: 'team',
     why: 'personal API keys are for team members only; a portal user is refused',
+  },
+  'lib/server/functions/cli-login.ts::previewCliLoginFn::isTeamMember': {
+    intent: 'SECONDARY_GATE',
+    roleBar: 'team',
+    why: 'Only teammates can review a pending CLI login.',
   },
   'lib/server/functions/cli-login.ts::approveCliLoginFn::isTeamMember': {
     intent: 'SECONDARY_GATE',

@@ -6,7 +6,10 @@ import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
 // has a different digest so an ambiguous retry cannot change its audience.
 export const releaseSchema = z.strictObject({
   workspaceId: z.string().refine((id) => isValidTypeId(id, 'workspace')),
-  notify: z.boolean().optional(),
+  notify: z.boolean().optional().meta({
+    description:
+      'Defaults to true. Set false to skip subscriber email, in-app notifications and the changelog.published event, including its webhooks.',
+  }),
   key: z
     .string()
     .max(200)

@@ -514,6 +514,7 @@ went stale the moment a queue moved.
 | `import`                          | —              | 2           | 1        | 60s   |
 | `export`                          | —              | 1           | 1        | 60s   |
 | `membership-sync`                 | `*/15 * * * *` | 1           | 10       | 60s   |
+| `portal-invite-release`           | `*/15 * * * *` | 1           | 3        | 60s   |
 | `usage-report`                    | `10 * * * *`   | 1           | 10       | 60s   |
 
 <!-- QUEUE-TABLE:END -->
@@ -577,6 +578,13 @@ to the **sum of every definition's `concurrency`**, which is exactly what the
 reference allowed (one `Worker` per queue at its own concurrency), so the
 default binds nothing. It exists because a pooled process runs one loop per
 workspace, and an operator sizing connections cares about the product.
+
+With a lower cap, an empty queue uses no capacity. Each poll considers all
+enabled queues with free slots, then shares the available space one job per
+queue at a time. A full poll rotates the starting queue for the next poll
+in that pool. A restart resets the order. A row skipped because the poll
+ran out of slots stays pending without using an attempt. An immediate start
+by job ID still needs capacity but does not participate in that rotation.
 
 **The events queue has five general slots and one for workflow hooks.**
 The five general slots keep their existing order. When all five are occupied,

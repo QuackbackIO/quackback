@@ -55,10 +55,11 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
   const editing = type !== null
   // CATEGORY LOCK: once tickets reference the type its category is fixed:
   // recategorizing would silently rewrite behavior on ticket history.
-  const categoryLocked = editing && (type.ticketCount ?? 0) > 0
+  const categoryInUse = editing && (type.ticketCount ?? 0) > 0
   // The live default can't be unset directly (the category must always resolve
   // a default); promote another type instead.
   const defaultLocked = editing && type.isDefault && !type.archived
+  const categoryLocked = categoryInUse || defaultLocked
 
   useEffect(() => {
     if (!open) return
@@ -248,7 +249,7 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
                   ))}
                 </SelectContent>
               </Select>
-              {categoryLocked && (
+              {categoryInUse && (
                 <p className="text-[11px] text-muted-foreground">
                   <FormattedMessage
                     id="admin.settings.tickets.typeDialog.locked"

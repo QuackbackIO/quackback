@@ -34,10 +34,10 @@ export const changelogLabelPatch = z
   .refine((row) => Object.keys(row).length > 0, 'Choose at least one field')
 export const labelOrder = z.strictObject({ ids: z.array(z.string()).min(1).max(500) })
 export const entryExtras = {
-  notify: z
-    .boolean()
-    .optional()
-    .meta({ description: 'Email eligible subscribers on publication. Omit only on drafts.' }),
+  notify: z.boolean().optional().meta({
+    description:
+      'On first publication, eligible subscribers may receive email and in-app notifications. Set false to skip both and the changelog.published event, including its webhooks. Choose true or false when publishing or scheduling.',
+  }),
   featuredImageUrl: z
     .url({ protocol: /^https?$/ })
     .max(2048)

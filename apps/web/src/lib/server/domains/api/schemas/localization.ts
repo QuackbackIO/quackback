@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { conflictErrors } from './errors'
 import { widgetChange, languagePreview, helpDraft, messengerDraft } from '../localization-contract'
 import { z } from 'zod'
 import { updateWidgetConfigSchema } from '@/lib/shared/schemas/widget-settings'
@@ -50,6 +51,7 @@ resource('/widget/configuration', 'Widget', {
     description:
       'Use the revision from widget get. Home cards and translations replace their whole lists. Change AI deployment with agent deploy and office hours with settings plan office_hours.',
     body: widgetChange,
+    errors: conflictErrors('STALE_REVIEW'),
     data: review,
   },
 })

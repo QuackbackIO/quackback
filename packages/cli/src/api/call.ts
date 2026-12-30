@@ -4,6 +4,7 @@ import { digest, writeJson } from '../files'
 import { confirm } from '../prompt'
 import {
   failure,
+  localProfile,
   object,
   positive,
   Problem,
@@ -15,11 +16,24 @@ import {
   type Result,
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
-import { subscriberImport, type Endpoint } from './catalog'
-import { connectForRead } from './identity'
+import {
+  isPathUuid,
+  postStatusChange,
+  subscriberImport,
+  threadMessage,
+  type Endpoint,
+} from './catalog'
+import { checkVersion } from './compatibility'
+import { connectForRead, identity } from './identity'
+import { thread } from './thread'
+import { isId } from './types'
 import { prepareInputs } from './inputs'
+import { recoverWrite } from './recovery'
+import { macroWarning, requestWarnings } from './notices'
+import { previewFields, previewNotice, previewTarget } from './preview'
 import { target } from './plans'
-import { configDir, privateDirectory } from './profiles'
+import { configDir, connect, privateDirectory } from './profiles'
+import { roadmapPages, offsetHint } from './roadmap-pages'
 
 type RequestInput = Awaited<ReturnType<typeof prepareInputs>>
 const promptFor = (
@@ -37,38 +51,8 @@ const promptFor = (
     // A prompt must be unambiguous about the scope of changes, even when
     // terminal output cannot safely contain their values (notes, tokens, etc.).
     if (fields.length) lines.push('Fields  ' + fields.join(', '))
-    if (
-      ep.template.endsWith('/updates') &&
-      body.status === 'resolved' &&
-      ep.template.startsWith('/status/incidents/')
-    )
-      lines.push(
-        'Resolution can send planned replies to linked conversations even with subscriber emails off.'
-      )
     if (ep.template.startsWith('/integrations') && typeof body.provider === 'string') {
       lines.push('Provider  ' + sanitize(body.provider))
-      if (body.sendTest === true) lines.push('This sends a test message to the provider now.')
-      if (body.revision) lines.push('This replaces the connection you reviewed.')
-    }
-    if (
-      ep.command === 'integrations set-channel' &&
-      Array.isArray(body.boardIds) &&
-      body.boardIds.length === 0
-    )
-      lines.push('An empty list applies to every board.')
-    if (ep.command === 'email test' || ep.command === 'email test-address')
-      lines.push('This sends an email to your own account now.')
-    if (ep.command === 'email set-spam-filter') {
-      if (Array.isArray(body.trustedSenders))
-        lines.push(
-          'Replace the entire trust list with ' +
-            body.trustedSenders.length +
-            ' entries. Mail from these senders bypasses spam classification.'
-        )
-      if (typeof body.aiClassifier === 'boolean')
-        lines.push(
-          body.aiClassifier ? 'Enable AI spam classification.' : 'Disable AI spam classification.'
-        )
     }
     if (
       (ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
@@ -81,37 +65,7 @@ const promptFor = (
           ((body.ticketIds ?? body.conversationIds) as string[]).length +
           ' records.'
       )
-      if (body.action.type === 'delete_forever')
-        lines.push('This permanently deletes spam conversations and cannot be undone.')
-      if (body.action.type === 'macro')
-        lines.push('This immediately sends a reply to each customer and runs the macro actions.')
     }
-    if (ep.command === 'messages edit')
-      lines.push(
-        'Plain text will replace the message body. The change may also update the linked external thread.'
-      )
-    if (ep.command === 'conversations add-participant')
-      lines.push(
-        'The added customer will receive every subsequent public reply by email. Check the recipient carefully.'
-      )
-    if (ep.command === 'email set-trust' && body.inboundTrust === 'lenient')
-      lines.push('Lenient forwarding allows messages without strict sender authentication.')
-    if (ep.command === 'websites add')
-      lines.push(
-        'This stores pages as recurring knowledge. Without --availability, every assistant you manage can use them.'
-      )
-    if (body.toolRules !== undefined)
-      lines.push(
-        'Replaces all built-in tool rules. An allow rule can run a write without a separate approval.'
-      )
-    if (subscriberImport(ep) && Array.isArray(body.emails))
-      lines.push(
-        'Subscribe up to ' +
-          body.emails.length +
-          ' existing accounts. Prior opt-outs are preserved.'
-      )
-    if (ep.command === 'users set-changelog' && body.subscribed === true)
-      lines.push('This can restore an opt-out. Continue only at the person’s request.')
     for (const field of [
       'title',
       'name',
@@ -164,129 +118,13 @@ const promptFor = (
     for (const name of ['postIds', 'principalIds', 'monitorIds', 'recipients', 'entries'])
       if (Array.isArray(body[name])) lines.push(name + '  ' + body[name].length + ' items')
   }
-  if (ep.command === 'widget send-instructions' && object(body)) {
-    lines.push(
-      'This will enable Messenger and email the public install snippet to ' +
-        sanitize(body.email) +
-        '.'
-    )
-  }
-  if (ep.command === 'portal set-access' && object(body)) {
-    lines.push('This changes who can see existing portal content or participate.')
-    if (body.visibility === 'public') lines.push('The portal will be public.')
-    if (body.allowedDomains || body.allowedSegmentIds)
-      lines.push('Each supplied audience list replaces the current list.')
-  }
-  if (ep.command === 'portal publish')
-    lines.push('These design changes will become visible to portal visitors immediately.')
-  if (ep.command === 'portal-invitations create' || ep.command === 'portal-invitations resend')
-    lines.push('This can grant private portal access and send customer email.')
-  if (ep.command === 'widget update' && object(body)) {
-    if (Object.hasOwn(body, 'translations')) lines.push('The translations table will be replaced.')
-    if (object(body.home) && Object.hasOwn(body.home, 'cards'))
-      lines.push('All existing home cards will be replaced.')
-    if (Object.hasOwn(body, 'visitorAnalytics') || Object.hasOwn(body, 'visitorDeviceTracking'))
-      lines.push('This changes visitor tracking on sites using this widget.')
-  }
-  if (ep.command?.startsWith('languages draft-'))
-    lines.push(
-      'This sends the supplied text to the configured translation model and may use AI allowance. No settings will be saved.'
-    )
-  if (ep.command === 'tickets create-issue' && object(body)) {
-    lines.push(
-      'This queues a new issue on ' +
-        sanitize(String(body.provider)) +
-        '. Review ' +
-        sanitize(String(body.revision)) +
-        ' in tickets issue-preview.'
-    )
-    lines.push(
-      body.message === 'include'
-        ? 'The first customer-visible message may be sent to the tracker.'
-        : 'Only the ticket title, number and a dashboard link will be sent.'
-    )
-  }
+  if (ep.command === 'widget send-instructions' && object(body))
+    lines.push('Recipient  ' + sanitize(body.email))
+  if (ep.command === 'tickets create-issue' && object(body))
+    lines.push('Tracker  ' + sanitize(body.provider) + ' · Revision  ' + sanitize(body.revision))
   if (ep.command === 'boards set-access' && object(body) && object(body.access)) {
-    lines.push('Review the new board policy carefully. This can expose existing feedback.')
     lines.push(sanitize(JSON.stringify(body.access)))
   }
-  if (ep.command?.endsWith(' restore') && ep.template.startsWith('/help-center'))
-    lines.push('Restoring content may make it visible again.')
-  if (ep.command?.startsWith('changelog-labels ') && ep.effect === 'write')
-    lines.push('Changing a label can change who sees existing releases.')
-  if (ep.command?.endsWith(' reply')) lines.push('A reply is visible to the customer.')
-  if (ep.command === 'status clear-history')
-    lines.push(
-      'This permanently deletes resolved incidents and historical uptime events in the selected workspace.'
-    )
-  if (ep.command === 'invitations create' || ep.command === 'invitations resend')
-    lines.push('This may send an email and reserve a team seat.')
-  if (ep.command === 'users merge-lead')
-    lines.push('This permanently moves activity to the identified portal user.')
-  if (ep.command === 'domains set-section' || ep.command === 'domains verify-section')
-    lines.push(
-      'A verified section hostname can serve the portal and receive a portal sign-in session.'
-    )
-  if (ep.command === 'users qualify')
-    lines.push('A name match updates the existing company for everyone who belongs to it.')
-  if (ep.command === 'users block')
-    lines.push('The customer will lose access and stop receiving automated email.')
-  if (ep.template.startsWith('/segments') && ep.effect !== 'read')
-    lines.push('Membership can change access to private boards and targeted content.')
-  if (ep.template.startsWith('/identity/'))
-    lines.push(
-      'Sign-in changes may affect access to this workspace. Check the provider, recovery options and automatic role grants.'
-    )
-  if (ep.command === 'notifications set-preferences' && fields.includes('matrix'))
-    lines.push('This replaces your entire notification matrix. Review all channels.')
-  if (ep.command === 'keys set-policy')
-    lines.push(
-      'This affects new personal keys. Existing credentials keep working until revoked or expired.'
-    )
-  if (ep.command === 'widget rotate-secret')
-    lines.push(
-      'This invalidates existing widget signatures and pairing codes. Replace the secret on your application server.'
-    )
-  if (ep.command === 'widget pair')
-    lines.push('Redeeming this code can enable the widget and reveal its signing secret.')
-  if (ep.command === 'widget secret')
-    lines.push('Keep the widget signing secret on your application server only.')
-  if (ep.command === 'members update')
-    lines.push('Changing a role can grant access to workspace data and take a seat.')
-  if (ep.command === 'email set-forwarding' && object(body)) {
-    lines.push(
-      body.add === true
-        ? 'This adds an inbound address.'
-        : body.previous
-          ? 'This replaces the specified inbound address.'
-          : 'This sets the first inbound address. To select a different address, use --previous.'
-    )
-  }
-  if (ep.command === 'email clear-forwarding')
-    lines.push(
-      object(body) && body.address
-        ? 'This removes the selected forwarding address.'
-        : 'This removes the first forwarding address. To select one by name, use --address.'
-    )
-  if (ep.command === 'workflows run')
-    lines.push(
-      'This live run skips audience and trigger filters. It can send messages or contact external services.'
-    )
-  if (ep.command === 'workflows status' && object(body) && body.status === 'live')
-    lines.push('Future matching events will run these steps automatically.')
-  if (ep.command === 'workflows update' || ep.command === 'workflows restore')
-    lines.push('Editing a live workflow changes what runs on the next event.')
-  if (ep.command === 'teams set-members')
-    lines.push('This replaces every existing membership of this team.')
-  if (ep.command === 'comments create' && object(body) && !body.isPrivate)
-    lines.push('This comment will be public to people who can see the post.')
-  if (ep.command === 'maintenance create' && object(body) && body.postOnStatusPage !== false)
-    lines.push('The status page will announce this window to subscribers.')
-  if (ep.command === 'posts merge')
-    lines.push('The first post will be merged into the canonical post.')
-  if (ep.method === 'DELETE' || ep.command?.includes('rotate'))
-    lines.push('This action may be irreversible.')
-  if (ep.command?.includes('draft-translation')) lines.push('This action can consume AI credits.')
   return lines.join('\n')
 }
 
@@ -354,13 +192,26 @@ async function request(
   ep: Endpoint,
   path: string,
   input: RequestInput,
-  opts: Options
-) {
+  opts: Options,
+  retryKey?: string
+): Promise<Result & { pageLimitCursor?: string }> {
   const { query, body } = input
-  if (ep.pagination !== 'cursor') {
-    if (opts.all || opts.maxPages !== undefined) usage('This operation has no cursor pagination.')
-    const result = await client.request(path, { method: ep.method, body, query })
-    if (!shape(ep, result.data)) throw ep.effect === 'read' ? protocolError() : uncertain()
+  if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
+  if (path === '/me') {
+    const data = await identity(client)
+    checkVersion(data.api)
+    return { data }
+  }
+  if (ep.pagination === 'none') {
+    const result = await client.request(path, {
+      method: ep.method,
+      retryKey,
+      body,
+      query,
+      validation: input.validation,
+    })
+    if (!shape(ep, result.data))
+      throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method, client.profileFlag)
     return { data: result.data, meta: result.meta ?? {} } as Result
   }
   const max = positive(opts.maxPages, 100, 1000, 'max-pages')
@@ -384,18 +235,24 @@ async function request(
   let pages = 0,
     total = 0
   let last: RecordData = {}
-  const partial = (message: string, err?: unknown): Result => ({
+  function discardCursor() {
+    const page = object(last.pagination) ? last.pagination : {}
+    last.pagination = { ...page, hasMore: null, cursor: null }
+  }
+  const partial = (message: string, err?: Problem): Result => ({
     data: rows(),
     meta: { ...last, pages, complete: false },
     exit: 11,
-    error: err ? failure(err).toJSON() : { code: 'incomplete_results', message },
+    error: err ? err.toJSON() : { code: 'incomplete_results', message },
   })
   for (;;) {
     let reply: Reply
     try {
-      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor'))
+      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor')) {
         query.strictCursor = 'true'
-      reply = await client.request(path, { query })
+        input.validation.labels.delete('strictCursor')
+      }
+      reply = await client.request(path, { query, validation: input.validation })
       if (
         !shape(ep, reply.data) ||
         !Array.isArray(reply.data) ||
@@ -413,11 +270,15 @@ async function request(
         )
     } catch (error) {
       if (!pages) throw error
-      return partial('A later page failed.', error)
+      const problem = failure(error)
+      if (problem.code === 'invalid_cursor') discardCursor()
+      return partial('A later page failed.', problem)
     }
     const chunk = reply.data as RecordData[]
-    if (!filteredPages && pages && !chunk.length)
+    if (!filteredPages && pages && !chunk.length) {
+      discardCursor()
       return partial('The server promised another page and returned no records. Restart the list.')
+    }
     total += Buffer.byteLength(JSON.stringify(chunk))
     if (total > 32 * 1024 * 1024)
       return partial('The result exceeds 32 MiB. Continue with a smaller selection.')
@@ -429,20 +290,30 @@ async function request(
       }
       directoryTotal = pagination.total
     }
-    // Keep a trusted resume point when a server repeats or truncates a page.
+    // Directory and voter results retain the last accepted page's metadata
+    // on overlap. For other lists, do not offer the cursor that led here.
     for (const item of chunk) {
       const id = people && typeof item.principalId === 'string' ? item.principalId : item.id
       if (typeof id !== 'string') continue
-      if (ids.has(id)) return partial('A record repeated. Restart the list and narrow the filters.')
+      if (ids.has(id)) {
+        if (!people) discardCursor()
+        return partial('A record appeared more than once. Restart the list from the first page.')
+      }
       ids.add(id)
     }
     chunks.push(chunk)
     pages++
     last = { ...reply.meta }
-    if (!page || (page.cursor && (seen.has(page.cursor) || (!filteredPages && !chunk.length))))
+    if (!page) {
+      discardCursor()
       return partial(
-        'The server omitted or repeated a continuation cursor. Recheck this selection.'
+        'Pagination details are missing or invalid. Update the server before listing all results.'
       )
+    }
+    if (page.cursor && (seen.has(page.cursor) || (!filteredPages && !chunk.length))) {
+      discardCursor()
+      return partial('The server repeated a cursor or returned an empty page. Restart the list.')
+    }
     if (
       ep.key === 'GET /help-center/articles' &&
       query.search &&
@@ -457,9 +328,15 @@ async function request(
     }
     if (!page.cursor || !opts.all)
       return { data: rows(), meta: { ...last, pages, complete: !page.hasMore } } as Result
-    if (pages >= max) return partial('Reached --max-pages. Continue with the last cursor.')
+    if (pages >= max)
+      return {
+        ...partial('Reached --max-pages. More results are available.'),
+        pageLimitCursor: page.cursor,
+      }
     seen.add(page.cursor)
     query[resume] = page.cursor
+    // This cursor came from the server, even if the first page used --cursor.
+    input.validation.labels.delete(resume)
   }
 }
 
@@ -504,14 +381,23 @@ export async function call(
   path: string,
   opts: Options,
   named = true,
-  defaults?: RecordData
+  defaults?: RecordData,
+  selectedTarget?: Awaited<ReturnType<typeof target>>
 ): Promise<Result> {
   if (ep.dedicated)
     usage(
-      'Use quackback ' +
+      (flag) =>
+        'Use quackback ' +
         ep.dedicated +
+        flag +
         ' to review this operation. This command requires its dedicated workflow.'
     )
+  if (opts.retryKey !== undefined) {
+    if (!threadMessage(ep))
+      usage('Use --retry-key only for ticket and conversation replies and notes.')
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(opts.retryKey))
+      usage('Use 1 to 128 letters, digits or . _ : - for --retry-key.')
+  }
   if (opts.maxPages !== undefined && !opts.all) usage('Use --max-pages with --all.')
   if (opts.maxPages !== undefined) positive(opts.maxPages, 100, 1000, 'max-pages')
   if (opts.showSecrets && !ep.privateFields?.length)
@@ -519,10 +405,22 @@ export async function call(
   if (opts.dryRun && (opts.yes || opts.showSecrets))
     usage('Use --dry-run alone without approval or private output.')
   if (ep.effect === 'read' && opts.yes) usage('This operation requires no confirmation.')
-  if ((opts.all || opts.maxPages !== undefined) && ep.pagination !== 'cursor')
-    usage('Use --all only with a cursor-paginated list.')
+  if ((opts.all || opts.maxPages !== undefined) && ep.pagination === 'none')
+    usage('Use --all only with a paginated list.')
   const fields = selectedFields(ep, opts)
-  const input = await prepareInputs(ep, opts, named, defaults)
+  const input = await prepareInputs(
+    ep,
+    opts,
+    named,
+    defaults,
+    opts.dryRun
+      ? undefined
+      : async () => {
+          // Read the limits from the same identity check used for the write.
+          selectedTarget ??= await target(opts)
+          return selectedTarget.me.assetUploadLimits
+        }
+  )
   const { query, body } = input
   const keys =
     body instanceof Uint8Array || !body
@@ -531,9 +429,19 @@ export async function call(
           .filter((name) => Object.hasOwn(ep.body?.properties ?? {}, name))
           .sort()
   if (opts.dryRun) {
+    const profile = localProfile(opts)
+    const warnings = requestWarnings(ep, keys, body, profile)
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
+      ...(await previewTarget(ep, path, opts)),
+      ...(warnings.length ? { warnings } : {}),
+      ...(postStatusChange(ep) && object(body) && body.statusId
+        ? {
+            records: Array.isArray(body.postIds) ? body.postIds.length : 1,
+            notifySubscribers: body.notifySubscribers,
+          }
+        : {}),
       ...((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
       object(body) &&
       object(body.action)
@@ -548,16 +456,27 @@ export async function call(
             uniqueAddresses: new Set(body.emails.map((v) => String(v).trim().toLowerCase())).size,
           }
         : {}),
-      ...(Object.keys(query).length ? { queryFields: Object.keys(query).sort() } : {}),
+      ...(Object.keys(query).length
+        ? { queryFields: Object.keys(query).sort(), query: previewFields(ep, query) }
+        : {}),
       ...(body instanceof Uint8Array
         ? { uploadBytes: body.byteLength, sha256: digest(body) }
         : body
-          ? { bodyFields: keys }
+          ? {
+              bodyFields: keys,
+              body: previewFields(ep, body, keys),
+            }
           : {}),
     }
     return {
       data,
+      human: [
+        JSON.stringify({ ...data, warnings: undefined }, null, 2),
+        ...warnings,
+        previewNotice,
+      ].join('\n'),
       meta: {
+        notice: previewNotice,
         offline: true,
         sent: false,
         scope: ep.scope,
@@ -567,12 +486,14 @@ export async function call(
     }
   }
   let client: Client, workspaceId: string | undefined
-  if (ep.effect === 'read')
+  if (path === '/me') client = await connect(opts)
+  else if (ep.effect === 'read')
     client = await connectForRead(opts, {
       drafts: ep.key === 'GET /help-center/articles' && query.status === 'draft',
     })
   else {
-    const verified = await target(opts)
+    // Keep the lookup and the confirmed write on the same verified client.
+    const verified = selectedTarget ?? (await target(opts))
     client = verified.client
     workspaceId = verified.destination.workspaceId
     // Older handlers can silently strip new request fields. Do not turn an
@@ -623,30 +544,70 @@ export async function call(
         'targeting_unavailable',
         'This server or key cannot confirm audience restrictions. Check Help Center management access and update the server.'
       )
-    await confirm(promptFor(ep, path, client.origin, workspaceId, keys, body), opts, client)
+    const bulkMacro =
+      ep.command === 'conversations bulk' &&
+      object(body) &&
+      object(body.action) &&
+      body.action.type === 'macro'
+    await confirm(
+      {
+        action: ep.summary,
+        resource: path,
+        summary: promptFor(ep, path, client.origin, workspaceId, keys, body),
+      },
+      { ...opts, experimental: opts.experimental || bulkMacro },
+      client,
+      requestWarnings(ep, keys, body, { flag: client.profileFlag })
+    )
   }
-  const result = await request(client, ep, path, input, opts)
-  if ((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') && object(body)) {
+  const retryKey = threadMessage(ep) ? (opts.retryKey ?? randomUUID()) : undefined
+  const recover = (error: unknown) =>
+    recoverWrite(
+      error,
+      client,
+      ep,
+      path,
+      body,
+      retryKey ? { key: retryKey, opts, named, labels: input.validation.labels } : undefined
+    )
+  const result = await request(client, ep, path, input, opts, retryKey).catch(recover)
+  const statusBatch = ep.key === 'POST /posts/bulk-status'
+  if (
+    (statusBatch || ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
+    object(body)
+  ) {
     const { data } = result
     if (!object(data) || !Array.isArray(data.succeeded) || !Array.isArray(data.failed))
-      throw uncertain()
-    const expected = (body.ticketIds ?? body.conversationIds) as string[]
+      return recover(uncertain(path, ep.method, client.profileFlag))
+    const expected = (
+      statusBatch ? body.postIds : (body.ticketIds ?? body.conversationIds)
+    ) as string[]
     const returned = [...data.succeeded, ...data.failed.map((row) => (object(row) ? row.id : null))]
+    // Post status batches use only the two ID lists. Support batches also
+    // carry a required complete flag which must agree with their results.
+    const complete = data.failed.length === 0
     if (
-      data.complete !== (data.failed.length === 0) ||
+      ((!statusBatch || data.complete !== undefined) && data.complete !== complete) ||
       returned.length !== expected.length ||
       new Set(returned).size !== expected.length ||
       returned.some((id) => !expected.includes(id))
     )
-      throw uncertain()
-    result.meta = { ...result.meta, complete: data.complete }
+      return recover(uncertain(path, ep.method, client.profileFlag))
+    result.meta = { ...result.meta, complete }
     if (data.failed.length) {
       result.exit = 11
       result.error = {
         code: 'partial_result',
-        message: data.failed.some((row) => row.code === 'CHECK_REPLY')
-          ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
-          : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
+        message: statusBatch
+          ? data.failed.length +
+            ' of ' +
+            expected.length +
+            ' posts were not confirmed. Check the status and comments on each failed post before trying again. Do not repeat the batch.'
+          : object(body.action) && body.action.type === 'macro'
+            ? 'Check each affected thread. ' + macroWarning
+            : data.failed.some((row) => row.code === 'CHECK_REPLY')
+              ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
+              : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
       }
     }
   }
@@ -685,18 +646,33 @@ export async function call(
   }
   if (ep.command?.startsWith('portal-invitations ') && object(result.data)) {
     const rows = Array.isArray(result.data.results) ? result.data.results : [result.data]
+    // A held invitation is already queued, including in a batch with failures.
+    const held = (row: unknown) => object(row) && row.held === true
+    const hasHeld = rows.some(held)
+    const heldNotice =
+      'The workspace has reached its daily invitation limit. Do not resend held invitations. They are sent automatically if the limit allows before they expire.'
     if (
       rows.some(
         (row) =>
           object(row) &&
-          (row.ok === false || row.emailSent === false || row.status === 'no_op_already_accepted')
+          (row.ok === false ||
+            (row.emailSent === false && !held(row)) ||
+            row.status === 'no_op_already_accepted')
       )
     ) {
       result.exit = 11
       result.error = {
         code: 'portal_invite_incomplete',
         message:
-          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.',
+          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.' +
+          (hasHeld ? ' ' + heldNotice : ''),
+      }
+      result.meta = { ...result.meta, complete: false }
+    } else if (hasHeld) {
+      result.exit = 11
+      result.error = {
+        code: 'portal_invite_held',
+        message: heldNotice,
       }
       result.meta = { ...result.meta, complete: false }
     }
@@ -737,7 +713,9 @@ export async function call(
     result.meta = {
       ...result.meta,
       complete: false,
-      next: 'quackback connectors authorize ' + result.data.id,
+      next: isId(result.data.id, 'connector')
+        ? 'quackback connectors authorize ' + result.data.id + client.profileFlag
+        : undefined,
     }
   }
   if (
@@ -746,18 +724,15 @@ export async function call(
   ) {
     const state = String(result.data.state)
     const complete = state === 'succeeded'
+    const ticket = path.split('/')[2]
+    const operation = result.data.operationId
     result.meta = {
       ...result.meta,
       complete,
-      ...(!complete
-        ? {
-            next:
-              'quackback tickets issue-status ' +
-              path.split('/')[2] +
-              ' ' +
-              String(result.data.operationId),
-          }
-        : {}),
+      next:
+        !complete && isId(ticket, 'ticket') && isPathUuid(operation)
+          ? `quackback tickets issue-status ${ticket} ${operation}${client.profileFlag}`
+          : undefined,
     }
     if (
       ['cancelled', 'superseded', 'failed', 'conflict', 'auth_required', 'uncertain'].includes(
@@ -781,8 +756,35 @@ export async function call(
     ...(workspaceId ? { workspaceId } : {}),
     operation: ep.key,
   }
+  if (ep.pagination === 'offset' && result.error?.retryable && object(result.meta.pagination)) {
+    const offset = result.meta.pagination.nextOffset
+    if (typeof offset === 'number')
+      result.error.hint = [result.error.hint, offsetHint(offset, named, true)]
+        .filter(Boolean)
+        .join(' ')
+  }
   const data = result.data
   const info = result.meta
+  const messages =
+    ep.key === 'GET /tickets/{ticketId}/messages' ||
+    ep.key === 'GET /conversations/{conversationId}/messages'
+  const key = ep.key === 'GET /tickets/{ticketId}/messages' ? 'before' : 'cursor'
+  function cursorHint(cursor: string) {
+    const simple = messages
+      ? isId(cursor, 'conversation_msg')
+      : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(cursor)
+    if (!simple) return 'Use meta.pagination.cursor from the JSON output (--json) to continue.'
+    return named
+      ? 'Keep your other options. Continue with --' + key + ' ' + cursor
+      : `Continue with --query '${JSON.stringify({ [key]: cursor })}'. Keep your other query fields.`
+  }
+  if (result.error && result.pageLimitCursor) result.error.hint = cursorHint(result.pageLimitCursor)
+  else if (ep.pagination === 'cursor' && result.error?.retryable) {
+    // Preserve the retry delay and use only the last accepted page.
+    const cursor = cursorPage({ data, meta: info })?.cursor
+    if (cursor)
+      result.error.hint = [result.error.hint, cursorHint(cursor)].filter(Boolean).join(' ')
+  }
   const notes = [
     typeof info.secretFile === 'string'
       ? 'Private credentials saved to ' + sanitize(info.secretFile) + '. Keep the file private.'
@@ -791,13 +793,19 @@ export async function call(
       ? 'Private fields omitted. Use --show-secrets only in a private terminal.'
       : '',
     info.complete === false && object(info.pagination) && info.pagination.hasMore && !result.error
-      ? 'More results are available. Run with --all or use a cursor.'
+      ? ep.pagination === 'offset'
+        ? 'More results are available. ' + offsetHint(info.pagination.nextOffset, named)
+        : 'More results are available. Run with --all or use a cursor.'
       : '',
     ep.result === 'empty' ? 'Confirmed ' + ep.method + ' ' + path : '',
   ].filter(Boolean)
   return {
     ...result,
     get human() {
+      if (!fields && Array.isArray(data) && data.length && messages) {
+        const page = result.error ? null : cursorPage({ data, meta: info })
+        return thread(data, page?.cursor ? cursorHint(page.cursor) : undefined)
+      }
       return [humanRecords(data, fields), ...notes].join('\n')
     },
   }

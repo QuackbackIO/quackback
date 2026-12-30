@@ -10,6 +10,19 @@ import {
 } from '../workflows-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
+const revisionErrors = {
+  412: {
+    description:
+      'The workflow changed. Reload it and review your changes. Send the current status and updatedAt as revision in the request body.',
+    content: {
+      'application/json': {
+        schema: z.object({
+          error: z.object({ code: z.literal('REVISION_MISMATCH'), message: z.string() }),
+        }),
+      },
+    },
+  },
+}
 const lifecycle = z.enum(['draft', 'live', 'paused'])
 const json = z.record(z.string(), z.unknown())
 const runnable = z.object({
@@ -38,11 +51,21 @@ resource('/workflows/{workflowId}', 'Workflows', {
       'Requires both read:chat and read:settings. Use --show-secrets in the CLI to include the graph and trigger settings, which may contain private URLs.',
     data: workflow.extend({ graph: json, triggerSettings: json }),
   },
-  patch: { summary: 'Edit a workflow and record a version', body: workflowPatch, data: workflow },
+  patch: {
+    summary: 'Edit a workflow and record a version',
+    body: workflowPatch,
+    errors: revisionErrors,
+    data: workflow,
+  },
   delete: { summary: 'Delete a workflow, preserving run history', data: z.object({ id }) },
 })
 resource('/workflows/{workflowId}/status', 'Workflows', {
-  put: { summary: 'Set a workflow to draft, live or paused', body: workflowStatus, data: workflow },
+  put: {
+    summary: 'Set a workflow to draft, live or paused',
+    body: workflowStatus,
+    errors: revisionErrors,
+    data: workflow,
+  },
 })
 resource('/workflows/order', 'Workflows', {
   put: {
@@ -75,6 +98,7 @@ resource('/workflows/{workflowId}/versions/{versionId}/restore', 'Workflows', {
     description:
       'Supply the current status and updatedAt in revision to stop if the workflow has changed.',
     body: workflowRestore,
+    errors: revisionErrors,
     optionalBody: true,
     data: workflow,
   },

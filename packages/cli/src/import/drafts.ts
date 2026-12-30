@@ -1,8 +1,37 @@
-import { object, sanitize, usage, type Options, type Result } from '../result'
+import { object, Problem, sanitize, usage, type Options, type Result } from '../result'
 import { writeJson } from '../files'
 import { protocolError, type Client } from '../api/client'
 import { isId } from '../api/types'
 import type { ImportReview } from '../api/wire.generated'
+
+export function explainArticleConflict(
+  error: unknown,
+  step: 'plan' | 'review',
+  replacing: boolean,
+  profileFlag: string
+) {
+  if (!(error instanceof Problem) || error.code !== 'import_target_changed') return
+
+  const language = `Run quackback settings get languages${profileFlag} and check defaultLanguage. If it changed, ask a workspace admin whether to restore the original main language.`
+  if (error.details.record !== undefined) {
+    error.details.hint = [
+      error.details.hint,
+      'A change to the main workspace language can also cause this.',
+      language,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  } else if (replacing) {
+    const mapping =
+      step === 'plan'
+        ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
+        : ''
+    error.details.hint =
+      mapping +
+      'The main workspace language must match each draft you replace. A new plan cannot change the draft language. ' +
+      language
+  }
+}
 
 // Keep ordinary v1 receipts compatible. Sync receipts explicitly state the
 // number of replacements and identify every one, even on a no-op run.
@@ -42,11 +71,23 @@ export function updateSummary(review: ImportReview) {
     'Draft updates  ' +
       review.updates.length +
       ' · existing URLs retained · no publishing or deletions',
-    ...review.updates.slice(0, 12).map((u) => '  Record ' + u.record + ' → ' + u.articleId),
+    ...review.updates
+      .slice(0, 12)
+      .map((u) => '  Record ' + u.record + ' in this plan → ' + u.articleId),
     ...(review.updates.length > 12
       ? ['  See the saved review for all ' + review.updates.length + ' records.']
       : []),
-    'Check the text with quackback docs diff <plan> --record ' + review.updates[0]!.record + '.',
+  ]
+}
+
+const sourceCheck =
+  'A page ID, relative path or URL can match the wrong draft. For a different collection, copy the mapping file. Change "source" in the copy and plan again. Keep the original mapping for future updates.'
+
+export function updateWarnings(review: ImportReview, profileFlag: string) {
+  if (!review.updates?.length) return []
+  return [
+    sourceCheck,
+    `Check each update by record number. Set PLAN_FILE to the saved plan path. Start with quackback docs diff "$PLAN_FILE" --record ${review.updates[0]!.record}${profileFlag}`,
   ]
 }
 
@@ -86,20 +127,26 @@ function lines(before: Text, source: Text) {
     ...b.slice(b.length - suffix, b.length - suffix + 2).map(line(' ')),
   ]
 }
+export function draftPlanAdvice(flag: string) {
+  return flag
+    ? 'Run quackback docs plan' + flag + ' to create a draft sync review.'
+    : 'Use a draft sync review from quackback docs plan.'
+}
+
 export async function diffDraft(
   client: Client,
   review: ImportReview,
   opts: Options
 ): Promise<Result> {
   const pending = review.updates
-  if (!pending) usage('Use a draft sync review from quackback docs plan.')
+  if (!pending) usage(draftPlanAdvice(client.profileFlag))
   if (!pending.length) {
     if (opts.record) usage('No existing drafts will be changed by this plan.')
     return { data: { updates: [] }, human: 'No existing draft text will be replaced.' }
   }
   if (!opts.record && pending.length > 1)
     usage(
-      'Use --record with one reviewed source record number. Choices include ' +
+      'Use --record with a record number in this plan. Choices include ' +
         pending
           .slice(0, 8)
           .map((u) => u.record)
@@ -126,20 +173,28 @@ export async function diffDraft(
   )
     throw protocolError()
   const note = 'The incoming Markdown shows source links before conversion to destination URLs.'
+  const warnings =
+    data.before.title === data.source.title
+      ? [sourceCheck]
+      : ['The title changed. Check that this is the same page.', sourceCheck]
+  const meta = { note, warnings }
   if (opts.out) {
     await writeJson(opts.out, data)
     return {
       data: { articleId: row.articleId, record: row.record, saved: true },
-      human: 'Saved the private comparison to ' + sanitize(opts.out) + '.',
-      meta: { note },
+      human: ['Saved the private comparison to ' + sanitize(opts.out) + '.', ...warnings].join(
+        '\n'
+      ),
+      meta,
     }
   }
   return {
     data,
-    meta: { note },
+    meta,
     get human() {
       return [
         'Draft ' + row.articleId + ' · record ' + row.record,
+        ...warnings,
         note,
         '--- Current draft',
         '+++ Staged source',

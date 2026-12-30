@@ -148,6 +148,16 @@ export function navigation(
           scan.count('generatedGroups')
           return
         }
+        if (node.type === 'generated-index') {
+          scan.count('generatedIndexes')
+          scan.issue(
+            'warning',
+            'generated_navigation_index',
+            'The category index is generated. Only the listed source pages can be imported.',
+            loc
+          )
+          return
+        }
         if (node.type === 'link' || node.type === 'html') return
         if (typeof node.id === 'string' && (node.type === 'doc' || node.type === 'ref'))
           lookup(node.id, path.join(root, 'docs'))

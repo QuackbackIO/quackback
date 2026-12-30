@@ -1,10 +1,27 @@
 {
   "name": "@quackback/cli",
-  "version": "0.1.0-preview.23",
+  "version": "0.1.0-preview.24",
   "description": "Inspect migrations offline and work with Quackback from a terminal, script or agent.",
   "type": "module",
-  "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QuackbackIO/quackback.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/QuackbackIO/quackback/tree/main/packages/cli#readme",
+  "bugs": "https://github.com/QuackbackIO/quackback/issues",
+  "keywords": [
+    "quackback",
+    "cli",
+    "feedback",
+    "help-center",
+    "migration"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
+  },
   "engines": {
     "node": ">=22.13"
   },
@@ -13,6 +30,7 @@
   },
   "files": [
     "dist/quackback.js",
+    "LICENSE",
     "dist/LICENSE",
     "dist/THIRD_PARTY_NOTICES.txt",
     "examples/ci/read-feedback.yml",
@@ -38,6 +56,7 @@
     "commander": "14.0.3",
     "esbuild": "0.25.12",
     "fast-string-truncated-width": "3.0.3",
+    "get-east-asian-width": "1.7.0",
     "ignore": "7.0.18",
     "mdast-util-from-markdown": "2.1.0",
     "papaparse": "5.7.1",

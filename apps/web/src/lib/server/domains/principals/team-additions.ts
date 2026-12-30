@@ -15,6 +15,8 @@ import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import { cacheDel } from '@/lib/server/cache'
 import { logger } from '@/lib/server/logger'
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
+import { assertTeamInvitesAllowed, forgetTeamInviteSend } from './team-invite-limit'
 import { mapWithConcurrency } from '@/lib/server/utils/concurrency'
 import {
   classifyTeamCandidate,
@@ -194,8 +196,8 @@ function assertEmailsInvitable(
  * before any write. The write transaction takes the seat-ledger lock, then
  * re-checks the emails (a racing add cannot leave two pending invites for one
  * address), retires any pending team invite addressed to a person joining
- * directly (its seat is the one they take), checks seats for the whole batch
- * and writes. Promotions are audited as user.role.changed. Invitation mail
+ * directly (its seat is the one they take), checks seats and the daily
+ * invitation limit for the whole batch and writes. Promotions are audited as user.role.changed. Invitation mail
  * goes out after commit, a few at a time; a send failure does not undo the
  * batch and is reported per invite.
  */
@@ -264,18 +266,21 @@ export async function addTeamMembers(
   const holding = await countPendingInvitesFor(toPromote)
   await assertSeatsAvailable(total - holding)
 
+  const sentAt = new Date()
   const minted: MintedTeamInvite[] = []
   let written: { cacheKeys: string[]; retiredTokens: string[] }
   try {
     const invites = await mintTeamInvites(emails, (invite) => minted.push(invite))
     written = await db.transaction(async (tx) => {
       await lockSeatLedger(tx)
+      await lockTeamRoles(tx, input.roleId)
       assertEmailsInvitable(emails, await classifyInviteEmails(emails, tx), promoting)
       const retiredTokens = await retirePendingInvitesFor(
         tx,
         toPromote.map((p) => p.userId as UserId)
       )
       await assertSeatsAvailable(total, { executor: tx })
+      await assertTeamInvitesAllowed(tx, emails.length)
       const cacheKeys = await promotePortalUsers(tx, toPromote, input.role, {
         assignRoleId: input.roleId,
         grantedBy: granter.principalId,
@@ -284,6 +289,7 @@ export async function addTeamMembers(
         role: input.role,
         roleId: input.roleId,
         inviterId: granter.userId,
+        sentAt,
       })
       return { cacheKeys, retiredTokens }
     })
@@ -327,6 +333,8 @@ export async function addTeamMembers(
     } catch (error) {
       log.error({ err: error, invitation_id: invite.invitationId }, 'invitation email failed')
     }
+    // No email went out, so it does not use up a place in the daily limit.
+    if (!sent) await forgetTeamInviteSend(invite.invitationId, sentAt)
     invited[i] = {
       email: invite.email,
       invitationId: invite.invitationId,

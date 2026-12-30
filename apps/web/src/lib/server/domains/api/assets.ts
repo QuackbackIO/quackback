@@ -18,12 +18,12 @@ import {
 import { changeOwnAvatar } from '../principals/own-avatar'
 import { saveWidgetHeroImageKey, deleteWidgetHeroImage } from '../settings/settings.widget'
 import { assetQuery } from './assets-contract'
+import { assetFonts, assetUploadLimits } from './asset-upload-limits'
 import { validatedQuery } from './query'
 import { profileRow } from './account'
 import type { ApiAuthContext } from './auth'
 
 const images = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico']
-const maxSvgBytes = 512 * 1024
 class AssetTooLarge extends DomainException {
   readonly statusCode = 413
   constructor(limit: number) {
@@ -35,9 +35,9 @@ export function assetLimits() {
   return {
     configured: isS3Usable(),
     imageTypes: images,
-    maxImageBytes: MAX_FILE_SIZE,
-    maxHeaderSvgBytes: maxSvgBytes,
-    fonts: FONT_FORMATS,
+    maxImageBytes: assetUploadLimits.maxImageBytes,
+    maxHeaderSvgBytes: assetUploadLimits.maxHeaderSvgBytes,
+    fonts: assetFonts,
     stageHours: STAGED_UPLOAD_GRACE_MS / 3600000,
   }
 }
@@ -61,7 +61,11 @@ async function upload(request: Request, prefix: string) {
       'STORAGE_NOT_CONFIGURED',
       'Configure file storage before uploading assets.'
     )
-  const limit = font ? FONT_FORMATS[font].maxBytes : svg ? maxSvgBytes : MAX_FILE_SIZE
+  const limit = font
+    ? FONT_FORMATS[font].maxBytes
+    : svg
+      ? assetUploadLimits.maxHeaderSvgBytes
+      : MAX_FILE_SIZE
   const body = await readBodyWithLimit(request, limit)
   if (body === null) throw new AssetTooLarge(limit)
   if (!body.length) throw new ValidationError('VALIDATION_ERROR', 'Upload a nonempty file.')

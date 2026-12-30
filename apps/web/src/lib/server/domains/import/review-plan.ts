@@ -9,11 +9,11 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { ConflictError, PreconditionFailedError, ValidationError } from '@/lib/shared/errors'
+import { supportedLanguagesOf } from '../settings/settings.languages'
 import { reviewArticles, articleDigests } from './review-articles'
 import { reviewFeedback, postDigests } from './review-feedback'
 import {
   digest,
-  PLAN_LIFETIME_SECONDS,
   reviewSummarySchema,
   type PlanInput,
   type ReviewSummary,
@@ -29,7 +29,6 @@ type Link = typeof importRecordLinks.$inferSelect
 type Receipt = typeof importRunReviews.$inferSelect
 export type Context = {
   workspaceId: string
-  locale: string
   maxPosts: number | null
   open: string[] | null
 }
@@ -61,6 +60,22 @@ export function targetDigests(
   return kind === 'article' ? articleDigests(tx, ids, paths) : postDigests(tx, ids)
 }
 
+// An apply can wait behind another import while the main language changes.
+// Read the same row that the language change locks, and hold it through commit.
+export async function lockImportSettings(tx: Transaction, workspaceId: string) {
+  const [workspace] = await tx
+    .select({
+      id: settings.id,
+      languageConfig: settings.languageConfig,
+      helpCenterConfig: settings.helpCenterConfig,
+    })
+    .from(settings)
+    .limit(1)
+    .for('share')
+  if (workspace?.id !== workspaceId) throw stale()
+  return workspace
+}
+
 export async function prepare(
   tx: Transaction,
   ctx: Context,
@@ -68,8 +83,7 @@ export async function prepare(
   planId: ImportRunId,
   expiresAt: string
 ) {
-  const [workspace] = await tx.select({ id: settings.id }).from(settings).limit(1).for('share')
-  if (workspace?.id !== input.workspaceId) throw stale()
+  const workspace = await lockImportSettings(tx, input.workspaceId)
   const records = input.records.map((record) => ({
     key: sourceRecordKey(ctx.workspaceId, input.account, input.kind, record.id),
     value: digest([
@@ -128,7 +142,13 @@ export async function prepare(
   const adapter =
     input.kind === 'post'
       ? await reviewFeedback(tx, input, adding.length, ctx)
-      : await reviewArticles(tx, input, ctx.locale, existing, updating)
+      : await reviewArticles(
+          tx,
+          input,
+          supportedLanguagesOf(workspace).defaultLanguage,
+          existing,
+          updating
+        )
   const proposed = {
     planId,
     expiresAt,
@@ -169,11 +189,8 @@ export async function prepare(
         : [proposed, records, items]
     ),
   })
-  async function commit() {
-    const ids = await adapter.create(
-      adding,
-      new Date(Date.parse(expiresAt) - PLAN_LIFETIME_SECONDS * 1000)
-    )
+  async function commit(stagedAt: Date) {
+    const ids = await adapter.create(adding, stagedAt)
     const actual = await targetDigests(tx, input.kind, [
       ...ids,
       ...updating.map((i) => existing.get(i)!),

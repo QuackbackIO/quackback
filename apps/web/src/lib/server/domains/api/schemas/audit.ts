@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { resource } from './resource'
+import { cursorListErrors } from './errors'
 import { auditFilters } from '../audit-contract'
 const text = z.string().nullable()
 const event = z.object({
@@ -34,6 +35,7 @@ resource('/audit', 'Access', {
     description:
       'Requires a personal read:access grant and audit.view on a workspace with audit logs. Continue with the same filters and the last cursor.',
     query: auditFilters,
+    errors: cursorListErrors,
     data: z.array(event),
   },
 })

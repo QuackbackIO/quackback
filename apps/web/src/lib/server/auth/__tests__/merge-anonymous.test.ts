@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId, type UserId } from '@quackback/ids'
 import {
   operations,
+  mockSelectWhere,
   mockTransaction,
   opsFor,
   resetDbMockState,
@@ -37,9 +38,23 @@ const ANON_USER_ID = 'user_anon' as UserId
 
 beforeEach(() => {
   resetDbMockState()
+  mockSelectWhere.mockReset().mockResolvedValue([])
 })
 
 describe('mergeAnonymousToIdentified', () => {
+  beforeEach(() => {
+    mockSelectWhere.mockReturnValueOnce({
+      orderBy: (column: string) => ({
+        for: async (mode: string) => {
+          operations.push(`lock:${column}:${mode}`)
+          return [
+            { id: ANON_PRINCIPAL_ID, userId: ANON_USER_ID, type: 'anonymous' },
+            { id: TARGET_PRINCIPAL_ID, type: 'user', role: 'user' },
+          ]
+        },
+      }),
+    })
+  })
   const defaultParams = {
     anonPrincipalId: ANON_PRINCIPAL_ID,
     targetPrincipalId: TARGET_PRINCIPAL_ID,
@@ -51,7 +66,7 @@ describe('mergeAnonymousToIdentified', () => {
   it("never folds a teammate's test customer into a real identity", async () => {
     testCustomers.add(defaultParams.anonPrincipalId)
     try {
-      await mergeAnonymousToIdentified(defaultParams)
+      expect(await mergeAnonymousToIdentified(defaultParams)).toBe(false)
       expect(mockTransaction).not.toHaveBeenCalled()
       expect(operations).toEqual([])
     } finally {
@@ -60,8 +75,16 @@ describe('mergeAnonymousToIdentified', () => {
   })
 
   it('runs the merge inside a single database transaction', async () => {
-    await mergeAnonymousToIdentified(defaultParams)
+    expect(await mergeAnonymousToIdentified(defaultParams)).toBe(true)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(operations.slice(0, 2)).toEqual(['execute', 'lock:principal.id:no key update'])
+  })
+
+  it('leaves both people alone if the visitor now belongs to a different account', async () => {
+    expect(
+      await mergeAnonymousToIdentified({ ...defaultParams, anonUserId: createId('user') })
+    ).toBe(false)
+    expect(operations).toEqual(['execute', 'lock:principal.id:no key update'])
   })
 
   it('passes display names through so the notification title fixup runs', async () => {
@@ -77,18 +100,16 @@ describe('mergeAnonymousToIdentified', () => {
     ])
   })
 
-  it('deletes principal before sessions and user', async () => {
+  it('deletes the principal before the account and leaves session removal to the database', async () => {
     // Not observable on a real DB: deleting the user first would CASCADE the
     // principal away and leave the same end state, so the ordering (principal
     // references userId) is pinned here on the ops log.
     await mergeAnonymousToIdentified(defaultParams)
 
     const principalIdx = operations.indexOf('delete:principal')
-    const sessionIdx = operations.indexOf('delete:session')
-    const userIdx = operations.indexOf('delete:user')
-
-    expect(principalIdx).toBeLessThan(sessionIdx)
-    expect(principalIdx).toBeLessThan(userIdx)
+    expect(principalIdx).toBeGreaterThanOrEqual(0)
+    expect(principalIdx).toBeLessThan(operations.indexOf('delete:user'))
+    expect(operations).not.toContain('delete:session')
   })
 })
 
@@ -107,9 +128,35 @@ describe('absorbSignupIntoAnonymous', () => {
     displayName: 'Jane Doe',
   }
 
+  beforeEach(() => {
+    const lock = {
+      orderBy: (column: string) => ({
+        for: async (mode: string) => {
+          operations.push(`lock:${column}:${mode}`)
+          return []
+        },
+      }),
+    }
+    mockSelectWhere.mockReturnValueOnce(lock).mockReturnValueOnce(lock)
+  })
+
   it('runs inside a single transaction', async () => {
     await absorbSignupIntoAnonymous(defaultParams)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes the surviving principal before its user account', async () => {
+    await absorbSignupIntoAnonymous(defaultParams)
+    expect(operations.slice(0, 5)).toEqual([
+      'execute',
+      'lock:principal.id:no key update',
+      'lock:user.id:update',
+      'update:account',
+      'update:session',
+    ])
+    const principal = operations.lastIndexOf('update:principal')
+    expect(principal).toBeGreaterThanOrEqual(0)
+    expect(operations.lastIndexOf('update:user')).toBeGreaterThan(principal)
   })
 
   it('skips the registry when the new user never got a principal', async () => {

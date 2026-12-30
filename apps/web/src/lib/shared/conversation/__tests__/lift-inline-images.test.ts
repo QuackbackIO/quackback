@@ -91,6 +91,27 @@ describe('liftInlineImagesToAttachments', () => {
     })
   })
 
+  it('drops a paragraph the lift empties and keeps one that was already empty', () => {
+    const text = (value: string) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text: value }],
+    })
+    const image = { type: 'image', attrs: { src: 'https://cdn.example.com/c.png' } }
+    const blank = { type: 'paragraph' }
+    const result = liftInlineImagesToAttachments(
+      {
+        type: 'doc',
+        content: [text('Hello'), { type: 'paragraph', content: [image] }, blank, text('Bye')],
+      },
+      []
+    )
+    expect(result.attachments).toHaveLength(1)
+    expect(result.contentJson).toEqual({
+      type: 'doc',
+      content: [text('Hello'), blank, text('Bye')],
+    })
+  })
+
   it('strips a javascript: image without attaching it', () => {
     const result = liftInlineImagesToAttachments(
       {

@@ -18,6 +18,7 @@ import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { ISOLATED } from '../../support/automation'
+import { FREE_PLAN_CAPS } from '../../../src/lib/shared/billing/plan-downgrade'
 
 const LOCALES = sampleLocales('de', 'ar')
 
@@ -50,7 +51,7 @@ const BUSINESS = [
   'workflows',
 ]
 
-function limits(caps: Record<string, number> = {}): Record<string, number | null> {
+function limits(caps: Record<string, number | null> = {}): Record<string, number | null> {
   return Object.fromEntries(LIMIT_KEYS.map((key) => [key, caps[key] ?? null]))
 }
 
@@ -140,13 +141,13 @@ test.describe('plan and billing in the teammate language', () => {
           await expectReads(page, locale, allow, 'billing, running trial')
           await snap(page, `workspace-${locale}-billing-trial`)
 
-          // Lapsed two days ago to Free, with one board fewer than the workspace has.
+          // The lapsed trial and its downgrade dialog use the same Free caps.
           const lapsed = new Date(now - 2 * DAY).toISOString()
           await trial({
             trialStartedAt: new Date(now - 16 * DAY).toISOString(),
             trialExpiresAt: lapsed,
             planLimitsExpireAt: lapsed,
-            freeLimits: limits({ maxBoards: Math.max(boards.length - 1, 0) }),
+            freeLimits: limits(FREE_PLAN_CAPS),
           })
           await openAdminIn(page, '/admin/settings/billing', locale)
           // Over the board cap: the strip over the page and its sidebar line
@@ -161,18 +162,17 @@ test.describe('plan and billing in the teammate language', () => {
               name: words['admin.settings.workspace.trialExpiredBilling.downgradeToFree'],
             })
             .first()
-          if (await downgrade.count()) {
-            await downgrade.click()
-            const dialog = page.getByRole('dialog')
-            await expect(dialog).toBeVisible({ timeout: 20_000 })
-            // Over the board cap, so the dialog lists what to fix first.
-            await expect(dialog.locator('[data-plan-limit-row="maxBoards"]')).toBeVisible({
-              timeout: 20_000,
-            })
-            await expectReads(page, locale, allow, 'free downgrade dialog')
-            await snap(page, `workspace-${locale}-billing-downgrade`)
-            await page.keyboard.press('Escape')
-          }
+          await downgrade.click()
+          const dialog = page.getByRole('dialog')
+          await expect(dialog).toBeVisible({ timeout: 20_000 })
+          // A lapsed trial can show local limits even without a Cloud catalogue.
+          await expect(dialog.locator('[data-plan-limit-row="maxBoards"]')).toBeVisible({
+            timeout: 20_000,
+          })
+          await expect(dialog.locator('form[action="/api/billing/session"]')).toHaveCount(0)
+          await expectReads(page, locale, allow, 'free downgrade dialog')
+          await snap(page, `workspace-${locale}-billing-downgrade`)
+          await page.keyboard.press('Escape')
 
           await openAdminIn(page, '/admin/settings/billing/limits', locale)
           await expect(page.locator('[data-plan-limit-row="maxBoards"]').first()).toBeVisible({

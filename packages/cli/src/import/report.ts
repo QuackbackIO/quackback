@@ -34,6 +34,16 @@ interface Issue extends Location {
   message: string
 }
 
+function issueHint({ line, row, message }: Issue): string {
+  if (line && row) {
+    const note = line === row ? '' : ' A quoted field can span several lines.'
+    return `In a text editor, go to line ${line}. ${message} This is row ${row}. The CLI counts the header and skips empty rows.${note}`
+  }
+  if (line) return `Check line ${line}. ${message}`
+  if (row) return `Check row ${row}. ${message}`
+  return message
+}
+
 export type Post = {
   source_id?: string
   title: string
@@ -54,6 +64,16 @@ export interface Article {
   links: Array<{ url: string; target: string }>
   locale?: string
 }
+export type Omission = { folder: string; pages: number } | { file: string; reasons: string[] }
+
+export function omissionLines(omissions: Omission[]) {
+  return omissions.map((item) =>
+    'folder' in item
+      ? `  ${item.folder}/ · ${item.pages} ${item.pages === 1 ? 'page' : 'pages'}`
+      : `  ${item.file} · ${item.reasons.join(', ')}`
+  )
+}
+
 export interface Mapping {
   version: 1
   source: string
@@ -67,7 +87,7 @@ export interface Mapping {
   visibility?: 'private' | 'public'
 }
 
-function safe(value: string): string {
+export function safeImportLabel(value: string): string {
   return sanitize(value)
     .replace(/[^\s/\\]+@[^\s/\\]+/g, '[address]')
     .replace(/\bqb_[A-Za-z0-9_-]{8,}/g, '[credential]')
@@ -85,6 +105,8 @@ export class Scan {
   relatedRecords = 0
   readonly posts: Post[] = []
   readonly articles: Article[] = []
+  readonly omissions: Omission[] = []
+  readonly sourceDrafts: string[] = []
   readonly statuses = new Set<string>()
   readonly boards = new Set<string>()
   // Count each primary item only once, even with several missing fields.
@@ -122,14 +144,32 @@ export class Scan {
     else this.warnings++
     if (item && this.items.get(item) !== 'blocked')
       this.items.set(item, severity === 'warning' ? 'review' : 'blocked')
-    if (this.issues.length < MAX_ISSUES)
-      this.issues.push({
-        severity,
-        code,
-        message,
-        ...loc,
-        ...(loc.file ? { file: safe(loc.file) } : {}),
-      })
+    // Keep the reason for the exit code visible even after 100 warnings.
+    const firstBlocker =
+      (severity === 'incomplete' && this.incomplete === 1) ||
+      (severity === 'error' && this.errors === 1 && !this.incomplete)
+    // Keep an example of a new issue even when one repeated warning fills
+    // the report. Never evict the first location for the reason we stopped.
+    if (this.issues.length >= MAX_ISSUES) {
+      if (!firstBlocker && this.counts[code] !== 1) return
+      const seen = new Set<string>()
+      let duplicate = -1
+      for (const [index, example] of this.issues.entries()) {
+        if (seen.has(example.code)) duplicate = index
+        seen.add(example.code)
+      }
+      if (duplicate === -1 && !firstBlocker) return
+      this.issues.splice(duplicate, 1)
+    }
+    const issue = {
+      severity,
+      code,
+      message,
+      ...loc,
+      ...(loc.file ? { file: safeImportLabel(loc.file) } : {}),
+    }
+    if (firstBlocker) this.issues.unshift(issue)
+    else this.issues.push(issue)
   }
   get readiness() {
     let ready = 0,
@@ -157,6 +197,8 @@ export class Scan {
       },
       inventory: this.inventory,
       readiness: this.readiness,
+      ...(this.omissions.length ? { omissions: this.omissions } : {}),
+      ...(this.sourceDrafts.length ? { sourceDrafts: this.sourceDrafts } : {}),
       coverage: this.coverage,
       mappings: this.mappings,
       issueCounts: this.counts,
@@ -174,8 +216,8 @@ export class Scan {
         const label =
           this.type === 'quackback' && kind === 'metric' && k === 'users'
             ? 'People (users.csv)'
-            : safe(kind === 'metric' ? metricLabel(k) : k)
-        const value = typeof v === 'number' ? v.toLocaleString('en-US') : safe(String(v))
+            : safeImportLabel(kind === 'metric' ? metricLabel(k) : k)
+        const value = typeof v === 'number' ? v.toLocaleString('en-US') : safeImportLabel(String(v))
         return `  ${label.padEnd(23)} ${kind === 'mapping' ? '→ ' : ''}${value}`
       })
     const source = catalog.find((item) => item.id === this.type)?.name ?? this.type
@@ -197,6 +239,8 @@ export class Scan {
     if (Object.keys(this.coverage).length) lines.push('', 'Coverage', ...entries(this.coverage))
     if (Object.keys(this.mappings).length)
       lines.push('', 'Column mappings', ...entries(this.mappings, 'mapping'))
+    for (const file of this.sourceDrafts) lines.push('  Source draft · ' + file)
+    if (this.omissions.length) lines.push('', 'Left out', ...omissionLines(this.omissions))
     if (this.issues.length) {
       lines.push('', 'Issues', ...entries(this.counts, 'issue'))
       const shown = this.issues.slice(0, verbose ? MAX_ISSUES : 5)
@@ -217,20 +261,22 @@ export class Scan {
         lines.push('  Results are capped. Use --verbose or --json for up to 100 examples.')
     }
     lines.push('', 'Offline check. No uploads or workspace changes.')
+    const first = this.issues[0]
     return {
       data: this.data(),
       meta: { complete: this.complete, uploaded: false, offline: true },
       exit: this.exit,
-      error: !this.complete
-        ? {
-            code: 'incomplete_scan',
-            message: 'The scan is incomplete. Resolve the coverage problems and retry.',
-            retryable: false,
-          }
-        : this.errors
+      error:
+        this.exit && first
           ? {
-              code: 'validation_failed',
-              message: 'Fix the reported errors before planning an import.',
+              code: this.complete ? 'validation_failed' : 'incomplete_scan',
+              message: this.complete
+                ? `Fix ${this.errors} ${this.errors === 1 ? 'error' : 'errors'} before you plan the import.`
+                : 'The CLI could not check the entire source.',
+              issueCode: first.code,
+              hint:
+                issueHint(first) +
+                (this.errors > 1 ? ' Review the Issues list and repeat the check.' : ''),
               retryable: false,
             }
           : undefined,

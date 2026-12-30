@@ -63,6 +63,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.slaPolicyNotFound',
     defaultMessage: 'Choose a live SLA policy',
   },
+  TICKET_TYPE_DEFAULT_CHANGED: {
+    id: 'automation.agent.save.conflict',
+    defaultMessage:
+      'These settings changed in another session. Reload the latest settings to keep editing.',
+  },
   TICKET_TYPE_CATEGORY_LOCKED: {
     id: 'admin.shell.errorNotice.code.ticketTypeCategoryLocked',
     defaultMessage:
@@ -207,9 +212,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.connectorDuplicateSlug',
     defaultMessage: 'Another connector already uses a similar name. Choose a distinct name.',
   },
-  CONNECTOR_OAUTH_READY: {
-    id: 'admin.shell.errorNotice.code.connectorOauthReady',
-    defaultMessage: 'This connector is already authorized.',
+  CONNECTOR_REGISTRATION_UNSUPPORTED: {
+    id: 'admin.shell.errorNotice.code.connectorRegistrationUnsupported',
+    defaultMessage:
+      'This server does not let apps register automatically. If it offers an access token, connect with a bearer token instead.',
   },
   CONNECTOR_URL_REJECTED: {
     id: 'admin.shell.errorNotice.code.connectorUrlRejected',
@@ -274,6 +280,14 @@ export const ERROR_CODE_MESSAGES = {
   HC_LOCALE_LIMIT: {
     id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
     defaultMessage: "You've reached your plan's language limit ({max}). Upgrade to add more.",
+  },
+  PORTAL_INVITE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.portalInviteLimit',
+    defaultMessage: "Today's invitation limit is reached. Try again later.",
+  },
+  TEAM_INVITE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.portalInviteLimit',
+    defaultMessage: "Today's invitation limit is reached. Try again later.",
   },
   WEBHOOK_CHANGED: {
     id: 'automation.agent.save.conflict',

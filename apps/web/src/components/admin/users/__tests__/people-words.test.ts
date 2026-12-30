@@ -21,7 +21,13 @@ import {
   operatorLabel,
 } from '@/components/admin/segments/segment-rule-words'
 import { FILTER_OPERATOR_WORDS, filterOperatorLabel } from '../people-filter-words'
-import { inviteFailureText, inviteFormErrorText, inviteSentText } from '../invite-words'
+import {
+  inviteFailureText,
+  inviteFormErrorText,
+  inviteHeldText,
+  inviteSentText,
+  inviteSendOutcome,
+} from '../invite-words'
 
 const english = createIntl({ locale: 'en', messages: {} })
 const german = createIntl({ locale: 'de', messages: de })
@@ -84,6 +90,32 @@ describe('invitation words', () => {
     )
     expect(inviteFailureText(german, { email: 'a@x', error: 'Mailbox full' })).toBe('Mailbox full')
     expect(inviteSentText(german, 2)).toBe('2 Einladungen gesendet.')
+  })
+
+  it('says how many invitations are held until the daily limit allows', () => {
+    expect(inviteHeldText(english, 1)).toBe("1 invite held until today's limit allows.")
+    expect(inviteHeldText(english, 4)).toBe("4 invites held until today's limit allows.")
+    expect(inviteHeldText(german, 2)).toBe(
+      '2 Einladungen zurückgehalten, bis das heutige Limit es zulässt.'
+    )
+  })
+
+  it('counts a send by what became of each address: sent, held or failed', () => {
+    expect(
+      inviteSendOutcome([
+        { email: 'a@example.com', ok: true, inviteId: 'invite_a', emailSent: true },
+        { email: 'b@example.com', ok: true, inviteId: 'invite_b', emailSent: false, held: true },
+        { email: 'c@example.com', ok: false, error: 'Already invited', code: 'INVITE_PENDING' },
+        // Recorded, the email not confirmed: it counts as sent.
+        { email: 'd@example.com', ok: true, inviteId: 'invite_d', emailSent: false },
+      ])
+    ).toEqual({
+      sent: 2,
+      held: 1,
+      failed: [
+        { email: 'c@example.com', ok: false, error: 'Already invited', code: 'INVITE_PENDING' },
+      ],
+    })
   })
 })
 

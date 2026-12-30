@@ -4,6 +4,7 @@ import {
   labelled,
   object,
   Problem,
+  sanitize,
   usage,
   type Options,
   type RecordData,
@@ -20,21 +21,26 @@ import {
   longFlag,
   methods,
   pathNames,
+  postStatusChange,
   subscriberImport,
   textField,
+  threadMessage,
   type Endpoint,
   type Input,
   type Method,
 } from './catalog'
+import { macroWarning } from './notices'
+import { previewNotice, previewTarget } from './preview'
 import { call } from './call'
 import { target } from './plans'
+import { connectForRead } from './identity'
 import { isId } from './types'
 import { protocolError } from './client'
 
 type Flags = NonNullable<Spec['options']>
 const dry: Flags[number] = [
   '--dry-run',
-  'Validate locally and show the request shape without sending data',
+  'Preview the target and request values without sending data',
 ]
 const secret: Flags[number] = [
   '--show-secrets',
@@ -44,12 +50,16 @@ const data: Flags[number] = [
   '--data <json>',
   'JSON body, @file or - for stdin. Use a private file for sensitive values',
 ]
+const retryKey: Flags[number] = [
+  '--retry-key <key>',
+  'Repeat a reply without sending it twice: use the same key, text and files within 24 hours on a supported server. Each reply gets a new key by default. Notes are not protected and can be sent twice.',
+]
 const query: Flags[number] = [
   '--query <json>',
   'Query fields in a JSON object, @file or - for stdin',
 ]
 const all: Flags = [
-  ['--all', 'Read all cursor pages up to the page and memory limits'],
+  ['--all', 'Read all pages up to the page and memory limits'],
   ['--max-pages <n>', 'Page budget with --all, 1 to 1000 (default 100)'],
 ]
 const stdin = 'One JSON object with --data - or --query -, or file contents with --file -'
@@ -60,7 +70,62 @@ const argsFor = (ep: Endpoint) =>
     .map((name) => '<' + kebab(name) + '>')
     .join(' ')
 
-function describeInput(input: Input) {
+const arrayExamples: Record<string, unknown> = {
+  visibleSegmentIds: 'segment_01h455vb4pex5vsknk084sn02q',
+  columns: {
+    statusId: 'post_status_01h455vb4pex5vsknk084sn02q',
+    name: 'Planned',
+    icon: null,
+    color: '#059669',
+    position: 0,
+  },
+  attachments: { fileId: 'file_01h455vb4pex5vsknk084sn02q' },
+  affectedComponents: {
+    componentId: 'status_component_01h455vb4pex5vsknk084sn02q',
+    componentStatus: 'partial_outage',
+  },
+  fields: {
+    key: 'region',
+    label: 'Region',
+    type: 'text',
+    required: false,
+    visibleToCustomer: true,
+    order: 0,
+  },
+  actions: { type: 'set_priority', priority: 'high' },
+  operations: { op: 'setProfileSync', syncOnSignIn: true },
+  options: { label: 'North' },
+  events: { eventType: 'post.created', enabled: true },
+}
+
+function arrayHelp({ name, schema }: Input) {
+  if (kinds(schema).includes('string'))
+    return 'Plain text. Use --data for arrays, numbers or booleans'
+  if (kinds(schema.items ?? {}).includes('string')) return 'Comma-separated values or a JSON array'
+  return Object.hasOwn(arrayExamples, name)
+    ? "JSON array, for example '" + JSON.stringify([arrayExamples[name]]) + "'"
+    : 'JSON array'
+}
+
+function describeInput(input: Input, ep: Endpoint) {
+  if (input.name === 'publishedAt') {
+    if (ep.key === 'PATCH /help-center/articles/{articleId}')
+      return 'Publish immediately with a current or past timestamp. Articles cannot be scheduled. Use null to unpublish.'
+    if (ep.key === 'POST /changelog' || ep.key === 'PATCH /changelog/{entryId}')
+      return (
+        'A future time schedules the release. A current or past time publishes it now. Choose --notify true or --notify false.' +
+        (ep.method === 'PATCH' ? ' Use null to unpublish.' : ' Omit to save a draft.')
+      )
+  }
+  if (postStatusChange(ep)) {
+    if (input.name === 'statusId')
+      return (
+        (input.required ? 'Required. ' : '') +
+        'Use a post_status_… ID from quackback statuses list. Choose --notify true or --notify false.'
+      )
+    if (input.name === 'notifySubscribers')
+      return 'Required with --status. Choose true to notify followers or false to skip follower notifications. Webhooks and integrations still receive the change.'
+  }
   const { schema, required } = input
   const detail = schema.enum
     ? 'Choose ' + schema.enum.join(' | ')
@@ -68,9 +133,7 @@ function describeInput(input: Input) {
         ?.replace(/\s+/g, ' ')
         .trim()
         .replace(/^(TypeID.*|[A-Z][a-z]+ ID)$/, '') ||
-      (kinds(schema).includes('array')
-        ? 'Comma-separated values or a JSON array'
-        : kebab(input.name).replaceAll('-', ' '))
+      (kinds(schema).includes('array') ? arrayHelp(input) : kebab(input.name).replaceAll('-', ' '))
   return (
     (required ? 'Required. ' : '') +
     detail +
@@ -79,7 +142,7 @@ function describeInput(input: Input) {
 }
 function requestFlags(ep: Endpoint) {
   const options: Flags = []
-  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i)])
+  for (const i of inputs(ep)) options.push([longFlag(i), describeInput(i, ep)])
   if (ep.binary)
     options.push(['--file <path>', 'Upload raw bytes. Use - with an explicit filename for stdin'])
   else if (ep.body) {
@@ -95,8 +158,9 @@ function requestFlags(ep: Endpoint) {
       ep.privateInput ? ['--data <source>', 'Private JSON from @file or - for stdin'] : data
     )
   }
+  if (threadMessage(ep)) options.push(retryKey)
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
-  if (ep.pagination === 'cursor') options.push(...all)
+  if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
   if (ep.template.endsWith('/transcript')) options.push(outOption)
   else if (ep.effect === 'read' && ep.fields.length) options.push(...filters)
@@ -270,17 +334,13 @@ const examples: Record<string, string> = {
   'posts set-subscription': '--level status_only',
   'posts set-voter-subscription': '--principal-id "$PRINCIPAL_ID" --level none',
   'suggestions list': '--status pending --all',
-  'billing keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
-  'billing keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
-  'billing keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
-  'billing keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'workspace keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
   'workspace keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
   'workspace keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
   'workspace keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'boards create': '--name "Product ideas" --slug product-ideas',
   'posts create': '--board "$BOARD_ID" --title "Keyboard navigation" --file feedback.md',
-  'posts update': '--status "$POST_STATUS_ID"',
+  'posts update': '--status "$POST_STATUS_ID" --notify false',
   'keys create': '--name "Feedback bot" --role-id "$ROLE_ID" --scopes read:feedback',
   'keys rename': '--name "Product bot"',
   'keys role': '--role-id "$ROLE_ID"',
@@ -383,7 +443,7 @@ function detail(ep: Endpoint) {
       )
     ),
     ...inputs(ep).map((i) =>
-      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i), 30)
+      labelled(i.source + ' ' + i.name, longFlag(i) + '  ' + describeInput(i, ep), 30)
     ),
     ep.binary ? 'Body        Raw bytes from --file' : '',
     ep.fields.length ? labelled('Fields', ep.fields.join(', '), 12) : '',
@@ -392,7 +452,18 @@ function detail(ep: Endpoint) {
   ]
     .filter(Boolean)
     .join('\n')
-  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated }, human }
+  // Keep the server schema intact. The CLI requires an explicit choice even
+  // when the server has a default for older clients.
+  const cliBodyRules = postStatusChange(ep)
+    ? {
+        dependentRequired: {
+          statusId: ['notifySubscribers'],
+          notifySubscribers: ['statusId'],
+          comment: ['statusId'],
+        },
+      }
+    : undefined
+  return { data: { ...ep, command, acceptsDirectCall: !ep.dedicated, cliBodyRules }, human }
 }
 function list(opts: Options): Result {
   const method = opts.method?.toUpperCase()
@@ -464,6 +535,7 @@ function apiCommands(): Spec[] {
             ['--file <path>', 'Raw upload or UTF-8 text for supported requests'],
             ...writes,
           ]
+      if (method === 'POST') options.push(retryKey)
       options.push(secret)
       const samples = {
         GET: '/roadmaps',
@@ -491,13 +563,59 @@ function apiCommands(): Spec[] {
   ]
 }
 
+// Discovery only. The live catalog determines availability for each workspace.
+const providers =
+  'slack discord linear jira github intercom teams zendesk hubspot asana clickup shortcut zapier azure-devops notion trello gitlab stripe monday freshdesk salesforce n8n make segment ntfy'
+
+// Task vocabulary that is absent from the generated API summaries.
+const taskKeywords: Partial<Record<Operation, string>> = {
+  'GET /ai/agent': 'assistant',
+  'GET /inbox': 'support unread tickets conversations',
+  'GET /integrations': 'connections disconnect ' + providers,
+  'GET /integrations/catalog': 'connect ' + providers,
+  'GET /suggestions': 'find duplicate feedback',
+  'GET /ticket-statuses': 'ticket-statuses list',
+  'GET /users': 'find search customer email name',
+  'GET /workflows/{workflowId}/preview/{conversationId}': 'test',
+  'PATCH /ai/agent': 'configure',
+  'PATCH /changelog/{entryId}': 'publish draft release',
+  'PATCH /help-center/articles/{articleId}': 'edit docs',
+  'PATCH /posts/{postId}': 'edit feedback',
+  'POST /conversations/{conversationId}/note': 'private',
+  'POST /conversations/{conversationId}/tags': 'label add-label',
+  'DELETE /inbox-views/{inboxViewId}/pin': 'remove pin',
+  'DELETE /messages/{messageId}/saved': 'remove saved',
+  'DELETE /posts/{postId}/vote/proxy': 'remove vote',
+  'DELETE /principals/{principalId}': 'teammate',
+  'DELETE /users/{principalId}': 'customer',
+  'DELETE /users/{principalId}/company': 'remove',
+  'DELETE /users/{principalId}/tags/{userTagId}': 'remove tag',
+  'DELETE /macros/{macroId}': 'saved reply',
+  'DELETE /integrations/{integrationId}': 'installation',
+  'POST /invitations': 'add teammate',
+  'POST /posts': 'add feedback feature request',
+  'POST /messages/{messageId}/reaction/remove': 'remove reaction',
+  'POST /posts/{postId}/unmerge': 'undo',
+  'POST /posts/{postId}/unpin': 'remove pin',
+  'POST /tickets': 'open',
+  'POST /tickets/{ticketId}/note': 'private',
+  'POST /users/identify': 'add customer',
+  'POST /users/{principalId}/block': 'ban',
+  'DELETE /users/{principalId}/block': 'unban',
+  'PUT /workflows/{workflowId}/status': 'disable',
+}
+
 function named(ep: Endpoint): Spec {
   const options = requestFlags(ep)
   return {
     path: ep.command!,
+    keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
-    description: ep.summary,
+    description:
+      ep.command === 'conversations bulk'
+        ? ep.summary + '. Macros are experimental. ' + macroWarning
+        : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,
@@ -549,6 +667,7 @@ function shortcut(
   return {
     ...named(ep),
     path: name,
+    keywords: undefined,
     description,
     options: [...extra, ...writes],
     stdin: undefined,
@@ -569,6 +688,7 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
   return {
     ...named(ep),
     path: 'tickets ' + kind,
+    keywords: kind === 'resolve' ? 'close' : undefined,
     description:
       kind === 'resolve'
         ? 'Resolve a ticket using the workspace’s resolved status'
@@ -582,30 +702,50 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
       const path = formatPath(ep, args)
       if (opts.dryRun) {
         if (opts.yes) usage('Choose --dry-run or --yes.')
+        const data = {
+          method: 'POST',
+          path: '/api/v1' + path,
+          ...(await previewTarget(ep, path, opts)),
+          resolveFrom: '/api/v1/ticket-statuses',
+          category,
+          selector: kind === 'resolve' ? { slug: 'resolved' } : { isDefault: true },
+        }
         return {
-          data: {
-            method: 'POST',
-            path: '/api/v1' + path,
-            resolveFrom: '/api/v1/ticket-statuses',
-            category,
-          },
-          meta: { offline: true, sent: false },
+          data,
+          human: JSON.stringify(data, null, 2) + '\n' + previewNotice,
+          meta: { offline: true, sent: false, notice: previewNotice },
         }
       }
-      const { client } = await target(opts)
-      const { data } = await client.request('/ticket-statuses')
+      const verified = await target(opts)
+      const { data } = await verified.client.request('/ticket-statuses')
       if (!Array.isArray(data) || !data.every((s) => object(s) && isId(s.id, 'ticket_status')))
         throw protocolError()
-      const matches = data.filter((s) => s.category === category)
-      const chosen =
-        matches.find((s) => (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault)) ??
-        matches[0]
-      if (!chosen)
+      const matches = data.filter(
+        (s) =>
+          s.category === category &&
+          (kind === 'resolve' ? s.slug === 'resolved' : s.isDefault === true)
+      )
+      if (matches.length !== 1)
         throw new Problem(
           'status_unavailable',
-          'No ' + category + ' status is configured. Check quackback tickets statuses.'
+          'Could not identify a single ' +
+            (kind === 'resolve' ? 'closed status with slug resolved' : 'default open status') +
+            `. Run quackback tickets statuses${verified.client.profileFlag} to choose a status. Set TICKET_ID and STATUS_ID to the ticket and status IDs. Run quackback tickets status "$TICKET_ID" --status "$STATUS_ID"${verified.client.profileFlag} to change the status.`
         )
-      return call(ep, path, opts, true, { statusId: chosen.id })
+      const chosen = matches[0]
+      if (
+        typeof chosen.name !== 'string' ||
+        !chosen.name.trim() ||
+        data.filter((s) => s.id === chosen.id).length !== 1
+      )
+        throw protocolError()
+      verified.client.confirmation = [
+        verified.client.confirmation,
+        'Ticket status  ' + sanitize(chosen.name),
+      ]
+        .filter(Boolean)
+        .join('\n')
+      return call(ep, path, opts, true, { statusId: chosen.id }, verified)
     },
   }
 }
@@ -622,14 +762,24 @@ function accessCheck(): Spec {
     async run([permission], opts) {
       if (!permission || !/^[a-z_]+(?:\.[a-z_]+)+$/.test(permission))
         usage(
-          'Specify a permission such as billing.manage. Run quackback access permissions to list permissions.'
+          (flag) =>
+            'Specify a permission such as billing.manage. Run quackback access permissions' +
+            flag +
+            ' to list permissions.'
         )
       const ep = catalog.get('GET /me/permissions')!
-      const result = await call(ep, ep.template, opts)
-      if (!Array.isArray(result.data)) throw protocolError()
-      const row = result.data.find((item) => object(item) && item.permission === permission)
+      const client = await connectForRead(opts)
+      const result = await client.request(ep.template)
+      if (
+        !Array.isArray(result.data) ||
+        !result.data.every((item) => object(item) && typeof item.permission === 'string')
+      )
+        throw protocolError()
+      const row = result.data.find((item) => item.permission === permission)
       if (!row)
-        usage('Unknown permission. Run quackback access permissions to see supported names.')
+        usage(
+          `Unknown permission. Run quackback access permissions${client.profileFlag} to see supported names.`
+        )
       if (
         typeof row.allowed !== 'boolean' ||
         typeof row.scope !== 'string' ||
@@ -651,7 +801,7 @@ function accessCheck(): Spec {
         (row.allowed ? 'Allowed' : 'Denied') + '  ' + permission + ' · ' + row.scope + '\n' + note
       return {
         data: row,
-        meta: { ...result.meta, note },
+        meta: { ...result.meta, ...client.destination, operation: ep.key, note },
         human,
         ...(row.allowed
           ? {}
@@ -662,7 +812,7 @@ function accessCheck(): Spec {
                 message: 'The role and key together do not grant ' + permission + '.',
                 hint:
                   missing ||
-                  'Check the role and the ' + row.scope + ' grant with quackback auth status.',
+                  `Ask a workspace administrator to check the ${permission} permission and the ${row.scope} scope for this key.`,
               },
             }),
       }

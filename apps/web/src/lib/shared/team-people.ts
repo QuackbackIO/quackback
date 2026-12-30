@@ -6,6 +6,7 @@
 /** Codes addTeamMembersFn returns as `{ ok: false, code }` instead of throwing. */
 export const ADD_REFUSAL_CODES = [
   'SEAT_LIMIT',
+  'TEAM_INVITE_LIMIT',
   'GRANT_CEILING',
   'ALREADY_MEMBER',
   'INVITE_PENDING',

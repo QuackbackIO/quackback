@@ -135,7 +135,11 @@ test('public doctor reports the selected origin, compatibility and fallback with
     )
   )
   const before = calls.length
-  await cli(['doctor', '--url', origin], { code: 2, env })
+  const conflict = await cli(['doctor', '--url', origin], { code: 2, env })
+  assert.match(
+    conflict.error.message,
+    /Omit --url.*QUACKBACK_URL and QUACKBACK_API_KEY.*public check/
+  )
   await cli(['doctor', '--url', origin, '--profile', 'old'], { code: 2 })
   assert.equal(calls.length, before)
 })
@@ -166,8 +170,10 @@ test('older servers can return 406 for missing permission and API routes', async
     assert.equal(error.serverCode, 'NOT_ACCEPTABLE')
     assert.equal(error.requestId, 'req-406')
     assert.equal(error.retryable, false)
-    assert.doesNotMatch(JSON.stringify(error), /Internal proxy message/)
-    if (calls.at(-1).url.pathname === '/api/v1/me/permissions') {
+    assert.equal(error.serverMessage, 'Internal proxy message')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /Internal proxy message/)
+    if (calls.at(-2).url.pathname === '/api/v1/me/permissions') {
       assert.match(error.hint, /GET \/me\/permissions/)
     }
   }
@@ -176,8 +182,12 @@ test('older servers can return 406 for missing permission and API routes', async
   assert.match(stderr, /HTTP 406/)
   assert.match(stderr, /GET \/me\/permissions/)
   assert.match(stderr, /quackback doctor/)
-  assert.doesNotMatch(stderr, /Internal proxy message/)
-  assert.equal(calls.length, commands.length + 1)
+  assert.match(stderr, /Server \(untrusted\) +Internal proxy message/)
+  assert.equal(calls.length, (commands.length + 1) * 2)
+  for (const probe of calls.filter((_, i) => i % 2 === 1)) {
+    assert.equal(probe.url.pathname, '/api/v1/openapi/json')
+    assert.equal(probe.headers.authorization, undefined)
+  }
 })
 
 test('compatibility hints keep missing resources and denied access distinct', async (t) => {
@@ -190,17 +200,21 @@ test('compatibility hints keep missing resources and denied access distinct', as
   assert.match(absent.hint, /GET \/me\/permissions/)
   const board = await run('boards', 'list')
   assert.equal(board.code, 'not_found')
-  assert.equal(board.hint, undefined)
+  assert.match(board.hint, /workspace URL.*quackback doctor/)
+  assert.doesNotMatch(board.hint, /GET \/me\/permissions|boards list/)
   status = 403
   const denied = await run('access', 'permissions')
   assert.equal(denied.code, 'forbidden')
-  assert.equal(denied.hint, undefined)
+  assert.match(denied.hint, /auth status.*workspace administrator/)
+  assert.doesNotMatch(denied.hint, /doctor|GET \/me\/permissions/)
   status = 406
-  const auth = await cli(['auth', 'status'], { env })
+  const auth = await cli(['auth', 'status'], { env, code: 1 })
+  assert.equal(auth.error.code, 'unsupported_response')
   assert.equal(auth.meta.verified, false)
   assert.equal(auth.data.identity, null)
-  assert.equal((await run('access', 'explain', 'billing', 'upgrade')).code, 'identity_unavailable')
-  assert.equal(calls.length, 5)
+  assert.equal((await run('access', 'explain', 'billing', 'status')).code, 'identity_unavailable')
+  assert.equal(calls.filter((call) => call.headers.authorization).length, 5)
+  assert.equal(calls.filter((call) => !call.headers.authorization).length, 4)
 })
 
 test('doctor explains a non-JSON 406 without asking to run doctor again', async (t) => {
@@ -226,10 +240,9 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   assert.equal(cloud.identity.workspaceName, 'Pilot Δ Example')
   assert.deepEqual(cloud.identity.deployment, deployment)
   const feature = (d, f) => d.features.find((x) => x.feature === f)?.state
-  for (const f of ['Cloud billing', 'Draft import', 'Upgrade', 'Browser login'])
+  for (const f of ['Cloud billing', 'Draft import', 'Browser login'])
     assert.equal(feature(cloud, f), 'available', f)
   for (const f of [
-    'Manage subscription',
     'Audit log',
     'Macro library',
     'Feedback import',
@@ -241,7 +254,9 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   state.me = { capabilities: { billingRead: true, billingManage: false }, scopes: ['read:billing'] }
   const readOnly = await check()
   assert.equal(feature(readOnly, 'Cloud billing'), 'available')
-  assert.equal(feature(readOnly, 'Upgrade'), 'unavailable')
+  assert.equal(feature(readOnly, 'Upgrade'), undefined)
+  state.me.scopes = []
+  assert.equal(feature(await check(), 'Cloud billing'), 'unavailable')
   delete state.me
   state.deployment = { ...self, browserLogin: false }
   const own = await check()
@@ -265,16 +280,55 @@ test('doctor distinguishes authority, personal key policy and subscription from 
   )
 })
 
+for (const [name, flags] of [
+  ['unknown hosting', { hosting: 'managed' }],
+  ['missing hosting', { hosting: undefined }],
+  ['missing billing', { billing: undefined }],
+  ['unknown billing', { billing: 0 }],
+]) {
+  test('unreported billing support stays unknown for ' + name, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await basic(t, { deployment: { ...deployment, ...flags } })
+    const { error } = await cli(['billing', 'status'], { env, code: 1 })
+    assert.equal(error.code, 'billing_unavailable')
+    assert.match(error.message, /did not report.*newer CLI/)
+    const { data } = await cli(['access', 'explain', 'billing', 'status'], { env, code: 3 })
+    assert.equal(data.restriction, error.message)
+    const doctor = await cli(['doctor'], { env })
+    const row = doctor.data.features.find((item) => item.feature === 'Cloud billing')
+    assert.equal(row.state, 'unknown')
+    assert.equal(row.reason, error.message)
+    assert.ok(calls.every((call) => call.method === 'GET'))
+  })
+}
+
+test('doctor reports billing reads without suggesting reviews or changes', async (t) => {
+  const { cli } = await sandbox(t)
+  const state = { deployment: { ...deployment, canManageBilling: true } }
+  const { env } = await basic(t, state)
+  for (const flag of [false, true, undefined]) {
+    state.deployment.subscriptionChanges = flag
+    const { data } = await cli(['doctor', '--json'], { env })
+    const billing = data.features.find((item) => item.feature === 'Cloud billing')
+    assert.equal(billing.state, 'available')
+    assert.equal(billing.reason, 'Read subscription status.')
+    assert.ok(
+      !data.features.some((row) => ['Upgrade', 'Manage subscription'].includes(row.feature))
+    )
+    assert.equal(data.identity.deployment.subscriptionChanges, flag)
+  }
+})
+
 test('invalid server claims fail before a command can act on them', async (t) => {
   const { cli } = await sandbox(t)
   const state = {}
   const { env, calls } = await basic(t, state)
   for (const bad of [
-    { hosting: 'managed' },
     { protocol: 0 },
     { protocol: -1 },
     { protocol: 0.5 },
-    { billing: 0 },
+    { subscriptionChanges: null },
+    { subscriptionChanges: 'false' },
     { browserLogin: null },
     { entitlements: { webhooks: 'yes' } },
     { entitlements: [] },
@@ -285,6 +339,71 @@ test('invalid server claims fail before a command can act on them', async (t) =>
     assert.equal(result.meta.verified, false)
   }
   assert.ok(calls.every((c) => c.url.pathname === '/api/v1/me'))
+})
+
+test('denied commands show full reasons without changing JSON, chosen columns or request count', async (t) => {
+  const { cli } = await sandbox(t)
+  const state = { deployment }
+  const { env, calls } = await basic(t, state)
+  const list = ['access', 'commands']
+  await cli([...list, '--fields', 'status,status'], { env, code: 2 })
+  await cli([...list, '--fields', 'wrong'], { env, code: 2 })
+  assert.equal(calls.length, 0)
+  const args = [...list, '--status', 'denied', '--search', 'webhooks create']
+  const words = async (...extra) =>
+    (await cli([...args, ...extra, '--human'], { env })).stdout.replace(/\s+/g, ' ')
+  const rows = (await cli(args, { env })).data
+  const row = rows.find((r) => r.command === 'webhooks create')
+  assert.equal(row.status, 'denied')
+  assert.match(row.restriction, /outside .*plan/)
+  assert.ok(row.missing.length)
+  const output = await words()
+  assert.ok(output.includes(row.command))
+  assert.ok(output.includes(row.restriction))
+  assert.ok(output.includes('Missing ' + row.missing.join(', ')))
+  assert.match(output, /quackback access explain/)
+  assert.doesNotMatch(output, /…/)
+  assert.equal(calls.length, 4)
+  const columns = "Object.defineProperty(process.stdout,'columns',{value:24})"
+  const narrow = await cli([...args, '--human'], {
+    env: { ...env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(columns) },
+  })
+  assert.ok(narrow.stdout.replace(/\s+/g, ' ').includes(row.restriction))
+  assert.match(narrow.stdout, /Missing\n/)
+  assert.ok(narrow.stdout.includes('quackback access explain "$GROUP" "$ACTION" for details.'))
+  const custom = await words('--fields', 'command,status')
+  assert.match(custom, /webhooks create denied/)
+  assert.doesNotMatch(custom, /Missing|outside/)
+  const all = (await cli(list, { env })).data
+  assert.ok(all.length > 100)
+  assert.ok(all.every((row) => row.command.split(' ').length === 2))
+  assert.deepEqual(
+    all.find((entry) => entry.command === row.command),
+    row
+  )
+  const denied = await cli([...list, '--status', 'denied', '--human'], { env })
+  const count = all.filter((entry) => entry.status === 'denied').length
+  assert.ok(denied.stdout.startsWith(count + ' denied commands. Use --search'))
+  state.deployment = { ...deployment, entitlements: { webhooks: true } }
+  const roleOnly = await words()
+  assert.ok(roleOnly.includes('Missing ' + row.missing.join(', ')))
+  assert.doesNotMatch(roleOnly, /outside|different key/)
+  state.deployment = self
+  const own = await cli([...list, '--status', 'denied', '--search', 'billing status', '--human'], {
+    env,
+  })
+  assert.match(own.stdout, /Cloud billing is unavailable on this workspace\./)
+  assert.doesNotMatch(own.stdout, /Missing/)
+  const noMatches = await cli(
+    [...list, '--status', 'denied', '--search', 'does-not-exist', '--human'],
+    { env }
+  )
+  assert.match(noMatches.stdout, /No results\./)
+  assert.ok(
+    calls.every(
+      (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
+    )
+  )
 })
 
 test('access checks apply plan restrictions only where the workspace actually requires them', async (t) => {
@@ -331,73 +450,8 @@ test('access checks apply plan restrictions only where the workspace actually re
   state.deployment = self
   const blocked = await cli(['access', 'explain', 'billing', 'status'], { env, code: 3 })
   assert.match(blocked.data.note, /Cloud billing is unavailable/)
-  const bill = await cli(
-    ['billing', 'upgrade', 'pro', '--period', 'monthly', '--out', 'review.json'],
-    { env, code: 1 }
-  )
+  const bill = await cli(['billing', 'status'], { env, code: 1 })
   assert.equal(bill.error.code, 'billing_unavailable')
-  assert.ok(
-    calls.every(
-      (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
-    )
-  )
-})
-
-test('subscription checks distinguish operator grants, available plan changes and saved reviews', async (t) => {
-  const { cli } = await sandbox(t)
-  const state = { deployment: { ...deployment, canUpgrade: false } }
-  const { env, calls } = await basic(t, state)
-  const current = async () =>
-    (
-      await cli(
-        ['access', 'commands', '--search', 'billing', '--fields', 'command,status,restriction'],
-        { env }
-      )
-    ).data
-  await cli(['access', 'commands', '--fields', 'status,status'], { env, code: 2 })
-  await cli(['access', 'commands', '--fields', 'wrong'], { env, code: 2 })
-  assert.equal(calls.length, 0)
-  const denied = await current()
-  const entry = (rows, verb) => rows.find((row) => row.command === 'billing ' + verb)
-  for (const verb of [
-    'portal',
-    'trial',
-    'upgrade',
-    'branding',
-    'branding-remove',
-    'switch',
-    'downgrade',
-    'cancel',
-    'resume',
-  ]) {
-    assert.equal(entry(denied, verb).status, 'denied', verb)
-    assert.match(entry(denied, verb).restriction, /subscription/)
-  }
-  for (const verb of ['apply', 'review', 'plans', 'usage', 'status', 'invoices']) {
-    assert.equal(entry(denied, verb).restriction, null, verb)
-  }
-  const attempt = await cli(['billing', 'upgrade', 'pro', '--period', 'monthly', '--dry-run'], {
-    env,
-    code: 1,
-  })
-  assert.equal(attempt.error.code, 'billing_unavailable')
-  state.deployment.canManageBilling = true
-  const paid = await current()
-  assert.equal(entry(paid, 'portal').status, 'eligible')
-  assert.equal(entry(paid, 'upgrade').status, 'eligible')
-  assert.equal(entry(paid, 'trial').status, 'denied')
-  const info = await cli(
-    ['access', 'commands', '--search', 'billing', '--fields', 'command,restriction', '--human'],
-    { env }
-  )
-  assert.match(info.stdout, /does not offer new trials/)
-  state.deployment = self
-  state.me = { capabilities: { billingManage: false, billingRead: true }, scopes: ['read:billing'] }
-  const readOnly = await cli(['billing', 'upgrade', 'pro', '--period', 'monthly', '--dry-run'], {
-    env,
-    code: 1,
-  })
-  assert.equal(readOnly.error.code, 'billing_access_required')
   assert.ok(
     calls.every(
       (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
@@ -455,9 +509,9 @@ test('local import inspection works without a profile and suggests destinations 
   assert.deepEqual(
     offered.meta.destinations.map((x) => x.command),
     [
-      'quackback auth login --cloud --new-workspace',
-      'quackback auth login --cloud',
-      'quackback auth login --url https://feedback.example.org --browser',
+      'quackback auth login --cloud --new-workspace --profile import',
+      'quackback auth login --cloud --profile import',
+      'quackback auth login --url https://feedback.example.org --browser --profile import',
     ]
   )
   assert.ok(!JSON.stringify(offered.meta.destinations).includes(source))

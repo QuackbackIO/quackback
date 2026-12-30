@@ -8,6 +8,26 @@
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
+import { ERROR_REASON_PATTERN } from '../error-details'
+
+// This checks the format only. The server also parses the principal TypeID.
+export const PrincipalIdSchema = z
+  .string()
+  .length(36)
+  .regex(/^principal_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .meta({ description: 'Principal ID', example: 'principal_01h455vb4pex5vsknk084sn02q' })
+
+export const replyIdempotencyKeyParam = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  required: false,
+  schema: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' },
+  description: 'Reuse this key when retrying the same reply.',
+} as const
+
+export const REPLY_IDEMPOTENCY_DESCRIPTION =
+  'With Idempotency-Key, retries by the same principal on this thread return the saved reply ' +
+  'with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.'
 
 export const cursorListParameters = [
   {
@@ -113,6 +133,22 @@ export const PaginationMetaSchema = z
   })
 
 // Common error response schemas
+export const ErrorDetailsSchema = z
+  .looseObject({
+    reason: z.string().regex(ERROR_REASON_PATTERN).optional().meta({
+      description: 'Specific reason when the public error code covers several cases.',
+    }),
+    requiredScope: z
+      .string()
+      .optional()
+      .meta({ description: 'API key scope required for this action.' }),
+    requiredPermission: z
+      .string()
+      .optional()
+      .meta({ description: 'Permission required for this action.' }),
+  })
+  .meta({ id: 'ErrorDetails' })
+
 export const UnauthorizedErrorSchema = z
   .object({
     error: z.object({
@@ -129,6 +165,7 @@ export const NotFoundErrorSchema = z
     error: z.object({
       code: z.literal('NOT_FOUND'),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({
@@ -143,7 +180,7 @@ export const ValidationErrorSchema = z
           'Either code means the request was rejected as invalid. Read message and details for the reason.',
       }),
       message: z.string(),
-      details: z.record(z.string(), z.unknown()).optional(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({
@@ -159,7 +196,7 @@ export const AssignValidationErrorSchema = z
           'INVALID_ASSIGNEE means the selected person is not an active teammate with permission to view the assigned item. The other codes mean the request was rejected as invalid; read message and details for the reason.',
       }),
       message: z.string(),
-      details: z.record(z.string(), z.unknown()).optional(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({

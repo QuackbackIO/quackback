@@ -45,17 +45,18 @@ export async function assertCustomRoleEditable(role: { isSystem: boolean }): Pro
   throw lockedError(`${await lockedLine()} People on them keep their access.`)
 }
 
-/**
- * Refuse giving a custom role to someone new while custom roles are held.
- * `alreadyHeld` is true when the person holds that role now, which is no
- * change at all.
- */
-export async function assertCustomRoleAssignable(
-  role: { isSystem: boolean },
-  alreadyHeld = false
-): Promise<void> {
-  if (role.isSystem || alreadyHeld || !(await customRolesLocked())) return
-  throw lockedError(`${await lockedLine()} Pick a built-in role.`)
+/** Read the plan before acquiring a connection for a role change. */
+export async function customRoleAssignmentError(role: {
+  isSystem: boolean
+}): Promise<TierLimitError | null> {
+  if (role.isSystem || !(await customRolesLocked())) return null
+  return lockedError(`${await lockedLine()} Pick a built-in role.`)
+}
+
+/** A new grant cannot keep an existing assignment. */
+export async function assertCustomRoleAssignable(role: { isSystem: boolean }): Promise<void> {
+  const error = await customRoleAssignmentError(role)
+  if (error) throw error
 }
 
 /**

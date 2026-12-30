@@ -63,6 +63,11 @@ const mockLogInfo = vi.fn()
 const mockLogError = vi.fn()
 const mockLogWarn = vi.fn()
 
+const mockLockPrincipal = vi.fn()
+vi.mock('@/lib/server/domains/principals/profile-write-lock', () => ({
+  lockPrincipalForProfile: (...args: unknown[]) => mockLockPrincipal(...args),
+}))
+
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
@@ -342,6 +347,8 @@ describe('name sync', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(userWrites()).toEqual([{ name: 'Ada New' }])
+    expect(mockLockPrincipal).toHaveBeenCalledWith(tx, USER_ID)
+    expect(mockLockPrincipal).toHaveBeenCalledBefore(mockReturning)
     expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { displayName: 'Ada New' }, tx)
     expect(recordWrites()).toEqual([{ record: { name: 'Ada New' } }])
   })

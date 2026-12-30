@@ -13,14 +13,15 @@ vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: vi.fn(async () => ({ role: 'admin' })),
 }))
 vi.mock('@/lib/server/db', async (importOriginal) => {
-  const chain = {
-    from: () => chain,
-    where: () => chain,
-    limit: async () => [],
+  const lookup = {
+    from: () => lookup,
+    where: () => lookup,
+    for: async () => [],
   }
+  const tx = { select: () => lookup }
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    db: { select: vi.fn(() => chain) },
+    db: { transaction: (run: (database: typeof tx) => Promise<unknown>) => run(tx) },
   }
 })
 

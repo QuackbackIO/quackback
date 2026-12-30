@@ -6,6 +6,8 @@ import { PERMISSIONS as P, type PermissionKey } from '@/lib/shared/permissions'
 import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import { personalContext } from './personal-context'
 import { MAX_FILE_SIZE } from '@/lib/server/storage/s3'
+import { requestBodyLimit, withRequestBodyLimit } from '@/lib/server/request-body-limit'
+import { FONT_FORMATS } from '@/lib/shared/theme/font-uploads'
 import { Route as status } from '@/routes/api/v1/assets/status'
 import { Route as profile } from '@/routes/api/v1/profile/index'
 import { Route as avatar } from '@/routes/api/v1/profile/avatar'
@@ -132,15 +134,34 @@ describe('personal reads and storage configuration', () => {
       expect(read).toHaveBeenCalledOnce()
     })
   }
-  it('returns limits only to settings managers with settings read scope', async () => {
+  it('returns storage configuration only to settings managers with settings read scope', async () => {
     expect((await call(status, ['read:settings'], [P.POST_VIEW_PRIVATE])).status).toBe(403)
     expect((await call(status, ['read:feedback'], [P.SETTINGS_MANAGE])).status).toBe(403)
     expect(stub.usable).not.toHaveBeenCalled()
     const response = await call(status, ['read:settings'], [P.SETTINGS_MANAGE])
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({
-      data: { configured: true, maxImageBytes: MAX_FILE_SIZE, maxHeaderSvgBytes: 512 * 1024 },
-    })
+    const { data } = await response.json()
+    expect(data).toMatchObject({ configured: true, maxHeaderSvgBytes: 512 * 1024 })
+    for (const path of [
+      'assets/icon',
+      'assets/favicon',
+      'assets/agent-avatar',
+      'assets/header-logo',
+      'assets/article-image',
+      'assets/changelog-image',
+      'assets/post-image',
+      'profile/avatar',
+      'widget/hero',
+    ]) {
+      const cap = requestBodyLimit('/api/v1/' + path)
+      expect(data.maxImageBytes, path).toBe(Math.min(MAX_FILE_SIZE, cap))
+    }
+    for (const [ext, font] of Object.entries(FONT_FORMATS)) {
+      expect(data.fonts[ext]).toEqual({
+        ...font,
+        maxBytes: Math.min(font.maxBytes, requestBodyLimit('/api/v1/assets/font')),
+      })
+    }
   })
 })
 const accountRoutes = [
@@ -282,7 +303,27 @@ describe('media policy', () => {
     expect(stub.put).toHaveBeenCalledOnce()
     expect(stub.put.mock.calls[0]![2]).toBe('image/svg+xml')
   })
-  it('returns 413 before staging images above the advertised limits', async () => {
+  it('the request limit allows the advertised image size and refuses one extra byte', async () => {
+    const { data } = await (await call(status, ['read:settings'], [P.SETTINGS_MANAGE])).json()
+    for (const declared of [false, true]) {
+      const handle = vi.fn(async () => new Response(null, { status: 204 }))
+      for (const extra of [0, 1]) {
+        const size = data.maxImageBytes + extra
+        const request = new Request(
+          'https://workspace.example.org/api/v1/assets/icon?fileName=image.png',
+          {
+            method: 'POST',
+            headers: declared ? { 'Content-Length': String(size) } : {},
+            body: new Uint8Array(size),
+          }
+        )
+        const response = await withRequestBodyLimit(request, handle)
+        expect(response.status).toBe(extra ? 413 : 204)
+      }
+      expect(handle).toHaveBeenCalledOnce()
+    }
+  })
+  it('the handler also refuses images above the storage limit before staging', async () => {
     for (const [name, limit] of [
       ['header.svg', 512 * 1024],
       ['image.png', MAX_FILE_SIZE],

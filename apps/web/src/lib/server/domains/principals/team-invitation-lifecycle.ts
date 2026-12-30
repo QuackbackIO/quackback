@@ -1,8 +1,13 @@
 import type { InviteId } from '@quackback/ids'
 import { ConflictError, NotFoundError } from '@/lib/shared/errors'
-import { db, invitation, and, eq, gt } from '@/lib/server/db'
+import { db, invitation, and, eq, gt, sql } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { assertInviteGrant, type TeamGranter } from './team-invitation'
+import {
+  assertTeamInvitesAllowed,
+  forgetTeamInviteSend,
+  recordTeamInviteSends,
+} from './team-invite-limit'
 import { sendInvitationEmail } from '@quackback/email'
 import { getBaseUrl } from '@/lib/server/config'
 import {
@@ -95,27 +100,58 @@ export async function resendTeamInvitation(
   // The UPDATE WHERE pins both status='pending' AND expiresAt > now()
   // so neither a terminal-state flip nor an expiry that landed
   // between SELECT and UPDATE can be silently extended.
-  const resendNow = new Date()
-  const freshExpiresAt = new Date(resendNow.getTime() + INVITATION_EXPIRY_MS)
-  const updated = await db
-    .update(invitation)
-    .set({ lastSentAt: resendNow, expiresAt: freshExpiresAt })
-    .where(
-      and(
-        eq(invitation.id, invitationId),
-        eq(invitation.kind, 'team'),
-        eq(invitation.status, 'pending'),
-        gt(invitation.expiresAt, resendNow)
+  //
+  // A resend is an email like any other, so the claim is also where it takes
+  // its place in the daily limit.
+  const sentAt = await db.transaction(async (tx) => {
+    await assertTeamInvitesAllowed(tx, 1)
+    const resendNow = new Date()
+    const [claimed] = await tx
+      .update(invitation)
+      .set({
+        // Never the instant of this invitation's last send: each email needs a
+        // record of its own.
+        lastSentAt: sql`greatest(${resendNow.toISOString()}::timestamptz, ${invitation.lastSentAt} + interval '1 millisecond')`,
+        expiresAt: new Date(resendNow.getTime() + INVITATION_EXPIRY_MS),
+      })
+      .where(
+        and(
+          eq(invitation.id, invitationId),
+          eq(invitation.kind, 'team'),
+          eq(invitation.status, 'pending'),
+          gt(invitation.expiresAt, resendNow)
+        )
       )
-    )
-    .returning({ id: invitation.id })
+      .returning({ lastSentAt: invitation.lastSentAt })
+    if (!claimed?.lastSentAt) {
+      throw new ConflictError(
+        'INVITATION_NOT_PENDING',
+        'Invitation is no longer pending — refresh and try again'
+      )
+    }
+    await recordTeamInviteSends(tx, [invitationId], claimed.lastSentAt)
+    return claimed.lastSentAt
+  })
 
-  if (updated.length === 0) {
-    throw new ConflictError(
-      'INVITATION_NOT_PENDING',
-      'Invitation is no longer pending — refresh and try again'
-    )
+  try {
+    const resent = await sendResentInvitation(invitationRecord, granter, workspaceName)
+    // With email off or no provider there is only a link to copy.
+    if (!resent.emailSent) await forgetTeamInviteSend(invitationId, sentAt)
+    return resent
+  } catch (error) {
+    // No email went out, so it does not use up a place in the daily limit.
+    await forgetTeamInviteSend(invitationId, sentAt)
+    throw error
   }
+}
+
+/** Mint a claimed resend's link and email it. Throws when the send fails. */
+async function sendResentInvitation(
+  invitationRecord: { id: string; email: string; name: string | null },
+  granter: TeamGranter,
+  workspaceName: string
+) {
+  const invitationId = invitationRecord.id as InviteId
 
   // Generate a new magic link and add it to the invite's token set. Prior
   // tokens are left intact (resend is additive, not destructive) — both the

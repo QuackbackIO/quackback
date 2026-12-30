@@ -5,6 +5,7 @@ import { object, Problem, usage, type Options, type Result } from '../result'
 import { digest, writeJson, readJson } from '../files'
 import { destinationId } from './mapping'
 import { websiteSources } from './catalog'
+import { explainArticleConflict } from './drafts'
 import { target } from '../api/plans'
 import { protocolError } from '../api/client'
 import type { WebsiteRequest, WebsiteDiscovery } from '../api/wire.generated'
@@ -165,10 +166,12 @@ export async function websitePlan(source: string, map: Mapping, opts: Options) {
     usage(
       'Choose --from website, docusaurus or mintlify for server discovery of public documentation.'
     )
+  if (map.source.endsWith(':replace-me') || map.source === 'replace-me')
+    usage(
+      'Replace the source value in the mapping with a unique, permanent name for this site. Reuse this name for later imports from the same site.'
+    )
   if (
     opts.postsOnly ||
-    map.source.endsWith(':replace-me') ||
-    map.source === 'replace-me' ||
     Object.keys(map.columns).length ||
     map.targetBoardId ||
     map.votes ||
@@ -208,7 +211,12 @@ export async function websitePlan(source: string, map: Mapping, opts: Options) {
     categoryId,
     authorId,
   }
-  const { data } = await client.request('/imports/websites', { method: 'POST', body })
+  const { data } = await client
+    .request('/imports/websites', { method: 'POST', body })
+    .catch((error: unknown) => {
+      explainArticleConflict(error, 'plan', !!opts.updateDrafts, client.profileFlag)
+      throw error
+    })
   if (!object(data)) throw protocolError()
   const discovery = readDiscovery(data.discovery, root, adapter)
   if (
@@ -259,7 +267,15 @@ export async function websitePlan(source: string, map: Mapping, opts: Options) {
       await writeJson(opts.report, { schemaVersion: 1, data: discovery, error: result.error })
     return { result } as const
   }
-  return { body, review: data.review, count, destination, human, meta } as const
+  return {
+    body,
+    review: data.review,
+    count,
+    destination,
+    human,
+    meta,
+    profileFlag: client.profileFlag,
+  } as const
 }
 
 type WebsiteRecord = { sourceKey: string; targetPath?: string; match: string }

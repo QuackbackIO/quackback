@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
+import { resetConfig } from '@/lib/server/config'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
 import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { storedCloud } from '../../settings/cloud/__tests__/cloud-fixture'
@@ -60,12 +61,47 @@ async function get(permissions = false) {
   ).server.handlers.GET({ request })
 }
 
+function setBillingChanges(value: string | undefined) {
+  vi.stubEnv('QUACKBACK_API_BILLING_CHANGES', value)
+  resetConfig()
+}
+
 describe('GET /me', () => {
   beforeEach(() => {
+    vi.stubEnv('BASE_URL', 'https://example.org')
+    vi.stubEnv('SECRET_KEY', 'x'.repeat(48))
+    setBillingChanges('true')
     vi.clearAllMocks()
     verify.mockResolvedValue(key)
     resolve.mockResolvedValue(authority)
     workspace.mockResolvedValue({ id: workspaceId, name: 'Local example' })
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    resetConfig()
+  })
+
+  it('offers no subscription changes while the operator keeps them off', async () => {
+    const cloud = storedCloud('free')
+    resolve.mockResolvedValue({ ...authority, permissions: new Set([PERMISSIONS.BILLING_MANAGE]) })
+    verify.mockResolvedValue({ ...key, scopes: ['write:billing'] })
+    workspace.mockResolvedValue({
+      id: workspaceId,
+      name: 'Hosted',
+      cloud: { ...cloud, projection: { ...cloud.projection, canManageBilling: true } },
+      developerConfig: null,
+    })
+    const deployment = async () => (await (await get()).json()).data.deployment
+    expect(await deployment()).toMatchObject({ canUpgrade: true, canManageBilling: true })
+    for (const value of ['false', undefined]) {
+      setBillingChanges(value)
+      expect(await deployment()).toMatchObject({
+        billing: true,
+        subscriptionChanges: false,
+        canUpgrade: false,
+        canManageBilling: false,
+      })
+    }
   })
 
   it('recognizes a provisioned workspace before its first billing projection', async () => {
@@ -74,8 +110,21 @@ describe('GET /me', () => {
     expect(body.data.deployment).toMatchObject({
       hosting: 'cloud',
       billing: false,
+      subscriptionChanges: false,
       canUpgrade: false,
     })
+  })
+
+  it('reports byte limits to narrow keys without revealing storage configuration', async () => {
+    for (const scope of ['write:article', 'write:account', 'read:settings']) {
+      verify.mockResolvedValueOnce({ ...key, scopes: [scope] })
+      const { data } = await (await get()).json()
+      expect(data.assetUploadLimits).toEqual({
+        maxImageBytes: 4 * 1024 * 1024,
+        maxHeaderSvgBytes: 512 * 1024,
+        maxFontBytes: { woff2: 400 * 1024, woff: 600 * 1024, ttf: 1024 * 1024, otf: 1024 * 1024 },
+      })
+    }
   })
 
   it('returns only the identity and scope-limited authority of a personal key', async () => {
@@ -221,6 +270,7 @@ describe('GET /me', () => {
       expect(data.deployment).toMatchObject({
         hosting: 'cloud',
         billing: true,
+        subscriptionChanges: true,
         canUpgrade: upgrade,
         canManageBilling: manage,
         entitlements: {

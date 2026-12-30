@@ -283,7 +283,6 @@ Edges (272):
 - settings -> roles
 - settings -> sla
 - settings-registry -> api
-- settings-registry -> api-keys
 - settings-registry -> assistant
 - settings-registry -> settings
 - sla -> conversation
@@ -316,6 +315,7 @@ Edges (272):
 - user-attributes -> attribute-definitions
 - users -> posts
 - users -> principals
+- users -> roles
 - users -> segments
 - webhooks -> plan-limits
 - webhooks -> settings

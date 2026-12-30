@@ -20,6 +20,7 @@
 import type { JSONContent } from '@tiptap/core'
 import type { TiptapContent } from '@/lib/server/db'
 import { markdownToTiptapJson, tiptapJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { wrapBlockImages } from '@/lib/shared/block-images'
 import { writesTooLarge } from '@/lib/server/markdown-budget'
 
 /** Node types the Markdown round trip keeps; anything else is lifted out whole. */
@@ -173,5 +174,6 @@ export function restoreTranslationText(
   const markdown = unmaskMarkdown(translatedMarkdown, prepared.tokens)
   const parsed = markdownToTiptapJson(markdown) as JSONContent
   const [restored] = restoreRichNodes(parsed, prepared.nodes)
-  return { markdown, contentJson: restored as TiptapContent }
+  // A block carried through whole can be an image stored outside a paragraph.
+  return { markdown, contentJson: wrapBlockImages(restored as TiptapContent) }
 }

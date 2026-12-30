@@ -3,7 +3,7 @@ import type { RoleId } from '@quackback/ids'
 import { hasApiScope } from '@/lib/shared/api-key-scopes'
 import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
-import { recordAuditEvent } from '@/lib/server/audit/log'
+import { recordAuditEvent, snapshotAuditActorRole } from '@/lib/server/audit/log'
 import {
   listManagedApiKeys,
   listWorkspaceKeyRoleOptions,
@@ -42,20 +42,34 @@ function delegates(auth: ApiAuthContext, scopes: ApiKey['scopes']) {
     scopes != null && scopes.length > 0 && scopes.every((s) => hasApiScope(auth.apiKey.scopes, s))
   )
 }
-function assertDelegates(auth: ApiAuthContext, scopes: ApiKey['scopes']) {
+function assertDelegates(
+  auth: ApiAuthContext,
+  scopes: ApiKey['scopes'],
+  source: 'requested' | 'stored'
+) {
   if (!delegates(auth, scopes))
-    throw new ForbiddenError('GRANT_CEILING', 'A delegated scope exceeds this key’s access')
+    throw new ForbiddenError(
+      'GRANT_CEILING',
+      'A delegated scope exceeds this key’s access'
+    ).requiring({
+      // Only name grants the caller supplied, never another key's stored scopes.
+      scope:
+        source === 'requested'
+          ? scopes?.find((scope) => !hasApiScope(auth.apiKey.scopes, scope))
+          : undefined,
+    })
 }
 async function audit(
   auth: ApiAuthContext,
   headers: Headers,
   key: ApiKey,
-  event: 'api_key.created' | 'api_key.updated' | 'api_key.rotated' | 'api_key.revoked'
+  event: 'api_key.created' | 'api_key.updated' | 'api_key.rotated' | 'api_key.revoked',
+  actor = apiKeyAuditActor(auth)
 ) {
   const value = apiKeyAuditView(key)
   await recordAuditEvent({
     event,
-    actor: apiKeyAuditActor(auth),
+    actor,
     headers,
     target: { type: 'api_key', id: key.id },
     ...(event === 'api_key.revoked' ? { before: value } : { after: value }),
@@ -74,7 +88,7 @@ export async function issue(
   input: z.infer<typeof keyCreate>,
   headers: Headers
 ) {
-  assertDelegates(auth, input.scopes)
+  assertDelegates(auth, input.scopes, 'requested')
   const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null
   if (expiresAt && expiresAt.getTime() <= Date.now())
     throw new ValidationError('VALIDATION_ERROR', 'Choose a future expiry date')
@@ -100,7 +114,7 @@ export async function rotate(auth: ApiAuthContext, id: string, headers: Headers)
   // Scope sets are immutable, and the domain rechecks role, kind and expiry
   // under the key's row lock before replacing the old credential.
   const key = await keyInfo(id)
-  assertDelegates(auth, key.scopes)
+  assertDelegates(auth, key.scopes, 'stored')
   const result = await rotateApiKey(key.id, workspace(auth))
   await audit(auth, headers, result.apiKey, 'api_key.rotated')
   return { ...result.apiKey, secret: result.plainTextKey }
@@ -112,7 +126,7 @@ export async function changeRole(
   headers: Headers
 ) {
   const key = await keyInfo(id)
-  assertDelegates(auth, key.scopes)
+  assertDelegates(auth, key.scopes, 'stored')
   const result = await setWorkspaceKeyRole(
     key.id,
     input.roleId as RoleId,
@@ -124,7 +138,11 @@ export async function changeRole(
 }
 export async function revoke(auth: ApiAuthContext, id: string, headers: Headers) {
   const key = await keyInfo(id)
+  const actor =
+    key.kind === 'workspace' && key.id === auth.apiKey.id
+      ? await snapshotAuditActorRole(apiKeyAuditActor(auth))
+      : undefined
   await revokeApiKey(key.id)
-  await audit(auth, headers, key, 'api_key.revoked')
+  await audit(auth, headers, key, 'api_key.revoked', actor)
   return { id: key.id, revoked: true }
 }

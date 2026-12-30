@@ -32,11 +32,14 @@ export function helpCenterApiAccess(auth: ApiAuthContext): HelpCenterApiAccess {
   return { auth, manages: apiKeyHolds(auth, PERMISSIONS.HELP_CENTER_MANAGE) }
 }
 
-const closed = (what: string) =>
+const closed = (auth: ApiAuthContext, what: string) =>
   new ForbiddenError(
     'FORBIDDEN',
     `Requires the '${PERMISSIONS.HELP_CENTER_MANAGE}' permission to use ${what}`
-  )
+  ).requiring({
+    permission: PERMISSIONS.HELP_CENTER_MANAGE,
+    scope: auth.permissions.has(PERMISSIONS.HELP_CENTER_MANAGE) ? 'write:article' : undefined,
+  })
 
 /**
  * Refuse an article the key may not see: 404 when there is no such article,
@@ -53,7 +56,7 @@ export async function assertArticleOpenToKey(
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error
     await getArticleById(articleId)
-    throw closed('an article that is not published to everyone')
+    throw closed(access.auth, 'an article that is not published to everyone')
   }
 }
 
@@ -71,6 +74,6 @@ export async function assertCategoryOpenToKey(
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error
     await getCategoryById(categoryId)
-    throw closed('a category that is not public')
+    throw closed(access.auth, 'a category that is not public')
   }
 }

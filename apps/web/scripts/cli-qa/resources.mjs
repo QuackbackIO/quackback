@@ -3,7 +3,7 @@ import { readFile, stat, appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { articleBatch } from './scale-inputs.mjs'
 
-export { oplimits } from './plan-choices.mjs'
+export { oplimits, oprolelimits } from './plan-choices.mjs'
 export { opreviews } from './reviews.mjs'
 
 export async function opfeedback({ check, cli, api, boardId, authorId, tagId, file, sql }) {
@@ -26,7 +26,7 @@ export async function opfeedback({ check, cli, api, boardId, authorId, tagId, fi
     ]
     const preview = await cli([...args, '--dry-run'], { key: null })
     assert.equal(preview.meta.sent, false)
-    assert.ok(!JSON.stringify(preview).includes('keyboard'))
+    assert.equal(preview.data.body.content, 'Support **keyboard** navigation. ')
     assert.equal((await cli(args, { code: 3 })).error.code, 'confirmation_required')
     const post = await write(...args)
     assert.ok(post.id.startsWith('post_'))
@@ -698,11 +698,11 @@ export async function opaccess({ check, cli, api, authorId, accessMember }) {
       assert.equal(status.data.permissionHeld, true)
       assert.equal(status.data.scopeHeld, false)
       assert.equal((await run('access', 'explain', 'roles', 'create')).status, 'eligible')
-      const deniedBilling = await cli(['access', 'explain', 'billing', 'upgrade'], {
+      const deniedBilling = await cli(['access', 'explain', 'billing', 'status'], {
         key: 'access',
         code: 3,
       })
-      assert.equal(deniedBilling.data.scope, 'write:billing')
+      assert.equal(deniedBilling.data.scope, 'read:billing')
       assert.equal(deniedBilling.data.scopes[0].held, false)
       await cli(['access', 'explain', 'unknown', 'missing'], { code: 2 })
       await cli(['access', 'check', 'missing.permission'], { key: 'access', code: 2 })
@@ -947,6 +947,14 @@ export async function opkeys({ check, cli, api }) {
       await execute('keys', 'revoke', id)
       await asKey(rotated, ['boards', 'list'], 4)
       assert.ok(!(await run('keys', 'list')).data.some((row) => row.id === id))
+
+      const temporary = await execute(...args, 'read:feedback')
+      const token = await secret(temporary)
+      const revoke = ['api', 'delete', '/me/key']
+      assert.equal((await asKey(token, revoke, 3)).error.code, 'confirmation_required')
+      const result = await asKey(token, [...revoke, '--yes'])
+      assert.deepEqual(result.data, { id: temporary.data.id, revoked: true })
+      await asKey(token, ['boards', 'list'], 4)
     }
   )
 }
@@ -3208,12 +3216,12 @@ export async function opcheck({ cli, check, sql }) {
         )
       )
       assert.equal(current.find((c) => c.command === 'roles create').status, 'eligible')
-      assert.equal(current.find((c) => c.command === 'billing upgrade').status, 'denied')
-      assert.deepEqual(current.find((c) => c.command === 'billing upgrade').missing, [
-        'write:billing',
+      assert.equal(current.find((c) => c.command === 'billing status').status, 'denied')
+      assert.deepEqual(current.find((c) => c.command === 'billing status').missing, [
+        'read:billing',
       ])
       assert.match(
-        current.find((c) => c.command === 'billing upgrade').restriction,
+        current.find((c) => c.command === 'billing status').restriction,
         /Cloud billing is unavailable/
       )
       assert.equal(current.find((c) => c.command === 'roles create').restriction, null)
@@ -3248,7 +3256,7 @@ export async function opcheck({ cli, check, sql }) {
       assert.equal((await explain('docs', 3, 'import', 'plan', 'posts')).status, 'denied')
       assert.equal((await explain('admin', 0, 'import', 'apply', 'posts')).status, 'conditional')
       await cli(['access', 'explain', 'settings', 'plan', 'unknown'], { key: null, code: 2 })
-      await cli(['access', 'explain', 'billing', 'upgrade', 'posts'], { key: null, code: 2 })
+      await cli(['access', 'explain', 'billing', 'status', 'posts'], { key: null, code: 2 })
       const [row] =
         await sql`select (select count(*) from import_runs)+(select count(*) from audit_log where event_type='settings.applied') as n`
       assert.equal(Number(row.n), 0)

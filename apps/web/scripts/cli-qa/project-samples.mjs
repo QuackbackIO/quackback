@@ -46,8 +46,10 @@ nav:
   - Home: index.md
   - Details: details.tmp.md
 `,
-    'manual/index.md': '# Start\n\nTry [this](details.tmp.md).\n',
-    'manual/details.tmp.md': '# Details\n\nGo [back](index.md).\n',
+    'manual/index.md':
+      '# Start\n\n## Overview & Info\n\n## Overview Info\n\nTry [this](details.tmp.md#faq-tips_1).\n',
+    'manual/details.tmp.md':
+      '# Details\n\n## FAQ & Tips\n\n## FAQ Tips\n\nGo [back](index.md#overview-info).\n',
     'manual/internal.tmp.md': omit,
     'manual/proposals/prototype.md': omit,
     'manual/.local/secrets.md': omit,
