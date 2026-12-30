@@ -31,7 +31,7 @@ test('root help groups every command once and introduces daily tasks before the 
   assert.doesNotMatch(help, /Other commands/)
   const start = help.slice(0, help.indexOf('Options:'))
   for (const example of [
-    'quackback auth login',
+    'quackback auth login --store file',
     'quackback auth login --url "$WORKSPACE_URL"',
     'quackback posts list --sort votes --limit 5',
     'quackback inbox list --limit 5',
@@ -41,7 +41,7 @@ test('root help groups every command once and introduces daily tasks before the 
   const groups = new Set((await cli(['commands'])).data.map((c) => c.path[0]))
   const directory = help.slice(help.indexOf('Find commands and connect'))
   const names = [...directory.matchAll(/^  ([a-z-]+)(?:\s|$)/gm)].map((match) => match[1])
-  assert.deepEqual(names.sort(), [...groups, 'help'].sort())
+  assert.deepEqual(names.sort(), [...groups].sort())
   assert.match(directory, /Feedback and roadmaps\n(?: [^\n]*\n)*  posts /)
   assert.match(directory, /Support\n(?: [^\n]*\n)*  tickets /)
   assert.match(directory, /Service status\n(?: [^\n]*\n)*  status /)
@@ -49,7 +49,7 @@ test('root help groups every command once and introduces daily tasks before the 
 
 test('everyday write examples preview the documented requests without a connection', async (t) => {
   const { cli } = await sandbox(t)
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
   const section = readme.split('## Everyday tasks\n')[1].split('## Find and read records\n')[0]
   assert.match(section, /UTC timestamp ending in `Z`/)
   const suffix = '_01h455vb4pex5vsknk084sn02q'
@@ -109,7 +109,12 @@ test('nested help and typo corrections only print registered names', async (t) =
   const group = (await cli(['commands', 'posts'])).data
   const all = (await cli(['commands'])).data
   assert.deepEqual(
-    group.map(({ path, description, effect }) => ({ path, description, effect })),
+    group.map(({ path, description, effect, stability }) => ({
+      path,
+      description,
+      effect,
+      stability,
+    })),
     all.filter((c) => c.path[0] === 'posts')
   )
   for (const verb of [
