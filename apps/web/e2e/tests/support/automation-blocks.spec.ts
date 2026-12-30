@@ -434,15 +434,12 @@ test(
         await setScopeAttribute(conversationId, key, 'TEAM-1')
         await page.locator('input:visible').last().fill('CUST-2')
         await page.getByRole('button', { name: 'Submit' }).click()
-        // The refused write stops the run before it can confirm the wrong order.
-        const run = await waitForRun(conversationId, workflowId, 'interrupted')
-        const failures = (await runEventKinds(run.id)).filter((kind) =>
-          kind.startsWith('action_failed:')
-        )
-        expect(failures).toEqual(['action_failed:set_attribute'])
-        expect((await messagesOf(conversationId)).map((message) => message.content)).not.toContain(
-          `Moving on ${marker}`
-        )
+        // The teammate's value stays, and the customer's answer does not end the run.
+        const run = await waitForRun(conversationId, workflowId, 'done')
+        await expect(page.getByText(`Moving on ${marker}`)).toBeVisible()
+        expect(
+          (await runEventKinds(run.id)).filter((kind) => kind.startsWith('action_failed'))
+        ).toEqual([])
         expect(await attributeOf(conversationId, key)).toMatchObject({
           v: 'TEAM-1',
           src: 'teammate',
