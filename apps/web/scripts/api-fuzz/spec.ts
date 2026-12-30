@@ -11,10 +11,10 @@ import '@/lib/server/domains/api/schemas'
 
 /**
  * Operations the fuzz run leaves alone, as `<METHOD|*> <path pattern>`. They
- * change the workspace under the run (its settings, its people), reach out to
- * addresses the fuzzer invents, or need a service the job does not start
- * (object storage). The pattern is a regular expression matched against the
- * whole path.
+ * change the workspace under the run (its settings, its people), revoke the
+ * key the run signs in with, reach out to addresses the fuzzer invents, or
+ * need a service the job does not start (object storage). The pattern is a
+ * regular expression matched against the whole path.
  */
 const NOT_FUZZED = [
   '* /setup',
@@ -24,6 +24,7 @@ const NOT_FUZZED = [
   'POST /status/(components|services)',
   'PATCH /status/(components|services)/\\{[a-zA-Z]+\\}',
   '* /files',
+  'DELETE /me/key',
   'PATCH /(principals|members|users)/\\{principalId\\}',
   'DELETE /(principals|members|users)/\\{principalId\\}',
 ]
@@ -40,7 +41,7 @@ const rules = NOT_FUZZED.map((line) => {
 })
 
 const spec = JSON.parse(JSON.stringify(generateOpenAPISpec())) as {
-  paths: Record<string, Record<string, unknown>>
+  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>
 }
 
 let kept = 0
@@ -54,6 +55,9 @@ for (const [path, operations] of Object.entries(spec.paths)) {
       delete operations[method]
       left++
     } else {
+      // The HTTP server answers a generated URL past its own size limit, before
+      // the API sees the request.
+      operations[method].responses['431'] = { description: 'Request header fields too large' }
       kept++
     }
   }
