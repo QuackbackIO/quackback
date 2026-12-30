@@ -190,8 +190,8 @@ test.describe('AI knowledge documents', { tag: '@isolated' }, () => {
     { tag: '@core' },
     async ({ page, asPerson, marker }) => {
       await withSettings(hcLanguages({}), async () => {
-        // Read a thread before the Agent first answers. The inbox must also
-        // recognise the new author when it loads the customer's saved reply.
+        // Open another thread first, then use the same inbox to check the
+        // Agent's saved reply and its sources in the new conversation.
         const admin = await asPerson('admin')
         const prior = await seedConv(`Delivery times ${marker}`)
         await openInboxThread(admin, prior.conversationId)
