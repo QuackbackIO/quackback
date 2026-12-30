@@ -1,16 +1,16 @@
 /**
  * Workflows as an admin manages them, and the guards that decide whether a
- * workflow runs: the workflows page, create/publish/pause/delete, first-match
- * order, templates, the abandoned-journey card, the automated-actor loop
+ * workflow runs: the workflows page, create/publish/pause/delete,
+ * templates, the abandoned-journey card, the automated-actor loop
  * guard, audience, ticket triggers, manual runs, run history and macros.
- * Journeys WFL-01..85 (e2e-plan section 9).
+ * Journeys WFL-01..86 (e2e-plan section 9).
  *
  * Workflows made by scripts are scoped to the test's own conversations and
  * deleted afterwards; workflows made in the UI are deleted in the UI.
  */
 import { waitForHydration } from '../../utils/helpers'
 import { toUuid } from '@quackback/ids'
-import type { Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { supportDb, pollFor } from '../../support/db'
 import {
@@ -28,6 +28,7 @@ import {
   openInboxThread,
   runEventKinds,
   runsFor,
+  waitForDispatch,
   waitForRun,
   widgetStartConversation,
   withWorkflows,
@@ -181,6 +182,33 @@ test(
   }
 )
 
+// Keep dispatch enabled even when the workflow under test was the last live one.
+async function expectInactive(request: APIRequestContext, id: string, from: string, text: string) {
+  await withWorkflows(
+    [
+      {
+        name: `Control ${text}`,
+        class: 'background',
+        triggerType: 'message.created',
+        live: true,
+        graph: markerChain(text, [
+          { id: 'note', type: 'action', action: { type: 'add_note', body: 'Check this request' } },
+        ]),
+      },
+    ],
+    async ([control]) => {
+      const chat = await emailConversation(request, from, text)
+      await waitForDispatch(chat, 'message.created', 'succeeded', text)
+      expect((await runsFor(chat, control)).map((r) => r.state)).toEqual(['done'])
+      expect(
+        (await messagesOf(chat)).filter((m) => m.content === 'Check this request')
+      ).toMatchObject([{ is_internal: true }])
+      expect(await runsFor(chat, id)).toHaveLength(0)
+      expect((await conversationRow(chat)).priority).toBe('none')
+    }
+  )
+}
+
 test(
   'WFL-07 publish, pause and resume from the list: pause stops new runs at once',
   { tag: '@core' },
@@ -208,27 +236,15 @@ test(
         `${marker}-1@customers.example`,
         `One ${marker}`
       )
-      await waitForRun(first, id, 'done')
+      await waitForDispatch(first, 'message.created', 'succeeded', `One ${marker}`)
+      expect((await runsFor(first, id)).map((r) => r.state)).toEqual(['done'])
+      expect((await conversationRow(first)).priority).toBe('high')
 
       await rowAction(admin, name, 'Pause')
       await expect
         .poll(async () => (await workflowStatus(id)).status, { timeout: 10_000 })
         .toBe('paused')
-      const second = await emailConversation(
-        request,
-        `${marker}-2@customers.example`,
-        `Two ${marker}`
-      )
-      // Give the dispatch a moment: it must not start a run.
-      await pollFor('the second message dispatched', async () => {
-        const [job] =
-          await supportDb()`SELECT status FROM job_queue WHERE queue = 'workflow-dispatch'
-        AND status = 'succeeded' AND created_at > now() - interval '1 minute' LIMIT 1`
-        return job ?? null
-      })
-      await admin.waitForTimeout(3_000)
-      expect(await runsFor(second, id)).toHaveLength(0)
-      expect((await conversationRow(second)).priority).toBe('none')
+      await expectInactive(request, id, `${marker}-2@customers.example`, `Two ${marker}`)
 
       await rowAction(admin, name, 'Set live')
       await expect
@@ -239,7 +255,9 @@ test(
         `${marker}-3@customers.example`,
         `Three ${marker}`
       )
-      await waitForRun(third, id, 'done')
+      await waitForDispatch(third, 'message.created', 'succeeded', `Three ${marker}`)
+      expect((await runsFor(third, id)).map((r) => r.state)).toEqual(['done'])
+      expect((await conversationRow(third)).priority).toBe('high')
     } finally {
       deleteWorkflow(id)
     }
@@ -260,83 +278,195 @@ test(
         { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'high' } },
       ]),
     })
-    const before = await emailConversation(
-      request,
-      `${marker}-1@customers.example`,
-      `Before ${marker}`
-    )
-    const run = await waitForRun(before, id, 'done')
+    try {
+      const before = await emailConversation(
+        request,
+        `${marker}-1@customers.example`,
+        `Before ${marker}`
+      )
+      await waitForDispatch(before, 'message.created', 'succeeded', `Before ${marker}`)
+      const [run] = await runsFor(before, id)
+      expect(run.state).toBe('done')
+      expect((await conversationRow(before)).priority).toBe('high')
 
-    const admin = await asPerson('admin')
-    await admin.goto(WORKFLOWS_URL)
-    await rowAction(admin, name, 'Delete')
-    await admin.getByRole('button', { name: 'Delete workflow' }).click()
-    await expect(workflowRow(admin, name)).toBeHidden({ timeout: 10_000 })
-    await expect
-      .poll(async () => (await workflowStatus(id)).deleted_at, { timeout: 10_000 })
-      .not.toBeNull()
+      const admin = await asPerson('admin')
+      await admin.goto(WORKFLOWS_URL)
+      await rowAction(admin, name, 'Delete')
+      await admin.getByRole('button', { name: 'Delete workflow' }).click()
+      await expect(workflowRow(admin, name)).toBeHidden({ timeout: 10_000 })
+      await expect
+        .poll(async () => (await workflowStatus(id)).deleted_at, { timeout: 10_000 })
+        .not.toBeNull()
 
-    const after = await emailConversation(
-      request,
-      `${marker}-2@customers.example`,
-      `After ${marker}`
-    )
-    await admin.waitForTimeout(3_000)
-    expect(await runsFor(after, id)).toHaveLength(0)
-    // History survives the delete.
-    expect(await runsFor(before, id)).toHaveLength(1)
-    await expect.poll(() => runEventKinds(run.id), { timeout: 10_000 }).toContain('completed')
+      await expectInactive(request, id, `${marker}-2@customers.example`, `After ${marker}`)
+      // History survives the delete.
+      expect(await runsFor(before, id)).toHaveLength(1)
+      expect(await runEventKinds(run.id)).toEqual(['started', 'completed'])
+    } finally {
+      if (!(await workflowStatus(id)).deleted_at) deleteWorkflow(id)
+    }
   }
 )
 
 test(
-  'WFL-09 with two live workflows on one trigger only the first in order runs; reordering flips it',
+  'WFL-86 build and preview a chat workflow, then continue or stop after a failed ticket step',
   { tag: '@core' },
-  async ({ request, marker }) => {
-    const action = (priority: string) => [
-      { id: 'p', type: 'action', action: { type: 'set_priority', priority } },
-    ]
-    await withWorkflows(
-      [
-        {
-          name: `First ${marker}`,
-          class: 'customer_facing',
-          triggerType: 'message.created',
-          sortOrder: 1,
-          live: true,
-          graph: markerChain(marker, action('low')),
-        },
-        {
-          name: `Second ${marker}`,
-          class: 'customer_facing',
-          triggerType: 'message.created',
-          sortOrder: 2,
-          live: true,
-          graph: markerChain(marker, action('urgent')),
-        },
-      ],
-      async ([first, second]) => {
-        const one = await emailConversation(
-          request,
-          `${marker}-1@customers.example`,
-          `One ${marker}`
-        )
-        await waitForRun(one, first, 'done')
-        expect(await runsFor(one, second)).toHaveLength(0)
-        expect((await conversationRow(one)).priority).toBe('low')
+  async ({ asPerson, browser, marker }) => {
+    test.setTimeout(120_000)
+    const admin = await asPerson('admin')
+    admin.setDefaultTimeout(15_000)
+    const button = (name: string) => admin.getByRole('button', { name, exact: true })
+    const canvas = admin.getByRole('region', { name: 'Workflow canvas' })
+    const panel = admin.getByRole('complementary')
+    const trigger = canvas.locator('[data-step-id="trigger"]')
+    const lanes = canvas.locator('.wf-lane')
+    const invoice = lanes.nth(0)
+    const delivery = lanes.nth(1)
+    const opening = 'Thanks for your question.'
+    const billing = 'We can help with your invoice.'
+    const shipping = 'We will check the delivery date.'
+    const revised = 'We will send a copy of your invoice.'
+    const question = `Check my delivery ${marker}`
+    const name = `Order help ${marker}`
+    const choose = async (label: string, value: string) => {
+      await panel.getByRole('combobox', { name: label, exact: true }).click()
+      await admin.getByRole('option', { name: value, exact: true }).click()
+    }
+    const messageRule = async (value: string) => {
+      await admin.getByRole('option', { name: 'Message body', exact: true }).click()
+      await panel.getByPlaceholder('Text to match').fill(value)
+    }
+    const addStep = async (where: Locator, step: string) => {
+      await where.getByRole('button', { name: 'Add step', exact: true }).click()
+      await panel.getByRole('button', { name: step, exact: true }).click()
+    }
+    const editor = panel.locator('.ProseMirror[contenteditable="true"]')
+    const addMessage = async (where: Locator, text: string) => {
+      await addStep(where, 'Message')
+      await editor.fill(text)
+      await expect(where.getByText(text, { exact: true })).toBeVisible()
+    }
+    const publish = async (action: string) => {
+      await button(action).click()
+      const dialog = admin.getByRole('alertdialog')
+      await expect(dialog).toContainText(name)
+      await dialog.getByRole('button', { name: action, exact: true }).click()
+      await expect(button('Pause')).toBeVisible()
+    }
+    await admin.goto(WORKFLOWS_URL)
+    await waitForHydration(button('New workflow'))
+    await button('New workflow').click()
+    await admin.getByRole('menuitem', { name: 'Create from scratch' }).click()
+    await admin
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Message received/ })
+      .click()
+    await expect(admin).toHaveURL(/\/workflows\/workflow_[a-z0-9]+$/)
+    const id = admin.url().split('/').pop()!
+    try {
+      await saveBuilder(admin, id, name)
+      await trigger.click()
+      await panel.locator('summary').filter({ hasText: 'Everyone' }).click()
+      await panel.getByRole('button', { name: 'Add rule', exact: true }).click()
+      await messageRule(marker)
+      await panel.locator('.wf-advanced > summary').click()
+      const policy = panel.getByRole('combobox', { name: 'If an action fails' })
+      await expect(policy).toHaveText('Stop')
+      await choose('If an action fails', 'Continue')
+      await addMessage(canvas, opening)
+      await addStep(canvas, 'Branch into paths')
+      await invoice.locator('[data-path-key]').click()
+      await panel.getByRole('combobox', { name: 'Choose a field' }).click()
+      await messageRule('invoice')
+      await addMessage(invoice, billing)
+      await canvas.getByRole('button', { name: 'Add path' }).click()
+      await delivery.locator('[data-path-key]').click()
+      await panel.getByRole('combobox', { name: 'Choose a field' }).click()
+      await messageRule('delivery')
+      // The chosen status exists, but a fresh widget chat has no linked ticket.
+      await addStep(delivery, 'Set ticket status')
+      await choose('Choose ticket status', 'Resolved')
+      await addMessage(delivery, shipping)
 
-        // The reorder write: sortOrder is what the manager's drag rewrites.
-        await supportDb()`UPDATE workflows SET sort_order = 3 WHERE id = ${wfUuid(first)}`
-        const two = await emailConversation(
-          request,
-          `${marker}-2@customers.example`,
-          `Two ${marker}`
-        )
-        await waitForRun(two, second, 'done')
-        expect(await runsFor(two, first)).toHaveLength(0)
-        expect((await conversationRow(two)).priority).toBe('urgent')
+      await button('Test').click()
+      await choose('Channel', 'Messenger')
+      await panel.getByRole('textbox', { name: 'Message body' }).fill(question)
+      await button('Run test').click()
+      const receipt = panel.locator('.wf-receipt')
+      await expect(receipt.getByText('Path matched')).toBeVisible()
+      const steps = receipt.getByRole('listitem')
+      await expect(steps).toHaveText([
+        'Message received · Messenger',
+        opening,
+        'Message body contains delivery',
+        'Set ticket status to Resolved',
+        shipping,
+      ])
+      const preview = await steps.allTextContents()
+      await button('Test').click()
+      await publish('Set live')
+
+      const inbox = await asPerson('admin')
+      const chat = async (
+        text: string,
+        replies: string[],
+        outcome: 'continue' | 'stop' | 'invoice'
+      ) => {
+        const customer = await browser.newPage()
+        const conversation = await widgetStartConversation(customer, text)
+        await waitForDispatch(conversation, 'message.created', 'succeeded', text)
+        const runs = await runsFor(conversation, id)
+        expect(runs.map((r) => r.state)).toEqual([outcome === 'stop' ? 'interrupted' : 'done'])
+        expect(await runEventKinds(runs[0].id)).toEqual([
+          'started',
+          'block_sent',
+          ...(outcome === 'invoice' ? [] : ['action_failed:set_ticket_status']),
+          ...(outcome === 'stop' ? [] : ['block_sent', 'completed']),
+        ])
+        const transcript = [text, ...replies]
+        expect(
+          (await messagesOf(conversation)).filter((m) => !m.is_internal).map((m) => m.content)
+        ).toEqual(transcript)
+        await openInboxThread(inbox, conversation)
+        for (const view of [customer, inbox]) {
+          const bubbles = view.locator('[data-message-id]')
+          await expect(bubbles).toHaveCount(transcript.length, { timeout: 15_000 })
+          for (const [index, content] of transcript.entries()) {
+            await expect(bubbles.nth(index).getByText(content, { exact: true })).toBeVisible()
+          }
+        }
+        await customer.close()
       }
-    )
+      await chat(question, [preview[1], preview[4]], 'continue')
+
+      await admin.reload()
+      await waitForHydration(trigger)
+      for (const view of ['Rules', 'Flow']) {
+        await button(view).click()
+        await expect(button(view)).toHaveAttribute('aria-pressed', 'true')
+        await expect(trigger).toContainText('Message received')
+        await expect(canvas.getByText(opening, { exact: true })).toBeVisible()
+        await expect(lanes.locator('.wf-path-label strong')).toHaveText([
+          'Message body contains invoice',
+          'Message body contains delivery',
+          'Otherwise',
+        ])
+        await expect(invoice.locator('.wf-card small')).toHaveText([billing])
+        await expect(delivery.locator('.wf-card small')).toHaveText(['Resolved', shipping])
+      }
+      await invoice.getByText(billing, { exact: true }).click()
+      await editor.fill(revised)
+      await button('Rules').click()
+      await expect(invoice.locator('.wf-card small')).toHaveText([revised])
+      await trigger.click()
+      await expect(policy).toHaveText('Continue')
+      await choose('If an action fails', 'Stop')
+      await publish('Publish changes')
+      await chat(`Another delivery ${marker}`, [opening], 'stop')
+      await chat(`My invoice ${marker}`, [opening, revised], 'invoice')
+    } finally {
+      deleteWorkflow(id)
+    }
   }
 )
 
@@ -676,13 +806,31 @@ test(
           { id: marker, email: customerEmail, name: 'Ida Identified' },
           `Identified ${marker}`
         )
-        await waitForRun(knownConversation, id, 'done')
+        await waitForDispatch(
+          knownConversation,
+          'message.created',
+          'succeeded',
+          `Identified ${marker}`
+        )
+        expect((await runsFor(knownConversation, id)).map((r) => r.state)).toEqual(['done'])
+        expect((await messagesOf(knownConversation)).map((m) => m.content)).toEqual([
+          `Identified ${marker}`,
+          `Known person ${marker}`,
+        ])
         await expect(widget.getByText(`Known person ${marker}`)).toBeVisible({ timeout: 20_000 })
 
         // Anonymous: synthetic email only, so the audience never matches.
         const anon = await (await browser.newContext()).newPage()
         const anonConversation = await widgetStartConversation(anon, `Anonymous ${marker}`)
-        await anon.waitForTimeout(4_000)
+        await waitForDispatch(
+          anonConversation,
+          'message.created',
+          'succeeded',
+          `Anonymous ${marker}`
+        )
+        expect((await messagesOf(anonConversation)).map((m) => m.content)).toEqual([
+          `Anonymous ${marker}`,
+        ])
         expect(await runsFor(anonConversation, id)).toHaveLength(0)
         await expect(anon.getByText(`Known person ${marker}`)).toHaveCount(0)
       }

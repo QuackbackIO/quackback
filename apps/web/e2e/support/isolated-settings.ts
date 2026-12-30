@@ -22,6 +22,7 @@ import { ISOLATED } from './automation'
 /** The settings columns these helpers may flip (all JSON stored as text). */
 export type SettingsColumn =
   | 'feature_flags'
+  | 'tier_limits'
   | 'widget_config'
   | 'portal_config'
   | 'help_center_config'

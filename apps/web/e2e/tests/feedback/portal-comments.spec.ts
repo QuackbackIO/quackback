@@ -65,7 +65,7 @@ function renderedCommentIds(page: import('@playwright/test').Page): Promise<stri
 test.describe('portal comments', () => {
   test(
     'FBP-C-28 a retry after a lost confirmation leaves one comment and counts it once',
-    { tag: '@nightly' },
+    { tag: '@core' },
     async ({ browser, marker }) => {
       const board = await createBoard(marker)
       const post = await seedPost(board, { title: marker + ' retry' })

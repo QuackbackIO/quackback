@@ -2,9 +2,10 @@
  * The workspace export: one run at a time across the workspace, so it runs
  * with no other test starting one.
  *
- * Journeys: FBA-X-03
+ * Journeys: FBA-X-03, FBA-X-04
  */
 import { test, expect } from '../../support/fixtures'
+import { createRole } from '../../support/access'
 import { personApi } from '../../support/server-fns'
 import { supportDb, pollFor } from '../../support/db'
 import { makeBoard, makePost, uuid } from '../../product/feedback-admin'
@@ -101,6 +102,23 @@ test(
     const refused = await lead.get(`/api/export/runs/${runId}/download`, { maxRedirects: 0 })
     expect(refused.status()).toBe(403)
     await lead.dispose()
+    await api.dispose()
+  }
+)
+
+test(
+  'FBA-X-04 managing settings alone cannot start a workspace export',
+  { tag: '@core' },
+  async ({ marker, newTeammate, playwright }) => {
+    const roleKey = await createRole(marker, ['settings.manage'])
+    const mate = await newTeammate({ roleKey })
+    const api = await mate.api(playwright)
+    const res = await api.post('/api/export/workspace')
+    expect(res.status()).toBe(403)
+    expect(await res.json()).toEqual({ error: 'You need permission to export the full workspace.' })
+    const runs = await supportDb()`SELECT id FROM export_runs
+      WHERE initiated_by_principal_id = ${uuid(mate.principalId)}`
+    expect(runs).toEqual([])
     await api.dispose()
   }
 )
