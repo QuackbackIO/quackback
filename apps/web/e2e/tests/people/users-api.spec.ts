@@ -4,7 +4,7 @@
  *
  * Journeys: PPL-U-39, PPL-U-45, PPL-U-46, PPL-U-47, PPL-U-57, PPL-U-59,
  * PPL-U-60, PPL-U-61, PPL-U-64, PPL-U-65, PPL-U-66, PPL-U-69, PPL-U-70,
- * PPL-U-72
+ * PPL-U-72, PPL-U-76
  */
 import { generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
@@ -12,6 +12,7 @@ import { supportDb } from '../../support/db'
 import { createRole } from '../../support/access'
 import { apiFor, createKey, expectJson } from '../../support/api-client'
 import { supportEnv } from '../../support/env'
+import { createSegment } from '../../product/people-segments'
 import {
   DELETED_USER_PRINCIPAL,
   auditRows,
@@ -25,6 +26,7 @@ import {
   seedLead,
   seedUserAttribute,
   userRow,
+  usersUrl,
   uuid,
 } from '../../product/people'
 
@@ -66,6 +68,49 @@ test.describe('blocking: refusals', () => {
 })
 
 test.describe('people permissions', () => {
+  test(
+    'PPL-U-76 people.view alone reveals no segment in the directory, profile or CSV',
+    { tag: '@core' },
+    async ({ browser, playwright, marker, newTeammate }) => {
+      const admin = await personApi(playwright, 'admin')
+      const person = await portalUserRow(marker)
+      const segment = await createSegment(admin, { name: `Private ${marker}`, type: 'manual' })
+      const target = { principalId: person.principalId }
+      await mustCall(admin, 'assignUsersToSegmentFn', {
+        segmentId: segment.id,
+        principalIds: [person.principalId],
+      })
+      const roleKey = await createRole(marker, ['people.view'])
+      const mate = await newTeammate({ roleKey })
+      const reader = await mate.api(playwright)
+      for (const api of [admin, reader]) {
+        const segments = api === admin ? [{ id: segment.id, name: segment.name }] : []
+        const directory = await mustCall(api, 'listPortalUsersFn', { search: person.email })
+        expect(directory).toMatchObject({ total: 1, items: [{ ...target, segments }] })
+        const detail = await mustCall(api, 'getPortalUserFn', target)
+        expect(detail).toMatchObject({ ...target, segments })
+
+        const csv = await api.get(`/api/export/users?search=${encodeURIComponent(person.email)}`)
+        expect(csv.status()).toBe(200)
+        const lines = (await csv.text()).trim().split('\n')
+        expect(lines).toHaveLength(2)
+        expect(lines[0].split(',')[4]).toBe('segments')
+        const columns = lines[1].split(',').map((v) => v.replace(/^"|"$/g, ''))
+        expect(columns[1]).toBe(person.email)
+        expect(columns[4]).toBe(api === admin ? segment.name : '')
+      }
+      const denied = await refusedCall(reader, 'listPortalUsersFn', { segmentIds: [segment.id] })
+      expect(denied.code).toBe('SEGMENT_VIEW_REQUIRED')
+
+      const page = await mate.newPage(browser)
+      await page.goto(usersUrl({ search: person.email, selected: person.principalId }))
+      await expect(page.getByRole('heading', { name: person.name, exact: true })).toBeVisible()
+      await expect(page.getByText(segment.name, { exact: true })).toHaveCount(0)
+      await reader.dispose()
+      await admin.dispose()
+    }
+  )
+
   test(
     'PPL-U-46 a people.view-only teammate reads people but every people write is refused',
     { tag: '@core' },
