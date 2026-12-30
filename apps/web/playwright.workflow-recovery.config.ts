@@ -5,6 +5,7 @@ import { supportEnv } from './e2e/support/env'
 // Use the support suite's reversible settings baseline in this single-worker
 // project. RecoveryApp checks the database and port before applying it.
 process.env.E2E_SUPPORT_ISOLATED = '1'
+process.env.E2E_WORKFLOW_RECOVERY = '1'
 
 // Run separately on the isolated support runner. The worker must be the only
 // process serving this workspace, including while a timer is in flight.
