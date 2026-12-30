@@ -70,7 +70,9 @@ function prepareEvent<P>(def: EventDefinition<P>, input: EmitInput<P>) {
     actorType: input.actor.type,
     actorId: input.actor.id ?? null,
     payload: payload as unknown as Record<string, unknown>,
-    context: context as unknown as Record<string, unknown>,
+    // A webhook can subscribe while this transaction waits for a lock. Keep
+    // the write time private and leave occurred_at at the transaction start.
+    context: sql`${JSON.stringify(context)}::jsonb || jsonb_build_object('writtenAt', clock_timestamp())`,
     schemaVersion: def.version,
     dedupeKey: input.dedupeKey ?? null,
     dispatchOwner: 'job' as const,
