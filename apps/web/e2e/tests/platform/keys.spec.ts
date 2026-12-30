@@ -899,7 +899,7 @@ test.describe('Error envelope, pagination and repeats', () => {
                           VALUES (${toUuid(id)}, ${`Co ${n} ${marker}`}, 'api')`
         companies.push(id)
       }
-      const walk = async (base: string, field: string) => {
+      const walk = async (base: string, field: string, insert?: () => Promise<string>) => {
         const seen: string[] = []
         let cursor: string | null = null
         for (let i = 0; i < 10; i++) {
@@ -912,18 +912,47 @@ test.describe('Error envelope, pagination and repeats', () => {
             return seen
           }
           cursor = body.meta.pagination.cursor
+          expect(cursor).toBeTruthy()
+          if (i === 0 && insert) {
+            const added = await insert()
+            const first = await expectJson(await owner.api.get(url), 200)
+            expect(first.data.map((row: Wire) => row[field])).toEqual([added, seen[0]])
+          }
         }
         throw new Error(`${base} never ended`)
       }
       const postIds = await walk(
         `/api/v1/posts?search=${encodeURIComponent(marker)}&boardId=${board}`,
-        'id'
+        'id',
+        () => makePost(owner.api, board, `Later ${marker}`)
       )
-      expect(postIds.sort()).toEqual([...posts].sort())
-      const userIds = await walk(`/api/v1/users?search=${marker}`, 'principalId')
-      expect(userIds.sort()).toEqual([...users].sort())
-      const companyIds = await walk(`/api/v1/companies?search=${marker}`, 'id')
-      expect(companyIds.sort()).toEqual([...companies].sort())
+      expect(postIds).toEqual([...posts].reverse())
+      const companyIds = await walk(`/api/v1/companies?search=${marker}`, 'id', async () => {
+        const id = generateId('company')
+        await supportDb()`INSERT INTO companies (id, name, source)
+                          VALUES (${toUuid(id)}, ${`Co 0 ${marker}`}, 'api')`
+        return id
+      })
+      expect(companyIds).toEqual(companies)
+
+      const directory = `/api/v1/users?search=${marker}`
+      const first = await expectJson(await owner.api.get(`${directory}&limit=2`), 200)
+      expect(first.meta.pagination.hasMore).toBe(true)
+      expect(first.meta.pagination.cursor).toBeTruthy()
+      expect(first.data.map((row: Wire) => row.principalId)).toEqual(users.slice(-2).reverse())
+      const added = await identify(owner.api, `${marker}-6@customers.example`)
+      const stale = await expectJson(
+        await owner.api.get(
+          `${directory}&strictCursor=true&limit=2&cursor=${first.meta.pagination.cursor}`
+        ),
+        400
+      )
+      expect(stale.error).toEqual({
+        code: 'INVALID_CURSOR',
+        message: 'The cursor is no longer available. Restart the list.',
+      })
+      const userIds = await walk(`${directory}&strictCursor=true`, 'principalId')
+      expect(userIds).toEqual([added.principalId, ...users.reverse()])
 
       // A garbage users cursor restarts at the first page.
       const page1 = await expectJson(

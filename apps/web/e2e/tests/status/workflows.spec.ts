@@ -3,7 +3,7 @@
  * real checked monitor, checked by the prober on the monitor fake target,
  * posting to a Slack channel the provider fake answers.
  *
- * Journeys: STA-W-01.
+ * Journeys: STA-W-01, STA-W-02.
  *
  * The channel is this test's own and is mapped to no event, so the only
  * message in it is the workflow's: the step itself is the authority to send.
@@ -14,15 +14,23 @@ import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { callServerFn, personApi } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
+import { waitForWorkflowDispatch } from '../../support/sla-csat'
 import { monitorTarget } from '../../support/monitor-target-client'
 import { connectIntegration, fakeProvider } from '../../support/fake-provider-client'
 import {
   createMonitor,
+  runEscalation,
   deleteMadeMonitors,
   waitForOpenDowntime,
   waitForState,
 } from '../../product/monitors'
-import { deleteMadeIncidents } from '../../product/status'
+import {
+  deleteMadeIncidents,
+  downtimeRow,
+  must,
+  openAdmin,
+  publicSnapshot,
+} from '../../product/status'
 
 // A monitor needs a few checks to go Up, then Down: allow two minutes.
 test.describe.configure({ timeout: 120_000 })
@@ -103,6 +111,63 @@ test(
       )
     } finally {
       await callServerFn(admin, 'deleteWorkflowFn', { id: workflowId })
+    }
+  }
+)
+
+test(
+  'STA-W-02 a workflow snoozes a monitor incident until the new posting time',
+  { tag: '@core' },
+  async ({ request, marker, asPerson, page }) => {
+    const monitor = await createMonitor(admin, marker)
+    const { id } = await must<{ id: string }>(admin, 'createWorkflowFn', {
+      name: `${marker} defer posting`,
+      class: 'background',
+      triggerType: 'status.monitor_down',
+      triggerSettings: { status: { monitorIds: [monitor.id] } },
+      graph: {
+        nodes: [
+          { id: 'start', type: 'trigger' },
+          { id: 'hold', type: 'action', action: { type: 'snooze_status_incident', minutes: 45 } },
+        ],
+        edges: [{ from: 'start', to: 'hold' }],
+      },
+    })
+    try {
+      await must(admin, 'setWorkflowStatusFn', { id, status: 'live' })
+      await waitForState(admin, monitor.id, 'up')
+      await monitorTarget.script(monitor.key, { status: 503 })
+      const down = await waitForOpenDowntime(monitor.id)
+      await waitForWorkflowDispatch(down.id, 'status.monitor_down')
+      const runs = await supportDb()<{ state: string; started_at: Date; ended_at: Date }[]>`
+        SELECT state, started_at, ended_at FROM workflow_runs
+        WHERE workflow_id = ${toUuid(id as `workflow_${string}`)}`
+      expect(runs).toMatchObject([{ state: 'done' }])
+      const row = await downtimeRow(down.id)
+      expect(row.snoozed_until).not.toBeNull()
+      const until = row.snoozed_until!
+      expect(row).toMatchObject({ state: 'not_posted', post_at: until, snoozed_by: null })
+      const snoozedAt = until.getTime() - 45 * 60_000
+      expect(snoozedAt).toBeGreaterThanOrEqual(runs[0].started_at.getTime())
+      expect(snoozedAt).toBeLessThanOrEqual(runs[0].ended_at.getTime())
+      const ui = await asPerson('admin')
+      await openAdmin(ui, `/admin/status/incidents/${down.id}`)
+      await expect(ui.getByText(/^Snoozed until /)).toBeVisible()
+
+      const title = `${monitor.publicName} is down`
+      expect(await runEscalation(request, down.id, new Date(until.getTime() - 1))).toBe('skipped')
+      expect((await downtimeRow(down.id)).incident_id).toBeNull()
+      expect(
+        (await publicSnapshot(request)).activeIncidents.filter((i) => i.title === title)
+      ).toEqual([])
+      expect(await runEscalation(request, down.id, until)).toBe('posted')
+      expect(
+        (await publicSnapshot(request)).activeIncidents.filter((i) => i.title === title)
+      ).toHaveLength(1)
+      await page.goto('/status')
+      await expect(page.getByText(title, { exact: true })).toBeVisible()
+    } finally {
+      await must(admin, 'deleteWorkflowFn', { id })
     }
   }
 )

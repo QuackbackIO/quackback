@@ -7,7 +7,7 @@ import { landscapePng, pasteImageOn } from '../../utils/conversation-images'
 
 test(
   'Creating a post in the inbox waits for a pasted screenshot',
-  { tag: '@nightly' },
+  { tag: '@core' },
   async ({ playwright, asPerson, marker }) => {
     const api = await personApi(playwright, 'admin')
     const board = await makeBoard(api, marker)

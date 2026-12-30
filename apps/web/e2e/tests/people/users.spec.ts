@@ -4,12 +4,16 @@
  *
  * Journeys: PPL-U-01, PPL-U-02, PPL-U-11, PPL-U-14, PPL-U-19, PPL-U-20,
  * PPL-U-21, PPL-U-23, PPL-U-24, PPL-U-26, PPL-U-29, PPL-U-31, PPL-U-32,
- * PPL-U-36, PPL-U-41, PPL-U-42 (smoke), PPL-U-43, PPL-U-75
+ * PPL-U-36, PPL-U-41, PPL-U-42 (smoke), PPL-U-43, PPL-U-75, PPL-U-77
  */
 import type { APIRequestContext } from '@playwright/test'
 import { fromUuid, generateId, isTypeId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
-import { supportDb } from '../../support/db'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { SETTINGS_BASELINE, withSettings } from '../../support/isolated-settings'
+import { mintSessionToken, visitorSend, visitorType } from '../../support/widget-portal'
+import { waitForHydration } from '../../utils/helpers'
 import { emailLogFor, waitForEmailLog } from '../../support/mailpit'
 import {
   DELETED_USER_PRINCIPAL,
@@ -630,6 +634,133 @@ test.describe('removing a person', () => {
       await expect(visitor.getByRole('heading', { name: `Idea ${marker}` })).toBeVisible()
       await expect(visitor.getByText('Deleted user').first()).toBeVisible()
       await visitor.close()
+    }
+  )
+
+  test(
+    'PPL-U-77 removing an editor during a chat send keeps the edits, connection and messages',
+    { tag: ['@core', '@isolated'] },
+    async ({ browser, asPerson, request, marker }) => {
+      test.skip(!ISOLATED, ISOLATED_SKIP)
+      test.setTimeout(60_000)
+      const settings = {
+        ...SETTINGS_BASELINE,
+        portal_config: {
+          ...SETTINGS_BASELINE.portal_config,
+          'features.showPublicEditHistory': true,
+        },
+      }
+      await withSettings(settings, async () => {
+        const sql = supportDb()
+        const board = await seedBoard(marker)
+        const author = await portalUser(browser, marker)
+        const post = await postAs(author.api, board.id, `Original ${marker}`)
+        const comment = await commentAs(author.api, post.id, `First comment ${marker}`)
+        const url = `/b/${board.slug}/posts/${post.id}`
+        const page = await author.context.newPage()
+        await page.goto(url)
+        const actions = page.getByRole('button', { name: 'Post actions' })
+        await waitForHydration(actions)
+        await actions.click()
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+        const title = `Revised ${marker}`
+        await page.getByRole('textbox', { name: 'Post title' }).fill(title)
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(page.getByRole('heading', { name: title })).toBeVisible()
+
+        const thread = page.locator(`[id="comment-${comment.id}"]`)
+        await thread.getByRole('button', { name: 'Edit', exact: true }).first().click()
+        const edited = `Revised comment ${marker}`
+        const editor = thread.getByTestId('edit-comment-editor')
+        await editor.locator('.ProseMirror[contenteditable="true"]').fill(edited)
+        await thread.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(editor).toHaveCount(0)
+        await expect(thread).toContainText(edited)
+
+        const connection = uuid(generateId('integration'))
+        await sql`INSERT INTO integrations (id, integration_type, status, connected_by_principal_id)
+          VALUES (${connection}, ${marker}, 'active', ${author.principalUuid})`
+        try {
+          const token = await mintSessionToken(author.userUuid)
+          const opening = `Question ${marker}`
+          const reply = `More details ${marker}`
+          const { conversation } = await visitorSend(request, token, opening)
+          await page.goto(`/support/${conversation.id}`)
+          await expect(page.getByText(opening)).toBeVisible()
+
+          const admin = await asPerson('admin')
+          await admin.goto(usersUrl({ search: author.email, selected: author.principalId }))
+          const profile = admin.getByRole('heading', { name: author.name, exact: true })
+          await expect(profile).toBeVisible()
+          await admin.getByRole('button', { name: 'More actions' }).click()
+          await admin.getByRole('menuitem', { name: 'Remove from portal' }).click()
+          const dialog = admin.getByRole('alertdialog')
+          const remove = dialog.getByRole('button', { name: 'Remove', exact: true })
+          await expect(remove).toBeVisible()
+
+          // Hold the insert after the sender has locked the chat. Release only
+          // once the removal is waiting on that same sender.
+          await sql.begin(async (gate) => {
+            const [lock] = await gate`SELECT pg_backend_pid() AS pid`
+            await gate`LOCK TABLE conversation_messages IN SHARE MODE`
+            await visitorType(page, reply)
+            const sender = await pollFor('the visitor message insert', async () => {
+              const [writer] = await sql`SELECT pid FROM pg_stat_activity
+                WHERE datname = current_database() AND ${lock.pid} = ANY(pg_blocking_pids(pid))
+                  AND query ILIKE '%insert%conversation_messages%'`
+              return writer
+            })
+            await remove.click()
+            await pollFor('removal to wait on the chat', async () => {
+              const [waiting] = await sql`SELECT pid FROM pg_stat_activity
+                WHERE datname = current_database() AND ${sender.pid} = ANY(pg_blocking_pids(pid))
+                  AND query ILIKE '%update%conversations%'`
+              return waiting
+            })
+          })
+          await expect(dialog).toBeHidden()
+          await expect(profile).toHaveCount(0)
+          const deleted = uuid(DELETED_USER_PRINCIPAL)
+          expect(await sql`SELECT id FROM principal WHERE id = ${author.principalUuid}`).toEqual([])
+          const messages = await sql`SELECT m.content, m.principal_id, c.visitor_principal_id
+            FROM conversation_messages m JOIN conversations c ON m.conversation_id = c.id
+            WHERE c.id = ${uuid(conversation.id)} AND m.sender_type = 'visitor'
+            ORDER BY m.created_at`
+          expect(messages).toEqual(
+            [opening, reply].map((content) => ({
+              content,
+              principal_id: deleted,
+              visitor_principal_id: deleted,
+            }))
+          )
+          const installs = await sql`SELECT status, connected_by_principal_id FROM integrations
+            WHERE id = ${connection}`
+          expect(installs).toEqual([{ status: 'active', connected_by_principal_id: deleted }])
+          const posts = await sql`SELECT editor_principal_id, previous_title FROM post_edit_history
+            WHERE post_id = ${uuid(post.id)}`
+          expect(posts).toEqual([
+            { editor_principal_id: deleted, previous_title: `Original ${marker}` },
+          ])
+          const comments = await sql`SELECT editor_principal_id, previous_content
+            FROM post_comment_edit_history WHERE comment_id = ${uuid(comment.id)}`
+          expect(comments).toEqual([
+            { editor_principal_id: deleted, previous_content: `First comment ${marker}` },
+          ])
+
+          await admin.goto(`/admin/inbox?i=${conversation.id}`)
+          await expect(admin.getByText(opening, { exact: true })).toBeVisible()
+          await expect(admin.getByText(reply, { exact: true }).first()).toBeVisible()
+          await expect(admin.getByText('Deleted user', { exact: true }).first()).toBeVisible()
+
+          await page.goto(url)
+          await expect(page.getByRole('heading', { name: title })).toBeVisible()
+          await expect(thread).toContainText(edited)
+          await expect(thread.getByText('Deleted user', { exact: true })).toBeVisible()
+          await expect(page.getByText('Deleted user', { exact: true })).toHaveCount(2)
+        } finally {
+          await sql`DELETE FROM integrations WHERE id = ${connection}`
+        }
+      })
     }
   )
 
