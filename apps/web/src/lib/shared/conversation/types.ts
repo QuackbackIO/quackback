@@ -220,6 +220,8 @@ export interface ConversationMessageDTO {
    *  pre-existing DTO fixtures across the codebase don't all need updating in
    *  this server-only slice; toMessageDTO always sets it explicitly. */
   block?: WorkflowBlockPayload | null
+  /** A visitor already answered this survey, but its reply is no longer visible. */
+  surveyAnswered?: true
   /** The structured reply this message carries when it answers a block. Null
    *  for an ordinary message (including a degraded free-text reply). Same
    *  optionality rationale as `block`. */

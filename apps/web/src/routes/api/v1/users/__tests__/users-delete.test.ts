@@ -16,6 +16,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   const lookup = {
     from: () => lookup,
     where: () => lookup,
+    orderBy: () => lookup,
     limit: () => lookup,
     for: async () => [],
   }

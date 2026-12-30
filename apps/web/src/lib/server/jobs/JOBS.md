@@ -317,6 +317,10 @@ path takes them (the poll or start-by-id), and they never fail because of the
 pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
+Pausing `workflow-dispatch` also pauses `workflow-sla-warning` and
+`workflow-assistant-turn`. The `assistant-handoff` queue can still route
+chats and publish events. Pause it separately to hold handoffs.
+
 Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
 while a workflow is saving its wait, the new rating job carries on from the
 saved score. Workers that predate this queue leave those jobs pending. New
@@ -330,6 +334,71 @@ the boot log.
 **A screen that shows a job's status shows a `pending` row as "Queued", never as
 running.** A paused job's rows are `pending` with no end time; showing them as
 active would hide the pause from the person waiting on the work.
+
+### Older workflow timers
+
+On claim and retry, `workflow-wait` checks older inactivity timers without
+a saved reply count under the conversation lock. It reads `sinceAt` from
+the latest matching `events` row for this conversation and workflow in the
+week up to and including the run start. A run started by hand has no
+subject. Only replies from its own start count. The check excludes the
+millisecond of the original message because `sinceAt` loses microseconds.
+
+Public human teammate replies after `sinceAt` end either reminder. Visitor
+replies count after `sinceAt` for `customer_unresponsive` and from the run
+start for `teammate_unresponsive`. Without an event, the worker looks back
+one minute, still ignoring pre-start visitor follow-ups for teammate waits.
+The shortest rule excludes its exact one-minute boundary. Deleted replies
+count. Quiet runs save the count before continuing.
+
+When the worker puts a timer on hold, it logs the run ID and reason.
+The sweep skips held timers and reports `heldCount` and `oldestHeldAgeMs`
+in its completion log. See the
+[review commands](../../../../../../deploy/self-hosted/README.md#check-older-inactivity-reminders).
+
+### Updating web and workers
+
+Stop all old web and worker processes, including every `all` replica,
+before starting the new version. Mixing versions can cause deadlocks,
+missed handoffs and skipped SLA reminders. With separate services,
+start the new workers first, then web. If you set `JOB_MAX_CONCURRENCY`,
+[review pending jobs](../../../../../../deploy/self-hosted/README.md#check-pending-jobs-on-workers-with-a-concurrency-limit)
+before starting the workers.
+
+If migrations changed the database or the older build cannot recognise
+[held reminders](../../../../../../deploy/self-hosted/README.md#check-older-inactivity-reminders) still present,
+restore the matching backup before starting that build.
+
+For a rollback with a compatible database, stop web first. For `all`,
+stop incoming requests. Let the current workers drain until both queries
+below return no rows in every workspace. Stop all current workers and
+`all` replicas before starting the older version.
+
+Check for unfinished handoffs.
+
+```sql
+SELECT status, count(*) FROM job_queue
+WHERE queue = 'assistant-handoff' AND status IN ('pending', 'running')
+GROUP BY status;
+```
+
+Check for parked ticket reminders and batches with unfinished rules.
+A paused clock can keep a reminder waiting until the chat or ticket
+resumes. Include future jobs in the check.
+
+```sql
+SELECT queue, status, count(*) FROM job_queue
+WHERE status IN ('pending', 'running') AND (
+  (queue = 'workflow-dispatch' AND dedupe_key LIKE 'workflow-sla-warning:plan:%'
+    AND (payload #>> '{event,data,ticketId}' IS NOT NULL OR payload->'progress' ? 'remaining'))
+  OR (queue = 'workflow-sla-warning' AND dedupe_key LIKE 'workflow-sla-warning:window:%'
+    AND payload->'progress' ? 'remaining'))
+GROUP BY queue, status;
+```
+
+If the target build predates parked chat reminders, count every
+`workflow-sla-warning:plan:%` job on `workflow-dispatch` too. If it lacks
+the `workflow-sla-warning` queue, drain that entire queue.
 
 ### Worker job logs
 
@@ -506,6 +575,7 @@ went stale the moment a queue moved.
 | `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
+| `assistant-handoff`               | —              | 8           | 5        | 60s   |
 | `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
@@ -722,8 +792,7 @@ its reactions apply in event order. That is all it guarantees. The order is
 not global:
 
 - a failed job is retried with `run_at = now() + backoff`, behind later jobs;
-- two worker processes (for example during a deploy overlap) each run one job
-  at once;
+- two replicas can each run one job at once;
 - a job whose worker crashed runs again only once its lease lapses, after
   later jobs;
 - a queue drained after a rollback runs old jobs late.
@@ -739,11 +808,14 @@ relying on it:
   The stamp carries the latest cycle and records which message opened it;
   moving it past an answered cycle logs that cycle's outcome in the same
   write, once (next-response events name their cycle in `meta.cycleAt`).
-- Pauses are rebuilt from history (`domains/sla/sla.pause-history.ts`): the
-  status changes in the events log, where a span starts on entering the paused
-  state and ends on leaving it (a move within it is neither), plus a
-  conversation's customer messages, which wake a snooze. Every SLA reaction
-  first reconciles the stamp with them (`sla.pause-reconcile.ts`): the stamp
+- Conversation snoozes and wakes settle the clock in the same transaction
+  as the status change, even when a wake emits no status event. Ticket
+  pauses and older conversation pauses are rebuilt from history
+  (`domains/sla/sla.pause-history.ts`). A span starts when the status
+  enters a paused state and ends when it leaves. A change between paused
+  states keeps the same span. Customer messages also wake a snooze.
+  Every SLA reaction reconciles the stamp with that history first
+  (`sla.pause-reconcile.ts`). The stamp
   lists the spans it has excluded (`pausedSpans`) and holds the current one
   (`pausedAt`), and every ledger write is pinned to `pauseRevision`. So each
   span is excluded once, and a wake that runs after the next pause began ends
@@ -762,10 +834,20 @@ relying on it:
   writes only on the status it read.
 - The CSAT confirm acts only on the involvement the rating was given about,
   the one open when it was submitted.
-- An SLA recorder ignores an event, and the clocks ignore any message, from
-  before the stamp's current application (`appliedAt`), so a reaction that
-  runs after the SLA was applied again cannot settle, arm, pause or close the
-  new clocks.
+- SLA clocks normally ignore events before the current policy application
+  (`appliedAt`). After an AI handoff, response clocks also count messages
+  since the handoff (`responsesSince`) that were still visible when the
+  policy started. When the same policy repeats for the same handoff,
+  check questions at the latest application and teammate replies at the
+  first application. Late reactions and warnings use the same cutoffs.
+  Older records use their saved application time.
+  The first application saves the IDs of visible automated updates.
+  Repeats and late reactions exclude those same updates. An update sent
+  after the policy step can still start a response clock. If an update
+  displaced a customer question, applying the same policy at handoff
+  restores the question's deadline and its separate warning, breach
+  report and workflow notification markers. A reminder skipped while
+  the update owned the clock is not replayed.
 
 That narrows what a late, retried or replayed reaction can do; it does not
 remove it. The known remaining effects:
@@ -773,17 +855,12 @@ remove it. The known remaining effects:
 - **An outcome of a replaced application is lost.** A reaction that runs
   after the SLA was applied again is ignored, so what it would have recorded
   against the replaced application is never logged.
-- **The sweep reads the stamp as the last reaction left it.** While a pause's
-  reactions are still queued, a deadline the pause would move can pass on the
-  stamp, and the sweep logs that breach.
-- **A customer message right after a snooze may not end it.** A snooze is
-  timed by its status event, written just after the status commits, so a
-  customer message written within milliseconds of it can read as earlier than
-  the snooze. The pause then stays open while the conversation is open, until
-  the next wake.
+- **A delayed ticket pause can affect a breach.** A ticket's pending
+  status and the reaction that pauses its clock can reach the sweep
+  at different times.
 - **Stamps from before this build.** A stamp without `pausedSpans` takes the
   completed spans in its history as already excluded, which holds when its
-  resumes ran. A pause that completes during the rollout before its own first
+  resumes ran. A pause that completes on an older build before its own first
   reaction succeeds (its pause job retried behind its wake) is taken as
   excluded too, so that span counts toward the clock once. A cycle armed without `nextResponseCycleAt` is adopted at the
   next message reaction: its opener is the latest customer message (before its
@@ -793,8 +870,8 @@ remove it. The known remaining effects:
   breach, as the earlier build did. When none of those messages fits, the
   cycle is rebuilt from the messages instead, its deadline recomputed from
   its opener plus the spans the stamp has excluded.
-- **An older build's resume does not record its span.** During a rollout
-  overlap, a resume run by an older build shifts the deadlines without adding
+- **An older build's resume does not record its span.** A resume
+  run by an older build shifts the deadlines without adding
   the span to `pausedSpans`, so the next reconcile excludes that span a second
   time. An older build also re-arms without `nextResponseCycleAt`. After a
   rollback, both would outlive it and, after a later roll-forward, exclude
@@ -819,10 +896,10 @@ that older build runs these reactions in-process and queues none, so there is
 no gap or double once web and worker are on the same build. The window to
 manage is web newer than the worker: the newer web queues reactions the older
 worker never runs. An operator rolling back to a build that predates these
-queues therefore reverses the rollout order:
+queues should drain them before starting the older build.
 
-1. Roll web back first. The older web reacts in-process and stops queueing;
-   the newer worker drains what the newer web queued.
+1. Stop web or, for `all`, stop incoming requests. Keep the current workers
+   running to drain the queues.
 2. Wait until this reports 0 in every workspace (`running` covers a job the
    newer worker still holds, which the reaper would otherwise return to
    `pending` after the rollback):
@@ -832,7 +909,7 @@ SELECT count(*) FROM job_queue
 WHERE queue IN ('event-reactions', 'event-summaries') AND status IN ('pending', 'running');
 ```
 
-3. Roll the worker back.
+3. [Check handoffs and SLA reminders](#updating-web-and-workers) before rolling the workers back.
 4. Once the older worker is live and any lease it inherited has lapsed, delete
    whatever is still pending on the two queues, for example a retry scheduled
    after step 2:
@@ -860,10 +937,6 @@ Dropping those few reactions is better than running them days later. Any
 left behind and run after a later roll-forward are subject to the remaining
 effects listed above, with days of later activity to collide with instead of
 seconds.
-
-An install that runs web and worker as one process cannot roll them back
-separately: its in-flight reaction rows are left behind at the rollback, so
-run steps 4 and 5 once the older build is up.
 
 ## 11. Running the evidence
 

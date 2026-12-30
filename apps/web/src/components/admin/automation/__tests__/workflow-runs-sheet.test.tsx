@@ -160,7 +160,14 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
-  it('explains why a reminder stopped when inactivity ended', () => {
+  it('describes reminder holds and their outcomes', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'reminder_review_required')).toBe(
+      'Timer on hold · Administrator review required'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'reminder_stopped')).toBe('Reminder stopped after review')
+    expect(humanizeRunEventKind(ENGLISH, 'ordinary_timer_released')).toBe(
+      'Timer released after review'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'silence_ended')).toBe(
       'Reminder stopped · Inactivity ended'
     )
@@ -333,6 +340,8 @@ describe('WorkflowRunsSheet', () => {
     ['action_outcome_unknown:send_webhook', true],
     ['rating_job_unavailable', true],
     ['status_skipped:already_notified', false],
+    ['reminder_review_required', true],
+    ['reminder_review_required', false],
   ] as const)('shows a warning for %s only while applicable (%s)', async (kind, issue) => {
     hoisted.workflowRunsFn.mockResolvedValue([{ ...RUNS[0], lastIssue: issue ? kind : null }])
     hoisted.workflowRunTimelineFn.mockResolvedValue([{ kind, at: RUNS[0].startedAt }])

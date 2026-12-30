@@ -61,7 +61,7 @@
  * realtime/events), so nothing re-enters the bus.
  */
 import type { EventData } from '@/lib/server/events/types'
-import type { ConversationId, PrincipalId, TicketId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, PrincipalId, TicketId } from '@quackback/ids'
 import { isAutomatedAuthor } from '@/lib/server/messages/reply-rule'
 import {
   recordFirstResponse,
@@ -90,6 +90,7 @@ export async function recordSlaFromEvent(event: EventData): Promise<void> {
       // the pause ledger, so the ledger is brought up to date first.
       await reconcileSnoozePauses(conversationId, at)
       const message = event.data.message
+      const messageId = message.id as ConversationMessageId
       if (
         message.senderType === 'agent' &&
         !(await isAutomatedAuthor(
@@ -104,13 +105,13 @@ export async function recordSlaFromEvent(event: EventData): Promise<void> {
         // Ordered: the first-response clock settles first, then the armed
         // next-response cycle (if any): a first reply never double-settles
         // a cycle that only a LATER customer message could have armed.
-        await recordFirstResponse(conversationId, at)
-        await recordNextResponse(conversationId, at)
+        await recordFirstResponse(conversationId, at, messageId)
+        await recordNextResponse(conversationId, at, messageId)
       } else {
         // A visitor message (re-)arms the next-response clock for the fresh
         // customer-message cycle. When the reply to it already exists (the
         // reaction ran late), the re-arm settles the cycle at that reply.
-        await rearmNextResponse(conversationId, at)
+        await rearmNextResponse(conversationId, at, messageId)
       }
       break
     }

@@ -32,6 +32,7 @@ import {
   principal,
   teams,
   type Ticket,
+  type Transaction,
   type ConversationPriority,
 } from '@/lib/server/db'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
@@ -135,8 +136,12 @@ export async function loadTicketOr404(id: TicketId): Promise<Ticket> {
  * from the assistant domain's `copilot-gate.ts` helper of that name, which
  * predates this one and now just delegates here — see its doc comment.
  */
-export async function assertTicketVisible(id: TicketId, actor: Actor): Promise<Ticket> {
-  const [row] = await db
+export async function assertTicketVisible(
+  id: TicketId,
+  actor: Actor,
+  tx?: Transaction
+): Promise<Ticket> {
+  const [row] = await (tx ?? db)
     .select()
     .from(tickets)
     .where(and(eq(tickets.id, id), ticketFilter(actor)))

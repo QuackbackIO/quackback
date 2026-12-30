@@ -309,7 +309,7 @@ test(
 )
 
 test(
-  'WFL-86 build and preview a chat workflow, then continue or stop after a failed ticket step',
+  'WFL-86 build and preview a chat workflow, then skip an unlinked ticket step with either policy',
   { tag: '@core' },
   async ({ asPerson, browser, marker }) => {
     test.setTimeout(120_000)
@@ -399,7 +399,7 @@ test(
         'Message received · Messenger',
         opening,
         'Message body contains delivery',
-        'Set ticket status to Resolved',
+        'Set ticket status to Resolved · Skipped: this conversation has no ticket',
         shipping,
       ])
       const preview = await steps.allTextContents()
@@ -416,12 +416,13 @@ test(
         const conversation = await widgetStartConversation(customer, text)
         await waitForDispatch(conversation, 'message.created', 'succeeded', text)
         const runs = await runsFor(conversation, id)
-        expect(runs.map((r) => r.state)).toEqual([outcome === 'stop' ? 'interrupted' : 'done'])
+        expect(runs.map((r) => r.state)).toEqual(['done'])
         expect(await runEventKinds(runs[0].id)).toEqual([
           'started',
           'block_sent',
-          ...(outcome === 'invoice' ? [] : ['action_failed:set_ticket_status']),
-          ...(outcome === 'stop' ? [] : ['block_sent', 'completed']),
+          ...(outcome === 'invoice' ? [] : ['ticket_skipped:no_ticket']),
+          'block_sent',
+          'completed',
         ])
         const transcript = [text, ...replies]
         expect(
@@ -462,7 +463,7 @@ test(
       await expect(policy).toHaveText('Continue')
       await choose('If an action fails', 'Stop')
       await publish('Publish changes')
-      await chat(`Another delivery ${marker}`, [opening], 'stop')
+      await chat(`Another delivery ${marker}`, [opening, shipping], 'stop')
       await chat(`My invoice ${marker}`, [opening, revised], 'invoice')
     } finally {
       deleteWorkflow(id)

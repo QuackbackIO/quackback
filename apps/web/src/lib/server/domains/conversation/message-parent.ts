@@ -95,7 +95,8 @@ export async function lockGitHubMessageForChange(
  */
 export async function resolveMessageParent(
   message: ConversationMessage,
-  actor: Actor
+  actor: Actor,
+  tx?: Transaction
 ): Promise<MessageParent> {
   if (message.workspaceThreadKey) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
   if (message.ticketId) {
@@ -106,20 +107,20 @@ export async function resolveMessageParent(
   // A message has exactly one parent, so conversationId is guaranteed here.
   const conversationId = message.conversationId as ConversationId
   try {
-    const conversation = await assertConversationVisible(conversationId, actor)
+    const conversation = await assertConversationVisible(conversationId, actor, tx)
     return { kind: 'conversation', conversationId, conversation }
   } catch (err) {
     if (!isNotFoundError(err)) throw err
     const { resolvePairTicketIdForConversation } =
       await import('@/lib/server/domains/tickets/pair-thread.service')
-    const pairTicketId = await resolvePairTicketIdForConversation(conversationId)
+    const pairTicketId = await resolvePairTicketIdForConversation(conversationId, tx)
     if (!pairTicketId) throw err
     const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(pairTicketId, actor)
+    await assertTicketVisible(pairTicketId, actor, tx)
     return {
       kind: 'conversation',
       conversationId,
-      conversation: await loadConversationOr404(conversationId),
+      conversation: await loadConversationOr404(conversationId, tx),
       via: 'pair',
     }
   }
@@ -131,10 +132,11 @@ export async function resolveMessageParent(
  */
 export async function assertMessageParentVisible(
   message: ConversationMessage,
-  actor: Actor
+  actor: Actor,
+  tx?: Transaction
 ): Promise<MessageParent> {
   try {
-    return await resolveMessageParent(message, actor)
+    return await resolveMessageParent(message, actor, tx)
   } catch (err) {
     if (isNotFoundError(err)) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
     throw err

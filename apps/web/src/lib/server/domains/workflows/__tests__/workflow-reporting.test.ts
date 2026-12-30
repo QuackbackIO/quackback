@@ -228,12 +228,16 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
       ['done', 'action_failed:add_note', true],
       ['interrupted', 'action_outcome_unknown:send_webhook', true],
       ['interrupted', 'rating_job_unavailable', true],
+      ['waiting', 'reminder_review_required', true, 'held', 'reply_order_unknown'],
+      ['running', 'reminder_review_required', true, 'verify_trigger', 'unknown_trigger'],
+      ['waiting', 'reminder_review_required', false, 'unnecessary'],
+      ['interrupted', 'reminder_review_required', false, 'held', 'reply_order_unknown'],
     ] as const
     const expected = new Map<string, string | null>()
-    for (const [state, kind, issue] of cases) {
+    for (const [state, kind, issue, reminderReview, reminderHoldReason] of cases) {
       const [run] = await testDb
         .insert(workflowRuns)
-        .values({ workflowId: wf.id, state })
+        .values({ workflowId: wf.id, state, cursor: { reminderReview, reminderHoldReason } })
         .returning()
       const event = { runId: run.id, workflowId: wf.id }
       await testDb

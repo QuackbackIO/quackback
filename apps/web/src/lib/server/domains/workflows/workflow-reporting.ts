@@ -155,7 +155,10 @@ export async function listWorkflowRuns(
         where e.run_id = workflow_runs.id
           and (e.kind in ('swept_stale', 'resume_failed_after_side_effects', 'rating_job_unavailable')
             or starts_with(e.kind, 'action_failed:')
-            or starts_with(e.kind, 'action_outcome_unknown:'))
+            or starts_with(e.kind, 'action_outcome_unknown:')
+            or (e.kind = 'reminder_review_required'
+              and workflow_runs.state in ('waiting', 'running')
+              and workflow_runs.cursor->>'reminderReview' in ('held', 'verify_trigger')))
         order by e.at desc, e.id desc limit 1
       )`,
     })

@@ -6,21 +6,41 @@ import { expect, it } from 'vitest'
 import { humanizeRunEventKind } from '../workflow-runs-sheet'
 
 // Read the writers themselves, including the claimEvent union and the reasons
-// passed through interruptWithReason. Avoid loading the server dependency graph.
+// passed through interruption and skip helpers. Avoid loading the server dependency graph.
 function writtenEventKinds() {
   const server = join(import.meta.dirname, '../../../../lib/server')
   const writers = ts.sys
     .readDirectory(server, ['.ts'], ['**/__tests__/**', '**/*.test.ts'])
-    .filter((file) => /\b(logRunEvent|interruptWithReason)\b/.test(readFileSync(file, 'utf8')))
+    .filter((file) =>
+      /\b(logRunEvent|interruptWithReason|recordSkip|finishSkipped)\b/.test(
+        readFileSync(file, 'utf8')
+      )
+    )
   const program = ts.createProgram(writers, { noResolve: true, lib: ['lib.es5.d.ts'], types: [] })
   const checker = program.getTypeChecker()
   const kinds = new Set<string>()
 
+  const assignments = new Map<ts.Declaration, ts.Expression[]>()
+
   function collect(expr: ts.Expression): void {
     const decl = checker.getSymbolAtLocation(expr)?.valueDeclaration
-    if (decl && ts.isVariableDeclaration(decl) && decl.initializer) return collect(decl.initializer)
-    if (decl && ts.isParameter(decl) && decl.parent.name?.getText() === 'interruptWithReason')
-      return
+    if (decl && ts.isVariableDeclaration(decl)) {
+      if (decl.initializer) return collect(decl.initializer)
+      // A timer can stop or go on hold before the event is written.
+      const writes = assignments.get(decl)
+      if (writes) return writes.forEach(collect)
+    }
+    if (decl && ts.isParameter(decl)) {
+      if (decl.parent.name?.getText() === 'interruptWithReason') return
+      if (ts.isArrowFunction(decl.parent) && ts.isVariableDeclaration(decl.parent.parent)) {
+        const helper = decl.parent.parent.name.getText()
+        if (helper === 'recordSkip' || helper === 'finishSkipped') return
+      }
+    }
+    if (ts.isConditionalExpression(expr)) {
+      collect(expr.whenTrue)
+      return collect(expr.whenFalse)
+    }
 
     let prefix = ''
     if (ts.isTemplateExpression(expr)) {
@@ -30,7 +50,7 @@ function writtenEventKinds() {
         kinds.add(prefix + 'add_note')
         return
       }
-      if (prefix === 'assignment_skipped:') {
+      if (prefix.startsWith('assignment_skipped:')) {
         kinds.add(prefix + 'newer')
         return
       }
@@ -45,10 +65,16 @@ function writtenEventKinds() {
   }
 
   function visit(node: ts.Node) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const decl = checker.getSymbolAtLocation(node.left)?.valueDeclaration
+      if (decl && ts.isVariableDeclaration(decl)) {
+        assignments.set(decl, [...(assignments.get(decl) ?? []), node.right])
+      }
+    }
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText()
-      if (name === 'logRunEvent') collect(node.arguments[3])
-      if (name === 'interruptWithReason') collect(node.arguments[1])
+      if (name === 'logRunEvent' || name === 'recordSkip') collect(node.arguments[3])
+      if (name === 'interruptWithReason' || name === 'finishSkipped') collect(node.arguments[1])
     }
     ts.forEachChild(node, visit)
   }
@@ -60,5 +86,10 @@ it('labels every event kind written to the workflow timeline', () => {
   const intl = createIntl({ locale: 'en' })
   const kinds = writtenEventKinds()
   expect(kinds).toContain('swept_assistant_expired')
+  // Only the administrator script can release a held timer.
+  expect([...kinds].filter((kind) => kind.startsWith('reminder_'))).toEqual([
+    'reminder_review_required',
+  ])
+  expect(kinds).toContain('ticket_skipped:no_ticket')
   expect([...kinds].filter((kind) => humanizeRunEventKind(intl, kind) === kind)).toEqual([])
 })

@@ -62,13 +62,18 @@ export async function listTeams(): Promise<TeamWithMemberCount[]> {
   return rows.map((r) => ({ ...r.team, memberCount: Number(r.memberCount) }))
 }
 
-/** Load a non-deleted team or throw NotFound. */
-export async function getTeam(id: TeamId): Promise<Team> {
+export async function findTeam(id: TeamId): Promise<Team | null> {
   const [row] = await db
     .select()
     .from(teams)
     .where(and(eq(teams.id, id), isNull(teams.deletedAt)))
     .limit(1)
+  return row ?? null
+}
+
+/** Load a non-deleted team or throw NotFound. */
+export async function getTeam(id: TeamId): Promise<Team> {
+  const row = await findTeam(id)
   if (!row) throw new NotFoundError('TEAM_NOT_FOUND', 'Team not found')
   return row
 }

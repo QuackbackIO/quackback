@@ -162,9 +162,7 @@ export const actionSchema = z.union([
     type: z.literal('add_note'),
     body: z.string().min(1).max(MAX_CONVERSATION_MESSAGE_LENGTH),
   }),
-  // Ticket actions (support platform's ticket-actions extension) — see
-  // action.executor.ts's WorkflowAction doc for the resolve-the-linked-ticket
-  // + throw-if-none policy both share.
+  // Like a ticket SLA, this step is skipped when there is no linked ticket.
   z.object({ type: z.literal('set_ticket_status'), statusId: z.string().min(1) }),
   // Optional ticketTypeId (convergence Phase 4): absent = the customer-category
   // default type. A no-op when the conversation already has a linked customer

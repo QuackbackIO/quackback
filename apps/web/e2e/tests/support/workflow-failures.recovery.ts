@@ -21,19 +21,15 @@ test.beforeAll(() => app.setup())
 test.beforeEach(async ({ request }) => app.start(request))
 test.afterAll(() => app.teardown())
 
-// The destination is valid, but the visitor has no ticket. Only the position
-// of the failing step changes. A previously posted message cannot be recalled.
+// The visitor has no ticket. The message still goes out exactly once.
 for (const order of ['before', 'after'] as const) {
-  test(`a missing ticket ${order} a message stops the workflow by default`, async ({
-    page,
-    marker,
-  }) => {
+  test(`a missing ticket ${order} a message is skipped by default`, async ({ page, marker }) => {
     const ticket = {
       id: 'ticket',
       type: 'action',
       action: { type: 'set_ticket_status', statusId: await statusId('Resolved') },
     }
-    const confirmation = 'Your request has been resolved.'
+    const confirmation = 'Thanks for getting in touch.'
     const message = { id: 'say', type: 'message', body: doc(confirmation) }
     const graph = markerChain(marker, [
       ...(order === 'before' ? [ticket, message] : [message, ticket]),
@@ -54,13 +50,13 @@ for (const order of ['before', 'after'] as const) {
         const chat = await widgetStartConversation(page, marker)
         const run = await waitForRun(chat, id, ['done', 'interrupted'])
         const kinds = await runEventKinds(run.id)
-        expect(kinds.filter((k) => k === 'action_failed:set_ticket_status')).toHaveLength(1)
-        expect.soft(run.state).toBe('interrupted')
-        expect.soft((await conversationRow(chat)).status).toBe('open')
+        expect(kinds.filter((k) => k === 'ticket_skipped:no_ticket')).toHaveLength(1)
+        expect.soft(run.state).toBe('done')
+        expect.soft((await conversationRow(chat)).status).toBe('closed')
         const transcript = (await messagesOf(chat))
-          .filter((m) => !m.is_internal)
+          .filter((m) => !m.is_internal && m.sender_type !== 'system')
           .map((m) => m.content)
-        expect(transcript).toEqual(order === 'before' ? [marker] : [marker, confirmation])
+        expect(transcript).toEqual([marker, confirmation])
       }
     )
   })
@@ -108,10 +104,7 @@ for (const policy of ['stop', 'continue'] as const) {
 }
 
 for (const order of ['before', 'after'] as const) {
-  test(`the Continue failure policy works ${order} a customer message`, async ({
-    page,
-    marker,
-  }) => {
+  test(`Continue also records the skip ${order} a customer message`, async ({ page, marker }) => {
     const optional = {
       id: 'ticket',
       type: 'action',
@@ -137,10 +130,10 @@ for (const order of ['before', 'after'] as const) {
         const chat = await widgetStartConversation(page, marker)
         const run = await waitForRun(chat, id, ['done', 'interrupted'])
         expect.soft(run.state).toBe('done')
-        await expect.poll(() => runEventKinds(run.id)).toContain('action_failed:set_ticket_status')
+        await expect.poll(() => runEventKinds(run.id)).toContain('ticket_skipped:no_ticket')
         expect(
           (await runEventKinds(run.id)).filter((kind) => kind.startsWith('action_failed:'))
-        ).toHaveLength(1)
+        ).toHaveLength(0)
         expect(
           (await messagesOf(chat)).filter((m) => !m.is_internal).map((m) => m.content)
         ).toEqual([marker, 'We received your request.', 'A teammate will follow up.'])

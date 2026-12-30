@@ -48,9 +48,7 @@ export type WaitKind = 'timer' | 'input' | 'assistant'
  * `waitKind` distinguishes a plain timed wait ('timer', the default — omitted
  * on a cursor written before this field existed, which reads the same way)
  * from an interactive block park ('input', see InputWaitCursor below) and a
- * `let_assistant_answer` park ('assistant', Phase C slice C-6 — no extra
- * fields beyond the base shape, unlike 'input': there's no block message or
- * allow-typing flag to stamp, just the node to resume at); typed as the full
+ * `let_assistant_answer` park ('assistant'). Typed as the full
  * union here (rather than just 'timer') purely so `Partial<InputWaitCursor>`
  * stays assignable wherever code still reads through the base `WaitCursor`
  * shape — every cursor-consuming call site keys off this field before
@@ -65,6 +63,9 @@ export interface WaitCursor {
   /** Completed steps in the run's pinned graph. Absent on legacy waits. */
   visitedNodeIds?: string[]
   waitStartedAt: string
+  /** Public teammate replies visible through waitStartedAt when a
+   * customer-facing AI wait began. Older waits use the timestamp alone. */
+  teammateRepliesAtWait?: number
   /** When the wait worker claimed the run back to running — merged in at claim
    *  time, not written at park time. The sweeper prefers it over the wait's
    *  scheduled fire time, which under-reports liveness when a timer fires late. */
@@ -76,16 +77,31 @@ export interface WaitCursor {
   autoTranslate?: boolean
   /** The opening message can reach dispatch after this run has already parked. */
   fromConversationCreated?: boolean
+  /** A rating accepted before its message job ran. Only that message
+   * belongs to the earlier question, even after another park. */
+  ratingMessageEventId?: string
+  /** A visitor message already handled by this run's AI close. */
+  assistantConfirmationMessageId?: string
   /** An automated AI handoff must not assign a chat after it closes. */
   fromAssistantHandoff?: boolean
-  /** Last message event visible to a manual start. Keep the bigint exact in JSON. */
+  /** The first assistant wait released by an actual handoff. An automated
+   * close or timeout can take the same branch without handing over. */
+  resumedHandoff?: { waitStartedAt: string }
+  /** Last message, status or handoff event visible to a manual start. Keep the bigint exact in JSON. */
   manualThroughEvent?: string
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
-  /** Only inactivity starts and subsequent timers carry this. A deliberate
-   * input or assistant hand-off starts a new turn. */
+  /** Carry the inactivity count across timers and assistant waits. A
+   * confirmed handoff or expiry starts a new turn. */
   silenceReplies?: number
+  /** Unversioned counts excluded every service principal, including personal keys. */
+  silenceReplyVersion?: 2
+  /** Only the immediate steps of an assistant wait resumed by automation. */
+  assistantCloseReplies?: number
+  /** Current timers unrelated to inactivity are explicit. A timer started
+   * on an older worker can need a transcript check before it can resume. */
+  reminderReview?: 'unnecessary' | 'held' | 'verify_trigger'
   initialTeamAssignment?: boolean
   /** Assignment revision before a possible handoff. Absent on older runs. */
   teamVersion?: string
@@ -124,8 +140,8 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
    *  however it arrives, with no block of its own (`blockMessageId` is ''),
    *  then branches as if it had asked. See resumeRunWaitingOnRating. */
   watchesRating?: boolean
-  /** A rating that arrived while this wait was being saved. The same save
-   *  queued a wait job, which resumes the run with this score. */
+  /** The original accepted score for this question. While waiting a queued
+   *  job owns the follow-up. Once claimed it guards each immediate action. */
   ratingOnFile?: number
 }
 
@@ -145,6 +161,12 @@ export type AnyWaitCursor = Partial<WaitCursor> & Partial<Omit<InputWaitCursor, 
  *  `waitKind` before trusting the input-only fields. */
 export function readCursor(run: Pick<WorkflowRun, 'cursor'>): AnyWaitCursor {
   return (run.cursor ?? {}) as AnyWaitCursor
+}
+
+/** One AI question: the run that asked it and the number of its wait. */
+export interface AssistantWait {
+  runId: WorkflowRun['id']
+  waitSeq: number
 }
 
 /** The dedupe key for a given run's Nth wait; exported so the run cursor's
