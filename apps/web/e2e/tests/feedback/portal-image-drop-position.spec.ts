@@ -7,7 +7,7 @@ import {
   postPath,
   seedPost,
 } from '../../product/feedback-portal'
-import { landscapePng } from '../../utils/conversation-images'
+import { holdPortalImageUpload, landscapePng } from '../../utils/conversation-images'
 
 test(
   'Shortening a comment during a slow drop keeps the screenshot at the end',
@@ -17,7 +17,8 @@ test(
     const post = await seedPost(board, { title: marker + ' drag a screenshot' })
     const customer = await portalCustomer(browser, marker)
     const { page } = customer
-    const release = Promise.withResolvers<void>()
+    const png = landscapePng()
+    const upload = await holdPortalImageUpload(page, png)
     try {
       await page.goto(postPath(post))
       const box = page.getByTestId('comment-form-editor').first()
@@ -29,12 +30,6 @@ test(
       const caption = 'Sample notes'
       await editor.fill(prefix + caption)
       await editor.press('End')
-      let uploading = false
-      await page.route('**/api/portal/upload', async (route) => {
-        uploading = true
-        await release.promise
-        await route.continue()
-      })
       // Drop at the end of the text, then remove the prefix before the upload returns.
       await editor.evaluate((el, b64) => {
         const dataTransfer = new DataTransfer()
@@ -50,10 +45,10 @@ test(
             clientY: caret.top + caret.height / 2,
           })
         )
-      }, landscapePng().toString('base64'))
-      await expect.poll(() => uploading).toBe(true)
-      // The editor redraws once as the upload starts and puts the caret back where
-      // it was. Press Home until the caret stays at the start.
+      }, png.toString('base64'))
+      await expect.poll(upload.started).toBe(true)
+      // ProseMirror can restore the old selection just after focus. Retry Home
+      // until the caret stays at the start.
       await expect(async () => {
         await editor.press('Home')
         await page.waitForTimeout(100)
@@ -61,9 +56,10 @@ test(
       }).toPass({ timeout: 10_000 })
       for (let i = 0; i < prefix.length; i++) await editor.press('Delete')
       await expect(editor).toHaveText(caption)
-      release.resolve()
-
       const image = editor.locator('img[src*="/api/storage/"]')
+      await expect(image).toHaveCount(0)
+      upload.release()
+
       await expect(image).toHaveCount(1)
       const src = (await image.getAttribute('src')) ?? ''
       expect(src).toContain('/api/storage/')
@@ -77,7 +73,7 @@ test(
       expect(saved).toContain(src)
       expect(saved.indexOf(src)).toBeGreaterThan(saved.indexOf(caption))
     } finally {
-      release.resolve()
+      upload.release()
       await customer.context.close()
     }
   }
