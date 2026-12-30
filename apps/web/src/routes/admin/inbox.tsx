@@ -54,6 +54,7 @@ import {
   useBulkConversationUpdate,
   type BulkConversationAction,
   type BulkConversationSummary,
+  unsentReplies,
 } from '@/lib/client/mutations/conversation-bulk'
 import type { InboxActionId } from '@/lib/shared/conversation/inbox-actions'
 import {
@@ -1203,7 +1204,12 @@ function InboxPage() {
         const res = await bulk.mutateAsync({ conversationIds, action })
         summarize(verb, res.succeeded.length, res.failed.length)
         if (res.failed.length === 0) clearSelection()
-        else setBulkMenu(null)
+        else {
+          setBulkMenu(null)
+          // Keep only the chats still waiting for the reply, so running the
+          // macro again cannot send it twice.
+          if (action.type === 'macro') setSelectedIds(new Set(unsentReplies(res)))
+        }
       } catch {
         toast.error(
           intl.formatMessage({
@@ -1429,7 +1435,7 @@ function InboxPage() {
             conversationIds: [conversationId],
             action: { type: 'macro', macroId },
           })
-          if (res.failed.length > 0) throw new Error(res.failed[0].reason)
+          if (unsentReplies(res).length > 0) throw new Error(res.failed[0].reason)
         },
         { success: SOLO.replySent, error: SOLO.macroReplyFailed }
       )

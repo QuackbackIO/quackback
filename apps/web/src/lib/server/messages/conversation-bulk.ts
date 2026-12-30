@@ -49,6 +49,8 @@ export async function updateConversations(
         )
       : null
   let macroPromise: ReturnType<typeof loadMacro> | undefined
+  // A failure after the reply went out must not invite sending it again.
+  const repliesSent = new Set<string>()
   const apply: (id: ConversationId) => Promise<unknown> = (() => {
     switch (action.type) {
       case 'assign': {
@@ -94,6 +96,7 @@ export async function updateConversations(
             },
             actor
           )
+          repliesSent.add(id)
           const applied = await applyMacroActions(id, macro.actions, actor)
           if (applied.length !== macro.actions.length)
             throw new Error('Reply sent, some macro actions were not confirmed')
@@ -119,7 +122,7 @@ export async function updateConversations(
   // still checks its own item.
   const visible = await visibleConversationIds(data.conversationIds, actor)
   const succeeded: string[] = []
-  const failed: { id: string; reason: string }[] = []
+  const failed: { id: string; reason: string; replySent?: true }[] = []
   for (const rawId of data.conversationIds) {
     if (!visible.has(rawId as ConversationId)) {
       failed.push({ id: rawId, reason: 'Conversation not found' })
@@ -132,6 +135,7 @@ export async function updateConversations(
       failed.push({
         id: rawId,
         reason: error instanceof Error ? error.message : 'Unknown error',
+        ...(repliesSent.has(rawId) && { replySent: true as const }),
       })
     }
   }
