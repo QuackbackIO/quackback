@@ -29,6 +29,15 @@ export const REPLY_IDEMPOTENCY_DESCRIPTION =
   'With Idempotency-Key, retries by the same principal on this thread return the saved reply ' +
   'with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.'
 
+/** For lists that page by position: without it, the page continues at the same place. */
+export const strictOffsetParameter = {
+  name: 'strictCursor',
+  in: 'query',
+  schema: { type: 'boolean', default: false },
+  description:
+    'Return 400 INVALID_CURSOR when the list changed before this page. By default the page continues at the same position, so an item can repeat or be missed.',
+} as const
+
 export const cursorListParameters = [
   {
     name: 'strictCursor',

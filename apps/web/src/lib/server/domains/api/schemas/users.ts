@@ -3,6 +3,7 @@
  */
 import 'zod-openapi'
 import { z } from 'zod'
+import { strictOffsetParameter } from './common'
 import { cursorListErrors } from './errors'
 import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
@@ -183,6 +184,7 @@ registerPath('/users', {
         },
         description: 'Sort order',
       },
+      strictOffsetParameter,
       {
         name: 'cursor',
         in: 'query',

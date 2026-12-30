@@ -69,7 +69,7 @@ export const PERMISSIONS = {
   COMMENT_MODERATE: 'comment.moderate', // edit / delete others' comments (narrows to restore + team-comment after Phase 3)
   COMMENT_EDIT: 'comment.edit', // edit / delete others' comments
   COMMENT_PIN: 'comment.pin', // pin / unpin a comment to a post
-  COMMENT_VIEW_PRIVATE: 'comment.view_private', // RESERVED: private comments feature
+  COMMENT_VIEW_PRIVATE: 'comment.view_private',
   BOARD_MANAGE: 'board.manage', // create / edit / delete boards + access matrix
   ROADMAP_MANAGE: 'roadmap.manage',
   STATUS_VIEW: 'status.view', // read the post-status taxonomy (pickers)
@@ -362,7 +362,7 @@ export const PERMISSION_CATALOGUE: ReadonlyArray<{
   {
     key: PERMISSIONS.COMMENT_VIEW_PRIVATE,
     category: 'feedback',
-    description: 'View private comments (reserved; not yet enforced)',
+    description: 'View and write private comments',
   },
   {
     key: PERMISSIONS.BOARD_MANAGE,
@@ -701,6 +701,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleKey, PermissionKey[]> = {
     // comments
     PERMISSIONS.COMMENT_MODERATE,
     PERMISSIONS.COMMENT_PIN,
+    PERMISSIONS.COMMENT_VIEW_PRIVATE,
     // inbox
     PERMISSIONS.CONVERSATION_VIEW,
     PERMISSIONS.CONVERSATION_REPLY,
