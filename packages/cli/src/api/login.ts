@@ -1,7 +1,8 @@
+import { hostname } from 'node:os'
 import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { interactive, question } from '../prompt'
-import { object, Problem, usage, type Options } from '../result'
+import { object, Problem, sanitize, usage, type Options } from '../result'
 import { originOf, tokenOf } from './client'
 import { hostLabel, isHosting, type Hosting } from './hosting'
 import { isId } from './types'
@@ -25,10 +26,21 @@ const unsupported = (status?: number) =>
     status
   )
 const unknown = () =>
-  new Problem('login_outcome_unknown', 'The login could not be confirmed.', 12, {
-    hint: 'Check personal API keys in this workspace before trying again. Revoke any unused CLI key.',
-    retryable: false,
-  })
+  new Problem(
+    'login_outcome_unknown',
+    'The login could not be confirmed. A key may have been created.',
+    12,
+    {
+      hint: 'Check personal API keys in this workspace before trying again. Revoke any unused CLI key.',
+      retryable: false,
+    }
+  )
+
+class RetryExchange extends Error {
+  constructor(readonly mayHaveIssued: boolean) {
+    super()
+  }
+}
 
 async function deviceRequest(
   origin: string,
@@ -51,6 +63,10 @@ async function deviceRequest(
     })
     if (reply.status >= 300 && reply.status < 400)
       throw new Problem('redirect_refused', 'Enter the final workspace origin directly.')
+    if (exchanging && [429, 502, 503, 504].includes(reply.status)) {
+      await reply.body?.cancel().catch(() => {})
+      throw new RetryExchange(reply.status !== 429)
+    }
     if (reply.status === 429)
       throw new Problem('rate_limited', 'Too many login requests. Wait a minute and try again.')
     if (reply.status === 403)
@@ -69,6 +85,11 @@ async function deviceRequest(
       !reply.headers.get('content-type')?.toLowerCase().includes('application/json')
     ) {
       await reply.body?.cancel().catch(() => {})
+      // Older servers reject unknown fields.
+      if (reply.status === 400 && body && 'device' in body && body.device)
+        return deviceRequest(origin, { action: 'begin' })
+      if (exchanging && reply.status >= 400 && reply.status < 500)
+        throw new Problem('login_unavailable', 'The workspace rejected the login request.', 3)
       throw exchanging ? unknown() : unsupported(reply.status)
     }
     const reader = reply.body.getReader()
@@ -89,8 +110,11 @@ async function deviceRequest(
     if (!object(data)) throw exchanging ? unknown() : unsupported()
     return { status: reply.status, data }
   } catch (e) {
-    if (e instanceof Problem) throw e
-    if (exchanging) throw unknown()
+    if (e instanceof Problem || e instanceof RetryExchange) throw e
+    if (exchanging) {
+      if (e instanceof SyntaxError) throw unknown()
+      throw new RetryExchange(true)
+    }
     throw new Problem(
       'login_unreachable',
       'Could not reach the selected workspace login service.',
@@ -297,6 +321,13 @@ export async function destination(opts: Options): Promise<LoginDestination> {
 export async function browserKey(target: LoginDestination, opts: Options) {
   if (!interactive(opts))
     throw new Problem('interaction_required', 'Browser login needs an interactive terminal.', 3)
+  const device =
+    opts.device === undefined
+      ? Array.from(sanitize(hostname().split('.')[0]).trim())
+          .slice(0, 60)
+          .join('')
+      : sanitize(opts.device).trim()
+  if (Array.from(device).length > 60) usage('Use a device name of up to 60 characters.')
   const { origin } = target
   const info = await discover(origin)
   if (target.expected && info.hosting !== target.expected)
@@ -317,13 +348,14 @@ export async function browserKey(target: LoginDestination, opts: Options) {
         hint: 'Check the personal API key policy with a workspace administrator or sign in with an existing scoped key.',
       }
     )
+  if (device) process.stderr.write('Device  ' + device + '\n')
   const answer = await choice(
     opts,
     'Request access to ' + hostLabel(info.hosting) + ' · ' + origin + '? [y/N] > ',
     { y: 'yes', yes: 'yes', n: 'no', no: 'no', '': 'no' }
   )
   if (answer !== 'yes') throw new Problem('cancelled', 'No login was requested.', 3)
-  const { data } = await deviceRequest(origin, { action: 'begin' })
+  const { data } = await deviceRequest(origin, { action: 'begin', device: device || undefined })
   const { userCode, deviceCode, expiresIn, interval } = data
   if (
     data.protocol !== 1 ||
@@ -350,23 +382,28 @@ export async function browserKey(target: LoginDestination, opts: Options) {
   process.once('SIGINT', cancel)
   try {
     const end = performance.now() + expiresIn * 1000
+    let delay = interval
+    let mayHaveIssued = false
     let update = performance.now() + 15000
     process.stderr.write(
       'Waiting for approval. The code expires in ' + expiresIn + ' seconds. Ctrl+C cancels.\n'
     )
     while (performance.now() < end) {
-      await wait(Math.min(interval * 1000, Math.max(1, end - performance.now())), undefined, {
+      const remaining = end - performance.now()
+      await wait(Math.min(delay * 1000, Math.ceil(remaining)), undefined, {
         signal: stop.signal,
       }).catch((error) => {
         if (!stop.signal.aborted) throw error
       })
-      if (stop.signal.aborted)
+      if (stop.signal.aborted) {
+        if (mayHaveIssued) throw unknown()
         throw new Problem(
           'cancelled',
           'Login cancelled. This terminal will not collect the approval.',
           3
         )
-      if (performance.now() >= end) break
+      }
+      if (delay * 1000 >= remaining || performance.now() >= end) break
       if (performance.now() >= update) {
         process.stderr.write(
           'Still waiting for approval · ' +
@@ -375,11 +412,25 @@ export async function browserKey(target: LoginDestination, opts: Options) {
         )
         update = performance.now() + 15000
       }
-      const { data: v, status } = await deviceRequest(
-        origin,
-        { action: 'exchange', deviceCode },
-        Math.max(1, Math.min(12000, Math.ceil(end - performance.now())))
-      )
+      let reply
+      try {
+        reply = await deviceRequest(
+          origin,
+          { action: 'exchange', deviceCode },
+          Math.max(1, Math.min(12000, Math.ceil(end - performance.now())))
+        )
+      } catch (error) {
+        if (!(error instanceof RetryExchange)) {
+          if (mayHaveIssued) throw unknown()
+          throw error
+        }
+        // A later refusal cannot rule out a key issued before a lost response.
+        mayHaveIssued ||= error.mayHaveIssued
+        delay = Math.min(30, delay * 2)
+        continue
+      }
+      delay = interval
+      const { data: v, status } = reply
       // Never abandon an in-flight exchange. If a key has just been issued,
       // finish saving it so cancellation does not leave an untracked live key.
       if (status === 202 && v.status === 'pending') continue
@@ -392,6 +443,7 @@ export async function browserKey(target: LoginDestination, opts: Options) {
         throw unknown()
       return { key: tokenOf(v.key), workspaceId: v.workspaceId, hosting: info.hosting }
     }
+    if (mayHaveIssued) throw unknown()
     throw new Problem(
       'login_expired',
       'The approval window closed. Run auth login again for a new code.',

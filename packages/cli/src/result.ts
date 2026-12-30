@@ -63,9 +63,9 @@ export function localProfile(opts: Pick<Options, 'profile'>) {
   const flag = ' --profile "<name>"'
   if (!hasEnvironmentKeyOrUrl()) return { flag, note: ' Use the same profile name.' }
   const note =
-    process.platform === 'linux'
+    process.platform !== 'win32'
       ? ' Unset QUACKBACK_URL and QUACKBACK_API_KEY to use a profile. Use the same profile name.'
-      : ' Saved profiles require Linux. Check QUACKBACK_URL and QUACKBACK_API_KEY. To use them, remove --profile and unset QUACKBACK_PROFILE.'
+      : ' Saved profiles are unavailable on Windows. Check QUACKBACK_URL and QUACKBACK_API_KEY. To use them, remove --profile and unset QUACKBACK_PROFILE.'
   return { flag, note }
 }
 
@@ -153,6 +153,10 @@ export interface Options {
   adminName?: string
   adminEmail?: string
   url?: string
+  store?: string
+  device?: string
+  localOnly?: boolean
+  revoke?: boolean
   withToken?: boolean
   replace?: boolean
   default?: boolean
