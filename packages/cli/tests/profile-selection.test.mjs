@@ -326,12 +326,10 @@ test('offline selection reports unmatched names and conflicting credentials with
   const miss = await cli(['auth', 'list'], { env })
   assert.equal(miss.meta.effectiveProfile, null)
   assert.match(miss.meta.note, /does not match a saved profile/)
-  const firstLogin =
-    process.platform === 'linux' ? /quackback auth login/ : /QUACKBACK_URL and QUACKBACK_API_KEY/
   const human = await cli(['auth', 'list', '--human'], { env })
   const flag = await cli(['auth', 'list', '--profile', 'unsaved-private'])
   for (const note of [miss.meta.note, flag.meta.note, human.stdout]) {
-    assert.match(note, firstLogin)
+    assert.match(note, /quackback auth login/)
     assert.doesNotMatch(note, /with a saved name|unsaved-private/)
   }
   const conflict = await cli(['auth', 'list'], {
