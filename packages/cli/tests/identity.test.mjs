@@ -588,12 +588,15 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   const args = ['auth', 'login', '--profile', 'work', '--url', origin]
   const missing = await cli([...args, '--no-input'], { code: 3 })
   assert.equal(missing.error.code, 'token_required')
-  if (process.platform !== 'linux') {
-    const unsupported = await cli([...args, '--with-token'], { code: 3, input: 'qb_TEST_STDIN\n' })
-    assert.equal(unsupported.error.code, 'keychain_unavailable')
-    assert.equal(calls.length, 0)
-    return
-  }
+  const hook = "Object.defineProperty(process, 'platform', { value: 'freebsd' })"
+  const unsupported = await cli([...args, '--with-token'], {
+    code: 3,
+    input: 'qb_TEST_STDIN\n',
+    env: { NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook) },
+  })
+  assert.equal(unsupported.error.code, 'keychain_unavailable')
+  assert.equal(calls.length, 0)
+  if (process.platform !== 'linux') return
   const invalid = await cli([...args, '--with-token'], {
     code: 4,
     input: 'qb_TEST_STDIN\n',
