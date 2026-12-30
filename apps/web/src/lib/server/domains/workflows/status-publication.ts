@@ -101,6 +101,7 @@ type StatusEffect = {
   updateId?: string | null
   skipped?:
     | 'incident_changed'
+    | 'already_posted'
     | 'already_notified'
     | 'monitor_recovered:notify_team'
     | 'monitor_recovered:post_to_chat'
@@ -125,7 +126,9 @@ export function commitStatusEffect(
       if (skipped) await logRunEvent(run.id, run.workflowId, null, `status_skipped:${skipped}`, tx)
       // A serialization retry must start with the old token.
       const committed = { ...run }
-      const receipt = updateId ? { statusUpdateId: updateId } : {}
+      const receipt = updateId
+        ? { statusUpdateId: updateId, statusUpdateIndex: index }
+        : { statusUpdateIndex: null }
       if (!(await finishAction(committed, index, receipt, tx)))
         throw new Error('Lost status workflow claim')
       return { cursor: committed.cursor, updateId }

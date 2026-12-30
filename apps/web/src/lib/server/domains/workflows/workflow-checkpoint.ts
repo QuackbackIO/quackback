@@ -23,6 +23,7 @@ interface Checkpoint {
   jobId: string
   token: string
   statusUpdateId?: string
+  statusUpdateIndex?: number | null
   // Status workflow actions are a straight line in the pinned graph.
   plan?: WalkResult
   next: number
