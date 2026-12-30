@@ -193,7 +193,10 @@ test('help describes reply receipts and the risk of repeating a bulk macro', asy
     ['api', 'post'],
   ]) {
     const { stdout } = await cli([...command, '--help'])
-    assert.match(stdout.replace(/\s+/g, ' '), /--retry-key.*24 hours.*text.*new reply/i)
+    assert.match(
+      stdout.replace(/\s+/g, ' '),
+      /--retry-key.*same key, text and files.*24 hours.*Notes are not protected/i
+    )
   }
   const { stdout } = await cli(['conversations', 'bulk', '--help'])
   assert.match(stdout.replace(/\s+/g, ' '), /macro.*can send.*again/i)
