@@ -1210,9 +1210,9 @@ function InboxPage() {
           // Drop the chats that got the reply, so running the macro again
           // cannot send it twice. The selection may have changed meanwhile.
           if (action.type === 'macro') {
+            const tried = new Set<string>(conversationIds)
             setSelectedIds(
-              (prev) =>
-                new Set([...prev].filter((id) => unsent.has(id) || !conversationIds.includes(id)))
+              (prev) => new Set([...prev].filter((id) => unsent.has(id) || !tried.has(id)))
             )
           }
         }
