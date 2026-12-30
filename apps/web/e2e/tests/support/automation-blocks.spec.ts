@@ -14,6 +14,8 @@ import { supportDb, pollFor } from '../../support/db'
 import { sink } from '../../support/webhook-sink-client'
 import { expectSigned } from '../../support/webhooks'
 import { callServerFn, personApi } from '../../support/server-fns'
+import { waitForHydration } from '../../utils/helpers'
+import { mailsMatching, waitForMailMatching } from '../../support/email-journeys'
 import { linksIn } from '../../support/mailpit'
 import {
   attrChain,
@@ -27,6 +29,8 @@ import {
   markerChain,
   messagesOf,
   runEventKinds,
+  runsFor,
+  waitForDispatch,
   setScopeAttribute,
   waitForRun,
   widgetExpectText,
@@ -599,8 +603,9 @@ test(
 test(
   'WFL-52 CSAT block on an email conversation also mails one-click rating links',
   { tag: '@nightly' },
-  async ({ request, asPerson, customerEmail, marker }) => {
+  async ({ page, request, asPerson, customerEmail, marker }) => {
     const key = `e2e_scope_${Date.now().toString(36)}`
+    const note = `Good service ${marker}`
     await withWorkflows(
       [
         {
@@ -608,14 +613,20 @@ test(
           class: 'customer_facing',
           triggerType: 'conversation.status_changed',
           live: true,
-          graph: attrChain(key, marker, [
-            {
-              id: 'rate',
-              type: 'request_csat',
-              body: doc(`Rate us ${marker}`),
-              allowTypingInterrupt: false,
-            },
-          ]),
+          graph: attrChain(
+            key,
+            marker,
+            [
+              {
+                id: 'rate',
+                type: 'request_csat',
+                body: doc(`Rate us ${marker}`),
+                allowTypingInterrupt: false,
+              },
+              { id: 'good', type: 'action', action: { type: 'add_note', body: note } },
+            ],
+            [{ from: 'rate', to: 'good', branch: '4' }]
+          ),
         },
       ],
       async ([workflowId]) => {
@@ -623,20 +634,59 @@ test(
         await setScopeAttribute(conversationId, key, marker)
         await closeInInbox(await asPerson('admin'), conversationId)
         await waitForRun(conversationId, workflowId, 'waiting')
-        const mail = await pollFor(
-          'a CSAT mail with rating links',
+        await waitForDispatch(conversationId, 'conversation.status_changed')
+        // Either the closing message or the workflow can claim this close's one ask.
+        await waitForMailMatching({
+          to: customerEmail,
+          body: 'marked this conversation as resolved',
+        })
+        const ratingEmails = async () =>
+          (await mailsMatching({ to: customerEmail }))
+            .map((mail) => linksIn(mail).filter((href) => href.includes('/csat?')))
+            .filter((links) => links.length)
+        const emails = await pollFor(
+          'rating links',
           async () => {
-            const { mailTo, getMail } = await import('../../support/mailpit')
-            for (const summary of await mailTo(customerEmail)) {
-              const full = await getMail(summary.ID)
-              if (linksIn(full).some((l) => /csat|rat/i.test(l))) return full
-            }
-            return null
+            const found = await ratingEmails()
+            return found.length ? found : null
           },
           { timeoutMs: 45_000 }
         )
-        const ratingLinks = linksIn(mail).filter((l) => /csat|rat/i.test(l))
-        expect(ratingLinks.length).toBeGreaterThanOrEqual(1)
+        expect(emails).toHaveLength(1)
+        const links = emails[0].map((href) => new URL(href))
+        expect(links.map((link) => link.searchParams.get('rating'))).toEqual([
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+        ])
+        const token = links[0].searchParams.get('token')
+        expect(token).toBeTruthy()
+        for (const link of links) {
+          expect(link.pathname).toBe('/csat')
+          expect(link.searchParams.get('token')).toBe(token)
+        }
+        const good = links[3]
+        await page.goto(good.pathname + good.search)
+        const send = page.getByRole('button', { name: 'Send rating' })
+        await waitForHydration(send)
+        await expect(page.getByRole('radio', { name: 'Good', exact: true })).toBeChecked()
+        expect((await conversationRow(conversationId)).csat_rating).toBeNull()
+        await send.click()
+        await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
+        await waitForDispatch(conversationId, 'conversation.csat_submitted')
+        await waitForRun(conversationId, workflowId, 'done')
+        expect(await runsFor(conversationId, workflowId)).toHaveLength(1)
+        expect(await conversationRow(conversationId)).toMatchObject({
+          status: 'closed',
+          csat_rating: 4,
+        })
+        expect(await eventPayloads(conversationId, 'conversation.csat_submitted')).toHaveLength(1)
+        expect((await messagesOf(conversationId)).filter((m) => m.content === note)).toMatchObject([
+          { is_internal: true },
+        ])
+        expect(await ratingEmails()).toEqual(emails)
       }
     )
   }
