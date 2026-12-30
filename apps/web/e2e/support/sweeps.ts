@@ -25,6 +25,7 @@
  * confirms Down for every overdue heartbeat).
  */
 import { expect, type APIRequestContext } from '@playwright/test'
+import { recoveryHeaders } from './env'
 
 export type SweepName =
   | 'sla-breach-sweep'
@@ -60,6 +61,7 @@ export async function runSweep(
   opts: { asOf?: Date; scope?: string } = {}
 ): Promise<SweepRun> {
   const res = await request.post('/api/e2e/sweep', {
+    headers: recoveryHeaders(),
     data: {
       job,
       ...(opts.asOf ? { asOf: opts.asOf.toISOString() } : {}),

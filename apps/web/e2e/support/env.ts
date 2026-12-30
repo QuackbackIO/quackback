@@ -18,6 +18,11 @@ export const SUPPORT_ENV_FILE = resolve(here, 'support.env')
 /** Where run-time files live (certificate, stored sessions). Gitignored. */
 export const SUPPORT_RUN_DIR = resolve(here, '../.auth/support')
 
+// A request context can outlive the server or its keep-alive timeout.
+export function recoveryHeaders(): Record<string, string> {
+  return process.env.E2E_WORKFLOW_RECOVERY === '1' ? { connection: 'close' } : {}
+}
+
 /** The name the webhook sink answers on. Must be a `*.localhost` name. */
 export const WEBHOOK_SINK_HOSTNAME = 'webhook-sink.localhost'
 
