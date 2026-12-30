@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -161,7 +162,9 @@ def rehearse(args, client, tmp):
     launcher = (
         ["wine", "cmd.exe", "/d", "/c", "quackback.cmd"] if args.wine else ["quackback"]
     )
-    assert run(*launcher, "--version") == version
+    assert re.fullmatch(
+        re.escape(version) + r" \(([0-9a-f]{12}|unknown)\)", run(*launcher, "--version")
+    )
 
     def check(*argv, code=0):
         doc = json.loads(run(*launcher, *argv, "--json", "--no-input", code=code))
