@@ -3,17 +3,19 @@
  * The per-run drill-down sheet (support platform §4.6/§7 follow-up):
  * workflow_run_events had no UI before this — a failing workflow was
  * invisible beyond the manager list's aggregate 7d counts. Covers the runs
- * list (state + relative time + conversation link), the selected run's event
+ * list, issue filtering, the conversation link and the selected run's event
  * timeline (including a humanized action_failed:<type> kind), and the empty
  * state for a workflow with no runs.
  */
 import { createIntl } from 'react-intl'
+import type { WorkflowAction } from '@/lib/server/domains/workflows/action.executor'
 import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { workflowRunsQuery } from '@/lib/client/queries/workflow-reporting'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -37,8 +39,13 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const hoisted = vi.hoisted(() => ({
+  compact: false,
   workflowRunsFn: vi.fn(),
   workflowRunTimelineFn: vi.fn(),
+}))
+
+vi.mock('@/lib/client/hooks/use-media-query', () => ({
+  useMediaQuery: () => hoisted.compact,
 }))
 
 vi.mock('@/lib/server/functions/workflow-reporting', () => ({
@@ -46,14 +53,32 @@ vi.mock('@/lib/server/functions/workflow-reporting', () => ({
   workflowRunTimelineFn: hoisted.workflowRunTimelineFn,
 }))
 
+import { ACTION_LABELS } from '../workflow-graph'
 import { WorkflowRunsSheet, humanizeRunEventKind } from '../workflow-runs-sheet'
 
 const ENGLISH = createIntl({ locale: 'en', messages: {} })
 
-afterEach(cleanup)
+afterEach(() => {
+  hoisted.compact = false
+  cleanup()
+})
 
-function renderWithClient(ui: ReactElement) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function showHistory(client?: QueryClient) {
+  return renderWithClient(
+    <WorkflowRunsSheet
+      workflowId="workflow_1"
+      workflowName="Route VIPs"
+      open
+      onOpenChange={() => {}}
+    />,
+    client
+  )
+}
+
+function renderWithClient(
+  ui: ReactElement,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   return renderInEnglish(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 }
 
@@ -64,6 +89,7 @@ const RUNS = [
     startedAt: '2026-01-05T12:00:00.000Z',
     endedAt: null,
     conversationId: null,
+    lastIssue: null,
   },
   {
     id: 'workflow_run_1',
@@ -71,6 +97,7 @@ const RUNS = [
     startedAt: '2026-01-05T10:00:00.000Z',
     endedAt: '2026-01-05T10:05:00.000Z',
     conversationId: 'conversation_1',
+    lastIssue: null,
   },
 ]
 
@@ -81,19 +108,61 @@ const TIMELINE_1 = [
 ]
 
 describe('humanizeRunEventKind', () => {
+  it.each([
+    ['ticket_skipped:no_ticket', 'Skipped: this conversation has no ticket'],
+    ['assignment_skipped:missing_agent', 'Skipped: this teammate is no longer here'],
+    ['assignment_skipped:missing_team', 'Skipped: this team no longer exists'],
+    ['status_skipped:already_posted', 'Skipped: this update was already posted'],
+  ])('explains %s', (kind, text) => {
+    expect(humanizeRunEventKind(ENGLISH, kind)).toBe(text)
+  })
+
   it('maps the static run-event kinds to display labels', () => {
     expect(humanizeRunEventKind(ENGLISH, 'started')).toBe('Started')
     expect(humanizeRunEventKind(ENGLISH, 'waiting')).toBe('Waiting')
     expect(humanizeRunEventKind(ENGLISH, 'completed')).toBe('Completed')
     expect(humanizeRunEventKind(ENGLISH, 'cycle_stopped')).toBe('Stopped before repeating a step')
     expect(humanizeRunEventKind(ENGLISH, 'interrupted')).toBe('Interrupted')
-    expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
-    expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')
-    expect(humanizeRunEventKind(ENGLISH, 'swept_expired')).toBe('Expired (customer never answered)')
-    expect(humanizeRunEventKind(ENGLISH, 'block_sent')).toBe('Block sent')
+    expect(humanizeRunEventKind(ENGLISH, 'interrupted:teammate_replied')).toBe(
+      'Stopped because a teammate replied'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'rating_superseded')).toBe(
+      'Follow-up stopped · Rating or conversation changed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'rating_after_deadline')).toBe(
+      'Rating saved after the deadline · Follow-up skipped'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'rating_job_unavailable')).toBe(
+      'Rating saved · Follow-up job unavailable'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Run timed out')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Timer restored')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_expired')).toBe('Wait expired')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_assistant_expired')).toBe(
+      'Timed out waiting for the AI agent'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'block_sent')).toBe('Message sent')
     expect(humanizeRunEventKind(ENGLISH, 'block_engaged')).toBe('Customer engaged')
     expect(humanizeRunEventKind(ENGLISH, 'resume_failed_after_side_effects')).toBe(
-      'Stopped (error after side effects)'
+      'Stopped after an error'
+    )
+  })
+
+  it('explains why a later incident change stopped an update', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:incident_changed')).toBe(
+      'Update skipped · The incident has changed'
+    )
+  })
+
+  it('only describes duplicates as skipped when notification recipients overlap', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:already_notified')).toBe(
+      'Skipped duplicate notifications'
+    )
+  })
+
+  it('explains why a reminder stopped when inactivity ended', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'silence_ended')).toBe(
+      'Reminder stopped · Inactivity ended'
     )
   })
 
@@ -112,6 +181,30 @@ describe('humanizeRunEventKind', () => {
       'Assignment skipped · Route invoices took priority'
     )
     expect(humanizeRunEventKind(ENGLISH, skip)).toBe('Kept the current assignment')
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:message')).toBe(
+      'Message · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:reply_buttons')).toBe(
+      'Reply buttons · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:show_reply_time')).toBe(
+      'Show expected reply time · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:send_ticket_form')).toBe(
+      'Send ticket form · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:collect_data')).toBe(
+      'Collect data · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:collect_reply')).toBe(
+      'Collect customer reply · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'handoff_skipped:closed:snooze')).toBe(
+      'Snooze · Skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'sla_skipped:closed')).toBe(
+      'SLA skipped · Conversation closed'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'assignment_skipped:closed')).toBe(
       'Assignment skipped · Conversation closed'
     )
@@ -120,13 +213,16 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
-  it("humanizes an action_failed:<type> kind using the action's display label", () => {
-    expect(humanizeRunEventKind(ENGLISH, 'action_failed:add_note')).toBe(
-      'Action failed: Add internal note'
-    )
-    expect(humanizeRunEventKind(ENGLISH, 'action_failed:close')).toBe(
-      'Action failed: Close conversation'
-    )
+  const actionLabels = {
+    ...ACTION_LABELS,
+    send_block: 'Send message',
+    let_assistant_answer: 'Let the AI agent answer',
+    record_csat: 'Save rating',
+  } satisfies Record<WorkflowAction['type'], string>
+
+  it.each(Object.entries(actionLabels))('names the failed action %s', (type, label) => {
+    expect(label).not.toBe(type)
+    expect(humanizeRunEventKind(ENGLISH, `action_failed:${type}`)).toBe(`Action failed: ${label}`)
   })
 
   it('distinguishes an unconfirmed request from a known failure', () => {
@@ -173,7 +269,7 @@ describe('WorkflowRunsSheet', () => {
     expect(hoisted.workflowRunTimelineFn).not.toHaveBeenCalled()
   })
 
-  it('lists runs newest-first with a state badge and a conversation link only when one exists', async () => {
+  it('only shows the link for the selected run, outside the selection button', async () => {
     hoisted.workflowRunsFn.mockResolvedValue(RUNS)
     hoisted.workflowRunTimelineFn.mockResolvedValue(TIMELINE_1)
     renderWithClient(
@@ -186,9 +282,11 @@ describe('WorkflowRunsSheet', () => {
     )
     expect(await screen.findByText('Waiting')).toBeInTheDocument()
     expect(screen.getByText('Done')).toBeInTheDocument()
-    // Only the run with a conversationId gets a conversation link.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('tab', { name: /Done/ }))
     const links = screen.getAllByRole('link', { name: /Open conversation/ })
     expect(links).toHaveLength(1)
+    expect(links[0].closest('button')).toBeNull()
     expect(links[0]).toHaveAttribute('href', expect.stringContaining('i=conversation_1'))
   })
 
@@ -231,6 +329,46 @@ describe('WorkflowRunsSheet', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument()
   })
 
+  it.each([
+    ['action_outcome_unknown:send_webhook', true],
+    ['rating_job_unavailable', true],
+    ['status_skipped:already_notified', false],
+  ] as const)('shows a warning for %s only while applicable (%s)', async (kind, issue) => {
+    hoisted.workflowRunsFn.mockResolvedValue([{ ...RUNS[0], lastIssue: issue ? kind : null }])
+    hoisted.workflowRunTimelineFn.mockResolvedValue([{ kind, at: RUNS[0].startedAt }])
+    showHistory()
+    const row = await screen.findByRole('listitem')
+    expect(row.textContent).toContain(humanizeRunEventKind(ENGLISH, kind))
+    expect(row.querySelector('svg')?.classList.contains('text-warning')).toBe(issue)
+  })
+
+  it.each([
+    ['state', { state: 'done' }, 'completed', 'Completed'],
+    [
+      'lastIssue',
+      { lastIssue: 'action_outcome_unknown:send_webhook' },
+      'action_outcome_unknown:send_webhook',
+      'Check which steps already ran before repeating them.',
+    ],
+  ] as const)('refreshes a cached timeline when only %s changes', async (_, change, kind, text) => {
+    const client = new QueryClient()
+    const started = { kind: 'started', at: RUNS[0].startedAt }
+    hoisted.workflowRunsFn
+      .mockResolvedValueOnce([RUNS[0]])
+      .mockResolvedValue([{ ...RUNS[0], ...change }])
+    hoisted.workflowRunTimelineFn
+      .mockResolvedValueOnce([started])
+      .mockResolvedValue([started, { kind, at: '2026-01-05T12:00:25.000Z' }])
+    const sheet = showHistory(client)
+    await screen.findByText('Started')
+    sheet.unmount()
+
+    // The list was loaded first and expires while the timeline is still fresh.
+    await client.invalidateQueries({ queryKey: workflowRunsQuery('workflow_1').queryKey })
+    showHistory(client)
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
   it('switches the timeline when a different run row is clicked', async () => {
     const user = userEvent.setup()
     hoisted.workflowRunsFn.mockResolvedValue(RUNS)
@@ -270,5 +408,118 @@ describe('WorkflowRunsSheet', () => {
     )
     await screen.findByText('No runs yet')
     expect(hoisted.workflowRunsFn).toHaveBeenCalledWith({ data: { workflowId: 'workflow_42' } })
+  })
+
+  it('filters recent runs by recorded problems and shows the reason on a completed run', async () => {
+    const user = userEvent.setup()
+    hoisted.workflowRunsFn.mockResolvedValue([
+      RUNS[0],
+      { ...RUNS[1], lastIssue: 'action_failed:add_note' },
+    ])
+    hoisted.workflowRunTimelineFn.mockImplementation(
+      async ({ data }: { data: { runId: string } }) =>
+        data.runId === 'workflow_run_1' ? TIMELINE_1 : []
+    )
+    showHistory()
+    const toggle = await screen.findByRole('button', { name: /Issues.*1.*2/ })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.getByRole('tab', { name: /Done.*Action failed: Add internal note/ })
+    ).toBeInTheDocument()
+    expect(hoisted.workflowRunTimelineFn).toHaveBeenCalledTimes(1)
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: /Done/ })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Completed')).toBeInTheDocument()
+    expect(screen.queryByText(/before repeating them/)).not.toBeInTheDocument()
+    await user.click(toggle)
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    expect(screen.getByRole('tab', { name: /Waiting/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('warns before another reply when a sent message precedes an uncertain stop', async () => {
+    hoisted.workflowRunsFn.mockResolvedValue([
+      { ...RUNS[1], state: 'interrupted', lastIssue: 'resume_failed_after_side_effects' },
+      { ...RUNS[0], state: 'interrupted' },
+    ])
+    hoisted.workflowRunTimelineFn.mockImplementation(
+      async ({ data }: { data: { runId: string } }) =>
+        (data.runId === 'workflow_run_1'
+          ? ['block_sent', 'resume_failed_after_side_effects']
+          : ['block_sent', 'interrupted']
+        ).map((kind) => ({ kind, at: RUNS[1].startedAt }))
+    )
+    showHistory()
+    expect(await screen.findByText(/Check the conversation before replying/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open conversation' })).toHaveAttribute(
+      'href',
+      '/admin/inbox?i=conversation_1'
+    )
+    await userEvent.setup().click(screen.getAllByRole('tab')[1])
+    expect(await screen.findByText('Message sent')).toBeInTheDocument()
+    expect(screen.queryByText(/before replying/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/before repeating them/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [null, 'block_sent'],
+    ['conversation_1', 'started'],
+  ])(
+    'suggests checking steps when conversation %s or a send is missing (%s)',
+    async (conversationId, kind) => {
+      hoisted.workflowRunsFn.mockResolvedValue([
+        { ...RUNS[0], conversationId, state: 'interrupted', lastIssue: 'swept_stale' },
+      ])
+      hoisted.workflowRunTimelineFn.mockResolvedValue([
+        { kind, at: RUNS[0].startedAt },
+        { kind: 'swept_stale', at: RUNS[0].startedAt },
+      ])
+      showHistory()
+      expect(await screen.findByText(/Check which steps already ran/)).toBeInTheDocument()
+      expect(screen.queryByText(/before replying/)).not.toBeInTheDocument()
+    }
+  )
+
+  it('retries the list and timeline separately without exposing raw server errors', async () => {
+    const user = userEvent.setup()
+    hoisted.workflowRunsFn.mockRejectedValueOnce(new Error('list failed')).mockResolvedValue(RUNS)
+    hoisted.workflowRunTimelineFn
+      .mockRejectedValueOnce(new Error('timeline failed'))
+      .mockResolvedValue([])
+    showHistory()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load run history.')
+    expect(screen.queryByText('list failed')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('tab', { name: /Waiting/ })
+    await screen.findByRole('alert')
+    expect(screen.queryByText('timeline failed')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Issues/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('No events recorded.')).toBeInTheDocument()
+    expect(hoisted.workflowRunsFn).toHaveBeenCalledTimes(2)
+    expect(hoisted.workflowRunTimelineFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps at most one timeline expanded next to its run on a phone', async () => {
+    hoisted.compact = true
+    const user = userEvent.setup()
+    hoisted.workflowRunsFn.mockResolvedValue(RUNS)
+    hoisted.workflowRunTimelineFn.mockResolvedValue(TIMELINE_1)
+    showHistory()
+    const waiting = await screen.findByRole('button', { name: /Waiting/ })
+    const done = screen.getByRole('button', { name: /Done/ })
+    expect(waiting).toHaveAttribute('aria-expanded', 'true')
+    expect(done).toHaveAttribute('aria-expanded', 'false')
+    await user.click(waiting)
+    expect(screen.queryByText('Timeline')).not.toBeInTheDocument()
+    await user.click(done)
+    expect(waiting).toHaveAttribute('aria-expanded', 'false')
+    expect(done).toHaveAttribute('aria-expanded', 'true')
+    const timeline = document.getElementById(done.getAttribute('aria-controls')!)
+    expect(timeline).toContainElement(await screen.findByText('Completed'))
+    expect(timeline).toContainElement(screen.getByRole('link'))
   })
 })
