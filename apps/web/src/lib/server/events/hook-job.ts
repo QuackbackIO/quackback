@@ -181,15 +181,19 @@ async function updateWebhookFailureCount(data: HookJobData, errorMessage: string
 
   const MAX_FAILURES = 50
 
-  await db
-    .update(webhooks)
-    .set({
-      failureCount: sql`${webhooks.failureCount} + 1`,
-      lastTriggeredAt: new Date(),
-      lastError: errorMessage,
-      status: sql`CASE WHEN ${webhooks.failureCount} + 1 >= ${MAX_FAILURES} THEN 'disabled' ELSE ${webhooks.status} END`,
-    })
-    .where(eq(webhooks.id, webhookId))
+  const lastTriggeredAt = new Date()
+  // As on success, isolate the row wait from unrelated reads on the pool.
+  await db.transaction(async (tx) => {
+    await tx
+      .update(webhooks)
+      .set({
+        failureCount: sql`${webhooks.failureCount} + 1`,
+        lastTriggeredAt,
+        lastError: errorMessage,
+        status: sql`CASE WHEN ${webhooks.failureCount} + 1 >= ${MAX_FAILURES} THEN 'disabled' ELSE ${webhooks.status} END`,
+      })
+      .where(eq(webhooks.id, webhookId))
+  })
 }
 
 /**
