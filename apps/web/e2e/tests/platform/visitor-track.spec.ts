@@ -2,16 +2,20 @@
  * The visitor analytics beacon (/api/track) and what the Visitors section
  * reads from it.
  *
- * Journeys: INT-AN-09, INT-AN-10, INT-AN-12.
+ * Journeys: INT-AN-09, INT-AN-10, INT-AN-12, INT-AN-13, INT-AN-14.
  *
- * Every beacon uses a path unique to the test and its own client address
+ * Each seeded beacon uses a path unique to the test and its own client address
  * (x-e2e-client-ip, the suite's trusted client IP header), so rows are found
  * by path and the per-address rate limit is never shared.
  */
 import { randomBytes } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
+import { buildWidgetLoaderSnippet } from '../../../src/lib/shared/widget/install-prompt'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { supportEnv } from '../../support/env'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { withSettings, WIDGET_BASELINE } from '../../support/isolated-settings'
 import { callServerFn } from '../../support/server-fns'
 import { asPersonApi, runAnalyticsRefresh } from '../../product/platform-admin'
 
@@ -171,3 +175,77 @@ test(
     expect(after.data.pageviews.current - before.data.pageviews.current).toBeGreaterThanOrEqual(3)
   }
 )
+
+test(
+  'INT-AN-13 the portal sends an anonymous page view and removes the old visitor cookie',
+  { tag: '@core' },
+  async ({ page, context }) => {
+    await page.setExtraHTTPHeaders({ 'x-e2e-client-ip': clientIp() })
+    const devices = async () => (await context.cookies()).filter((c) => c.name === 'qb_device')
+    for (const returning of [false, true]) {
+      if (returning) {
+        await context.addCookies([{ name: 'qb_device', value: 'old-id', url: page.url() }])
+        expect(await devices()).toHaveLength(1)
+      }
+      const tracked = page.waitForResponse('**/api/track')
+      await page.goto('/')
+      const response = await tracked
+      expect(response.status()).toBe(204)
+      expect(response.request().postDataJSON()).toEqual({
+        url: page.url(),
+        referrer: '',
+        surface: 'portal',
+      })
+      expect(await devices()).toEqual([])
+    }
+  }
+)
+
+for (const signal of ['doNotTrack', 'globalPrivacyControl'] as const) {
+  test(
+    `INT-AN-14 the widget forgets the device and creates no new id with ${signal}`,
+    { tag: ['@core', '@isolated'] },
+    async ({ page, marker }) => {
+      test.skip(!ISOLATED, ISOLATED_SKIP)
+      const tracking = {
+        ...WIDGET_BASELINE,
+        visitorAnalytics: true,
+        visitorDeviceTracking: true,
+      }
+      await withSettings({ widget_config: tracking }, async () => {
+        // Use the install snippet so the host queues one init before the SDK loads.
+        const { baseUrl } = supportEnv()
+        const path = `/e2e/${marker}`
+        const body = `<!doctype html><body>${buildWidgetLoaderSnippet(baseUrl)}</body>`
+        await page.route(baseUrl + path, (route) =>
+          route.fulfill({ contentType: 'text/html', body })
+        )
+        const device = () => page.evaluate(() => localStorage.getItem('quackback:device-id'))
+        const load = async () => {
+          await page.goto(path)
+          await expect(page.getByRole('button', { name: /^Open help/ })).toBeVisible()
+        }
+        const views: unknown[] = []
+        page.on('request', (request) => {
+          if (request.url().endsWith('/api/track')) views.push(request.postDataJSON())
+        })
+        const tracked = page.waitForResponse('**/api/track')
+        await load()
+        expect((await tracked).status()).toBe(204)
+        const id = await device()
+        expect(id).toBeTruthy()
+
+        await page.setExtraHTTPHeaders(signal === 'doNotTrack' ? { DNT: '1' } : { 'Sec-GPC': '1' })
+        await page.addInitScript((name) => {
+          Object.defineProperty(navigator, name, { value: name === 'doNotTrack' ? '1' : true })
+        }, signal)
+        await load()
+        expect(await device()).toBeNull()
+        await load()
+        expect(await device()).toBeNull()
+        expect(views).toMatchObject([{ surface: 'widget', url: page.url(), deviceId: id }])
+        expect(await viewsAt(path)).toHaveLength(1)
+      })
+    }
+  )
+}

@@ -52,7 +52,13 @@ test(
         )
       }, landscapePng().toString('base64'))
       await expect.poll(() => uploading).toBe(true)
-      await editor.press('Home')
+      // The editor redraws once as the upload starts and puts the caret back where
+      // it was. Press Home until the caret stays at the start.
+      await expect(async () => {
+        await editor.press('Home')
+        await page.waitForTimeout(100)
+        expect(await page.evaluate(() => document.getSelection()!.anchorOffset)).toBe(0)
+      }).toPass({ timeout: 10_000 })
       for (let i = 0; i < prefix.length; i++) await editor.press('Delete')
       await expect(editor).toHaveText(caption)
       release.resolve()

@@ -492,14 +492,6 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       '"this is the assistant" everywhere else, mislabelling human agents\' turns.',
   },
   {
-    file: 'apps/web/src/lib/server/messages/assistant-principal.ts',
-    name: 'checkedAt',
-    category: 'workspace-keyed',
-    reason:
-      "The re-check clock for the memo above; shared, one workspace's check suppresses every other " +
-      "workspace's.",
-  },
-  {
     file: 'apps/web/src/lib/server/realtime/stream-connection-limit.ts',
     name: 'streamLimiter',
     category: 'workspace-keyed',
