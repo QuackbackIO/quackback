@@ -1,7 +1,18 @@
 /** Slow webhook deliveries must leave room for an unrelated visitor when a slot is free. */
 import { toUuid, type WebhookId } from '@quackback/ids'
 import {
+  createIncident,
+  createService,
+  deleteMadeIncidents,
+  mintPortalUser,
+  must,
+  statusBells,
+  subscribeAs,
+  unsubscribeAs,
+} from '../../product/status'
+import {
   doc,
+  messagesOf,
   markerChain,
   runsFor,
   waitForRun,
@@ -11,12 +22,16 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { supportDb } from '../../support/db'
+import { disposeKeys } from '../../support/api-client'
+import { agentReply, apiAs, mailsMatching, waitForMailMatching } from '../../support/email-journeys'
+import { patchSettings } from '../../support/isolated-settings'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import {
   CLIENT_IP_HEADER,
   clientIpFor,
   deliveriesOf,
+  emailConversation,
   expectSigned,
   subscribe,
   unsubscribe,
@@ -316,3 +331,146 @@ for (const example of [4, 5, 6, 'capped'] as const) {
     }
   )
 }
+
+test('a two-job cap drains chat, mail, webhooks and incident notices together', async ({
+  request,
+  page,
+  marker,
+  playwright,
+  newTeammate,
+  baseURL,
+  customerEmail,
+}) => {
+  await patchSettings({
+    feature_flags: { statusPage: true },
+    metadata: { 'statusSettings.enabled': true },
+  })
+  await app.start(request, { maxJobs: 2, defaultPolling: true })
+  const person = await newTeammate({ roleKey: 'admin' })
+  const admin = await person.api(playwright)
+  const api = await apiAs(playwright, baseURL!, createSupportApiKey(person.email))
+  const service = await createService(admin, `Orders ${marker}`)
+  const subscriber = await mintPortalUser(playwright, marker)
+  const hooks: (Awaited<ReturnType<typeof subscribe>> & { channel: string })[] = []
+  const sql = supportDb()
+  const event = 'conversation.created'
+  const question = `Track my parcel ${marker}`
+  const title = `Orders delayed ${marker}`
+  const body = 'We are investigating delays to orders.'
+  const reply = `We will check your delivery ${marker}`
+  try {
+    await subscribeAs(subscriber, 'components', [service.id])
+    for (const channel of [marker + '-a', marker + '-b']) {
+      hooks.push({ ...(await subscribe(api, channel, [event])), channel })
+    }
+    await withWorkflows([menu(question)], async ([workflow]) => {
+      // Hold both webhook statistics writes after delivery. The worker must
+      // leave the next three events queued until a slot is released.
+      const { mail, chat, incident, jobs } = await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout = '90s'`
+        const ids = hooks.map((h) => toUuid(h.id as WebhookId))
+        const locked = await tx`SELECT id FROM webhooks WHERE id IN ${tx(ids)} FOR NO KEY UPDATE`
+        expect(locked).toHaveLength(2)
+        const mail = await emailConversation(request, customerEmail, marker)
+        const held = async () => sql`SELECT j.status, d.outcome FROM job_queue j
+          JOIN hook_deliveries d ON d.job_id = j.dedupe_key
+          WHERE j.queue='events' AND j.payload->>'hookType'='webhook'
+            AND j.payload#>>'{event,data,conversation,id}'=${mail}`
+        await expect.poll(held, { timeout: 15000 }).toEqual([
+          { status: 'running', outcome: 'completed' },
+          { status: 'running', outcome: 'completed' },
+        ])
+        const chat = await widgetStartConversation(page, question)
+        const incident = await createIncident(admin, {
+          title,
+          body,
+          services: [[service.id, 'major_outage']],
+          notifySubscribers: true,
+        })
+        await agentReply(api, mail, reply)
+        const queued = async () => sql`SELECT j.job_id, e.type, j.status, j.attempts,
+            j.run_at + interval '1 second' <= clock_timestamp() AS ready
+          FROM events e JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
+          WHERE (e.type='message.created' AND e.payload#>>'{message,content}' IN (${question},${reply}))
+            OR (e.type='status.incident_created' AND e.entity_id=${incident.id})
+          ORDER BY e.type`
+        await expect.poll(queued, { timeout: 6000 }).toMatchObject([
+          { type: 'message.created', status: 'pending', attempts: 0, ready: true },
+          { type: 'message.created', status: 'pending', attempts: 0, ready: true },
+          { type: 'status.incident_created', status: 'pending', attempts: 0, ready: true },
+        ])
+        const running = await tx`SELECT payload->>'hookType' AS hook FROM job_queue
+          WHERE status='running' AND locked_by=(
+            SELECT locked_by FROM job_queue WHERE status='running' AND queue='events'
+              AND payload->>'hookType'='webhook' AND payload#>>'{event,data,conversation,id}'=${mail}
+            LIMIT 1)`
+        expect(running).toEqual([{ hook: 'webhook' }, { hook: 'webhook' }])
+        return { mail, chat, incident, jobs: (await queued()).map((j) => j.job_id as string) }
+      })
+
+      await expect
+        .poll(
+          async () => {
+            const rows = await sql`SELECT job_id FROM job_queue WHERE job_id IN ${sql(jobs)}
+          AND status='succeeded' AND attempts=1`
+            return rows.length
+          },
+          { timeout: 15000 }
+        )
+        .toBe(3)
+      await expect
+        .poll(() => visitorHandoff(chat), { timeout: 15000 })
+        .toMatchObject({ status: 'succeeded', attempts: 1, dispatch: 'succeeded' })
+      await waitForRun(chat, workflow, 'waiting')
+      await widgetExpectText(page, 'What do you need help with?', question)
+      await page.getByRole('button', { name: 'Orders', exact: true }).click()
+      await waitForRun(chat, workflow, 'done')
+      await expect(page.getByText('Order support', { exact: true })).toBeVisible()
+      expect(await runsFor(chat, workflow)).toHaveLength(1)
+      expect(
+        (await messagesOf(chat)).filter((m) => m.sender_type === 'agent').map((m) => m.content)
+      ).toEqual(['What do you need help with?\n[Orders] [Sales]', 'Order support'])
+
+      const deliveries = async () => sql`SELECT payload->>'hookType' AS hook, status, attempts
+        FROM job_queue WHERE queue='events' AND (
+          (payload->>'hookType'='webhook' AND payload#>>'{event,type}'=${event}
+            AND payload#>>'{config,webhookId}' IN ${sql(hooks.map((h) => h.id))}
+            AND payload#>>'{event,data,conversation,id}' IN (${mail},${chat}))
+          OR (payload#>>'{event,data,incident,id}'=${incident.id} AND
+            ((payload->>'hookType'='email' AND payload#>>'{target,email}'=${subscriber.email})
+            OR (payload->>'hookType'='notification' AND payload#>'{target,principalIds}' ? ${subscriber.principalId}))))
+        ORDER BY hook`
+      await expect.poll(deliveries, { timeout: 20000 }).toEqual(
+        ['email', 'notification', 'webhook', 'webhook', 'webhook', 'webhook'].map((hook) => ({
+          hook,
+          status: 'succeeded',
+          attempts: 1,
+        }))
+      )
+      for (const hook of hooks) {
+        for (const id of [mail, chat]) {
+          const received = await deliveriesOf(hook.channel, event, id)
+          expect(received).toHaveLength(1)
+          expectSigned(received[0], hook.secret)
+        }
+      }
+      const customer = { to: customerEmail, body: reply }
+      await waitForMailMatching(customer)
+      expect(await mailsMatching(customer)).toMatchObject([{ Subject: `Re: Help ${marker}` }])
+      expect(await statusBells(subscriber.principalUuid, incident.id)).toEqual([
+        { type: 'status_incident', title: `New incident: ${title}`, body: 'Investigating' },
+      ])
+      const notice = await mailsMatching({ to: subscriber.email, subject: title })
+      expect(notice).toMatchObject([{ Subject: `Incident: ${title}` }])
+      expect(notice[0].Text).toContain(body)
+    })
+  } finally {
+    for (const hook of hooks) await unsubscribe(api, hook)
+    await unsubscribeAs(subscriber)
+    await deleteMadeIncidents(admin)
+    await must(admin, 'deleteStatusComponentFn', { id: service.id })
+    await subscriber.api.dispose()
+    await disposeKeys(api)
+    await admin.dispose()
+  }
+})

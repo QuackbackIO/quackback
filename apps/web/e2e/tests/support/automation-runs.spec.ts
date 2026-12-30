@@ -9,6 +9,7 @@
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb, pollFor } from '../../support/db'
+import { conversationEvents } from '../../support/routing'
 import { runSweep } from '../../support/sweeps'
 import {
   attrChain,
@@ -23,6 +24,7 @@ import {
   runEventKinds,
   runsFor,
   setScopeAttribute,
+  waitForDispatch,
   waitForRun,
   waitJobsOf,
   widgetStartConversation,
@@ -214,7 +216,7 @@ test(
 )
 
 test(
-  'WFL-46 an expired input wait is swept: abandoned threads close as auto_closed, answered ones stay open',
+  'WFL-46 an expired input wait is swept: the service closes abandoned threads, answered ones stay open',
   { tag: '@nightly' },
   async ({ browser, marker }) => {
     const sql = supportDb()
@@ -264,17 +266,34 @@ test(
         ] as const) {
           const after = await waitForRun(conversationId, workflowId, 'interrupted')
           expect(after.id).toBe(run.id)
-          await expect
-            .poll(() => runEventKinds(run.id), { timeout: 10_000 })
-            .toContain('swept_expired')
+          expect(await runEventKinds(run.id)).toEqual([
+            'started',
+            'block_sent',
+            'waiting',
+            'swept_expired',
+          ])
+          expect(await runsFor(conversationId, workflowId)).toHaveLength(1)
         }
-        await expect
-          .poll(async () => (await conversationRow(abandoned)).status, { timeout: 15_000 })
-          .toBe('closed')
-        const ended = (await messagesOf(abandoned)).find((m) => m.content === 'Conversation ended')
-        expect(ended, 'Conversation ended notice').toBeTruthy()
-        expect((await conversationRow(abandoned)).end_reason ?? 'auto_closed').toBeTruthy()
-        expect((await conversationRow(answered)).status).toBe('open')
+        await waitForDispatch(abandoned, 'conversation.status_changed')
+        expect(await conversationEvents(abandoned, 'conversation.status_changed')).toMatchObject([
+          { actorType: 'service', payload: { previousStatus: 'open', newStatus: 'closed' } },
+        ])
+        const notices = async (id: string) =>
+          (await messagesOf(id)).filter((m) => !m.is_internal && m.content === 'Conversation ended')
+        expect(await notices(abandoned)).toHaveLength(1)
+        // The sweep leaves the manual end reason empty. The email case checks the close wording.
+        expect(await conversationRow(abandoned)).toMatchObject({
+          status: 'closed',
+          end_reason: null,
+          resolved_at: expect.any(Date),
+        })
+        expect(await conversationRow(answered)).toMatchObject({
+          status: 'open',
+          end_reason: null,
+          resolved_at: null,
+        })
+        expect(await conversationEvents(answered, 'conversation.status_changed')).toEqual([])
+        expect(await notices(answered)).toEqual([])
       }
     )
   }
