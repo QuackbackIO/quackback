@@ -2,7 +2,7 @@
  * The help center inside the widget (the Help tab). The tab switch is
  * workspace-wide (widget_config.tabs.help), so these are `@isolated`.
  *
- * Journeys: HC-W-01, HC-W-02, HC-W-03, HC-W-04, HC-W-06, HC-W-10.
+ * Journeys: HC-W-01, HC-W-02, HC-W-03, HC-W-04, HC-W-06, HC-W-10, HC-W-11.
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -84,6 +84,38 @@ test.describe('the widget Help tab', { tag: '@isolated' }, () => {
         await expect(widget.getByRole('heading', { name: article.title })).toBeVisible()
         await expect(widget.getByText(`Widget body text ${marker}.`)).toBeVisible()
         await expect(widget.getByText('Was this helpful?')).toBeVisible()
+      })
+    }
+  )
+
+  test(
+    'HC-W-11 a collection with only subcategories opens its nested articles',
+    { tag: '@core' },
+    async ({ page, marker, playwright }) => {
+      const hc = await hcApi(playwright)
+      const parent = await hcCategory(hc, `Guides ${marker}`)
+      const child = await hcCategory(hc, `Devices ${marker}`, { parentId: parent.id })
+      const article = await hcArticle(hc, {
+        categoryId: child.id,
+        title: `Pair a device ${marker}`,
+        content: `Pairing instructions ${marker}.`,
+        publish: true,
+      })
+      await hc.dispose()
+      await withSettings(HELP_ON, async () => {
+        const widget = await openHelp(page)
+        const row = (text: string) => widget.getByRole('button').filter({ hasText: text })
+        await expect(row(parent.name)).toContainText('1 article')
+        await expect(row(child.name)).toHaveCount(0)
+        await row(parent.name).click()
+        await expect(row(child.name)).toContainText('1 article')
+        await expect(row(article.title)).toHaveCount(0)
+        await expect(widget.getByText('No articles in this category')).toHaveCount(0)
+        await row(child.name).click()
+        await expect(widget.getByRole('heading', { name: child.name })).toBeVisible()
+        await row(article.title).click()
+        await expect(widget.getByRole('heading', { name: article.title })).toBeVisible()
+        await expect(widget.getByText(`Pairing instructions ${marker}.`)).toBeVisible()
       })
     }
   )
