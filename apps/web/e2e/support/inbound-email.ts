@@ -14,7 +14,7 @@ import {
   inboundTicketReplyToAddress,
   platformInboxAddress,
 } from '../../src/lib/server/domains/conversation/conversation.email-channel'
-import { supportEnv } from './env'
+import { recoveryHeaders, supportEnv } from './env'
 
 /** The self-hosted mail slug (conversation.mail-slug.ts SELF_HOSTED_MAIL_SLUG). */
 const MAIL_SLUG = 'reply'
@@ -114,6 +114,10 @@ export async function sendInboundEmail(
   const secret = opts.secret ?? appEnv().EMAIL_INBOUND_SIGNING_SECRET
   return request.post('/api/chat/email/inbound', {
     data: body,
-    headers: { 'content-type': 'application/json', ...signInboundBody(body, secret) },
+    headers: {
+      ...recoveryHeaders(),
+      'content-type': 'application/json',
+      ...signInboundBody(body, secret),
+    },
   })
 }
