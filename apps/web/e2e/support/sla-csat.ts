@@ -33,7 +33,7 @@ import {
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { waitForEventHandled } from './bells'
 import { pollFor, supportDb } from './db'
-import { SUPPORT_RUN_DIR, supportEnv } from './env'
+import { recoveryHeaders, SUPPORT_RUN_DIR, supportEnv } from './env'
 import { conversationReplyAddress, sendInboundEmail, supportInboxAddress } from './inbound-email'
 import { emailLogFor, getMail, mailTo, type MailpitMessage } from './mailpit'
 import { personStatePath, type SupportPersonName } from './people'
@@ -209,6 +209,7 @@ export async function callFn<T = unknown>(
   const payload = JSON.stringify(await lib.toJSONAsync({ data }, { plugins }))
   const baseUrl = supportEnv().baseUrl
   const headers = {
+    ...recoveryHeaders(),
     'x-tsr-serverFn': 'true',
     accept: 'application/json',
     origin: baseUrl,
@@ -676,7 +677,7 @@ export async function waitForSlaEvent(
  * that deadline, would otherwise never see the breach. Single-workspace jobs
  * run with no workspace scope, so the key lives in the `_` namespace.
  */
-async function sweepingSinceAtMost(iso: string): Promise<void> {
+export async function sweepingSinceAtMost(iso: string): Promise<void> {
   await supportDb()`
     INSERT INTO kv_store (workspace_key, key, value, expires_at)
     VALUES ('_', 'sla:breach-events-since', to_jsonb(${iso}::text), now() + interval '10 years')
