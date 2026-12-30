@@ -93,7 +93,7 @@ To repeat the short CI check, run `bun --no-env-file apps/web/scripts/cli-qa/str
 
 With `--packed`, the command generator installs the verified archive offline, then uses the Node executable on `PATH` to run the same arguments in a new process with no configured workspace. It compares the full JSON results of dry runs and the error code, message and exit of rejected input. The report records an argument digest after replacing the random temporary directory. Use a separate output file per runtime. One round launches more than a thousand processes.
 
-For the end-to-end workflows, build the application and run `bun --no-env-file run cli:pack` first. Point `TEST_DATABASE_URL` at a disposable local database as described below. Every workflow uses the installed tarball and a fresh workspace. `profiles` uses four workspaces and a temporary Linux keyring. Email, storage, billing, model and provider fixtures stay local. No subscription is purchased. Each workspace releases its temporary home after its scenario. The packed installation, shared HTTP counters and root directory last until the runner exits. Set `TMPDIR` to a local directory with enough space and free inodes for the largest individual fixture. Check `df -h` and `df -i` if a run reports `ENOSPC`.
+For the end-to-end workflows, build the application and run `bun --no-env-file run cli:pack` first. Point `TEST_DATABASE_URL` at a disposable local database as described below. Every workflow uses the installed tarball and a fresh workspace. `profiles` uses four workspaces and a temporary Linux keyring. Email, storage, billing, model and provider fixtures stay local. Each workspace releases its temporary home after its scenario. The packed installation, shared HTTP counters and root directory last until the runner exits. Set `TMPDIR` to a local directory with enough space and free inodes for the largest individual fixture. Check `df -h` and `df -i` if a run reports `ENOSPC`.
 
 ```sh
 node "$qa/stress/run.mjs" --list
@@ -109,7 +109,7 @@ node "$qa/stress/run.mjs" --rounds 4 --observe-routes --report "$results/models.
   attributes greetings articleai releaseai provider section catalog consent
 ```
 
-The default runs batch imports, draft imports, editor round trips, feedback, support, settings, releases, incidents and billing. Each `steps` entry records the scenario, seed, counters and elapsed milliseconds. A failure includes the last phase and source location when available. The app and the test database have to come from the same revision as the CLI contracts. Use new report paths for each run.
+The default runs batch imports, draft imports, editor round trips, feedback, support, settings, releases and incidents. Each `steps` entry records the scenario, seed, counters and elapsed milliseconds. A failure includes the last phase and source location when available. The app and the test database have to come from the same revision as the CLI contracts. Use new report paths for each run.
 
 ### Rehearse overlapping documentation collections
 
@@ -174,7 +174,7 @@ node "$qa/stress/verify.mjs" --all-routes --report "$results/routes.json" \
   "$results"/{workflows,concurrent,lifecycle,models}.json
 ```
 
-Use Bash for the brace expansion. Supply only completed reports with route observations. Omit `--all-routes` for a smaller selection and inspect `missing`. The verifier checks the current package digest, individual checks, skipped cases, seeds, call counts, workspace totals and exact counts of expected 5xx responses. The failure simulations cover an unavailable storage destination, lost billing receipt and rolled-back import. Keep each run's underlying reports for diagnosis.
+Use Bash for the brace expansion. Supply only completed reports with route observations. Omit `--all-routes` for a smaller selection and inspect `missing`. The verifier checks the current package digest, individual checks, skipped cases, seeds, call counts, workspace totals and exact counts of expected 5xx responses. The failure simulations cover an unavailable storage destination and a rolled-back import. Keep each run's underlying reports for diagnosis.
 
 ### Walk every paginated collection
 
