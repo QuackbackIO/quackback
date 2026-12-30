@@ -9,7 +9,7 @@ import {
   seedComment,
   seedPost,
 } from '../../product/feedback-portal'
-import { landscapePng, pasteImageOn } from '../../utils/conversation-images'
+import { holdPortalImageUpload, landscapePng, pasteImageOn } from '../../utils/conversation-images'
 
 for (const kind of ['comment', 'reply']) {
   test(
@@ -48,20 +48,15 @@ for (const kind of ['comment', 'reply']) {
         await editor.fill(text)
         await expect(send).toBeEnabled()
 
-        const release = Promise.withResolvers<void>()
-        let uploading = false
-        await page.route('**/api/portal/upload', async (route) => {
-          uploading = true
-          await release.promise
-          await route.continue()
-        })
+        const png = landscapePng()
+        const upload = await holdPortalImageUpload(page, png)
         try {
-          await pasteImageOn(editor, landscapePng())
-          await expect.poll(() => uploading).toBe(true)
+          await pasteImageOn(editor, png)
+          await expect.poll(upload.started).toBe(true)
           await expect(send).toBeDisabled()
           await editor.press('Control+Enter')
         } finally {
-          release.resolve()
+          upload.release()
         }
 
         const image = editor.locator('img[src*="/api/storage/"]')
