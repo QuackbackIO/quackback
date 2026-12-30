@@ -18,7 +18,7 @@ import {
   parsePaginationParams,
   successResponse,
 } from '@/lib/server/domains/api/responses'
-import { readJsonBody } from '@/lib/server/domains/api/request'
+import { parseStrictCursor, readJsonBody } from '@/lib/server/domains/api/request'
 import { isStorableDate } from '@/lib/server/domains/api/date-input'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -88,8 +88,9 @@ export async function listDowntimesHandler(request: Request, monitorId: string) 
     await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
     const id = parseTypeId<StatusComponentId>(monitorId, 'status_component', 'monitor ID')
     const { listMonitorDowntimes } = await import('@/lib/server/domains/status')
+    const url = new URL(request.url)
     const { items, pagination } = await readOffsetPage(
-      parsePaginationParams(new URL(request.url)),
+      { ...parsePaginationParams(url), strictCursor: parseStrictCursor(url) },
       (page) => listMonitorDowntimes(id, page),
       (row) => row.id
     )

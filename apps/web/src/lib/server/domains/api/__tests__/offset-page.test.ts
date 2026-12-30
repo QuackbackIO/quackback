@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { readOffsetPage } from '../offset-page'
 import { decodeCursor, encodeCursor } from '../responses'
 
-function page(ids: string[], limit: number, cursor?: string) {
+function page(ids: string[], limit: number, cursor?: string, strictCursor = true) {
   return readOffsetPage(
-    { limit, cursor },
+    { limit, cursor, strictCursor },
     async ({ offset, limit: width }) => ({
       items: ids.slice(offset, offset + width),
       total: ids.length,
@@ -53,6 +53,13 @@ describe('offset lists', () => {
     const result = await page(rows, 2, old)
     expect(result.items).toEqual(['b', 'c'])
     expect(result.pagination.cursor).toBe(encodeCursor(3, 'c'))
+  })
+
+  it('continues at the same position by default when the list changed', async () => {
+    const shifted = await page(['new', ...rows], 2, encodeCursor(2, 'b'), false)
+    expect(shifted.items).toEqual(['b', 'c'])
+    const emptied = await page([], 2, encodeCursor(2, 'b'), false)
+    expect(emptied).toMatchObject({ items: [], pagination: { cursor: null, hasMore: false } })
   })
 
   it.each([
