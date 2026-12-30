@@ -38,6 +38,8 @@ it('keeps a pooling client from reusing the socket after Connection: close', asy
     cwd: new URL('../../', import.meta.url),
     env: { ...process.env, QUACKBACK_BUILD: '1', LOG_LEVEL: 'silent' },
     stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: 50_000,
+    killSignal: 'SIGKILL',
   })
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   try {
