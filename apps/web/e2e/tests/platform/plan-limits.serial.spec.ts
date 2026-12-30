@@ -3,7 +3,7 @@
  * days to fix, the deadline, an upgrade, and an install without plan billing.
  *
  * Journeys: INT-PL-01, INT-PL-02, INT-PL-04, INT-PL-06, INT-PL-07, INT-PL-10,
- * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16, FBA-T-03.
+ * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16, INT-PL-20, INT-PL-21, FBA-T-03.
  *
  * The billing projection and the clock are set from the database by
  * e2e/scripts/plan-limits-state.ts (the projection written the way the
@@ -17,11 +17,16 @@
  * workspace, so it runs in the isolated job (one worker, own database), in
  * order, and restores everything in afterAll.
  */
+import { fromUuid } from '@quackback/ids'
 import type { Browser, BrowserContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { callServerFn, personApi } from '../../support/server-fns'
 import { createTeammate, type TestTeammate } from '../../support/teammates'
+import { pollFor, supportDb } from '../../support/db'
+import { withSettings } from '../../support/isolated-settings'
+import { linksIn, mailTo, waitForMail } from '../../support/mailpit'
+import { invitationFor, inviteByEmail, mustCall } from '../../product/people-team'
 import { waitForHydration } from '../../utils/helpers'
 import {
   apiCreatePost,
@@ -70,6 +75,125 @@ test.beforeAll(async () => {
 test.afterAll(() => {
   if (ISOLATED) planLimits.end()
 })
+
+async function releaseInvites(jobId: string) {
+  const sql = supportDb()
+  await sql`INSERT INTO job_queue (job_id, queue, payload, run_at, max_attempts)
+    VALUES (${jobId}, 'portal-invite-release', ${sql.json({})}, now(), 1)`
+  const done = await pollFor(
+    'portal invite release',
+    async () => {
+      const [job] = await sql`SELECT status, last_error FROM job_queue WHERE job_id = ${jobId}`
+      return job && !['pending', 'running'].includes(job.status) ? job : null
+    },
+    { timeoutMs: 20_000 }
+  )
+  expect(done.status, String(done.last_error)).toBe('succeeded')
+}
+
+test(
+  'INT-PL-20 a held portal invitation goes out once when the daily limit allows',
+  { tag: ['@core', '@isolated'] },
+  async ({ asPerson, customerEmail, marker }) => {
+    const page = await asPerson('admin')
+    const sql = supportDb()
+    const first = `${marker}-first@customers.example`
+    const message = `Join the discussion ${marker}`
+    const row = page.getByRole('listitem').filter({ hasText: customerEmail })
+    const invites = () => sql`SELECT id, email, status, last_sent_at, magic_link_tokens
+      FROM invitation WHERE kind = 'portal' AND email IN (${first}, ${customerEmail})
+      ORDER BY email = ${first} DESC`
+    const [{ used }] = await sql`SELECT count(*)::int AS used FROM portal_invite_sends
+      WHERE sent_at > now() - interval '24 hours'`
+    try {
+      await withSettings({ tier_limits: { portalInvitesPerDay: used + 1 } }, async () => {
+        await page.goto('/admin/users?invites=pending')
+        const invite = page.getByRole('button', { name: 'Invite users' })
+        await waitForHydration(invite)
+        await invite.click()
+        await page.getByLabel('Email addresses to invite').fill(`${first}, ${customerEmail}`)
+        await page.getByLabel('Optional personal message').fill(message)
+        await page.getByRole('button', { name: 'Send invites' }).click()
+        await expect(row.getByText('Held', { exact: true })).toBeVisible()
+        await expect(row).toContainText("Over today's invitation limit.")
+        await expect(row.getByRole('button', { name: 'Resend' })).toHaveCount(0)
+        await releaseInvites(marker + '-full')
+        expect(await invites()).toMatchObject([
+          { email: first, status: 'pending', last_sent_at: expect.any(Date) },
+          { email: customerEmail, status: 'held', last_sent_at: null, magic_link_tokens: [] },
+        ])
+        expect(await mailTo(first)).toHaveLength(1)
+        expect(await mailTo(customerEmail)).toEqual([])
+      })
+      await releaseInvites(marker + '-available')
+      await releaseInvites(marker + '-again')
+      const sent = await invites()
+      expect(sent).toMatchObject([
+        { email: first, status: 'pending' },
+        { email: customerEmail, status: 'pending', last_sent_at: expect.any(Date) },
+      ])
+      expect(sent[1].magic_link_tokens).toHaveLength(1)
+      const mail = await waitForMail({ to: customerEmail })
+      expect(mail.Text).toContain(message)
+      const link = linksIn(mail).find((l) => l.includes('/verify-magic-link?token='))
+      expect(new URL(link!).searchParams.get('callbackURL')).toBe(
+        new URL(`/portal-invite/${fromUuid('invite', sent[1].id)}`, page.url()).href
+      )
+      expect(await mailTo(first)).toHaveLength(1)
+      expect(await mailTo(customerEmail)).toHaveLength(1)
+      await page.reload()
+      await expect(row.getByText('Pending', { exact: true })).toBeVisible()
+    } finally {
+      for (const invite of await invites()) {
+        await mustCall(page.request, 'cancelPortalInviteFn', {
+          inviteId: fromUuid('invite', invite.id),
+        })
+        await sql`DELETE FROM portal_invite_sends WHERE invitation_id = ${invite.id}`
+      }
+    }
+  }
+)
+
+test(
+  'INT-PL-21 the team invitation over the daily limit is refused without reserving a seat',
+  { tag: ['@core', '@isolated'] },
+  async ({ asPerson, marker }) => {
+    const sql = supportDb()
+    const page = await asPerson('admin')
+    const first = `${marker}-one@invitees.example`
+    const next = `${marker}-two@invitees.example`
+    const [{ sent }] = await sql`SELECT count(*)::int AS sent FROM team_invite_sends
+      WHERE sent_at > now() - interval '24 hours'`
+    try {
+      await withSettings({ tier_limits: { teamInvitesPerDay: sent + 1 } }, async () => {
+        await inviteByEmail(page.request, first)
+        await waitForMail({ to: first, subject: 'invited you to' })
+        await page.goto('/admin/settings/members')
+        const add = page.getByRole('button', { name: 'Add people' })
+        await waitForHydration(add)
+        await add.click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('combobox').first().fill(next)
+        await page.getByText(`Invite ${next}`).click()
+        await dialog.getByRole('button', { name: 'Invite 1 person' }).click()
+        await expect(
+          page.getByText("Today's invitation limit is reached. Try again later.")
+        ).toBeVisible()
+        expect(await invitationFor(next)).toBeNull()
+        expect(await mailTo(next)).toEqual([])
+        expect(await mailTo(first)).toHaveLength(1)
+      })
+    } finally {
+      for (const email of [first, next]) {
+        const invite = await invitationFor(email)
+        if (invite) {
+          await mustCall(page.request, 'cancelInvitationFn', { invitationId: invite.typeId })
+          await sql`DELETE FROM team_invite_sends WHERE invitation_id = ${invite.id}`
+        }
+      }
+    }
+  }
+)
 
 test(
   'FBA-T-03 at the plan board cap New board is disabled and the server refuses a create',
