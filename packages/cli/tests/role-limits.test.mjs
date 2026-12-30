@@ -63,7 +63,9 @@ for (const [path, args, advice] of [
     assert.equal(error.current, undefined)
     assert.match(error.message, /custom roles/)
     assert.match(error.hint, advice)
-    assert.doesNotMatch(JSON.stringify(error), /server text|24 hours|billing usage/)
+    assert.equal(error.serverMessage, 'server text')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /server text|24 hours|billing usage/)
     assert.equal(calls.filter((call) => call.method !== 'GET').length, 1)
   })
 }

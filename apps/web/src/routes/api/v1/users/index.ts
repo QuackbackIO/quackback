@@ -7,6 +7,7 @@ import {
   handleDomainError,
   parsePaginationParams,
 } from '@/lib/server/domains/api/responses'
+import { parseStrictCursor } from '@/lib/server/domains/api/request'
 import { directoryFilters } from '@/lib/server/domains/api/directory'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
@@ -29,7 +30,7 @@ export const Route = createFileRoute('/api/v1/users/')({
           const { parseUserAttributes } = await import('@/lib/server/domains/users/user.attributes')
 
           const { items, pagination } = await readOffsetPage(
-            parsePaginationParams(url),
+            { ...parsePaginationParams(url), strictCursor: parseStrictCursor(url) },
             (page) => listPortalUsers({ ...filters, ...page }, directoryPermissionsForKey(auth)),
             (row) => row.principalId
           )

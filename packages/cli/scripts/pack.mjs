@@ -1,5 +1,4 @@
-// Release rehearsal only. Pack without lifecycle hooks, inspect the file list,
-// then run the installed artifact in a directory outside the workspace.
+// Pack without lifecycle hooks and run the installed artifact in an empty directory.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -29,6 +28,11 @@ async function npm(cwd, ...args) {
 }
 const files = ['package.json', ...pkg.files].sort()
 const archiveMode = (file) => (file === pkg.bin.quackback ? 0o755 : 0o644)
+async function sha256(path) {
+  return createHash('sha256')
+    .update(await readFile(path))
+    .digest('hex')
+}
 async function packFrom(directory, ...args) {
   const results = JSON.parse(await npm(directory, 'pack', '--json', ...args))
   assert.equal(results.length, 1)
@@ -42,23 +46,31 @@ async function packFrom(directory, ...args) {
 try {
   await mkdir(client)
   // Check what npm would include from the real checkout before staging it.
-  // A checkout created with umask 077 otherwise changes the archive digest.
   await packFrom(root, '--dry-run')
   const stage = join(tmp, 'package')
   for (const file of files) {
     const dest = join(stage, file)
     await mkdir(dirname(dest), { recursive: true })
     await copyFile(join(root, file), dest)
-    await chmod(dest, archiveMode(file))
   }
-  const pack = await packFrom(stage, '--pack-destination', tmp)
+  async function packStage() {
+    // A checkout created with umask 077 otherwise changes the archive digest.
+    for (const file of files) await chmod(join(stage, file), archiveMode(file))
+    return packFrom(stage, '--pack-destination', tmp)
+  }
+  const pack = await packStage()
   if (process.platform !== 'win32')
     for (const { path, mode } of pack.files) assert.equal(mode, archiveMode(path), path)
-  for (const file of ['README.md', 'examples/ci/read-feedback.yml']) {
-    const text = await readFile(join(root, file), 'utf8')
-    assert.ok(text.includes(pack.filename), file + ' must use the current tarball filename')
-  }
+  const example = await readFile(join(stage, 'examples/ci/read-feedback.yml'), 'utf8')
+  assert.ok(example.includes(pack.filename), 'CI example must use the current tarball filename')
   const tarball = join(tmp, pack.filename)
+  const sha = await sha256(tarball)
+  const bundle = join(stage, pkg.bin.quackback)
+  const original = await sha256(bundle)
+  await execute(process.execPath, ['scripts/build.mjs', dirname(bundle)], { cwd: root, env })
+  assert.equal(await sha256(bundle), original, 'Bundle is not reproducible')
+  await packStage()
+  assert.equal(await sha256(tarball), sha, 'Tarball is not reproducible')
   await npm(client, 'install', '--prefix', client, tarball)
   const installed = join(client, 'node_modules', pkg.name)
   const binary = resolve(installed, pkg.bin.quackback)
@@ -92,16 +104,12 @@ try {
   const docs = await run('import', 'inspect', join(installed, 'examples', 'docs'))
   assert.equal(docs.inventory.articles, 2)
   assert.equal(docs.inventory.internalLinks, 2)
-  const sha = createHash('sha256')
-    .update(await readFile(tarball))
-    .digest('hex')
   await mkdir(out, { recursive: true })
   await copyFile(tarball, join(out, pack.filename))
   await writeFile(join(out, pack.filename + '.sha256'), sha + '  ' + pack.filename + '\n')
-  console.log(
-    'Offline install passed. Verified ' + pack.files.length + ' files in out/' + pack.filename
+  process.stdout.write(
+    `Offline install passed. Verified ${pack.files.length} files in out/${pack.filename}\nSHA-256 ${sha}\n`
   )
-  console.log('SHA-256 ' + sha)
 } finally {
   await rm(tmp, { recursive: true, force: true })
 }
