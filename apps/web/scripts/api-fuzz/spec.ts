@@ -41,7 +41,7 @@ const rules = NOT_FUZZED.map((line) => {
 })
 
 const spec = JSON.parse(JSON.stringify(generateOpenAPISpec())) as {
-  paths: Record<string, Record<string, unknown>>
+  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>
 }
 
 let kept = 0
@@ -55,6 +55,9 @@ for (const [path, operations] of Object.entries(spec.paths)) {
       delete operations[method]
       left++
     } else {
+      // The HTTP server answers a generated URL past its own size limit, before
+      // the API sees the request.
+      operations[method].responses['431'] = { description: 'Request header fields too large' }
       kept++
     }
   }
