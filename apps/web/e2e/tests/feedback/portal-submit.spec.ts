@@ -262,7 +262,7 @@ test.describe('portal submit', () => {
 
   test(
     'FBP-S-26b retrying a post after a lost confirmation leaves one post and one author vote',
-    { tag: '@nightly' },
+    { tag: '@core' },
     async ({ browser, marker }) => {
       const board = await createBoard(marker)
       const cass = await portalCustomer(browser, marker)
