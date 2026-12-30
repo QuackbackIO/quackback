@@ -7,8 +7,9 @@
  * (convergence Phase 2: the flag resolves identically whichever parent of the
  * pair a row hangs off).
  *
- * A resolved id is cached for the process; a null (Quackback AI not yet provisioned)
- * is re-checked periodically so enabling Quackback AI later heals without a restart.
+ * A resolved id is cached for the process. A missing one is looked up again on
+ * every load: another process may create it with the first AI answer, and a
+ * thread loaded without it shows that answer without its source links.
  */
 import type { PrincipalId } from '@quackback/ids'
 import { getAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
@@ -20,19 +21,12 @@ import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
  * mislabelling human agents' turns as the assistant's and vice versa.
  */
 const cachedAssistantPrincipalId = new WorkspaceKeyedCache<PrincipalId>(256)
-const checkedAt = new WorkspaceKeyedCache<number>(256)
 const MEMO_KEY = 'assistant-principal'
 
 export async function assistantPrincipalIdOnce(): Promise<PrincipalId | null> {
   const cached = cachedAssistantPrincipalId.get(MEMO_KEY)
   if (cached) return cached
-  if (Date.now() - (checkedAt.get(MEMO_KEY) ?? 0) > 60_000) {
-    const resolved = (await getAssistantPrincipal())?.id ?? null
-    checkedAt.set(MEMO_KEY, Date.now())
-    if (resolved) {
-      cachedAssistantPrincipalId.set(MEMO_KEY, resolved)
-      return resolved
-    }
-  }
-  return null
+  const resolved = (await getAssistantPrincipal())?.id ?? null
+  if (resolved) cachedAssistantPrincipalId.set(MEMO_KEY, resolved)
+  return resolved
 }

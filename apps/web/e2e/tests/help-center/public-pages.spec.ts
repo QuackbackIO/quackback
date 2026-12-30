@@ -2,9 +2,10 @@
  * The public help center: landing, collection and article pages, canonical
  * and legacy URLs, and view counts.
  *
- * Journeys: HC-P-02, HC-P-03, HC-P-05, HC-P-07, HC-P-11, HC-P-12, HC-P-33.
+ * Journeys: HC-P-02, HC-P-03, HC-P-05, HC-P-07, HC-P-11, HC-P-12, HC-P-33, HC-P-34.
  */
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { supportDb } from '../../support/db'
 import { SUPPORT_PEOPLE } from '../../support/people'
 import {
@@ -43,6 +44,36 @@ test(
     await expect(page.getByText('Was this helpful?')).toBeVisible()
     // Counters are not in the public payload.
     expect(await page.content()).not.toMatch(/helpfulCount|notHelpfulCount/)
+  }
+)
+
+test(
+  'HC-P-34 a table of contents link scrolls to the selected heading',
+  { tag: '@core' },
+  async ({ page, marker, playwright }) => {
+    const hc = await hcApi(playwright)
+    const category = await hcCategory(hc, `Setup ${marker}`)
+    const steps = Array.from({ length: 35 }, (_, i) => `Instruction number ${i + 1}.`).join('\n\n')
+    const article = await hcArticle(hc, {
+      categoryId: category.id,
+      title: `Setup guide ${marker}`,
+      content: `## Preparation\n\n${steps}\n\n## Calibration\n\n${steps}`,
+      publish: true,
+    })
+    await hc.dispose()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(articlePath(article))
+    const link = page.getByRole('link', { name: 'Calibration', exact: true })
+    const target = page.getByRole('heading', { name: 'Calibration', exact: true })
+    await waitForHydration(link)
+    await expect(target).toHaveAttribute('id', /.+/)
+    await expect(link).toHaveAttribute('href', `#${await target.getAttribute('id')}`)
+    await expect(target).not.toBeInViewport()
+    await link.click()
+    await expect(target).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(() => target.evaluate((el) => el.getBoundingClientRect().top))
+      .toBeLessThan(180)
   }
 )
 
