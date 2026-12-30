@@ -55,6 +55,32 @@ export interface ResolvedBlockReply {
  *  narrow column select, not a full ConversationMessage. */
 export type BlockMessageRef = Pick<ConversationMessage, 'id' | 'senderType' | 'metadata'>
 
+/**
+ * The answer in the type its attribute stores. The widget submits every field
+ * as text, so a number arrives as '10'; saved like that, the attribute would
+ * refuse it and the workflow would stop.
+ */
+function collectAnswer(
+  block: Extract<WorkflowBlockPayload, { kind: 'collect' }>,
+  raw: string | number | boolean
+): { content: string; value: string | number } | null {
+  if (block.fieldType === 'select') {
+    const option = block.options?.find((o) => o.id === raw)
+    return option ? { content: option.label, value: option.id } : null
+  }
+  if (typeof raw === 'boolean') return null
+  const content = String(raw).trim()
+  if (!content) return null
+  if (block.fieldType === 'number') {
+    const value = Number(content)
+    return Number.isFinite(value) ? { content, value } : null
+  }
+  if (block.fieldType === 'date' && (typeof raw !== 'string' || Number.isNaN(Date.parse(raw)))) {
+    return null
+  }
+  return { content, value: content }
+}
+
 export function resolveBlockReply(
   blockMessage: BlockMessageRef | null,
   alreadyAnswered: boolean,
@@ -85,19 +111,12 @@ export function resolveBlockReply(
     }
     case 'collect': {
       const b = block as Extract<WorkflowBlockPayload, { kind: 'collect' }>
-      if (input.value === undefined || input.value === null || input.value === '') return null
-      let content: string
-      if (b.fieldType === 'select') {
-        const option = b.options?.find((o) => o.id === input.value)
-        if (!option) return null
-        content = option.label
-      } else {
-        content = String(input.value)
-      }
+      const answer = collectAnswer(b, input.value)
+      if (!answer) return null
       return {
-        content,
+        content: answer.content,
         metadata: {
-          blockReply: { kind: 'collect', inReplyToMessageId: blockMessageId, value: input.value },
+          blockReply: { kind: 'collect', inReplyToMessageId: blockMessageId, value: answer.value },
         },
       }
     }
