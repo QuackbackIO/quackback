@@ -335,10 +335,6 @@ const examples: Record<string, string> = {
   'posts set-subscription': '--level status_only',
   'posts set-voter-subscription': '--principal-id "$PRINCIPAL_ID" --level none',
   'suggestions list': '--status pending --all',
-  'billing keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
-  'billing keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
-  'billing keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
-  'billing keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'workspace keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
   'workspace keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
   'workspace keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
@@ -618,7 +614,9 @@ function named(ep: Endpoint): Spec {
     args: argsFor(ep) || undefined,
     operation: ep.key,
     description:
-      ep.command === 'conversations bulk' ? ep.summary + '. ' + macroWarning : ep.summary,
+      ep.command === 'conversations bulk'
+        ? ep.summary + '. Macros are experimental. ' + macroWarning
+        : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,

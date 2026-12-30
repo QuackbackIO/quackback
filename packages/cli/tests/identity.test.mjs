@@ -646,10 +646,6 @@ test('request guidance matches the failed operation without repeating a write', 
   assert.equal(calls.at(-1).headers.authorization, undefined)
   await assert.rejects(client.request('/imports/runs'), hasHint(/import status.*new plan/))
   await assert.rejects(
-    client.request('/billing/reviews', { method: 'POST' }),
-    hasHint(/billing status.*current subscription/)
-  )
-  await assert.rejects(
     client.request('/posts', { method: 'POST' }),
     hasHint(/boards list.*same workspace.*board ID/)
   )
@@ -669,15 +665,7 @@ test('request guidance matches the failed operation without repeating a write', 
       /any IDs you supplied.*access.*doctor.*Check the workspace for changes before trying again/
     )
   )
-  assert.equal(calls.length, 7)
-
-  const saved = new Client({ origin, key: 'qb_TEST_SUPPLIED', profile: 'work' })
-  await assert.rejects(saved.request('/billing/reviews', { method: 'POST' }), (e) => {
-    assert.equal(e.code, 'conflict')
-    assert.match(e.details.hint, /quackback billing status --profile work /)
-    return true
-  })
-  assert.equal(calls.length, 8)
+  assert.equal(calls.length, 6)
 
   // Only a direct post update can be checked by reading the post back.
   const post = '/posts/post_' + suffix
