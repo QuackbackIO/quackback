@@ -7,6 +7,7 @@
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
+import { waitForEventHandled } from '../../support/bells'
 import { sink } from '../../support/webhook-sink-client'
 import { conversationReplyAddress, sendInboundEmail } from '../../support/inbound-email'
 import { runSweep } from '../../support/sweeps'
@@ -105,11 +106,12 @@ test.describe('webhook subscriptions', () => {
         const [first] = await deliveriesOf(marker, 'conversation.created', conversationId)
         expect(first.status).toBe(500)
         await sink.respondWith(marker, null)
-        const all = await deliveriesOf(marker, 'conversation.created', conversationId, {
-          count: 2,
+        await waitForEventHandled(conversationId, {
+          type: 'conversation.created',
           timeoutMs: 30_000,
         })
-        expect(all[1].status).toBe(200)
+        const all = await deliveriesOf(marker, 'conversation.created', conversationId)
+        expect(all.map((d) => d.status)).toEqual([500, 200])
         for (const d of all) expectSigned(d, hook.secret)
         // Receivers deduplicate on the body id: the same event both times.
         expect(bodyOf(all[1]).id).toBe(bodyOf(all[0]).id)
@@ -119,6 +121,45 @@ test.describe('webhook subscriptions', () => {
       } finally {
         await sink.respondWith(marker, null)
         await unsubscribe(api, hook)
+        await api.dispose()
+      }
+    }
+  )
+
+  test(
+    'API-71 a new webhook receives the next conversation once and no earlier one',
+    { tag: '@core' },
+    async ({ playwright, baseURL, people, marker, customerEmail, request }) => {
+      const api = await hooksApi(playwright, baseURL, people, marker)
+      const type = 'conversation.created'
+      const late = `${marker}-late`
+      const original = await subscribe(api, marker, [type])
+      let added: Hook | undefined
+      try {
+        // Resolve the original subscription before adding a second destination.
+        const before = await emailConversation(request, customerEmail, marker)
+        await waitForEventHandled(before, { type })
+        added = await subscribe(api, late, [type])
+        const after = await emailConversation(request, `next-${customerEmail}`, `${marker}-next`)
+        await waitForEventHandled(after, { type })
+        const events = await supportDb()`SELECT event_id AS id, entity_id AS conversation
+          FROM events WHERE type = ${type} AND entity_id IN (${before}, ${after}) ORDER BY events.id`
+        expect(events.map((e) => e.conversation)).toEqual([before, after])
+        const received = async (channel: string, hook: Hook) =>
+          (await sink.deliveries(channel))
+            .filter((d) => d.body.includes(before) || d.body.includes(after))
+            .map((d) => {
+              expectSigned(d, hook.secret)
+              expect(d.status).toBe(200)
+              const event = bodyOf<{ conversation: { id: string } }>(d)
+              expect(event.type).toBe(type)
+              return { id: event.id, conversation: event.data.conversation.id }
+            })
+        expect(await received(marker, original)).toEqual(events)
+        expect(await received(late, added)).toEqual([events[1]])
+      } finally {
+        await unsubscribe(api, added)
+        await unsubscribe(api, original)
         await api.dispose()
       }
     }
