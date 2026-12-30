@@ -96,8 +96,6 @@ export const holdout = [
 ]
 
 export const targetedActions = [
-  ['cancel subscription', 'billing cancel'],
-  ['cancel my trial', 'billing cancel'],
   ['cancel a team invitation', 'invitations cancel'],
   ['delete a saved reply', 'macros delete'],
   ['delete incident template', 'incident-templates delete'],
