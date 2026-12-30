@@ -1,6 +1,9 @@
 import { object, type RecordData } from '../result'
 import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
 
+export const macroWarning =
+  'Repeating a bulk macro can send replies again. There is no receipt for each reply.'
+
 export function changelogNotice(notify: boolean) {
   return notify
     ? 'On first publication, eligible subscribers may receive email and in-app notifications. Webhooks for changelog.published may run.'
@@ -65,7 +68,10 @@ export function requestWarnings(
       if (body.action.type === 'delete_forever')
         lines.push('This permanently deletes spam conversations and cannot be undone.')
       if (body.action.type === 'macro')
-        lines.push('This immediately sends a reply to each customer and runs the macro actions.')
+        lines.push(
+          'This immediately sends a reply to each customer and runs the macro actions. ' +
+            macroWarning
+        )
     }
     if (ep.command === 'messages edit')
       lines.push(

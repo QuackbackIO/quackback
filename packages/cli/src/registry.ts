@@ -58,8 +58,37 @@ const exits = {
   12: 'outcome_unknown',
   13: 'pending',
 }
+const groupsByStability = {
+  supported: `commands help auth doctor guide version workspace access profile api posts comments
+    boards tags statuses changelog changelog-labels articles categories inbox inbox-views tickets
+    ticket-types ticket-statuses conversations messages labels conversation-attributes files
+    settings keys webhooks exports audit billing`,
+  preview: `import post-views suggestions moderation roadmaps apps languages companies
+    company-attributes users user-attributes user-tags segments members invitations
+    portal-invitations teams macros assets notifications email analytics developers`,
+  experimental: `sla workflows status incidents incident-templates status-subscribers monitors
+    monitor-groups maintenance downtimes ai agent copilot skills guidance connectors documents
+    snippets websites web-pages identity roles portal domains widget integrations integration-sync docs`,
+}
+type Stability = keyof typeof groupsByStability
+const levels = new Map<string, Stability>()
+for (const level of Object.keys(groupsByStability) as Stability[])
+  for (const group of groupsByStability[level].split(/\s+/)) levels.set(group, level)
+
+function stability(spec: Spec) {
+  const group = spec.path.split(' ')[0]!
+  const level = levels.get(group)
+  if (!level) throw new Error('Missing stability for ' + group)
+  return group === 'api' && spec.effect === 'write' ? 'experimental' : level
+}
+
 function summary(spec: Spec) {
-  return { path: spec.path.split(' '), description: spec.description, effect: spec.effect }
+  return {
+    path: spec.path.split(' '),
+    description: spec.description,
+    effect: spec.effect,
+    stability: stability(spec),
+  }
 }
 
 function globalFlags(root: Command) {
@@ -92,7 +121,7 @@ function describe(spec: Spec, root: Command) {
 }
 
 function wordsIn(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}_:-]+/gu) ?? []
+  return text.toLowerCase().match(/[\p{L}\p{N}_:-]+(?:\.[\p{L}\p{N}_:-]+)*/gu) ?? []
 }
 
 function pluralOf(word: string) {
@@ -125,11 +154,12 @@ const synonyms = new Map<string, string[]>([
 const destructiveVerbs = new Set(
   wordsIn(`end close resolve undo dismiss replace keep reset delete remove revoke disconnect
     purge cancel clear rotate unpublish archive block disable discard reject merge unmerge
-    unlink downgrade`)
+    unlink`)
 )
 
-// Keep flags and scopes intact. Also match their individual words, so "connect"
-// isn't a hit for "disconnect" and "ai" doesn't appear in "email".
+// Keep flags, scopes and permissions intact. Also match flag and scope words,
+// so "connect" isn't a hit for "disconnect", "ai" doesn't appear in "email",
+// and a shared permission such as post.vote_on_behalf doesn't match "vote".
 function searchEntry(spec: Spec) {
   const path = spec.path.split(' ')
   const parts = path.flatMap((part) => part.split('-'))
@@ -149,7 +179,7 @@ function searchEntry(spec: Spec) {
   ].join(' ')
   const terms = new Set([
     ...wordsIn(text + ' ' + text.replace(/[-_:]/g, ' ')),
-    ...(spec.permission ? [spec.permission.toLowerCase(), ...wordsIn(spec.permission)] : []),
+    ...(spec.permission ? wordsIn(spec.permission) : []),
   ])
   const read = spec.effect === 'read' || spec.effect === 'offline'
   const destructive = !read && path[1]?.split('-').find((verb) => destructiveVerbs.has(verb))
@@ -286,6 +316,7 @@ export function discovery(specs: Spec[], root: Command): Spec {
           '  ' + spec.example,
           '',
           'Effect      ' + spec.effect,
+          'Stability   ' + data.stability,
           ...(spec.scope ? ['Scope       ' + spec.scope] : []),
           ...(spec.permission ? ['Permission  ' + spec.permission] : []),
           ...(data.output.fields.length
@@ -314,7 +345,10 @@ export function discovery(specs: Spec[], root: Command): Spec {
         get human() {
           const lines = selected.map(({ spec }) =>
             [
-              labelled('', [spec.path, spec.effect, spec.scope].filter(Boolean).join(' · ')),
+              labelled(
+                '',
+                [spec.path, spec.effect, spec.scope, stability(spec)].filter(Boolean).join(' · ')
+              ),
               labelled('', spec.description, 2),
             ].join('\n')
           )
@@ -341,36 +375,42 @@ export function install(
 ) {
   const groups = new Map<string, Command>()
   for (const spec of specs) {
+    const level = stability(spec)
     const [noun, verb] = spec.path.split(' ')
     let parent = root
     if (verb) {
       let group = groups.get(noun!)
       if (!group) {
-        group = root.command(noun!).description(groupDescriptions[noun!] ?? 'Workspace operations')
+        const description = groupDescriptions[noun!] ?? 'Workspace operations'
+        group = root.command(noun!).description('[' + levels.get(noun!) + '] ' + description)
         groups.set(noun!, group)
       }
       if (selectedGroup && selectedGroup !== noun) continue
       parent = group
     }
-    const child = parent.command(verb ?? noun!).description(spec.description)
+    const child = parent
+      .command(verb ?? noun!)
+      .description(spec.description)
+      .summary('[' + level + '] ' + spec.description)
     if (spec.args && spec.argumentHint) child.argument(spec.args, spec.argumentHint)
     else if (spec.args) child.arguments(spec.args)
     for (const [flag, help] of spec.options ?? []) child.option(flag, help)
     child.addHelpText(
       'after',
-      `\nExample:\n  ${spec.example}\nEffect: ${spec.effect}${spec.scope ? ' · ' + spec.scope : ''}${spec.permission ? ' · ' + spec.permission : ''}\n`
+      `\nExample:\n  ${spec.example}\nStability: ${level}\nEffect: ${spec.effect}${spec.scope ? ' · ' + spec.scope : ''}${spec.permission ? ' · ' + spec.permission : ''}\n`
     )
     child.action(async () => {
       const opts = child.optsWithGlobals() as Options & { input?: boolean }
       opts.noInput = opts.input === false
       if (opts.json && opts.human) usage('Choose only one of --json and --human.')
+      opts.experimental = level === 'experimental' && spec.effect === 'write'
       ready(await spec.run(child.args, opts))
     })
   }
 }
 const groupDescriptions: Record<string, string> = {
   docs: 'Review and synchronize draft articles from a managed source',
-  import: 'Inspect files, plan a migration and reconcile the results',
+  import: 'Inspect and transfer files. Website imports and draft sync are experimental',
   statuses: 'Configure feedback statuses',
   labels: 'Manage conversation labels, including usage, archival and restoration',
   'ticket-types': 'Design ticket types and customer intake forms',
@@ -439,14 +479,14 @@ const groupDescriptions: Record<string, string> = {
   files: 'Upload attachments for posts, comments and support',
   webhooks: 'Manage event deliveries and signing credentials',
   apps: 'Link external records to feedback',
-  api: 'Query reviewed API routes',
+  api: 'Query reviewed API routes. Direct writes are experimental',
   access: 'Check the current key’s effective permissions',
   roles: 'List and manage workspace roles and permissions',
   audit: 'Read workspace audit history',
   keys: 'Create, inspect, rotate and revoke scoped workspace API keys',
   invitations: 'Invite teammates and manage pending invitations',
   teams: 'Configure support teams and their memberships',
-  billing: 'Review pricing and manage your workspace subscription',
+  billing: 'Check pricing, usage and invoices or open Plan & billing',
   workspace: 'Set up and inspect a Quackback workspace',
   auth: 'Manage workspace credentials',
   settings: 'Review and apply workspace settings',
