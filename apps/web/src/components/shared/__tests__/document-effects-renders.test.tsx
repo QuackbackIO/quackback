@@ -119,6 +119,27 @@ describe('document watchers', () => {
     expect(replace.mock.calls[0]![0]).toContain('tok_1')
   })
 
+  it('keep no visitor id: none is stored or sent, and one from an older version is dropped', async () => {
+    document.cookie = 'qb_device=old-id; Path=/'
+    document.cookie = 'theme=dark; Path=/'
+    await mount('/', 'portal page')
+
+    // happy-dom still lists a cookie in the millisecond it expires.
+    await vi.waitFor(() => expect(document.cookie).toBe('theme=dark'))
+    const [path, body] = sendBeacon.mock.calls[0] as unknown as [string, string]
+    expect(path).toBe('/api/track')
+    expect(Object.keys(JSON.parse(body)).sort()).toEqual(['referrer', 'surface', 'url'])
+  })
+
+  it('drop the old visitor id for a visitor who has opted out of tracking', async () => {
+    vi.stubGlobal('navigator', { ...navigator, sendBeacon, doNotTrack: '1' })
+    document.cookie = 'qb_device=old-id; Path=/'
+    await mount('/', 'portal page')
+
+    await vi.waitFor(() => expect(document.cookie).not.toContain('qb_device'))
+    expect(sendBeacon).not.toHaveBeenCalled()
+  })
+
   // The admin settings pages frame the live portal as a preview (`?preview=true`);
   // an admin looking at their own settings is not a visitor.
   it('send no pageview from the portal preview', async () => {

@@ -5,11 +5,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { resetConfig } from '@/lib/server/config'
 import { apiKeys, eq, principal, sql, user } from '@/lib/server/db'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { ControlPlaneUnavailableError } from '@/lib/server/control-plane/client'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
 import type { BillingConfirmation } from '@/lib/server/domains/api/billing-contract'
+import { Route as Billing } from '@/routes/api/v1/billing/index'
 import { Route as Preview } from '@/routes/api/v1/billing/reviews/index'
 import { Route as Status } from '@/routes/api/v1/billing/reviews/$reviewId'
 import { Route as Change } from '@/routes/api/v1/billing/changes'
@@ -27,12 +29,12 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   checkRateLimit: async () => ({ allowed: true, remaining: 100 }),
   getClientIp: () => '127.0.0.1',
 }))
+const cloud = vi.hoisted(() => vi.fn())
 const remote = vi.hoisted(() => ({
   catalogue: vi.fn(),
   checkout: vi.fn(),
   trial: vi.fn(),
   invoices: vi.fn(),
-  cloud: vi.fn(),
 }))
 vi.mock('@/lib/server/control-plane/client', async (original) => ({
   ...(await original<typeof import('@/lib/server/control-plane/client')>()),
@@ -42,7 +44,7 @@ vi.mock('@/lib/server/control-plane/client', async (original) => ({
   startWorkspaceTrial: remote.trial,
 }))
 vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
-  getCloudConfig: remote.cloud,
+  getCloudConfig: cloud,
 }))
 vi.mock('@/lib/server/domains/api/identity', () => ({ apiWorkspaceId: async () => workspaceId }))
 vi.mock('../../billing/projection-overview', () => ({
@@ -54,7 +56,7 @@ vi.mock('../../billing/projection-overview', () => ({
     cancellationAt: null,
     renewalAt: null,
     canUpgrade: true,
-    canManageBilling: false,
+    canManageBilling: true,
     hideBranding: false,
   }),
 }))
@@ -64,6 +66,16 @@ const workspaceId = createId('workspace')
 const creator = createId('principal') as PrincipalId
 const selection = { action: 'upgrade', planId: 'pro', billingPeriod: 'monthly' }
 const order = { workspaceId, selection }
+const changesOff = {
+  status: 409,
+  body: {
+    error: {
+      code: 'BILLING_CHANGES_OFF',
+      message:
+        'Subscription changes through the API are off. Open Plan & billing in your workspace settings.',
+    },
+  },
+}
 const privateLink = 'https://example.org/private-one-use-link'
 const catalogue = (price = 3600) => ({
   version: 1,
@@ -119,7 +131,15 @@ async function review() {
   return { workspaceId, reviewId, revision }
 }
 
+function setBillingChanges(value: string | undefined) {
+  vi.stubEnv('QUACKBACK_API_BILLING_CHANGES', value)
+  resetConfig()
+}
+
 beforeEach(async () => {
+  vi.stubEnv('BASE_URL', 'https://example.org')
+  vi.stubEnv('SECRET_KEY', 'x'.repeat(48))
+  setBillingChanges('true')
   await fixture.begin()
   const userId = createId('user') as UserId
   await testDb.insert(user).values({ id: userId, name: 'Tester', email: userId + '@example.org' })
@@ -127,7 +147,7 @@ beforeEach(async () => {
     .insert(principal)
     .values({ id: creator, userId, role: 'admin', type: 'user', createdAt: new Date() })
   remote.catalogue.mockResolvedValue(catalogue())
-  remote.cloud.mockResolvedValue({ enabled: true, plan: 'free' })
+  cloud.mockResolvedValue({ enabled: true, plan: 'free' })
   remote.checkout.mockResolvedValue({ url: privateLink })
   remote.invoices.mockResolvedValue([
     { id: 'invoice-1', url: privateLink, pdfUrl: privateLink, amountCents: 3600 },
@@ -135,6 +155,8 @@ beforeEach(async () => {
   owner = await createApiKey({ name: 'Billing', scopes: ['write:billing'] }, creator)
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
+  resetConfig()
   vi.restoreAllMocks()
   Date.now = realNow
   vi.resetAllMocks()
@@ -143,6 +165,85 @@ afterEach(async () => {
 afterAll(() => fixture.close())
 
 describe('reviewed billing operations', () => {
+  it.each(['true', 'false', undefined])(
+    'limits billing status with the switch set to %s',
+    async (value) => {
+      setBillingChanges(value)
+      expect((await call(Billing)).body.data).toMatchObject({
+        plan: 'free',
+        canUpgrade: value === 'true',
+        canManageBilling: value === 'true',
+      })
+    }
+  )
+
+  it.each(['true', 'false', undefined])(
+    'reports missing billing before checking the switch set to %s',
+    async (value) => {
+      const input = await review()
+      setBillingChanges(value)
+      cloud.mockResolvedValue({ enabled: true, plan: null })
+      vi.clearAllMocks()
+      const disabled = { status: 409, body: { error: { code: 'BILLING_DISABLED' } } }
+      expect.soft(await call(Preview, order)).toMatchObject(disabled)
+      expect.soft(await call(Change, input)).toMatchObject(disabled)
+      const rows = await testDb.execute(
+        sql`SELECT key FROM kv_store WHERE key LIKE 'billing-review:%'`
+      )
+      expect(rows).toEqual([{ key: 'billing-review:plan:' + input.reviewId }])
+      for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses reviews by default before checking the workspace ID or storing a review', async () => {
+    setBillingChanges(undefined)
+    expect(await call(Preview, order)).toMatchObject(changesOff)
+    expect(await call(Preview, { ...order, workspaceId: createId('workspace') })).toMatchObject(
+      changesOff
+    )
+    const rows = await testDb.execute(
+      sql`SELECT key FROM kv_store WHERE key LIKE 'billing-review:%'`
+    )
+    expect(rows).toHaveLength(0)
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+    expect((await call(Plans)).status).toBe(200)
+  })
+
+  it('checks access first and leaves an unconfirmed review unclaimed when changes are off', async () => {
+    const input = await review()
+    const read = await createApiKey({ name: 'Read', scopes: ['read:billing'] }, creator)
+    setBillingChanges('false')
+    vi.clearAllMocks()
+    const forbidden = { status: 403, body: { error: { code: 'FORBIDDEN' } } }
+    expect(await call(Preview, order, read.plainTextKey)).toMatchObject(forbidden)
+    expect(await call(Change, input, read.plainTextKey)).toMatchObject(forbidden)
+    expect(await call(Change, input)).toMatchObject(changesOff)
+    expect(await kvGet('billing-review:claim:initial')).toBeNull()
+    expect(await kvGet('billing-review:result:' + input.reviewId)).toBeNull()
+    const status = await call(Status, undefined, owner.plainTextKey, input.reviewId)
+    expect(status.body.data).toMatchObject({ status: 'reviewed' })
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+  })
+
+  it('still returns stored receipts after changes are switched off', async () => {
+    const input = await review()
+    expect((await call(Change, input)).status).toBe(200)
+    setBillingChanges('0')
+    vi.clearAllMocks()
+    expect(await call(Preview, order)).toMatchObject(changesOff)
+    cloud.mockResolvedValue({ enabled: false })
+    const replay = await call(Change, input)
+    expect(replay.body.data).toEqual({
+      workspaceId,
+      reviewId: input.reviewId,
+      status: 'checkout_required',
+      replayed: true,
+    })
+    const status = await call(Status, undefined, owner.plainTextKey, input.reviewId)
+    expect(status.body.data).toMatchObject({ status: 'checkout_required' })
+    for (const method of Object.values(remote)) expect(method).not.toHaveBeenCalled()
+  })
+
   it('requires explicit personal scopes, including for reads, and redacts invoice URLs', async () => {
     const legacy = await createApiKey({ name: 'Standard' }, creator)
     const read = await createApiKey({ name: 'Read', scopes: ['read:billing'] }, creator)
@@ -169,7 +270,7 @@ describe('reviewed billing operations', () => {
       expect(JSON.stringify(result.body)).not.toContain(privateLink)
     }
     expect(remote.catalogue).not.toHaveBeenCalled()
-    remote.cloud.mockResolvedValueOnce({ enabled: false })
+    cloud.mockResolvedValueOnce({ enabled: false })
     expect((await call(Preview, order)).status).toBe(409)
     expect(remote.catalogue).not.toHaveBeenCalled()
   })

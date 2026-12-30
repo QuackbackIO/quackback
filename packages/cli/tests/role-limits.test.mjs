@@ -63,7 +63,9 @@ for (const [path, args, advice] of [
     assert.equal(error.current, undefined)
     assert.match(error.message, /custom roles/)
     assert.match(error.hint, advice)
-    assert.doesNotMatch(JSON.stringify(error), /server text|24 hours|billing usage/)
+    assert.equal(error.serverMessage, 'server text')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /server text|24 hours|billing usage/)
     assert.equal(calls.filter((call) => call.method !== 'GET').length, 1)
   })
 }
@@ -138,8 +140,8 @@ test(
       send({ data: { ...me, workspaceId: me.workspaceId.slice(0, -1) + 'r' } })
     )
     for (const [name, origin] of [
-      ['work', selected.origin],
       ['work.', other.origin],
+      ['work', selected.origin],
     ]) {
       await cli(['auth', 'login', '--profile', name, '--url', origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',

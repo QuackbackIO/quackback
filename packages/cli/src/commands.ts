@@ -9,6 +9,7 @@ import { settingsCommands } from './api/settings'
 import { authCommands } from './api/identity'
 import { readCommands } from './api/read'
 import type { Command } from 'commander'
+import { Problem, usageHelp } from './result'
 import { guide, sourceGuide } from './import/catalog'
 import { inspectCommand } from './import/inspect'
 import {
@@ -17,6 +18,7 @@ import {
   searchOption,
   sourceOption,
   mapOption,
+  pageOptions,
   reportOption,
 } from './registry'
 
@@ -54,11 +56,12 @@ export function commands(root: Command): Spec[] {
       args: '<source>',
       description: 'Check an export or docs folder locally without uploading anything',
       keywords:
-        'move docs documentation feedback posts articles migrate canny csv markdown mintlify zip check files validate data offline',
+        'move docs documentation feedback posts articles migrate canny csv markdown docusaurus mintlify zip check files validate data offline',
       effect: 'offline',
       options: [
         sourceOption,
         mapOption,
+        ...pageOptions,
         ['--write-map <file>', 'Create a suggested mapping without overwriting a file'],
         ['--include-labels', 'Add source status and board labels to the private feedback map'],
         reportOption,
@@ -73,6 +76,8 @@ export function commands(root: Command): Spec[] {
         'source',
         'inventory',
         'readiness',
+        'omissions',
+        'sourceDrafts',
         'coverage',
         'mappings',
         'issueCounts',
@@ -83,6 +88,28 @@ export function commands(root: Command): Spec[] {
       run: ([source], opts) => inspectCommand(source!, opts),
     },
     ...transferCommands(),
+    {
+      path: 'help',
+      args: '[path...]',
+      description: 'Show help for a group or command',
+      effect: 'offline',
+      example: 'quackback help posts list',
+      run(parts) {
+        let command = root
+        for (const [index, name] of parts.entries()) {
+          const next = command.commands.find((child) => child.name() === name)
+          if (!next)
+            throw new Problem(
+              'invalid_usage',
+              'Unknown command path.',
+              2,
+              usageHelp(parts.slice(0, index).join(' '))
+            )
+          command = next
+        }
+        return command.help()
+      },
+    },
   ]
   specs.push(explainAccess(specs), accessibleCommands(specs))
   specs.unshift(discovery(specs, root))

@@ -47,6 +47,8 @@ test('setup requires a distinct operator token, explicit approval, private exclu
   assert.equal(preview.meta.sent, false)
   const refused = await cli([...args(origin), '--with-token'], { input: operator, code: 3 })
   assert.equal(refused.error.code, 'confirmation_required')
+  assert.equal(refused.error.resource, fields.workspaceName)
+  assert.equal(refused.error.origin, origin)
   assert.match(refused.error.warnings[0], /verified account.*signed out/)
   assert.match(refused.error.warnings[1], /Owner workspace key/)
   assert.deepEqual(preview.meta.warnings, refused.error.warnings)
@@ -187,7 +189,7 @@ test('setup does not follow redirects or retry an uncertain creation. Rejected r
       : send(
           status === 201
             ? { data: { ...data, apiKey: { key: operator } } }
-            : { error: { message: operator } },
+            : { error: { message: 'Refused ' + operator } },
           status,
           { Location: '/admin' }
         )
@@ -207,6 +209,20 @@ test('setup does not follow redirects or retry an uncertain creation. Rejected r
     assert.equal(calls[before].headers.authorization, undefined)
     assert.equal(calls[before + 1].url.pathname, '/api/v1/setup')
     assert.ok(!JSON.stringify(reply).includes(operator))
+    if (http >= 400 && http < 500) {
+      assert.equal(reply.error.serverMessage, 'Refused [redacted]')
+      assert.equal(reply.error.untrusted, true)
+    }
     await assert.rejects(stat(join(cwd, 'first.key')), { code: 'ENOENT' })
   }
+})
+
+test('offline setup ends with the local preview notice', async (t) => {
+  const { cli } = await sandbox(t)
+  const { stdout } = await cli([
+    ...args('https://setup.example.test').slice(0, -1),
+    '--dry-run',
+    '--human',
+  ])
+  assert.ok(stdout.trimEnd().endsWith('Nothing was sent. Access was not checked.'))
 })

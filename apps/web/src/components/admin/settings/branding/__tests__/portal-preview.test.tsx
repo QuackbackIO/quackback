@@ -162,6 +162,12 @@ describe('PortalPreview', () => {
     expect(sent(post).filter((m) => m.type === 'quackback:preview-flash')).toEqual([])
   })
 
+  it('is left out of session replays by the element around it, not the frame', () => {
+    renderInEnglish(<PortalPreview {...saved} />)
+    const frame = screen.getByTitle('Portal preview')
+    expect(frame.parentElement!.closest('.ph-no-capture')).not.toBeNull()
+  })
+
   it('adds no layer without an overlay', () => {
     renderInEnglish(<PortalPreview {...saved} />)
     expect(screen.getByTitle('Portal preview').nextElementSibling).toBeNull()

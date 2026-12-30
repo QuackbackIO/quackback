@@ -52,9 +52,35 @@ async function setup(t, scope, options = {}) {
     if (options.other) return send({ code: 'PRIVATE_CODE', error: 'private server message' }, 413)
     if (options.rejected)
       return send({ code: 'REQUEST_TOO_LARGE', error: 'private server message' }, 413)
-    send({ data: { size: body.length } }, 201)
+    send({ data: options.asset ?? { size: body.length } }, 201)
   })
   return { cli, file, calls, env }
+}
+
+for (const [kind, prefix, scope, command] of [
+  ['article-image', 'help-center', 'write:article', ['articles', 'update', 'article_' + suffix]],
+  [
+    'changelog-image',
+    'changelog-images',
+    'write:changelog',
+    ['changelog', 'create', '--title', 'Notes'],
+  ],
+]) {
+  test('Markdown accepts the URL returned by assets ' + kind, async (t) => {
+    const key = prefix + '/2026/01/41e07a8e-4415-40e4-8e9d-f81126cba432-asset.png'
+    const asset = {
+      key,
+      url: '/api/storage/' + key,
+      size: 8,
+      contentType: 'image/png',
+      staged: false,
+    }
+    const { file, cli, env } = await setup(t, scope, { asset })
+    await file('dot.png', Buffer.alloc(8))
+    const upload = await cli(['assets', kind, '--file', 'dot.png', '--yes'], { env })
+    await file('draft.md', '![Dot][dot]\n\n[dot]: ' + upload.data.url)
+    await cli([...command, '--file', 'draft.md', '--dry-run'], { env })
+  })
 }
 
 for (const [command, path, scope] of [

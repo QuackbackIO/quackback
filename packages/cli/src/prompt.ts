@@ -35,19 +35,45 @@ export async function question(message: string, opts: Options): Promise<string> 
 }
 
 export async function confirm(
-  summary: string,
+  change: { action: string; resource: string; summary: string },
   opts: Options,
-  target?: { confirmation?: string },
+  target: { origin: string; confirmation?: string; profileArgument?: string },
   warnings: string[] = []
 ) {
+  if (
+    opts.experimental &&
+    !opts.quiet &&
+    !opts.json &&
+    (opts.human || process.stdout.isTTY) &&
+    (opts.yes || interactive(opts))
+  ) {
+    process.stderr.write('This command is experimental and may change or be removed.\n')
+  }
   if (opts.yes) return
-  if (!interactive(opts))
+  if (!interactive(opts)) {
+    // Keep private values from the full terminal preview out of script output.
+    const action = sanitize(change.action)
+    const description = action.charAt(0).toLowerCase() + action.slice(1)
+    const resource = sanitize(change.resource)
+    const workspace = sanitize(target.confirmation ?? target.origin)
+    const approvalArgs =
+      target.profileArgument && !opts.profile
+        ? ['--profile', target.profileArgument, '--yes']
+        : ['--yes']
     throw new Problem(
       'confirmation_required',
-      'Review this operation and pass --yes to confirm it without a prompt.',
+      `Not sent. This would ${description} (${resource}) in ${workspace}. Ask the workspace owner. To approve it, add ${approvalArgs.join(' ')}.`,
       3,
-      warnings.length ? { warnings } : {}
+      {
+        action,
+        resource,
+        workspace,
+        origin: target.origin,
+        approvalArgs,
+        ...(warnings.length ? { warnings: warnings.map(sanitize) } : {}),
+      }
     )
+  }
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   // Closing readline alone can leave question() pending on Ctrl+C or EOF.
   const cancel = new AbortController()
@@ -55,7 +81,7 @@ export async function confirm(
   rl.once('close', () => cancel.abort())
   try {
     const answer = await rl.question(
-      [target?.confirmation, summary, ...warnings]
+      [target.confirmation, change.summary, ...warnings]
         .filter(Boolean)
         .join('\n')
         .split('\n')

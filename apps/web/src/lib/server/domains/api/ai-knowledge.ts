@@ -48,10 +48,11 @@ export function aiCredentialPermissions(
 }
 
 function refusal(permission: PermissionKey): ForbiddenError {
+  const scope = scopeForPermission(permission)
   return new ForbiddenError(
     'FORBIDDEN',
-    `Requires the '${permission}' permission, with the '${scopeForPermission(permission)}' scope`
-  )
+    `Requires the '${permission}' permission, with the '${scope}' scope`
+  ).requiring({ permission, scope })
 }
 
 /**
@@ -64,10 +65,11 @@ export function assertCredentialCanChangeAiItem(
   next: AssistantAvailability | null
 ): void {
   if (!holdsAnyAiPermission(held)) {
+    const scope = scopeForPermission(AI_ANY_PERMISSIONS[0])
     throw new ForbiddenError(
       'FORBIDDEN',
-      `Requires the ${AI_ANY_PERMISSIONS.map((p) => `'${p}'`).join(' or ')} permission, with the '${scopeForPermission(AI_ANY_PERMISSIONS[0])}' scope`
-    )
+      `Requires the ${AI_ANY_PERMISSIONS.map((p) => `'${p}'`).join(' or ')} permission, with the '${scope}' scope`
+    ).requiring({ scope })
   }
   const missing = aiPermissionsForItemChange(current, next).find((p) => !held.has(p))
   if (missing) throw refusal(missing)

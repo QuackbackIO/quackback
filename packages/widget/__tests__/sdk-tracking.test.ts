@@ -71,6 +71,14 @@ describe('sdk host-page tracking', () => {
     expect(window.localStorage.getItem(DEVICE_KEY)).toBe(trackers[0].deviceId)
   })
 
+  it('keeps an id stored before when the browser has not opted out', () => {
+    window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+    bakeConfig()
+    createSDK().dispatch('init', { instanceUrl: ORIGIN })
+    expect(trackers[0].deviceId).toBe('from-an-earlier-visit')
+    expect(window.localStorage.getItem(DEVICE_KEY)).toBe('from-an-earlier-visit')
+  })
+
   it('init with { tracking: false } sends no pageviews and stores no device id', () => {
     bakeConfig()
     const sdk = createSDK()
@@ -131,6 +139,82 @@ describe('sdk host-page tracking', () => {
     sdk.dispatch('tracking', false)
     expect(trackers[0].stop).toHaveBeenCalled()
     expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+  })
+
+  describe.each([
+    ['Do Not Track', { doNotTrack: '1' }],
+    ['Global Privacy Control', { globalPrivacyControl: true }],
+  ])('with %s on', (_name, signal) => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'navigator',
+        Object.create(
+          navigator,
+          Object.fromEntries(Object.entries(signal).map(([key, value]) => [key, { value }]))
+        )
+      )
+    })
+
+    it('counts nothing, stores no device id and gives the panel none', () => {
+      bakeConfig()
+      const postMessage = vi.fn()
+      const frame = { postMessage } as unknown as Window
+      // Only the frame on the page: earlier tests leave SDKs behind that would
+      // answer the same message with an id of their own.
+      vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockImplementation(function (
+        this: HTMLIFrameElement
+      ) {
+        return this.isConnected ? frame : null
+      })
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: panelWindow(),
+          origin: ORIGIN,
+          data: { type: 'quackback:ready' },
+        })
+      )
+      // The panel is listening, so an id would have reached it by now.
+      expect(postMessage).toHaveBeenCalled()
+      expect(postMessage.mock.calls.filter(([m]) => m.type === 'quackback:device')).toEqual([])
+      expect(trackers).toHaveLength(0)
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
+
+    it.each([
+      ['the page holds tracking', () => bakeConfig(), { tracking: false }],
+      [
+        'the instance has visitor analytics off',
+        () => {
+          ;(window as { __QUACKBACK_CONFIG__?: unknown }).__QUACKBACK_CONFIG__ = {
+            visitorAnalytics: false,
+          }
+        },
+        {},
+      ],
+      [
+        'the server config never arrives',
+        () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))),
+        {},
+      ],
+    ])('removes an id stored before when %s', (_case, arrange, options) => {
+      window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+      arrange()
+      createSDK().dispatch('init', { instanceUrl: ORIGIN, ...options })
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
+
+    it("removes an id stored before, and tracking(true) doesn't bring it back", () => {
+      window.localStorage.setItem(DEVICE_KEY, 'from-an-earlier-visit')
+      bakeConfig()
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+      sdk.dispatch('tracking', true)
+      expect(trackers).toHaveLength(0)
+      expect(window.localStorage.getItem(DEVICE_KEY)).toBeNull()
+    })
   })
 
   it('tracking(true) twice keeps a single tracker running', () => {

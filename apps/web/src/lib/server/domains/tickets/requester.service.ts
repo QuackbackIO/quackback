@@ -27,7 +27,10 @@ import type { ConversationId, TicketId, TicketTypeId, PrincipalId } from '@quack
 import type { Actor, PrincipalType } from '@/lib/server/policy/types'
 import type { TiptapContent, ConversationAttachment } from '@/lib/shared/db-types'
 import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
-import type { EmailHtmlCut } from '@/lib/server/domains/conversation/conversation.email-body'
+import type {
+  EmailHtmlCut,
+  EmailReplyBody,
+} from '@/lib/server/domains/conversation/conversation.email-body'
 import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { loadTicketOr404, createTicketCore, autoReopenOnRequesterReply } from './ticket.service'
@@ -437,7 +440,8 @@ export async function appendInboundTicketReply(
   },
   requesterPrincipalType: PrincipalType = 'user',
   /** Set when the email's HTML was longer than is converted (see `fitEmailBody`). */
-  htmlCut?: EmailHtmlCut
+  htmlCut?: EmailHtmlCut,
+  delivery: EmailReplyBody = { pendingEmailFiles: [] }
 ): Promise<{ message: ConversationMessageDTO }> {
   const actor: Actor = {
     principalId: requesterPrincipalId,
@@ -448,8 +452,8 @@ export async function appendInboundTicketReply(
   // An email is not held to the composer's limit: the body is fitted to the
   // email one (over it, the whole text rides along as an attached file), and
   // the write accepts the length the fit settled on.
-  const { fitEmailBody } = await import('@/lib/server/domains/conversation/conversation.email-body')
-  const fitted = await fitEmailBody(input.content, input.attachments, requesterPrincipalId, htmlCut)
+  const { fitReplyBody } = await import('@/lib/server/domains/conversation/conversation.email-body')
+  const fitted = await fitReplyBody(delivery, input, requesterPrincipalId, htmlCut)
   return appendRequesterReply(
     ticketId,
     requesterPrincipalId,
