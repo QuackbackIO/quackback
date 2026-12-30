@@ -184,6 +184,32 @@ export async function waitForRun(
   )
 }
 
+/** Match the subject and event, including the message when a thread has several. */
+export async function waitForDispatch(
+  id: string,
+  type: string,
+  status: 'pending' | 'succeeded' = 'succeeded',
+  content?: string
+) {
+  const sql = supportDb()
+  const jobs = await pollFor(
+    type + ' for ' + id + ' to be ' + status,
+    async () => {
+      const rows = await sql<
+        { job_id: string; status: string }[]
+      >`SELECT job_id, status FROM job_queue WHERE queue='workflow-dispatch'
+      AND payload#>>'{event,type}'=${type}
+      AND coalesce(payload#>>'{event,data,conversation,id}',payload#>>'{event,data,conversationId}',
+        payload#>>'{event,data,message,conversationId}',payload#>>'{event,data,ticket,id}')=${id}
+      ${content ? sql`AND payload#>>'{event,data,message,content}'=${content}` : sql``}`
+      return rows.some((row) => row.status === status) ? rows : null
+    },
+    { timeoutMs: 45_000 }
+  )
+  expect(jobs).toHaveLength(1)
+  return jobs[0].job_id
+}
+
 export async function runEventKinds(runId: string): Promise<string[]> {
   const rows = await supportDb()`SELECT kind FROM workflow_run_events WHERE run_id = ${runId}
                                  ORDER BY at, id`
