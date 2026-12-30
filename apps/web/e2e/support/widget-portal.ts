@@ -27,7 +27,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { supportDb, pollFor } from './db'
-import { supportEnv } from './env'
+import { recoveryHeaders, supportEnv } from './env'
 import { createSupportApiKey } from '../utils/db-helpers'
 import { SUPPORT_PEOPLE, personStatePath } from './people'
 
@@ -134,6 +134,7 @@ export async function callServerFn<T = unknown>(
   const method = call.method ?? 'POST'
   const id = serverFnId(file, name)
   const headers: Record<string, string> = {
+    ...recoveryHeaders(),
     'x-tsr-serverFn': 'true',
     accept: 'application/json',
     // Same-origin, as the app's own pages call it (the CSRF guard checks this).
