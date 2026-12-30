@@ -56,6 +56,7 @@ import {
   useBulkConversationUpdate,
   type BulkConversationAction,
   type BulkConversationSummary,
+  unsentReplies,
 } from '@/lib/client/mutations/conversation-bulk'
 import type { InboxActionId } from '@/lib/shared/conversation/inbox-actions'
 import {
@@ -1228,9 +1229,20 @@ function InboxPage() {
       if (conversationIds.length === 0) return
       try {
         const res = await bulk.mutateAsync({ conversationIds, action })
-        summarize(verb, res.succeeded.length, res.failed.length)
-        if (res.failed.length === 0) clearSelection()
-        else setBulkMenu(null)
+        const unsent = new Set(unsentReplies(res))
+        summarize(verb, conversationIds.length - unsent.size, unsent.size)
+        if (unsent.size === 0) clearSelection()
+        else {
+          setBulkMenu(null)
+          // Drop the chats that got the reply, so running the macro again
+          // cannot send it twice. The selection may have changed meanwhile.
+          if (action.type === 'macro') {
+            const tried = new Set<string>(conversationIds)
+            setSelectedIds(
+              (prev) => new Set([...prev].filter((id) => unsent.has(id) || !tried.has(id)))
+            )
+          }
+        }
       } catch {
         toast.error(
           intl.formatMessage({
@@ -1544,7 +1556,7 @@ function InboxPage() {
             conversationIds: [conversationId],
             action: { type: 'macro', macroId },
           })
-          if (res.failed.length > 0) throw new Error(res.failed[0].reason)
+          if (unsentReplies(res).length > 0) throw new Error(res.failed[0].reason)
         },
         { success: SOLO.replySent, error: SOLO.macroReplyFailed }
       )
