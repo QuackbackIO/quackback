@@ -11,10 +11,10 @@ import '@/lib/server/domains/api/schemas'
 
 /**
  * Operations the fuzz run leaves alone, as `<METHOD|*> <path pattern>`. They
- * change the workspace under the run (its settings, its people), reach out to
- * addresses the fuzzer invents, or need a service the job does not start
- * (object storage). The pattern is a regular expression matched against the
- * whole path.
+ * change the workspace under the run (its settings, its people), revoke the
+ * key the run signs in with, reach out to addresses the fuzzer invents, or
+ * need a service the job does not start (object storage). The pattern is a
+ * regular expression matched against the whole path.
  */
 const NOT_FUZZED = [
   '* /setup',
@@ -24,6 +24,7 @@ const NOT_FUZZED = [
   'POST /status/(components|services)',
   'PATCH /status/(components|services)/\\{[a-zA-Z]+\\}',
   '* /files',
+  'DELETE /me/key',
   'PATCH /(principals|members|users)/\\{principalId\\}',
   'DELETE /(principals|members|users)/\\{principalId\\}',
 ]
