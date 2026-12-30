@@ -536,7 +536,11 @@ describe('bulkUpdateConversationsFn — macro reply', () => {
     expect(result).toEqual({
       succeeded: ['conversation_c2'],
       failed: [
-        { id: 'conversation_c1', reason: 'Reply sent, some macro actions were not confirmed' },
+        {
+          id: 'conversation_c1',
+          reason: 'Reply sent, some macro actions were not confirmed',
+          replySent: true,
+        },
       ],
     })
     expect(hoisted.sendAgentMessage).toHaveBeenCalledTimes(2)

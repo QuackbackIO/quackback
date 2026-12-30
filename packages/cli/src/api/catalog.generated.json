@@ -1471,6 +1471,15 @@
         "description": "Sort order"
       },
       {
+        "name": "strictCursor",
+        "in": "query",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "Return 400 INVALID_CURSOR when the list changed before this page. By default the page continues at the same position, so an item can repeat or be missed."
+      },
+      {
         "name": "cursor",
         "in": "query",
         "schema": {
@@ -7703,6 +7712,15 @@
           "type": "string"
         },
         "description": "Monitor ID (status_component_...)"
+      },
+      {
+        "name": "strictCursor",
+        "in": "query",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "Return 400 INVALID_CURSOR when the list changed before this page. By default the page continues at the same position, so an item can repeat or be missed."
       },
       {
         "name": "cursor",
