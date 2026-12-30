@@ -322,6 +322,14 @@ describe('CreatePersonalKeyDialog', () => {
     expect(name).toHaveValue('Desk key')
   })
 
+  it('offers the CLI only from its own link', () => {
+    const page = wrap(<PersonalApiKeys apiKeys={[]} canCreate />)
+    expect(screen.queryByRole('button', { name: 'Quackback CLI' })).toBeNull()
+    page.unmount()
+    wrap(<PersonalApiKeys apiKeys={[]} canCreate connectCli />)
+    expect(screen.getByRole('button', { name: 'Quackback CLI', hidden: true })).toBeInTheDocument()
+  })
+
   it('shows the start time for an older CLI and ignores a late preview for a different code', async () => {
     const startedAt = '2026-04-02T10:15:00.000Z'
     const old = Promise.withResolvers<unknown>()

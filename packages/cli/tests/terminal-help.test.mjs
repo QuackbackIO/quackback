@@ -45,7 +45,7 @@ test('narrow help stacks flag descriptions while preserving each copyable exampl
     ['workflows', 'create'],
     ['maintenance', 'create'],
     ['articles', 'get'],
-    ['billing', 'upgrade'],
+    ['billing', 'open'],
   ]) {
     const args = [...path, '--help']
     const piped = (await cli(args)).stdout

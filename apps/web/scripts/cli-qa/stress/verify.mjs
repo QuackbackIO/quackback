@@ -61,10 +61,8 @@ function checkRun(data, version, sha256) {
         assert.equal(item.checked.storageFailures, 1)
         fixture('POST /files 500')
       }
-      if (name === 'billing') fixture('POST /billing/changes 503')
     } else {
       assert.ok(item.checks.length > 0 && item.checks.every((c) => c.ok === true), 'missing check')
-      if (name === 'cloudpaid') fixture('POST /billing/changes 503')
       if (['rollbackposts', 'rollbackdrafts'].includes(name)) fixture('POST /imports/runs 500')
     }
     calls += count(item.calls, true)

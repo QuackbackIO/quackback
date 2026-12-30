@@ -187,9 +187,8 @@ function readCase(route) {
       }
       const args = ['api', 'get', path]
       if (Object.keys(query).length) args.push('--query', JSON.stringify(query))
-      const expected = route.template.startsWith('/billing/reviews/')
-        ? 'BILLING_NOT_FOUND'
-        : route.template.startsWith('/billing') && route.template !== '/billing/limits'
+      const expected =
+        route.template.startsWith('/billing') && route.template !== '/billing/limits'
           ? 'BILLING_DISABLED'
           : route.template.startsWith('/imports/') && route.template !== '/imports/runs'
             ? 'IMPORT_NOT_FOUND'
