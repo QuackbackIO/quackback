@@ -24,10 +24,12 @@ import {
   postStatusChange,
   subscriberImport,
   textField,
+  threadMessage,
   type Endpoint,
   type Input,
   type Method,
 } from './catalog'
+import { macroWarning } from './notices'
 import { previewNotice, previewTarget } from './preview'
 import { call } from './call'
 import { target } from './plans'
@@ -47,6 +49,10 @@ const secret: Flags[number] = [
 const data: Flags[number] = [
   '--data <json>',
   'JSON body, @file or - for stdin. Use a private file for sensitive values',
+]
+const retryKey: Flags[number] = [
+  '--retry-key <key>',
+  'Repeat a reply without sending it twice: use the same key, text and files within 24 hours on a supported server. Each reply gets a new key by default. Notes are not protected and can be sent twice.',
 ]
 const query: Flags[number] = [
   '--query <json>',
@@ -152,6 +158,7 @@ function requestFlags(ep: Endpoint) {
       ep.privateInput ? ['--data <source>', 'Private JSON from @file or - for stdin'] : data
     )
   }
+  if (threadMessage(ep)) options.push(retryKey)
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
   if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
@@ -327,10 +334,6 @@ const examples: Record<string, string> = {
   'posts set-subscription': '--level status_only',
   'posts set-voter-subscription': '--principal-id "$PRINCIPAL_ID" --level none',
   'suggestions list': '--status pending --all',
-  'billing keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
-  'billing keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
-  'billing keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
-  'billing keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'workspace keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
   'workspace keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
   'workspace keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
@@ -532,6 +535,7 @@ function apiCommands(): Spec[] {
             ['--file <path>', 'Raw upload or UTF-8 text for supported requests'],
             ...writes,
           ]
+      if (method === 'POST') options.push(retryKey)
       options.push(secret)
       const samples = {
         GET: '/roadmaps',
@@ -608,7 +612,10 @@ function named(ep: Endpoint): Spec {
     keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
-    description: ep.summary,
+    description:
+      ep.command === 'conversations bulk'
+        ? ep.summary + '. Macros are experimental. ' + macroWarning
+        : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,

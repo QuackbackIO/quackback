@@ -709,12 +709,12 @@ lifecycle.planlimits = scenario(
       (await cli([area, 'limits'], { key })).data.choices.find((c) => c.key === resource)
     const billing = (resource) => show('billing', 'billing', resource)
     const workspace = (resource) => show('workspace', 'caps', resource)
-    phase('billing changes seats')
+    phase('seat manager changes seats')
     const seats = await workspace('seats')
     const picked = r.pick(seats.candidates.filter((row) => !seats.selectedIds.includes(row.id))).id
     await cli(
-      ['billing', 'keep-seats', '--members', picked, '--revision', seats.revision, '--yes'],
-      { key: 'billing' }
+      ['workspace', 'keep-seats', '--members', picked, '--revision', seats.revision, '--yes'],
+      { key: 'seats' }
     )
     for (const read of [billing, workspace]) {
       const next = await read('seats')

@@ -71,11 +71,17 @@ def check_install(node, archive, digest, base):
     launcher = prefix / "bin/quackback"
     assert launcher.samefile(installed / "dist/quackback.js")
     readme = (installed / "README.md").read_text()
+    assert "npm install -g @quackback/cli@next" in readme
+    assert "docs/reference.md" in readme
+    assert not (installed / "docs/reference.md").exists()
+    reference = (CLI / "docs/reference.md").read_text()
     version = json.loads((installed / "package.json").read_text())["version"]
     assert archive.name == "quackback-cli-" + version + ".tgz"
-    assert "\n".join(COMMANDS) in readme
+    assert "\n".join(COMMANDS) in reference
     outputs = [run(*command.split()) for command in COMMANDS]
-    assert outputs[0].strip() == version
+    build = json.loads(run("quackback", "--version", "--json"))["data"]
+    assert build["version"] == version
+    assert outputs[0].strip() == f"{version} ({build['commit']})"
     assert "Usage: quackback import inspect" in outputs[1]
     assert json.loads(outputs[2])["data"][0]["path"] == ["posts", "list"]
     assert json.loads(outputs[3])["data"]["effect"] == "read"
@@ -111,7 +117,7 @@ def check_install(node, archive, digest, base):
             ]
         )
     cmd = "quackback import inspect ./export --from canny --write-map feedback.json --report inspection.json"
-    assert cmd in readme
+    assert cmd in reference
     result = json.loads(run(*cmd.split()))["data"]["inventory"]
     assert (result["posts"], result["historicalVotes"]) == (2, 23)
     files = [work / name for name in ("feedback.json", "inspection.json")]

@@ -40,6 +40,15 @@ export async function confirm(
   target: { origin: string; confirmation?: string; profileArgument?: string },
   warnings: string[] = []
 ) {
+  if (
+    opts.experimental &&
+    !opts.quiet &&
+    !opts.json &&
+    (opts.human || process.stdout.isTTY) &&
+    (opts.yes || interactive(opts))
+  ) {
+    process.stderr.write('This command is experimental and may change or be removed.\n')
+  }
   if (opts.yes) return
   if (!interactive(opts)) {
     // Keep private values from the full terminal preview out of script output.
