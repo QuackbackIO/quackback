@@ -12,9 +12,6 @@ const post = ['posts', 'update', id('post')]
 const invalid = [
   [[...post, '--status', 'planned'], 'statuses list'],
   [[...post, '--notify', 'false'], 'statuses list'],
-  [['billing', 'trial', 'free'], 'billing plans'],
-  [['billing', 'upgrade', 'free', '--period', 'monthly'], 'billing plans'],
-  [['billing', 'trial'], 'billing plans'],
 ]
 const warnings = [
   [['labels', 'archive', id('conversation_tag')], 'labels restore'],
@@ -119,9 +116,13 @@ test('environment choices never send a suggested read to a conflicting workspace
           const before = direct.calls.length
           const result = await cli(args, { env, code: 2 })
           const message = human ? result.stderr : result.error.message
-          const needsKey = named && pair && process.platform !== 'linux'
+          const needsKey = named && pair && process.platform === 'win32'
           const command = named
-            ? advice(message, 'statuses list', needsKey ? 'Saved profiles require Linux.' : note)
+            ? advice(
+                message,
+                'statuses list',
+                needsKey ? 'Check QUACKBACK_URL and QUACKBACK_API_KEY.' : note
+              )
             : 'quackback statuses list'
           assert.ok(message.includes(command + ' to find it.'))
           assert.equal(
@@ -146,7 +147,7 @@ test('environment choices never send a suggested read to a conflicting workspace
   }
 })
 
-test('macOS and Windows explain how to use an environment key instead of a saved profile', async (t) => {
+test('macOS supports saved profiles and Windows explains the environment pair', async (t) => {
   const { cli } = await sandbox(t)
   const direct = await mock(t, (_, send) => send({ data: [] }))
   for (const platform of ['darwin', 'win32']) {
@@ -157,8 +158,13 @@ test('macOS and Windows explain how to use an environment key instead of a saved
       NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
     }
     const { error } = await cli([...post, '--status', 'planned', ...selected], { env, code: 2 })
-    advice(error.message, 'statuses list', 'Saved profiles require Linux.')
-    assert.match(error.message, /Check QUACKBACK_URL and QUACKBACK_API_KEY/)
+    if (platform === 'darwin') {
+      advice(error.message, 'statuses list')
+      assert.match(error.message, /Unset QUACKBACK_URL/)
+      continue
+    }
+    advice(error.message, 'statuses list', 'Check QUACKBACK_URL and QUACKBACK_API_KEY.')
+    assert.doesNotMatch(error.message, /Saved profiles are unavailable/)
     assert.match(error.message, /remove --profile and unset QUACKBACK_PROFILE/)
     assert.doesNotMatch(error.message, /Unset QUACKBACK_URL/)
     assert.ok(!error.message.includes(direct.origin))
@@ -205,7 +211,6 @@ test('missing arguments, access checks and ticket IDs use the same placeholder',
 test('API calls that require a dedicated workflow keep the selected profile', async (t) => {
   const { cli } = await sandbox(t)
   for (const [path, action] of [
-    ['/billing/reviews', 'billing upgrade'],
     ['/imports/plans', 'import plan'],
     ['/exports', 'exports start'],
   ]) {

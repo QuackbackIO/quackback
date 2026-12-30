@@ -29,6 +29,7 @@ async function workspace(t, name, hosting) {
     },
   }
   const server = await mock(t, ({ method, url, headers }, send) => {
+    if (url.pathname === '/api/cli') return send({}, 403)
     if (method === 'DELETE' && url.pathname === '/api/v1/posts/' + id('post'))
       return send(null, 204)
     assert.equal(url.pathname, '/api/v1/me')
@@ -313,6 +314,7 @@ test('a missing keychain stops direct login before prompting or sending a key', 
   assert.match(text.stderr, /keychain_unavailable/)
   assert.doesNotMatch(text.stderr, /API key \(hidden\)/)
   const result = await cli([...login, '--with-token'], { env: missing, code: 3, input })
+  if (process.platform !== 'win32') assert.match(result.error.hint, /--store file/)
   assert.match(result.error.hint, /QUACKBACK_URL and QUACKBACK_API_KEY/)
   if (process.platform !== 'linux') assert.doesNotMatch(result.error.hint, /secret-tool/)
   assert.equal(calls.length, 0)
@@ -324,12 +326,10 @@ test('offline selection reports unmatched names and conflicting credentials with
   const miss = await cli(['auth', 'list'], { env })
   assert.equal(miss.meta.effectiveProfile, null)
   assert.match(miss.meta.note, /does not match a saved profile/)
-  const firstLogin =
-    process.platform === 'linux' ? /quackback auth login/ : /QUACKBACK_URL and QUACKBACK_API_KEY/
   const human = await cli(['auth', 'list', '--human'], { env })
   const flag = await cli(['auth', 'list', '--profile', 'unsaved-private'])
   for (const note of [miss.meta.note, flag.meta.note, human.stdout]) {
-    assert.match(note, firstLogin)
+    assert.match(note, /quackback auth login/)
     assert.doesNotMatch(note, /with a saved name|unsaved-private/)
   }
   const conflict = await cli(['auth', 'list'], {
@@ -339,3 +339,20 @@ test('offline selection reports unmatched names and conflicting credentials with
   assert.match(conflict.meta.note, /unset QUACKBACK_PROFILE/)
   assert.doesNotMatch(JSON.stringify([miss, conflict]), /unsaved-private|private.test|qb_SYNTHETIC/)
 })
+
+if (process.platform === 'linux') {
+  for (const failure of ['store', 'lookup', 'mismatch', 'clear']) {
+    test('store check stops before approval or a key prompt on ' + failure, async (t) => {
+      const { cli } = await sandbox(t)
+      const { login, calls } = await workspace(t, 'work', 'self-hosted')
+      const env = { ...terminal, TEST_STORE_FAILURE: failure }
+      for (const flags of [['--browser', '--manual'], []]) {
+        const { stderr } = await cli([...login, ...flags, '--human'], { env, code: 3 })
+        assert.match(stderr, /keychain_unavailable/)
+        assert.match(stderr, /[Uu]nlock.*--store file/)
+        assert.doesNotMatch(stderr, /API key \(hidden\)/)
+      }
+      assert.equal(calls.length, 0)
+    })
+  }
+}
