@@ -2927,6 +2927,7 @@ export function defaultRuleGroup(): RuleGroupDraft {
 
 /** Entity id -> display name lookups for card summaries. */
 export interface EntityLabels {
+  missingAssignmentIds?: ReadonlySet<string>
   members?: ReadonlyMap<string, string>
   teams?: ReadonlyMap<string, string>
   tags?: ReadonlyMap<string, string>

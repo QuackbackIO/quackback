@@ -323,7 +323,7 @@ All replicas must share the same PostgreSQL and S3-compatible storage.
 
 Sticky sessions are not required. Realtime features use PostgreSQL `LISTEN`/`NOTIFY`.
 
-Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Multiple worker replicas are safe; jobs are processed exactly once via the shared queue tables in PostgreSQL.
+Background jobs like email polling, workflow timers and analytics refresh need a `worker` or `all` process. Multiple worker replicas can share the PostgreSQL queue. Follow the [update order](#update-order) when changing versions. An interrupted job can run again.
 
 Give every replica a health check on `/api/health/ready`, as in the example below. A process starts its background work and uptime checks on its first request, and a `worker` or `prober` gets no other traffic, so without a health check it never starts them.
 
@@ -426,7 +426,7 @@ Heartbeat monitors work the other way round: your job calls the monitor's ping U
 
 ### Database Migrations at Scale
 
-With a single replica, migrations run automatically on startup. With multiple replicas, set `SKIP_MIGRATIONS=true` on every container (as above) so replicas do not race each other, and run migrations as a separate step before rolling out a new version:
+With a single replica, migrations run automatically on startup. With multiple replicas, set `SKIP_MIGRATIONS=true` on every container (as above) so replicas do not race each other, and run migrations as a separate step before starting the new version.
 
 ```bash
 # Run migrations as a one-off container on the same network
@@ -437,12 +437,78 @@ docker run --rm \
   ghcr.io/quackbackio/quackback:latest \
   /app/migrate.mjs
 
-# Then roll out the new image to web and worker replicas
+# Start workers first, then web. Follow the update order below.
 ```
 
 ---
 
 ## Upgrading
+
+### Update order
+
+Stop all old web and worker processes before starting the new version.
+This includes every `all` replica. Mixing versions can cause deadlocks,
+missed handoffs and skipped SLA reminders. With separate services,
+start the new workers first, then web.
+
+### Rolling back to v0.19.0
+
+Stop all app and worker processes, including every `all` replica. Take a
+[database backup](#database-backups). Resolve any [held reminders](#check-older-inactivity-reminders),
+then start v0.19.0 on the same database.
+
+Conversations and saved messages stay intact. If a workflow was waiting
+or running when you stopped, a reminder may stop without being sent.
+It may also go out after a teammate replies through a personal API key.
+A follow-up after a rating or an SLA warning may be missed. A teammate
+may need to pick up a conversation that was waiting for an AI handoff.
+
+While everything is stopped, use this read-only query to list conversations
+with waiting or running workflows. Queued warnings and handoffs may have
+no workflow run yet.
+
+```sql
+SELECT DISTINCT conversation_id
+FROM workflow_runs
+WHERE conversation_id IS NOT NULL AND state IN ('waiting', 'running');
+```
+
+### Rolling back to earlier versions
+
+If migrations changed the database or the older build cannot recognise
+[held reminders](#check-older-inactivity-reminders) still present,
+restore the matching backup before starting that build.
+
+For a rollback with a compatible database, stop web first. For `all`,
+stop incoming requests. Let the current workers drain until both queries
+below return no rows in every workspace. Stop all current workers and
+`all` replicas before starting the older version.
+
+Check for unfinished handoffs.
+
+```sql
+SELECT status, count(*) FROM job_queue
+WHERE queue = 'assistant-handoff' AND status IN ('pending', 'running')
+GROUP BY status;
+```
+
+Check for parked ticket reminders and batches with unfinished rules.
+A paused clock can keep a reminder waiting until the chat or ticket
+resumes. Include future jobs in the check.
+
+```sql
+SELECT queue, status, count(*) FROM job_queue
+WHERE status IN ('pending', 'running') AND (
+  (queue = 'workflow-dispatch' AND dedupe_key LIKE 'workflow-sla-warning:plan:%'
+    AND (payload #>> '{event,data,ticketId}' IS NOT NULL OR payload->'progress' ? 'remaining'))
+  OR (queue = 'workflow-sla-warning' AND dedupe_key LIKE 'workflow-sla-warning:window:%'
+    AND payload->'progress' ? 'remaining'))
+GROUP BY queue, status;
+```
+
+If the target build predates parked chat reminders, count every
+`workflow-sla-warning:plan:%` job on `workflow-dispatch` too. If it lacks
+the `workflow-sla-warning` queue, drain that entire queue.
 
 ### Check timer claims on December 19 development builds
 
@@ -596,6 +662,8 @@ Check related queues before choosing which ones to pause.
   that pass through this queue.
 - Pausing `workflow-dispatch` also pauses `workflow-sla-warning` and
   `workflow-assistant-turn`.
+- `assistant-handoff` can still route chats and publish events while
+  `workflow-dispatch` is paused. Pause it separately to hold handoffs.
 - Pausing `workflow-wait` holds timers and also pauses `workflow-rating`.
 
 These pauses do not recall a request already sent.
@@ -621,14 +689,16 @@ docker compose -f docker-compose.prod.yml exec postgres \
 git pull
 docker compose -f docker-compose.prod.yml pull
 
-# 3. Restart: migrations run automatically on startup
+# 3. Stop the old app before starting the new one. Migrations run on startup.
+docker compose -f docker-compose.prod.yml stop app
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-**There is no downgrade.** Migrations are not reversible, so the way back is the dump from step 1: keep it until the upgrade work below is done and you have checked the new version (an upgrade that changes existing data logs a summary line; read it first), and restore it to go back. Never start an older image on an upgraded database: it starts without an error and reads data the new version has already changed.
+**Database migrations are not reversible.** Keep the dump from step 1 until you have checked the new version and completed the upgrade work below. Read the summary in the upgrade log for any changes to existing data. If the upgrade changed the database, restore the dump before starting an older image. An older image can start without an error and misread the changed data.
 
-**Workflow ratings.** Stop all old workers before starting the new version.
-New workers can finish pending ratings on the original timer queue. A rating
+**Workflow timers.** After the upgrade, workers [check older inactivity reminders](#check-older-inactivity-reminders) automatically.
+
+**Workflow ratings.** New workers can finish pending ratings on the original timer queue. A rating
 saved while its workflow is entering a wait now uses `workflow-rating`.
 Older workers leave this queue pending, but can still consume jobs already on
 the original queue. An upgrade cannot recover follow-ups that an older worker
@@ -763,6 +833,78 @@ bun run build
 # Restart
 bun run --filter @quackback/web start
 ```
+
+### Check older inactivity reminders
+
+Back up the database and stop all old web and worker processes before
+starting the new version. When an older timer has no reply count, the
+worker checks the saved messages as it claims the timer
+or recovers a plan after a crash.
+
+The worker checks the trigger saved at run start before using the latest
+inactivity event for this conversation and workflow in the preceding week.
+For a workflow started by hand, only replies from the start of
+the run count.
+
+- When waiting for a customer, any public visitor or human teammate reply
+  after the silence began ends the reminder.
+- When waiting for a teammate, a public human teammate reply after the
+  silence began ends the reminder. A visitor message only ends it at or
+  after the run starts. Earlier follow-ups leave the customer waiting.
+
+Without a matching event, the worker looks back one minute from the run
+start for replies, keeping the same rule for visitor follow-ups. A one-minute
+timer excludes the message exactly at that boundary. Deleted replies count.
+Private notes and service messages do not. A quiet reminder saves the reply
+count and continues with the usual checks.
+
+The worker logs the run ID and reason when it puts a timer on hold. Check the
+**Issues** filter in run history or use the read-only list below. From
+the new checkout with dependencies installed and `DATABASE_URL` set for
+one workspace, run
+
+```sh
+bun --no-env-file apps/web/scripts/review-workflow-reminders.ts list
+```
+
+With Docker Compose, build the command in a separate checkout using Bun
+and the new dependencies. Copy `review-reminders.mjs` to the directory
+with your Compose file and `.env`. The second command uses the internal
+database network without starting the app or running migrations.
+
+```sh
+bun build apps/web/scripts/review-workflow-reminders.ts --target=bun --outfile review-reminders.mjs
+
+# From the Compose directory
+review_workflow_reminders() {
+  docker compose -f docker-compose.prod.yml run --rm --no-deps -T \
+    --entrypoint bun app --no-env-file run - "$@" < review-reminders.mjs
+}
+review_workflow_reminders list
+```
+
+The report lists IDs, start and hold times, and the reason. Resolve
+holds promptly. A held customer-facing run can occupy its conversation.
+
+- `reply_order_unknown` means the worker could not verify that a reply
+  was visible before the run started. Stop the run.
+- `unknown_trigger` means the saved trigger and event disagree or the
+  history cannot establish whether this was an inactivity timer.
+  Check an independent record of the original trigger. The current
+  workflow may have changed.
+
+With writers stopped, run `list` again. Use `stop <hold>` to end a run
+without sending or closing. Only for `unknown_trigger`, use
+`release-ordinary <hold>` if you can prove the timer was unrelated to
+inactivity. This bypasses the reply check. A claimed plan needs its
+original job to resume. If the job is gone, stop the run. Restart and
+check run history.
+
+Never run an older worker on a database with held reminders. It cannot
+recognise a hold. Rollback requires restoring the backup from before
+the upgrade. Restoring also discards decisions made since that backup.
+Check the original waits and any intervening activity separately before
+allowing timers to run again.
 
 ---
 

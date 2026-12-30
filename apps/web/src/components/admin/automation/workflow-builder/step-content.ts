@@ -41,6 +41,7 @@ import {
   pathLabel,
   type TreeStep,
 } from '../workflow-graph'
+import { WORKFLOW_SKIPS } from '../workflow-messages'
 import { truncate } from '@/lib/shared/utils/string'
 import { ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF } from '@/lib/shared/workflows/abandoned-auto-close'
 
@@ -73,6 +74,7 @@ export interface StepNodeData {
   sections?: StepSectionData[]
   startTag?: boolean
   warn: boolean
+  warning?: string
   selected: boolean
   /** False only for the trigger — every other step card can be removed. */
   deletable: boolean
@@ -228,6 +230,23 @@ export function assistantEscalatePhrase(intl: IntlShape, minutes: number): strin
   return intl.formatNumber(minutes, { style: 'unit', unit: 'minute', unitDisplay: 'short' })
 }
 
+export function missingAssignment(action: GraphAction, labels: EntityLabels) {
+  if (
+    action.type === 'assign_agent' &&
+    action.principalId &&
+    labels.missingAssignmentIds?.has(action.principalId) &&
+    labels.members?.has(action.principalId) === false
+  )
+    return 'assignment_skipped:missing_agent'
+  if (
+    action.type === 'assign_team' &&
+    action.teamId &&
+    labels.missingAssignmentIds?.has(action.teamId) &&
+    labels.teams?.has(action.teamId) === false
+  )
+    return 'assignment_skipped:missing_team'
+}
+
 /** Ref -> display name, tolerant of an unset or needs-setup-template ref. */
 export function named(
   id: string,
@@ -361,9 +380,11 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         icon: 'wait',
         tone: 'amber',
       }
-    case 'action':
+    case 'action': {
+      const missing = missingAssignment(step.action, ctx.labels)
       return {
         ...base,
+        warning: missing && t(WORKFLOW_SKIPS[missing]),
         eyebrow: t(CARD_MESSAGES.action),
         title: t(ACTION_MESSAGES[step.action.type]),
         icon: step.action.type,
@@ -376,6 +397,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
               ? t(CARD_MESSAGES.reactivates)
               : undefined,
       }
+    }
     case 'message':
       return {
         ...base,

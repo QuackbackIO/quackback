@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { Conversation, ConversationMessage } from '@/lib/server/db'
+import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAuthorInput } from '../conversation.types'
 
@@ -34,6 +34,7 @@ vi.mock('@/lib/server/domains/settings/settings.sla-default', () => defaultSla)
 
 const slaService = vi.hoisted(() => ({
   applySlaToConversation: vi.fn(),
+  applyOpeningSla: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/sla/sla.service', () => slaService)
 
@@ -254,7 +255,7 @@ describe('conversation.webhooks emit helpers', () => {
 
   it('emitConversationStatusChanged passes previous then new status', async () => {
     const closed = { ...baseConversation, status: 'closed' } as unknown as Conversation
-    await emitConversationStatusChanged(visitorActor, closed, 'open')
+    await emitConversationStatusChanged(visitorActor, closed, 'open', undefined, {} as Transaction)
     expect(dispatch.dispatchConversationStatusChanged).toHaveBeenCalledTimes(1)
     const [, ref, previousStatus, newStatus] =
       dispatch.dispatchConversationStatusChanged.mock.calls[0]

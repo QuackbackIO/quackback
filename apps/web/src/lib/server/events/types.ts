@@ -484,8 +484,15 @@ export interface ConversationStatusOrigin {
   workflowRunId?: string
   /** Only an executed end_conversation tool can set this. Not a billing outcome. */
   assistantResolution?: true
+  /** Visitor message handled by the assistant turn that closed this conversation. */
+  assistantConfirmationMessageId?: string
+  /** Transcript position at an automated close, before a reply can reopen it. */
+  closeReplies?: number
 }
-export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
+export interface ConversationStatusChangedPayload extends Pick<
+  ConversationStatusOrigin,
+  'workflowRunId' | 'assistantResolution'
+> {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -888,6 +895,10 @@ export interface ConversationCreatedEvent extends EventBase<'conversation.create
 }
 export interface ConversationStatusChangedEvent extends EventBase<'conversation.status_changed'> {
   data: ConversationStatusChangedPayload
+  /** Private context only. Never add this to the public payload. */
+  closeReplies?: number
+  /** Private workflow context kept outside the data sent to hooks. */
+  assistantConfirmationMessageId?: string
 }
 export interface ConversationAssignedEvent extends EventBase<'conversation.assigned'> {
   data: ConversationAssignedPayload
@@ -911,6 +922,7 @@ export interface ConversationNoteMentionedEvent extends EventBase<'conversation.
   data: ConversationNoteMentionedPayload
 }
 export interface MessageCreatedEvent extends EventBase<'message.created'> {
+  teammateOpening?: boolean
   data: MessageCreatedPayload
 }
 export interface MessageNoteCreatedEvent extends EventBase<'message.note_created'> {
@@ -942,6 +954,10 @@ export interface TicketExternalStatusChangedEvent extends EventBase<'ticket.exte
 }
 
 export interface AssistantHandedOffEvent extends EventBase<'assistant.handed_off'> {
+  /** Workflow-only metadata. Keep it outside the public payload. */
+  handoffRunId?: string | null
+  /** The transferred AI question within that run. */
+  handoffWaitSeq?: number
   data: AssistantHandedOffPayload
 }
 
@@ -956,6 +972,8 @@ export interface ConversationTeammateUnresponsiveEvent extends EventBase<'conver
   data: ConversationUnresponsivePayload
 }
 export interface SlaApproachingBreachEvent extends EventBase<'sla.approaching_breach'> {
+  /** Private identity for warnings that share a deadline. */
+  slaPolicyId?: string
   data: SlaTimerPayload
 }
 export interface SlaBreachedEvent extends EventBase<'sla.breached'> {

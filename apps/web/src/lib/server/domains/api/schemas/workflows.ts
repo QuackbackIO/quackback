@@ -118,6 +118,7 @@ resource('/workflows/{workflowId}/preview/{conversationId}', 'Workflows', {
           kind: z.string(),
           summary: z.string(),
           outcome: z.enum(['planned', 'parked', 'end']),
+          skipReason: z.string().optional(),
         })
       ),
       finalStatus: z.enum(['completed', 'waiting', 'halted']),

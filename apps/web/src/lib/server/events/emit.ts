@@ -13,7 +13,7 @@
  */
 import { db, events, auditLog, sql, type Database, type Transaction } from '@/lib/server/db'
 import { auditAttributionColumns } from '@/lib/server/audit/attribution'
-import { createId, type EvtId } from '@quackback/ids'
+import { createId, type EvtId, type TypeId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { enqueueJob, enqueueJobs, releasePendingJobs } from '@/lib/server/jobs/job-queue'
 import { EVENT_DISPATCH_QUEUE } from './event-dispatch-queue'
@@ -54,6 +54,7 @@ export interface EmitInput<P> {
   context?: Partial<EventContext>
   /** Scheduler/retry idempotency; a duplicate insert violates events_dedupe_idx. */
   dedupeKey?: string | null
+  occurredAt?: Date
   hold?: EventDeliveryHold
 }
 
@@ -61,17 +62,25 @@ function prepareEvent<P>(def: EventDefinition<P>, input: EmitInput<P>) {
   // Validate before any insert. A malformed payload aborts the caller's transaction.
   const payload = def.payload.parse(input.payload)
   const eventId = createId('event')
-  const context: EventContext = { depth: 0, ...input.context }
+  // A rebuilt dispatch job has the same dedupe key but cannot establish
+  // the original close's order relative to a pending assistant handoff.
+  const dispatchJobId =
+    def.type === 'conversation.status_changed' &&
+    (payload as { newStatus?: string }).newStatus === 'closed'
+      ? createId('job')
+      : undefined
+  const context = { depth: 0, ...input.context, dispatchJobId }
   const row = {
     eventId,
     type: def.type,
+    occurredAt: input.occurredAt,
     entityType: def.entity,
     entityId: input.entityId,
     actorType: input.actor.type,
     actorId: input.actor.id ?? null,
     payload: payload as unknown as Record<string, unknown>,
     // A webhook can subscribe while this transaction waits for a lock. Keep
-    // the write time private and leave occurred_at at the transaction start.
+    // the write time private. The event time defaults to the transaction start.
     context: sql`${JSON.stringify(context)}::jsonb || jsonb_build_object('writtenAt', clock_timestamp())`,
     schemaVersion: def.version,
     dedupeKey: input.dedupeKey ?? null,
@@ -93,12 +102,18 @@ function prepareEvent<P>(def: EventDefinition<P>, input: EmitInput<P>) {
       }
     : null
 
-  return { row, audit, refs: { entityId: input.entityId, payload, actorId: input.actor.id } }
+  return {
+    row,
+    audit,
+    dispatchJobId,
+    refs: { entityId: input.entityId, payload, actorId: input.actor.id },
+  }
 }
 
-function jobsFor(type: string, eventId: EvtId) {
+function jobsFor(type: string, eventId: EvtId, dispatchJobId?: TypeId<'job'>) {
   return [EVENT_DISPATCH_QUEUE, ...reactionQueuesFor(type)].map((queue) => ({
     queue,
+    jobId: queue === EVENT_DISPATCH_QUEUE ? dispatchJobId : undefined,
     payload: { eventId },
     dedupeKey: `${queue}:${eventId}`,
     maxAttempts: queue === EVENT_DISPATCH_QUEUE ? 10 : 3,
@@ -114,13 +129,13 @@ export async function emit<P>(
   def: EventDefinition<P>,
   input: EmitInput<P>
 ): Promise<EvtId> {
-  const { row, audit, refs } = prepareEvent(def, input)
+  const { row, audit, refs, dispatchJobId } = prepareEvent(def, input)
   const test = await isTestEvent(refs, tx)
   await tx.insert(events).values({ ...row, ...(test ? { publishedAt: new Date() } : {}) })
   if (audit) await tx.insert(auditLog).values(audit)
 
   if (!test) {
-    for (const job of jobsFor(def.type, row.eventId)) {
+    for (const job of jobsFor(def.type, row.eventId, dispatchJobId)) {
       const written = await enqueueJob({ ...job, runAt: input.hold?.until, executor: tx })
       input.hold?.track(written)
     }
@@ -153,8 +168,8 @@ export async function emitTogether(
   if (audits.length) await tx.insert(auditLog).values(audits)
 
   const pending = new Set(saved.filter((row) => row.publishedAt === null).map((row) => row.eventId))
-  const jobs = prepared.flatMap(({ row }) =>
-    pending.has(row.eventId) ? jobsFor(row.type, row.eventId) : []
+  const jobs = prepared.flatMap(({ row, dispatchJobId }) =>
+    pending.has(row.eventId) ? jobsFor(row.type, row.eventId, dispatchJobId) : []
   )
   const { inserted } = await enqueueJobs(jobs, { executor: tx, transactionTime: true })
   // These are fresh event IDs, so an absent job is never a normal retry.

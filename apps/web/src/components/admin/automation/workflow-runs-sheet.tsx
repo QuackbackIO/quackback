@@ -1,5 +1,6 @@
 /** Recent workflow runs. Only the selected timeline loads. A normal stop,
- * such as a customer reply, is separate from an action that needs review. */
+ * such as a customer reply, is separate from an action that needs attention. */
+import { WORKFLOW_SKIPS } from './workflow-messages'
 import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useId, useState } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
@@ -48,25 +49,10 @@ const RUN_STATE_META: Record<string, { label: MessageDescriptor; dotClass: strin
 }
 
 const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
-  'ticket_skipped:no_ticket': {
-    id: 'admin.automation.runs.event.noTicket',
-    defaultMessage: 'Skipped: this conversation has no ticket',
-  },
-  'assignment_skipped:missing_agent': {
-    id: 'admin.automation.runs.event.missingAgent',
-    defaultMessage: 'Skipped: this teammate is no longer here',
-  },
-  'assignment_skipped:missing_team': {
-    id: 'admin.automation.runs.event.missingTeam',
-    defaultMessage: 'Skipped: this team no longer exists',
-  },
+  ...WORKFLOW_SKIPS,
   'status_skipped:already_notified': {
     id: 'admin.automation.runs.event.alreadyNotified',
     defaultMessage: 'Skipped duplicate notifications',
-  },
-  'status_skipped:already_posted': {
-    id: 'admin.automation.runs.event.alreadyPosted',
-    defaultMessage: 'Skipped: this update was already posted',
   },
   'status_skipped:incident_changed': {
     id: 'admin.automation.runs.event.incidentChanged',
@@ -97,6 +83,18 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     defaultMessage: 'Rating saved · Follow-up job unavailable',
   },
   swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Run timed out' },
+  reminder_review_required: {
+    id: 'admin.automation.runs.event.reminderReviewRequired',
+    defaultMessage: 'Timer on hold · Administrator review required',
+  },
+  reminder_stopped: {
+    id: 'admin.automation.runs.event.reminderStopped',
+    defaultMessage: 'Reminder stopped after review',
+  },
+  ordinary_timer_released: {
+    id: 'admin.automation.runs.event.ordinaryTimerReleased',
+    defaultMessage: 'Timer released after review',
+  },
   silence_ended: {
     id: 'admin.automation.runs.event.silenceEnded',
     defaultMessage: 'Reminder stopped · Inactivity ended',
@@ -297,12 +295,21 @@ const EVENT_ICONS: Record<string, typeof ClockIcon> = {
   swept_rescheduled: ArrowPathIcon,
 }
 
-function TimelineRow({ event, day }: { event: WorkflowRunEventRow; day: string }) {
+function TimelineRow({
+  event,
+  day,
+  held,
+}: {
+  event: WorkflowRunEventRow
+  day: string
+  held: boolean
+}) {
   const intl = useIntl()
   const issue =
     uncertain(event.kind) ||
     event.kind.startsWith('action_failed:') ||
-    event.kind === 'rating_job_unavailable'
+    event.kind === 'rating_job_unavailable' ||
+    (held && event.kind === 'reminder_review_required')
   const Icon = issue ? ExclamationTriangleIcon : (EVENT_ICONS[event.kind] ?? ClockIcon)
   const date = intl.formatDate(event.at)
   return (
@@ -395,7 +402,12 @@ function Timeline({ run }: { run: WorkflowRunRow }) {
           )}
           <ol>
             {events.map((event, i) => (
-              <TimelineRow key={i} event={event} day={day} />
+              <TimelineRow
+                key={i}
+                event={event}
+                day={day}
+                held={run.lastIssue === 'reminder_review_required'}
+              />
             ))}
           </ol>
         </>

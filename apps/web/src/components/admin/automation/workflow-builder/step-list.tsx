@@ -120,7 +120,7 @@ function Card({
   const Icon = ICONS[data.icon]
   const trigger = data.icon === 'trigger'
   const hit = actions.trace?.some((v) => v.nodeId === data.stepId)
-  const msg = actions.stepIssues.get(trigger ? 'trigger-audience' : data.stepId)
+  const msg = actions.stepIssues.get(trigger ? 'trigger-audience' : data.stepId) ?? data.warning
   const issue = typeof msg === 'string' ? msg : msg && intl.formatMessage(msg)
   const selected =
     data.selected && !(actions.selection?.kind === 'node' && actions.selection.pathKey)
@@ -226,10 +226,14 @@ function Fork({
         {item.lanes.map((lane, i) => {
           const path = split?.paths[i]
           const first = path && assignedTeam(path)
+          const warning = first && lane.items[0]?.type === 'step' && lane.items[0].data.warning
           const dest =
-            first && named(first.teamId, labels.teams, intl.formatMessage(CARD_MESSAGES.chooseTeam))
+            warning ||
+            (first &&
+              named(first.teamId, labels.teams, intl.formatMessage(CARD_MESSAGES.chooseTeam)))
           const issue =
             (path && split && pathNeedsSetup(path, i, split.paths)) ||
+            warning ||
             (first && actions.stepIssues.has(first.id))
           const hit = visit?.branchKey === lane.key
           const selected =

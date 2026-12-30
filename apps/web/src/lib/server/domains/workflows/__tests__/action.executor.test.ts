@@ -530,6 +530,19 @@ describe('applyAction', () => {
     expect(applySlaToTicket).not.toHaveBeenCalled()
   })
 
+  it('checks for closure only on a handoff applying a conversation policy', async () => {
+    applySlaToConversation.mockResolvedValueOnce(null)
+    const result = await applyAction(
+      { type: 'apply_sla', policyId: 'sla_policy_1' as SlaPolicyId },
+      { ...ctx, fromAssistantHandoff: true }
+    )
+    expect(applySlaToConversation).toHaveBeenCalledWith(conversationId, 'sla_policy_1', undefined, {
+      fromAssistantHandoff: true,
+    })
+    expect(result).toEqual({ label: null, slaSkipped: 'closed' })
+    expect(applySlaToTicket).not.toHaveBeenCalled()
+  })
+
   it('apply_sla with an explicit conversation target behaves like the default', async () => {
     expect(
       await applyAction(
@@ -1012,6 +1025,18 @@ describe('applyAction', () => {
       )
     })
 
+    it('tells the turn which workflow question it answers', async () => {
+      runAssistantTurnForConversation.mockResolvedValue(undefined)
+      const runId = 'workflow_run_1'
+      await applyAction({ type: 'let_assistant_answer' }, { ...ctx, runId, assistantWaitSeq: 2 })
+      await vi.waitFor(() =>
+        expect(runAssistantTurnForConversation).toHaveBeenCalledWith(
+          conversationId,
+          expect.objectContaining({ workflowWait: { runId, waitSeq: 2 } })
+        )
+      )
+    })
+
     it('never throws into the caller when the assistant turn itself fails', async () => {
       runAssistantTurnForConversation.mockRejectedValue(new Error('llm down'))
       await expect(applyAction({ type: 'let_assistant_answer' }, ctx)).resolves.toMatchObject({
@@ -1199,13 +1224,10 @@ describe('applyAction', () => {
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
         },
-        expect.objectContaining({ principalType: 'service' })
+        expect.objectContaining({ principalType: 'service' }),
+        { workflowConversationId: conversationId }
       )
-      expect(linkTicketToConversation).toHaveBeenCalledWith(
-        'ticket_2',
-        conversationId,
-        expect.objectContaining({ principalType: 'service' })
-      )
+      expect(linkTicketToConversation).not.toHaveBeenCalled()
     })
 
     it('files the configured registry type when ticketTypeId is set (category checked server-side)', async () => {
@@ -1221,7 +1243,8 @@ describe('applyAction', () => {
       })
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'customer', ticketTypeId: 'ticket_type_bug' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1248,7 +1271,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ ticketTypeId: null }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1264,7 +1288,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Hi, my account is locked' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
   })

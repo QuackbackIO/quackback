@@ -72,7 +72,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { sql, type SQL } from 'drizzle-orm'
-import { generateId } from '@quackback/ids'
+import { generateId, type TypeId } from '@quackback/ids'
 import { db } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
@@ -176,6 +176,8 @@ export async function nextPendingJobAt(): Promise<Date | null> {
 
 export interface EnqueueJobInput {
   queue: string
+  /** Preallocated when the producer needs to record the original job's identity. */
+  jobId?: TypeId<'job'>
   payload?: Record<string, unknown>
   /**
    * Idempotency handle, unique per queue across every status. A second enqueue
@@ -319,7 +321,7 @@ function asDate(value: Date | string): Date {
  * workspace's scope, at which point you are writing into its own database.
  */
 export async function enqueueJob(input: EnqueueJobInput): Promise<EnqueueJobResult> {
-  const jobId = generateId('job')
+  const jobId = input.jobId ?? generateId('job')
   const maxAttempts = input.maxAttempts ?? 1
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
@@ -409,7 +411,7 @@ export async function enqueueJobs(
       throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
     }
     return {
-      job_id: generateId('job'),
+      job_id: input.jobId ?? generateId('job'),
       queue: input.queue,
       dedupe_key: input.dedupeKey ?? null,
       payload: input.payload ?? {},

@@ -101,6 +101,9 @@ const convNotify = vi.hoisted(() => ({
 }))
 vi.mock('../../conversation/conversation.notify', () => convNotify)
 
+const applyAction = vi.hoisted(() => vi.fn())
+vi.mock('../../workflows/action.executor', () => ({ applyAction }))
+
 // The Quackback AI spy: the dispatch site's dynamic import resolves here, so a
 // gated-out turn is simply "never called".
 const assistant = vi.hoisted(() => ({
@@ -126,6 +129,9 @@ import {
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { appendInboundTicketReply, createMyTicket } from '../requester.service'
 import { createTicket, createTicketCore } from '../ticket.service'
+import { assistantGraph, makeConditionContext } from '../../workflows/__tests__/workflow-test-utils'
+import { runWorkflow } from '../../workflows/workflow.engine'
+import { createWorkflow } from '../../workflows/workflow.service'
 import { sendVisitorMessage } from '../../conversation/conversation.service'
 
 /** The intake transaction shape (API v1 / MCP / agent-on-behalf): a customer
@@ -727,6 +733,50 @@ describe.skipIf(!fixture.available)('convergence Phase 1b (real DB, rolled back)
       expect(convNotify.notifyAgentReply).not.toHaveBeenCalled()
       await flushAssistantChain()
       expect(assistant.runAssistantTurnForConversation).not.toHaveBeenCalled()
+    })
+
+    it('escalates a declined assistant turn after a teammate files the opening description', async () => {
+      await seedDefaultStatus()
+      const agent = await seedPrincipal({ role: 'member' })
+      const workflow = await createWorkflow({
+        name: 'Refund help',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: assistantGraph(),
+      })
+      const description = 'A customer called about a missing refund.'
+      await createTicket(
+        {
+          type: 'customer',
+          title: 'Missing refund',
+          description,
+          requesterPrincipalId: await seedPrincipal({}),
+        },
+        { principalId: agent, role: 'member', principalType: 'user', segmentIds: new Set() }
+      )
+
+      expect(convEmit.emitConversationCreated).toHaveBeenCalledTimes(1)
+      const [, , chat] = convEmit.emitConversationCreated.mock.calls[0]
+      const opening = await testDb
+        .select()
+        .from(conversationMessages)
+        .where(eq(conversationMessages.conversationId, chat.id))
+      expect(opening).toMatchObject([
+        { principalId: agent, senderType: 'agent', content: description, isInternal: false },
+      ])
+
+      applyAction
+        .mockResolvedValueOnce({ label: 'assistant declined', assistantDeclined: true })
+        .mockResolvedValueOnce({ label: 'escalated' })
+      const run = await runWorkflow(workflow, makeConditionContext(), {
+        conversationId: chat.id,
+        fromConversationCreated: true,
+      })
+      expect(run?.state).toBe('done')
+      expect(applyAction.mock.calls.map(([action]) => action.type)).toEqual([
+        'let_assistant_answer',
+        'set_priority',
+      ])
     })
 
     it('a teammate-filed ticket sends the requester the confirmation only, and a later reply still emails', async () => {

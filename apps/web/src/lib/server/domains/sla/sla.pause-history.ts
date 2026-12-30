@@ -10,10 +10,21 @@
  * sla.pause-reconcile.ts): the entity's status changes in the events log,
  * where a span starts when the status enters the paused state and ends when it
  * leaves it (a move within it, such as between two pending statuses or a
- * snooze extended, is neither), and, for a conversation, its customer
- * messages, each of which wakes a snooze without a status event.
+ * snooze extended, is neither). Customer messages, handoffs and inbound
+ * issue changes can wake a conversation without a status event.
  */
-import { db, and, asc, eq, gte, sql, events, conversationMessages } from '@/lib/server/db'
+import {
+  db,
+  and,
+  asc,
+  eq,
+  gte,
+  sql,
+  events,
+  slaEvents,
+  conversations,
+  conversationMessages,
+} from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 
@@ -37,9 +48,10 @@ interface Transition {
 async function statusTransitions(
   entityType: 'conversation' | 'ticket',
   entityId: string,
-  pausedStatus: 'snoozed' | 'pending'
+  pausedStatus: 'snoozed' | 'pending',
+  executor: Pick<typeof db, 'select'> = db
 ): Promise<Transition[]> {
-  const rows = await db
+  const rows = await executor
     .select({ at: events.occurredAt, payload: events.payload })
     .from(events)
     .where(
@@ -109,14 +121,14 @@ export async function firstStatusSince(
  */
 async function customerMessageWakes(
   conversationId: ConversationId,
-  enters: Date[]
+  enters: Date[],
+  executor: Pick<typeof db, 'execute'>
 ): Promise<Transition[]> {
-  if (enters.length === 0) return []
   // The entries travel as one JSON parameter: a JS array would be flattened
   // into one parameter per element.
   const entries = JSON.stringify(enters.map((at) => at.toISOString()))
   const rows = getExecuteRows<{ ms: string | number | null }>(
-    await db.execute(sql`
+    await executor.execute(sql`
       select floor(extract(epoch from (
         select ${conversationMessages.createdAt} from ${conversationMessages}
         where ${and(
@@ -136,18 +148,16 @@ async function customerMessageWakes(
 
 /**
  * Walk the transitions in time order into spans, and keep the part of each
- * from `since` on. At the same instant a wake is taken before an entry.
+ * from `since` on. Keep event order for simultaneous status writes.
  */
 function spansFrom(transitions: Transition[], since: Date): PausedSpan[] {
-  const ordered = [...transitions].sort(
-    (a, b) => a.at.getTime() - b.at.getTime() || (a.kind === 'leave' ? -1 : 1)
-  )
+  const ordered = [...transitions].sort((a, b) => a.at.getTime() - b.at.getTime())
   const spans: PausedSpan[] = []
   let open: Date | null = null
   for (const { at, kind } of ordered) {
     if (kind === 'enter' && !open) open = at
     else if (kind === 'leave' && open) {
-      spans.push({ from: open, until: at })
+      if (at > open) spans.push({ from: open, until: at })
       open = null
     }
   }
@@ -163,12 +173,45 @@ function spansFrom(transitions: Transition[], since: Date): PausedSpan[] {
 /** The conversation's snoozed spans from `since` on. */
 export async function snoozedSpans(
   conversationId: ConversationId,
-  since: Date
+  since: Date,
+  executor: Pick<typeof db, 'select' | 'execute'> = db,
+  options: { startedRunning?: boolean; wakeAt?: Date } = {}
 ): Promise<PausedSpan[]> {
-  const status = await statusTransitions('conversation', conversationId, 'snoozed')
+  const transitions = await statusTransitions('conversation', conversationId, 'snoozed', executor)
+  // A clock applied while awake cannot inherit an earlier snooze, even
+  // when there was no SLA to record its wake and a customer writes later.
+  const status = options.startedRunning
+    ? transitions.filter((move) => move.at >= since)
+    : transitions
   const enters = status.filter((move) => move.kind === 'enter').map((move) => move.at)
-  const wakes = await customerMessageWakes(conversationId, enters)
-  return spansFrom([...status, ...wakes], since)
+  if (!enters.length) return []
+  const wakes = await customerMessageWakes(conversationId, enters, executor)
+  if (options.wakeAt) status.push({ at: options.wakeAt, kind: 'leave' })
+  // A silent wake leaves its exact boundary in the SLA log, even after a
+  // new application replaces the stamp's pause ledger. Keep explicit status
+  // changes in their original order when several share a millisecond.
+  if (status.some((move, i) => move.kind === 'enter' && status[i + 1]?.kind !== 'leave')) {
+    const resumes = await executor
+      .select({ at: sql<string>`${slaEvents.meta} ->> 'at'` })
+      .from(slaEvents)
+      .where(and(eq(slaEvents.conversationId, conversationId), eq(slaEvents.kind, 'resumed')))
+    const leaves = new Set(
+      status.filter((move) => move.kind === 'leave').map((move) => move.at.getTime())
+    )
+    for (const { at } of resumes) {
+      if (at && !leaves.has(Date.parse(at))) status.push({ at: new Date(at), kind: 'leave' })
+    }
+  }
+  const spans = spansFrom([...wakes, ...status], since)
+  if (spans.at(-1)?.until === null) {
+    // A wake without a pausing policy has no resume entry either.
+    const [row] = await executor
+      .select({ status: conversations.status })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+    if (row?.status !== 'snoozed') spans.pop()
+  }
+  return spans
 }
 
 /** The ticket's pending spans from `since` on. */

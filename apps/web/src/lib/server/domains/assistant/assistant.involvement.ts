@@ -7,15 +7,19 @@
  * TIMER that drives an assumed resolution is wired in the next wave — this wave
  * only encodes the rule that decides whether one may be recorded.
  */
+import { alias, QueryBuilder } from 'drizzle-orm/pg-core'
 import {
   db,
   assistantInvolvements,
   conversationMessages,
   conversations,
+  principal,
   and,
   eq,
+  inArray,
   lte,
   gt,
+  gte,
   lt,
   isNull,
   notExists,
@@ -31,6 +35,8 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
+import { isAssistantPrincipal } from './assistant.principal'
+import { readSurvey, surveyStillApplies, visibleDirectReply } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
 
@@ -161,7 +167,7 @@ export async function getLatestInvolvement(
     .select()
     .from(assistantInvolvements)
     .where(eq(assistantInvolvements.conversationId, conversationId))
-    .orderBy(desc(assistantInvolvements.createdAt))
+    .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
     .limit(1)
   return row ?? null
 }
@@ -218,37 +224,37 @@ export async function recordOutcome(
   kind: 'confirmed' | 'assumed',
   exec: Executor = db
 ): Promise<AssistantInvolvement | null> {
-  const [row] = await exec
-    .update(assistantInvolvements)
-    .set({ status: outcomeStatus(kind), endedAt: new Date() })
-    .where(
-      and(
-        eq(assistantInvolvements.id, id),
-        // Only a non-terminal involvement can be resolved (at most one outcome).
-        eq(assistantInvolvements.status, 'active')
+  // A retry only transitions an active involvement. Store the event in the
+  // same transaction so a committed transition also guarantees its dispatch job.
+  return exec.transaction(async (tx) => {
+    const [row] = await tx
+      .update(assistantInvolvements)
+      .set({ status: outcomeStatus(kind), endedAt: new Date() })
+      .where(
+        and(
+          eq(assistantInvolvements.id, id),
+          // Only a non-terminal involvement can be resolved (at most one outcome).
+          eq(assistantInvolvements.status, 'active')
+        )
       )
+      .returning()
+    if (!row) return null
+    const { dispatchAssistantResolved, buildEventActor } =
+      await import('@/lib/server/events/dispatch')
+    const { ensureAssistantPrincipal } =
+      await import('@/lib/server/domains/assistant/assistant.principal')
+    const assistant = await ensureAssistantPrincipal(tx)
+    await dispatchAssistantResolved(
+      buildEventActor({
+        principalId: assistant.id,
+        displayName: assistant.displayName ?? undefined,
+      }),
+      row.conversationId,
+      row.status,
+      tx
     )
-    .returning()
-  if (row) {
-    try {
-      const { dispatchAssistantResolved, buildEventActor } =
-        await import('@/lib/server/events/dispatch')
-      const { ensureAssistantPrincipal } =
-        await import('@/lib/server/domains/assistant/assistant.principal')
-      const assistant = await ensureAssistantPrincipal()
-      await dispatchAssistantResolved(
-        buildEventActor({
-          principalId: assistant.id,
-          displayName: assistant.displayName ?? undefined,
-        }),
-        row.conversationId,
-        row.status
-      )
-    } catch (err) {
-      log.warn({ err, id }, 'assistant.resolved dispatch failed')
-    }
-  }
-  return row ?? null
+    return row
+  })
 }
 
 /**
@@ -258,126 +264,123 @@ export async function recordOutcome(
 const POSITIVE_CSAT_RATING = 4
 
 /**
- * Resolve Quackback AI's active involvement as confirmed off a positive CSAT rating
- * when it already gave a real answer. Subscribed to conversation.csat_submitted
- * (events/event-reactions.ts), which fires only on the first submission;
- * a later rating change does not re-run it. No-op without an active involvement, one
- * Quackback AI hasn't yet answered, or a rating below the positive threshold.
- * Best-effort: a failure never surfaces to the CSAT submission that raised it.
- *
- * The reaction can run late, so the rating is bound to the involvement it was
- * given about: the latest one opened at or before `submittedAt` (at most one
- * is active at a time). Only that involvement is confirmed, and only while it
- * is still active; one opened after the rating is never touched.
+ * Both the fast path and worker retries use the score on file. A correction
+ * keeps the first submission time even if another session has since started.
+ * Only the worker and an explicit correction may change the outcome.
  */
-export async function confirmResolutionFromCsat(
+async function applySurvey(
   conversationId: ConversationId,
   rating: number,
-  submittedAt: Date
+  update: { kind: 'score' } | { kind: 'outcome'; submittedAt: Date }
 ): Promise<void> {
-  try {
-    const [involvement] = await db
-      .select()
-      .from(assistantInvolvements)
-      .where(
-        and(
-          eq(assistantInvolvements.conversationId, conversationId),
-          lte(assistantInvolvements.createdAt, submittedAt)
-        )
-      )
-      .orderBy(desc(assistantInvolvements.createdAt))
-      .limit(1)
-    if (!involvement || involvement.status !== 'active') {
-      log.debug(
-        { conversation_id: conversationId, submitted_at: submittedAt.toISOString() },
-        'no active involvement from the time of the rating, skipped'
-      )
-      return
-    }
-    if (!involvement.lastAssistantAnswerAt) return
-    // The reaction runs from a queued event, so the customer may have changed
-    // the rating since. The rating on file is the one that counts.
-    const [current] = await db
-      .select({ rating: conversations.csatRating })
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ rating: conversations.csatRating, submittedAt: conversations.csatSubmittedAt })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
-      .limit(1)
-    const eligible = confirmedResolutionEligible({
-      gaveRealAnswer: true,
-      explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
-    })
-    if (!eligible) return
-    await recordOutcome(involvement.id, 'confirmed')
-  } catch (err) {
-    log.warn({ err }, 'confirm resolution from csat failed')
-  }
-}
+      .for('no key update')
+    if (!current) return
+    const eventTime = update.kind === 'outcome' ? update.submittedAt : undefined
+    if (current.submittedAt && eventTime && current.submittedAt.getTime() !== eventTime.getTime())
+      return
 
-/**
- * Keep the AI agent's outcome in step when the customer changes their rating
- * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
- * active involvement the agent answered confirms it (confirmResolutionFromCsat),
- * and a change below that takes back a confirmation the earlier rating gave.
- * Only a rating confirms an involvement, so a confirmed one was confirmed by
- * the rating now changed: it stays resolved, but only assumed. It stays
- * assumed if the rating is later changed back up: confirming again would
- * raise assistant.resolved a second time, and an assumed involvement is
- * never confirmed by a first rating either. The involvement is the one open
- * when the rating was first submitted. Best-effort.
- */
-export async function reconcileResolutionAfterCsatChange(
-  conversationId: ConversationId,
-  rating: number,
-  submittedAt: Date
-): Promise<void> {
-  if (rating >= POSITIVE_CSAT_RATING) {
-    await confirmResolutionFromCsat(conversationId, rating, submittedAt)
-    return
-  }
-  try {
-    const [involvement] = await db
-      .select({ id: assistantInvolvements.id, status: assistantInvolvements.status })
+    const at = current.submittedAt ?? eventTime
+    const score = current.rating ?? rating
+    const [involvement] = await tx
+      .select({
+        id: assistantInvolvements.id,
+        status: assistantInvolvements.status,
+        rating: assistantInvolvements.rating,
+        lastAssistantAnswerAt: assistantInvolvements.lastAssistantAnswerAt,
+      })
       .from(assistantInvolvements)
       .where(
         and(
           eq(assistantInvolvements.conversationId, conversationId),
-          lte(assistantInvolvements.createdAt, submittedAt)
+          at ? lte(assistantInvolvements.createdAt, at) : undefined
         )
       )
-      .orderBy(desc(assistantInvolvements.createdAt))
+      .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
       .limit(1)
-    if (involvement?.status !== 'resolved_confirmed') return
-    await db
-      .update(assistantInvolvements)
-      .set({ status: 'resolved_assumed' })
-      .where(
-        and(
-          eq(assistantInvolvements.id, involvement.id),
-          eq(assistantInvolvements.status, 'resolved_confirmed')
-        )
-      )
-  } catch (err) {
-    log.warn({ err }, 'take back confirmed resolution after csat change failed')
-  }
+      .for('update')
+    if (!involvement) return
+
+    // Attribution and resolution are independent. A handoff can still have
+    // a score, and a teammate reply must not prevent a retraction.
+    const survey = await readSurvey(tx, conversationId, at)
+    if (involvement.rating !== score && survey.responder === 'assistant') {
+      await setInvolvementRating(involvement.id, score, tx)
+    }
+    if (update.kind === 'score') return
+
+    const positive = score >= POSITIVE_CSAT_RATING
+    if (involvement.status === 'resolved_confirmed' && !positive) {
+      // Preserve the original end time. Never promote an assumed resolution
+      // back to confirmed, which would emit assistant.resolved a second time.
+      await tx
+        .update(assistantInvolvements)
+        .set({ status: 'resolved_assumed' })
+        .where(eq(assistantInvolvements.id, involvement.id))
+      return
+    }
+    // The answer timestamp can outlive a deleted message. Only confirm
+    // if AI was the last responder at submission. A correction above
+    // can still retract an earlier confirmation for any responder.
+    if (survey.responder !== 'assistant') return
+    if (involvement.status !== 'active' || !involvement.lastAssistantAnswerAt) return
+    if (!confirmedResolutionEligible({ gaveRealAnswer: true, explicitAffirmation: positive }))
+      return
+    if (
+      !(await surveyStillApplies(
+        tx,
+        conversationId,
+        update.submittedAt,
+        involvement.lastAssistantAnswerAt,
+        survey.total
+      ))
+    )
+      return
+    await recordOutcome(involvement.id, 'confirmed', tx)
+  })
+}
+
+/** First submissions and corrections use the same idempotent reaction.
+ * Let write failures reach the queue so a retry can finish the update. */
+export function confirmResolutionFromCsat(
+  conversationId: ConversationId,
+  rating: number,
+  submittedAt: Date
+): Promise<void> {
+  return applySurvey(conversationId, rating, { kind: 'outcome', submittedAt })
+}
+
+export const reconcileResolutionAfterCsatChange = confirmResolutionFromCsat
+
+export function attributeCsatIfLastHandler(conversationId: ConversationId, rating: number) {
+  return applySurvey(conversationId, rating, { kind: 'score' })
 }
 
 /**
- * Revive any assumed-resolved involvement on a conversation back to active — the
- * customer came back needing help, so Quackback AI re-engages within the same
- * involvement rather than opening a new one. Returns the revived row, which the
- * turn orchestrator reuses AS the active involvement (skipping a second lookup),
- * or null when there was nothing to revive.
+ * Resume only the latest involvement if its resolution was assumed. A correction
+ * to an earlier survey can leave an older involvement in this state even after
+ * a handoff. Returning that row would bypass the orchestrator's handoff check.
  */
 export async function voidAssumedResolutionForConversation(
   conversationId: ConversationId,
   exec: Executor = db
 ): Promise<AssistantInvolvement | null> {
+  const latest = exec
+    .select({ id: assistantInvolvements.id })
+    .from(assistantInvolvements)
+    .where(eq(assistantInvolvements.conversationId, conversationId))
+    .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
+    .limit(1)
   const [row] = await exec
     .update(assistantInvolvements)
     .set({ status: 'active', endedAt: null })
     .where(
       and(
-        eq(assistantInvolvements.conversationId, conversationId),
+        inArray(assistantInvolvements.id, latest),
         eq(assistantInvolvements.status, 'resolved_assumed')
       )
     )
@@ -385,15 +388,48 @@ export async function voidAssumedResolutionForConversation(
   return row ?? null
 }
 
+export function hasUnansweredAssistantReply() {
+  const query = new QueryBuilder()
+  const assistantId = query
+    .select({ id: principal.id })
+    .from(principal)
+    .where(isAssistantPrincipal())
+    .limit(1)
+  const customer = alias(conversationMessages, 'customer')
+  const laterCustomerMessage = query
+    .select({ one: sql`1` })
+    .from(customer)
+    .where(
+      and(
+        eq(customer.conversationId, conversationMessages.conversationId),
+        eq(customer.senderType, 'visitor'),
+        isNull(customer.deletedAt),
+        gt(
+          customer.createdAt,
+          sql`least(${conversationMessages.createdAt}, ${assistantInvolvements.lastAssistantAnswerAt})`
+        )
+      )
+    )
+  const visibleReplyAuthors = query
+    .select({ id: conversationMessages.principalId })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
+        gte(conversationMessages.createdAt, assistantInvolvements.createdAt),
+        visibleDirectReply(),
+        notExists(laterCustomerMessage)
+      )
+    )
+  // Check authors within this conversation so the planner needn't scan the assistant's history.
+  return inArray(assistantId, visibleReplyAuthors)
+}
+
 /**
  * Sweep active involvements whose last answer has gone quiet and record an
- * assumed resolution on each, in one set-based UPDATE. An involvement qualifies
- * when it is still active (the at-most-one guard — a resolved/handed-off one is
- * excluded), its last real answer is older than the inactivity window (a NULL
- * answer time fails the `<` and is excluded too), and no non-deleted customer
- * message has arrived since (a later one means they returned needing help, which
- * voids the assumption). Returns how many were resolved. Called from the
- * periodic snooze-sweep tick.
+ * assumed resolution in one UPDATE. A direct assistant reply must still be
+ * visible from this involvement and the customer must not have returned since
+ * the last recorded answer.
  */
 export async function finalizeStaleAssistantInvolvements(
   thresholdMinutes: number = ASSUMED_RESOLUTION_INACTIVITY_MINUTES,
@@ -401,17 +437,6 @@ export async function finalizeStaleAssistantInvolvements(
   now: Date = new Date()
 ): Promise<{ resolved: number }> {
   const cutoff = new Date(now.getTime() - thresholdMinutes * 60_000)
-  const laterCustomerMessage = exec
-    .select({ one: sql`1` })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, assistantInvolvements.conversationId),
-        eq(conversationMessages.senderType, 'visitor'),
-        isNull(conversationMessages.deletedAt),
-        gt(conversationMessages.createdAt, assistantInvolvements.lastAssistantAnswerAt)
-      )
-    )
   const resolvedRows = await exec
     .update(assistantInvolvements)
     .set({ status: 'resolved_assumed', endedAt: new Date() })
@@ -419,7 +444,7 @@ export async function finalizeStaleAssistantInvolvements(
       and(
         eq(assistantInvolvements.status, 'active'),
         lt(assistantInvolvements.lastAssistantAnswerAt, cutoff),
-        notExists(laterCustomerMessage)
+        hasUnansweredAssistantReply()
       )
     )
     .returning({

@@ -5,16 +5,21 @@ import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { DispatchProgress } from '../workflow-dispatch-progress'
 
 /** A claimed job in the current rolled-back fixture transaction. */
-export async function claimedDispatch() {
+export async function claimedDispatch(dedupeKey: string | null = null) {
   const leaseToken = randomUUID()
   const jobId = randomUUID()
   await testDb.execute(sql`INSERT INTO job_queue
-    (job_id, queue, status, lease_token, locked_until, attempts, max_attempts)
-    VALUES (${jobId}, 'workflow-dispatch','running',${leaseToken},now() + interval '1 minute',1,3)`)
+    (job_id, queue, status, lease_token, locked_until, attempts, max_attempts,dedupe_key)
+    VALUES (${jobId}, 'workflow-dispatch','running',${leaseToken},now() + interval '1 minute',1,3,${dedupeKey})`)
   return async (token = leaseToken) => {
     const [row] = getExecuteRows<{ id: string; payload: Record<string, unknown> }>(
       await testDb.execute(sql`SELECT id::text,payload FROM job_queue WHERE job_id=${jobId}`)
     )
-    return new DispatchProgress({ ...row, leaseToken: token })
+    return new DispatchProgress({
+      ...row,
+      queue: 'workflow-dispatch',
+      dedupeKey,
+      leaseToken: token,
+    })
   }
 }

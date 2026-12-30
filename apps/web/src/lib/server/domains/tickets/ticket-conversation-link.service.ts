@@ -40,11 +40,11 @@
  * the conversation has an active SLA whose policy tracks time-to-resolve, the
  * freshly linked CUSTOMER ticket starts its OWN TTR clock under that same
  * policy, ticking from the LINK instant (not the ticket's creation — the row
- * may precede the link by a dialog's worth of drafting). Best-effort like the
- * announcement: the link already landed, so a handoff failure is logged,
- * never surfaced to the caller. A provenance link hands nothing over: the
- * conversation still owns the customer promise, and a second clock on an
- * internal task would measure that promise against work the customer never
+ * may precede the link by a dialog's worth of drafting). Workflow conversions commit
+ * the link, notice, clock and history together. Other links announce and
+ * transfer the policy after commit. Neither path starts a clock for an
+ * internal task. A customer deadline
+ * on internal work would measure a promise the customer never
  * asked for.
  *
  * A NOTE CAN BE SENT BACK ALONG A PROVENANCE LINK (`crossPostTicketNote`).
@@ -72,6 +72,7 @@ import {
   ticketConversations,
   tickets,
   type Ticket,
+  type Transaction,
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
@@ -80,7 +81,7 @@ import { can } from '@/lib/server/policy/authorize'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { ForbiddenError, ConflictError, NotFoundError } from '@/lib/shared/errors'
+import { ForbiddenError, ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { formatTicketNumber } from '@/lib/shared/tickets'
 import { logger } from '@/lib/server/logger'
@@ -132,6 +133,15 @@ async function isOwnUnlinkedCreate(
   return !!created
 }
 
+function ticketNotice(ticket: Ticket) {
+  const reference = formatTicketNumber(ticket.number)
+  const content =
+    ticket.type === 'customer'
+      ? `Ticket ${reference} created from this conversation`
+      : `Internal ticket ${reference} opened from this conversation`
+  return { content, event: { kind: 'ticket_created' as const, ticketReference: reference } }
+}
+
 /**
  * Link `ticketId` to `conversationId`. Gated on `ticket.create` — this is only
  * ever called as the second step of the create-ticket flow (createTicketFn
@@ -148,63 +158,136 @@ export async function linkTicketToConversation(
   conversationId: ConversationId,
   actor: Actor
 ): Promise<void> {
+  assertCanLink(actor)
+  await assertConversationVisible(conversationId, actor)
+  const ticket = await db.transaction(async (tx) => {
+    // Sign-in moves the conversation before its tickets. Lock it first here too.
+    // A ticket sync can hold this ticket while it adds a notice to the
+    // conversation, so leave room for new messages.
+    const [conversation] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('no key update')
+    if (!conversation) throw new NotFoundError('NOT_FOUND', 'Conversation not found')
+    const [currentTicket] = await tx
+      .select()
+      .from(tickets)
+      .where(and(eq(tickets.id, ticketId), isNull(tickets.deletedAt)))
+      .for('update')
+    if (!currentTicket) {
+      throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    }
+    // Under the row lock, so a second link cannot slip in between the
+    // check and the insert.
+    const [visible] = await tx
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(and(eq(tickets.id, ticketId), ticketFilter(actor)))
+      .limit(1)
+    if (!visible && !(await isOwnUnlinkedCreate(tx, ticketId, actor))) {
+      throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    }
+    await insertLink(tx, currentTicket, conversationId, actor)
+    return currentTicket
+  })
+  const isPair = ticket.type === 'customer'
+  if (isPair) await syncPair(ticketId, conversationId)
+  // Teammate and API links keep their best-effort announcement and
+  // policy transfer. Provenance notices are only for the team.
+  const { emitSystemMessage } =
+    await import('@/lib/server/domains/conversation/conversation.service')
+  const { content, event } = ticketNotice(ticket)
+  await emitSystemMessage(conversationId, content, event, { internal: !isPair })
+  if (isPair) await handoffConversationSlaToTicket(ticketId, conversationId)
+  log.info(
+    { ticket_id: ticketId, conversation_id: conversationId, ticket_type: ticket.type },
+    'ticket linked to conversation'
+  )
+}
+
+function assertCanLink(actor: Actor) {
   if (!can(actor, PERMISSIONS.TICKET_CREATE)) {
     throw new ForbiddenError('FORBIDDEN', 'You cannot link a ticket to a conversation')
   }
-  await assertConversationVisible(conversationId, actor)
+}
 
-  let ticket: Ticket
+/**
+ * Internal to createTicketCore. Pass only the row it just inserted in tx.
+ * This is the caller's own create by convention. Existing tickets must use
+ * linkTicketToConversation so the normal visibility checks run.
+ */
+export async function stageWorkflowConversion(
+  tx: Transaction,
+  currentTicket: Ticket,
+  conversationId: ConversationId,
+  actor: Actor
+) {
+  if (currentTicket.type !== 'customer') {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'Only a customer ticket can convert a conversation'
+    )
+  }
+  assertCanLink(actor)
+  await assertConversationVisible(conversationId, actor, tx)
+  const ticketId = currentTicket.id
+  await insertLink(tx, currentTicket, conversationId, actor)
+  const at = new Date()
+  const { stageSystemMessage } =
+    await import('@/lib/server/domains/conversation/conversation.service')
+  const { content, event } = ticketNotice(currentTicket)
+  const publishNotice = await stageSystemMessage(tx, conversationId, content, event)
+  const policy = await loadSlaApplied(conversationId, tx)
+  const applied = policy ? await applySlaToTicket(ticketId, policy.policyId, at, { tx }) : null
+
+  return {
+    linkedTicket: applied
+      ? { ...currentTicket, slaApplied: applied, updatedAt: at }
+      : currentTicket,
+    async publish() {
+      // stageSystemMessage handles disconnected clients. Like the notice,
+      // first-response sync is best effort once the pair has committed.
+      publishNotice()
+      await syncPair(ticketId, conversationId)
+      log.info(
+        { ticket_id: ticketId, conversation_id: conversationId, ticket_type: currentTicket.type },
+        'ticket linked to conversation'
+      )
+    },
+  }
+}
+
+async function insertLink(
+  tx: Transaction,
+  currentTicket: Ticket,
+  conversationId: ConversationId,
+  actor: Actor
+) {
+  const ticketId = currentTicket.id
   try {
-    ticket = await db.transaction(async (tx) => {
-      const [currentTicket] = await tx
-        .select()
-        .from(tickets)
-        .where(and(eq(tickets.id, ticketId), isNull(tickets.deletedAt)))
-        .for('update')
-      if (!currentTicket) {
-        throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-      }
-      // Under the row lock, so a second link cannot slip in between the
-      // check and the insert.
-      const [visible] = await tx
-        .select({ id: tickets.id })
-        .from(tickets)
-        .where(and(eq(tickets.id, ticketId), ticketFilter(actor)))
-        .limit(1)
-      if (!visible && !(await isOwnUnlinkedCreate(tx, ticketId, actor))) {
-        throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-      }
-      const [conversation] = await tx
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId))
-        .for('update')
-      if (!conversation) throw new NotFoundError('NOT_FOUND', 'Conversation not found')
-
-      // Both parents remain locked while their current provenance is checked and linked.
-      const [classification] = await tx
-        .select({
-          realTicket: sql<boolean>`${notTestTicket(tickets.id)}`,
-          realConversation: sql<boolean>`${notTestConversation(conversations.id)}`,
-        })
-        .from(tickets)
-        .innerJoin(conversations, eq(conversations.id, conversationId))
-        .where(eq(tickets.id, ticketId))
-      if (classification.realTicket !== classification.realConversation) {
-        throw new ConflictError(
-          'TEST_DATA_LINK_CONFLICT',
-          'Test and real conversations need separate tickets.'
-        )
-      }
-      await tx.insert(ticketConversations).values({
-        ticketId,
-        conversationId,
-        // Denormalized from the ticket so the partial uniques and every pair
-        // reader can tell a pair from provenance without a join.
-        ticketType: currentTicket.type,
-        linkedByPrincipalId: actor.principalId ?? null,
+    // Both parents remain locked while their current provenance is checked and linked.
+    const [classification] = await tx
+      .select({
+        realTicket: sql<boolean>`${notTestTicket(tickets.id)}`,
+        realConversation: sql<boolean>`${notTestConversation(conversations.id)}`,
       })
-      return currentTicket
+      .from(tickets)
+      .innerJoin(conversations, eq(conversations.id, conversationId))
+      .where(eq(tickets.id, ticketId))
+    if (classification.realTicket !== classification.realConversation) {
+      throw new ConflictError(
+        'TEST_DATA_LINK_CONFLICT',
+        'Test and real conversations need separate tickets.'
+      )
+    }
+    await tx.insert(ticketConversations).values({
+      ticketId,
+      conversationId,
+      // Denormalized from the ticket so the partial uniques and every pair
+      // reader can tell a pair from provenance without a join.
+      ticketType: currentTicket.type,
+      linkedByPrincipalId: actor.principalId ?? null,
     })
   } catch (err) {
     if (isUniqueViolation(err)) {
@@ -230,56 +313,18 @@ export async function linkTicketToConversation(
     }
     throw err
   }
+}
 
-  // The pair rule keys off the ticket's own type; provenance links stay separate.
-  const isPair = ticket.type === 'customer'
-
-  // The pair's first response is worked out from the messages of both
-  // threads, so a reply the conversation already holds counts from the link
-  // on, and a value an older build stamped from a status change is replaced.
-  // A provenance link reads only the ticket's own thread, so this changes
-  // nothing on one.
-  if (isPair) {
-    // Best-effort, like the announcement and the SLA handoff below: the link
-    // landed, and the next message or the follow-up pass corrects the value.
-    try {
-      await syncTicketFirstResponse(ticketId)
-    } catch (err) {
-      log.warn(
-        { err, ticket_id: ticketId, conversation_id: conversationId },
-        'ticket first response recompute after a link failed'
-      )
-    }
+async function syncPair(ticketId: TicketId, conversationId: ConversationId) {
+  // The next message or reconciliation pass can repair this after commit.
+  try {
+    await syncTicketFirstResponse(ticketId)
+  } catch (err) {
+    log.warn(
+      { err, ticket_id: ticketId, conversation_id: conversationId },
+      'ticket first response recompute after a link failed'
+    )
   }
-
-  // Best-effort announcement: the link itself already landed, so a failure
-  // here (e.g. the conversation was deleted a moment later) must not surface
-  // as an error to the caller — emitSystemMessage already swallows its own.
-  // The pair's conversion marker is customer-visible (the visitor IS the
-  // requester); provenance is a team-only note, since the customer's thread
-  // has not moved and the internal task is not theirs to see.
-  const { emitSystemMessage } =
-    await import('@/lib/server/domains/conversation/conversation.service')
-  const reference = formatTicketNumber(ticket.number)
-  await emitSystemMessage(
-    conversationId,
-    isPair
-      ? `Ticket ${reference} created from this conversation`
-      : `Internal ticket ${reference} opened from this conversation`,
-    { kind: 'ticket_created', ticketReference: reference },
-    { internal: !isPair }
-  )
-
-  // SLA handoff (see the module doc): start the linked ticket's TTR clock
-  // under the conversation's active policy. Pair-only — the conversation keeps
-  // the customer promise when the link is provenance, so there is nothing to
-  // hand over. Best-effort: the link already landed.
-  if (isPair) await handoffConversationSlaToTicket(ticketId, conversationId)
-
-  log.info(
-    { ticket_id: ticketId, conversation_id: conversationId, ticket_type: ticket.type },
-    'ticket linked to conversation'
-  )
 }
 
 /**

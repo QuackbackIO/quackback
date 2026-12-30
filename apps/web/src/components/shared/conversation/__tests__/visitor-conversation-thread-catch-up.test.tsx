@@ -50,7 +50,10 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
       rows: ConversationRow[]
       renderRow: (row: ConversationRow) => React.ReactNode
     }) => {
-      const survey = rows.find((row) => row.type === 'csat')
+      const survey = rows.find(
+        (row) =>
+          row.type === 'csat' || (row.type === 'message' && row.message.block?.kind === 'csat')
+      )
       return (
         <div data-testid="thread-viewport">
           {rows.some((row) => row.type === 'load-older') && <span>Load older</span>}
@@ -492,6 +495,48 @@ describe('VisitorConversationThread catches up when the host shows the frame aga
 
 describe('A satisfaction rating during thread catch-up', () => {
   const closed: Page = { messages: [message], hasMore: false, status: 'closed', csatRating: null }
+
+  it('unlocks the editor from the rejected tap alone when both stream events were missed', async () => {
+    const rpc = makeRpc(async () => closed)
+    const initial = initialThread()
+    rpc.getMyConversation.mockResolvedValueOnce({
+      ...initial,
+      conversation: { ...initial.conversation, status: 'closed' },
+      messages: [
+        message,
+        {
+          ...message,
+          id: 'survey',
+          senderType: 'agent',
+          isAssistant: true,
+          content: 'Rate the conversation',
+          block: {
+            v: 1,
+            runId: 'r',
+            nodeId: 'q',
+            waiting: true,
+            kind: 'csat',
+            allowTypingInterrupt: false,
+            commentPrompt: 'Why?',
+          },
+        },
+      ],
+    })
+    rpc.sendConversationMessage.mockRejectedValueOnce(
+      Object.assign(new Error('Message not found'), { code: 'MESSAGE_NOT_FOUND' })
+    )
+    await renderThread(rpc)
+    const face = await screen.findByRole('button', { name: 'Great' })
+    expect(screen.queryByTestId('editor')).not.toBeInTheDocument()
+    fireEvent.click(face)
+    await screen.findByTestId('editor')
+    expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1)
+    expect(rpc.listConversationMessages).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Great' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Add a comment (optional)' })
+    ).not.toBeInTheDocument()
+  })
 
   async function closedThread() {
     let read!: (page: Page) => void

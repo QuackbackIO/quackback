@@ -23,6 +23,17 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it('includes skipped steps in workflow previews', () => {
+    expect(response('get', '/workflows/{workflowId}/preview/{conversationId}', 200)).toHaveProperty(
+      'properties.data.properties.trace.items.properties.outcome.enum',
+      ['planned', 'parked', 'end']
+    )
+    expect(response('get', '/workflows/{workflowId}/preview/{conversationId}', 200)).toHaveProperty(
+      'properties.data.properties.trace.items.properties.skipReason.type',
+      'string'
+    )
+  })
+
   it('documents self-revocation without accepting a target key', () => {
     const operation = paths?.['/me/key']?.delete
     expect(response('delete', '/me/key', 200)).toEqual(response('delete', '/keys/{keyId}', 200))

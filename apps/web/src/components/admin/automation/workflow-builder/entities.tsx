@@ -82,9 +82,21 @@ export function useEntityLabels(): EntityLabels {
 
 const toMap = (items: EntityOption[]) => new Map(items.map((i) => [i.id, i.name]))
 
-export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) {
-  const { data: members } = useAdminTeamMembers()
-  const { data: teams, isLoading: loadingTeams } = useInboxTeams()
+export function WorkflowEntitiesProvider({
+  children,
+  missingAssignmentIds,
+}: {
+  children: ReactNode
+  missingAssignmentIds?: string[]
+}) {
+  const roster = useAdminTeamMembers()
+  const groups = useInboxTeams()
+  const { data: members } = roster
+  const { data: teams, isLoading: loadingTeams } = groups
+  const confirmed =
+    roster.isFetching || roster.isError || groups.isFetching || groups.isError
+      ? undefined
+      : missingAssignmentIds
   const { data: tags } = useQuery({
     queryKey: ['admin', 'conversation-tags', 'all'],
     queryFn: () => fetchConversationTagsFn(),
@@ -132,6 +144,7 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
       personAttributes: personAttributeDefs ?? [],
       companyAttributes: companyAttributeDefs ?? [],
       labels: {
+        missingAssignmentIds: confirmed && new Set(confirmed),
         // A missing map means the labels haven't arrived yet. An empty map
         // would make cards display the raw IDs as if the records were gone.
         members: members && toMap(memberOptions),
@@ -148,6 +161,7 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
   }, [
     members,
     teams,
+    confirmed,
     loadingTeams,
     tags,
     slaPolicies,
