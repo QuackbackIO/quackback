@@ -12,6 +12,7 @@ import { supportDb } from '../../support/db'
 import {
   convRow,
   createRole,
+  restrictAssignee,
   inboxListQuery,
   inboxRow,
   openFromList,
@@ -20,9 +21,25 @@ import {
   seedConv,
   seedTicket,
 } from '../../support/access'
-import { callServerFn, personApi, serverFnId } from '../../support/server-fns'
+import { callServerFn, personApi, serverFnId, waitForServerFn } from '../../support/server-fns'
 import { createTeam } from '../../support/teammates'
-import { clientIp } from '../../support/api-client'
+import {
+  composer,
+  conversationWithMessage,
+  messagesOf,
+  openConversation,
+  seedMacro,
+  seedTag,
+  widgetStartConversation,
+} from '../../support/inbox'
+import {
+  apiFor,
+  clientIp,
+  createKey,
+  disposeKeys,
+  eventsFor,
+  expectJson,
+} from '../../support/api-client'
 import { createSupportApiKey } from '../../utils/db-helpers'
 
 /** Everything a scoped writer may do to a conversation, with no cross-team view. */
@@ -575,6 +592,122 @@ test.describe('ticket access at the server', () => {
 })
 
 test.describe('inbox access on screen', () => {
+  for (const reason of ['blocked', 'without conversation access'] as const) {
+    test(
+      `INB-48 API-18 the inbox and REST refuse a teammate now ${reason}`,
+      { tag: '@core' },
+      async ({ asPerson, playwright, baseURL, marker, newTeammate, people }) => {
+        const target = await newTeammate({ roleKey: 'support_lead' })
+        const conv = await seedConv({ marker, label: 'unassigned' })
+        const before = await convRow(conv.id)
+        const page = await asPerson('admin')
+        await openConversation(page, conv.id, conv.messages[0])
+        const unassigned = page.getByRole('button', { name: 'Unassigned', exact: true })
+        await unassigned.click()
+        const item = page.getByRole('menuitem', { name: target.name })
+        await expect(item).toBeVisible()
+        // Access changes while the picker is open.
+        await restrictAssignee(target.principalId, reason)
+        const assignment = waitForServerFn(page, 'assignConversationFn')
+        await item.click()
+        expect((await assignment).code).toBe('INVALID_ASSIGNEE')
+        await expect(page.getByText('Failed to assign conversation')).toBeVisible()
+        await expect(unassigned).toBeVisible()
+        expect(await convRow(conv.id)).toEqual(before)
+
+        const { key } = createKey({ creatorEmail: people.people.admin.email, kind: 'personal' })
+        const api = await apiFor(playwright, baseURL, key)
+        try {
+          const refused = await expectJson(
+            await api.post(`/api/v1/conversations/${conv.id}/assign`, {
+              data: { assigneePrincipalId: target.principalId },
+            }),
+            400
+          )
+          expect(refused.error).toMatchObject({
+            code: 'INVALID_ASSIGNEE',
+            message: 'Choose an active team member who can view assigned conversations',
+          })
+          expect(await convRow(conv.id)).toEqual(before)
+          expect(await eventsFor(conv.id, ['conversation.assigned'])).toEqual([])
+        } finally {
+          await disposeKeys(api)
+        }
+      }
+    )
+  }
+
+  test(
+    'INB-69 a reply writer needs permission for every macro action',
+    { tag: '@core' },
+    async ({ browser, page: customer, marker, newTeammate }) => {
+      test.setTimeout(60_000)
+      const question = `Check my order ${marker}`
+      const answer = `We will check ${marker}`
+      await customer.setExtraHTTPHeaders({ 'x-e2e-client-ip': clientIp() })
+      await widgetStartConversation(customer, question)
+      const uuid = await conversationWithMessage(question)
+      const id = fromUuid('conversation', uuid)
+      const tag = await seedTag(`Orders ${marker}`)
+      const macro = await seedMacro(`Review ${marker}`, answer, [
+        { type: 'set_priority', priority: 'urgent' },
+        { type: 'add_tag', tagId: tag.id },
+      ])
+      try {
+        const pick = async (permissions: readonly string[]) => {
+          const mate = await newTeammate({ roleKey: await createRole(marker, permissions) })
+          const page = await mate.newPage(browser)
+          await openConversation(page, id, question)
+          await page.getByRole('button', { name: 'Macros', exact: true }).click()
+          await page.getByPlaceholder('Search macros…').fill(macro.name)
+          const response = waitForServerFn(page, 'applyMacroFn')
+          await page.getByRole('option', { name: new RegExp(macro.name) }).click()
+          return { page, result: await response }
+        }
+
+        const before = await convRow(id)
+        const { page: limited, result } = await pick(
+          SCOPED_WRITER.filter((p) => p !== 'conversation.set_tags')
+        )
+        expect(result.code).toBe('FORBIDDEN')
+        expect(result.error).toContain(
+          'Access denied. You cannot apply every action in this macro.'
+        )
+        await expect(limited.getByText("You don't have permission to do that")).toBeVisible()
+        await expect(composer(limited)).toHaveText('')
+        expect(await convRow(id)).toEqual(before)
+
+        // The toolbar sends immediately. It must check the whole bundle before sending.
+        const bulk = await callServerFn(limited.request, 'bulkUpdateConversationsFn', {
+          conversationIds: [id],
+          action: { type: 'macro', macroId: macro.id },
+        })
+        expect(bulk.data).toEqual({
+          succeeded: [],
+          failed: [{ id, reason: 'Access denied. You cannot apply every action in this macro.' }],
+        })
+        expect(await convRow(id)).toEqual(before)
+
+        const { page: writer } = await pick(SCOPED_WRITER)
+        await expect(writer.getByText('Applied: priority urgent and tagged')).toBeVisible()
+        await expect(composer(writer)).toHaveText(answer)
+        expect(await convRow(id)).toMatchObject({ priority: 'urgent', tag_count: 1 })
+        expect(
+          await supportDb()`SELECT conversation_tag_id FROM conversation_tag_assignments
+            WHERE conversation_id = ${uuid}`
+        ).toEqual([{ conversation_tag_id: tag.uuid }])
+        await writer.getByRole('button', { name: 'Send reply' }).click()
+        await expect(customer.getByText(answer, { exact: true })).toBeVisible({ timeout: 15_000 })
+        expect((await messagesOf(uuid)).filter((m) => m.sender_type === 'agent')).toMatchObject([
+          { content: answer, is_internal: false },
+        ])
+      } finally {
+        await supportDb()`UPDATE macros SET deleted_at=now() WHERE id=${toUuid(macro.id as `macro_${string}`)}`
+        await supportDb()`DELETE FROM conversation_tags WHERE id=${tag.uuid}`
+      }
+    }
+  )
+
   test(
     'INB-04 a custom inbox-only role loads the admin and the inbox with no 500 and empty people pickers',
     { tag: '@core' },

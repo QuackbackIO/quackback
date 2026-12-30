@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { supportDb } from './db'
-import { settleSettingsCache } from './email-journeys'
+import { blockPrincipal, settleSettingsCache } from './email-journeys'
 
 const uuidOf = (typeId: string) => toUuid(typeId as `conversation_${string}`)
 
@@ -132,6 +132,19 @@ export async function placeConv(
               SET assigned_agent_principal_id = ${where.assigneeId ? toUuid(where.assigneeId as `principal_${string}`) : null}
               WHERE id = ${uuidOf(id)}`
   }
+}
+
+/** A teammate loses eligibility after a picker opened or an automation was saved. */
+export async function restrictAssignee(
+  principalId: string,
+  reason: 'blocked' | 'without conversation access'
+) {
+  const id = uuidOf(principalId)
+  if (reason === 'blocked') return blockPrincipal(id)
+  const changed = await supportDb()`UPDATE principal_role_assignments
+    SET role_id = (SELECT id FROM roles WHERE key = 'e2e_no_support')
+    WHERE principal_id = ${id} RETURNING id`
+  expect(changed).toHaveLength(1)
 }
 
 /** A message id (TypeID) in a conversation, by its exact content. */

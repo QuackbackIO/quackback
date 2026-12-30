@@ -10,6 +10,10 @@ import {
   test,
   expect,
   conversationState,
+  conversationTypeId,
+  conversationWithMessage,
+  openConversation,
+  widgetStartConversation,
   inboxUrl,
   listRows,
   messagesOf,
@@ -17,6 +21,9 @@ import {
   seedTag,
   type SeededConversation,
 } from '../../support/inbox'
+import { placeConv, restrictAssignee } from '../../support/access'
+import { clientIp } from '../../support/api-client'
+import { waitForServerFn } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
 import { createTicket, pairedCustomerTicket, ticketApi, ticketRow } from '../../support/tickets'
 import { toUuid } from '@quackback/ids'
@@ -58,6 +65,46 @@ async function selectItems(page: Page, items: { id: string; text: string }[]) {
       await expect(bulkBar(page).getByText(`${i + 1} selected`)).toBeVisible({ timeout: 3_000 })
     }
   }).toPass({ timeout: 30_000 })
+}
+
+async function assignmentMacro(marker: string, principalId: string) {
+  const answer = `Checking your order ${marker}`
+  const macro = await seedMacro(`Review ${marker}`, answer, [
+    { type: 'set_priority', priority: 'urgent' },
+    { type: 'assign_agent', principalId },
+  ])
+  await restrictAssignee(principalId, 'blocked')
+  return { name: macro.name, answer, id: macro.id }
+}
+
+async function runMacro(page: Page, name: string, sent: string[], unsent: string[] = []) {
+  await bulkBar(page).getByRole('button', { name: 'Macro' }).press('Enter')
+  const item = page.getByRole('menuitem', { name })
+  await expect(item).toBeVisible()
+  const response = waitForServerFn(page, 'bulkUpdateConversationsFn')
+  await item.click()
+  expect((await response).data).toEqual({
+    succeeded: [],
+    failed: [
+      ...sent.map((id) => ({
+        id,
+        reason: 'Reply sent, some macro actions were not confirmed',
+        replySent: true,
+      })),
+      ...unsent.map((id) => ({ id, reason: 'Conversation not found' })),
+    ],
+  })
+}
+
+async function expectOneReply(visitor: Page, uuid: string, answer: string, sender: string) {
+  await expect(visitor.getByText(answer, { exact: true })).toBeVisible({ timeout: 15_000 })
+  expect((await messagesOf(uuid)).filter((m) => m.sender_type === 'agent')).toMatchObject([
+    { content: answer, is_internal: false, principal_id: sender },
+  ])
+  expect(await conversationState(uuid)).toMatchObject({
+    priority: 'urgent',
+    assigned_agent_principal_id: sender,
+  })
 }
 
 test.describe('inbox bulk actions', () => {
@@ -190,6 +237,79 @@ test.describe('inbox bulk actions', () => {
           .toBe(true)
       }
       expect((await messagesOf(untouched.uuid)).some((m) => m.sender_type === 'agent')).toBe(false)
+    }
+  )
+
+  test(
+    'INB-76 retrying a macro after a failed assignment sends only the outstanding reply',
+    { tag: '@core' },
+    async ({ browser, teammate, newTeammate, marker, people }) => {
+      test.setTimeout(90_000)
+      const { page, mate } = await teammate({ role: 'e2e_scoped_agent' })
+      const target = await newTeammate({ roleKey: 'support_lead' })
+      const { name, answer, id } = await assignmentMacro(marker, target.principalId)
+      try {
+        const rows = []
+        for (const label of ['First', 'Second', 'Third']) {
+          const visitor = await browser.newPage({
+            extraHTTPHeaders: { 'x-e2e-client-ip': clientIp() },
+          })
+          const text = `${label} ${marker}`
+          await widgetStartConversation(visitor, text)
+          const uuid = await conversationWithMessage(text)
+          rows.push({ visitor, text, uuid, id: conversationTypeId(uuid) })
+        }
+        const [first, second, outstanding] = rows
+        await page.goto(inboxUrl({ view: 'all', q: marker }))
+        await expect(listRows(page, marker)).toHaveCount(3, { timeout: 15_000 })
+        await selectItems(page, rows)
+
+        // One chat moved out of scope before send. The others fail only after send.
+        await placeConv(outstanding.id, { teamId: people.teams.support })
+        await runMacro(page, name, [first.id, second.id], [outstanding.id])
+        await expect(page.getByText('2 updated, 1 failed')).toBeVisible()
+        await expect(bulkBar(page).getByText('1 selected')).toBeVisible()
+        for (const row of [first, second])
+          await expectOneReply(row.visitor, row.uuid, answer, mate.principalUuid)
+        expect((await messagesOf(outstanding.uuid)).map((m) => m.content)).toEqual([
+          outstanding.text,
+        ])
+        expect((await conversationState(outstanding.uuid)).priority).toBe('none')
+
+        await placeConv(outstanding.id, { teamId: null })
+        await runMacro(page, name, [outstanding.id])
+        await expect(page.getByText('Replied 1 item', { exact: true })).toBeVisible()
+        await expect(bulkBar(page)).toHaveCount(0)
+        for (const row of rows)
+          await expectOneReply(row.visitor, row.uuid, answer, mate.principalUuid)
+      } finally {
+        await supportDb()`UPDATE macros SET deleted_at=now() WHERE id=${toUuid(id as `macro_${string}`)}`
+      }
+    }
+  )
+
+  test(
+    'INB-76 a solo macro counts the reply as sent when assignment fails',
+    { tag: '@core' },
+    async ({ page: visitor, teammate, newTeammate, marker }) => {
+      const { page, mate } = await teammate()
+      const target = await newTeammate({ roleKey: 'support_lead' })
+      const { name, answer, id } = await assignmentMacro(marker, target.principalId)
+      try {
+        await visitor.setExtraHTTPHeaders({ 'x-e2e-client-ip': clientIp() })
+        await widgetStartConversation(visitor, marker)
+        const uuid = await conversationWithMessage(marker)
+        await openConversation(page, conversationTypeId(uuid), marker)
+        await page.getByRole('heading', { level: 2 }).first().click()
+        await page.keyboard.press('p')
+        await expect(bulkBar(page).getByText('This conversation')).toBeVisible()
+        await runMacro(page, name, [conversationTypeId(uuid)])
+        await expect(page.getByText('Reply sent', { exact: true })).toBeVisible()
+        await expect(bulkBar(page)).toHaveCount(0)
+        await expectOneReply(visitor, uuid, answer, mate.principalUuid)
+      } finally {
+        await supportDb()`UPDATE macros SET deleted_at=now() WHERE id=${toUuid(id as `macro_${string}`)}`
+      }
     }
   )
 
