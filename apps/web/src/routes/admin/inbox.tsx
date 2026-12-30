@@ -1202,13 +1202,19 @@ function InboxPage() {
       if (conversationIds.length === 0) return
       try {
         const res = await bulk.mutateAsync({ conversationIds, action })
-        summarize(verb, res.succeeded.length, res.failed.length)
-        if (res.failed.length === 0) clearSelection()
+        const unsent = new Set(unsentReplies(res))
+        summarize(verb, conversationIds.length - unsent.size, unsent.size)
+        if (unsent.size === 0) clearSelection()
         else {
           setBulkMenu(null)
-          // Keep only the chats still waiting for the reply, so running the
-          // macro again cannot send it twice.
-          if (action.type === 'macro') setSelectedIds(new Set(unsentReplies(res)))
+          // Drop the chats that got the reply, so running the macro again
+          // cannot send it twice. The selection may have changed meanwhile.
+          if (action.type === 'macro') {
+            setSelectedIds(
+              (prev) =>
+                new Set([...prev].filter((id) => unsent.has(id) || !conversationIds.includes(id)))
+            )
+          }
         }
       } catch {
         toast.error(
