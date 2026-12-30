@@ -263,7 +263,13 @@ test(
       await expect(button('Team · ' + fallback.name)).toBeVisible()
       await expect(admin.getByTitle(studio, { exact: true })).toBeVisible()
       await waitForEventHandled(followUp, { type: 'message.created' })
-      expect(await mailsMatching({ to: customerEmail, subject })).toHaveLength(2)
+      // Each reply went out once. An automatic receipt may be on in this workspace.
+      const sent = await mailsMatching({ to: customerEmail, subject })
+      const latest = sent.filter((mail) => mail.Text.includes(followUp))
+      const earlier = sent.filter(
+        (mail) => mail.Text.includes(text) && !mail.Text.includes(followUp)
+      )
+      expect([earlier.length, latest.length]).toEqual([1, 1])
 
       // This address has no branch. Otherwise picks the team, while the
       // address the customer wrote to still determines who replies.
@@ -292,7 +298,9 @@ test(
       expect(mail.From.Address).toBe(docs)
       expect(header(await getMailHeaders(mail.ID), 'In-Reply-To')).toBe(otherId)
       await waitForEventHandled(answer, { type: 'message.created' })
-      expect(await mailsMatching({ to: other, subject: otherSubject })).toHaveLength(1)
+      expect(await mailsMatching({ to: other, subject: otherSubject, body: answer })).toHaveLength(
+        1
+      )
     } finally {
       if (workflowId) deleteWorkflow(workflowId)
       // Only the two marker-scoped addresses and team created by this test.

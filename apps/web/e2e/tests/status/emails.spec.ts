@@ -132,7 +132,7 @@ test(
     expect(body).toMatch(/New incident reported/i)
     expect(body).toContain('just posted an update to its status page.')
     expect(body).toContain('Critical impact · Investigating')
-    expect(body).toContain(opening.replace('\n', ' '))
+    expect(body).toContain(opening.replaceAll('\n', ' '))
     expect(body).not.toContain(later)
     expect(await mailsWith(sub.email, marker)).toHaveLength(1)
     expect(body).toContain('Affected services')
