@@ -165,7 +165,7 @@ function pathValue(ep: Endpoint, key: string, value: string) {
   if (key === 'purposeId' && /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/.test(value)) return value
   if (key === 'locale' && /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(value)) return value
   if (key === 'slug' && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value)) return value
-  if ((key === 'reviewId' || key === 'operationId') && isPathUuid(value)) return value
+  if (key === 'operationId' && isPathUuid(value)) return value
   const param = ep.parameters.find((p) => p.in === 'path' && p.name === key)
   if (param?.schema.enum?.includes(value) && /^[A-Za-z0-9_-]+$/.test(value)) return value
   usage(
