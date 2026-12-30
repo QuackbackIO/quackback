@@ -428,12 +428,7 @@ async function doctor(opts: Options): Promise<Result> {
     ].join('\n'),
   }
 }
-const firstLogin =
-  process.platform === 'linux'
-    ? 'Run quackback auth login --profile <name> to sign in.'
-    : process.platform === 'win32'
-      ? 'Set QUACKBACK_URL and QUACKBACK_API_KEY together to connect without a saved profile.'
-      : 'Use quackback auth login --store file or set QUACKBACK_URL and QUACKBACK_API_KEY together.'
+const firstLogin = 'Run quackback auth login --profile <name> to sign in.'
 
 // Describe the same precedence as connect() without reading a key. Never
 // interpolate an unknown flag or environment value in the output.
