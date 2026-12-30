@@ -2,7 +2,7 @@
  * The team's comments in the post modal: public and private comments,
  * Comment & mark a status, pin, delete, restore and edit.
  *
- * Journeys: FBA-P-28 FBA-P-29 FBA-P-30 FBA-P-32 FBA-P-33 FBA-P-34 FBA-P-40
+ * Journeys: FBA-P-28 FBA-P-29 FBA-P-29b FBA-P-30 FBA-P-32 FBA-P-33 FBA-P-34 FBA-P-40
  */
 import { test, expect } from '../../support/fixtures'
 import { callServerFn, personApi } from '../../support/server-fns'
@@ -132,6 +132,50 @@ test(
     })
     expect(refused.ok).toBe(false)
     expect(refused.code).toBe('PRIVATE_COMMENT_FORBIDDEN')
+    await customer.close()
+    await api.dispose()
+  }
+)
+
+test(
+  'FBA-P-29b a Contributor writes, sees and answers private comments',
+  { tag: '@core' },
+  async ({ playwright, browser, asPerson, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const board = await makeBoard(api, marker)
+    const post = await makePost(api, { boardId: board.id, title: `${marker} shared` })
+    const note = `${marker} from an admin`
+    const made = await callServerFn(api, 'createCommentFn', {
+      postId: post.id,
+      content: note,
+      isPrivate: true,
+    })
+    expect(made.ok, made.raw).toBe(true)
+
+    const contributor = await asPerson('contributor')
+    await openPost(contributor, post.id, post.title)
+    await expect(commentEl(contributor, await commentIdOf(post.id, note))).toContainText(note)
+
+    const own = `${marker} from a contributor`
+    await contributor
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Private', exact: true })
+      .click()
+    await writeComment(contributor, own)
+    const ownId = await commentIdOf(post.id, own)
+    const row = (await commentsOf(post.id)).find((c) => c.content.includes(own))
+    expect(row?.is_private).toBe(true)
+    await contributor.reload()
+    await expect(commentEl(contributor, ownId)).toContainText(own)
+
+    // The customer's view of the same post holds neither.
+    const customer = await portalCustomer(browser, marker)
+    const page = await customer.api.get(`/b/${board.slug}/posts/${post.id}`)
+    expect(page.ok()).toBe(true)
+    const html = await page.text()
+    expect(html).toContain(post.title)
+    expect(html).not.toContain(note)
+    expect(html).not.toContain(own)
     await customer.close()
     await api.dispose()
   }
