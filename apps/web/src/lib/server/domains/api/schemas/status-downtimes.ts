@@ -16,6 +16,7 @@ import {
   TimestampSchema,
   UnauthorizedErrorSchema,
   ValidationErrorSchema,
+  strictOffsetParameter,
 } from './common'
 import { cursorListErrors, ForbiddenErrorSchema } from './errors'
 
@@ -145,6 +146,7 @@ registerPath('/status/monitors/{monitorId}/downtimes', {
         schema: { type: 'string' },
         description: 'Monitor ID (status_component_...)',
       },
+      strictOffsetParameter,
       { name: 'cursor', in: 'query', schema: { type: 'string' } },
       { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 100 } },
     ],
