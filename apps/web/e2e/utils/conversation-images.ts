@@ -97,6 +97,26 @@ export async function stubConversationImageNetwork(page: Page): Promise<Buffer> 
   return png
 }
 
+/** Keep the editor waiting for its screenshot independently of object storage. */
+export async function holdPortalImageUpload(page: Page, png: Buffer) {
+  const publicUrl = '/api/storage/portal-media/e2e-screenshot.png'
+  const release = Promise.withResolvers<void>()
+  let started = false
+  await page.route(`**${publicUrl}`, (route) =>
+    route.fulfill({ contentType: 'image/png', body: png })
+  )
+  await page.route('**/api/portal/upload', async (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST' || !request.postDataBuffer()?.includes(png)) {
+      return route.abort()
+    }
+    started = true
+    await release.promise
+    await route.fulfill({ json: { publicUrl } })
+  })
+  return { started: () => started, release: release.resolve }
+}
+
 export async function pasteImageOn(locator: Locator, png: Buffer, name = 'shot.png') {
   const handle = await locator.elementHandle()
   if (!handle) throw new Error('paste target is not attached')

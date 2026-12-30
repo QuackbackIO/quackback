@@ -1,7 +1,10 @@
+// @vitest-environment node
+
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_REQUEST_BODY_LIMIT,
   PUBLIC_REQUEST_BODY_LIMIT,
+  UPLOAD_IDLE_TIMEOUT_SECONDS,
   limitRequestBody,
   type LimitedRequest,
   requestBodyLimit,
@@ -278,5 +281,46 @@ describe('withRequestBodyLimit', () => {
         throw new Error('boom')
       })
     ).rejects.toThrow('boom')
+  })
+})
+
+describe('slow uploads', () => {
+  function withServer(request: Request) {
+    const timeout = vi.fn()
+    Object.defineProperty(request, 'runtime', { value: { bun: { server: { timeout } } } })
+    return { request, timeout }
+  }
+
+  it.each([
+    '/api/portal/upload',
+    '/api/portal/files',
+    '/api/widget/upload',
+    '/api/widget/files',
+    '/api/upload/image',
+    '/api/v1/files',
+    '/api/storage/uploads/a.png',
+    '/api/import',
+    '/api/chat/email/inbound',
+  ])('gives %s longer to send its body', async (path) => {
+    const declared = withServer(declaredRequest(path, 1))
+    await limitRequestBody(declared.request)
+    expect(declared.timeout).toHaveBeenCalledExactlyOnceWith(
+      declared.request,
+      UPLOAD_IDLE_TIMEOUT_SECONDS
+    )
+    const chunked = withServer(chunkedRequest(path, 1, 1).request)
+    await limitRequestBody(chunked.request)
+    expect(chunked.timeout).toHaveBeenCalledExactlyOnceWith(
+      chunked.request,
+      UPLOAD_IDLE_TIMEOUT_SECONDS
+    )
+  })
+
+  it('keeps the default for ordinary and public requests', async () => {
+    for (const path of ['/api/widget/identify', '/api/auth/sign-in/email', '/api/v1/posts']) {
+      const { request, timeout } = withServer(declaredRequest(path, 1))
+      await limitRequestBody(request)
+      expect(timeout).not.toHaveBeenCalled()
+    }
   })
 })
