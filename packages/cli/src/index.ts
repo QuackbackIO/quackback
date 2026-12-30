@@ -1,5 +1,5 @@
 import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
-import pkg from '../package.json'
+import { buildInfo, versionLabel } from './version'
 import {
   InvalidRange,
   Problem,
@@ -12,6 +12,7 @@ import {
 } from './result'
 import { install } from './registry'
 import { commands } from './commands'
+import { fileWarning } from './api/profiles'
 
 // Commander quotes user input in diagnostics. Only repeat a suggestion
 // when it matches a name or long flag found in our own registry.
@@ -42,7 +43,7 @@ function commandPath(command: Command): string {
 function inputAdvice(command: Command, description: string) {
   const { flag, note } = localProfile(command.optsWithGlobals())
   if (!flag) return description
-  const example = description.match(/\bquackback (?:[a-z-]+ list|billing plans)\b/)?.[0]
+  const example = description.match(/\bquackback [a-z-]+ list\b/)?.[0]
   if (!example) return description
   // A full stop next to the closing quote becomes part of a pasted name.
   return (
@@ -120,9 +121,11 @@ const overview = [
   '  quackback guide import',
   '  quackback import inspect ./export --human',
   '',
-  'Save a profile on Linux. Choose Cloud or self-hosted, or set WORKSPACE_URL.',
+  "Save a profile in your system's credential store. On macOS and Linux, --store file uses a private file instead.",
   '  quackback auth login',
   '  quackback auth login --url "$WORKSPACE_URL"',
+  '  quackback auth login --store file',
+  fileWarning,
   'On any system, you can set QUACKBACK_URL and QUACKBACK_API_KEY together instead.',
   '',
   'Check your workspace, top requests and inbox',
@@ -135,7 +138,7 @@ const overview = [
 // their original order. New groups stay visible until they get a heading.
 function groupHelp(root: Command) {
   const headings: Record<string, string> = {
-    'Find commands and connect': 'commands help auth doctor workspace access profile',
+    'Find commands and connect': 'commands help auth doctor version workspace access profile',
     'Feedback and roadmaps':
       'posts post-views boards statuses tags suggestions moderation comments roadmaps apps',
     Support:
@@ -202,9 +205,10 @@ async function main(argv: string[]): Promise<number> {
   let help = ''
   const root = new Command('quackback')
     .description(overview)
-    .version(pkg.version, '-V, --version')
+    .version(versionLabel, '-V, --version')
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
+    .option('--quiet', 'Hide experimental command notices')
     .option('--no-input', 'Do not prompt for input')
     .option(
       '--profile <name>',
@@ -221,7 +225,7 @@ async function main(argv: string[]): Promise<number> {
   // Avoid creating hundreds of unused parsers on every invocation. Keep all
   // group names for help and suggestions. Fall back to the full tree whenever
   // the position of the subcommand is ambiguous.
-  const group = argv.find((arg) => !['--json', '--human', '--no-input'].includes(arg))
+  const group = argv.find((arg) => !['--json', '--human', '--no-input', '--quiet'].includes(arg))
   const specs = commands(root)
   install(
     root,
@@ -231,25 +235,6 @@ async function main(argv: string[]): Promise<number> {
     },
     group && !group.startsWith('-') && group !== 'help' ? group : undefined
   )
-  // Commander's built-in help stops at the first path component.
-  root
-    .command('help [path...]')
-    .description('Show help for a group or command')
-    .action((parts: string[]) => {
-      let command = root
-      for (const name of parts) {
-        const next = command.commands.find((child) => child.name() === name)
-        if (!next)
-          throw new Problem(
-            'invalid_usage',
-            'Unknown command path.',
-            2,
-            usageHelp(commandPath(command))
-          )
-        command = next
-      }
-      command.help()
-    })
   groupHelp(root)
   installUsageErrors(root)
   let active: Command | undefined
@@ -265,8 +250,7 @@ async function main(argv: string[]): Promise<number> {
       if (argv.includes('--json'))
         return display(
           {
-            data:
-              e.code === 'commander.version' ? { version: pkg.version } : { help: help.trimEnd() },
+            data: e.code === 'commander.version' ? buildInfo : { help: help.trimEnd() },
           },
           true
         )

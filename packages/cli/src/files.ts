@@ -26,7 +26,13 @@ export async function readFileBytes(path: string, cap: number, snapshot?: Stats)
     const current = await file.stat()
     if (!current.isFile() || current.size > cap)
       throw new Problem('invalid_file', 'The file changed while being opened.')
-    if (current.ino !== original.ino || current.dev !== original.dev) throw new FileReplaced()
+    if (
+      current.ino !== original.ino ||
+      // Older Node versions report two different device numbers on Windows.
+      (process.platform !== 'win32' && current.dev !== original.dev) ||
+      (snapshot && (current.uid !== snapshot.uid || current.mode !== snapshot.mode))
+    )
+      throw new FileReplaced()
     const data = Buffer.alloc(current.size + 1)
     let n = 0
     while (n < data.length) {

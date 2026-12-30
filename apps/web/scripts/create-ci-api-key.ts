@@ -15,7 +15,10 @@ const administrator = await db.query.principal.findFirst({
 if (!administrator) throw new Error('Seed data did not create an administrator')
 
 const { plainTextKey } = await createApiKey(
-  { name: `CI live API ${process.env.GITHUB_RUN_ID ?? 'local'}` },
+  {
+    name: `CI live API ${process.env.GITHUB_RUN_ID ?? 'local'}`,
+    scopes: process.argv.includes('--read-only') ? ['read:feedback'] : undefined,
+  },
   administrator.id
 )
 

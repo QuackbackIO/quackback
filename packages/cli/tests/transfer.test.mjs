@@ -33,7 +33,7 @@ const mapping = {
 }
 
 test('the CLI compatibility table names registered database migrations', async () => {
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const readme = await readFile(new URL('../docs/reference.md', import.meta.url), 'utf8')
   const directory = new URL('../../db/drizzle/', import.meta.url)
   const { entries } = JSON.parse(await readFile(new URL('meta/_journal.json', directory), 'utf8'))
   const migrations = [...readme.matchAll(/migration `(\d{4}_[a-z0-9_]+)`/g)]
@@ -382,7 +382,9 @@ test('an unavailable run tells the caller what to check before a retry', async (
     assert.equal(error.serverCode, 'IMPORT_NOT_FOUND')
     assert.match(error.message, /could not confirm this import run/)
     assert.match(error.hint, /quackback auth status.*review\.planId.*expired.*destination/)
-    assert.doesNotMatch(JSON.stringify(error), /private response/)
+    assert.equal(error.serverMessage, 'private response')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /private response/)
   }
   const human = await cli([...status, '--human'], { env, code: 1 })
   assert.match(human.stderr, /review\.planId/)
@@ -393,7 +395,7 @@ test('an unavailable run tells the caller what to check before a retry', async (
   for (const args of [status, verify]) {
     const { error } = await cli(args, { env, code: 1 })
     assert.equal(error.code, 'not_found')
-    assert.doesNotMatch(JSON.stringify(error), /review\.planId|private response/)
+    assert.doesNotMatch(error.message + error.hint, /review\.planId|private response/)
   }
   assert.equal(state.writes, 0)
 })
@@ -489,7 +491,8 @@ test('batch plan errors point to the post in the full export and leave no plan f
   assert.match(first.error.message, /record 501.*batch 2, record 1/)
   assert.equal(first.error.code, 'import_source_changed')
   assert.match(first.error.hint, /source ID/)
-  assert.doesNotMatch(JSON.stringify(first), /private|Idea 500/)
+  assert.equal(first.error.serverMessage, 'private')
+  assert.doesNotMatch(JSON.stringify(first), /Idea 500/)
   state.issue.code = 'INVALID_IMPORT_ROW'
   assert.equal((await cli(args, { env, code: 1 })).error.record, 501)
   state.issue.details.record = 2
@@ -607,7 +610,8 @@ test('article batches keep linked pages together and share IDs between import an
   assert.equal(problem.record, 501)
   assert.equal(problem.file, '0000501.md')
   assert.match(problem.message, /record 501.*batch 1, record 500.*0000501\.md/)
-  assert.doesNotMatch(JSON.stringify(problem), /private|Page 501/)
+  assert.equal(problem.serverMessage, 'private')
+  assert.doesNotMatch(JSON.stringify(problem), /Page 501/)
   state.issue.details.record = 501
   const invalid = (await cli(first, { env, code: 1 })).error
   assert.equal(invalid.record, undefined)
@@ -1715,6 +1719,9 @@ test('a website inventory is kept separate from the redacted reference and a par
         },
       })
     }
+    if (url.pathname === '/api/v1/imports/plans/' + planId) return send({ data: approved })
+    if (url.pathname === '/api/v1/imports/runs')
+      return send({ data: { runId: planId, status: 'completed', summary: approved } })
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
     if (mode === 'oversize') return send({}, 413)
     if (mode === 'mapping') return send({ error: { code: 'IMPORT_TARGET_CHANGED' } }, 409)
@@ -1825,6 +1832,8 @@ test('a website inventory is kept separate from the redacted reference and a par
   const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
   assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
   assert.equal(JSON.parse(await readFile(join(cwd, 'urls.json'))).meta.planId, planId)
+  const applied = await cli([...apply, '--human', '--yes'], { env })
+  assert.match(applied.stderr, /experimental/i)
   const verifySite = [...verify, '--inventory', 'urls.json']
   const missing = await cli([...verifySite, '--report', 'checked.json'], { env, code: 11 })
   assert.equal(missing.meta.matched, 1)

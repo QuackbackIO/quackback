@@ -33,7 +33,13 @@ export interface BulkConversationInput {
 /** Per-item outcome so the caller can toast partial failures. */
 export interface BulkConversationSummary {
   succeeded: string[]
-  failed: { id: string; reason: string }[]
+  /** `replySent`: the macro reply went out and only a later step failed. */
+  failed: { id: string; reason: string; replySent?: true }[]
+}
+
+/** The items a macro can safely run on again: those whose reply was not sent. */
+export function unsentReplies({ failed }: BulkConversationSummary): string[] {
+  return failed.filter((item) => !item.replySent).map((item) => item.id)
 }
 
 export function useBulkConversationUpdate() {
@@ -51,7 +57,8 @@ export function useBulkConversationUpdate() {
         void queryClient.invalidateQueries({ queryKey: CONVERSATION_TAGS_KEY })
       }
       // Refresh any open thread the batch touched so a detail panel reflects it.
-      for (const id of summary.succeeded) {
+      const replied = summary.failed.filter((item) => item.replySent).map((item) => item.id)
+      for (const id of [...summary.succeeded, ...replied]) {
         void queryClient.invalidateQueries({
           queryKey: conversationKeys.agentThread(id as ConversationId),
         })

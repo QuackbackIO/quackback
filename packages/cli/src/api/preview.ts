@@ -11,7 +11,7 @@ export const previewNotice = 'Nothing was sent. Access was not checked.'
 
 // Local validation still works without a login or a readable profile file.
 // Never open the keyring or echo an unchecked profile name or URL.
-async function workspace(opts: Options) {
+export async function previewWorkspace(opts: Options) {
   const selected = profileOf(opts)
   try {
     if (hasEnvironmentKeyOrUrl()) {
@@ -38,7 +38,7 @@ export async function previewTarget(ep: Endpoint, path: string, opts: Options) {
     if (part.startsWith('{')) record[part.slice(1, -1)] = parts[i]
   }
   return {
-    workspace: await workspace(opts),
+    workspace: await previewWorkspace(opts),
     ...(Object.keys(record).length ? { record } : {}),
   }
 }

@@ -1,6 +1,12 @@
 import { build } from 'esbuild'
+import { spawnSync } from 'node:child_process'
 import { chmod, copyFile, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+
+const sha =
+  process.env.GITHUB_SHA ||
+  spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { encoding: 'utf8' }).stdout?.trim()
+const commit = sha?.slice(0, 12) || 'unknown'
 
 // Ship a single Node executable. An npm install of the tarball needs no
 // compiler, workspace, postinstall script, or runtime packages.
@@ -8,6 +14,7 @@ const outfile = resolve(process.argv[2] ?? 'dist', 'quackback.js')
 const { metafile } = await build({
   entryPoints: ['src/index.ts'],
   platform: 'node',
+  define: { __CLI_COMMIT__: JSON.stringify(commit) },
   target: 'node22.13',
   format: 'esm',
   bundle: true,
@@ -37,7 +44,7 @@ for (const path of packages) {
     pkg.name + ' ' + pkg.version + '\n' + (await readFile(resolve(path, name), 'utf8')).trim()
   )
 }
-await copyFile('../../LICENSE', resolve(dirname(outfile), 'LICENSE'))
+await copyFile('LICENSE', resolve(dirname(outfile), 'LICENSE'))
 await writeFile(
   resolve(dirname(outfile), 'THIRD_PARTY_NOTICES.txt'),
   licenses.sort().join('\n\n') + '\n'
