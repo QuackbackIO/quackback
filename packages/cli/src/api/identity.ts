@@ -3,7 +3,8 @@ import { hasEnvironmentKeyOrUrl, profileArgument, profileOf } from '../selection
 import { interactive, question, readToken } from '../prompt'
 import type { Spec } from '../registry'
 import { Client, originOf, protocolError, tokenOf } from './client'
-import { connect, nameOf, Profiles, requireKeychain, requireProfilesOnly } from './profiles'
+import { connect, fileWarning, nameOf, Profiles, requireProfilesOnly } from './profiles'
+import type { Profile } from './profiles'
 import pkg from '../../package.json'
 import { apiInfo, checkVersion } from './compatibility'
 import { isId } from './types'
@@ -108,6 +109,7 @@ async function check(
   const diagnose = mode === 'doctor'
   const data = {
     ...client.destination,
+    store: client.store ?? 'environment',
     ...(mode !== 'status' ? { version: pkg.version } : {}),
     status: 'configured',
     identity: null as Identity | null,
@@ -154,6 +156,7 @@ async function check(
         ? data.origin
         : destinationLabel(data.origin, me?.workspaceName, undefined, me?.deployment?.hosting)),
     'Credential  ' + (data.profile ?? 'environment') + ' · ' + data.status,
+    ...(client.store ? ['Store       ' + client.store] : []),
     ...(diagnose ? ['Public API  ' + (data.api ? 'available' : data.apiError)] : []),
     ...(me
       ? [
@@ -211,8 +214,10 @@ async function login(opts: Options): Promise<Result> {
   const prompt = interactive(opts) && !opts.withToken
   const direct = !prompt || opts.url !== undefined ? await destination(opts) : undefined
   const previous = opts.replace ? await profiles.forReplacement(name, direct!.origin) : undefined
-  if (previous) await requireKeychain()
-  else if (prompt || (opts.withToken && !process.stdin.isTTY)) {
+  const store = opts.store ?? previous?.store ?? 'keyring'
+  if (store !== 'file' && store !== 'keyring') usage('Choose --store keyring or --store file.')
+  const canLogin = prompt || (opts.withToken && !process.stdin.isTTY)
+  if (!previous && canLogin) {
     const state = await profiles.read()
     if (prompt && opts.url === undefined && state.profiles.length > 0) {
       const rows = state.profiles.map(({ name, origin, workspaceName, workspaceId, hosting }) => ({
@@ -246,8 +251,8 @@ async function login(opts: Options): Promise<Result> {
       if (!input) throw new Problem('cancelled', 'No login was requested.', 3)
       name = nameOf(input)
     }
-    await requireKeychain()
   }
+  if (previous || canLogin) await profiles.checkStore(store)
   const target = direct ?? (await destination(opts))
   const { origin } = target
   if (previous && interactive(opts) && !opts.withToken)
@@ -291,26 +296,43 @@ async function login(opts: Options): Promise<Result> {
     const { workspaceId, workspaceName } = me
     const saved = await profiles.saveLogin(
       name,
-      { origin, key, workspaceId, workspaceName, hosting },
+      {
+        origin,
+        key,
+        workspaceId,
+        workspaceName,
+        hosting,
+        store,
+        issued: grant ? 'browser' : undefined,
+      },
       previous,
       opts.default
     )
     const selection = profileSelection(saved.names, saved.active)
-    const warning = saved.cleanupFailed
-      ? 'The new key is saved. The keyring could not remove the old local key. Check the new key before revoking the old one in Quackback.'
-      : undefined
+    const warning =
+      [
+        store === 'file' && fileWarning,
+        saved.cleanupFailed &&
+          'The new key is saved. Could not remove the old local key. Check the new key before revoking the old one in Quackback.',
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined
     const savedHosting = !hosting && saved.display.hosting
     const hint =
       saved.active === name
         ? 'To change the default, run quackback auth switch <name>.'
         : 'To make this profile the default, run quackback auth switch ' +
           profileArgument(name, key)
-    const meta = previous
-      ? { ...selection, replaced: true, warning, ...(savedHosting && { hostingSource: 'saved' }) }
-      : { ...selection, hint }
+    const meta = {
+      ...selection,
+      warning,
+      ...(previous ? { replaced: true } : { hint }),
+      ...(savedHosting && { hostingSource: 'saved' }),
+    }
     return {
       data: {
         profile: name,
+        store,
         origin,
         workspaceId,
         workspaceName: saved.display.workspaceName,
@@ -328,6 +350,8 @@ async function login(opts: Options): Promise<Result> {
         ' for ' +
         destinationLabel(origin, saved.display.workspaceName, workspaceId, saved.display.hosting) +
         '.' +
+        '\nStore  ' +
+        store +
         (savedHosting ? '\nThe server omitted the hosting mode. Showing the saved value.' : '') +
         (saved.active && (previous || saved.active !== name)
           ? '\nSaved default  ' + saved.active
@@ -407,7 +431,9 @@ async function doctor(opts: Options): Promise<Result> {
 const firstLogin =
   process.platform === 'linux'
     ? 'Run quackback auth login --profile <name> to sign in.'
-    : 'Set QUACKBACK_URL and QUACKBACK_API_KEY together to connect without a saved profile.'
+    : process.platform === 'win32'
+      ? 'Set QUACKBACK_URL and QUACKBACK_API_KEY together to connect without a saved profile.'
+      : 'Use quackback auth login --store file or set QUACKBACK_URL and QUACKBACK_API_KEY together.'
 
 // Describe the same precedence as connect() without reading a key. Never
 // interpolate an unknown flag or environment value in the output.
@@ -459,18 +485,126 @@ function profileSelection(names: string[], savedDefault: string | null, flag?: s
   }
 }
 
+// secret-tool gives the same answer for a locked and a missing item.
+function keyringHelp(error: unknown, name: string) {
+  const { code, message, exit, details } = failure(error)
+  if (code !== 'keychain_unavailable') return new Problem(code, message, exit, details)
+  return new Problem(code, message, exit, {
+    hint: `Unlock the keyring and try again. If the saved key is gone, run quackback auth logout --local-only --profile ${name} and remove the key in workspace settings.`,
+  })
+}
+
+async function logoutProfile(profiles: Profiles, profile: Profile, opts: Options) {
+  const { name, origin } = profile
+  let revoked = false
+  let message = 'The key still works until you remove it in workspace settings.'
+  if (!opts.localOnly && (opts.revoke || profile.issued === 'browser')) {
+    const client = await profiles.clientFor(profile).catch((error) => {
+      throw keyringHelp(error, name)
+    })
+    try {
+      await verified(client)
+      const { data } = await client.request('/me/key', { method: 'DELETE' })
+      if (!object(data) || data.revoked !== true) throw protocolError()
+      revoked = true
+      message = 'Revoked the server key.'
+    } catch (error) {
+      const { code, status } = failure(error)
+      if (code === 'wrong_workspace') {
+        throw new Problem(code, 'The workspace changed. Kept the local key.', 1, {
+          hint: 'Use --local-only to remove the profile without revoking the key.',
+        })
+      } else if (status === 401) {
+        message =
+          'The server rejected this key, so revocation could not be confirmed. Check personal API keys in workspace settings.'
+      } else if (status === 404 || status === 405 || status === 406) {
+        message = 'This server does not support logout. ' + message
+      } else {
+        throw new Problem(
+          'logout_unconfirmed',
+          'Could not confirm revocation. Kept the local key.',
+          1,
+          {
+            hint:
+              'Retry quackback auth logout' +
+              client.profileFlag +
+              (opts.revoke ? ' --revoke' : '') +
+              ' or use --local-only and remove the key in workspace settings.',
+          }
+        )
+      }
+    }
+  } else if (!opts.localOnly) {
+    message += ' To revoke a supplied key at logout, use --revoke.'
+  }
+  try {
+    const { cleanupFailed } = await profiles.forget(name, profile, opts.localOnly)
+    if (cleanupFailed) message += ' The key may still be in the keyring.'
+  } catch (error) {
+    const problem = keyringHelp(error, name)
+    throw new Problem(
+      problem.code,
+      message + ' Local cleanup failed. ' + problem.message,
+      problem.exit,
+      problem.details
+    )
+  }
+  return { profile: name, origin, revoked, removed: true, message }
+}
+
+async function logout(opts: Options): Promise<Result> {
+  requireProfilesOnly(
+    'Logout only affects saved profiles. Unset QUACKBACK_URL and QUACKBACK_API_KEY first.'
+  )
+  if (opts.revoke && opts.localOnly) usage('Choose either --revoke or --local-only.')
+  const profiles = new Profiles()
+  const name = profileOf(opts)
+  if (opts.all && name !== undefined) usage('Use --all without --profile or QUACKBACK_PROFILE.')
+  const saved = (await profiles.read()).profiles
+  // The default is often not the profile that was just added.
+  if (!opts.all && name === undefined && saved.length > 1)
+    throw new Problem('workspace_required', 'Choose which profile to log out.', 3, {
+      hint: 'Add --profile <name> or --all. Run quackback auth list to see the names.',
+    })
+  const selected = opts.all ? saved : [await profiles.selected(name)]
+  const results = []
+  const lines = []
+  let failed = false
+  for (const profile of selected) {
+    try {
+      const result = await logoutProfile(profiles, profile, opts)
+      results.push(result)
+      lines.push('Removed ' + profile.name + ' locally. ' + result.message)
+    } catch (error) {
+      if (!opts.all) throw error
+      failed = true
+      const detail = failure(error).toJSON()
+      results.push({ profile: profile.name, origin: profile.origin, removed: false, error: detail })
+      lines.push([profile.name, detail.message, detail.hint].filter(Boolean).join(' '))
+    }
+  }
+  return {
+    data: opts.all ? results : results[0],
+    human: lines.join('\n') || 'No saved profiles.',
+    error: failed
+      ? { code: 'logout_incomplete', message: 'Some profiles could not be removed.' }
+      : undefined,
+  }
+}
+
 export function authCommands(): Spec[] {
   return [
     {
       path: 'auth login',
       keywords: 'signin sign-in',
       effect: 'local-write',
-      description:
-        'Verify Cloud or self-hosted access and save a profile with Linux Secret Service',
+      description: 'Verify Cloud or self-hosted access and save a profile',
       options: [
         ['--url <origin>', 'HTTPS workspace origin'],
         ['--default', 'Make the new profile the default. Otherwise keep the current default'],
         ['--replace', 'Replace the key for --profile at the same --url and keep the saved default'],
+        ['--store <store>', 'Use the OS keyring (default) or --store file. ' + fileWarning],
+        ['--device <name>', 'Browser login device name (short hostname by default, empty to omit)'],
         ['--with-token', 'Read one key from stdin'],
         ['--cloud', 'Select a Cloud workspace in the browser'],
         ['--new-workspace', 'Open Cloud workspace creation with --cloud'],
@@ -491,7 +625,7 @@ export function authCommands(): Spec[] {
     {
       path: 'auth list',
       effect: 'offline',
-      description: 'List saved profiles without retrieving credentials',
+      description: 'List saved profiles without showing keys',
       example: 'quackback auth list',
       async run(_, opts) {
         const { profiles, active } = await new Profiles().read()
@@ -500,14 +634,17 @@ export function authCommands(): Spec[] {
           active,
           opts.profile
         )
-        const data = profiles.map(({ name, origin, workspaceId, workspaceName, hosting }) => ({
-          name,
-          hosting: hosting ?? 'unknown',
-          workspaceName: workspaceName ?? null,
-          origin,
-          workspaceId,
-          active: name === active,
-        }))
+        const data = profiles.map(
+          ({ name, origin, workspaceId, workspaceName, hosting, store }) => ({
+            name,
+            store,
+            hosting: hosting ?? 'unknown',
+            workspaceName: workspaceName ?? null,
+            origin,
+            workspaceId,
+            active: name === active,
+          })
+        )
         return {
           data,
           meta,
@@ -515,7 +652,7 @@ export function authCommands(): Spec[] {
             ? [
                 table(
                   data.map(({ active, ...p }) => ({ ...p, default: active })),
-                  ['name', 'hosting', 'workspaceName', 'origin', 'workspaceId', 'default']
+                  ['name', 'store', 'hosting', 'workspaceName', 'origin', 'workspaceId', 'default']
                 ),
                 meta.note,
               ]
@@ -552,17 +689,16 @@ export function authCommands(): Spec[] {
     {
       path: 'auth logout',
       keywords: 'signout sign-out',
-      effect: 'local-write',
-      description: 'Remove a local credential and profile. The workspace key remains active',
+      effect: 'write',
+      description:
+        'Remove the profile and revoke keys created by browser sign-in. Supplied keys still work.',
+      options: [
+        ['--revoke', 'Also revoke supplied keys on the server, including copies used elsewhere'],
+        ['--local-only', 'Remove local access without revoking the server key'],
+        ['--all', 'Log out of every saved profile'],
+      ],
       example: 'quackback auth logout --profile work',
-      async run(_, opts) {
-        requireProfilesOnly()
-        const p = await new Profiles().forget(profileOf(opts))
-        return {
-          data: { profile: p.name, origin: p.origin, revoked: false },
-          human: `Removed ${p.name} locally. The server key remains active.`,
-        }
-      },
+      run: (_, opts) => logout(opts),
     },
     {
       path: 'version',

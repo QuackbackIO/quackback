@@ -31,7 +31,7 @@ test('root help groups every command once and introduces daily tasks before the 
   assert.doesNotMatch(help, /Other commands/)
   const start = help.slice(0, help.indexOf('Options:'))
   for (const example of [
-    'quackback auth login',
+    'quackback auth login --store file',
     'quackback auth login --url "$WORKSPACE_URL"',
     'quackback posts list --sort votes --limit 5',
     'quackback inbox list --limit 5',
