@@ -140,6 +140,38 @@ describe('resolveBlockReply — collect', () => {
     ).toMatchObject({ content: '42' })
   })
 
+  it('stores a typed number as a number, which is what the attribute accepts', () => {
+    expect(
+      resolveBlockReply(collectBlock('number'), false, {
+        kind: 'collect',
+        inReplyToMessageId: blockId,
+        value: ' 10 ',
+      })
+    ).toEqual({
+      content: '10',
+      metadata: { blockReply: { kind: 'collect', inReplyToMessageId: blockId, value: 10 } },
+    })
+  })
+
+  it.each([
+    ['number', 'ten'],
+    ['number', '   '],
+    ['number', 'Infinity'],
+    ['number', true],
+    ['date', 'soon'],
+    ['date', 5],
+    ['text', '   '],
+    ['text', false],
+  ] as const)('degrades on a %s answer the attribute would refuse: %s', (fieldType, value) => {
+    expect(
+      resolveBlockReply(collectBlock(fieldType), false, {
+        kind: 'collect',
+        inReplyToMessageId: blockId,
+        value,
+      })
+    ).toBeNull()
+  })
+
   it('echoes a select value as its matching option label', () => {
     const resolved = resolveBlockReply(collectBlock('select'), false, {
       kind: 'collect',
