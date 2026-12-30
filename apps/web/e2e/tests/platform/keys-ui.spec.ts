@@ -1,14 +1,16 @@
 /**
  * API keys in the browser: a teammate's own personal keys (/settings/api-keys)
  * and an admin's workspace keys (Settings > Developers). Journeys API-K-01,
- * API-K-04 (`@isolated`: the personal key policy is workspace-wide) and
- * API-K-10.
+ * API-K-04 (`@isolated`: the personal key policy is workspace-wide),
+ * API-K-10, API-K-39 and API-K-40.
  *
- * Each key value is read from the reveal dialog, the only place it is shown.
+ * Keys created in Settings are shown once. A CLI key goes only to the terminal.
  */
+import { createHash } from 'node:crypto'
 import { fromUuid, toUuid } from '@quackback/ids'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { supportDb } from '../../support/db'
 import { apiFor, createKey, eventsFor, expectJson } from '../../support/api-client'
 import { callServerFn } from '../../support/server-fns'
@@ -228,3 +230,77 @@ test(
     await owner.api.dispose()
   }
 )
+
+for (const expired of [false, true]) {
+  test(
+    expired
+      ? 'API-K-40 an expired CLI sign-in code cannot be approved or collected'
+      : 'API-K-39 approve a CLI sign-in, collect the key once and revoke it in Settings',
+    { tag: '@core' },
+    async ({ request, browser, playwright, baseURL, newTeammate, marker }) => {
+      const mate = await newTeammate({ roleKey: 'contributor' })
+      const page = await mate.newPage(browser)
+      const begin = await request.post('/api/cli', { data: { action: 'begin', device: marker } })
+      expect(begin.status()).toBe(200)
+      const { userCode, deviceCode } = await begin.json()
+      const exchange = () => request.post('/api/cli', { data: { action: 'exchange', deviceCode } })
+      expect(await expectJson(await exchange(), 202)).toEqual({ status: 'pending' })
+      const sql = supportDb()
+      const keys = () => sql`SELECT name, revoked_at FROM api_keys
+        WHERE created_by_id = ${toUuid(mate.principalId)}`
+
+      if (expired) {
+        const hash = createHash('sha256').update(deviceCode).digest('hex')
+        const rows = await sql`UPDATE verification SET expires_at = now() - interval '1 minute'
+          WHERE identifier = ${'cli:login:waiting:' + hash} RETURNING id`
+        expect(rows).toHaveLength(1)
+      }
+      await page.goto('/settings/api-keys?cli=1')
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Code shown on your device').fill(userCode)
+      const approve = dialog.getByRole('button', { name: 'Approve', exact: true })
+      if (expired) {
+        await expect(dialog.getByRole('alert')).toHaveText(
+          'That code is not valid. Check it and try again.'
+        )
+        await expect(approve).toBeDisabled()
+        expect(await expectJson(await exchange(), 410)).toEqual({ error: 'login_expired' })
+        expect(await keys()).toEqual([])
+        return
+      }
+
+      await expect(dialog.getByText(marker, { exact: true })).toBeVisible()
+      await dialog.getByLabel('Name', { exact: true }).fill(marker)
+      await dialog.getByRole('button', { name: 'Feedback: Read', exact: true }).click()
+      await approve.click()
+      await expect(page.getByRole('heading', { name: 'Approved', exact: true })).toBeVisible()
+      expect(await keys()).toEqual([])
+
+      const claims = await Promise.all([exchange(), exchange()])
+      expect(claims.map((r) => r.status()).sort()).toEqual([200, 410])
+      const granted = await claims.find((r) => r.status() === 200)!.json()
+      expect(granted.status).toBe('approved')
+      expect(await keys()).toEqual([{ name: marker, revoked_at: null }])
+      const api = await apiFor(playwright, baseURL, granted.key)
+      try {
+        const identity = await expectJson(await api.get('/api/v1/me'), 200)
+        expect(identity.data).toMatchObject({
+          keyKind: 'personal',
+          scopes: ['read:feedback'],
+          scopePrincipalId: mate.principalId,
+        })
+        await page.goto('/settings/api-keys')
+        const actions = page.getByRole('button', { name: `Actions for ${marker}`, exact: true })
+        await waitForHydration(actions)
+        await actions.click()
+        await page.getByRole('menuitem', { name: 'Revoke', exact: true }).click()
+        await page.getByRole('button', { name: 'Revoke key', exact: true }).click()
+        await expect.poll(keys).toEqual([{ name: marker, revoked_at: expect.any(Date) }])
+        await expect(actions).toHaveCount(0)
+        expect((await api.get('/api/v1/me')).status()).toBe(401)
+      } finally {
+        await api.dispose()
+      }
+    }
+  )
+}

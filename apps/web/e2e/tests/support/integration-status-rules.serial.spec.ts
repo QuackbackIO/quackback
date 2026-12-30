@@ -1,5 +1,9 @@
 import { expect, test } from '../../support/fixtures'
 import { adminPage } from '../../support/languages-admin'
+import { uuidOf } from '../../support/api-client'
+import { createRole } from '../../support/access'
+import { supportDb } from '../../support/db'
+import { callServerFn, personApi } from '../../support/server-fns'
 import { removeIntegration, seedIntegration } from '../../product/integrations'
 import { waitForHydration } from '../../utils/helpers'
 
@@ -57,6 +61,54 @@ test(
     } finally {
       await context.close()
       await removeIntegration(tracker)
+    }
+  }
+)
+
+test(
+  'INT-I-55 changing a destination or resuming delivery requires access to its events',
+  { tag: '@core' },
+  async ({ marker, newTeammate, playwright }) => {
+    const roleKey = await createRole(marker, ['integration.manage', 'conversation.view'])
+    const manager = await newTeammate({ roleKey })
+    const api = await manager.api(playwright)
+    const admin = await personApi(playwright, 'admin')
+    const installation = await seedIntegration(marker, { channelId: 'original' })
+    const id = installation.id
+    const eventMappings = [{ eventType: 'message.created', enabled: true }]
+    try {
+      const setup = await callServerFn(admin, 'updateIntegrationFn', {
+        id,
+        enabled: false,
+        eventMappings,
+      })
+      expect(setup.ok, setup.error).toBe(true)
+
+      for (const change of [
+        { enabled: true },
+        { config: { channelId: 'elsewhere' } },
+        { eventMappings: [{ eventType: 'message.note_created', enabled: true }] },
+      ]) {
+        const result = await callServerFn(api, 'updateIntegrationFn', { id, ...change })
+        expect(result.ok).toBe(false)
+        expect(result.code).toBe('WEBHOOK_EVENT_NOT_ALLOWED')
+      }
+      const rows = await supportDb()`SELECT status, config, event_type, enabled
+        FROM integrations i JOIN integration_event_mappings m ON m.integration_id = i.id
+        WHERE i.id = ${installation.uuid}`
+      expect(rows).toEqual([
+        {
+          status: 'paused',
+          config: installation.config,
+          event_type: 'message.created',
+          enabled: true,
+        },
+      ])
+    } finally {
+      await removeIntegration(installation)
+      await supportDb()`DELETE FROM principal WHERE id = ${uuidOf(installation.principalId)}`
+      await admin.dispose()
+      await api.dispose()
     }
   }
 )
