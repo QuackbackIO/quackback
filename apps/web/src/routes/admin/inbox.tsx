@@ -868,9 +868,9 @@ function InboxPage() {
       // reads (`inboxQueries.ticketDetail`, keyed under `ticketKeys.detail`,
       // regardless of whether THIS ticket is the active item — it may be the
       // active conversation's linked ticket instead), and the matching row(s)
-      // in every cached item-list page (`patchTicketInInboxLists`). No
-      // membership/order invalidation follows for this event — the patch IS
-      // the up-to-date row.
+      // in every cached item-list page (`patchTicketInInboxLists`). The patch
+      // IS the up-to-date row, so only a saved view, whose rules may no longer
+      // match, refetches.
       if (evt.kind === 'ticket_updated') {
         // Seed the event DTO, then reapply after any in-flight detail prefetch
         // so its older snapshot cannot overwrite this and stay fresh for 60s.
@@ -881,6 +881,10 @@ function InboxPage() {
           () => evt.ticket
         )
         patchTicketInInboxLists(queryClient, evt.ticket)
+        // A saved view can filter on the property that just changed.
+        if (nav.kind === 'custom') {
+          void queryClient.invalidateQueries({ queryKey: inboxKeys.items() })
+        }
       } else if (evt.kind === 'read' && evt.side === 'agent') {
         // An agent-side read moves only the row's unread badge, so the row is
         // patched in each cached list; a list the patch cannot be sure of
