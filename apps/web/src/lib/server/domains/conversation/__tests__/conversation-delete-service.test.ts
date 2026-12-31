@@ -64,6 +64,7 @@ vi.mock('@/lib/server/db', () => {
     c.from = (t: { __name?: string }) => chain(t?.__name ?? label)
     c.set = () => c
     c.where = () => c
+    c.for = async () => [conversationRow]
     // An update's returning: the one row the delete changed.
     c.returning = async () => (messageRow ? [{ id: messageRow.id }] : [])
     c.limit = async () =>

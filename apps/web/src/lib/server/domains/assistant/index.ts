@@ -59,6 +59,7 @@ export {
   recordOutcome,
   voidAssumedResolutionForConversation,
   finalizeStaleAssistantInvolvements,
+  hasUnansweredAssistantReply,
   setInvolvementRating,
   assumedResolutionEligible,
   confirmedResolutionEligible,

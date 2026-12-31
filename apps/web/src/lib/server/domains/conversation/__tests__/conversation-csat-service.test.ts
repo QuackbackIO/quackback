@@ -12,6 +12,10 @@ import type { PrincipalId, ConversationId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 
 const publishConversationUpdate = vi.fn()
+const { publishAgentConversationEvent, publishConversationEvent } = vi.hoisted(() => ({
+  publishAgentConversationEvent: vi.fn(),
+  publishConversationEvent: vi.fn(),
+}))
 let lastUpdate: Record<string, unknown> = {}
 
 const emit = vi.hoisted(() => ({
@@ -28,9 +32,9 @@ const emit = vi.hoisted(() => ({
 vi.mock('../conversation.webhooks', () => emit)
 
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
-  publishConversationEvent: vi.fn(),
+  publishConversationEvent,
   publishConversationMessage: vi.fn(),
-  publishAgentConversationEvent: vi.fn(),
+  publishAgentConversationEvent,
   publishConversationUpdate: (...a: unknown[]) => publishConversationUpdate(...a),
 }))
 
@@ -71,7 +75,15 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     c.returning = async () => [{ ...conversationRow, ...lastUpdate }]
     return c
   }
-  const tx = { select: () => chain(), update: () => chain() }
+  const tx = {
+    select: () => chain(),
+    update: () => chain(),
+    insert: () => ({
+      values: (message: Record<string, unknown>) => ({
+        returning: async () => [message],
+      }),
+    }),
+  }
   // Spread the real db module so tables/operators stay current; override only what this suite drives.
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -119,6 +131,26 @@ describe('recordCsat webhook emission', () => {
     expect(emit.emitConversationCsatCommentAdded).toHaveBeenCalledTimes(1)
     // The live inbox update still fires on both calls so the comment shows up.
     expect(publishConversationUpdate).toHaveBeenCalledTimes(2)
+    expect(publishAgentConversationEvent).toHaveBeenCalledTimes(2)
+    expect(publishAgentConversationEvent).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        message: expect.objectContaining({
+          isInternal: true,
+          metadata: { systemEvent: { kind: 'csat_submitted', rating: 5 } },
+        }),
+      })
+    )
+    expect(publishAgentConversationEvent).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        message: expect.objectContaining({
+          isInternal: true,
+          content: 'The customer commented: "great support"',
+        }),
+      })
+    )
+    expect(publishConversationEvent).not.toHaveBeenCalled()
   })
 
   it('still fires each once when the comment POST lands before the rating POST', async () => {
@@ -132,6 +164,18 @@ describe('recordCsat webhook emission', () => {
 
     expect(emit.emitConversationCsatSubmitted).toHaveBeenCalledTimes(1)
     expect(emit.emitConversationCsatCommentAdded).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the committed rating and publishes the comment if the first notice cannot broadcast', async () => {
+    publishAgentConversationEvent.mockImplementationOnce(() => {
+      throw new Error('inbox unavailable')
+    })
+
+    await recordCsat(convId, 2, 'still waiting', visitorActor)
+    expect(emit.emitConversationCsatSubmitted).toHaveBeenCalledTimes(1)
+    expect(emit.emitConversationCsatCommentAdded).toHaveBeenCalledTimes(1)
+    expect(publishAgentConversationEvent).toHaveBeenCalledTimes(2)
+    expect(publishConversationEvent).not.toHaveBeenCalled()
   })
 
   it('fires submitted but no comment event for a rating-only survey', async () => {

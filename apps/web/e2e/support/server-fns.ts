@@ -22,7 +22,7 @@ import type {
   PlaywrightWorkerArgs,
   Response,
 } from '@playwright/test'
-import { supportEnv } from './env'
+import { recoveryHeaders, supportEnv } from './env'
 import { personStatePath, type SupportPersonName } from './people'
 
 const appDir = resolve(import.meta.dirname, '../..')
@@ -146,6 +146,7 @@ export async function callServerFn<T = unknown>(
   const payload = JSON.stringify(await lib.toJSONAsync({ data }, { plugins }))
   const baseUrl = supportEnv().baseUrl
   const headers = {
+    ...recoveryHeaders(),
     'x-tsr-serverFn': 'true',
     accept: 'application/json',
     origin: baseUrl,

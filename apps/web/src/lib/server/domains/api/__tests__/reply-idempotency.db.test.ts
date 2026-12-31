@@ -423,14 +423,14 @@ describe.each([
     try {
       await pool.begin(async (gate) => {
         // Hold the receipt claim after the insert. The other send waits on
-        // the ticket, or reaches the same gate if the ticket wasn't locked.
+        // the chat or ticket, or reaches the same gate if neither was locked.
         await gate`lock table kv_store in share mode`
         pending = [post('x'), post('x')]
         await vi.waitFor(
           async () => {
             const blocked = await gate`
               select distinct pid from pg_locks
-              where relation in ('kv_store'::regclass, 'tickets'::regclass)
+              where relation in ('kv_store'::regclass, 'tickets'::regclass, 'conversations'::regclass)
               and cardinality(pg_blocking_pids(pid)) > 0
             `
             expect(blocked).toHaveLength(2)

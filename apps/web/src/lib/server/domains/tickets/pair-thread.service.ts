@@ -55,6 +55,7 @@
  */
 import {
   db,
+  type Transaction,
   ticketConversations,
   eq,
   and,
@@ -143,9 +144,10 @@ export async function resolvePairConversationIds(
  * one row can match (0150's partial unique index).
  */
 export async function resolvePairTicketIdForConversation(
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  tx?: Transaction
 ): Promise<TicketId | null> {
-  const [link] = await db
+  const [link] = await (tx ?? db)
     .select({ ticketId: ticketConversations.ticketId })
     .from(ticketConversations)
     .where(

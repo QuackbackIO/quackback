@@ -110,8 +110,8 @@ for (const slow of ['first', 'second', 'deleted'] as const) {
         // Even a transient assignment sends a notice to the wrong team.
         expect.soft(await notices(chat)).toEqual([winner.name])
         if (slow === 'deleted') {
-          expect(highRun.state).toBe('interrupted')
-          expect(await runEventKinds(highRun.id)).toContain('action_failed:assign_team')
+          expect(highRun.state).toBe('done')
+          expect(await runEventKinds(highRun.id)).toContain('assignment_skipped:missing_team')
         } else {
           expect(highRun.state).toBe('done')
           expect(await runEventKinds(lowRun.id)).toContain(`assignment_skipped:priority:${first}`)
@@ -125,6 +125,36 @@ for (const slow of ['first', 'second', 'deleted'] as const) {
     }
   })
 }
+
+test('a former teammate is skipped and the next assignment still runs', async ({
+  page,
+  marker,
+  newTeammate,
+}) => {
+  const target = await newTeammate({ roleKey: 'support_lead' })
+  const owner = await newTeammate({ roleKey: 'support_lead' })
+  const agent = (id: string, principalId: string) => ({
+    id,
+    type: 'action',
+    action: { type: 'assign_agent', principalId },
+  })
+  await withWorkflows(
+    [rule(marker, 1, agent('gone', target.principalId), agent('next', owner.principalId))],
+    async ([id]) => {
+      await supportDb()`UPDATE principal SET role='user' WHERE id=${toUuid(target.principalId as PrincipalId)}`
+      const chat = await widgetStartConversation(page, marker)
+      const run = await waitForRun(chat, id, 'done')
+      expect(await runEventKinds(run.id)).toEqual([
+        'started',
+        'assignment_skipped:missing_agent',
+        'completed',
+      ])
+      expect((await conversationRow(chat)).assigned_agent_principal_id).toBe(
+        toUuid(owner.principalId as PrincipalId)
+      )
+    }
+  )
+})
 
 for (const field of ['team', 'agent'] as const) {
   test(`a delayed background rule keeps the teammate’s newer ${field} assignment`, async ({

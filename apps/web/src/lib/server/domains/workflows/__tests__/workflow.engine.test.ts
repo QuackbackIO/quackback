@@ -19,7 +19,10 @@ import {
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  apiKeys,
+  events,
   conversations,
+  conversationMessages,
   workflowRuns,
   workflowRunEvents,
   workflows,
@@ -31,7 +34,7 @@ import {
 } from '@/lib/server/db'
 import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
-import { makeConditionContext } from './workflow-test-utils'
+import { assistantGraph, makeConditionContext } from './workflow-test-utils'
 import type { WorkflowContext } from '../action.executor'
 import { claimedDispatch } from './dispatch-fixture'
 import { interruptWithReason } from '../workflow-failure'
@@ -119,6 +122,7 @@ import {
   interruptWaitingRuns,
   resumeRunWaitingOnRating,
 } from '../workflow.engine'
+import { savedRating } from '../workflow-rating'
 import { workflowWaitJobId } from '../workflow-wait-queue'
 import { resolveConditionContext } from '../condition.context'
 import { resolveWorkflowVariables } from '../workflow-variables'
@@ -828,7 +832,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(new Date(resumedAt!).getTime()).toBeGreaterThanOrEqual(before - 1000)
   })
 
-  async function parkBeforeClose() {
+  async function parkBeforeClose(manual = false) {
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
       name: 'wait then close',
@@ -847,10 +851,79 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       },
     })
     await setWorkflowStatus(wf.id, 'live')
-    const waiting = await runWorkflow(wf, ctx(), { conversationId })
+    const waiting = await runWorkflow(wf, ctx(), { conversationId, manual })
     expect(waiting?.state).toBe('waiting')
     return { conversationId, wf, run: waiting! }
   }
+
+  it('recognises a manual start without message history after trigger edits', async () => {
+    const { wf, run } = await parkBeforeClose(true)
+    expect(run.cursor.manualThroughEvent).toBe('0')
+    // Simulate a timer whose explicit origin was lost on an older worker.
+    await testDb
+      .update(workflowRuns)
+      .set({ cursor: sql`cursor - 'reminderReview'` })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+    await updateWorkflow(wf.id, { triggerType: 'conversation.created' })
+    expect((await resumeWorkflowRun(run.id))?.cursor.reminderReview).toBe('unnecessary')
+  })
+
+  it('does not turn an ordinary timer into a reminder after a trigger edit', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await updateWorkflow(wf.id, { triggerType: 'conversation.customer_unresponsive' })
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a verified ordinary timer from an older worker after a rename', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await testDb
+      .update(workflowRuns)
+      .set({
+        cursor: sql`cursor - 'reminderReview'`,
+      })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { name: 'New name' })
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks a quiet legacy timer once even if the trigger changed and the timer retries', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await testDb
+      .update(workflowRuns)
+      .set({
+        cursor: sql`cursor - 'reminderReview'`,
+      })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+    await updateWorkflow(wf.id, { triggerType: 'conversation.created' })
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    const events = await testDb
+      .select()
+      .from(workflowRunEvents)
+      .where(eq(workflowRunEvents.runId, run.id))
+    expect(events.map((e) => e.kind)).not.toContain('reminder_review_required')
+  })
+
+  it.each(['block_engaged', 'swept_assistant_expired'])(
+    'recognises a new turn before a legacy reminder timer after %s',
+    async (kind) => {
+      const { wf, run } = await parkBeforeClose()
+      await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+      await testDb
+        .update(workflowRuns)
+        .set({
+          cursor: sql`(cursor - 'reminderReview') || '{"waitSeq":2}'::jsonb`,
+        })
+        .where(eq(workflowRuns.id, run.id))
+      await testDb.insert(workflowRunEvents).values({ runId: run.id, workflowId: wf.id, kind })
+      expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+      expect(applyAction).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('leaves the wait untouched on a failed lookup so a retry can still claim it', async () => {
     const { run } = await parkBeforeClose()
@@ -1040,6 +1113,59 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   })
 
   describe('frequency cap race-proofing (advisory lock + in-transaction re-check)', () => {
+    it('caps each current author separately on a group conversation', async () => {
+      const wf = await createWorkflow({
+        name: 'One response per participant',
+        class: 'background',
+        triggerType: 'message.created',
+        triggerSettings: { frequencyCap: { type: 'once' } },
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'a', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+          ],
+          edges: [{ from: 't', to: 'a' }],
+        },
+      })
+      const conversationId = await seedConversation()
+      const sender = await seedPrincipal()
+      const other = await seedPrincipal()
+      const stale = await seedPrincipal()
+      const fire = async (author: PrincipalId) => {
+        const [message] = await testDb
+          .insert(conversationMessages)
+          .values({
+            conversationId,
+            principalId: author,
+            senderType: 'visitor',
+            content: 'My copy is missing.',
+          })
+          .returning()
+        return runWorkflow(wf, ctx(), {
+          conversationId,
+          subjectPrincipalId: stale,
+          visitorMessageId: message.id,
+        })
+      }
+      expect((await fire(sender))?.subjectPrincipalId).toBe(sender)
+      expect((await fire(other))?.subjectPrincipalId).toBe(other)
+      expect(await fire(sender)).toBeNull()
+      const starts = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(and(eq(workflowRunEvents.workflowId, wf.id), eq(workflowRunEvents.kind, 'started')))
+      expect(starts.map((row) => row.subjectPrincipalId).sort()).toEqual([sender, other].sort())
+      const completions = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(
+          and(eq(workflowRunEvents.workflowId, wf.id), eq(workflowRunEvents.kind, 'completed'))
+        )
+      expect(completions.map((row) => row.subjectPrincipalId).sort()).toEqual(
+        [sender, other].sort()
+      )
+    })
+
     it('re-checks the cap authoritatively at insert time: a second call sees the first started event and is denied', async () => {
       const wf = await createWorkflow({
         name: 'Once-capped background workflow',
@@ -1444,6 +1570,22 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       })
     }
 
+    it('ignores a rating event for a different entity type with the same id', async () => {
+      const conversationId = await seedConversation()
+      const submittedAt = new Date()
+      await testDb.insert(events).values({
+        eventId: randomUUID(),
+        type: 'conversation.csat_submitted',
+        entityType: 'ticket',
+        entityId: conversationId,
+        actorType: 'system',
+        payload: { rating: 1, submittedAt: submittedAt.toISOString() },
+      })
+      expect(await savedRating(testDb, conversationId, { rating: 5, submittedAt })).toMatchObject({
+        rating: 5,
+      })
+    })
+
     async function closedConversation(rating: number | null = null): Promise<ConversationId> {
       const conversationId = await seedConversation()
       await testDb
@@ -1520,6 +1662,71 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       ])
     })
 
+    it('thanks a rated handoff after an AI decline but skips the estimate and form while closed', async () => {
+      const conversationId = await closedConversation(5)
+      const [chat] = await testDb
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+      const body = { type: 'doc', content: [{ type: 'text', text: 'Thank you' }] }
+      const wf = await createWorkflow({
+        name: 'Rated handoff',
+        class: 'customer_facing',
+        triggerType: 'conversation.status_changed',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'rate', type: 'request_csat', body, allowTypingInterrupt: false },
+            { id: 'ai', type: 'let_assistant_answer' },
+            { id: 'thanks', type: 'message', body },
+            { id: 'estimate', type: 'show_reply_time' },
+            { id: 'form', type: 'send_ticket_form', body },
+          ],
+          edges: [
+            { from: 't', to: 'rate' },
+            { from: 'rate', to: 'ai', branch: '5' },
+            { from: 'ai', to: 'thanks', branch: 'escalated' },
+            { from: 'thanks', to: 'estimate' },
+            { from: 'estimate', to: 'form' },
+          ],
+        },
+      })
+      askDeclined()
+      const sent: string[] = []
+      const send = async (action: { block: { kind: string } }, context: WorkflowContext) => {
+        context.beforeWrite?.(chat)
+        sent.push(action.block.kind)
+        return { label: 'sent' }
+      }
+      applyAction
+        .mockResolvedValueOnce({ label: 'rating recorded' })
+        .mockResolvedValueOnce({ label: 'assistant declined', assistantDeclined: true })
+        .mockImplementationOnce(send)
+        .mockImplementationOnce(send)
+        .mockImplementationOnce(send)
+
+      const run = await runWorkflow(wf, ctx('closed'), {
+        conversationId,
+        fromAssistantHandoff: true,
+      })
+      expect(run?.state).toBe('done')
+      expect(sent).toEqual(['message'])
+      expect(applyAction.mock.calls[3][1].afterRating).toBe(true)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run!.id))
+      expect(
+        events
+          .map((event) => event.kind)
+          .filter((kind) => kind.startsWith('handoff_skipped'))
+          .sort()
+      ).toEqual([
+        'handoff_skipped:closed:send_ticket_form',
+        'handoff_skipped:closed:show_reply_time',
+      ])
+    })
+
     it('gives up after the same timeout as its own ask, taking no branch', async () => {
       getWorkflowAbandonedAutoCloseSettings.mockResolvedValueOnce({
         enabled: true,
@@ -1558,7 +1765,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       applyAction.mockImplementationOnce(async () => {
         await testDb
           .update(conversations)
-          .set({ csatRating: 2, csatSubmittedAt: new Date(Date.now() - 60_000) })
+          .set({ csatRating: 2, csatSubmittedAt: new Date() })
           .where(eq(conversations.id, conversationId))
         return { label: 'csat skipped', blockSkipped: true }
       })
@@ -1587,9 +1794,16 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         })
       ).toBeNull()
 
+      // The link handler persists the score before it emits the event.
+      // The follow-up rechecks that row before it can affect the chat.
+      const submittedAt = new Date()
+      await testDb
+        .update(conversations)
+        .set({ csatRating: 5, csatSubmittedAt: submittedAt })
+        .where(eq(conversations.id, conversationId))
       const resumed = await resumeRunWaitingOnRating(conversationId, {
         rating: 5,
-        submittedAt: new Date(Date.now() + 1_000),
+        submittedAt,
       })
       expect(resumed?.state).toBe('done')
       expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
@@ -2094,28 +2308,6 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   })
 
   describe('let_assistant_answer parking (Phase C, slice C-6)', () => {
-    /** A let_assistant_answer node with both a labeled escalated edge and an
-     *  unlabeled default edge, each leading to a distinguishable action. */
-    function assistantGraph(): WorkflowGraph {
-      return {
-        nodes: [
-          { id: 't', type: 'trigger' },
-          { id: 'la', type: 'let_assistant_answer', instructions: 'Focus on billing only' },
-          { id: 'a_default', type: 'action', action: { type: 'close' } },
-          {
-            id: 'a_escalated',
-            type: 'action',
-            action: { type: 'set_priority', priority: 'urgent' },
-          },
-        ],
-        edges: [
-          { from: 't', to: 'la' },
-          { from: 'la', to: 'a_default' },
-          { from: 'la', to: 'a_escalated', branch: 'escalated' },
-        ],
-      } as WorkflowGraph
-    }
-
     it.each(['manual', 'queued'])(
       'takes the escalation path if the %s assistant step fails under Continue',
       async (mode) => {
@@ -2216,6 +2408,261 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(events.map((e) => e.kind).sort()).toEqual(['started', 'waiting'])
     })
 
+    it.each([
+      'declined',
+      'unconfirmed',
+      'handoff',
+      'current close',
+      'current resolved',
+      'current expiry',
+      'current handoff',
+    ] as const)(
+      'carries only a confirmed new turn past a reminder assistant (%s)',
+      async (outcome) => {
+        const conversationId = await seedConversation()
+        const since = new Date(Date.now() - 3600000)
+        await testDb
+          .update(conversations)
+          .set({ lastMessageAt: since, waitingSince: null })
+          .where(eq(conversations.id, conversationId))
+        const graph = assistantGraph()
+        graph.nodes.push({ id: 'delay', type: 'wait', seconds: 60 })
+        const resolved = outcome === 'current resolved'
+        if (resolved) graph.edges[1] = { from: 'la', to: 'delay' }
+        else graph.edges[2] = { from: 'la', to: 'delay', branch: 'escalated' }
+        graph.edges.push({ from: 'delay', to: resolved ? 'a_default' : 'a_escalated' })
+        const wf = await createWorkflow({
+          name: 'Check for a handoff',
+          class: 'customer_facing',
+          triggerType: 'conversation.customer_unresponsive',
+          triggerSettings: { inactivityMinutes: 15 },
+          graph,
+        })
+        await setWorkflowStatus(wf.id, 'live')
+        applyAction.mockResolvedValueOnce({
+          label: 'assistant',
+          assistantDeclined: outcome === 'declined',
+        })
+        const start = await runWorkflow(wf, ctx(), {
+          conversationId,
+          silenceSinceAt: since.toISOString(),
+        })
+        expect(start?.state).toBe('waiting')
+        if (outcome === 'declined') {
+          expect(start?.cursor).toMatchObject({
+            waitKind: 'timer',
+            silenceReplies: 0,
+            silenceReplyVersion: 2,
+          })
+          expect(start?.cursor).not.toHaveProperty('reminderReview')
+          return
+        }
+        expect(start?.cursor.waitKind).toBe('assistant')
+        if (!outcome.startsWith('current')) {
+          // A legacy assistant wait has no count. A close can take the same
+          // path as a real handoff, but it cannot prove customer engagement.
+          await testDb
+            .update(workflowRuns)
+            .set({ cursor: sql`cursor - 'reminderReview' - 'silenceReplies'` })
+            .where(eq(workflowRuns.id, start!.id))
+        }
+        const next = await resumeWorkflowRun(start!.id, {
+          assistantOutcome: resolved ? 'resolved' : 'escalated',
+          claimEvent: outcome.endsWith('handoff')
+            ? 'block_engaged'
+            : outcome === 'current expiry'
+              ? 'swept_assistant_expired'
+              : undefined,
+        })
+        expect(next?.cursor).toMatchObject({ waitKind: 'timer', waitSeq: 2 })
+        if (outcome === 'current close' || resolved)
+          expect.soft(next?.cursor.silenceReplies).toBe(0)
+        else expect(next?.cursor).not.toHaveProperty('silenceReplies')
+        const result = await resumeWorkflowRun(start!.id)
+        expect(result?.state).toBe('done')
+        if (outcome === 'unconfirmed') expect(result?.cursor.silenceReplies).toBe(0)
+        expect(applyAction).toHaveBeenCalledTimes(2)
+      }
+    )
+
+    it.each([
+      ['teammate opening', 'before dispatch', false, -1],
+      ['inbox', 'before dispatch', true, 0],
+      ['email', 'during preview', true, 1],
+      ['personal', 'before dispatch', true, 1],
+      ['workspace', 'before dispatch', false, 1],
+      ['private note', 'during preview', false, 1],
+      ['withdrawn', 'before dispatch', false, 1],
+    ] as const)(
+      'checks the %s reply %s before escalating a decline',
+      async (source, order, takeover, offset) => {
+        const conversationId = await seedConversation()
+        const [chat] = await testDb
+          .select()
+          .from(conversations)
+          .where(eq(conversations.id, conversationId))
+        const firstMessageAt = Date.now() - 60_000
+        await testDb.insert(conversationMessages).values({
+          conversationId,
+          principalId: chat.visitorPrincipalId,
+          senderType: 'visitor',
+          content: 'Where is my refund?',
+          createdAt: new Date(firstMessageAt),
+        })
+        const creator = await seedPrincipal()
+        let principalId = creator
+        if (source === 'personal' || source === 'workspace') {
+          principalId = createId('principal')
+          await testDb
+            .insert(principal)
+            .values({ id: principalId, role: 'member', type: 'service', createdAt: new Date() })
+          await testDb.insert(apiKeys).values({
+            name: source,
+            kind: source,
+            keyHash: randomUUID().replaceAll('-', '').repeat(2),
+            keyPrefix: 'qb_test',
+            createdById: source === 'personal' ? creator : null,
+            principalId,
+          })
+        }
+        const reply = () =>
+          testDb.insert(conversationMessages).values({
+            conversationId,
+            principalId,
+            senderType: 'agent',
+            content: 'I have refunded your order.',
+            // Include ties, even when both messages predate dispatch.
+            createdAt: new Date(firstMessageAt + offset),
+            metadata: source === 'email' ? { source: 'email', emailMessageId: randomUUID() } : null,
+            isInternal: source === 'private note',
+            deletedAt: source === 'withdrawn' ? new Date() : null,
+          })
+        const wf = await createWorkflow({
+          name: 'Refund help',
+          class: 'customer_facing',
+          triggerType: 'conversation.created',
+          graph: assistantGraph(),
+        })
+        const progress = await (await claimedDispatch())()
+        progress.pending([wf])
+        if (order === 'before dispatch') await reply()
+        applyAction.mockImplementationOnce(async () => {
+          if (order === 'during preview') await reply()
+          return { label: 'assistant declined', assistantDeclined: true }
+        })
+        const run = await runWorkflow(wf, ctx(), {
+          conversationId,
+          progress,
+          fromConversationCreated: true,
+        })
+        expect(run?.state).toBe(takeover ? 'interrupted' : 'done')
+        expect(applyAction.mock.calls.map(([action]) => action.type)).toEqual(
+          takeover ? ['let_assistant_answer'] : ['let_assistant_answer', 'set_priority']
+        )
+        const events = await testDb
+          .select()
+          .from(workflowRunEvents)
+          .where(eq(workflowRunEvents.runId, run!.id))
+        expect(events.map((event) => event.kind).sort()).toEqual([
+          takeover ? 'interrupted:teammate_replied' : 'completed',
+          'started',
+        ])
+      }
+    )
+
+    it.each(['expiry', 'reply'])('records one takeover when %s dispatch wins', async (first) => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Refund follow-up',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: assistantGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      applyAction.mockResolvedValueOnce({ label: 'handed to assistant' })
+      const run = await runWorkflow(wf, ctx(), { conversationId })
+      expect(run?.state).toBe('waiting')
+      // Started before parking, committed after the wait took its snapshot.
+      await testDb.insert(conversationMessages).values({
+        conversationId,
+        principalId: await seedPrincipal(),
+        senderType: 'agent',
+        content: 'Your refund has been sent.',
+        createdAt: new Date(Date.parse(String(run!.cursor.waitStartedAt)) - 1),
+      })
+      applyAction.mockClear()
+      const expire = () =>
+        resumeWorkflowRun(run!.id, {
+          assistantOutcome: 'escalated',
+          claimEvent: 'swept_assistant_expired',
+          expectedWaitSeq: 1,
+        })
+      const deliver = () => interruptWaitingRuns(conversationId, { teammateReply: true })
+      if (first === 'expiry') {
+        await expire()
+        expect(await deliver()).toBe(0)
+      } else {
+        expect(await deliver()).toBe(1)
+        await expire()
+      }
+      const [saved] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run!.id))
+      expect(saved.state).toBe('interrupted')
+      expect(applyAction).not.toHaveBeenCalled()
+      const history = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run!.id))
+      expect(history.map((event) => event.kind).sort()).toEqual([
+        'interrupted:teammate_replied',
+        'started',
+        'waiting',
+      ])
+    })
+
+    it.each([-1, -0.5, 0, 1])('checks replies against the saved turn (%s ms)', async (offset) => {
+      const conversationId = await seedConversation()
+      const principalId = await seedPrincipal()
+      // The visitor transaction started before the teammate released the chat lock.
+      const createdAt = Date.now() - 60_000
+      const at = (ms: number) =>
+        sql`${new Date(createdAt).toISOString()}::timestamptz + ${500 + ms * 1000} * interval '1 microsecond'`
+      const [question] = await testDb
+        .insert(conversationMessages)
+        .values({
+          conversationId,
+          principalId,
+          senderType: 'visitor',
+          content: 'What about my refund?',
+          createdAt: at(0),
+        })
+        .returning()
+      await testDb.insert(conversationMessages).values({
+        conversationId,
+        principalId: await seedPrincipal(),
+        senderType: 'agent',
+        content: 'Refunded.',
+        createdAt: at(offset),
+      })
+      const wf = await createWorkflow({
+        name: 'Help with a new question',
+        class: 'customer_facing',
+        triggerType: 'message.created',
+        graph: assistantGraph(),
+      })
+      const progress = Object.assign(await (await claimedDispatch())(), {
+        occurredAt: createdAt - 1000,
+      })
+      progress.pending([wf])
+      applyAction.mockResolvedValueOnce({ label: 'assistant declined', assistantDeclined: true })
+      const run = await runWorkflow(wf, ctx(), {
+        conversationId,
+        progress,
+        visitorMessageId: question.id,
+      })
+      expect(run?.state).toBe(offset < 0 ? 'done' : 'interrupted')
+      expect(applyAction).toHaveBeenCalledTimes(offset < 0 ? 2 : 1)
+    })
+
     it('resumes the escalated edge immediately when Quinn declines to run', async () => {
       applyAction
         .mockResolvedValueOnce({ label: 'assistant declined', assistantDeclined: true })
@@ -2253,6 +2700,58 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(run?.cursor).toMatchObject({ waitKind: 'assistant' })
       expect(run?.cursor).toHaveProperty('expiresAt')
       expect(getWorkflowAbandonedAutoCloseSettings).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['earlier reply', 'done'],
+      ['private note', 'done'],
+      ['late commit', 'interrupted'],
+      ['same millisecond', 'interrupted'],
+      ['late commit on an older wait', 'done'],
+      ['new reply on an older wait', 'interrupted'],
+    ] as const)('checks for a teammate takeover on resume (%s)', async (scenario, expected) => {
+      const conversationId = await seedConversation()
+      const principalId = await seedPrincipal()
+      const reply = (createdAt: Date, isInternal = false) =>
+        testDb.insert(conversationMessages).values({
+          conversationId,
+          principalId,
+          senderType: 'agent',
+          content: 'Receipt attached',
+          createdAt,
+          isInternal,
+        })
+      await reply(new Date(Date.now() - 60_000))
+      const wf = await createWorkflow({
+        name: 'Check a receipt',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: assistantGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      applyAction.mockResolvedValueOnce({ label: 'handed to assistant' })
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      expect(waiting?.cursor).toMatchObject({ waitKind: 'assistant', teammateRepliesAtWait: 1 })
+      if (scenario.endsWith('older wait')) {
+        await testDb
+          .update(workflowRuns)
+          .set({ cursor: sql`cursor - 'teammateRepliesAtWait'` })
+          .where(eq(workflowRuns.id, waiting!.id))
+      }
+      if (scenario !== 'earlier reply') {
+        const since = Date.parse(String(waiting!.cursor.waitStartedAt))
+        await reply(
+          new Date(
+            since +
+              (scenario === 'same millisecond' ? 0 : scenario.startsWith('new reply') ? 1 : -1)
+          ),
+          scenario === 'private note'
+        )
+      }
+      applyAction.mockClear()
+      const resumed = await resumeWorkflowRun(waiting!.id, { assistantOutcome: 'escalated' })
+      expect(resumed?.state).toBe(expected)
+      expect(applyAction).toHaveBeenCalledTimes(expected === 'interrupted' ? 0 : 1)
     })
 
     it('resumes with outcome "escalated": follows the labeled escalated edge', async () => {

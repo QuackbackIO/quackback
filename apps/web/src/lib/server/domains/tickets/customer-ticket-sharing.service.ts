@@ -146,7 +146,6 @@ export async function getCustomerTicketSummaries(
         number: tickets.number,
         title: tickets.title,
         statusId: tickets.statusId,
-        dueAt: tickets.dueAt,
       })
       .from(ticketConversations)
       .innerJoin(tickets, eq(ticketConversations.ticketId, tickets.id))

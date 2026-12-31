@@ -265,6 +265,7 @@ function WriteOnceExplainer() {
  * conversation is open (a rating only counts once it is closed), or failed.
  */
 export type CsatSubmitOutcome = 'recorded' | 'refused' | 'failed'
+export type CsatRateOutcome = CsatSubmitOutcome | 'removed' | { rating: number }
 
 /**
  * Five-emoji CSAT row. The in-session interaction phase ('ask' -> 'sending'
@@ -296,19 +297,18 @@ export function BlockCsatRow({
   /** Whether the conversation is closed now: a refusal line from while it was
    *  open goes away once it closes, since a tap then counts. */
   closed: boolean
-  onRate: (rating: number) => Promise<CsatSubmitOutcome>
-  /** `rating` is the face the visitor picked earlier THIS session (tracked
-   *  locally — `row.message` for a csat block is the prompt itself, never
-   *  the visitor's reply, so the call site has no other way to know it). */
+  onRate: (rating: number) => Promise<CsatRateOutcome>
+  /** Use the saved face even when another device answered first. */
   onComment: (rating: number, comment: string) => Promise<CsatSubmitOutcome>
 }) {
   const intl = useIntl()
   const [pickedRating, setPickedRating] = useState<number | null>(null)
-  const [phase, setPhase] = useState<'ask' | 'sending' | 'rated' | 'done'>('ask')
+  const [phase, setPhase] = useState<'ask' | 'sending' | 'rated' | 'done' | 'removed'>('ask')
   const [refused, setRefused] = useState(false)
   const showRefusal = refused && !closed
   const [comment, setComment] = useState('')
 
+  if (phase === 'removed') return null
   if (phase === 'ask' && (state === 'chosen' || state === 'superseded')) {
     return state === 'superseded' ? (
       <div className="mt-1.5 flex max-w-[85%] justify-start gap-1 opacity-45 grayscale" aria-hidden>
@@ -322,11 +322,15 @@ export function BlockCsatRow({
   }
 
   const rate = (rating: number) => {
-    setPickedRating(rating)
     setRefused(false)
     setPhase('sending')
     void onRate(rating).then((outcome) => {
-      if (outcome === 'recorded') {
+      if (outcome === 'removed') {
+        setPhase('removed')
+        return
+      }
+      if (outcome === 'recorded' || typeof outcome === 'object') {
+        setPickedRating(outcome === 'recorded' ? rating : outcome.rating)
         setPhase('rated')
         return
       }

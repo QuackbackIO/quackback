@@ -27,6 +27,7 @@ import {
   BlockButtonsRow,
   BlockCollectField,
   BlockCsatRow,
+  type CsatRateOutcome,
   type CsatSubmitOutcome,
   BlockReplyTimeCaption,
 } from './block-affordance'
@@ -75,6 +76,7 @@ import {
 import {
   applyVisitorThreadEvent,
   appendSentVisitorMessage,
+  markSurveyAnswered,
   prependOlderVisitorMessages,
   type VisitorThreadCache,
 } from '@/components/conversation/events-reducer'
@@ -863,7 +865,7 @@ export function VisitorConversationThread({
   // the SSE echo (or refetch) is what actually flips the block's derived
   // state to 'chosen', collapsing the affordance — no local "chosen" flag.
   const sendBlockReply = useCallback(
-    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatSubmitOutcome> => {
+    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatRateOutcome> => {
       if (!conversationId || submittingBlockId) return 'failed'
       setSubmittingBlockId(blockReply.inReplyToMessageId)
       try {
@@ -883,8 +885,25 @@ export function VisitorConversationThread({
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
         )
         sendThrottle.clear()
-        return 'recorded'
+        const saved = res.message.blockReply
+        return saved?.kind === 'csat' ? { rating: saved.rating } : 'recorded'
       } catch (error) {
+        // A deleted answer consumed the tap. Don't resurrect it or
+        // keep offering a retry that can never succeed.
+        if (
+          blockReply.kind === 'csat' &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'MESSAGE_NOT_FOUND'
+        ) {
+          streamEventCountRef.current++
+          queryClient.setQueryData(
+            conversationKeys.visitorThread(conversationId),
+            (prev: VisitorThreadCache | undefined) =>
+              markSurveyAnswered(prev, blockReply.inReplyToMessageId)
+          )
+          return 'removed'
+        }
         // Leave it tappable again for a retry.
         sendThrottle.noteFailure(error)
         return 'failed'
@@ -1368,7 +1387,6 @@ export function VisitorConversationThread({
                 <LazyBlockTicketForm
                   getAuthHeaders={getAuthHeaders}
                   askEmail={ticketFormAsksEmail}
-                  askDueDate={block.askDueDate === true}
                   onEmailSubmitted={(email) => {
                     // The thread now has the visitor's email: later forms
                     // stop asking for it, so it is reported only once.
@@ -1408,7 +1426,7 @@ export function VisitorConversationThread({
                 }
               />
             )}
-            {block.kind === 'csat' && (
+            {block.kind === 'csat' && !m.surveyAnswered && (
               <BlockCsatRow
                 block={block}
                 state={row.blockState}
