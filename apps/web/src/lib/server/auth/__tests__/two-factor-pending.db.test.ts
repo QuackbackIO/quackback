@@ -215,6 +215,24 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
 
   it('does not publish the account email when a new user has no usable name', async () => {
     await setRequired(false)
+    // A new account is only allowed once setup is finished.
+    await testDb.update(settings).set({
+      setupState: JSON.stringify({
+        version: 2,
+        steps: {
+          core: true,
+          workspace: true,
+          startingPoint: {
+            outcome: 'product_feedback',
+            resourceType: 'board',
+            source: 'wizard',
+            resolution: 'created',
+            completedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      }),
+    })
+    await invalidateSettingsCache()
     const context = await (await getAuth()).$context
     const address = `1-${suffix()}@example.test`
     const created = await context.internalAdapter.createUser(
