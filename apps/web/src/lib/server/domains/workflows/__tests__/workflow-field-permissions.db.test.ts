@@ -10,6 +10,7 @@ import {
   workflowRuns,
   workflows,
   type WorkflowStatus,
+  settings,
 } from '@/lib/server/db'
 import { PERMISSIONS as P } from '@/lib/shared/permissions'
 import { personalContext } from '../../api/__tests__/personal-context'
@@ -33,7 +34,15 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
 }))
 
 const fixture = await createDbTestFixture()
-beforeEach(fixture.begin)
+beforeEach(async () => {
+  await fixture.begin()
+  await testDb.insert(settings).values({
+    id: createId('workspace'),
+    name: 'Acme',
+    slug: 'acme',
+    createdAt: new Date(),
+  })
+})
 afterEach(async () => {
   vi.restoreAllMocks()
   await fixture.rollback()
