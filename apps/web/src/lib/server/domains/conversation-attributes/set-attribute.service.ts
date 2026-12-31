@@ -10,6 +10,7 @@ import {
   db,
   eq,
   and,
+  isNull,
   sql,
   conversations,
   tickets,
@@ -316,7 +317,13 @@ async function writeConversationAttribute(
         readAttributeValue(current[key])?.v,
         normalized,
         {
-          source: viewer?.principalType === 'service' && src === 'teammate' ? 'api' : src,
+          // Only a workflow run names its workflow. A macro applied with an API
+          // key also writes as a service, and must not pass for one.
+          source:
+            (viewer?.principalType === 'service' && src === 'teammate') ||
+            (src === 'workflow' && !action?.workflowId)
+              ? 'api'
+              : src,
           principalId: principalId ?? null,
           ...(src === 'workflow' && action?.workflowId ? { workflowId: action.workflowId } : {}),
         },
@@ -401,7 +408,9 @@ async function writeConversationAttribute(
       if (!result) continue
       if (result.written) {
         // Other open inboxes only learn of a ticket's own values from this.
-        const row = await db.query.tickets.findFirst({ where: match })
+        const row = await db.query.tickets.findFirst({
+          where: and(match, isNull(tickets.deletedAt)),
+        })
         const { publishTicketUpdated } = await import('../tickets/ticket-intake.service')
         if (row) await publishTicketUpdated(row)
       }

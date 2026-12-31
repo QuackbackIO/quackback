@@ -988,8 +988,15 @@ it('records macro, classification, collection and workflow writes once each on t
     applyAiClassification(conversationId, 'equal', 'guess', { tx, actor: { type: 'service' } })
   )
   await setConversationAttribute({ conversationId }, 'equal', 'answer', 'customer')
-  await setConversationAttribute({ conversationId }, 'tier', 'two', 'workflow')
-  await setConversationAttribute({ conversationId }, 'tier', ' two ', 'workflow')
+  const workflowId = createId('workflow')
+  const run = { principalId: null, workflowId }
+  for (const value of ['two', ' two '])
+    await setConversationAttribute({ conversationId }, 'tier', value, 'workflow', undefined, run)
+  // A macro applied with an API key runs as a service, but is no workflow.
+  await applyAction(
+    { type: 'set_attribute', key: 'tier', value: 'three' },
+    { conversationId, actor: { ...admin, principalType: 'service' } }
+  )
   expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
     {
       changedBy: { source: 'teammate', principalId: admin.principalId },
@@ -1001,8 +1008,12 @@ it('records macro, classification, collection and workflow writes once each on t
       changes: { 'workspace.equal': { from: 'guess', to: 'answer' } },
     },
     {
-      changedBy: { source: 'workflow' },
+      changedBy: { source: 'workflow', workflowId },
       changes: { 'workspace.tier': { from: 'one', to: 'two' } },
+    },
+    {
+      changedBy: { source: 'api', principalId: admin.principalId },
+      changes: { 'workspace.tier': { from: 'two', to: 'three' } },
     },
   ])
   expect(await changes(conversationId)).toHaveLength(3)
@@ -1170,4 +1181,11 @@ it('shows a workspace value set on a lone ticket in other open inboxes', async (
     }),
     expect.anything()
   )
+})
+
+it('does not bring a deleted ticket back to open inboxes', async () => {
+  const { ticketId } = await seed()
+  await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, ticketId))
+  await setConversationAttribute({ ticketId }, 'tier', 'late', 'teammate', member).catch(() => {})
+  expect(publishTicketEvent).not.toHaveBeenCalled()
 })

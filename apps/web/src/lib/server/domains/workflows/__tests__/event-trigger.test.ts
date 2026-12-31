@@ -457,5 +457,6 @@ it('allows AI edits but blocks a workflow write even if its actor looks human', 
     ticketField: 'workspace.tier',
     ticketNewValue: 'High',
   })
+  expect(eventToWorkflowTrigger(event('api'))?.allowServiceActor).toBe(true)
   expect(eventToWorkflowTrigger(event('workflow'))).toBeNull()
 })

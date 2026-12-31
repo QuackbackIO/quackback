@@ -284,7 +284,8 @@ export function eventToWorkflowTrigger(
         triggerType: event.type,
         conversationId: resolvedConversationId ?? UNRESOLVED_TICKET_CONVERSATION_ID,
         actorType,
-        allowServiceActor: changedBy.source === 'ai',
+        // An edit through the API runs workflows as one in the panel does.
+        allowServiceActor: changedBy.source === 'ai' || changedBy.source === 'api',
         message: null,
         ticketField:
           source === 'workspace' ? `workspace.${key}` : `ticket_type.${ticket.ticketTypeId}.${key}`,

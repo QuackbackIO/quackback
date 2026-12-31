@@ -220,6 +220,9 @@ export function sampleContext(
       triggerType.startsWith('ticket.') || values['ticket.type']
         ? { typeId: values['ticket.type'] || null }
         : null,
+    ...(triggerType === 'ticket.updated' && {
+      ticketNewValue: values['ticket.new_value'] || null,
+    }),
     today: workspaceDay(timezone, at),
     officeHours: values.office_hours !== 'false',
     csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,

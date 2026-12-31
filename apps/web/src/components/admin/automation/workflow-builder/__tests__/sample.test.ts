@@ -235,3 +235,13 @@ it('uses the workspace day for a relative date in a sample', () => {
   )
   expect(evaluateCondition({ field: 'conversation.attr.due', op: 'on', value: 0 }, ctx)).toBe(true)
 })
+
+it('checks the new field value in a ticket updated sample', () => {
+  const is = (value: string, sample: string) =>
+    evaluateCondition(
+      { field: 'ticket.new_value', op: 'eq', value },
+      sampleContext('ticket.updated', { 'ticket.new_value': sample })
+    )
+  expect(is('High', 'High')).toBe(true)
+  expect(is('High', 'Low')).toBe(false)
+})
