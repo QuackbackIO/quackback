@@ -41,10 +41,12 @@ export function resolveDefaultSlaPolicy(metadataJson: string | null): DefaultSla
   }
 }
 
-export async function getDefaultSlaPolicySettings(): Promise<DefaultSlaPolicySettings> {
+export async function getDefaultSlaPolicySettings(
+  tx?: Transaction
+): Promise<DefaultSlaPolicySettings> {
   try {
-    const org = await requireSettingsCached()
-    return resolveDefaultSlaPolicy(org.metadata)
+    const org = tx ? await tx.query.settings.findFirst() : await requireSettingsCached()
+    return resolveDefaultSlaPolicy(org?.metadata ?? null)
   } catch (error) {
     log.error({ err: error }, 'get default SLA policy settings failed')
     wrapDbError('fetch default SLA policy settings', error)

@@ -336,7 +336,6 @@ POST ticket-types/$ticketTypeId/restore ticket.manage_types
 DELETE tickets/$ticketId ticket.set_status
 PATCH tickets/$ticketId/attributes ticket.set_status
 POST tickets/$ticketId/conversation ticket.create
-POST tickets/$ticketId/due ticket.set_status
 POST tickets/$ticketId/issue-operations ticket.assign
 POST tickets/$ticketId/issues ticket.assign
 DELETE tickets/$ticketId/issues/$issueLinkId ticket.assign

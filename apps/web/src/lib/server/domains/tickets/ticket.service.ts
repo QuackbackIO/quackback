@@ -33,6 +33,7 @@ import {
   principal,
   teams,
   type Ticket,
+  type Transaction,
   type ConversationPriority,
 } from '@/lib/server/db'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
@@ -68,7 +69,6 @@ import {
   type KeysetColumn,
 } from '@/lib/server/db/keyset'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
-import { ticketDueConditionSql } from '@/lib/server/db/ticket-due'
 import { ticketSlaDueAt } from '@/lib/shared/inbox/items'
 import { getStageLabels } from '../settings/settings.tickets'
 import { emitTicketStatusChanged, emitTicketAssigned } from './ticket.webhooks'
@@ -137,8 +137,12 @@ export async function loadTicketOr404(id: TicketId): Promise<Ticket> {
  * from the assistant domain's `copilot-gate.ts` helper of that name, which
  * predates this one and now just delegates here — see its doc comment.
  */
-export async function assertTicketVisible(id: TicketId, actor: Actor): Promise<Ticket> {
-  const [row] = await db
+export async function assertTicketVisible(
+  id: TicketId,
+  actor: Actor,
+  tx?: Transaction
+): Promise<Ticket> {
+  const [row] = await (tx ?? db)
     .select()
     .from(tickets)
     .where(and(eq(tickets.id, id), ticketFilter(actor)))
@@ -181,7 +185,7 @@ const priorityRankExpr = priorityRankSql(tickets.priority)
  * conversation sort, so the keyset cursor only ever needs two columns.
  */
 export interface TicketSortDescriptor {
-  primary: 'updatedAt' | 'createdAt' | 'priorityRank' | 'slaDueAt' | 'id' | 'dueAt'
+  primary: 'updatedAt' | 'createdAt' | 'priorityRank' | 'slaDueAt' | 'id'
   direction: 'asc' | 'desc'
 }
 
@@ -198,9 +202,6 @@ export function ticketSortDescriptorFor(sort: TicketSort = 'recent'): TicketSort
     case 'waiting':
       // No waiting clock on a ticket: id order keeps the cursor stable.
       return { primary: 'id', direction: 'asc' }
-    case 'due':
-      // Soonest due first, tickets without a due date last (NULLS LAST).
-      return { primary: 'dueAt', direction: 'asc' }
     case 'recent':
     default:
       return { primary: 'updatedAt', direction: 'desc' }
@@ -227,9 +228,6 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
       return [sql`${ticketSlaDueExpr} ASC NULLS LAST`, idTie]
     case 'id':
       return [idTie]
-    case 'dueAt':
-      // ASC NULLS LAST is the btree default — tickets_due_at_id_idx serves it.
-      return [sql`${tickets.dueAt} ASC NULLS LAST`, idTie]
     case 'createdAt':
       return [d.direction === 'asc' ? asc(tickets.createdAt) : desc(tickets.createdAt), idTie]
     case 'updatedAt':
@@ -243,7 +241,6 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
 type TicketCursor = Pick<Ticket, 'id' | 'priority' | 'slaApplied'> & {
   createdAt: string
   updatedAt: string
-  dueAt: string | null
 }
 
 /**
@@ -286,21 +283,6 @@ function cursorConditionForTicketSort(sort: TicketSort, t: TicketCursor): SQL {
     }
     case 'id':
       return buildKeysetCondition([idTie])
-    case 'dueAt': {
-      // due_at ASC NULLS LAST, id ASC — the same NULLS-LAST boundary shape as
-      // conversation.query.ts's waiting sort: a cursor in the NULL tail only
-      // precedes later NULL rows (by id); otherwise later dates OR the whole
-      // NULL tail. The cursor's due date is compared at full precision, as
-      // for the created and updated sorts.
-      const dueAt = t.dueAt === null ? null : sql`${t.dueAt}::timestamptz`
-      const dueCol: KeysetColumn = dueAt
-        ? {
-            equal: sql`${tickets.dueAt} = ${dueAt}`,
-            strict: or(sql`${tickets.dueAt} > ${dueAt}`, isNull(tickets.dueAt))!,
-          }
-        : { equal: isNull(tickets.dueAt), strict: undefined }
-      return buildKeysetCondition([dueCol, idTie])
-    }
     case 'createdAt':
     case 'updatedAt': {
       const column = tickets[d.primary]
@@ -365,7 +347,6 @@ export async function listTickets(
         slaApplied: tickets.slaApplied,
         createdAt: sql<string>`${tickets.createdAt}::text`,
         updatedAt: sql<string>`${tickets.updatedAt}::text`,
-        dueAt: sql<string | null>`${tickets.dueAt}::text`,
       })
       .from(tickets)
       .where(ticketCursorFilter(actor, filter.cursor, filter.strictCursor))
@@ -422,7 +403,6 @@ export async function listTickets(
         filter.type ? eq(tickets.type, filter.type) : undefined,
         filter.ticketTypeId ? eq(tickets.ticketTypeId, filter.ticketTypeId) : undefined,
         filter.priority ? eq(tickets.priority, filter.priority) : undefined,
-        filter.due ? ticketDueConditionSql(filter.due, new Date()) : undefined,
         filter.excludeConversationLinked ? excludeConversationLinkedCondition() : undefined,
         filter.statusCategory
           ? inArray(
@@ -1122,8 +1102,7 @@ export async function setTicketPriority(
 /**
  * Apply one action to many tickets (support platform §4.6's ticket-axis
  * counterpart of the conversation bulk actions). Loops the SAME
- * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`/
- * `setTicketDueAt`)
+ * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`)
  * their individual server fns call — never a bypass of their `assertCan`
  * checks, realtime publish, or webhook — so a bulk apply is exactly N
  * individual applies. Per-item isolation: one ticket's failure (missing,
@@ -1137,9 +1116,6 @@ export async function bulkUpdateTickets(
   action: BulkTicketAction,
   actor: Actor
 ): Promise<BulkTicketResult> {
-  // The due-date setter lives in its own module (the max-lines budget) and
-  // imports this one's siblings; loaded lazily so the two never form a cycle.
-  const dueService = action.type === 'set_due' ? await import('./ticket-due.service') : null
   const apply: (id: TicketId) => Promise<unknown> = (() => {
     switch (action.type) {
       case 'assign':
@@ -1150,8 +1126,6 @@ export async function bulkUpdateTickets(
         return (id) => setTicketPriority(id, action.priority, actor)
       case 'set_status':
         return (id) => setTicketStatus(id, action.statusId, actor)
-      case 'set_due':
-        return (id) => dueService!.setTicketDueAt(id, action.dueAt, actor)
     }
   })()
 

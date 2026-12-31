@@ -51,8 +51,8 @@ export const listWorkflowsFn = createServerFn({ method: 'GET' }).handler(async (
 export const getWorkflowFn = createServerFn({ method: 'GET' })
   .validator(idSchema)
   .handler(async ({ data }): Promise<WorkflowDTO | null> => {
-    await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
-    return workflows.getWorkflowAction(data)
+    const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+    return workflows.getWorkflowAction(data, ctx.permissions)
   })
 
 export const createWorkflowFn = createServerFn({ method: 'POST' })

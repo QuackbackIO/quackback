@@ -105,45 +105,42 @@ for (const { title, afterCommit, crash } of [
         await gate`BEGIN`
         await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
         const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
-          WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+          WHERE id=${toUuid(chat as ConversationId)} FOR SHARE`
         await app.start(request)
-        const writer = await blocked(lock.pid, '%update%conversations%updated_at%')
+        const writer = await blocked(
+          lock.pid,
+          '%select%updated_at%from%conversations%for no key update%'
+        )
         runId = (await waitForRun(chat, id, 'running')).id
         expect(await notes(chat)).toEqual({ notes: [], events: 0 })
-        if (crash && !afterCommit) {
-          await app.crash()
-        } else {
-          // The event is written in the note transaction. The inbox only
-          // reads tags for its response once that transaction has committed.
-          const statement = afterCommit
-            ? '%select%conversation_tag_assignments%'
-            : '%insert%events%'
-          await sql.begin(async (tx) => {
-            await tx`SET LOCAL lock_timeout='9s'`
-            if (afterCommit)
-              await tx`LOCK TABLE conversation_tag_assignments IN ACCESS EXCLUSIVE MODE`
-            else await tx`LOCK TABLE events IN SHARE MODE`
-            const [hold] = await tx`SELECT pg_backend_pid() AS pid`
-            await release()
-            const pending = await blocked(hold.pid, statement, afterCommit ? undefined : writer.pid)
-            expect
-              .soft(await notes(chat))
-              .toEqual(afterCommit ? { notes: [note], events: 1 } : { notes: [], events: 0 })
-            if (crash) {
-              await app.crash()
-              return
-            }
-            const [stopped] = await sql`SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity
+        // The event is written in the note transaction. The inbox only
+        // reads tags for its response once that transaction has committed.
+        const statement = afterCommit ? '%select%conversation_tag_assignments%' : '%insert%events%'
+        await sql.begin(async (tx) => {
+          await tx`SET LOCAL lock_timeout='9s'`
+          if (afterCommit)
+            await tx`LOCK TABLE conversation_tag_assignments IN ACCESS EXCLUSIVE MODE`
+          else await tx`LOCK TABLE events IN SHARE MODE`
+          const [hold] = await tx`SELECT pg_backend_pid() AS pid`
+          await release()
+          const pending = await blocked(hold.pid, statement, afterCommit ? undefined : writer.pid)
+          expect
+            .soft(await notes(chat))
+            .toEqual(afterCommit ? { notes: [note], events: 1 } : { notes: [], events: 0 })
+          if (crash) {
+            await app.crash()
+            return
+          }
+          const [stopped] = await sql`SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity
               WHERE pid=${pending.pid} AND datname=current_database() AND ${hold.pid}=ANY(pg_blocking_pids(pid))
               AND query ILIKE ${statement}`
-            expect(stopped.ok).toBe(true)
-            await pollFor('query to leave lock queue', async () => {
-              const [wait] =
-                await sql`SELECT pid FROM pg_stat_activity WHERE pid=${pending.pid} AND datname=current_database() AND ${hold.pid}=ANY(pg_blocking_pids(pid))`
-              return wait ? null : true
-            })
+          expect(stopped.ok).toBe(true)
+          await pollFor('query to leave lock queue', async () => {
+            const [wait] =
+              await sql`SELECT pid FROM pg_stat_activity WHERE pid=${pending.pid} AND datname=current_database() AND ${hold.pid}=ANY(pg_blocking_pids(pid))`
+            return wait ? null : true
           })
-        }
+        })
       } finally {
         await release()
       }

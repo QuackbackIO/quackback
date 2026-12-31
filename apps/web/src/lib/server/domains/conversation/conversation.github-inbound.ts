@@ -11,6 +11,8 @@ import type { ChannelAccountId, ConversationId, IntegrationId } from '@quackback
 import { githubLoginsMatch, githubThreadKey } from '@/lib/server/domains/channels/github-thread'
 import { getLiveGitHubConnectionAccount } from '@/lib/server/domains/channel-accounts/github-connection'
 import { logger } from '@/lib/server/logger'
+import { settleConversationSnooze } from './conversation.sla'
+import { loadSlaApplied, recordResolution, type SlaApplied } from '../sla/sla.service'
 import { lookupChannelThread } from './conversation.inbound-resolve'
 import { channelCloseSystemCopy } from '@/lib/shared/channels'
 import {
@@ -203,26 +205,33 @@ async function applyGitHubIssueState(
   conversationId: ConversationId,
   state: 'open' | 'closed'
 ): Promise<void> {
-  const [existing] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .limit(1)
-  if (!existing) return
-  if (state === 'closed' && existing.status === 'closed') return
-  if (state === 'open' && existing.status === 'open') return
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      status: state,
-      resolvedAt: state === 'closed' ? now : null,
-      snoozedUntil: null,
-      waitingSince: state === 'closed' ? null : now,
-      updatedAt: now,
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const updated = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ status: conversations.status })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('no key update')
+    if (!existing || state === existing.status) return
+    const now = new Date()
+    const [row] = await tx
+      .update(conversations)
+      .set({
+        status: state,
+        resolvedAt: state === 'closed' ? now : null,
+        snoozedUntil: null,
+        waitingSince: state === 'closed' ? null : now,
+        updatedAt: now,
+      })
+      .where(eq(conversations.id, conversationId))
+      .returning()
+    await settleConversationSnooze(tx, row, existing.status)
+    // Issue state changes have no status event to settle time to close later.
+    if (state === 'closed' && row.slaApplied?.timeToCloseDueAt && !row.slaApplied.resolvedAt) {
+      await recordResolution(row.id, now, row.slaApplied as SlaApplied, tx)
+      row.slaApplied = await loadSlaApplied(row.id, tx)
+    }
+    return row
+  })
   if (!updated) return
   const copy = channelCloseSystemCopy('github')
   const { emitSystemMessage } = await import('./conversation.service')

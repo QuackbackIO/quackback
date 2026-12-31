@@ -24,7 +24,15 @@ import {
   type Database,
   type Transaction,
 } from '@/lib/server/db'
-import type { ConversationId, SlaPolicyId } from '@quackback/ids'
+import {
+  isTypeId,
+  type ConversationId,
+  type ConversationMessageId,
+  type SlaPolicyId,
+} from '@quackback/ids'
+import { officeHoursScheduleSchema } from '@/lib/shared/office-hours'
+import { createSchema as slaPolicySchema } from './sla-input'
+import { handoffResponses, priorResponseClock, questionClock } from './sla.handoff'
 import { getSlaPolicy } from './sla-policy.service'
 import {
   addOfficeHoursSeconds,
@@ -32,12 +40,19 @@ import {
   getScheduleById,
   type EngineSchedule,
 } from '../office-hours/office-hours.service'
-import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
+import {
+  getOfficeHoursSchedule,
+  getOpeningOfficeHoursSchedule,
+} from '../settings/settings.office-hours'
 import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
+import { continuingWarnings } from './sla-warning-clock'
+import { shiftWarningTimers } from './sla-warning-timers'
 import {
   earliestHumanReplyAfter,
   latestOpenersBetween,
+  openerKind,
+  removedBeforeHandoff,
   responseCycles,
   responseMessagesSince,
   type ResponseCycle,
@@ -110,6 +125,15 @@ export type SlaApplied = {
   // Snapshot for display without a join back to the (possibly edited/deleted) policy.
   policyName: string
   appliedAt: string // ISO
+  // Handoff only. A reply or follow-up can start before the policy is
+  // applied and commit later. Resolution and pause identity stay on appliedAt.
+  responsesSince?: string
+  // Reapplication still checks questions at appliedAt. A reply counts if
+  // it was visible at the first application of this same handoff policy.
+  handoffReplyCutoff?: string
+  // Public automated replies already visible when the handoff policy
+  // started. They cannot open a later response clock on delayed delivery.
+  handoffExcludedMessageIds?: ConversationMessageId[]
   // The office-hours schedule the policy's clocks run on, snapshotted at apply
   // time (the resolved { timezone, intervals, holidays } — already the ENGINE
   // shape, so no re-resolution is ever needed). rearmNextResponse computes its
@@ -136,12 +160,26 @@ export type SlaApplied = {
   // office hours make an older cycle's deadline later than a newer one's.
   // Absent on cycles armed before this field existed.
   nextResponseCycleAt?: string | null
+  // First application of each continuing clock, for warnings only.
+  firstResponseWarningOrigin?: string | null
+  nextResponseWarningOrigin?: string | null
+  resolutionWarningOrigin?: string | null
+  // A public update can start an ordinary clock, then be excluded when
+  // a handoff applies this policy. Keep just the displaced question.
+  displacedNextResponse?: {
+    nextResponseCycleAt: string
+    nextResponseDueAt: string
+    nextResponseWarningOrigin: string
+    nextResponseWarningFiredAt: string | null
+    nextResponseBreachedAt: string | null
+    nextResponseBreachTriggerFiredAt: string | null
+  } | null
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
-  // evaluator), or null while that clock is still open. `nextResponseAt` is
-  // cleared by rearmNextResponse each time a new customer message re-arms the
-  // clock, so it always refers to the CURRENT cycle.
+  // evaluator), or null while that clock is still open. Without a deadline,
+  // nextResponseAt can also record a follow-up answered before the handoff
+  // policy started. Arming a new cycle clears the previous reply.
   firstResponseAt?: string | null
   nextResponseAt?: string | null
   resolvedAt?: string | null
@@ -155,14 +193,9 @@ export type SlaApplied = {
   // DISTINCT from the breach-noted markers above, which exist purely to keep
   // the sla_events reporting log exactly-once and are read/written by
   // recordFirstResponse/recordResolution/sweepOverdueSlaBreaches regardless
-  // of whether any workflow cares. These four exist only so sla.sweep.ts's
-  // sweepApproachingSlaBreaches / sweepSlaBreachTriggers fire
-  // conversation.customer_unresponsive's SLA siblings — sla.approaching_breach
-  // and sla.breached — at most once per clock per SLA application. Set the
-  // moment that trigger's dispatch is enqueued (claimed CAS-guarded after the
-  // enqueue — see sla.sweep.ts's claimSlaTimerTriggerMarker), cleared
-  // implicitly on a fresh apply (a new `appliedAt` reads every marker below
-  // as absent again).
+  // of whether any workflow cares. A continuing clock keeps its warning
+  // marker and origin. A handoff carrying the same follow-up question
+  // also keeps the breach marker for that question.
   firstResponseWarningFiredAt?: string | null
   nextResponseWarningFiredAt?: string | null
   resolutionWarningFiredAt?: string | null
@@ -198,12 +231,20 @@ export type SlaApplied = {
  * the ticket-side twin (ticket-sla.service.ts), whose TTR clock runs on the
  * same per-policy schedule rule.
  */
-export async function resolveScheduleFor(policy: SlaPolicy): Promise<EngineSchedule> {
+export async function resolveScheduleFor(
+  policy: SlaPolicy,
+  tx?: Transaction
+): Promise<EngineSchedule> {
   if (policy.officeHoursScheduleId) {
-    const pinned = await getScheduleById(policy.officeHoursScheduleId)
+    const pinned = await getScheduleById(policy.officeHoursScheduleId, tx)
     if (pinned) return pinned
   }
-  return engineScheduleFromWorkspace(await getOfficeHoursSchedule())
+  return engineScheduleFromWorkspace(await getOfficeHoursSchedule(tx))
+}
+
+interface HandoffOptions {
+  fromAssistantHandoff: true
+  onDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
 }
 
 /**
@@ -217,23 +258,122 @@ export async function resolveScheduleFor(policy: SlaPolicy): Promise<EngineSched
  * arrive for it, and without the seed the fresh clock would run (and could
  * breach) while the conversation sits snoozed.
  */
+export function applySlaToConversation(
+  conversationId: ConversationId,
+  policyId: SlaPolicyId,
+  at?: Date
+): Promise<SlaApplied>
+export function applySlaToConversation(
+  conversationId: ConversationId,
+  policyId: SlaPolicyId,
+  at: Date | undefined,
+  options: HandoffOptions
+): Promise<SlaApplied | null>
 export async function applySlaToConversation(
   conversationId: ConversationId,
   policyId: SlaPolicyId,
-  at: Date = new Date()
-): Promise<SlaApplied> {
+  at?: Date,
+  options?: HandoffOptions
+): Promise<SlaApplied | null> {
+  const requestedAt = at ?? new Date()
   const policy = await getSlaPolicy(policyId)
   if (!policy) throw new Error(`SLA policy ${policyId} not found`)
   const schedule = await resolveScheduleFor(policy)
-  const [convo] = await db
-    .select({ status: conversations.status })
-    .from(conversations)
-    .where(and(eq(conversations.id, conversationId), notTestConversation(conversations.id)))
-    .limit(1)
+  const where = and(eq(conversations.id, conversationId), notTestConversation(conversations.id))
+  const handoff = options?.fromAssistantHandoff
+  const saved = await db.transaction(async (tx) => {
+    const [chat] = await tx
+      .select({ status: conversations.status, sla: conversations.slaApplied })
+      .from(conversations)
+      .where(where)
+      .for(handoff ? 'update' : 'no key update')
+    if (!chat) throw new Error('Conversation is unavailable for SLA policies')
+    if (handoff && chat.status === 'closed') {
+      await options.onDecision?.(tx, true)
+      return null
+    }
 
-  if (!convo) throw new Error('Conversation is unavailable for SLA policies')
+    const now = handoff ? (at ?? new Date()) : requestedAt
+    const applied = conversationStamp(policy, schedule, now, chat.status)
+    const previous = chat.sla as SlaApplied | null
+    if (handoff) {
+      const responses = await handoffResponses(tx, conversationId, now, schedule, applied, previous)
+      // A snooze spanning reapplication has already moved the deadline
+      // by the elapsed part of the pause. Resume shifts the rest.
+      if (previous && responses.nextResponseWarningOrigin) {
+        const original = priorResponseClock(previous, responses.nextResponseCycleAt)
+        // Reapplication can consume the entire snooze before the Resume
+        // reaction runs. Wake its parked batch with the continuing clock.
+        if (previous.pausedAt && applied.pausedAt === null) responses.pausedAt = null
+        await shiftWarningTimers(tx, { conversationId }, original, responses)
+      }
+      Object.assign(applied, responses)
+    }
+    if (chat.status !== 'closed') {
+      Object.assign(applied, await continuingWarnings(tx, conversationId, previous, applied))
+      // Outside office hours a reapply can consume the pause without
+      // moving either deadline. Resume will see no pause left to close.
+      // A continuing next response above already wakes the whole chat.
+      if (
+        previous?.pausedAt &&
+        applied.pausedAt === null &&
+        !applied.nextResponseWarningOrigin &&
+        (applied.firstResponseWarningOrigin || applied.resolutionWarningOrigin)
+      ) {
+        await shiftWarningTimers(tx, { conversationId }, previous, { pausedAt: null })
+      }
+    }
+    await tx
+      .update(conversations)
+      .set({ slaApplied: applied, updatedAt: now })
+      .where(eq(conversations.id, conversationId))
+    if (handoff) {
+      await logApplication(tx, conversationId, applied)
+      await options.onDecision?.(tx, false)
+    }
+    return applied
+  })
+  // Ordinary applications have always logged after the stamp commits.
+  if (saved && !handoff) await logApplication(db, conversationId, saved)
+  return saved
+}
 
-  const applied: SlaApplied = {
+async function openingSchedule(tx: Transaction, policy: SlaPolicy) {
+  if (policy.officeHoursScheduleId) {
+    const pinned = await getScheduleById(policy.officeHoursScheduleId, tx)
+    const parsed = officeHoursScheduleSchema.safeParse({ enabled: true, ...pinned })
+    return parsed.success ? parsed.data : null
+  }
+  const workspace = await getOpeningOfficeHoursSchedule(tx)
+  return workspace && engineScheduleFromWorkspace(workspace)
+}
+
+/** A new conversation has no prior clocks to carry forward. */
+export async function applyOpeningSla(tx: Transaction, chat: Conversation, policyId: SlaPolicyId) {
+  // Ignore stale defaults and malformed stored values before computing deadlines.
+  if (!isTypeId(policyId, 'sla_policy')) return
+  const policy = await getSlaPolicy(policyId, tx)
+  if (!policy || !slaPolicySchema.strip().safeParse(policy).success) return
+  const schedule = await openingSchedule(tx, policy)
+  if (!schedule) {
+    log.warn(
+      { conversationId: chat.id, policyId },
+      'Skipping default SLA with unreadable office hours'
+    )
+    return
+  }
+  const applied = conversationStamp(policy, schedule, new Date(), chat.status)
+  await tx.update(conversations).set({ slaApplied: applied }).where(eq(conversations.id, chat.id))
+  await logApplication(tx, chat.id, applied)
+}
+
+function conversationStamp(
+  policy: SlaPolicy,
+  schedule: EngineSchedule,
+  at: Date,
+  status: Conversation['status']
+): SlaApplied {
+  return {
     policyId: policy.id,
     policyName: policy.name,
     appliedAt: at.toISOString(),
@@ -253,35 +393,37 @@ export async function applySlaToConversation(
       : null,
     firstResponseAt: null,
     pauseOnSnooze: policy.pauseOnSnooze,
-    pausedAt: convo?.status === 'snoozed' && policy.pauseOnSnooze ? at.toISOString() : null,
+    pausedAt: status === 'snoozed' && policy.pauseOnSnooze ? at.toISOString() : null,
     pausedSpans: [],
     pauseRevision: 0,
   }
+}
 
-  await db
-    .update(conversations)
-    .set({ slaApplied: applied, updatedAt: at })
-    .where(eq(conversations.id, conversationId))
-
-  await db.insert(slaEvents).values({
+function logApplication(
+  executor: Database | Transaction,
+  conversationId: ConversationId,
+  applied: SlaApplied
+) {
+  return executor.insert(slaEvents).values({
     conversationId,
-    policyId: policy.id,
+    policyId: applied.policyId,
     kind: 'applied',
     meta: {
       firstResponseDueAt: applied.firstResponseDueAt,
       timeToCloseDueAt: applied.timeToCloseDueAt,
     },
   })
-
-  return applied
 }
 
 /** The active SLA stamped on a conversation, or null when none is applied.
  *  Exported for the ticket-link handoff (ticket-conversation-link.service.ts),
  *  which reads the conversation's stamp to start the linked ticket's TTR clock
  *  under the same policy. */
-export async function loadSlaApplied(conversationId: ConversationId): Promise<SlaApplied | null> {
-  const [row] = await db
+export async function loadSlaApplied(
+  conversationId: ConversationId,
+  executor: StampExecutor = db
+): Promise<SlaApplied | null> {
+  const [row] = await executor
     .select({ slaApplied: conversations.slaApplied })
     .from(conversations)
     .where(and(eq(conversations.id, conversationId), notTestConversation(conversations.id)))
@@ -448,13 +590,15 @@ async function commitClockEvent(
   at: Date,
   guard: { appliedAt: string; pausedAt: string | null },
   content: StampContentGuard,
-  cycleAt?: string | null
+  cycleAt?: string | null,
+  transaction?: Transaction
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  const write = async (tx: Transaction) => {
     if (!(await commitStamp(conversationId, patch, at, guard, content, tx))) return false
     await insertClockEvent(conversationId, policyId, kind, dueAt, at, tx, cycleAt)
     return true
-  })
+  }
+  return transaction ? write(transaction) : db.transaction(write)
 }
 
 /**
@@ -487,17 +631,25 @@ async function commitClockEvent(
  */
 export async function recordFirstResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
   let applied = await loadSlaApplied(conversationId)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!applied || !applied.firstResponseDueAt || applied.firstResponseAt) return
-    if (predatesApplication(at, applied, { conversation_id: conversationId })) return
-    // The first human reply since this SLA was applied, when it is earlier
-    // than `at`: a later reply's reaction can run first.
+    const since = applied.responsesSince ?? applied.appliedAt
+    if (predatesApplication(at, { appliedAt: since }, { conversation_id: conversationId })) return
+    const handoffAt = applied.responsesSince
+      ? (applied.handoffReplyCutoff ?? applied.appliedAt)
+      : undefined
+    // The database dates message creation. The handoff and deletion
+    // can already be visible even when creation appears later. Use the
+    // same withdrawal boundary as the handoff snapshot.
+    if (handoffAt && (await removedBeforeHandoff(conversationId, messageId, handoffAt))) return
+    // A later reply's reaction can arrive before the first one.
     const settleAt = await earliestOf(
       at,
-      earliestHumanReplyAfter(conversationId, new Date(applied.appliedAt))
+      earliestHumanReplyAfter(conversationId, new Date(since), db, handoffAt)
     )
     const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }
     const dueAt = dueAsOf(
@@ -507,7 +659,17 @@ export async function recordFirstResponse(
       settleAt
     ).toISOString()
     let committed: boolean
-    if (applied.firstResponseBreachedAt) {
+    if (beforeHandoffPolicy(applied, settleAt)) {
+      // Honour a reply already in flight, without inventing a second met
+      // event under a policy that wasn't active when the reply was written.
+      committed = await commitStamp(
+        conversationId,
+        { firstResponseAt: settleAt.toISOString() },
+        new Date(),
+        guard,
+        { unsetFields: ['firstResponseAt'] }
+      )
+    } else if (applied.firstResponseBreachedAt) {
       // Settle-only (the breach event stays exactly-once), but log the late
       // settle itself for time-after-miss reporting. The content CAS re-checks
       // the outcome field itself: a concurrent settle that landed first owns
@@ -582,9 +744,10 @@ export async function recordFirstResponse(
 export async function recordResolution(
   conversationId: ConversationId,
   at: Date = new Date(),
-  preloaded?: SlaApplied | null
+  preloaded?: SlaApplied | null,
+  tx?: Transaction
 ): Promise<void> {
-  let applied = preloaded ?? (await loadSlaApplied(conversationId))
+  let applied = preloaded ?? (await loadSlaApplied(conversationId, tx))
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!applied || !applied.timeToCloseDueAt || applied.resolvedAt) return
     if (predatesApplication(at, applied, { conversation_id: conversationId })) return
@@ -592,7 +755,7 @@ export async function recordResolution(
     // `at`: a later close's reaction can run first.
     const settleAt = await earliestOf(
       at,
-      firstStatusSince('conversation', conversationId, 'closed', new Date(applied.appliedAt))
+      firstStatusSince('conversation', conversationId, 'closed', new Date(applied.appliedAt), tx)
     )
     const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }
     const dueAt = dueAsOf(
@@ -615,7 +778,9 @@ export async function recordResolution(
         dueAt,
         settleAt,
         guard,
-        { unsetFields: ['resolvedAt'] }
+        { unsetFields: ['resolvedAt'] },
+        undefined,
+        tx
       )
     } else {
       const breached = settleAt.getTime() > new Date(dueAt).getTime()
@@ -635,11 +800,13 @@ export async function recordResolution(
         guard,
         // See recordFirstResponse for why the breach-noted marker joins the
         // content CAS when this settle logs the breach itself.
-        { unsetFields: breached ? ['resolvedAt', 'resolutionBreachedAt'] : ['resolvedAt'] }
+        { unsetFields: breached ? ['resolvedAt', 'resolutionBreachedAt'] : ['resolvedAt'] },
+        undefined,
+        tx
       )
     }
     if (committed) return
-    applied = await loadSlaApplied(conversationId)
+    applied = await loadSlaApplied(conversationId, tx)
   }
 }
 
@@ -687,27 +854,48 @@ export function shiftIso(iso: string, ms: number): string {
  */
 export async function rearmNextResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
-  await syncNextResponse(conversationId, { at, kind: 'opener' })
+  await syncNextResponse(conversationId, { at, kind: 'opener' }, messageId)
 }
 
 /** See rearmNextResponse: the same reconcile, on a teammate reply written at `at`. */
 export async function recordNextResponse(
   conversationId: ConversationId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  messageId?: ConversationMessageId
 ): Promise<void> {
-  await syncNextResponse(conversationId, { at, kind: 'reply' })
+  await syncNextResponse(conversationId, { at, kind: 'reply' }, messageId)
+}
+
+// A reply already in flight can settle a pending question, but its
+// outcome does not belong to a policy applied after it was written.
+function beforeHandoffPolicy(applied: SlaApplied, reply: Date): boolean {
+  return !!applied.responsesSince && reply.getTime() < Date.parse(applied.appliedAt)
 }
 
 async function syncNextResponse(
   conversationId: ConversationId,
-  own: ResponseMessage
+  own: ResponseMessage,
+  messageId?: ConversationMessageId
 ): Promise<void> {
   let applied = await loadSlaApplied(conversationId)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!applied || !applied.nextResponseTargetSecs || !applied.firstResponseDueAt) return
-    if (predatesApplication(own.at, applied, { conversation_id: conversationId })) return
+    const since = applied.responsesSince ?? applied.appliedAt
+    if (predatesApplication(own.at, { appliedAt: since }, { conversation_id: conversationId }))
+      return
+    if (
+      own.kind === 'opener' &&
+      messageId &&
+      applied.handoffExcludedMessageIds?.includes(messageId)
+    )
+      return
+    const cutoff =
+      own.kind === 'reply' ? (applied.handoffReplyCutoff ?? applied.appliedAt) : applied.appliedAt
+    if (applied.responsesSince && (await removedBeforeHandoff(conversationId, messageId, cutoff)))
+      return
     if (applied.nextResponseDueAt && !applied.nextResponseCycleAt) {
       const adopted = await adoptArmedCycle(conversationId, applied, own.at)
       if (adopted === 'missed') {
@@ -716,15 +904,17 @@ async function syncNextResponse(
       }
       if (adopted) applied = adopted
     }
+    const messages = await knownResponseMessages(conversationId, applied, own)
     const cycles = responseCycles(
-      await knownResponseMessages(conversationId, applied, own),
-      new Date(applied.appliedAt),
+      messages,
+      new Date(since),
       applied.firstResponseAt ? new Date(applied.firstResponseAt) : null
     )
     const latest = cycles[cycles.length - 1]
     if (!latest) return
     const armed = cycleStart(applied)?.getTime() ?? null
     let committed: boolean
+    if (latest.reply && beforeHandoffPolicy(applied, latest.reply) && armed === null) return
     if (armed === latest.opener.getTime()) {
       // The stamp carries the latest cycle: settle it once its reply is written.
       if (!latest.reply || applied.nextResponseAt) return
@@ -734,7 +924,14 @@ async function syncNextResponse(
       if (armed !== null && armed > latest.opener.getTime()) return
       const schedule = applied.scheduleSnapshot ?? (await legacyScheduleFor(applied.policyId))
       if (!schedule) return
-      committed = await advanceNextResponse(conversationId, applied, schedule, cycles, own.at)
+      committed = await advanceNextResponse(
+        conversationId,
+        applied,
+        schedule,
+        cycles,
+        own.at,
+        messages
+      )
     }
     if (committed) return
     applied = await loadSlaApplied(conversationId)
@@ -751,13 +948,27 @@ async function knownResponseMessages(
   applied: SlaApplied,
   own: ResponseMessage
 ): Promise<ResponseMessage[]> {
-  const rows = await responseMessagesSince(conversationId, cycleReadFrom(applied))
+  const rows = await responseMessagesSince(
+    conversationId,
+    cycleReadFrom(applied),
+    db,
+    applied.responsesSince ? applied : undefined
+  )
   const recorded: ResponseMessage[] = [own]
   if (applied.nextResponseCycleAt) {
     recorded.push({ at: new Date(applied.nextResponseCycleAt), kind: 'opener' })
   }
   if (applied.nextResponseAt) {
-    recorded.push({ at: new Date(applied.nextResponseAt), kind: 'reply' })
+    const at = new Date(applied.nextResponseAt)
+    if (applied.responsesSince && !applied.nextResponseCycleAt && !applied.nextResponseDueAt) {
+      // A surviving opener at the same instant must not hide the answer
+      // the handoff observed. Other clocks keep their existing tie rules.
+      if (!rows.some((row) => row.kind === 'reply' && row.at.getTime() === at.getTime())) {
+        rows.push({ at, kind: 'reply' })
+      }
+    } else {
+      recorded.push({ at, kind: 'reply' })
+    }
   }
   const written = new Set(rows.map((row) => row.at.getTime()))
   return [...rows, ...recorded.filter((message) => !written.has(message.at.getTime()))]
@@ -775,8 +986,9 @@ async function knownResponseMessages(
  * a later opener supersedes it.
  */
 function cycleReadFrom(applied: SlaApplied): Date {
-  if (!applied.firstResponseAt) return new Date(applied.appliedAt)
-  const bounds = [applied.appliedAt, applied.firstResponseAt, applied.nextResponseCycleAt]
+  const since = applied.responsesSince ?? applied.appliedAt
+  if (!applied.firstResponseAt) return new Date(since)
+  const bounds = [since, applied.firstResponseAt, applied.nextResponseCycleAt]
     .filter((at): at is string => Boolean(at))
     .map((at) => new Date(at).getTime())
   return new Date(Math.max(...bounds))
@@ -849,6 +1061,36 @@ function cycleStart(applied: SlaApplied): Date | null {
   return applied.nextResponseCycleAt ? new Date(applied.nextResponseCycleAt) : null
 }
 
+// The ordinary clock still moves to the update. A second automatic
+// message must not replace the saved question with the first update.
+async function displacedQuestion(
+  tx: Transaction,
+  conversationId: ConversationId,
+  applied: SlaApplied,
+  messages: ResponseMessage[],
+  latest: ResponseCycle
+): Promise<SlaApplied['displacedNextResponse']> {
+  const { nextResponseCycleAt, nextResponseDueAt } = applied
+  if (latest.reply || applied.nextResponseAt || !nextResponseCycleAt || !nextResponseDueAt)
+    return null
+  if (openerKind(messages, latest.opener.getTime()) !== 'automatic') return null
+  // An older worker can move to a new question without clearing this
+  // field. Only carry it forward across consecutive automated updates.
+  if (openerKind(messages, Date.parse(nextResponseCycleAt)) === 'automatic')
+    return applied.displacedNextResponse ?? null
+  // A sweep might have reported a breach or sent a notification since
+  // we read the messages. Take its markers under the same lock as the
+  // write. The normal stamp guard still checks the policy and cycle.
+  const [row] = await tx
+    .select({ stamp: conversations.slaApplied })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('no key update')
+  const current = row?.stamp as SlaApplied | null
+  if (current?.nextResponseCycleAt !== nextResponseCycleAt) return null
+  return questionClock(current)
+}
+
 /**
  * Move the stamp from its armed cycle (or none) to the latest cycle in
  * `cycles`, settled at its reply when one is written, and log the outcome of
@@ -863,7 +1105,8 @@ async function advanceNextResponse(
   applied: SlaApplied,
   schedule: EngineSchedule,
   cycles: ResponseCycle[],
-  at: Date
+  at: Date,
+  messages: ResponseMessage[]
 ): Promise<boolean> {
   const target = applied.nextResponseTargetSecs as number
   const judge = (cycle: ResponseCycle) => {
@@ -872,7 +1115,8 @@ async function advanceNextResponse(
       applied,
       cycle.opener
     )
-    if (!cycle.reply) return { dueAt: stored, breached: false }
+    if (!cycle.reply || beforeHandoffPolicy(applied, cycle.reply))
+      return { dueAt: stored, breached: false }
     const dueAt = dueAsOf(stored.toISOString(), applied, cycle.opener, cycle.reply)
     return { dueAt, breached: cycle.reply.getTime() > dueAt.getTime() }
   }
@@ -896,6 +1140,7 @@ async function advanceNextResponse(
   const outcomes = cycles.filter(
     (cycle, index) =>
       cycle.reply !== null &&
+      !beforeHandoffPolicy(applied, cycle.reply) &&
       cycle.opener.getTime() >= armed &&
       !named.has(cycle.opener.getTime()) &&
       !unnamedWithin(
@@ -911,6 +1156,7 @@ async function advanceNextResponse(
     nextResponseAt: latest.reply?.toISOString() ?? null,
     nextResponseBreachedAt: latest.reply && settled.breached ? latest.reply.toISOString() : null,
     nextResponseWarningFiredAt: null,
+    ...(applied.nextResponseWarningOrigin && { nextResponseWarningOrigin: null }),
     nextResponseBreachTriggerFiredAt: null,
   }
   const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }
@@ -923,6 +1169,8 @@ async function advanceNextResponse(
     },
   }
   return db.transaction(async (tx) => {
+    const displaced = await displacedQuestion(tx, conversationId, applied, messages, latest)
+    if (displaced || applied.displacedNextResponse) patch.displacedNextResponse = displaced
     if (!(await commitStamp(conversationId, patch, at, guard, content, tx))) return false
     for (const cycle of outcomes) {
       const { dueAt, breached } = judge(cycle)
@@ -1012,6 +1260,12 @@ async function settleNextResponse(
   if (!applied.nextResponseDueAt) return false
   const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }
   const pinnedFields = { nextResponseDueAt: applied.nextResponseDueAt }
+  if (beforeHandoffPolicy(applied, at)) {
+    return commitStamp(conversationId, { nextResponseAt: at.toISOString() }, new Date(), guard, {
+      unsetFields: ['nextResponseAt'],
+      pinnedFields: { ...pinnedFields, nextResponseCycleAt: applied.nextResponseCycleAt ?? null },
+    })
+  }
   const dueAt = dueAsOf(applied.nextResponseDueAt, applied, cycleStart(applied), at).toISOString()
   if (applied.nextResponseBreachedAt) {
     // Settle-only (the breach event stays exactly-once), but log the late

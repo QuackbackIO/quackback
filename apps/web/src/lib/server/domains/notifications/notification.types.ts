@@ -27,8 +27,6 @@ export type NotificationType =
   | 'ticket_external_status_changed'
   | 'ticket_subscriber_added'
   | 'ticket_created'
-  | 'ticket_due_soon'
-  | 'ticket_overdue'
   | 'sla_warning'
   | 'sla_breach'
   | 'comment_mentioned'

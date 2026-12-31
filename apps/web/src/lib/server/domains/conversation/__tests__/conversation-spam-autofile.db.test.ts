@@ -146,6 +146,9 @@ async function seedWorkspace(trustedSenders: string[] = []): Promise<void> {
     createdAt: new Date(),
     spamFilterConfig: JSON.stringify({ trustedSenders }),
   })
+  // The rolled-back row changes between examples, but the settings cache survives.
+  const { invalidateSettingsCache } = await import('@/lib/server/domains/settings/settings.helpers')
+  await invalidateSettingsCache()
   // An agent for the Spam-view query.
   const agentUserId = createId('user') as UserId
   agentPrincipalId = createId('principal') as PrincipalId

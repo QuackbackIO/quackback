@@ -11,7 +11,10 @@
 import {
   db,
   and,
+  count,
+  inArray,
   eq,
+  gt,
   lt,
   asc,
   sql,
@@ -22,6 +25,7 @@ import {
   conversationMessages,
   principal,
   user,
+  type Transaction,
   type WorkflowRun,
   type Workflow,
 } from '@/lib/server/db'
@@ -34,8 +38,11 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
+import { activeRatingResumes } from './workflow-rating-queue'
+import { lockConversation } from './workflow-lock-order'
+import { captureArrivingRating } from './workflow-rating'
 import { recoverJobRun } from './workflow-recovery'
-import { checkpoint, settleRunning } from './workflow-checkpoint'
+import { checkpoint, noReminderHold, settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
 import { pinnedRunValues } from './workflow-values'
 import { logRunEvent } from './workflow-run-events'
@@ -55,11 +62,13 @@ import { warningLeadMinutes } from './workflow-sla-warning'
 import { dispatchSlaApproachingBreach, dispatchSlaBreached } from '@/lib/server/events/dispatch'
 import {
   claimSlaTimerTriggerMarker,
+  type SlaTimerTriggerCandidate,
   sweepApproachingSlaBreaches,
   sweepSlaBreachTriggers,
 } from '@/lib/server/domains/sla/sla.sweep'
 import {
   claimTicketSlaTimerTriggerMarker,
+  type TicketSlaTimerTriggerCandidate,
   sweepApproachingTicketSlaBreaches,
   sweepTicketSlaBreachTriggers,
 } from '@/lib/server/domains/sla/ticket-sla.sweep'
@@ -113,6 +122,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
       and(
         eq(workflowRuns.state, 'running'),
         lt(workflowRuns.startedAt, threshold),
+        noReminderHold(),
         // After an outage the sweep may run before the lease reaper. Only
         // terminal or missing jobs have abandoned their recoverable action.
         sql`NOT EXISTS (
@@ -192,7 +202,7 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
   const candidates = await db
     .select()
     .from(workflowRuns)
-    .where(and(eq(workflowRuns.state, 'waiting'), due, isTimerWait))
+    .where(and(eq(workflowRuns.state, 'waiting'), due, isTimerWait, noReminderHold()))
     .orderBy(asc(workflowRuns.startedAt))
     .limit(SWEEP_BATCH_SIZE)
 
@@ -213,7 +223,12 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       ...(Array.isArray(cursor.visitedNodeIds) ? { visitedNodeIds: cursor.visitedNodeIds } : {}),
       waitSeconds: remainingSeconds,
       waitSeq,
-      waitStartedAt: now.toISOString(),
+      waitStartedAt: cursor.waitStartedAt ?? run.startedAt.toISOString(),
+      // This is the same wait. A public reply may already be queued for dispatch.
+      ...(cursor.silenceReplies !== undefined
+        ? { silenceReplies: cursor.silenceReplies, silenceReplyVersion: cursor.silenceReplyVersion }
+        : {}),
+      ...(cursor.reminderReview ? { reminderReview: cursor.reminderReview } : {}),
       ...pinnedRunValues(cursor),
     }
     // Lock this exact park before making a replacement job visible. A
@@ -267,8 +282,11 @@ function sweepActor(): Actor {
  *  Only a conversation with zero visitor messages at all (the interactive
  *  block was the very first thing sent, e.g. a front-door triage bot, and
  *  nobody ever replied) counts as abandoned. */
-async function hasVisitorMessage(conversationId: ConversationId): Promise<boolean> {
-  const [row] = await db
+async function hasVisitorMessage(
+  tx: Transaction,
+  conversationId: ConversationId
+): Promise<boolean> {
+  const [row] = await tx
     .select({ one: sql`1` })
     .from(conversationMessages)
     .where(
@@ -290,8 +308,8 @@ async function hasVisitorMessage(conversationId: ConversationId): Promise<boolea
  *  email-collecting block). realEmail() is the final sanitization pass so
  *  an anonymous visitor's synthetic placeholder address never counts as
  *  "captured". */
-async function hasCapturedEmail(conversationId: ConversationId): Promise<boolean> {
-  const [row] = await db
+async function hasCapturedEmail(tx: Transaction, conversationId: ConversationId): Promise<boolean> {
+  const [row] = await tx
     .select({
       visitorEmail: conversations.visitorEmail,
       principalType: principal.type,
@@ -323,49 +341,63 @@ async function hasCapturedEmail(conversationId: ConversationId): Promise<boolean
  * left alone (no redundant write, no duplicate 'Conversation ended' notice).
  */
 async function closeIfAbandoned(
+  tx: Transaction,
   conversationId: ConversationId,
   keepIfEmailCaptured: boolean
 ): Promise<void> {
-  const [convo] = await db
+  const [convo] = await tx
     .select({ status: conversations.status })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .limit(1)
   if (!convo || convo.status === 'closed') return
-  if (await hasVisitorMessage(conversationId)) return
-  if (keepIfEmailCaptured && (await hasCapturedEmail(conversationId))) return
-  await setConversationStatus(conversationId, 'closed', sweepActor(), undefined, 'auto_closed')
+  if (await hasVisitorMessage(tx, conversationId)) return
+  if (keepIfEmailCaptured && (await hasCapturedEmail(tx, conversationId))) return
+  await setConversationStatus(conversationId, 'closed', sweepActor(), undefined, 'auto_closed', {
+    tx,
+  })
+}
+
+/** Expiry applies to unanswered questions. Accepted scores already have
+ * their own resume job. Also collect broken receipts when auto-close is off.
+ * Page past live jobs so a paused queue cannot hide another expired wait. */
+async function* expiredInputCandidates(now: Date) {
+  let after: WorkflowRun['id'] | undefined
+  while (true) {
+    const page: WorkflowRun[] = await db
+      .select()
+      .from(workflowRuns)
+      .where(
+        and(
+          eq(workflowRuns.state, 'waiting'),
+          sql`${workflowRuns.cursor}->>'waitKind' = 'input'`,
+          sql`(${workflowRuns.cursor}->>'ratingOnFile' IS NOT NULL OR
+          (${workflowRuns.cursor}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz)`,
+          after ? gt(workflowRuns.id, after) : undefined
+        )
+      )
+      .orderBy(asc(workflowRuns.id))
+      .limit(SWEEP_BATCH_SIZE)
+    const active = await activeRatingResumes(page)
+    for (const run of page) if (!active.has(run.id)) yield run
+    if (page.length < SWEEP_BATCH_SIZE) break
+    after = page[page.length - 1]!.id
+  }
 }
 
 /**
  * Abandoned-journey auto-close (support platform, abandoned-journey
  * auto-close spec): sweep every 'waiting' run parked at an interactive
  * block's input wait (workflow-wait-queue.ts's InputWaitCursor) whose stamped
- * `expiresAt` has passed. `expiresAt` is null unless the workspace enabled
- * the setting at park time (see workflow.engine.ts's applyPlanAndSettle), so
- * this pass naturally examines nothing when the feature is off — no separate
- * enabled-check needed here.
+ * `expiresAt` has passed. An accepted rating is never abandonment. Check
+ * its exact job even when auto-close is off, leaving pending and running
+ * jobs alone. A missing or terminal job interrupts with a reason and never
+ * closes the chat.
  *
- * Two steps per expired run, in this order:
- *
- *  1. Guarded settle to 'interrupted' (guarded on state='waiting', mirroring
- *     sweepStaleRunningRuns's guard on 'running' — the analogous race: a
- *     customer's reply or a teammate/close interrupt landing between the
- *     select and this update must win, so the guarded update simply no-ops
- *     for the loser instead of clobbering it). Logs 'swept_expired'.
- *  2. The close decision (closeIfAbandoned) — ONLY reached once the settle
- *     above actually took effect, and only after it committed.
- *
- * This ordering matters for loop-safety: closeIfAbandoned's close raises a
- * conversation.status_changed event (dispatched asynchronously off this
- * call, via the workflow-dispatch queue — see event-trigger.ts's module
- * doc), which on a close normally resumes a parked assistant-wait or
- * interrupts every other waiting run on the conversation. By the time that
- * event is actually processed, THIS run is already 'interrupted' (step 1
- * committed first, synchronously, before the close is even issued) — so
- * event-trigger.ts's findWaitingCustomerFacingRun finds nothing to resume or
- * re-interrupt on this run. No circularity: the just-expired run cannot be
- * "closed back into" by its own sweep.
+ * Lock the conversation before its run, as replies and sign-in do.
+ * Settle the exact wait and close an abandoned chat in one transaction.
+ * The close event can only dispatch after the run is interrupted, and
+ * a failed close leaves the wait available for the next sweep.
  *
  * `keepIfEmailCaptured` is read once per sweep tick (not stamped per-run at
  * park time, unlike `enabled`/`waitMinutes` — see the engine's stamping doc)
@@ -373,46 +405,51 @@ async function closeIfAbandoned(
  * by the current value, not whatever was configured when each one parked.
  */
 export async function sweepExpiredInputWaits(now: Date): Promise<number> {
-  const isExpiredInputWait = and(
-    eq(workflowRuns.state, 'waiting'),
-    sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = 'input'`,
-    sql`(${workflowRuns.cursor}->>'expiresAt') IS NOT NULL`,
-    sql`(${workflowRuns.cursor}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz`
-  )
-  const candidates = await db
-    .select()
-    .from(workflowRuns)
-    .where(isExpiredInputWait)
-    .orderBy(asc(workflowRuns.startedAt))
-    .limit(SWEEP_BATCH_SIZE)
-  if (candidates.length === 0) return 0
-
-  const { keepIfEmailCaptured } = await getWorkflowAbandonedAutoCloseSettings()
-
+  let settings: Awaited<ReturnType<typeof getWorkflowAbandonedAutoCloseSettings>> | undefined
   let swept = 0
-  for (const run of candidates) {
-    const settled = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(workflowRuns)
-        .set({ state: 'interrupted', endedAt: now })
-        .where(
-          and(
-            eq(workflowRuns.id, run.id),
-            eq(workflowRuns.state, 'waiting'),
-            eq(workflowRuns.cursor, run.cursor)
-          )
+  for await (const run of expiredInputCandidates(now)) {
+    settings ??= await getWorkflowAbandonedAutoCloseSettings()
+    const { keepIfEmailCaptured } = settings
+    try {
+      const expired = await db.transaction(async (tx) => {
+        const exactWait = and(
+          eq(workflowRuns.id, run.id),
+          eq(workflowRuns.state, 'waiting'),
+          eq(workflowRuns.cursor, run.cursor)
         )
-        .returning()
-      if (row)
-        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, 'swept_expired', tx)
-      return row
-    })
-    if (!settled) continue
-    swept++
-
-    if (run.conversationId) {
-      await closeIfAbandoned(run.conversationId, keepIfEmailCaptured)
+        if (run.conversationId) await lockConversation(tx, run.conversationId, 'no key update')
+        const cursor = readCursor(run)
+        let reason = cursor.ratingOnFile != null ? 'rating_job_unavailable' : 'swept_expired'
+        if (cursor.blockKind === 'csat' && cursor.ratingOnFile == null && run.conversationId) {
+          // A visitor may have saved their score while dispatch was stopped or
+          // this scan ran.
+          const [locked] = await tx.select().from(workflowRuns).where(exactWait).for('update')
+          if (!locked) return null
+          const picked = await captureArrivingRating(tx, locked, run.conversationId, 'expiry')
+          if (typeof picked !== 'string') return null
+          if (picked === 'late') reason = 'rating_after_deadline'
+        }
+        const [row] = await tx
+          .update(workflowRuns)
+          .set({ state: 'interrupted', endedAt: now })
+          .where(exactWait)
+          .returning()
+        if (!row) return null
+        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, reason, tx)
+        if (row.conversationId && reason === 'swept_expired') {
+          await closeIfAbandoned(tx, row.conversationId, keepIfEmailCaptured)
+        }
+        return true
+      })
+      if (expired) swept++
+    } catch {
+      log.error(
+        { runId: run.id, conversationId: run.conversationId },
+        'Failed to expire workflow input wait'
+      )
     }
+    // A repeatedly failing close must not take another chat's slot.
+    if (swept === SWEEP_BATCH_SIZE) break
   }
   return swept
 }
@@ -470,8 +507,8 @@ export async function sweepUnresponsiveConversations(now: Date): Promise<number>
 }
 
 // ---------------------------------------------------------------------------
-// SLA clocks share one public event. Claim each marker only after
-// enqueue. The dispatch worker schedules later workflow warnings.
+// Each SLA alert has one public event. The dispatch worker schedules any
+// later workflow warnings from that event.
 // ---------------------------------------------------------------------------
 
 /** The live workflows subscribed to `triggerType`, or `[]` when none. */
@@ -526,6 +563,52 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
   return new Date(since)
 }
 
+async function dispatchScannedSlaTimer(
+  c: SlaTimerTriggerCandidate | TicketSlaTimerTriggerCandidate,
+  marker: 'warning' | 'breach',
+  now: Date
+): Promise<boolean> {
+  const warning = marker === 'warning'
+  const type = warning ? 'sla.approaching_breach' : 'sla.breached'
+  const ticket = 'ticketId' in c
+  const subject = ticket ? `ticket:${c.ticketId}` : c.conversationId
+  const jobId = `timer:${type}:${subject}:${c.clock}:${c.dueAt}`
+  try {
+    return await db.transaction(async (tx) => {
+      const claimed = ticket
+        ? await claimTicketSlaTimerTriggerMarker(c, marker, now, tx)
+        : await claimSlaTimerTriggerMarker(c, marker, now, tx)
+      if (!claimed) return false
+      const payload = {
+        conversationId: c.conversationId,
+        conversation: c.conversation,
+        clock: c.clock,
+        dueAt: c.dueAt,
+        ...(ticket ? { ticketId: c.ticketId, ticket: c.ticket } : {}),
+      }
+      if (!warning) await dispatchSlaBreached(jobId, payload, tx)
+      else
+        await dispatchSlaApproachingBreach(jobId, payload, tx, {
+          policyId: c.policyId,
+          origin: ticket ? c.appliedAt : (c.warning?.origin ?? c.appliedAt),
+          cycle: ticket ? null : (c.warning?.cycle ?? null),
+        })
+      return true
+    })
+  } catch (err) {
+    log.error(
+      {
+        err,
+        conversationId: c.conversationId,
+        ticketId: ticket ? c.ticketId : undefined,
+        clock: c.clock,
+      },
+      `${type} dispatch failed; continuing the rest of the batch`
+    )
+    return false
+  }
+}
+
 /**
  * Scan + dispatch both SLA timer triggers on every tick, whether or not any
  * workflow listens: the events also drive the SLA warning/breach emails and
@@ -550,21 +633,11 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
  * ticket scans already skip back-office tickets entirely (no customer
  * conversation to run against; their marker is claimed inline — see
  * ticket-sla.sweep.ts's resolveTicketTriggerTarget), so every candidate
- * reaching here dispatches. Returns the total number of synthetic events
- * fired.
+ * reaching here has a dispatch target. The count includes recovered
+ * markers for events already committed by an older worker.
  *
- * CLAIM-AFTER-ENQUEUE: the scans return candidates WITHOUT their fire-once
- * marker claimed. Per candidate, this pass first enqueues the dispatch (a
- * deterministic BullMQ jobId per (trigger, conversation-or-ticket, clock,
- * dueAt) — a sibling tick racing the same candidate enqueues the SAME id and
- * is deduped by the queue), and only claims the marker (CAS) once the
- * enqueue succeeded. An enqueue failure therefore leaves the marker unset
- * and the next tick retries — under the old claim-then-dispatch order that
- * same failure lost the trigger forever, the claimed marker suppressing every
- * later scan. A claim that misses AFTER a successful enqueue only ever means
- * a sibling tick claimed first (harmless: the queue already holds exactly
- * one job) or the clock settled/paused/re-applied meanwhile (the stamp stays
- * truthful: the trigger never fired for that clock state).
+ * Claim the clock and write its event in one transaction. A stale scan
+ * writes neither. A failed dispatch leaves the clock eligible for retry.
  */
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   let fired = 0
@@ -572,25 +645,7 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   const leadMinutes = await resolveBreachLeadMinutes()
   const candidates = await sweepApproachingSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(candidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.approaching_breach:${c.conversationId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaApproachingBreach(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-      })
-    } catch (err) {
-      // Marker left unclaimed — a later tick re-scans and retries (see the
-      // claim-after-enqueue doc above).
-      log.error(
-        { err, conversationId: c.conversationId, clock: c.clock },
-        'sla.approaching_breach dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimSlaTimerTriggerMarker(c, 'warning', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'warning', now)) fired++
   })
 
   // Ticket-anchored TTR pass — same lead window, same trigger type; the
@@ -599,86 +654,66 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   // dedupe window.
   const ticketCandidates = await sweepApproachingTicketSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(ticketCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.approaching_breach:ticket:${c.ticketId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaApproachingBreach(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-        ticketId: c.ticketId,
-        ticket: c.ticket,
-      })
-    } catch (err) {
-      log.error(
-        { err, ticketId: c.ticketId, clock: c.clock },
-        'sla.approaching_breach ticket dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimTicketSlaTimerTriggerMarker(c, 'warning', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'warning', now)) fired++
   })
 
   const breachSince = await slaBreachEventsSince(now)
   const breachCandidates = await sweepSlaBreachTriggers(now, breachSince)
   await mapWithConcurrency(breachCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.breached:${c.conversationId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaBreached(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-      })
-    } catch (err) {
-      log.error(
-        { err, conversationId: c.conversationId, clock: c.clock },
-        'sla.breached dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimSlaTimerTriggerMarker(c, 'breach', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'breach', now)) fired++
   })
 
   // Ticket-anchored TTR pass — see the approaching_breach ticket pass above.
   const ticketBreachCandidates = await sweepTicketSlaBreachTriggers(now, undefined, breachSince)
   await mapWithConcurrency(ticketBreachCandidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
-    const jobId = `timer:sla.breached:ticket:${c.ticketId}:${c.clock}:${c.dueAt}`
-    try {
-      await dispatchSlaBreached(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
-        ticketId: c.ticketId,
-        ticket: c.ticket,
-      })
-    } catch (err) {
-      log.error(
-        { err, ticketId: c.ticketId, clock: c.clock },
-        'sla.breached ticket dispatch failed; continuing the rest of the batch'
-      )
-      return
-    }
-    await claimTicketSlaTimerTriggerMarker(c, 'breach', now)
-    fired++
+    if (await dispatchScannedSlaTimer(c, 'breach', now)) fired++
   })
 
   return fired
 }
 
+async function heldReminderStats(now: Date) {
+  const held = and(
+    inArray(workflowRuns.state, ['waiting', 'running']),
+    sql`not (${noReminderHold()})`
+  )
+  const [stats] = await db
+    .select({
+      heldCount: count(),
+      oldest: sql<string | null>`min(coalesce((select max(e.at) from workflow_run_events e
+      where e.run_id=workflow_runs.id and e.kind='reminder_review_required'), workflow_runs.started_at))`,
+    })
+    .from(workflowRuns)
+    .where(held)
+  return {
+    heldCount: stats!.heldCount,
+    oldestHeldAgeMs: stats!.oldest ? Math.max(0, now.getTime() - Date.parse(stats!.oldest)) : 0,
+  }
+}
+
+/** Recovery concerns transfers, not runs. Neither may stop the other. */
+async function recoverHandoffs() {
+  try {
+    const { recoverExhaustedHandoffs } = await import('../conversation/assistant-handoff-queue')
+    return await recoverExhaustedHandoffs()
+  } catch (err) {
+    log.error({ err }, 'Handoff recovery failed')
+    return 0
+  }
+}
+
 /**
  * Entry point for the sweep queue's repeating tick: run every pass and log
- * their counts. Any pass failing is a legitimate error (unlike the per-run
- * guards inside them, which are expected races, not failures) and propagates
- * rather than being swallowed here.
+ * their counts. Any pass over runs or clocks failing is a legitimate error
+ * (unlike the per-run guards inside them, which are expected races, not
+ * failures) and propagates rather than being swallowed here.
  */
 export async function sweepWorkflowRuns(
   now: Date = new Date(),
   job?: ClaimedJob
 ): Promise<SilenceCounts> {
+  const recoveredHandoffs = await recoverHandoffs()
+  const holds = await heldReminderStats(now)
   const staleCount = await sweepStaleRunningRuns(now)
   const rescheduledCount = await sweepOrphanedWaitingRuns(now)
   const expiredCount = await sweepExpiredInputWaits(now)
@@ -686,15 +721,18 @@ export async function sweepWorkflowRuns(
   const silence = await sweepSilences(now)
   const slaTimerCount = await sweepSlaTimerTriggers(now)
   if (
+    holds.heldCount > 0 ||
     staleCount > 0 ||
     rescheduledCount > 0 ||
     expiredCount > 0 ||
     assistantExpiredCount > 0 ||
     silence.queued + silence.deferred + silence.expired > 0 ||
-    slaTimerCount > 0
+    slaTimerCount > 0 ||
+    recoveredHandoffs > 0
   ) {
     log.info(
       {
+        ...holds,
         staleCount,
         rescheduledCount,
         expiredCount,
@@ -702,6 +740,7 @@ export async function sweepWorkflowRuns(
         unresponsiveCount: silence.queued,
         silence,
         slaTimerCount,
+        recoveredHandoffs,
       },
       'workflow-sweep run complete'
     )
