@@ -30,7 +30,8 @@ export function writtenDay(value: unknown): string | null {
   // An impossible day such as 2026-02-31 must not roll over into the next month.
   // The runtime also guesses a year for text such as "5", so ask for a written one.
   if (day || /^[+-]?\d+-/.test(text) || !/\b\d{4}\b/.test(text)) return day
-  const parsed = new Date(text)
+  // Drop a time and its zone. They could move the day that was written.
+  const parsed = new Date(text.replace(/[\sT,]+\d{1,2}:.*$/, ''))
   if (Number.isNaN(parsed.getTime())) return null
   // Text such as "Jan 2, 2026" is read in the server's zone, so read it back the same way.
   const pad = (n: number, size: number) => String(n).padStart(size, '0')

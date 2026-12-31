@@ -13,6 +13,8 @@ import {
   isNotNull,
   isNull,
   sql,
+  tickets,
+  ticketTypes,
 } from '@/lib/server/db'
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import {
@@ -96,16 +98,20 @@ export function attributeFilterCondition(
   if (isDateOperator(operator)) {
     const target = dateTarget(operator, value, today)
     if (!target) return sql`false`
-    // A bare ticket value belongs to its form. Conversations can also
-    // have legacy dates written before the provenance envelope existed.
+    // Bare dates were written before the provenance envelope existed. On a
+    // ticket, a key of its own form is the customer's answer instead.
     const raw = sql`(${column} -> ${key})`
     const sources = sql.join(
       ATTRIBUTE_SOURCES.map((src) => sql`${src}`),
       sql`, `
     )
-    const legacy = column === conversations.customAttributes ? sql`ELSE ${raw} #>> '{}'` : undefined
+    const bare =
+      column === conversations.customAttributes
+        ? sql`true`
+        : sql`NOT EXISTS (SELECT 1 FROM ${ticketTypes} WHERE ${ticketTypes.id} = ${tickets.ticketTypeId}
+            AND ${ticketTypes.fields} @> ${JSON.stringify([{ key }])}::jsonb)`
     const day = sql`substring(CASE WHEN ${raw} ->> 'src' IN (${sources})
-      THEN ${raw} ->> 'v' ${legacy} END from ${ATTRIBUTE_DAY_PATTERN.source})`
+      THEN ${raw} ->> 'v' WHEN ${bare} THEN ${raw} #>> '{}' END from ${ATTRIBUTE_DAY_PATTERN.source})`
     const dateField = sql`EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
       WHERE key = ${key} AND field_type = 'date')`
     switch (operator) {

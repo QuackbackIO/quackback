@@ -39,6 +39,7 @@ import {
   ticketConversations,
   tickets,
   ticketStatuses,
+  ticketTypes,
 } from '@/lib/server/db'
 import { listInboxItemsFn, listInboxItemsSchema } from '@/lib/server/functions/inbox'
 // Load both lazy list branches before the first rollback transaction starts.
@@ -531,7 +532,28 @@ describe('workspace date rules', () => {
     await testDb
       .insert(conversationAttributeDefinitions)
       .values({ key: 'due', label: 'Due', fieldType: 'date' })
-    await officeTicket({ due: '2024-03-01' })
+    const [type] = await testDb
+      .insert(ticketTypes)
+      .values({
+        name: 'Request',
+        slug: createId('ticket_type'),
+        category: 'back_office',
+        fields: [
+          {
+            key: 'due',
+            label: 'Due',
+            type: 'date',
+            required: false,
+            visibleToCustomer: true,
+            order: 0,
+          },
+        ],
+      })
+      .returning()
+    const form = await officeTicket({ due: '2024-03-01' })
+    await testDb.update(tickets).set({ ticketTypeId: type.id }).where(eq(tickets.id, form.id))
+    // Without that form field, the bare date is an old workspace value.
+    const old = await officeTicket({ due: '2024-03-01' })
     expect(
       (
         await view([
@@ -539,7 +561,7 @@ describe('workspace date rules', () => {
           { field: 'attribute', key: 'due', operator: 'on', value: '2024-03-01' },
         ])
       ).ids
-    ).toEqual([])
+    ).toEqual([old.id])
   })
 
   it('keeps a relative date in the saved view when the day changes', async () => {

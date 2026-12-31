@@ -24,6 +24,7 @@ import {
   usesUnifiedInboxList,
   type InboxNavItem,
 } from '@/lib/client/conversation/inbox-scope'
+import { isDateOperator } from '@/lib/shared/conversation/date-rules'
 import { conversationInboxQueries } from '@/lib/client/queries/conversation-inbox'
 import { inboxQueries } from '@/lib/client/queries/inbox'
 import type { InboxItemDTO, InboxTriageFacet } from '@/lib/shared/inbox/items'
@@ -91,6 +92,14 @@ export function useInboxListSource({
     [activeViewFilters]
   )
 
+  // Midnight moves tickets in or out of a rule counted from today, and no
+  // stream event says so.
+  const countsFromToday = activeViewFilters?.rules.some(
+    (rule) =>
+      rule.field === 'attribute' && isDateOperator(rule.operator) && typeof rule.value === 'number'
+  )
+  const connectedInterval = countsFromToday ? 5 * 60_000 : false
+
   const { data: unifiedData, isLoading: unifiedLoading } = useQuery({
     ...inboxQueries.itemList(
       buildInboxListParams(
@@ -110,7 +119,7 @@ export function useInboxListSource({
     // a dropped/reconnecting stream, so it can be slower than a live poll.
     // Skipped entirely while the stream is connected (it already keeps this
     // list current); re-arms the moment it disconnects.
-    refetchInterval: () => (streamConnected ? false : 60_000),
+    refetchInterval: () => (streamConnected ? connectedInterval : 60_000),
     placeholderData: keepPreviousData,
     enabled: useUnified && !isSaved,
   })
@@ -128,7 +137,7 @@ export function useInboxListSource({
     ),
     // Polling fallback if the stream drops; skipped while connected (same
     // reasoning as the unified query above).
-    refetchInterval: () => (streamConnected ? false : 30_000),
+    refetchInterval: () => (streamConnected ? connectedInterval : 30_000),
     placeholderData: keepPreviousData,
     // A custom view can't run until its rule set has loaded from the views
     // list — hold the query until then.
