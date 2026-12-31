@@ -35,7 +35,13 @@ function applyTicket(queryClient: QueryClient, ticket: TicketDTO) {
 
 /** Local writes and ticket_updated frames both refresh the open timeline. */
 export function applyTicketDetail(queryClient: QueryClient, ticket: TicketDTO) {
-  queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket)
+  const queryKey = ticketKeys.detail(ticket.id)
+  const cached = queryClient.getQueryData<TicketDTO>(queryKey)
+  // Answers to two quick edits can arrive in the wrong order. Refetch then,
+  // because the clocks of two servers cannot settle which one is right.
+  if (cached && cached.updatedAt > ticket.updatedAt) {
+    void queryClient.invalidateQueries({ queryKey })
+  } else queryClient.setQueryData(queryKey, ticket)
   void queryClient.invalidateQueries({ queryKey: ['activity', 'ticket', ticket.id] })
 }
 

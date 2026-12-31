@@ -8,7 +8,7 @@
  */
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState, type FocusEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, TicketId } from '@quackback/ids'
@@ -79,10 +79,24 @@ function InlineValueInput({
   onCommit: (next: string) => void
 }) {
   const [draft, setDraft] = useState(value)
-  // Re-sync when another writer (workflow, another agent) changes the value.
-  useEffect(() => setDraft(value), [value])
-  const commit = () => {
-    if (draft !== value) onCommit(draft)
+  const settled = useRef(value)
+  // Re-sync when another writer (workflow, another agent) changes the value,
+  // but never over something still being typed.
+  useEffect(() => {
+    const before = settled.current
+    settled.current = value
+    setDraft((typed) => (typed === before ? value : typed))
+  }, [value])
+  const commit = (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    // A half-typed number or date reads as empty. It must not clear the answer.
+    if (e.target.validity.badInput) {
+      e.target.value = value
+      setDraft(value)
+      return
+    }
+    if (draft === value) return
+    settled.current = draft
+    onCommit(draft)
   }
   if (type === 'long_text') {
     return (
@@ -378,6 +392,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
                   </Badge>
                 )}
                 <AttributeEditor
+                  key={setValue.variables?.key === def.key ? setValue.failureCount : 0}
                   definition={def}
                   raw={raw}
                   onSet={(value) => setValue.mutate({ key: def.key, value })}

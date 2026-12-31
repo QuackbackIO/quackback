@@ -208,6 +208,10 @@ describe('InboxDetailPanel ticket date field', () => {
     applyTicketDetail(client, updated)
     expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
     expect(client.getQueryState(activity)?.isInvalidated).toBe(true)
+    // An answer to an earlier edit that arrives late does not replace a newer one.
+    applyTicketDetail(client, { ...ticket, updatedAt: '2026-09-19T10:00:00.000Z' })
+    expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
+    expect(client.getQueryState(ticketKeys.detail(ticket.id))?.isInvalidated).toBe(true)
   })
 
   it.each([false, true])(
