@@ -943,7 +943,7 @@ it('applies both channel switches, global email pause and per-workflow mute and 
     { principalId: b.id, matrix: { workflow_notification: { inApp: false } } },
     {
       principalId: c.id,
-      matrix: { ['workflow:' + rule.workflow.id]: { inApp: false, email: false } },
+      matrix: { ['workflow.' + rule.workflow.id]: { inApp: false, email: false } },
     },
   ])
   await rule.start()
@@ -959,6 +959,50 @@ it('applies both channel switches, global email pause and per-workflow mute and 
     (await mail()).map((row) => (row.payload as { principalId: string }).principalId)
   ).toContain(c.id)
 })
+
+it('keeps a mute when a page opened before it saves, until it is undone', async () => {
+  const { updateNotificationPreferences: save } =
+    await import('../../subscriptions/subscription.service')
+  const rule = await setup(alert)
+  const me = rule.conversation.assignedAgentPrincipalId!
+  const key = 'workflow.' + rule.workflow.id
+  await save(me, { matrix: { chat_message: { email: false } } })
+  await save(me, { matrix: { [key]: { inApp: false, email: false } } })
+  const stale = await save(me, { matrix: { chat_mention: { email: false } } })
+  expect(stale.matrix).toEqual({
+    chat_mention: { email: false },
+    [key]: { inApp: false, email: false },
+  })
+  await rule.start()
+  expect(await bells()).toHaveLength(0)
+  await save(me, { matrix: { [key]: { inApp: true, email: true } } })
+  await runWorkflow(rule.workflow, rule.ctx, { conversationId: rule.conversation.id })
+  expect(await bells()).toHaveLength(1)
+})
+
+it.each([true, false])(
+  'mails after a ticket is linked, when it can be opened: %s',
+  async (open) => {
+    const { previewEmail } = await import('@quackback/email/preview')
+    const { runWorkflowNotification } = await import('../workflow-notification')
+    await testDb.insert(settings).values({ name: 'Help', slug: 'help', createdAt: new Date() })
+    const keys = [PERMISSIONS.CONVERSATION_VIEW_ALL, PERMISSIONS.CONVERSATION_VIEW]
+    const agent = await seedPerson('Agent', 'member', open ? undefined : { keys })
+    const rule = await setup({ ...alert, assignee: false, principalIds: [agent.id] })
+    await rule.start()
+    const [queued] = await mail()
+    const ticket = await seedTicket({ requester: rule.conversation.visitorPrincipalId! })
+    await testDb.insert(ticketConversations).values({
+      ticketType: 'customer',
+      ticketId: ticket.id,
+      conversationId: rule.conversation.id,
+    })
+    const job = (await claimById(queued.jobId, 30000))!
+    const sent = previewEmail(() => runWorkflowNotification(job))
+    if (open) expect((await sent).html).toContain('Check Visitor')
+    else await expect(sent).rejects.toThrow('nothing was rendered')
+  }
+)
 
 it('skips oversized teams and the step crossing the hourly cap, then continues', async () => {
   const ids: PrincipalId[] = []
@@ -1003,7 +1047,7 @@ it.each(['removed', 'muted', 'delivered'])(
     if (outcome === 'muted')
       await testDb.insert(notificationPreferences).values({
         principalId,
-        matrix: { ['workflow:' + rule.workflow.id]: { inApp: false, email: false } },
+        matrix: { ['workflow.' + rule.workflow.id]: { inApp: false, email: false } },
       })
     const attempt = () => previewEmail(() => send(job))
     if (outcome === 'delivered') expect((await attempt()).html).toContain('Check Visitor')

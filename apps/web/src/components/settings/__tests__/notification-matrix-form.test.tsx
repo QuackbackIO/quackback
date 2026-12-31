@@ -230,7 +230,7 @@ it('offers a mute per workflow and undo in teammate settings', async () => {
   render(<NotificationMatrixForm surface="admin" initialPreferences={seed} />)
   const toggle = screen.getByRole('switch', { name: 'Follow up' })
   expect(toggle.getAttribute('aria-checked')).toBe('true')
-  const matrix = { 'workflow:workflow_1': { inApp: false, email: false } }
+  const matrix = { 'workflow.workflow_1': { inApp: false, email: false } }
   updateNotificationPreferencesFn.mockResolvedValueOnce({ ...preferences, matrix })
   fireEvent.click(toggle)
   await waitFor(() =>
@@ -246,4 +246,28 @@ it('offers a mute per workflow and undo in teammate settings', async () => {
       'true'
     )
   )
+  expect(updateNotificationPreferencesFn).toHaveBeenLastCalledWith({
+    data: { matrix: { 'workflow.workflow_1': { inApp: true, email: true } } },
+  })
+})
+
+it('sends no workflow choice it did not change', async () => {
+  const on = { inApp: true, email: true }
+  const seed = {
+    ...preferences,
+    matrix: { onboarding_tips: { email: false }, 'workflow.one': on, 'workflow.two': on },
+    workflows: [{ id: 'one', name: 'Follow up' }],
+  }
+  updateNotificationPreferencesFn.mockResolvedValue(seed)
+  render(<NotificationMatrixForm surface="admin" initialPreferences={seed} />)
+  const sent = () => Object.keys(updateNotificationPreferencesFn.mock.lastCall![0].data.matrix)
+  fireEvent.click(screen.getByRole('switch', { name: 'Follow up' }))
+  await waitFor(() => expect(sent()).toEqual(['onboarding_tips', 'workflow.one']))
+  const cell = screen
+    .getAllByRole('switch')
+    .find((el) => /by email|in.app/i.test(el.getAttribute('aria-label') ?? ''))!
+  await waitFor(() => expect(cell.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(cell)
+  await waitFor(() => expect(updateNotificationPreferencesFn).toHaveBeenCalledTimes(2))
+  expect(sent().filter((key) => key.startsWith('workflow.'))).toEqual([])
 })

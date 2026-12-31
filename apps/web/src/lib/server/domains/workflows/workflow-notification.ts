@@ -65,10 +65,12 @@ async function linkedTicket(conversationId: ConversationId, executor: Transactio
 // A linked ticket and its conversation can move independently. Message variables
 // refer to the conversation even when a ticket date started the workflow.
 async function recipients(target: Target, ids: PrincipalId[], tx: Transaction) {
-  const { conversationId, ticketId, workflowId } = target
+  const { conversationId, workflowId } = target
+  // A ticket linked since then is checked too; one that was replaced ends it.
+  const ticketId = await linkedTicket(conversationId, tx)
   if (
     !ids.length ||
-    (await linkedTicket(conversationId, tx)) !== ticketId ||
+    (target.ticketId && target.ticketId !== ticketId) ||
     (await isTestEvent({ payload: target }, tx))
   )
     return []
@@ -92,7 +94,7 @@ async function recipients(target: Target, ids: PrincipalId[], tx: Transaction) {
     const preferences = prefs.get(id)!
     const allows = (channel: 'inApp' | 'email') =>
       shouldNotify(preferences, type, channel) &&
-      shouldNotify(preferences, 'workflow:' + workflowId, channel)
+      shouldNotify(preferences, 'workflow.' + workflowId, channel)
     const inApp = allows('inApp')
     const address = allows('email') ? realEmail(email) : null
     return inApp || address ? [{ id, inApp, address }] : []

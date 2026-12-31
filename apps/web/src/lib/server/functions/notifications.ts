@@ -95,7 +95,7 @@ export const getNotificationsFn = createServerFn({ method: 'GET' })
           ...(n.type === 'workflow_notification' && typeof n.metadata?.workflowId === 'string'
             ? {
                 workflowId: n.metadata.workflowId,
-                workflowMuted: matrix?.['workflow:' + n.metadata.workflowId]?.inApp === false,
+                workflowMuted: matrix?.['workflow.' + n.metadata.workflowId]?.inApp === false,
               }
             : {}),
           title: n.title,

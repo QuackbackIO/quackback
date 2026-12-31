@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import fr from '@/locales/fr.json'
 import { downAlert } from '@/lib/shared/__tests__/monitor-alert-fixtures'
@@ -14,6 +14,15 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import { NotificationItem } from '../notification-item'
+
+const preferences = vi.hoisted(() => ({
+  read: vi.fn(async () => ({ matrix: { chat_message: { email: false } } })),
+  save: vi.fn(),
+}))
+vi.mock('@/lib/server/functions/user', () => ({
+  getNotificationPreferencesFn: preferences.read,
+  updateNotificationPreferencesFn: preferences.save,
+}))
 
 afterEach(cleanup)
 
@@ -86,5 +95,12 @@ it('offers a mute directly on a workflow bell', async () => {
       </IntlProvider>
     </QueryClientProvider>
   )
-  expect(await screen.findByRole('button', { name: 'Mute workflow' })).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Mute workflow' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Unmute workflow' }))
+  await screen.findByRole('button', { name: 'Mute workflow' })
+  const other = { chat_message: { email: false } }
+  expect(preferences.save.mock.calls.map(([call]) => call.data.matrix)).toEqual([
+    { ...other, 'workflow.workflow_1': { inApp: false, email: false } },
+    { ...other, 'workflow.workflow_1': { inApp: true, email: true } },
+  ])
 })

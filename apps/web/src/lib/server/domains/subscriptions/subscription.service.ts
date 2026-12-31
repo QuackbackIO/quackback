@@ -394,7 +394,17 @@ export async function updateNotificationPreferences(
     .values({ principalId, ...preferences })
     .onConflictDoUpdate({
       target: notificationPreferences.principalId,
-      set: { ...preferences, updatedAt: new Date() },
+      set: {
+        ...preferences,
+        // Settings pages replace the whole matrix. One opened before a workflow
+        // was muted leaves that key out, so only an explicit value changes it.
+        ...(preferences.matrix && {
+          matrix: sql`coalesce((select jsonb_object_agg(key, value)
+            from jsonb_each(${notificationPreferences.matrix})
+            where starts_with(key, 'workflow.')), '{}'::jsonb) || excluded.matrix`,
+        }),
+        updatedAt: new Date(),
+      },
     })
     .returning()
 

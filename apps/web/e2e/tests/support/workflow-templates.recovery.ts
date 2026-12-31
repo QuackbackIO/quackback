@@ -240,7 +240,9 @@ const cases: Scenario[] = [
 ]
 
 test.beforeAll(() => {
-  expect(cases.map((t) => t.id).sort()).toEqual(WORKFLOW_TEMPLATES.map((t) => t.id).sort())
+  // No customer starts a date template. workflow-date.db.test.ts runs those two.
+  const started = WORKFLOW_TEMPLATES.filter((t) => t.payload.triggerType !== 'date.reached')
+  expect(cases.map((t) => t.id).sort()).toEqual(started.map((t) => t.id).sort())
 })
 
 function revision({ status, updatedAt }: WorkflowDTO) {
