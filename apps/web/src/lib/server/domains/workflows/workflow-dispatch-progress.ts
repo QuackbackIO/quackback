@@ -16,6 +16,10 @@ import type { WarningLeads } from './workflow-sla-warning'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { Owners, Winners } from './workflow-assignment'
 
+/** Runs on tickets with no conversation. An older worker would drop the event,
+ *  or end a run it took over, so it must not claim these. */
+export const TICKET_DISPATCH_QUEUE = 'workflow-ticket'
+
 // An answer can resume one run before it interrupts other waits. If a worker
 // dies in that gap, the retry must still exclude the run that took the answer.
 type WaitProgress = WorkflowRunId | 'handled' | null
@@ -214,7 +218,7 @@ export class DispatchProgress {
     })
   }
 
-  /** Transfer this group once, even if the worker loses the acknowledgement. */
+  /** Transfer this work once, even if the worker loses the acknowledgement. */
   async deferWarning(tx: Transaction, timer: EnqueueJobInput) {
     await this.record(tx, sql`jsonb_build_object('wait', 'handled', 'remaining', '{}'::jsonb)`)
     await enqueueJobs([timer], { executor: tx })
@@ -266,7 +270,8 @@ export class DispatchProgress {
       UPDATE job_queue
       SET payload = jsonb_set(${payload}, '{progress}',
         coalesce(payload->'progress', '{}'::jsonb) || ${patch})
-      WHERE id = ${this.jobId} AND queue IN ('workflow-dispatch', 'workflow-sla-warning')
+      WHERE id = ${this.jobId}
+        AND queue IN ('workflow-dispatch', 'workflow-sla-warning', ${TICKET_DISPATCH_QUEUE})
         AND status = 'running' AND lease_token = ${this.lease}
       RETURNING id
     `)

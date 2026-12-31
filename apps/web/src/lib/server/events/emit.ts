@@ -69,7 +69,12 @@ function prepareEvent<P>(def: EventDefinition<P>, input: EmitInput<P>) {
     (payload as { newStatus?: string }).newStatus === 'closed'
       ? createId('job')
       : undefined
-  const context = { depth: 0, ...input.context, dispatchJobId }
+  const context = {
+    depth: 0,
+    ...input.context,
+    ...(def.entity === 'ticket' ? { ticketRuns: true } : {}),
+    dispatchJobId,
+  }
   const row = {
     eventId,
     type: def.type,

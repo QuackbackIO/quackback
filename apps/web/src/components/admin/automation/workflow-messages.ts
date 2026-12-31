@@ -187,6 +187,10 @@ export const WORKFLOW_SKIPS = {
     id: 'admin.automation.runs.event.noTicket',
     defaultMessage: 'Skipped: this conversation has no ticket',
   },
+  'ticket_skipped:no_conversation': {
+    id: 'admin.automation.runs.event.noConversation',
+    defaultMessage: 'Skipped: this ticket has no conversation',
+  },
   'assignment_skipped:missing_agent': {
     id: 'admin.automation.runs.event.missingAgent',
     defaultMessage: 'Skipped: this teammate is no longer here',

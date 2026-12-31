@@ -12,7 +12,7 @@ function writtenEventKinds() {
   const writers = ts.sys
     .readDirectory(server, ['.ts'], ['**/__tests__/**', '**/*.test.ts'])
     .filter((file) =>
-      /\b(logRunEvent|interruptWithReason|recordSkip|finishSkipped)\b/.test(
+      /\b(TicketRunEnded|logRunEvent|interruptWithReason|recordSkip|finishSkipped)\b/.test(
         readFileSync(file, 'utf8')
       )
     )
@@ -41,6 +41,9 @@ function writtenEventKinds() {
       collect(expr.whenTrue)
       return collect(expr.whenFalse)
     }
+
+    // Reasons decided in workflow-ticket.ts. The visit below reads them there.
+    if (/^(await ticketRunEnded\(|ticketStepSkip\(|err\.reason$)/.test(expr.getText())) return
 
     let prefix = ''
     if (ts.isTemplateExpression(expr)) {
@@ -71,6 +74,12 @@ function writtenEventKinds() {
         assignments.set(decl, [...(assignments.get(decl) ?? []), node.right])
       }
     }
+    if (
+      ts.isStringLiteral(node) &&
+      node.getSourceFile().fileName.endsWith('/workflow-ticket.ts') &&
+      /^(interrupted|\w+_skipped):/.test(node.text)
+    )
+      kinds.add(node.text)
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText()
       if (name === 'logRunEvent' || name === 'recordSkip') collect(node.arguments[3])
@@ -91,5 +100,8 @@ it('labels every event kind written to the workflow timeline', () => {
     'reminder_review_required',
   ])
   expect(kinds).toContain('ticket_skipped:no_ticket')
+  expect(kinds).toContain('ticket_skipped:no_conversation')
+  expect(kinds).toContain('interrupted:conversation_linked')
+  expect(kinds).toContain('interrupted:ticket_deleted')
   expect([...kinds].filter((kind) => humanizeRunEventKind(intl, kind) === kind)).toEqual([])
 })

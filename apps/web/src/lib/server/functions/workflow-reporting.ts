@@ -13,7 +13,7 @@ import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
 import type { WorkflowRunState } from '@/lib/server/db'
-import { requireAuth } from './auth-helpers'
+import { policyActorFromAuth, requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   workflowEffectiveness,
@@ -58,6 +58,7 @@ export interface WorkflowRunRow {
   startedAt: string
   endedAt: string | null
   conversationId: string | null
+  ticketId: string | null
   lastIssue: string | null
 }
 
@@ -66,14 +67,16 @@ export interface WorkflowRunRow {
 export const workflowRunsFn = createServerFn({ method: 'GET' })
   .validator(workflowIdSchema)
   .handler(async ({ data }): Promise<WorkflowRunRow[]> => {
-    await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
-    const rows = await listWorkflowRuns(data.workflowId as WorkflowId)
+    const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+    const viewer = await policyActorFromAuth(ctx)
+    const rows = await listWorkflowRuns(data.workflowId as WorkflowId, viewer)
     return rows.map((r) => ({
       id: r.id,
       state: r.state,
       startedAt: r.startedAt.toISOString(),
       endedAt: r.endedAt ? r.endedAt.toISOString() : null,
       conversationId: r.conversationId,
+      ticketId: r.ticketId,
       lastIssue: r.lastIssue,
     }))
   })

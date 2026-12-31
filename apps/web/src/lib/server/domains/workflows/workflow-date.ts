@@ -7,6 +7,7 @@ import {
   eq,
   events,
   gt,
+  isNull,
   or,
   sql,
   ticketActivity,
@@ -14,11 +15,12 @@ import {
   tickets,
   ticketStatuses,
   ticketTypes,
+  type Ticket,
   type Transaction,
   type Workflow,
 } from '@/lib/server/db'
 import { kvGet, kvSet, kvSetNx } from '@/lib/server/kv/pg-kv'
-import { notTestPrincipal } from '@/lib/server/test-data'
+import { notTestPrincipal, notTestTicket } from '@/lib/server/test-data'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { attributeDay, dateTarget, MAX_DATE_OFFSET } from '@/lib/shared/conversation/date-rules'
 import { ValidationError } from '@/lib/shared/errors'
@@ -54,7 +56,6 @@ async function activeDate(tx: Transaction, { typeId, key }: Rule) {
     return (
       type &&
       !type.deletedAt &&
-      type.category === 'customer' &&
       type.fields.some((f) => f.key === key && f.type === 'date' && !f.archivedAt)
     )
   }
@@ -66,6 +67,16 @@ async function activeDate(tx: Transaction, { typeId, key }: Rule) {
   return def && !def.archivedAt && def.fieldType === 'date'
 }
 
+// When this server first looked at dates on tickets with no conversation. An
+// earlier date passed before workflows could run on them.
+const TICKETS_SINCE = 'workflow:date:tickets'
+
+export async function startTicketDates(tx?: Transaction) {
+  const opts = tx ? { executor: tx } : {}
+  if ((await kvGet(TICKETS_SINCE, opts)) === null)
+    await kvSetNx(TICKETS_SINCE, Date.now(), 3650 * 86400, opts)
+}
+
 export const approvalKey = (id: Workflow['id']) => 'workflow:date:approved:' + id
 
 // An older server can still PATCH settings without the new read check. Only the
@@ -74,6 +85,7 @@ export async function approveDateTrigger(tx: Transaction, workflow: Workflow) {
   const rule = dateRule(workflow.triggerSettings)
   if (!rule || !(await activeDate(tx, rule)))
     throw new ValidationError('VALIDATION_ERROR', 'Choose a date field.')
+  await startTicketDates(tx)
   await kvSet(approvalKey(workflow.id), workflow.triggerSettings.dateField, RECEIPT_SECONDS, {
     executor: tx,
   })
@@ -85,15 +97,68 @@ export function nine(day: string, zone: string) {
 }
 
 interface Reminder {
-  conversationId: ConversationId
+  /** Null for a ticket with no conversation. */
+  conversationId: ConversationId | null
   ticketId?: TicketId
   day: string
   zone: string
   revision: number
 }
 
+// Form answers are bare strings. Only a change to this answer counts
+// as setting it inside the window. Ticket updates also include replies.
+async function answeredDate(tx: Transaction, ticket: Ticket, key: string, day: string) {
+  if (attributeDay(ticket.customAttributes[key]) !== day) return
+  const [edit] = await tx
+    .select({
+      at: ticketActivity.createdAt,
+      automated: sql<boolean>`${ticketActivity.metadata}->>'workflowId' is not null`,
+    })
+    .from(ticketActivity)
+    .where(
+      and(
+        eq(ticketActivity.ticketId, ticket.id),
+        eq(ticketActivity.type, 'field.changed'),
+        sql`${ticketActivity.metadata}->>'key' = ${key}`
+      )
+    )
+    .orderBy(desc(ticketActivity.createdAt), desc(ticketActivity.id))
+    .limit(1)
+  return {
+    ticketId: ticket.id,
+    at: (edit?.at ?? ticket.createdAt).getTime(),
+    automated: edit?.automated,
+  }
+}
+
+function sharedDate(value: unknown, day: string, createdAt: Date, ticketId?: TicketId) {
+  const read = readAttributeValue(value)
+  if (!read || attributeDay(read.v) !== day) return
+  return {
+    ticketId,
+    at: read.at ? Date.parse(read.at) : createdAt.getTime(),
+    automated: read.src === 'workflow',
+  }
+}
+
+// The run's start has locked the ticket and found no conversation.
+async function currentTicketDate(tx: Transaction, id: TicketId, day: string, rule: Rule) {
+  const [row] = await tx
+    .select({ ticket: tickets, category: ticketStatuses.category })
+    .from(tickets)
+    .innerJoin(ticketStatuses, eq(ticketStatuses.id, tickets.statusId))
+    .where(and(eq(tickets.id, id), isNull(tickets.deletedAt), notTestTicket(tickets.id)))
+  if (!row) return
+  const { ticket, category } = row
+  if (ticket.resolvedAt || category === 'closed') return 'closed'
+  if (!(await activeDate(tx, rule))) return
+  if (!rule.typeId) return sharedDate(ticket.customAttributes[rule.key], day, ticket.createdAt, id)
+  return ticket.ticketTypeId === rule.typeId ? answeredDate(tx, ticket, rule.key, day) : undefined
+}
+
 async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
   const { conversationId, ticketId } = reminder
+  if (!conversationId) return ticketId && currentTicketDate(tx, ticketId, reminder.day, rule)
   const [chat] = await tx
     .select()
     .from(conversations)
@@ -125,38 +190,15 @@ async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
   const { key, typeId } = rule
   if (typeId) {
     if (!ticket || ticket.id !== ticketId || ticket.ticketTypeId !== typeId) return
-    const value = ticket.customAttributes[key]
-    if (attributeDay(value) !== reminder.day) return
-    // Form answers are bare strings. Only a change to this answer counts
-    // as setting it inside the window. Ticket updates also include replies.
-    const [edit] = await tx
-      .select({
-        at: ticketActivity.createdAt,
-        automated: sql<boolean>`${ticketActivity.metadata}->>'workflowId' is not null`,
-      })
-      .from(ticketActivity)
-      .where(
-        and(
-          eq(ticketActivity.ticketId, ticket.id),
-          eq(ticketActivity.type, 'field.changed'),
-          sql`${ticketActivity.metadata}->>'key' = ${key}`
-        )
-      )
-      .orderBy(desc(ticketActivity.createdAt), desc(ticketActivity.id))
-      .limit(1)
-    return { ticketId, at: (edit?.at ?? ticket.createdAt).getTime(), automated: edit?.automated }
+    return answeredDate(tx, ticket, key, reminder.day)
   }
   const pending = ticket && (await pendingPairValue(tx, conversationId, key))
-  const read = readAttributeValue(pending ?? chat.customAttributes[key])
-  if (!read || attributeDay(read.v) !== reminder.day) return
-  return {
-    ticketId: ticket?.id,
-    at: read.at ? Date.parse(read.at) : chat.createdAt.getTime(),
-    automated: read.src === 'workflow',
-  }
+  const value = pending ?? chat.customAttributes[key]
+  return sharedDate(value, reminder.day, chat.createdAt, ticket?.id)
 }
 
-// Called inside the start transaction, after locking the workflow and conversation.
+// Called inside the start transaction, after locking the workflow and
+// the conversation, or the ticket that has none.
 export async function claimDate(tx: Transaction, workflow: Workflow, reminder: Reminder) {
   const { conversationId, day, zone, revision } = reminder
   const rule = dateRule(workflow.triggerSettings)
@@ -172,10 +214,12 @@ export async function claimDate(tx: Transaction, workflow: Workflow, reminder: R
   )
     return false
   const now = new Date()
+  const since = conversationId ? null : await kvGet<number>(TICKETS_SINCE, { executor: tx })
   const target = nine(dateTarget('on', rule.offset, day)!, zone)
   const lateWrite = current.at > target
   if (lateWrite && (rule.offset >= 0 || day < workspaceDay(zone, now))) return false
   const due = lateWrite ? current.at : target
+  if (since !== null && due < since) return false
   if (due < revision || due > now.getTime() || due < now.getTime() - DATE_GRACE_MS) return false
 
   // A close and reopen can both happen between ticks, including during downtime.
@@ -191,7 +235,7 @@ export async function claimDate(tx: Transaction, workflow: Workflow, reminder: R
     .where(
       and(
         or(
-          transition('conversation', conversationId),
+          conversationId ? transition('conversation', conversationId) : undefined,
           current.ticketId ? transition('ticket', current.ticketId) : undefined
         ),
         gt(events.occurredAt, new Date(due)),
@@ -201,7 +245,7 @@ export async function claimDate(tx: Transaction, workflow: Workflow, reminder: R
     .limit(1)
   if (reopened) return false
 
-  const key = `workflow:date:${workflow.id}:${conversationId}`
+  const key = `workflow:date:${workflow.id}:${conversationId ?? reminder.ticketId}`
   const opts = { executor: tx }
   // Allow a workflow to plan a later reminder, but stop after four consecutive
   // workflow-written dates. A human, customer or import starts a new chain.

@@ -31,9 +31,18 @@ import {
   workflowRuns,
   workflows,
   workflowRunEvents,
+  tickets,
   type WorkflowRunState,
 } from '@/lib/server/db'
-import { isTypeId, type WorkflowId, type WorkflowRunId, type ConversationId } from '@quackback/ids'
+import {
+  isTypeId,
+  type WorkflowId,
+  type WorkflowRunId,
+  type ConversationId,
+  type TicketId,
+} from '@quackback/ids'
+import { ticketFilter } from '@/lib/server/policy/tickets'
+import type { Actor } from '@/lib/server/policy/types'
 
 export interface WorkflowEffectiveness {
   workflowId: WorkflowId
@@ -130,6 +139,8 @@ export interface WorkflowRunSummary {
   startedAt: Date
   endedAt: Date | null
   conversationId: ConversationId | null
+  /** The ticket, when it has no conversation and the viewer may see it. */
+  ticketId: TicketId | null
   /** Last failure or uncertain stop, even if the run later completed. */
   lastIssue: string | null
 }
@@ -138,6 +149,7 @@ export interface WorkflowRunSummary {
  *  per-workflow drill-down. `limit` defaults to WORKFLOW_RUN_LIST_LIMIT. */
 export async function listWorkflowRuns(
   workflowId: WorkflowId,
+  viewer: Actor,
   limit: number = WORKFLOW_RUN_LIST_LIMIT
 ): Promise<WorkflowRunSummary[]> {
   return db
@@ -147,6 +159,7 @@ export async function listWorkflowRuns(
       startedAt: workflowRuns.startedAt,
       endedAt: workflowRuns.endedAt,
       conversationId: workflowRuns.conversationId,
+      ticketId: tickets.id,
       // A customer reply can interrupt a healthy run. Only show a warning
       // for a recorded problem. Use the run_id index for the capped list
       // and fetch the full timeline only when a run is selected.
@@ -163,6 +176,7 @@ export async function listWorkflowRuns(
       )`,
     })
     .from(workflowRuns)
+    .leftJoin(tickets, and(eq(tickets.id, workflowRuns.ticketId), ticketFilter(viewer)))
     .where(eq(workflowRuns.workflowId, workflowId))
     .orderBy(desc(workflowRuns.startedAt), desc(workflowRuns.id))
     .limit(limit)

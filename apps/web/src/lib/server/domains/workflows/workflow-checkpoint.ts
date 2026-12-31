@@ -154,6 +154,16 @@ export async function holdsClaim(run: WorkflowRun, executor: typeof db | Transac
   return !!row
 }
 
+/** A response can fail after commit. Take up this attempt's cursor only if
+ * its own token was saved. True when the step itself also finished. */
+export async function adoptAttempt(run: WorkflowRun, attempted: WorkflowRun) {
+  if (attempted.cursor === run.cursor) return false
+  const [current] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+  if (!current || checkpoint(current)?.token !== checkpoint(attempted)?.token) return false
+  run.cursor = current.cursor
+  return !checkpoint(current)?.inFlight
+}
+
 export function finishAction(
   run: WorkflowRun,
   index: number,

@@ -76,6 +76,7 @@ import {
   type Ticket,
   type ConversationSystemEventKind,
   type ConversationMessageMetadata,
+  type Transaction,
 } from '@/lib/server/db'
 import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { TicketId, PrincipalId, ConversationId } from '@quackback/ids'
@@ -253,6 +254,9 @@ interface InsertTicketMessageOpts {
    *  A second write with the same key throws `ReplyAlreadySentError` and
    *  stores nothing. */
   receiptKey?: string
+  /** Runs in the write's transaction, after the author's lock and before the
+   *  ticket's. A workflow saves its receipt here. */
+  beforeWrite?: (tx: Transaction) => Promise<void>
 }
 
 /**
@@ -323,6 +327,7 @@ export async function insertTicketMessage(
       .from(principal)
       .where(eq(principal.id, principalId))
       .for('key share')
+    await opts.beforeWrite?.(tx)
     // Take the first-response lock before the insert's foreign key takes
     // KEY SHARE. Otherwise overlapping sends can deadlock upgrading it.
     await tx
@@ -596,7 +601,8 @@ async function cascadeTrackerReplyAll(
  *  ticket the actor cannot see is NotFound. */
 export async function addTicketNote(
   actor: Actor,
-  input: AddTicketNoteInput
+  input: AddTicketNoteInput,
+  beforeWrite?: InsertTicketMessageOpts['beforeWrite']
 ): Promise<{ message: ConversationMessageDTO }> {
   assertCan(actor, PERMISSIONS.TICKET_NOTE, 'add a note to this ticket')
   const principalId = requireAgentPrincipal(actor)
@@ -606,6 +612,7 @@ export async function addTicketNote(
     senderType: 'agent',
     isInternal: true,
     actor,
+    beforeWrite,
   })
   // The note stays the ticket's own (the redirect above never touches an
   // internal note). Only when its author ASKS does a copy travel back along

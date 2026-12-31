@@ -35,14 +35,15 @@ import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
  *  simply doesn't match). */
 export interface ConditionContext {
   conversation: {
-    status: string
-    channel: string
+    /** Null, with the channel and tags, for a ticket that has no conversation. */
+    status: string | null
+    channel: string | null
     /** Original configured recipient of a new inbound email. */
     inboundAddress?: string | null
     priority: string
     /** Minutes the customer has been waiting on a reply; null = nobody waiting. */
     waitingMinutes: number | null
-    tagIds: string[]
+    tagIds: string[] | null
     /** The team the conversation is assigned to, or null when unassigned. */
     assignedTeamId: string | null
     /** The assignee when the event was evaluated, for guarded writes. */

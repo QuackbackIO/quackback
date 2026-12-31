@@ -415,17 +415,16 @@ describe('TriggerEditor — ticket.status_changed status category filter', () =>
   })
 })
 
-it('limits ticket updates to a field and explains the conversation requirement', async () => {
+it('limits ticket updates to a field of any ticket type', async () => {
   renderEditor()
   fireEvent.change(triggerTypeSelect(), { target: { value: 'ticket.updated' } })
-  expect(screen.getByText('Linked conversations only.')).toBeInTheDocument()
   const choice = await screen.findByRole('option', { name: 'Tier' })
   const select = choice.closest('select')!
   expect(select.value).toBe('any')
   fireEvent.change(select, { target: { value: 'workspace.tier' } })
   expect(select.value).toBe('workspace.tier')
   expect(await screen.findByRole('option', { name: 'Request / Tier' })).toBeInTheDocument()
-  expect(screen.queryByRole('option', { name: 'Task / Tier' })).toBeNull()
+  expect(screen.getByRole('option', { name: 'Task / Tier' })).toBeInTheDocument()
   fireEvent.change(select, { target: { value: 'ticket_type.ticket_type_one.tier' } })
   expect(select.value).toBe('ticket_type.ticket_type_one.tier')
   fireEvent.change(select, { target: { value: 'any' } })
@@ -445,7 +444,11 @@ it('offers only dates, shows the zone and remembers the number of days', async (
   fireEvent.change(triggerTypeSelect(), { target: { value: 'date.reached' } })
   expect(triggerTypeSelect().selectedOptions[0]?.textContent).toBe('Date reached')
   const field = (await screen.findByRole('option', { name: 'Due' })).closest('select')!
-  expect([...field.options].map((o) => o.textContent)).toEqual(['Due', 'Request / Needed by'])
+  expect([...field.options].map((o) => o.textContent)).toEqual([
+    'Due',
+    'Request / Needed by',
+    'Task / Needed by',
+  ])
   expect(screen.getByText(/09:00.*Europe\/London/)).toBeInTheDocument()
   const when = screen.getByRole('option', { name: 'On the day' }).closest('select')!
   fireEvent.change(when, { target: { value: 'before' } })

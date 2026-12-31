@@ -62,6 +62,14 @@ import { JOB_DEFINITIONS } from '../definitions'
 
 const SERVER_ROOT = path.resolve(__dirname, '../..')
 
+// Work for tickets with no conversation has queues of its own, so an older
+// worker leaves it alone. The handlers are the ones these queues already use.
+const SHARED: Record<string, string> = {
+  'workflow-ticket': 'workflow-dispatch',
+  'workflow-ticket-wait': 'workflow-wait',
+  'workflow-ticket-notification': 'workflow-notification',
+}
+
 /**
  * The module each definition's handler lives in, taken from the definition
  * source rather than a hand-kept list — a second list would drift from
@@ -98,11 +106,16 @@ describe('registered handler modules defer nothing to call time', () => {
     // first `import('...')` after each `name:` marker, so a handler written
     // without one silently reuses the next definition's specifier: `existsSync`
     // still passes, one module gets scanned twice and one not at all.
+    const fileOf = (queue: string) => modules.find((m) => m.queue === queue)?.file
+    for (const [queue, original] of Object.entries(SHARED)) {
+      expect(fileOf(queue)).toBe(fileOf(original))
+    }
+    const own = modules.filter((m) => !SHARED[m.queue])
     expect(
-      new Set(modules.map((m) => m.file)).size,
+      new Set(own.map((m) => m.file)).size,
       `two queues derived the same handler file — the derivation has drifted:\n` +
         modules.map((m) => `  ${m.queue} -> ${path.relative(SERVER_ROOT, m.file)}`).join('\n')
-    ).toBe(modules.length)
+    ).toBe(own.length)
   })
 
   it.each(handlerModules())('$queue has no call-time import', ({ file }) => {
