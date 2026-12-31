@@ -1,4 +1,4 @@
-import { createId, toUuid, type ConversationId } from '@quackback/ids'
+import { createId } from '@quackback/ids'
 import {
   conversationAttributeDefinitions,
   conversations,
@@ -8,33 +8,13 @@ import {
   ticketConversations,
   tickets,
   ticketStatuses,
-  type Transaction,
 } from '@/lib/server/db'
-import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
-import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
-import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { BatchedBackfill } from '@/lib/server/backfills/batched'
-import { attributeKeys, attributePairs, attributePatch } from './pair-attributes'
-
-const NAME = 'pair-attributes'
-const clearedKey = (id: ConversationId) => `backfill:${NAME}:cleared:${id}`
-
-// An unset leaves no timestamp to beat the old ticket value. Remember only
-// keys cleared before the walk finishes, under the same conversation lock.
-export async function rememberPairClear(tx: Transaction, id: ConversationId, key: string) {
-  const { walkKeys, DURABLE_KV_TTL_SECONDS } = await import('@/lib/server/backfills/batched')
-  const options = { executor: tx }
-  if (await kvGet(walkKeys(NAME).done, options)) return
-  const [pair] = await attributePairs(tx, eq(conversations.id, id))
-  if (!pair?.ticketValues || !Object.hasOwn(pair.ticketValues, key)) return
-  const marker = clearedKey(id)
-  const keys = (await kvGet<string[]>(marker, options)) ?? []
-  if (!keys.includes(key)) await kvSet(marker, [...keys, key], DURABLE_KV_TTL_SECONDS, options)
-}
+import { attributePairs, copyPendingAttributes, PAIR_ATTRIBUTES_BACKFILL } from './pair-attributes'
 
 export const pairAttributesBackfill: BatchedBackfill = {
-  name: NAME,
-  requiresMigration: '0378_pair_attributes',
+  name: PAIR_ATTRIBUTES_BACKFILL,
+  requiresMigration: '0377_team_invite_sends',
   table: 'tickets',
   batchSize: 250,
   pauseMs: 50,
@@ -44,37 +24,11 @@ export const pairAttributesBackfill: BatchedBackfill = {
       sql`
         ${tickets.id} <= ${toId}::uuid AND (${fromId}::uuid IS NULL OR ${tickets.id} > ${fromId}::uuid)
         AND ${tickets.customAttributes} <> '{}'::jsonb
-        AND ${ticketConversations.createdAt} <= (
-          SELECT value::timestamptz FROM upgrade_state WHERE key = 'pair_attributes_cutoff'
-        )
       `
     )
       .orderBy(conversations.id)
       .for('no key update', { of: conversations })
-    if (!pairs.length) return
-    const keys = await attributeKeys(tx)
-    // A fresh snapshot after waiting on the row locks sees any clears.
-    const markers = pairs.map((pair) => clearedKey(pair.conversationId))
-    const cleared = getExecuteRows<{ key: string; value: string[] }>(
-      await tx.execute(sql`
-        SELECT key, value FROM kv_store WHERE workspace_key = ${currentWorkspaceNamespace()}
-          AND key IN (SELECT jsonb_array_elements_text(${JSON.stringify(markers)}::jsonb))
-          AND expires_at > now()
-      `)
-    )
-    const skipped = new Map(cleared.map((row) => [row.key, row.value]))
-    const patches: Record<string, unknown> = {}
-    for (const pair of pairs) {
-      const patch = attributePatch(pair.ticketValues, pair.conversationValues, keys)
-      for (const key of skipped.get(clearedKey(pair.conversationId)) ?? []) delete patch[key]
-      if (Object.keys(patch).length) patches[toUuid(pair.conversationId)] = patch
-    }
-    if (!Object.keys(patches).length) return
-    await tx.execute(sql`
-      UPDATE conversations c SET custom_attributes = c.custom_attributes || p.value
-      FROM jsonb_each(${JSON.stringify(patches)}::jsonb) p
-      WHERE c.id = p.key::uuid
-    `)
+    if (pairs.length) await copyPendingAttributes(tx, pairs)
   },
   async fixture(db, { ticketUpdatedAt }) {
     const [status] = await db.select({ id: ticketStatuses.id }).from(ticketStatuses).limit(1)

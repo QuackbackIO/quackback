@@ -34,6 +34,7 @@ beforeAll(async () => {
     'conversations',
     'tickets',
     'ticket_conversations',
+    'kv_store',
     'conversation_attribute_definitions',
     'team_members',
     'principal',

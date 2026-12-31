@@ -209,6 +209,13 @@ export const createTicketFn = createServerFn({ method: 'POST' })
         )
       }
       customAttributes = Object.keys(result.values).length > 0 ? result.values : undefined
+    } else if (customAttributes) {
+      // Only the attribute writer may record who set a value. A linked
+      // conversation takes such values over, so never accept one from a caller.
+      const { readAttributeValue } = await import('@/lib/shared/conversation/attribute-values')
+      customAttributes = Object.fromEntries(
+        Object.entries(customAttributes).filter(([, value]) => !readAttributeValue(value)?.src)
+      )
     }
 
     // The source conversation first: a hidden one is NotFound like a missing

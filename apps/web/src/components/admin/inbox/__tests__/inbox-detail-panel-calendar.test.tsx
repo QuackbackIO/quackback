@@ -181,6 +181,24 @@ describe('InboxDetailPanel ticket date field', () => {
     )
   })
 
+  it('saves a typed date once, on leaving the field', async () => {
+    context.permissions = ['ticket.view', 'ticket.set_status']
+    const client = panel(true)
+    const day = screen.getByLabelText('Day it happened')
+    for (const typed of ['0002-10-01', '0202-10-01', '2027-10-01']) {
+      fireEvent.change(day, { target: { value: typed } })
+      expect(day).toHaveValue(typed)
+    }
+    expect(client.isMutating()).toBe(0)
+    expect(client.getMutationCache().getAll()).toHaveLength(0)
+    fireEvent.blur(day)
+    await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(1))
+    expect(client.getMutationCache().getAll()[0]!.state.variables).toMatchObject({
+      key: 'incident_day',
+      value: '2027-10-01',
+    })
+  })
+
   it('refreshes the detail and history caches on a ticket update from another tab', () => {
     const client = new QueryClient()
     const activity = ['activity', 'ticket', ticket.id]

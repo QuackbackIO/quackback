@@ -18,7 +18,8 @@ import {
   type ConversationAttributeItem,
 } from '@/lib/client/queries/conversation-attributes'
 import { conversationKeys } from '@/lib/client/queries/conversation-keys'
-import { ticketKeys } from '@/lib/client/queries/inbox'
+import { inboxKeys, inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
+import { isHiddenTicketLink, type ConversationTicketLink } from '@/lib/shared/inbox/items'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 
 /** The dual target this editor writes to — mirrors SetAttributeTarget. */
@@ -65,14 +66,14 @@ function provenanceTitle(intl: IntlShape, raw: unknown): string | undefined {
     : undefined
 }
 
-/** Commit-on-blur/Enter text or number input (avoids a write per keystroke). */
+/** Commit-on-blur/Enter input (avoids a write per keystroke, or per digit of a year). */
 function InlineValueInput({
   type,
   label,
   value,
   onCommit,
 }: {
-  type: 'text' | 'long_text' | 'number'
+  type: 'text' | 'long_text' | 'number' | 'date'
   label: string
   value: string
   onCommit: (next: string) => void
@@ -151,12 +152,11 @@ function AttributeEditor({
       return <Switch checked={value === true} onCheckedChange={(checked) => onSet(checked)} />
     case 'date':
       return (
-        <Input
+        <InlineValueInput
           type="date"
-          aria-label={definition.label}
+          label={definition.label}
           value={typeof value === 'string' ? value.slice(0, 10) : ''}
-          onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
-          className="h-7 w-36 text-sm"
+          onCommit={(next) => onSet(next === '' ? null : next)}
         />
       )
     case 'select': {
@@ -308,12 +308,30 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
     mutationFn: (input: { key: string; value: unknown }) =>
       setConversationAttributeValueFn({ data: { ...target, ...input } }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey:
-          'conversationId' in target
-            ? conversationKeys.agentThread(target.conversationId)
-            : ticketKeys.detail(target.ticketId),
-      })
+      if ('conversationId' in target) {
+        const link = queryClient.getQueryData(
+          inboxQueries.conversationTicketLink(target.conversationId).queryKey
+        )
+        if (link && !isHiddenTicketLink(link)) {
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(link.id) })
+        }
+        void queryClient.invalidateQueries({
+          queryKey: conversationKeys.agentThread(target.conversationId),
+        })
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(target.ticketId) })
+        // Only a conversation the viewer has opened can have a cached link.
+        const links = queryClient.getQueriesData<ConversationTicketLink | null>({
+          queryKey: inboxKeys.conversationTicketLinks(),
+        })
+        for (const [key, link] of links) {
+          if (link && !isHiddenTicketLink(link) && link.id === target.ticketId) {
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(key.at(-1) as ConversationId),
+            })
+          }
+        }
+      }
       onChanged()
     },
     onError: (e) =>

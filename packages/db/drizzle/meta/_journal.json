@@ -2486,13 +2486,6 @@
       "when": 1791015002000,
       "tag": "0377_team_invite_sends",
       "breakpoints": true
-    },
-    {
-      "idx": 355,
-      "version": "7",
-      "when": 1791015003000,
-      "tag": "0378_pair_attributes",
-      "breakpoints": true
     }
   ]
 }
