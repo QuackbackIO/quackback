@@ -33,9 +33,13 @@ import { enableStatusSyncFn, disableStatusSyncFn } from '@/lib/server/functions/
 import { handleInboundWebhook } from '../inbound-webhook-handler'
 import * as registration from '../webhook-registration'
 
-const fixture = await createDbTestFixture()
+const statements: string[] = []
+const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
+})
 describe.skipIf(!fixture.available)('webhook setup through the shared provider contract', () => {
   beforeEach(async () => {
+    statements.length = 0
     await fixture.begin()
     vi.spyOn(globalThis, 'fetch')
     vi.spyOn(registration, 'buildWebhookCallbackUrl').mockImplementation(
@@ -178,13 +182,18 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     expect((await savedRow(row.id))?.config).toEqual(repo)
   })
 
-  it('keeps the original hook when a move back adopts it before cleanup', async () => {
-    const row = await seed('github', 'token', repo)
+  async function deferCleanup() {
     const commits = await import('@/lib/server/workspaces/after-commit')
-    let cleanup: (() => unknown) | undefined
+    let cleanup!: () => unknown
     vi.spyOn(commits, 'afterCommit').mockImplementationOnce(async (callback) => {
       cleanup = callback
     })
+    return () => cleanup()
+  }
+
+  it('keeps the original hook when a move back adopts it before cleanup', async () => {
+    const row = await seed('github', 'token', repo)
+    const cleanup = await deferCleanup()
     vi.mocked(fetch)
       .mockResolvedValueOnce(Response.json({ id: 42 }))
       .mockResolvedValueOnce(Response.json({ id: 41 }))
@@ -195,7 +204,7 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       undefined,
       ALL_PERMISSIONS
     )
-    await cleanup!()
+    await cleanup()
     expect((await savedRow(row.id))?.config.externalWebhookId).toBe('41')
     expect(requests()).toEqual([
       ['POST', '/repos/sample/new/hooks'],
@@ -434,6 +443,26 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('keeps a hook adopted by a reconnect before disconnect cleanup', async () => {
+    const config = { ...hook, boardId: 'one', apiKey: 'key' }
+    const row = await seed('trello', 'token', config)
+    const cleanup = await deferCleanup()
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }))
+    await disconnectInstallation({ id: row.id })
+    await seed('trello', 'new-token', config)
+    await cleanup()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('locks the Jira row on the first read under the provider lock before disconnect', async () => {
+    const row = await seed('jira', 'token', { ...hook, cloudId: 'site' })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }))
+    await disconnectInstallation({ id: row.id }, installationRevision(row))
+    const lock = statements.findIndex((query) => query.includes('pg_advisory_xact_lock'))
+    expect(lock).toBeGreaterThanOrEqual(0)
+    expect(statements[lock + 1]).toMatch(/from "?integrations"?.*for update/i)
+  })
+
   it('accepts only its own refresh on disconnect and deletes with fresh credentials', async () => {
     const row = await expiredAsana()
     await expect(disconnectInstallation({ id: row.id }, 'stale')).rejects.toMatchObject({
@@ -510,7 +539,8 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       })
       await disconnectInstallation({ id: row.id })
       expect(await savedRow(row.id)).toBeUndefined()
-      expect(insideTransaction[0]).toBe(false)
+      expect(statements.filter((query) => query.includes('pg_advisory_xact_lock'))).toHaveLength(2)
+      expect(insideTransaction[0]).toBe(true)
       const [cleanup, revoke] = requests()
       if (provider === 'linear') {
         expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).variables.id).toBe('41')

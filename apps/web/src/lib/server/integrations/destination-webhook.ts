@@ -47,20 +47,27 @@ export async function movesGitHubInbox(
   return !!(await getLiveGitHubConnectionAccount(executor))
 }
 
-export async function retireWebhook(
+export async function retireWebhookIfUnused(
+  type: string,
   registration: Registration,
   accessToken: string,
   config: Config
 ) {
   const externalWebhookId = config.externalWebhookId
   if (typeof externalWebhookId !== 'string') return true
-  try {
-    await registration.unregister({ accessToken, config, externalWebhookId })
-    return true
-  } catch {
-    log.warn('Could not remove integration webhook')
-    return false
-  }
+  return withProviderLock(type, async (tx) => {
+    const current = await tx.query.integrations.findFirst({
+      where: eq(integrations.integrationType, type),
+    })
+    if (current?.config.externalWebhookId === externalWebhookId) return true
+    try {
+      await registration.unregister({ accessToken, config, externalWebhookId })
+      return true
+    } catch {
+      log.warn('Could not remove integration webhook')
+      return false
+    }
+  })
 }
 
 // Refresh before locking, as in switchSync. Register only after the locked
@@ -132,13 +139,7 @@ export async function prepareWebhookMove(
       if (!replacement || replacement.externalWebhookId === config.externalWebhookId) return
       const unused = saved ? config : replacement
       if (!unused.externalWebhookId) return
-      const removed = await withProviderLock(type, async (tx) => {
-        const current = await tx.query.integrations.findFirst({
-          where: eq(integrations.integrationType, type),
-        })
-        if (current?.config.externalWebhookId === unused.externalWebhookId) return true
-        return retireWebhook(registration, accessToken, unused)
-      })
+      const removed = await retireWebhookIfUnused(type, registration, accessToken, unused)
       if (!removed && saved)
         await recordIntegrationLastError(
           id,

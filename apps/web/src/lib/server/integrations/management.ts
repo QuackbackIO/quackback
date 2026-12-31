@@ -16,7 +16,7 @@ import { logger } from '@/lib/server/logger'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { withProviderLock } from './provider-lock'
 import { getIntegrationAuth } from './token-refresh'
-import { movesGitHubInbox, prepareWebhookMove, retireWebhook } from './destination-webhook'
+import { movesGitHubInbox, prepareWebhookMove, retireWebhookIfUnused } from './destination-webhook'
 import { installationRevision } from './sync/identity'
 import type {
   UpdateIntegrationInput,
@@ -247,6 +247,9 @@ export async function disconnectInstallation(data: DeleteIntegrationInput, expec
     }
   }
   await withProviderLock(integration.integrationType, async (tx) => {
+    await tx.execute(
+      sql`SELECT id FROM integrations WHERE ${eq(integrations.id, integrationId)} FOR UPDATE`
+    )
     const current = await tx.query.integrations.findFirst({
       where: eq(integrations.id, integrationId),
     })
@@ -269,7 +272,7 @@ export async function disconnectInstallation(data: DeleteIntegrationInput, expec
           const decrypted = decryptSecrets(secrets)
           const token = decrypted.accessToken
           if (managed && typeof token === 'string')
-            await retireWebhook(managed, token, current.config)
+            await retireWebhookIfUnused(current.integrationType, managed, token, current.config)
           await definition?.onDisconnect?.(decrypted, current.config, credentials)
         } catch (err) {
           log.error({ err, integration_type: current.integrationType }, 'onDisconnect failed')
