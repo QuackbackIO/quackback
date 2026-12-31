@@ -2,11 +2,11 @@
 
 ## When does a step get skipped?
 
-In these three cases, run history shows the reason and the workflow continues even with **If an action fails** set to **Stop**.
+In these three cases, the workflow continues even with **If an action fails** set to **Stop**. Run history shows the reason.
 
-- **Set ticket status** and a ticket SLA need a linked ticket. If the conversation has none, both steps are skipped.
+- **Set ticket status** and a ticket SLA need a linked customer ticket. If the conversation has none, both steps are skipped. A linked internal task or tracker does not count.
 - If the selected teammate has left or the team was removed, the conversation keeps its current assignment. The editor warns you on that step.
-- After a restart, a run skips an incident update it already posted at that step.
+- After a restart, a run skips an incident update it already posted at that step. A run that started on an older version may continue without showing this reason.
 
 A blocked teammate, a paused seat or missing access still causes an assignment failure. These failures and errors saving changes follow **If an action fails**, which defaults to **Stop**. If the outcome is unknown after a crash, the run stops.
 
@@ -23,7 +23,7 @@ Suppose a reminder is due at noon. The worker checks whether the workflow is liv
 
 Check the chat before following up by hand. Pause cannot recall an external request already in flight. When upgrading older workers, [review ambiguous Pause decisions](../deploy/self-hosted/README.md#upgrading) before restarting.
 
-Older reminders without a reply count check saved public replies automatically, including deleted replies. A reply from a visitor or human teammate ends the silence. A quiet timer saves the count and continues. A timer on hold needs an administrator’s decision. Look in **Issues** for [timers still on hold](../deploy/self-hosted/README.md#check-older-inactivity-reminders), actions with an unknown outcome and unavailable rating follow-ups.
+Older reminders without a reply count check saved public replies automatically, including deleted replies. A reply from a visitor or human teammate ends the silence. One exception is a reminder about a teammate's silence: a customer's follow-up before the run started does not count. A quiet timer saves the count and continues. A timer on hold needs an administrator’s decision. **Issues** shows timers on hold, actions with an unknown outcome and unavailable rating follow-ups among the latest 50 runs of each workflow. For a complete check, [list the timers still on hold](../deploy/self-hosted/README.md#check-older-inactivity-reminders).
 
 ## Can a late rule still close a conversation?
 
@@ -32,7 +32,7 @@ Yes, if the same wait is still active. Choose the trigger carefully.
 - Use **Customer stopped responding** for automatic closure. The customer's answer ends the wait. A new public question from a teammate starts a fresh wait, so the old close no longer applies.
 - Use **Teammate hasn’t responded** to raise priority. In a chat already with your team, the first unanswered customer message starts the clock. “Any news?” leaves that clock running. A teammate's public reply stops it.
 
-**Watch for automatic replies.** In an open chat, a workflow message such as “We got your message” or an AI answer also stops the teammate clock and starts the customer clock. With both rules above, a chat can miss escalation and close before a teammate answers. If the customer needs a human reply, leave automatic closure off for these chats.
+**Watch for automatic replies.** In an open chat, a workflow message such as “We got your message” or an ordinary AI answer also stops the teammate clock and starts the customer clock. An AI reply that hands off or asks your team to approve an action leaves the chat waiting on your team. With both rules above, a chat can miss escalation and close before a teammate answers. If the customer needs a human reply, leave automatic closure off for these chats.
 
 The scheduler has 15 minutes after the silence threshold to queue the job. A job **already queued** can still run 20 minutes late. If an outage covers the entire scheduling window, the scheduler leaves the chat alone. If the previous sweep record is available, the next sweep counts the miss once. The worker log reports the total in `silence.expired` without chat IDs. Review unanswered chats in the inbox.
 
@@ -52,7 +52,7 @@ On the five-star path from **Ask for a rating**, an immediate plain thank-you ke
 
 ## How do I keep incident updates in order?
 
-Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update.
+Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail.
 
 Separate workflows on the same monitor event can run in either order. An update before publication fails. After publication, a delayed update can be skipped if someone already posted a newer one, even with the same status. The run can still show as completed. Check the public timeline before posting again.
 
