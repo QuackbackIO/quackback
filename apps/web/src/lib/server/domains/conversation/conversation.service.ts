@@ -118,6 +118,7 @@ import {
   publishConversationMessage,
   publishAgentConversationEvent,
   publishConversationUpdate,
+  publishTicketEvent,
   publishTyping,
 } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
@@ -1246,7 +1247,7 @@ export async function sendAgentMessage(
       messageDTO,
       conversation: updated,
       claimed,
-      pairId: pair?.id,
+      pair,
       channelDelivery: message.metadata?.channelDelivery ?? null,
     }
   })
@@ -1260,7 +1261,7 @@ export async function sendAgentMessage(
     return sent
   }
 
-  const { messageDTO, conversation, pairId } = txResult
+  const { messageDTO, conversation, pair } = txResult
   // A transfer can change the participants while a reply is being prepared.
   const { visitorPrincipalId, assignedAgentPrincipalId } = conversation
   const participants =
@@ -1338,8 +1339,8 @@ export async function sendAgentMessage(
     )
   }
 
-  if (ticketService && pairId) {
-    await ticketService.finishPairAgentReply(pairId, actor, messageDTO)
+  if (ticketService && pair) {
+    await ticketService.finishPairAgentReply(pair, actor, messageDTO)
   }
   if (actor.principalType === 'user' && !opts?.card) {
     void afterReply(messageDTO.id, 'support try-out', async () => {
@@ -2799,7 +2800,7 @@ export async function deleteConversationMessage(
   // The delete and the preview it may move land together. Only a
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
-  const movedPreview = await db.transaction(async (tx) => {
+  const removal = await db.transaction(async (tx) => {
     const locked = await lockForDelete(tx)
     const deleted = await tx
       .update(conversationMessages)
@@ -2810,17 +2811,23 @@ export async function deleteConversationMessage(
       })
       .where(and(eq(conversationMessages.id, messageId), isNull(conversationMessages.deletedAt)))
       .returning({ id: conversationMessages.id })
-    if (deleted.length === 0 || message.isInternal || message.senderType === 'system') return null
+    if (deleted.length === 0) return null
+    const { resolvePairTicketIdForConversation } =
+      await import('@/lib/server/domains/tickets/pair-thread.service')
+    const ticketId = await resolvePairTicketIdForConversation(conversationId, tx)
+    if (message.isInternal || message.senderType === 'system') return { ticketId }
     const latest = await newestCustomerVisibleMessage(tx, conversationId)
     const nextPreview = latest ? previewOfStoredMessage(latest) : null
-    if (nextPreview === locked.lastMessagePreview) return null
+    if (nextPreview === locked.lastMessagePreview) return { ticketId }
     const [updated] = await tx
       .update(conversations)
       .set({ lastMessagePreview: nextPreview, updatedAt: new Date() })
       .where(eq(conversations.id, conversationId))
       .returning()
-    return updated ?? null
+    return { ticketId, movedPreview: updated }
   })
+  if (!removal) return
+  const { ticketId, movedPreview } = removal
   // Open inboxes get the new preview before the deletion event that makes
   // them refetch their lists.
   if (movedPreview) {
@@ -2845,6 +2852,10 @@ export async function deleteConversationMessage(
   if (!message.isInternal) {
     void emitMessageDeleted(actor, message, conversation)
   }
+
+  // The ticket may have a different audience. Send its team-only copy
+  // through the ticket's own scope, without the conversation id.
+  if (ticketId) publishTicketEvent(ticketId, { kind: 'message_deleted', ticketId, messageId })
 }
 
 /**

@@ -785,6 +785,18 @@ describe('applyTicketThreadEvent', () => {
     expect(applyTicketThreadEvent(prev, evt, TICKET_ID)).toBe(prev)
   })
 
+  it('removes a deleted conversation reply only from its paired ticket', () => {
+    const reply = agentMessage('reply')
+    const prev = ticketCache({ messages: [reply, ticketMessage('note')] })
+    const evt: ConversationStreamEvent = {
+      kind: 'message_deleted',
+      ticketId: TICKET_ID,
+      messageId: reply.id,
+    }
+    expect(applyTicketThreadEvent(prev, evt, OTHER_TICKET_ID)).toBe(prev)
+    expect(applyTicketThreadEvent(prev, evt, TICKET_ID)?.messages).toEqual([prev.messages[1]])
+  })
+
   it('patches an edited message body in place, keeping its position', () => {
     const prev = ticketCache({ messages: [ticketMessage('tm1'), ticketMessage('tm2')] })
     const edited = {

@@ -1,4 +1,4 @@
-import type { ConversationId, TicketId } from '@quackback/ids'
+import type { ConversationId } from '@quackback/ids'
 import {
   and,
   db,
@@ -39,16 +39,18 @@ export async function pairedTicketForReply(tx: Transaction, conversationId: Conv
 }
 
 export async function finishPairAgentReply(
-  ticketId: TicketId,
+  ticket: Ticket,
   actor: Actor,
   message: ConversationMessageDTO
 ) {
+  const ticketId = ticket.id
   await afterReply(message.id, 'ticket update', () =>
     db
       .update(tickets)
       .set({ updatedAt: new Date(message.createdAt) })
       .where(eq(tickets.id, ticketId))
   )
+  await publishTicketMessage(ticket, message, true)
   const principalId = actor.principalId
   if (actor.principalType === 'user' && principalId) {
     await afterReply(message.id, 'ticket subscription', () =>
