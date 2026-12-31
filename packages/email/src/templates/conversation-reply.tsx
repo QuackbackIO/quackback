@@ -1,6 +1,5 @@
 import { Text } from '@react-email/components'
 import { EmailLayout } from './email-layout'
-import { emailBodyHtml } from './email-body-html'
 import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CONVERSATION_MESSAGES as M } from '../conversation-copy'
@@ -109,7 +108,7 @@ export function ConversationReplyEmail({
   return (
     <EmailLayout preview={preview} logoUrl={logoUrl} i18n={i18n}>
       {bodyHtml ? (
-        <div style={body} dangerouslySetInnerHTML={{ __html: emailBodyHtml(bodyHtml) }} />
+        <div style={body} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       ) : (
         <Text style={{ ...body, margin: '0 0 13px' }}>{messagePreview}</Text>
       )}

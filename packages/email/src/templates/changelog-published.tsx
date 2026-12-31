@@ -1,6 +1,5 @@
 import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter } from './email-layout'
-import { emailBodyHtml } from './email-body-html'
 import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { BrandButton } from './brand'
@@ -106,7 +105,7 @@ export function ChangelogPublishedEmail({
             fontSize: '16px',
             lineHeight: '26px',
           }}
-          dangerouslySetInnerHTML={{ __html: emailBodyHtml(bodyHtml) }}
+          dangerouslySetInnerHTML={{ __html: bodyHtml }}
         />
       ) : (
         contentPreview && (

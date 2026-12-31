@@ -1,6 +1,5 @@
 import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout } from './email-layout'
-import { emailBodyHtml } from './email-body-html'
 import { WorkspaceFooterText } from './footer-text'
 import type { EmailLocale } from '../i18n'
 import { typography, colors } from './shared-styles'
@@ -75,7 +74,7 @@ export function ConversationMessageEmail({
                   fontSize: '16px',
                   lineHeight: '26px',
                 }}
-                dangerouslySetInnerHTML={{ __html: emailBodyHtml(bodyHtml) }}
+                dangerouslySetInnerHTML={{ __html: bodyHtml }}
               />
             ) : (
               <Text
