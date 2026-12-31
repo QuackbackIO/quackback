@@ -27,6 +27,9 @@ const emit = vi.hoisted(() => ({
   emitConversationCsatCommentAdded: vi.fn(),
 }))
 vi.mock('../conversation.webhooks', () => emit)
+vi.mock('../../tickets/ticket-reply', () => ({
+  pairedTicketForReply: vi.fn(async () => undefined),
+}))
 
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationEvent: (...args: unknown[]) => publishConversationEvent(...args),
@@ -121,6 +124,7 @@ vi.mock('@/lib/server/db', () => {
     c.from = vi.fn(() => c)
     c.where = vi.fn(() => c)
     c.limit = vi.fn(async () => [conversationRow])
+    c.for = c.limit
     c.orderBy = vi.fn(() => c)
     c.returning = vi.fn(async () => {
       if (label === 'conversation_messages') {
@@ -292,7 +296,7 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
       failure
     )
     expect(publishConversationMessage).not.toHaveBeenCalled()
-    expect(emit.emitMessageCreated).not.toHaveBeenCalled()
+    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
   })
 
   it('does not advance or broadcast a workflow reply when its event fails', async () => {
@@ -324,7 +328,8 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
       bot,
       expect.objectContaining({ content: 'Hi' }),
       expect.objectContaining({ id: conversationId }),
-      false
+      false,
+      expect.any(Function)
     )
     expect(publishAgentConversationEvent).not.toHaveBeenCalled()
   })

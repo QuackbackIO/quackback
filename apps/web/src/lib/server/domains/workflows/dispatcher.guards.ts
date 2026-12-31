@@ -22,6 +22,9 @@ import {
   workflowRuns,
   workflowRunEvents,
   conversationMessages,
+  events,
+  assistantInvolvements,
+  jobQueue,
   type Workflow,
   type WorkflowRun,
   type Transaction,
@@ -34,6 +37,9 @@ import {
   type ConditionContext,
   type WorkflowCondition,
 } from '@/lib/shared/workflows/condition.evaluator'
+import type { HandoffOrigin } from '@/lib/server/events/dispatch'
+import type { AssistantWait } from './workflow-wait-queue'
+import type { AssistantWaitEvent } from './workflow-assistant-wait'
 import type { FrequencyCap, SendWindow } from './workflow.schemas'
 // Type-only: dispatcher.ts imports several guards from this module at
 // runtime, so a value-level import back the other way would cycle — a
@@ -259,6 +265,92 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
   return Boolean(row)
 }
 
+// A prior AI outcome or close cannot answer a newer manual AI wait. Check
+// the same boundary on interruption. With no event or cutoff, keep the
+// usual behaviour for older jobs and runs.
+export function unseenByManualRun(
+  conversationId: ConversationId,
+  type: 'message.created' | AssistantWaitEvent,
+  eventId: string
+) {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM ${events}
+    WHERE ${events.eventId} = ${eventId}
+      AND ${events.entityId} = ${conversationId}
+      AND ${events.type} = ${type}
+      AND ${events.id} <= (${workflowRuns.cursor}->>'manualThroughEvent')::bigint
+  )`
+}
+
+/**
+ * A transfer commits before its classifier can publish the handoff event.
+ * A handoff and a teammate close enqueue under the same row lock.
+ * Compare their original jobs regardless of delivery order or retries.
+ * Older closes have no dispatch job ID. Both rows then used the same
+ * PostgreSQL transaction timestamp, which rules out a rebuilt job.
+ */
+export function savedHandoffBeforeClose(
+  conversationId: ConversationId,
+  closeEventId: string,
+  wait: AssistantWait
+) {
+  return savedHandoffForWait(db, conversationId, { wait, closeEventId })
+}
+
+export async function savedHandoffForWait(
+  executor: Executor,
+  conversationId: ConversationId,
+  options: { since?: Date; until?: Date; wait?: AssistantWait; closeEventId?: string }
+) {
+  const { since, until, wait, closeEventId } = options
+  // A direct turn can finish before its wait is saved. Look up all transfers
+  // on this chat, then use the queue's (queue, dedupe_key) index.
+  const transfers = await executor
+    .select({ id: assistantInvolvements.id, endedAt: assistantInvolvements.endedAt })
+    .from(assistantInvolvements)
+    .where(
+      and(
+        eq(assistantInvolvements.conversationId, conversationId),
+        eq(assistantInvolvements.status, 'handed_off')
+      )
+    )
+  if (!transfers.length) return false
+  const beforeClose = closeEventId
+    ? sql`${jobQueue.id} < (
+        select j.id from job_queue j
+        join events e on e.event_id = ${closeEventId}
+          and coalesce(e.context->>'dispatchJobId' = j.job_id, e.occurred_at = j.created_at)
+        where j.queue = 'event-dispatch' and j.dedupe_key = ${'event-dispatch:' + closeEventId}
+          and e.entity_type = 'conversation' and e.entity_id = ${conversationId}
+          and e.type = 'conversation.status_changed' and e.payload->>'newStatus' = 'closed'
+      )`
+    : undefined
+  const jobs = await executor
+    .select({
+      key: jobQueue.dedupeKey,
+      origin: sql<HandoffOrigin>`${jobQueue.payload}->'origin'`,
+    })
+    .from(jobQueue)
+    .where(
+      and(
+        eq(jobQueue.queue, 'assistant-handoff'),
+        inArray(
+          jobQueue.dedupeKey,
+          transfers.map((t) => t.id)
+        ),
+        beforeClose
+      )
+    )
+  const origins = new Map(jobs.map((job) => [job.key, job.origin]))
+  return transfers.some(({ id, endedAt }) => {
+    const origin = origins.get(id)
+    if (origin)
+      return !!wait && origin.handoffRunId === wait.runId && origin.handoffWaitSeq === wait.waitSeq
+    // Transfers can predate the queue. A close still needs both original jobs to prove order.
+    return !closeEventId && !!since && !!endedAt && endedAt >= since && (!until || endedAt <= until)
+  })
+}
+
 /**
  * The conversation's parked customer-facing run, or null — event-trigger.ts's
  * resume-vs-interrupt check (Phase C, slice C-1). Filters `state = 'waiting'`
@@ -278,7 +370,8 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
  * (`Pick<WorkflowRun, 'cursor'>`) already only needs the latter.
  */
 export async function findWaitingCustomerFacingRun(
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  cause?: { id: string; type: AssistantWaitEvent }
 ): Promise<Pick<WorkflowRun, 'id' | 'cursor'> | null> {
   const [row] = await db
     .select({ id: workflowRuns.id, cursor: workflowRuns.cursor })
@@ -287,7 +380,8 @@ export async function findWaitingCustomerFacingRun(
       and(
         eq(workflowRuns.conversationId, conversationId),
         eq(workflowRuns.state, 'waiting'),
-        eq(workflowRuns.customerFacing, true)
+        eq(workflowRuns.customerFacing, true),
+        cause ? unseenByManualRun(conversationId, cause.type, cause.id) : undefined
       )
     )
     .limit(1)

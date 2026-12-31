@@ -26,7 +26,13 @@ async function refused(t, args, path, limit, current, max) {
     input: args.includes('--data') ? JSON.stringify({ email: 'pat@example.test' }) : '',
   })
   assert.equal(calls.filter((call) => call.method === 'POST').length, 1)
-  assert.doesNotMatch(JSON.stringify(result), /billing (status|usage)|server text/i)
+  assert.doesNotMatch(JSON.stringify(result), /billing (status|usage)/i)
+  if (args.includes('--human')) assert.match(result.stderr, /Server \(untrusted\) +server text/)
+  else {
+    assert.equal(result.error.serverMessage, 'server text')
+    assert.equal(result.error.untrusted, true)
+    assert.doesNotMatch(result.error.message + result.error.hint, /server text/)
+  }
   return result
 }
 

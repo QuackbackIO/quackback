@@ -4,6 +4,7 @@
  * dispatcher.guards.test.ts, condition.evaluator.test.ts, and
  * workflow.engine.test.ts — this is the one builder those three now share.
  */
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 
 /**
@@ -59,4 +60,26 @@ export function makeConditionContext(overrides: Partial<ConditionContext> = {}):
     csatRating: overrides.csatRating,
     conversation: { ...defaultConversation, ...overrides.conversation },
   }
+}
+
+/** A let_assistant_answer node with both a labeled escalated edge and an
+ *  unlabeled default edge, each leading to a distinguishable action. */
+export function assistantGraph(): WorkflowGraph {
+  return {
+    nodes: [
+      { id: 't', type: 'trigger' },
+      { id: 'la', type: 'let_assistant_answer', instructions: 'Focus on billing only' },
+      { id: 'a_default', type: 'action', action: { type: 'close' } },
+      {
+        id: 'a_escalated',
+        type: 'action',
+        action: { type: 'set_priority', priority: 'urgent' },
+      },
+    ],
+    edges: [
+      { from: 't', to: 'la' },
+      { from: 'la', to: 'a_default' },
+      { from: 'la', to: 'a_escalated', branch: 'escalated' },
+    ],
+  } as WorkflowGraph
 }

@@ -10,7 +10,7 @@
  * NOTHING is written: no run, no run event, no message, no action side
  * effect. This module never calls workflow.engine.ts's runWorkflow or
  * action.executor.ts's executeAction — it only reads the workflow + the
- * conversation snapshot and does pure, in-memory graph traversal.
+ * conversation snapshot and checks assignment targets on the selected path.
  *
  * The trace walker below is deliberately its OWN small traversal, not a call
  * into graph.ts's `walkWorkflow` — a preview is always a FRESH walk (no
@@ -31,8 +31,13 @@ import type { WorkflowStatus } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
+import { missingAssignmentIds } from './workflow-assignment'
+import { needsTicket, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
 import { audienceAllows } from './dispatcher.guards'
-import { evaluateCondition, type ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
+import {
+  evaluateCondition,
+  type ConditionContext,
+} from '@/lib/shared/workflows/condition.evaluator'
 import type { WorkflowGraph, WorkflowNode } from '@/lib/shared/workflows/graph'
 
 /** Read the stored graph defensively — a malformed/empty shape just
@@ -68,7 +73,8 @@ function humanizeType(type: string): string {
 }
 
 /** One trace row's shape. `outcome`: 'planned' = the walk passed through (or
- *  will act) here and continues; 'parked' = this is where a real run would
+ *  will act) here and continues. skipReason identifies an absent target.
+ *  'parked' = this is where a real run would
  *  stop and wait (a timer, an interactive block, or Quackback AI); 'end' = the walk
  *  terminates here (an unmatched condition/branch, or simply no successor). */
 export interface WorkflowPreviewTraceEntry {
@@ -76,6 +82,13 @@ export interface WorkflowPreviewTraceEntry {
   kind: string
   summary: string
   outcome: 'planned' | 'parked' | 'end'
+  skipReason?: WorkflowSkipReason
+}
+
+const skipSummaries: Record<WorkflowSkipReason, string> = {
+  'ticket_skipped:no_ticket': 'Skipped: this conversation has no ticket',
+  'assignment_skipped:missing_agent': 'Skipped: this teammate is no longer here',
+  'assignment_skipped:missing_team': 'Skipped: this team no longer exists',
 }
 
 /** A node's fresh-visit summary + whether it parks — the first-visit-only
@@ -123,7 +136,8 @@ const MAX_PREVIEW_STEPS = 500
 function traceWalk(
   graph: WorkflowGraph,
   ctx: ConditionContext
-): { trace: WorkflowPreviewTraceEntry[]; finalStatus: 'completed' | 'waiting' | 'halted' } {
+): Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'> {
+  let hasTicket = !!ctx.ticket
   const trace: WorkflowPreviewTraceEntry[] = []
   const visited = new Set<string>()
   let node: WorkflowNode | undefined = graph.nodes.find((n) => n.type === 'trigger')
@@ -176,7 +190,17 @@ function traceWalk(
     }
 
     const next = successorId(graph, node.id)
-    trace.push({ nodeId: node.id, kind: node.type, summary, outcome: next ? 'planned' : 'end' })
+    const action = node.type === 'action' ? node.action : null
+    const skip =
+      action && !hasTicket && needsTicket(action) ? 'ticket_skipped:no_ticket' : undefined
+    if (action?.type === 'convert_to_ticket') hasTicket = true
+    trace.push({
+      nodeId: node.id,
+      kind: node.type,
+      summary,
+      outcome: next ? 'planned' : 'end',
+      ...(skip ? { skipReason: skip } : {}),
+    })
     node = nextNode(graph, next)
   }
 
@@ -217,7 +241,21 @@ export async function previewWorkflow(input: {
   const audienceConfigured = audience !== undefined && audience !== null
   const audienceMatched = audienceAllows(workflow, ctx)
 
-  const { trace, finalStatus } = traceWalk(readGraph(workflow.graph), ctx)
+  const graph = readGraph(workflow.graph)
+  const { trace, finalStatus } = traceWalk(graph, ctx)
+  const rows = new Map(trace.map((row) => [row.nodeId, row]))
+  const path = graph.nodes.filter((node) => rows.has(node.id))
+  const missing = new Set(await missingAssignmentIds(path))
+  for (const node of path) {
+    if (node.type !== 'action') continue
+    const row = rows.get(node.id)!
+    const { action } = node
+    if (action.type === 'assign_agent' && missing.has(action.principalId))
+      row.skipReason = 'assignment_skipped:missing_agent'
+    if (action.type === 'assign_team' && missing.has(action.teamId))
+      row.skipReason = 'assignment_skipped:missing_team'
+    if (row.skipReason) row.summary = skipSummaries[row.skipReason]
+  }
 
   return {
     workflowId: workflow.id,

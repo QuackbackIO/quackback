@@ -14,7 +14,6 @@ import {
   db,
   eq,
   and,
-  ne,
   or,
   ilike,
   inArray,
@@ -31,16 +30,14 @@ import {
   userTagAssignments,
   visitorDevices,
 } from '@/lib/server/db'
+import { withRemovalLocks } from './user-removal-locks'
 import { buildCountCondition, leadEngagementWhere } from './directory-activity'
 import { fetchSegmentsForPrincipals } from './directory-segments'
 import { directoryCounts } from './directory-counts'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, SegmentId, UserTagId } from '@quackback/ids'
-import {
-  DELETED_USER_PRINCIPAL_ID,
-  reattributeAuthoredContent,
-} from '@/lib/server/domains/principals/principal-reattribute'
+import { reattributeAuthoredContent } from '@/lib/server/domains/principals/principal-reattribute'
 import { ForbiddenError, NotFoundError, InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
@@ -72,7 +69,10 @@ export async function listPortalUsers(
   // Reject a restricted filter even for counts. Dropping it would silently
   // widen a filtered download to everyone in the directory.
   if (!showSegments && params.segmentIds?.length) {
-    throw new ForbiddenError('SEGMENT_VIEW_REQUIRED', 'Viewing segments requires segment.view')
+    throw new ForbiddenError(
+      'SEGMENT_VIEW_REQUIRED',
+      'Viewing segments requires segment.view'
+    ).requiring({ permission: PERMISSIONS.SEGMENT_VIEW })
   }
   try {
     const {
@@ -406,45 +406,14 @@ export async function listPortalUsers(
  */
 export async function removePortalUser(principalId: PrincipalId): Promise<void> {
   try {
-    const existingPrincipal = await db.query.principal.findFirst({
-      where: and(
-        eq(principal.id, principalId),
-        eq(principal.role, 'user'),
-        // The placeholder shares role='user' but is not a person. Removing it
-        // would re-attribute its content to itself and then strand every
-        // earlier removal's content on a deleted row.
-        ne(principal.id, DELETED_USER_PRINCIPAL_ID)
-      ),
-    })
-
-    if (!existingPrincipal) {
-      throw new NotFoundError(
-        'USER_NOT_FOUND',
-        `Portal user with principal ID ${principalId} not found`
-      )
-    }
-
-    const userId = existingPrincipal.userId
-
-    await db.transaction(async (tx) => {
-      // A former teammate's test customer and its test data go first: its
-      // threads and ideas hold RESTRICT references the cascade cannot clear.
-      const { purgeTestCustomerOf } = await import('@/lib/server/test-customer')
-      await purgeTestCustomerOf(tx, principalId)
-      // A former teammate's API keys act for them; revoke them before the
-      // delete below detaches the keys from their creator.
-      const { revokeApiKeysCreatedBy } =
-        await import('@/lib/server/domains/principals/principal.factory')
-      await revokeApiKeysCreatedBy(tx, principalId)
-      // Clear the visitor email while the conversations still name this
-      // person: re-attribution moves them to the placeholder.
-      await tx
-        .update(conversations)
-        .set({ visitorEmail: null })
-        .where(eq(conversations.visitorPrincipalId, principalId))
-      await reattributeAuthoredContent(tx, principalId)
-      if (userId) {
-        await tx.delete(session).where(eq(session.userId, userId))
+    const [{ purgeTestCustomerOf }, { revokeApiKeysCreatedBy }] = await Promise.all([
+      import('@/lib/server/test-customer'),
+      import('@/lib/server/domains/principals/principal.factory'),
+    ])
+    const userId = await withRemovalLocks(principalId, async (tx, person) => {
+      // Verification and password reset update the account before they clear
+      // sessions. Take the same lock here, then revoke sessions after the wait.
+      if (person.userId) {
         // Release widget identity keys so a later ssoToken with this `sub`
         // cannot resolve the husk. Email stays for a same-address portal re-join.
         await tx
@@ -454,7 +423,24 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
             metadata: sql`(coalesce(nullif(${user.metadata}, ''), '{}')::jsonb - ${EXTERNAL_ID_KEY}::text)::text`,
             updatedAt: new Date(),
           })
-          .where(eq(user.id, userId))
+          .where(eq(user.id, person.userId))
+      }
+
+      // A former teammate's test customer and its test data go first: its
+      // threads and ideas hold RESTRICT references the cascade cannot clear.
+      await purgeTestCustomerOf(tx, principalId)
+      // A former teammate's API keys act for them; revoke them before the
+      // delete below detaches the keys from their creator.
+      await revokeApiKeysCreatedBy(tx, principalId)
+      // Clear the visitor email while the conversations still name this
+      // person: re-attribution moves them to the placeholder.
+      await tx
+        .update(conversations)
+        .set({ visitorEmail: null })
+        .where(eq(conversations.visitorPrincipalId, principalId))
+      await reattributeAuthoredContent(tx, principalId)
+      if (person.userId) {
+        await tx.delete(session).where(eq(session.userId, person.userId))
       }
       // Their votes cascade away with the principal; the stored counts on the
       // posts they voted on drop with them.
@@ -462,6 +448,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
       // Delete principal record (user record is retained; the FK cascades the
       // other way, from user to principal)
       await tx.delete(principal).where(eq(principal.id, principalId))
+      return person.userId
     })
 
     if (userId) {

@@ -150,8 +150,10 @@ vi.mock('@/lib/server/cache', () => ({
   cacheDel: hoisted.mockCacheDel,
 }))
 
+vi.mock('@/lib/server/domains/roles/role-write-lock', () => ({ lockTeamRoles: vi.fn() }))
 vi.mock('@/lib/server/domains/principals/seat-limit', () => ({
   enforceSeatLimit: hoisted.mockEnforceSeatLimit,
+  lockSeatLedger: vi.fn(),
 }))
 
 /** What happened, in order: the transaction's commit and the scope signal. */
@@ -622,7 +624,7 @@ describe('acceptInvitationFn — seat cap', () => {
   })
 
   it('does not re-check the cap when the invitee is already a seated teammate', async () => {
-    hoisted.mockDbQuery.principal.findFirst.mockResolvedValue({
+    hoisted.mockTxQuery.principal.findFirst.mockResolvedValue({
       id: 'principal_1',
       role: 'member',
     })
@@ -634,7 +636,7 @@ describe('acceptInvitationFn — seat cap', () => {
   })
 
   it('checks the cap inside the claim transaction when a portal user would become a teammate', async () => {
-    hoisted.mockDbQuery.principal.findFirst.mockResolvedValue({
+    hoisted.mockTxQuery.principal.findFirst.mockResolvedValue({
       id: 'principal_1',
       role: 'user',
     })

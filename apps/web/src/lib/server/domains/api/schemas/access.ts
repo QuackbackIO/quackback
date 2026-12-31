@@ -91,8 +91,11 @@ resource('/roles/{roleId}', 'Access', {
   },
   delete: {
     summary: 'Delete a custom role and optionally reassign its holders',
-    description: write,
+    description:
+      write +
+      ' The API returns 402 if a member would gain a locked custom role. Choose a built-in role other than Owner.',
     body: deleteRoleBody,
+    errors: { 402: limitResponse(CustomRoleLockedErrorSchema) },
     data: removed.extend({ reassignedCount: z.number() }),
   },
 })

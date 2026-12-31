@@ -6,6 +6,18 @@
 import { ensureTypeId, isValidTypeId, type IdPrefix } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 
+export function readIdempotencyKey(request: Request): string | undefined {
+  const key = request.headers.get('Idempotency-Key')
+  if (key === null) return undefined
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'Idempotency-Key must contain 1 to 128 characters from A-Z, a-z, 0-9, . _ : -'
+    )
+  }
+  return key
+}
+
 /**
  * The request body parsed as JSON, or undefined when there is no body (the
  * route's schema then says what was missing).
@@ -45,6 +57,14 @@ export function parseKeysetCursor<P extends IdPrefix>(value: string | null | und
   return ensureTypeId(value, prefix)
 }
 
+export function parseStrictCursor(url: URL): boolean {
+  const raw = url.searchParams.get('strictCursor')
+  if (raw !== null && raw !== 'true' && raw !== 'false') {
+    throw new ValidationError('VALIDATION_ERROR', 'strictCursor must be true or false')
+  }
+  return raw === 'true'
+}
+
 /** Existing REST consumers recover by restarting. Appending clients can
  * explicitly opt into a 400 if the original page can no longer be resumed. */
 export function parseListCursor<T extends string = string>(
@@ -52,11 +72,7 @@ export function parseListCursor<T extends string = string>(
   prefix: IdPrefix,
   name = 'cursor'
 ) {
-  const raw = url.searchParams.get('strictCursor')
-  if (raw !== null && raw !== 'true' && raw !== 'false') {
-    throw new ValidationError('VALIDATION_ERROR', 'strictCursor must be true or false')
-  }
-  const strictCursor = raw === 'true'
+  const strictCursor = parseStrictCursor(url)
   const value = parseCursor(url, name)
   if (!value) return { cursor: undefined, strictCursor }
   if (!isValidTypeId(value, prefix)) {

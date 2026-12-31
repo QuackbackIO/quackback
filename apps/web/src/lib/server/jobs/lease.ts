@@ -89,6 +89,8 @@ export interface LeaseClaimGroupInput {
    * simply absent from this object and is not visited.
    */
   groups: Readonly<Record<string, { limit: number; leaseMs: number }>>
+  /** When set, share at most this many claims in group order, one per round. */
+  totalLimit?: number
   /** Stable per-process identity, written to `locked_by`. */
   workerId: string
   /** Columns to return, qualified with the `j` alias. */
@@ -189,33 +191,64 @@ export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
   const extra = input.where ? sql` AND (${input.where})` : sql``
   const spec = JSON.stringify(
     Object.fromEntries(
-      Object.entries(input.groups).map(([group, g]) => [
+      Object.entries(input.groups).map(([group, g], position) => [
         group,
-        { limit: g.limit, leaseSecs: g.leaseMs / 1000 },
+        { limit: g.limit, leaseSecs: g.leaseMs / 1000, position },
       ])
     )
   )
-  return sql`
-    WITH spec AS (
-      SELECT key AS grp,
-             (value->>'limit')::int AS lim,
-             (value->>'leaseSecs')::numeric AS lease_secs
-      FROM jsonb_each(${spec}::jsonb)
-    ),
+  // Visit capped slots in round-robin order. Lock only the next job we
+  // will actually lease, so another poll can still take an unused queue's head.
+  // Give Postgres a known round count and an explicit limit on the update.
+  // Otherwise it can estimate thousands of claims and scan the whole queue.
+  const candidates =
+    input.totalLimit === undefined
+      ? sql`
     claimable AS (
       SELECT g.id, s.lease_secs
       FROM spec s
       CROSS JOIN LATERAL (
-        SELECT id
-        FROM ${table}
-        WHERE ${column} = s.grp
-          AND ${CLAIMABLE}
-          ${extra}
+        SELECT id FROM ${table}
+        WHERE ${column} = s.grp AND ${CLAIMABLE} ${extra}
         ORDER BY run_at, id
         LIMIT s.lim
         FOR UPDATE SKIP LOCKED
       ) g
-    )
+    )`
+      : sql`
+    slots AS MATERIALIZED (
+      SELECT row_number() OVER (ORDER BY round, pos) AS n, grp, lease_secs
+      FROM spec, generate_series(1, ${input.totalLimit}::int) AS round
+      WHERE round <= lim
+    ),
+    poll(n, ids, id, lease_secs) AS (
+      SELECT 0::bigint, ARRAY[]::bigint[], NULL::bigint, NULL::numeric
+      UNION ALL
+      SELECT s.n, CASE WHEN g.id IS NULL THEN p.ids ELSE p.ids || g.id END, g.id, s.lease_secs
+      FROM poll p
+      JOIN slots s ON s.n = p.n + 1
+      LEFT JOIN LATERAL (
+        SELECT id FROM ${table}
+        WHERE ${column} = s.grp AND ${CLAIMABLE} ${extra}
+          AND id <> ALL(p.ids)
+        ORDER BY run_at, id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      ) g ON true
+      WHERE cardinality(p.ids) < ${input.totalLimit}
+    ),
+    claimable AS (
+      SELECT id, lease_secs FROM poll WHERE id IS NOT NULL LIMIT ${input.totalLimit}
+    )`
+  return sql`
+    WITH RECURSIVE spec AS (
+      SELECT key AS grp,
+             (value->>'position')::int AS pos,
+             (value->>'limit')::int AS lim,
+             (value->>'leaseSecs')::numeric AS lease_secs
+      FROM jsonb_each(${spec}::jsonb)
+    ),
+    ${candidates}
     ${leaseStamp(
       input.table,
       sql`now() + make_interval(secs => c.lease_secs)`,

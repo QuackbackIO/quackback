@@ -95,6 +95,14 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.workflowSubject',
     defaultMessage: 'Choose a workflow for conversations.',
   },
+  WORKFLOW_OPTION_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowOptionRequired',
+    defaultMessage: 'Choose an option for {field} or use “is empty”.',
+  },
+  WORKFLOW_SETUP_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowSetupRequired',
+    defaultMessage: 'A step is missing a required selection.',
+  },
   WORKFLOW_VERSION_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.workflowVersionNotFound',
     defaultMessage: 'Version not found',
@@ -212,9 +220,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.connectorDuplicateSlug',
     defaultMessage: 'Another connector already uses a similar name. Choose a distinct name.',
   },
-  CONNECTOR_OAUTH_READY: {
-    id: 'admin.shell.errorNotice.code.connectorOauthReady',
-    defaultMessage: 'This connector is already authorized.',
+  CONNECTOR_REGISTRATION_UNSUPPORTED: {
+    id: 'admin.shell.errorNotice.code.connectorRegistrationUnsupported',
+    defaultMessage:
+      'This server does not let apps register automatically. If it offers an access token, connect with a bearer token instead.',
   },
   CONNECTOR_URL_REJECTED: {
     id: 'admin.shell.errorNotice.code.connectorUrlRejected',
@@ -545,6 +554,7 @@ export const ERROR_CODE_VALUE_NAMES = [
   'host',
   'organization',
   'repository',
+  'field',
 ] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES

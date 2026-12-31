@@ -1,15 +1,16 @@
-import { checkCursorAnchor } from '@/lib/server/pagination'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { decodeOffsetCursor, encodeCursor } from './responses'
 
 /**
  * Start at zero or resume an old unanchored offset. On continuation,
  * include the last row from the previous page in the same query. If it moved
  * or disappeared, continuing by offset could miss or repeat an entry.
- * An anchored cursor is always strict. Clients must restart the list on INVALID_CURSOR.
+ * With strictCursor the client gets INVALID_CURSOR and restarts the list.
+ * Without it the page continues at the same offset, as it always has.
  * This checks page boundaries only. The underlying collection remains live.
  */
 export async function readOffsetPage<T>(
-  { cursor, limit }: { cursor?: string; limit: number },
+  { cursor, limit, strictCursor }: { cursor?: string; limit: number } & CursorPolicy,
   list: (page: { offset: number; limit: number }) => Promise<{
     items: T[]
     hasMore: boolean
@@ -22,7 +23,7 @@ export async function readOffsetPage<T>(
   const result = await list({ offset: offset - overlap, limit: limit + overlap })
   if (anchor !== undefined) {
     const first = result.items[0]
-    checkCursorAnchor(first !== undefined && key(first) === anchor, { strictCursor: true })
+    checkCursorAnchor(first !== undefined && key(first) === anchor, { strictCursor })
   }
 
   const items = result.items.slice(overlap)

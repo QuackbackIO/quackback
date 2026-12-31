@@ -42,12 +42,14 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const createRoleFn = vi.fn().mockResolvedValue({ role: {}, droppedKeys: [] })
+const deleteRoleFn = vi.fn().mockResolvedValue({ reassignedCount: 0 })
+vi.mock('@/components/ui/select', () => import('./select-double'))
 const updateRoleFn = vi.fn().mockResolvedValue({})
 vi.mock('@/lib/server/functions/roles', () => ({
   listRolesFn: vi.fn(),
   createRoleFn: (args: unknown) => createRoleFn(args),
   updateRoleFn: (args: unknown) => updateRoleFn(args),
-  deleteRoleFn: vi.fn().mockResolvedValue({ reassignedCount: 0 }),
+  deleteRoleFn: (args: unknown) => deleteRoleFn(args),
 }))
 
 // The editor's ceiling: everything except billing.manage (an Admin-grade editor).
@@ -79,10 +81,10 @@ const OWNER_PRESET = {
   newPermissionKeys: [],
 }
 
-function renderEditor(roleId = CUSTOM_ROLE.id) {
+function renderEditor(roleId = CUSTOM_ROLE.id, roles = [OWNER_PRESET, CUSTOM_ROLE]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['settings', 'roles'], {
-    roles: [OWNER_PRESET, CUSTOM_ROLE],
+    roles,
     maxCustomRoles: null,
   })
   return render(
@@ -114,6 +116,43 @@ beforeEach(() => {
 })
 
 describe('RoleEditor', () => {
+  it('guides a refused reassignment to a built-in role and lets the admin retry', async () => {
+    const target = { ...CUSTOM_ROLE, id: 'role_other', name: 'Triage' }
+    const contributor = {
+      ...OWNER_PRESET,
+      id: 'role_preset',
+      key: 'contributor',
+      name: 'Contributor',
+    }
+    deleteRoleFn.mockRejectedValueOnce(
+      Object.assign(new Error('server detail'), { code: 'CUSTOM_ROLES_LOCKED', statusCode: 402 })
+    )
+    renderEditor(CUSTOM_ROLE.id, [
+      OWNER_PRESET,
+      { ...CUSTOM_ROLE, memberCount: 1 },
+      target,
+      contributor,
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Delete role' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const select = dialog.getByRole('combobox', { name: 'Reassign members to' })
+    expect(dialog.getByRole('group', { name: 'Built-in roles' }).textContent).toBe('Contributor')
+    expect(dialog.getByRole('group', { name: 'Custom roles' }).textContent).toBe('Triage')
+    const submit = dialog.getByRole('button', { name: 'Delete role' })
+    expect(dialog.queryByRole('option', { name: 'Owner' })).toBeNull()
+    fireEvent.change(select, { target: { value: target.id } })
+    fireEvent.click(submit)
+    expect((await dialog.findByRole('alert')).textContent).toContain('Choose a built-in role.')
+    expect(navigate).not.toHaveBeenCalled()
+    fireEvent.change(select, { target: { value: contributor.id } })
+    await waitFor(() => expect(dialog.queryByRole('alert')).toBeNull())
+    fireEvent.click(submit)
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+    expect(deleteRoleFn).toHaveBeenLastCalledWith({
+      data: { roleId: CUSTOM_ROLE.id, reassignToRoleId: contributor.id },
+    })
+  })
+
   it('renders category groups and the granted count', () => {
     renderEditor()
     expect(screen.getAllByText(/of \d+ granted/)[0]).toBeTruthy()

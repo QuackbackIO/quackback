@@ -21,9 +21,6 @@ import {
   db,
   apiKeys,
   principal,
-  principalRoleAssignments,
-  roles,
-  session,
   user,
   eq,
   ne,
@@ -38,11 +35,12 @@ import {
 } from '@/lib/server/db'
 import { generateId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { isTeamMember, type Role, type PrincipalType } from '@/lib/shared/roles'
-import { presetForLegacyRole } from '@/lib/shared/permissions'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { addPrincipalToDefaultTeam } from '@/lib/server/domains/teams'
 import { ForbiddenError } from '@/lib/shared/errors'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
+import { assertMemberEdit, reconcileWorkspaceAssignment } from './workspace-assignment'
 import { enqueueMembershipSync } from './membership-sync'
 import { publishInboxScopeChanged } from '@/lib/server/realtime/inbox-scope-invalidate'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
@@ -265,6 +263,8 @@ async function resolveUserId(
 }
 
 export interface SetRoleResult {
+  /** The role read under the row lock, for audit records. */
+  previousRole?: string
   /** User-keyed cache entries for a caller inside a transaction to bust on commit. */
   cacheKeysToBust: readonly string[]
   /**
@@ -275,6 +275,8 @@ export interface SetRoleResult {
 }
 
 export interface SetRoleOpts extends MutateOpts {
+  /** An edit may only change an existing teammate, never admit a new one. */
+  memberEdit?: { granterRole?: Role | null; lockedRoleError: Error | null }
   /**
    * Workspace-wide role assignment to write alongside the role column, for
    * callers granting something the legacy mapping can't express (a custom
@@ -330,8 +332,10 @@ export async function setPrincipalRole(
 
   const exec = opts.executor ?? db
   let current: { type?: string | null; role?: string | null } | undefined
+  if (typeof exec.execute === 'function') {
+    await lockTeamRoles(exec)
+  }
   if (role !== 'admin' && typeof exec.execute === 'function') {
-    await exec.execute(sql`SELECT pg_advisory_xact_lock(7061636)`)
     current = await exec.query.principal.findFirst({ where: refWhere(ref) })
     if (current?.type === 'user' && current.role === 'admin') {
       const [row] = await exec
@@ -378,6 +382,9 @@ export async function setPrincipalRole(
   }
   if (target?.type === 'support' || current?.type === 'support') {
     throw new ForbiddenError('SUPPORT_PRINCIPAL', 'Cannot change the role of a support principal')
+  }
+  if (reconcilable && opts.memberEdit) {
+    await assertMemberEdit(exec, target, opts.memberEdit, opts.assignRoleId)
   }
   await exec.update(principal).set({ role }).where(whereClause)
   // Reconcile only when the role actually changed or an explicit assignment
@@ -429,7 +436,11 @@ export async function setPrincipalRole(
   if (type === 'user') keys.push(CACHE_KEYS.PLAN_LIMITS_INPUTS)
   if (!opts.executor) for (const k of keys) await cacheDel(k)
   const scopeChanged = target !== undefined && (target.role !== role || reassign)
-  return { cacheKeysToBust: keys, scopeChangedFor: scopeChanged ? target?.id : undefined }
+  return {
+    previousRole: target?.role,
+    cacheKeysToBust: keys,
+    scopeChangedFor: scopeChanged ? target?.id : undefined,
+  }
 }
 
 /**
@@ -456,6 +467,29 @@ async function clearBlockOnJoiningTeam(
   })
 }
 
+/** A legacy key can point at its creator instead of a service principal of its own. */
+export async function demoteApiKeyPrincipal(
+  key: Pick<typeof apiKeys.$inferSelect, 'id' | 'principalId' | 'createdById'>,
+  executor?: Executor
+): Promise<void> {
+  if (key.principalId === key.createdById) return
+  const service = await (executor ?? db).query.principal.findFirst({
+    columns: { userId: true },
+    where: and(
+      eq(principal.id, key.principalId),
+      eq(principal.type, 'service'),
+      sql`${principal.serviceMetadata}->>'kind' = 'api_key'`,
+      sql`${principal.serviceMetadata}->>'apiKeyId' = ${key.id}`
+    ),
+  })
+  if (!service) return
+  await setPrincipalRole({ principalId: key.principalId }, 'user', {
+    executor,
+    knownUserId: service.userId,
+    guards: { onlyType: 'service' },
+  })
+}
+
 /**
  * Revoke every live personal key a principal created, inside the caller's
  * executor, and downgrade each key's service principal as revoking a key does.
@@ -477,61 +511,12 @@ export async function revokeApiKeysCreatedBy(
         isNull(apiKeys.revokedAt)
       )
     )
-    .returning({ principalId: apiKeys.principalId })
-  for (const key of revoked) {
-    // A legacy key backed by the creator's own principal goes with that principal.
-    if (key.principalId === creatorId) continue
-    await setPrincipalRole({ principalId: key.principalId }, 'user', { executor: exec })
-  }
-}
-
-/**
- * Mirror the legacy role column into principal_role_assignments (workspace-wide
- * rows only; team-scoped grants are never touched). The assignment is what
- * permissionsForPrincipal reads first, so a role write that skipped this would
- * leave the old grant live: a demoted or removed teammate keeping Owner
- * permissions through every requireAuth gate.
- */
-async function reconcileWorkspaceAssignment(
-  exec: Executor,
-  principalId: PrincipalId,
-  role: Role,
-  assignRoleId?: RoleId,
-  assignGrantedBy?: PrincipalId
-): Promise<void> {
-  await exec
-    .delete(principalRoleAssignments)
-    .where(
-      and(
-        eq(principalRoleAssignments.principalId, principalId),
-        isNull(principalRoleAssignments.teamId)
-      )
-    )
-
-  let roleId: RoleId | null = assignRoleId ?? null
-  if (!roleId) {
-    const presetKey = presetForLegacyRole(role)
-    if (!presetKey) return
-    const [preset] = await exec
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.key, presetKey))
-      .limit(1)
-    // No seeded preset row (pre-seed environment): leave zero assignments and
-    // let resolution fall back to the legacy preset expansion.
-    if (!preset) return
-    roleId = preset.id
-  }
-  await exec
-    .insert(principalRoleAssignments)
-    .values({
-      principalId,
-      roleId,
-      // Only explicit grants record a grantor; preset reconciles stay NULL so
-      // the seed heal keeps owning them.
-      grantedByPrincipalId: assignRoleId != null ? (assignGrantedBy ?? null) : null,
+    .returning({
+      id: apiKeys.id,
+      principalId: apiKeys.principalId,
+      createdById: apiKeys.createdById,
     })
-    .onConflictDoNothing()
+  for (const key of revoked) await demoteApiKeyPrincipal(key, exec)
 }
 
 // ---------------------------------------------- profile / type mutation ---
@@ -564,9 +549,9 @@ export async function updatePrincipalFields(
 // -------------------------------------------------------- identity teardown ---
 
 /**
- * Delete a merged or absorbed identity: principal first (it references
- * user_id), then any remaining sessions and the user row. `principalId` is
- * optional because an absorbed signup may never have received a principal.
+ * Delete the principal before its account. A signup may not have a principal.
+ * The session FK cascades on account deletion, so the database locks the
+ * account before its sessions, in the same order as email verification.
  *
  * The caller owns re-pointing that principal's activity BEFORE this runs
  * (repointPrincipalActivity in principal-repoint.ts); a missed re-point either
@@ -579,10 +564,7 @@ export async function deleteAnonymousIdentity(
   if (ref.principalId) {
     await exec.delete(principal).where(eq(principal.id, ref.principalId))
   }
-  await Promise.all([
-    exec.delete(session).where(eq(session.userId, ref.userId)),
-    exec.delete(user).where(eq(user.id, ref.userId)),
-  ])
+  await exec.delete(user).where(eq(user.id, ref.userId))
 }
 
 // -------------------------------------------- back-compat profile wrappers ---

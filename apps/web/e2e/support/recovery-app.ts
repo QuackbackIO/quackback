@@ -15,6 +15,7 @@ const env = supportEnv()
 /** Dedicated local production server. Only ever signal our own child. */
 export class RecoveryApp {
   private child?: ChildProcess
+  private replicaPort?: number
   private readonly manualWorkflowSweep: boolean
   private readonly baseline = isolatedSettingsBaseline()
 
@@ -48,11 +49,39 @@ export class RecoveryApp {
 
   private cleanup = () => this.child?.kill('SIGKILL')
 
+  /** Run a second real consumer against this test's database. A single
+   * process takes only one workflow dispatch job at a time. */
+  async withReplica(request: APIRequestContext, exercise: () => Promise<void>) {
+    this.checkRunning()
+    const probe = createServer()
+    probe.listen(0, '127.0.0.1')
+    await once(probe, 'listening')
+    const address = probe.address()
+    await new Promise<void>((done) => probe.close(() => done()))
+    if (!address || typeof address === 'string') throw new Error('Missing replica port')
+    const replica = new RecoveryApp({ manualWorkflowSweep: this.manualWorkflowSweep })
+    replica.replicaPort = address.port
+    process.on('exit', replica.cleanup)
+    try {
+      await replica.start(request)
+      await exercise()
+    } finally {
+      process.off('exit', replica.cleanup)
+      if (replica.child) await replica.crash()
+    }
+  }
+
   async start(
     request: APIRequestContext,
     opts?: {
       /** Only for an explicit local upgrade test. The next start uses this checkout again. */
       previousWebRoot?: string
+      /** Use a hard limit across all queues during the saturation check. */
+      maxJobs?: number
+      /** Fix the number of connections for tests that hold database locks. */
+      dbPoolMax?: number
+      gateMessageWrites?: boolean
+      defaultPolling?: boolean
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
       pauseWaits?: boolean
@@ -83,46 +112,82 @@ export class RecoveryApp {
     const webRoot = opts?.previousWebRoot ?? root
     const log = openSync(resolve(SUPPORT_RUN_DIR, 'app.log'), 'a')
     try {
-      this.child = spawn('bun', ['--no-env-file', resolve(webRoot, '.output/server/index.mjs')], {
-        cwd: webRoot,
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          ...env.app,
-          ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
-          JOB_REAP_INTERVAL_MS: '500',
-          JOB_POLL_INTERVAL_MS: '100',
-        },
-        stdio: ['ignore', log, log],
-      })
+      const preload = opts?.gateMessageWrites
+        ? ['--preload', resolve(root, 'e2e/support/before-chat-lock.ts')]
+        : []
+      this.child = spawn(
+        'bun',
+        ['--no-env-file', ...preload, resolve(webRoot, '.output/server/index.mjs')],
+        {
+          cwd: webRoot,
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            ...env.app,
+            ...(this.replicaPort ? { PORT: String(this.replicaPort) } : {}),
+            ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
+            ...(opts?.maxJobs ? { JOB_MAX_CONCURRENCY: String(opts.maxJobs) } : {}),
+            ...(opts?.dbPoolMax ? { DB_POOL_MAX: String(opts.dbPoolMax) } : {}),
+            JOB_REAP_INTERVAL_MS: '500',
+            ...(!opts?.defaultPolling ? { JOB_POLL_INTERVAL_MS: '100' } : {}),
+          },
+          stdio: ['ignore', log, log],
+        }
+      )
       await once(this.child, 'spawn')
+    } catch (error) {
+      this.child = undefined
+      throw error
     } finally {
       closeSync(log)
     }
-    await expect
-      .poll(
-        async () => {
-          this.checkRunning()
-          // A browser journey can outlast the health probe’s keep-alive.
-          // Never reuse that idle socket for a non-idempotent sweep request.
-          const ready = await request
-            .get('/api/health/ready', {
-              timeout: 2_000,
-              headers: { Connection: 'close' },
-            })
-            .catch(() => null)
-          return ready?.status()
-        },
-        { timeout: 30_000, message: 'production server to become ready' }
-      )
-      .toBe(200)
+
+    const child = this.child
+    const exited = once(child, 'exit')
+    const url = this.replicaPort
+      ? `http://acme.localhost:${this.replicaPort}/api/health/ready`
+      : '/api/health/ready'
+    try {
+      await expect
+        .poll(
+          async () => {
+            this.checkRunning()
+            const probe = request
+              .get(url, { timeout: 2_000, headers: { connection: 'close' } })
+              .then(
+                (response) => response.status(),
+                (error: Error) => error.message.split('\n')[0]
+              )
+            const status = await Promise.race([probe, exited])
+            this.checkRunning()
+            return status
+          },
+          {
+            timeout: 60_000,
+            intervals: [100, 250, 500],
+            message: `Waiting for ${url} (pid ${child.pid}). Check e2e/.auth/support/app.log`,
+          }
+        )
+        .toBe(200)
+    } catch (error) {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL')
+        await exited
+      }
+      this.child = undefined
+      throw error
+    }
   }
 
   private checkRunning() {
-    if (!this.child || this.child.exitCode !== null || this.child.signalCode !== null) {
-      throw new Error('Support server exited unexpectedly. Check e2e/.auth/support/app.log')
+    const child = this.child
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      const reason = child ? (child.signalCode ?? `code ${child.exitCode}`) : 'no child'
+      throw new Error(
+        `Support server exited unexpectedly (${reason}). Check e2e/.auth/support/app.log`
+      )
     }
-    return this.child
+    return child
   }
 
   /** No graceful draining, shutdown handler or opportunity to acknowledge work. */

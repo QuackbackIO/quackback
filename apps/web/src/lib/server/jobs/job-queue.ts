@@ -72,7 +72,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { sql, type SQL } from 'drizzle-orm'
-import { generateId } from '@quackback/ids'
+import { generateId, type TypeId } from '@quackback/ids'
 import { db } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
@@ -176,6 +176,8 @@ export async function nextPendingJobAt(): Promise<Date | null> {
 
 export interface EnqueueJobInput {
   queue: string
+  /** Preallocated when the producer needs to record the original job's identity. */
+  jobId?: TypeId<'job'>
   payload?: Record<string, unknown>
   /**
    * Idempotency handle, unique per queue across every status. A second enqueue
@@ -319,7 +321,7 @@ function asDate(value: Date | string): Date {
  * workspace's scope, at which point you are writing into its own database.
  */
 export async function enqueueJob(input: EnqueueJobInput): Promise<EnqueueJobResult> {
-  const jobId = generateId('job')
+  const jobId = input.jobId ?? generateId('job')
   const maxAttempts = input.maxAttempts ?? 1
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
@@ -409,7 +411,7 @@ export async function enqueueJobs(
       throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
     }
     return {
-      job_id: generateId('job'),
+      job_id: input.jobId ?? generateId('job'),
       queue: input.queue,
       dedupe_key: input.dedupeKey ?? null,
       payload: input.payload ?? {},
@@ -623,6 +625,8 @@ export async function claimById(jobId: string, leaseMs: number): Promise<Claimed
 
 export interface ClaimJobsInput {
   specs: readonly QueueClaimSpec[]
+  /** A tighter worker-wide limit shared across the eligible queues. */
+  totalLimit?: number
 }
 
 /**
@@ -653,6 +657,7 @@ export async function claimJobs(input: ClaimJobsInput): Promise<ClaimedJob[]> {
     leaseClaimGroupedSql({
       table: TABLE,
       groupColumn: 'queue',
+      totalLimit: input.totalLimit,
       // Narrow just the reserved poll. Check the cheap eventHookJobId
       // before reading a potentially large payload, and verify its type.
       where: runnable.some((s) => s.queue === 'events' && s.workflowOnly)
@@ -722,6 +727,19 @@ async function terminate(job: ClaimedJob, reason: string): Promise<void> {
  */
 export async function heartbeatJob(job: ClaimedJob, leaseMs: number): Promise<boolean> {
   const result = await db.execute(leaseHeartbeatSql(TABLE, job, leaseMs))
+  return getExecuteRows(result).length > 0
+}
+
+// Only a live lease on a retryable job can give back its claim.
+export async function rescheduleJob(job: ClaimedJob, runAt: Date): Promise<boolean> {
+  const result = await db.execute(sql`
+    UPDATE job_queue
+    SET status = 'pending', run_at = ${runAt.toISOString()}, attempts = attempts - 1,
+        lease_token = NULL, locked_until = NULL, locked_by = NULL, updated_at = now()
+    WHERE id = ${job.id} AND status = 'running' AND lease_token = ${job.leaseToken}
+      AND max_attempts > 1
+    RETURNING id
+  `)
   return getExecuteRows(result).length > 0
 }
 

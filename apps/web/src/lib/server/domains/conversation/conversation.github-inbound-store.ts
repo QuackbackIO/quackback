@@ -18,6 +18,7 @@ import {
   type ConversationMessageMetadata,
   type TiptapContent,
 } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { ChannelAccountId, ConversationId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -36,6 +37,7 @@ import type { ConversationAuthorInput } from './conversation.types'
 import { githubLoginsMatch } from '@/lib/server/domains/channels/github-thread'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
+import { settleConversationSnooze } from './conversation.sla'
 import { applyVisitorReopenStatus, isHeldInSpam } from './conversation.lifecycle'
 
 const log = logger.child({ component: 'github-channel-inbound' })
@@ -197,7 +199,6 @@ export async function appendGitHubComment(input: {
   const commentId = String(input.comment.id)
   const sender = await resolveGitHubSender(input.commenter)
   const { content, contentJson } = markdownBody(input.comment.body)
-  const now = new Date()
   const metadata: ConversationMessageMetadata = {
     source: 'github',
     githubCommentId: commentId,
@@ -210,12 +211,13 @@ export async function appendGitHubComment(input: {
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .limit(1)
+        .for('no key update')
       if (!existing) return { conversation: undefined, message: undefined, heldInSpam: false }
       const nextStatus = applyVisitorReopenStatus(existing.status, false, 'never')
       const [inserted] = await tx
         .insert(conversationMessages)
         .values({
+          createdAt: messageCreatedAt,
           conversationId: input.conversationId,
           principalId: sender.principalId,
           senderType: 'visitor',
@@ -231,13 +233,14 @@ export async function appendGitHubComment(input: {
           status: nextStatus,
           resolvedAt: nextStatus === 'closed' ? existing.resolvedAt : null,
           snoozedUntil: nextStatus === 'closed' ? existing.snoozedUntil : null,
-          waitingSince: nextStatus === 'closed' ? existing.waitingSince : now,
-          lastMessageAt: now,
+          waitingSince: nextStatus === 'closed' ? existing.waitingSince : inserted.createdAt,
+          lastMessageAt: inserted.createdAt,
           lastMessagePreview: (content || '').slice(0, 200),
-          updatedAt: now,
+          updatedAt: inserted.createdAt,
         })
         .where(eq(conversations.id, input.conversationId))
         .returning()
+      await settleConversationSnooze(tx, updated, existing.status, new Date())
       return { conversation: updated, message: inserted, heldInSpam: isHeldInSpam(existing) }
     })
 

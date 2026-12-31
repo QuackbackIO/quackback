@@ -15,6 +15,7 @@ import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import { cacheDel } from '@/lib/server/cache'
 import { logger } from '@/lib/server/logger'
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { assertTeamInvitesAllowed, forgetTeamInviteSend } from './team-invite-limit'
 import { mapWithConcurrency } from '@/lib/server/utils/concurrency'
 import {
@@ -272,6 +273,7 @@ export async function addTeamMembers(
     const invites = await mintTeamInvites(emails, (invite) => minted.push(invite))
     written = await db.transaction(async (tx) => {
       await lockSeatLedger(tx)
+      await lockTeamRoles(tx, input.roleId)
       assertEmailsInvitable(emails, await classifyInviteEmails(emails, tx), promoting)
       const retiredTokens = await retirePendingInvitesFor(
         tx,

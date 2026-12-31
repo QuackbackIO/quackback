@@ -2,6 +2,8 @@
 # in the working directory before running these steps on a Linux runner.
 # Set QUACKBACK_CLI_SHA256 from the trusted build and QUACKBACK_URL to
 # a workspace origin. Use a read-only key.
+# Keep the URL and key together in the same step. This pair selects the
+# workspace explicitly. An approved write with --yes cannot use a saved default.
 steps:
   - name: Install the pinned CLI artifact
     env:
@@ -9,7 +11,7 @@ steps:
     shell: bash
     run: |
       set -eu
-      archive=quackback-cli-0.1.0-preview.23.tgz
+      archive=quackback-cli-0.1.0-preview.24.tgz
       [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
       printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum --check --strict -
       npm install --prefix "$RUNNER_TEMP/qb" --offline --ignore-scripts --no-audit --no-fund \

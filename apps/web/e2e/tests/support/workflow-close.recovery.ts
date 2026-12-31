@@ -3,18 +3,24 @@
 import { toUuid, type ConversationId } from '@quackback/ids'
 import {
   doc,
+  emailConversation,
   fireWaitJobsNow,
+  markerChain,
   messagesOf,
+  runEventKinds,
   runsFor,
+  waitForDispatch,
   waitForRun,
   widgetStartConversation,
   withWorkflows,
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { emailLogForConversation, mailsMatching, mailText } from '../../support/email-journeys'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { fnOk } from '../../support/sla-csat'
+import { minutesFromNow, runSweep } from '../../support/sweeps'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(async ({ request }) => {
@@ -161,3 +167,71 @@ for (const phase of ['during the write', 'on a failed write', 'after confirmatio
     }
   })
 }
+
+// The email wording distinguishes an automatic close from a resolution.
+// This setting affects every conversation, so use the isolated server and its settings snapshot.
+test('WFL-46 the sweep sends one automatic close email for an abandoned prompt', async ({
+  request,
+  playwright,
+  newTeammate,
+  customerEmail,
+  marker,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    await fnOk(admin, 'updateWorkflowAbandonedAutoCloseFn', {
+      enabled: true,
+      waitMinutes: 1,
+      keepIfEmailCaptured: false,
+    })
+    const workflow: WorkflowSpec = {
+      name: marker,
+      triggerType: 'message.created',
+      class: 'customer_facing',
+      live: true,
+      graph: markerChain(marker, [
+        {
+          id: 'ask',
+          type: 'reply_buttons',
+          body: doc('Can we help?'),
+          options: [{ key: 'yes', label: 'Yes' }],
+          allowTyping: true,
+        },
+      ]),
+    }
+    await withWorkflows([workflow], async ([id]) => {
+      const chat = await emailConversation(request, customerEmail, marker)
+      const uuid = toUuid(chat as ConversationId)
+      await waitForDispatch(chat, 'message.created', 'succeeded', marker)
+      const run = await waitForRun(chat, id, 'waiting')
+      // As in the widget case, leave the prompt with no visitor messages.
+      const removed = await supportDb()`UPDATE conversation_messages SET deleted_at = now()
+        WHERE conversation_id = ${uuid} AND sender_type = 'visitor' RETURNING id`
+      expect(removed).toHaveLength(1)
+      await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(2) })
+      await waitForDispatch(chat, 'conversation.status_changed')
+      await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(3) })
+      expect(await snapshot(chat)).toEqual({ status: 'closed', events: 1 })
+      expect((await runsFor(chat, id)).map((r) => r.state)).toEqual(['interrupted'])
+      expect(await runEventKinds(run.id)).toEqual([
+        'started',
+        'block_sent',
+        'waiting',
+        'swept_expired',
+      ])
+      const sent = await pollFor('the closing email', async () => {
+        const rows = (await emailLogForConversation(uuid)).filter(
+          (r) => r.email_type === 'ConversationClosedEmail'
+        )
+        return rows.length ? rows : null
+      })
+      expect(sent).toMatchObject([{ status: 'sent', address: customerEmail }])
+      const emails = (await mailsMatching({ to: customerEmail })).map(mailText)
+      const closing = "This conversation was closed because we haven't heard back from you."
+      expect(emails.filter((body) => body.includes(closing))).toHaveLength(1)
+      expect(emails.join(' ')).not.toContain('marked this conversation as resolved')
+    })
+  } finally {
+    await admin.dispose()
+  }
+})

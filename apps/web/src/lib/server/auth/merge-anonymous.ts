@@ -16,10 +16,13 @@
  *   account.
  */
 import type { PrincipalId, UserId } from '@quackback/ids'
-import { db, account, session, user, principal, eq } from '@/lib/server/db'
+import { db, account, session, user, eq, inArray } from '@/lib/server/db'
 import { isTeamMember } from '@/lib/shared/roles'
 import { isTestCustomer } from '@/lib/server/test-data'
-import { repointPrincipalActivity } from '@/lib/server/domains/principals/principal-repoint'
+import {
+  lockMergePrincipals,
+  repointPrincipalActivity,
+} from '@/lib/server/domains/principals/principal-repoint'
 import {
   deleteAnonymousIdentity,
   updatePrincipalFields,
@@ -38,24 +41,30 @@ export interface MergeAnonymousParams {
   targetDisplayName: string
 }
 
-export async function mergeAnonymousToIdentified(params: MergeAnonymousParams): Promise<void> {
+/** True only if this call transferred the visitor and removed their old account. */
+export async function mergeAnonymousToIdentified(params: MergeAnonymousParams): Promise<boolean> {
   const { anonPrincipalId, targetPrincipalId, anonUserId, anonDisplayName, targetDisplayName } =
     params
 
   // A teammate's test customer is never folded into a real identity: its
   // threads and ideas would become real data.
-  if (await isTestCustomer(anonPrincipalId)) return
+  if (await isTestCustomer(anonPrincipalId)) return false
 
-  await db.transaction(async (tx) => {
-    const target = await tx.query.principal.findFirst({
-      where: eq(principal.id, targetPrincipalId),
-      columns: { role: true },
+  return db.transaction(async (tx) => {
+    const rows = await lockMergePrincipals(tx, {
+      principalIds: [anonPrincipalId, targetPrincipalId],
     })
+    const source = rows.find((row) => row.id === anonPrincipalId)
+    const target = rows.find((row) => row.id === targetPrincipalId)
+    // A removal or another sign-in may have finished while we waited.
+    // Never delete a visitor's account on the strength of a stale link.
+    if (!target || source?.type !== 'anonymous' || source.userId !== anonUserId) return false
     await repointPrincipalActivity(tx, anonPrincipalId, targetPrincipalId, {
       displayNames: { from: anonDisplayName || 'Anonymous', to: targetDisplayName },
-      skipBlockTransfer: isTeamMember(target?.role),
+      skipBlockTransfer: isTeamMember(target.role),
     })
     await deleteAnonymousIdentity({ principalId: anonPrincipalId, userId: anonUserId }, tx)
+    return true
   })
 }
 
@@ -90,6 +99,18 @@ export async function absorbSignupIntoAnonymous(
 
   let cacheKeysToBust: readonly string[] = []
   await db.transaction(async (tx) => {
+    // Verification locks a user before clearing sign-ins. Moving a session
+    // also locks the surviving user through its foreign key. Lock both people
+    // before either user, in a stable order, before touching any sign-ins.
+    const userIds = [anonUserId, newUserId]
+    await lockMergePrincipals(tx, { userIds })
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(inArray(user.id, userIds))
+      .orderBy(user.id)
+      .for('update')
+
     // Move account+session refs to the anon user (before deleting the new user)
     await Promise.all([
       tx.update(account).set({ userId: anonUserId }).where(eq(account.userId, newUserId)),
@@ -106,24 +127,22 @@ export async function absorbSignupIntoAnonymous(
     // Delete the new identity (frees the email for the anon user update)
     await deleteAnonymousIdentity({ principalId: newUserPrincipalId, userId: newUserId }, tx)
 
-    // Update the anon user with the real identity + upgrade the principal
-    const [, fieldResult] = await Promise.all([
-      tx
-        .update(user)
-        .set({
-          name: params.name,
-          email: params.email,
-          emailVerified: true,
-          isAnonymous: false,
-          image: params.image,
-        })
-        .where(eq(user.id, anonUserId)),
-      updatePrincipalFields(
-        { userId: anonUserId },
-        { type: 'user', displayName: params.displayName, avatarUrl: params.image },
-        { executor: tx }
-      ),
-    ])
+    // As in a signed-in profile edit, write the principal before the account.
+    const fieldResult = await updatePrincipalFields(
+      { userId: anonUserId },
+      { type: 'user', displayName: params.displayName, avatarUrl: params.image },
+      { executor: tx }
+    )
+    await tx
+      .update(user)
+      .set({
+        name: params.name,
+        email: params.email,
+        emailVerified: true,
+        isAnonymous: false,
+        image: params.image,
+      })
+      .where(eq(user.id, anonUserId))
     cacheKeysToBust = fieldResult.cacheKeysToBust
   })
 

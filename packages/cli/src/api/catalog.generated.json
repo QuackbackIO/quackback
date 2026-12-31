@@ -1471,6 +1471,15 @@
         "description": "Sort order"
       },
       {
+        "name": "strictCursor",
+        "in": "query",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "Return 400 INVALID_CURSOR when the list changed before this page. By default the page continues at the same position, so an item can repeat or be missed."
+      },
+      {
         "name": "cursor",
         "in": "query",
         "schema": {
@@ -3018,7 +3027,7 @@
   },
   "POST /conversations/{conversationId}/reply": {
     "summary": "Reply to a conversation",
-    "description": "Send an agent reply (visible to the visitor).",
+    "description": "Send an agent reply (visible to the visitor). With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "conversationId",
@@ -3028,6 +3037,17 @@
           "type": "string"
         },
         "description": "Conversation ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
@@ -3614,7 +3634,7 @@
   },
   "POST /tickets/{ticketId}/reply": {
     "summary": "Reply to a ticket",
-    "description": "Send a customer-visible agent reply on a ticket thread.",
+    "description": "Send a customer-visible agent reply on a ticket thread. With Idempotency-Key, retries by the same principal on this thread return the saved reply with status 201 for 24 hours. Changing the text or files sends a new reply, even with the same key.",
     "parameters": [
       {
         "name": "ticketId",
@@ -3624,6 +3644,17 @@
           "type": "string"
         },
         "description": "Ticket ID"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "description": "Reuse this key when retrying the same reply."
       }
     ],
     "body": {
@@ -7577,6 +7608,15 @@
         "description": "Monitor ID (status_component_...)"
       },
       {
+        "name": "strictCursor",
+        "in": "query",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "Return 400 INVALID_CURSOR when the list changed before this page. By default the page continues at the same position, so an item can repeat or be missed."
+      },
+      {
         "name": "cursor",
         "in": "query",
         "schema": {
@@ -9501,8 +9541,17 @@
     ],
     "result": "object"
   },
+  "DELETE /me/key": {
+    "summary": "Revoke the calling API key",
+    "description": "Revokes only the personal or workspace key used for this request. No scope or permission is required.",
+    "parameters": [],
+    "success": [
+      200
+    ],
+    "result": "object"
+  },
   "POST /imports/plans": {
-    "summary": "Stage a reviewed import for one hour",
+    "summary": "Stage a reviewed import for 24 hours",
     "description": "Requires settings.manage and write:settings, plus authority for the destination and each included field. The issuing principal must still have access. A plan ID is the reserved import run ID. Select up to 500 posts on one existing board, or draft articles in one category. Drafts also require help_center.manage and write:article, which includes read:article. The JSON body may be at most 4 MiB. Only the encrypted selection is staged.",
     "parameters": [],
     "body": {
@@ -10863,7 +10912,7 @@
   },
   "GET /settings/email/switches": {
     "summary": "List workspace email switches",
-    "description": "Returns every email the workspace sends, with whether it is on and whether the key may change it. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
+    "description": "Returns every email the workspace sends, with whether it is on and whether the key may change it. The support.workflow_message switch controls workflow messages and questions. It defaults to on. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
     "parameters": [],
     "success": [
       200
@@ -10971,289 +11020,6 @@
       200
     ],
     "result": "array"
-  },
-  "POST /billing/reviews": {
-    "summary": "Preview a subscription change for ten minutes. Prices are recurring list prices. Actual charges, credits and tax are calculated by the provider.",
-    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Refused with 409 BILLING_PENDING while an earlier change is being confirmed.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "workspaceId": {
-          "type": "string"
-        },
-        "selection": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "upgrade"
-                },
-                "planId": {
-                  "type": "string",
-                  "enum": [
-                    "pro",
-                    "business",
-                    "enterprise"
-                  ]
-                },
-                "billingPeriod": {
-                  "type": "string",
-                  "enum": [
-                    "annual",
-                    "monthly"
-                  ]
-                },
-                "brandingRemoval": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "action",
-                "planId",
-                "billingPeriod"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "switch"
-                },
-                "planId": {
-                  "type": "string",
-                  "enum": [
-                    "pro",
-                    "business",
-                    "enterprise"
-                  ]
-                },
-                "billingPeriod": {
-                  "type": "string",
-                  "enum": [
-                    "annual",
-                    "monthly"
-                  ]
-                },
-                "brandingRemoval": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "action",
-                "planId",
-                "billingPeriod"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "downgrade"
-                },
-                "planId": {
-                  "type": "string",
-                  "enum": [
-                    "pro",
-                    "business",
-                    "enterprise"
-                  ]
-                },
-                "billingPeriod": {
-                  "type": "string",
-                  "enum": [
-                    "annual",
-                    "monthly"
-                  ]
-                },
-                "brandingRemoval": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "action",
-                "planId",
-                "billingPeriod"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "cancel"
-                }
-              },
-              "required": [
-                "action"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "resume"
-                }
-              },
-              "required": [
-                "action"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "trial"
-                },
-                "planId": {
-                  "type": "string",
-                  "enum": [
-                    "pro",
-                    "business",
-                    "enterprise"
-                  ]
-                }
-              },
-              "required": [
-                "action",
-                "planId"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "portal"
-                },
-                "flow": {
-                  "type": "string",
-                  "enum": [
-                    "card",
-                    "details"
-                  ]
-                }
-              },
-              "required": [
-                "action",
-                "flow"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "branding"
-                },
-                "billingPeriod": {
-                  "type": "string",
-                  "enum": [
-                    "annual",
-                    "monthly"
-                  ]
-                }
-              },
-              "required": [
-                "action",
-                "billingPeriod"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "const": "branding-remove"
-                }
-              },
-              "required": [
-                "action"
-              ],
-              "additionalProperties": false
-            }
-          ],
-          "type": "object"
-        }
-      },
-      "required": [
-        "workspaceId",
-        "selection"
-      ],
-      "additionalProperties": false
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "GET /billing/reviews/{reviewId}": {
-    "summary": "Read the original billing review and its outcome for one day",
-    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud.",
-    "parameters": [
-      {
-        "name": "reviewId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "format": "uuid"
-        }
-      }
-    ],
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "POST /billing/changes": {
-    "summary": "Apply a reviewed billing change once. May charge the current payment method or return a one-time link.",
-    "description": "Requires a personal API key with explicit write:billing access and a teammate with billing.manage. Available on Quackback Cloud. Bound to the key ID that created the review. Rotating that key keeps its ID, so the rotated secret can still confirm the review within its ten minutes. Returns 409 BILLING_PENDING while another change is being confirmed.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "workspaceId": {
-          "type": "string"
-        },
-        "reviewId": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-        },
-        "revision": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        }
-      },
-      "required": [
-        "workspaceId",
-        "reviewId",
-        "revision"
-      ],
-      "additionalProperties": false
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
   },
   "GET /ai/documents": {
     "summary": "List knowledge documents",
@@ -11963,7 +11729,7 @@
   },
   "DELETE /roles/{roleId}": {
     "summary": "Delete a custom role and optionally reassign its holders",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. The API returns 402 if a member would gain a locked custom role. Choose a built-in role other than Owner.",
     "parameters": [
       {
         "name": "roleId",
@@ -27258,7 +27024,7 @@
   },
   "POST /ai/connectors/{connectorId}/authorize": {
     "summary": "Start OAuth consent and save a private link, valid for ten minutes",
-    "description": "Requires permission to manage every assistant this item affects, before and after the change.",
+    "description": "Requires permission to manage every assistant this item affects, before and after the change. Open the link in a browser where the owner of the API key is signed in to this workspace.",
     "parameters": [
       {
         "name": "connectorId",
@@ -32511,129 +32277,6 @@
     "summary": "Inspect grace periods, limits and available billing choices",
     "description": "Member directory access is required to list choice candidates. These are workspace limits. No change to the subscription.",
     "parameters": [],
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "PUT /billing/limits/board": {
-    "summary": "Select a board to keep open for feedback",
-    "description": "Supply the revision for this choice from the latest limits response. This selection leaves your subscription unchanged.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Revision of the choice from billing limits or workspace limits"
-        },
-        "boardId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "revision",
-        "boardId"
-      ],
-      "additionalProperties": false
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "PUT /billing/limits/seats": {
-    "summary": "Choose teammates to keep active seats",
-    "description": "Supply the revision for seats from the latest limits response. Reserved seats count towards the cap. Unfilled seats are assigned in the default order. This selection leaves your subscription unchanged.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Revision of the choice from billing limits or workspace limits"
-        },
-        "principalIds": {
-          "maxItems": 500,
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Teammates to prioritize in addition to the guaranteed seats"
-        }
-      },
-      "required": [
-        "revision",
-        "principalIds"
-      ],
-      "additionalProperties": false
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "PUT /billing/limits/components": {
-    "summary": "Choose which status components stay public",
-    "description": "Supply the revision for this choice from the latest limits response. This selection leaves your subscription unchanged.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Revision of the choice from billing limits or workspace limits"
-        },
-        "componentIds": {
-          "maxItems": 500,
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Status components to keep public"
-        }
-      },
-      "required": [
-        "revision",
-        "componentIds"
-      ],
-      "additionalProperties": false
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "PUT /billing/limits/domains": {
-    "summary": "Choose which sending domains stay active",
-    "description": "Supply the revision for this choice from the latest limits response. This selection leaves your subscription unchanged.",
-    "parameters": [],
-    "body": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Revision of the choice from billing limits or workspace limits"
-        },
-        "sendingDomainIds": {
-          "maxItems": 500,
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Sending domains to keep active"
-        }
-      },
-      "required": [
-        "revision",
-        "sendingDomainIds"
-      ],
-      "additionalProperties": false
-    },
     "success": [
       200
     ],

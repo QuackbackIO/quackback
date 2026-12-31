@@ -15,7 +15,14 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, postStatuses, postTags } from '@/lib/server/db'
+import { seedPerson } from '@/lib/server/__tests__/scope-seed'
+import { PERMISSIONS as P } from '@/lib/shared/permissions'
+import { requestAs } from './route-fixture'
+import { personalContext } from './personal-context'
+import { Route as statusRoute } from '@/routes/api/v1/statuses/$statusId'
+import { Route as statuses } from '@/routes/api/v1/statuses/index'
+import { Route as segment } from '@/routes/api/v1/segments/$slug'
+import { boards, posts, postStatuses, postTags } from '@/lib/server/db'
 import { getBoardById, updateBoard } from '@/lib/server/domains/boards/board.service'
 import { getStatusById, updateStatus } from '@/lib/server/domains/statuses/status.service'
 import { getTagById, updatePostTag } from '@/lib/server/domains/post-tags/post-tag.service'
@@ -45,6 +52,91 @@ describe.skipIf(!fixture.available)('REST taxonomy services', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  const manager = personalContext(['write:feedback'], P.STATUS_MANAGE)
+
+  it.each([
+    [
+      true,
+      'CANNOT_DELETE_DEFAULT',
+      'Cannot delete the default status. Set another status as default first.',
+    ],
+    [
+      false,
+      'CANNOT_DELETE_IN_USE',
+      'Cannot delete status. 1 post(s) are using this status. Reassign them first.',
+    ],
+  ] as const)('explains a refused status deletion (%s)', async (isDefault, reason, message) => {
+    const { id: statusId } = await seedStatus({ isDefault })
+    if (!isDefault) {
+      const author = await seedPerson('author', 'user')
+      const [board] = await testDb
+        .insert(boards)
+        .values({ name: 'Ideas', slug: suffix() })
+        .returning()
+      await testDb
+        .insert(posts)
+        .values({ boardId: board.id, principalId: author.id, title: 'Idea', content: '', statusId })
+    }
+    const response = await requestAs(statusRoute, manager, {
+      method: 'DELETE',
+      params: { statusId },
+      path: 'statuses/' + statusId,
+    })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({
+      error: { code: 'FORBIDDEN', message, details: { reason } },
+    })
+  })
+
+  it('names a duplicate status slug', async () => {
+    const { slug } = await seedStatus()
+    const response = await requestAs(statuses, manager, {
+      method: 'POST',
+      path: 'statuses',
+      body: { name: 'New', slug, color: '#123456', category: 'active' },
+    })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'CONFLICT',
+        message: `A status with slug '${slug}' already exists`,
+        details: { reason: 'DUPLICATE_SLUG' },
+      },
+    })
+  })
+
+  it('names an invalid segment slug', async () => {
+    const response = await requestAs(segment, personalContext(['read:feedback'], P.SEGMENT_VIEW), {
+      params: { slug: '!' },
+      path: 'segments/!',
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid segment slug',
+        details: { reason: 'INVALID_SLUG' },
+      },
+    })
+  })
+
+  it('names a missing status without returning its ID', async () => {
+    const { id: statusId } = await seedStatus({ deletedAt: new Date() })
+    const response = await requestAs(statusRoute, manager, {
+      method: 'DELETE',
+      params: { statusId },
+      path: 'statuses/' + statusId,
+    })
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Status not found',
+        details: { reason: 'STATUS_NOT_FOUND' },
+      },
+    })
+  })
 
   describe('updateStatus with nothing to change', () => {
     it('answers the row unchanged', async () => {

@@ -18,6 +18,7 @@ import {
   user,
 } from '@/lib/server/db'
 import { storedCloud } from '@/lib/server/domains/settings/cloud/__tests__/cloud-fixture'
+import * as rolePlan from '@/lib/server/domains/roles/role.plan-lock'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -319,6 +320,37 @@ describe.skipIf(!fixture.available)('acceptInvitationFn verified email', () => {
 
     expect(result).toMatchObject({ ok: false, code: 'EMAIL_NOT_VERIFIED' })
     expect(await standing(ids)).toEqual({ invite: 'pending', role: 'user' })
+  })
+
+  it.each([0, 1])('recounts seats after removal with %i free', async (free) => {
+    const ids = await invitedPortalUser(true)
+    const roleId = createId('role') as RoleId
+    await testDb.insert(roles).values({ id: roleId, key: roleId, name: 'Triage', isSystem: false })
+    await testDb
+      .update(invitation)
+      .set({ role: 'member', roleId })
+      .where(eq(invitation.id, ids.invitationId))
+    await projectMaxTeamSeats((await countSeatUsage()).members + free)
+    await testDb.update(principal).set({ role: 'member' }).where(eq(principal.id, ids.principalId))
+
+    // Removal wins while the plan is being checked, before the claim starts.
+    const check = vi.spyOn(rolePlan, 'isCustomRoleHeld').mockImplementationOnce(async () => {
+      await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, ids.principalId))
+      return false
+    })
+    try {
+      const claim = acceptInvitationFn({ data: { invitationId: ids.invitationId } })
+      if (free) {
+        await expect(claim).resolves.toMatchObject({ ok: true })
+        expect(await standing(ids)).toEqual({ invite: 'accepted', role: 'member' })
+      } else {
+        await expect(claim).rejects.toMatchObject({ statusCode: 402, limit: 'maxTeamSeats' })
+        expect(await standing(ids)).toEqual({ invite: 'pending', role: 'user' })
+      }
+      expect(check).toHaveBeenCalledOnce()
+    } finally {
+      check.mockRestore()
+    }
   })
 
   it('accepts a verified session with the same rows', async () => {

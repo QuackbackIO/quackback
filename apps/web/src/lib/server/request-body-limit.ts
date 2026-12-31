@@ -32,6 +32,9 @@ const FILE_UPLOAD_LIMIT = 101 * MB
 /** The largest knowledge document, with room for the route to refuse a larger one itself. */
 const KNOWLEDGE_DOCUMENT_LIMIT = 51 * MB
 
+/** How long a large upload may go quiet before its connection is closed. */
+export const UPLOAD_IDLE_TIMEOUT_SECONDS = 60
+
 interface BodyLimitRule {
   /** An exact path, or a path prefix when it ends with a slash. */
   path: string
@@ -136,6 +139,7 @@ export async function limitRequestBody(request: Request): Promise<LimitedRequest
     return { request, exceeded: notExceeded }
   }
   const maxBytes = requestBodyLimit(new URL(request.url).pathname)
+  if (maxBytes > DEFAULT_REQUEST_BODY_LIMIT) allowSlowUpload(request)
 
   const header = request.headers.get('content-length')
   if (header !== null && /^\d+$/.test(header.trim())) {
@@ -173,6 +177,18 @@ export async function limitRequestBody(request: Request): Promise<LimitedRequest
     },
   })
   return { request: withBody(request, body), exceeded: () => exceeded }
+}
+
+/**
+ * Bun closes a connection after 10 idle seconds, and it can count a steady
+ * trickle of small chunks as idle. A large file on a slow connection needs
+ * longer. Call it with the original request, which carries the server handle.
+ */
+function allowSlowUpload(request: Request): void {
+  const { runtime } = request as Request & {
+    runtime?: { bun?: { server?: Pick<Bun.Server<unknown>, 'timeout'> } }
+  }
+  runtime?.bun?.server?.timeout(request, UPLOAD_IDLE_TIMEOUT_SECONDS)
 }
 
 /** `request` with `body` in place of its own, and everything else carried over. */

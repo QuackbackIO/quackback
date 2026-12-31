@@ -73,6 +73,7 @@ import {
   InboundEmailRefusedError,
   sendEmailVisitorMessage,
   type EmailHtmlCut,
+  type EmailReplyBody,
 } from './conversation.email-body'
 import {
   addressesPlatformInbox,
@@ -87,6 +88,9 @@ import {
 import { fixedSpamSignalFor, maybeAutoFileSpam } from './conversation.spam-filter'
 import { CONVERSATION_SPAM_FILED_BY_LABELS } from '@/lib/shared/conversation/types'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { evaluateInboundAuth } from './email-auth'
+import { kvDel } from '@/lib/server/kv/pg-kv'
+import { getSpamFilterConfig, isTrustedSender } from '../settings/settings.spam'
 import { senderAuthSpamSignal } from './conversation.spam-signals'
 
 export type IngestInboundResult =
@@ -294,7 +298,8 @@ function convertibleHtml(parsed: ParsedInboundEmail): { html: string | undefined
  */
 async function rehostInboundMedia(
   parsed: ParsedInboundEmail,
-  senderPrincipalId: PrincipalId | null
+  senderPrincipalId: PrincipalId | null,
+  pendingEmailFiles?: EmailReplyBody['pendingEmailFiles']
 ): Promise<RehostedInboundMedia> {
   const { html: sourceHtml, cut } = convertibleHtml(parsed)
   const parts = parsed.attachments ?? []
@@ -361,6 +366,7 @@ async function rehostInboundMedia(
         declaredType: declared || null,
         source: 'email',
         uploadedById: senderPrincipalId,
+        pendingEmailFiles,
       })
       uploads++
       attachments.push(attachmentFromFile(row))
@@ -482,12 +488,21 @@ function storableEmail(parsed: ParsedInboundEmail): ParsedInboundEmail {
  * webhook and the IMAP poller.
  */
 export async function ingestParsedEmail(
-  received: ParsedInboundEmail
+  received: ParsedInboundEmail,
+  { logAll = false } = {}
 ): Promise<IngestInboundResult> {
   // Cleaned before anything else, so the refusal below logs what would be stored too.
   const parsed = storableEmail(received)
   try {
-    return await routeParsedEmail(parsed)
+    const routed = await routeParsedEmail(parsed)
+    // Resend logs every outcome. The other transports also need a record
+    // when a refused write ends in a drop on retry.
+    if ('droppedReply' in routed) {
+      await logInboundResult(parsed, routed)
+      return routed.droppedReply
+    }
+    if (logAll) void logInboundResult(parsed, routed)
+    return routed
   } catch (err) {
     // The one failure that is not worth a retry: the message write refused
     // this message and will refuse it again (see InboundEmailRefusedError).
@@ -508,7 +523,9 @@ export async function ingestParsedEmail(
   }
 }
 
-async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+type RoutedEmail = IngestInboundResult | { droppedReply: IngestInboundResult }
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<RoutedEmail> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -581,7 +598,7 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // there is no recipient this drop can be routed around. Conversation addresses
   // (`c` marker) skip this entirely.
   const ticketId = ticketIdFromRecipients(recipients)
-  if (ticketId) return ingestTicketReply(parsed, ticketId)
+  if (ticketId) return deliverReply((delivery) => ingestTicketReply(parsed, ticketId, delivery))
   if (recipientsBearTicketMarker(recipients)) {
     log.warn(
       { reason: 'unverified_ticket_address' },
@@ -609,6 +626,56 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // our inbound routes (§4.8 Layer 2 cold inbound), else there's nothing to do.
   if (!conversationId) return ingestColdInbound(parsed)
 
+  const route = conversationId
+  return deliverReply((delivery) => ingestConversationReply(parsed, route, delivery))
+}
+
+// One email delivery can outlive its sender's anonymous account. Keep the
+// route fixed, including for replies found through Message-ID correlation.
+interface ReplyDelivery extends EmailReplyBody {
+  sender?: PrincipalId
+  media?: RehostedInboundMedia
+}
+
+async function deliverReply(
+  deliver: (delivery: ReplyDelivery) => Promise<IngestInboundResult>
+): Promise<RoutedEmail> {
+  const delivery: ReplyDelivery = { pendingEmailFiles: [] }
+  try {
+    return await deliver(delivery)
+  } catch (err) {
+    const sender = delivery.sender
+    if (!sender || !(err instanceof InboundEmailRefusedError)) throw err
+    // A merge also moves the uploaded files. The old sender can fail the
+    // attachment check before the write has a chance to check ownership.
+    if (
+      err.code !== 'CONVERSATION_NOT_FOUND' &&
+      err.code !== 'PRINCIPAL_NOT_FOUND' &&
+      !(err.code === 'VALIDATION_ERROR' && delivery.fitted?.attachments.length)
+    )
+      throw err
+    if (
+      await db.query.principal.findFirst({ where: eq(principal.id, sender), columns: { id: true } })
+    )
+      throw err
+
+    // Recheck delivery ID, owner, address, block and rate limit. Reuse the
+    // uploaded files, including full-email.txt. The write checks their owner
+    // again. A second refusal is final. Database errors still reach the provider.
+    const result = await deliver(delivery)
+    return result.status === 'ingested' ||
+      result.status === 'ingested_ticket' ||
+      result.status === 'duplicate'
+      ? result
+      : { droppedReply: result }
+  }
+}
+
+async function ingestConversationReply(
+  parsed: ParsedInboundEmail,
+  conversationId: ConversationId,
+  delivery: ReplyDelivery
+): Promise<IngestInboundResult> {
   // Idempotency first: a redelivered message short-circuits before any other
   // read (the common retry case). The partial unique index on
   // (metadata->>'emailMessageId') is the hard backstop; this makes a retry a
@@ -703,7 +770,12 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
   // rich doc + its plaintext mirror: text/plain keeps precedence for `content`
   // (the sender's own quote-trimmed words); the HTML supplies `contentJson` and,
   // for an HTML-only message, the `content` fallback.
-  const media = await rehostInboundMedia(parsed, visitorPrincipalId)
+  delivery.sender = visitorPrincipalId
+  const media = (delivery.media ??= await rehostInboundMedia(
+    parsed,
+    visitorPrincipalId,
+    delivery.pendingEmailFiles
+  ))
   const converted = media.html ? emailHtmlToContent(media.html) : null
   const content =
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
@@ -713,13 +785,20 @@ async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInbou
     {
       conversationId,
       content,
-      metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
+      metadata: {
+        source: 'email',
+        emailMessageId: dedupeKey ?? undefined,
+        ...(evaluateInboundAuth(parsed.authenticationResults).verdict === 'pass'
+          ? { authenticatedSender: sender }
+          : {}),
+      },
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
     },
     { principalId: visitorPrincipalId, displayName: visitor.displayName },
     actor,
     contentJson,
-    htmlCutOf(plainText, media, converted)
+    htmlCutOf(plainText, media, converted),
+    delivery
   )
 
   return { status: 'ingested', conversationId }
@@ -906,6 +985,9 @@ async function ingestColdInbound(
         }
       : null
 
+  const filter = filing ? null : await getSpamFilterConfig().catch(() => null)
+  const spamCheckPending =
+    !!filter?.aiClassifier && !isTrustedSender(senderEmail, filter.trustedSenders)
   let conversationId: ConversationId
   try {
     conversationId = await createEmailConversation({
@@ -916,6 +998,8 @@ async function ingestColdInbound(
       inboundAddress: inboundRoute?.receivedAddress ?? platformInboxAddress(currentMailSlug()),
       principalId: resolution.principalId,
       unverified: resolution.unverified,
+      authenticatedSender: resolution.verdict.verdict === 'pass' ? senderEmail : undefined,
+      spamCheckPending,
       // Any sender-auth failure, whether or not it filed the thread to Spam
       // (the trusted-sender list can outrank that filing, not the failure).
       senderAuthFailed: authSignal !== null,
@@ -955,6 +1039,11 @@ async function ingestColdInbound(
     content,
     signalsChecked: true,
   })
+  if (spamCheckPending) {
+    await kvDel('inbound-spam-check:' + conversationId).catch((err) =>
+      log.warn({ err, conversationId }, 'could not clear inbound spam check')
+    )
+  }
   // Mail filed to Spam gets no acknowledgement.
   if (!filedBySpamFilter && opts.autoResponder !== true) {
     // Fire-and-forget on purpose — the ack must not delay the ingest response —
@@ -1057,7 +1146,8 @@ async function ingestTestAliasMail(
  */
 async function ingestTicketReply(
   parsed: ParsedInboundEmail,
-  ticketId: TicketId
+  ticketId: TicketId,
+  delivery: ReplyDelivery
 ): Promise<IngestInboundResult> {
   // Idempotency: a redelivered message is a graceful no-op. The append stamps
   // `metadata.emailMessageId`, so this shares the same partial unique index the
@@ -1159,7 +1249,12 @@ async function ingestTicketReply(
   // spends an upload. Same content precedence as the conversation path: text/plain
   // (quote-trimmed) owns `content`; the rewritten HTML supplies `contentJson` and
   // the HTML-only `content` fallback.
-  const media = await rehostInboundMedia(parsed, requesterPrincipalId)
+  delivery.sender = requesterPrincipalId
+  const media = (delivery.media ??= await rehostInboundMedia(
+    parsed,
+    requesterPrincipalId,
+    delivery.pendingEmailFiles
+  ))
   const converted = media.html ? emailHtmlToContent(media.html) : null
   const content =
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
@@ -1171,10 +1266,17 @@ async function ingestTicketReply(
       content,
       contentJson: converted?.contentJson ?? null,
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
-      metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
+      metadata: {
+        source: 'email',
+        emailMessageId: dedupeKey ?? undefined,
+        ...(evaluateInboundAuth(parsed.authenticationResults).verdict === 'pass'
+          ? { authenticatedSender: sender }
+          : {}),
+      },
     },
     normalizePrincipalType(requester.type),
-    htmlCutOf(plainText, media, converted)
+    htmlCutOf(plainText, media, converted),
+    delivery
   )
 
   return { status: 'ingested_ticket', ticketId }
@@ -1204,34 +1306,26 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
     if (full?.html) parsed.html = full.html
   }
 
-  const result = await ingestParsedEmail(parsed)
-  // Already in the email log, with its reason.
-  if (result.status === 'unstorable') return result
-  // The log row is stored too, so it takes the same cleaned strings the message did.
-  const logged = storableEmail(parsed)
-  void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+  return ingestParsedEmail(parsed, { logAll: true })
+}
+
+function logInboundResult(logged: ParsedInboundEmail, routed: RoutedEmail) {
+  const result = 'droppedReply' in routed ? routed.droppedReply : routed
+  const received = result.status === 'ingested' || result.status === 'ingested_ticket'
+  return import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
-      emailType:
-        result.status === 'ingested'
-          ? 'reply'
-          : result.status === 'quarantined'
-            ? 'rejected'
-            : result.status === 'ingested_ticket'
-              ? 'reply'
-              : result.status === 'no_conversation'
-                ? 'cold_inbound'
-                : 'rejected',
+      emailType: received
+        ? 'reply'
+        : 'status' in routed && routed.status === 'no_conversation'
+          ? 'cold_inbound'
+          : 'rejected',
       address: logged.from ?? '',
       subject: logged.subject,
       conversationId: 'conversationId' in result ? result.conversationId : null,
       ticketId: 'ticketId' in result ? result.ticketId : null,
-      status:
-        result.status === 'ingested' || result.status === 'ingested_ticket'
-          ? 'received'
-          : 'rejected',
+      status: received ? 'received' : 'rejected',
       error: result.status,
       messageId: logged.messageId,
     })
   )
-  return result
 }

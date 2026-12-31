@@ -17,6 +17,7 @@ import { supportDb } from '../../support/db'
 import {
   apiFor,
   createKey,
+  disposeKeys,
   eventsFor,
   expectJson,
   newTeammate as customTeammate,
@@ -182,6 +183,41 @@ test.describe('REST portal users', () => {
       ).toBe(404)
       expect((await admin.api.get(`/api/v1/users/${DELETED_USER}`)).status()).toBe(404)
       await admin.api.dispose()
+    }
+  )
+
+  test(
+    'API-R-140 users paging continues after a signup unless strictCursor is set',
+    { tag: '@core' },
+    async ({ playwright, baseURL, people, marker }) => {
+      const { api } = await keyApi(playwright, baseURL, {
+        creatorEmail: people.people.admin.email,
+        kind: 'workspace',
+        roleKey: 'owner',
+      })
+      try {
+        const signup = (name: string) => identify(api, `${marker}-${name}@customers.example`)
+        const oldest = await signup('first')
+        const boundary = await signup('second')
+        const latest = await signup('third')
+        const path = `/api/v1/users?search=${marker}&limit=2`
+        const first = await expectJson(await api.get(path), 200)
+        expect(ids(first)).toEqual([latest.principalId, boundary.principalId])
+        const { cursor } = first.meta.pagination
+        expect(cursor).toEqual(expect.any(String))
+        const next = `${path}&cursor=${encodeURIComponent(cursor)}`
+        const strict = `${next}&strictCursor=true`
+        expect(ids(await expectJson(await api.get(strict), 200))).toEqual([oldest.principalId])
+
+        await signup('fourth')
+        const continued = await expectJson(await api.get(next), 200)
+        expect(ids(continued)).toEqual([boundary.principalId, oldest.principalId])
+        expect(continued.meta.pagination).toEqual({ cursor: null, hasMore: false, total: 4 })
+        const refused = await expectJson(await api.get(strict), 400)
+        expect(refused.error.code).toBe('INVALID_CURSOR')
+      } finally {
+        await disposeKeys(api)
+      }
     }
   )
 
@@ -671,21 +707,25 @@ test.describe('REST portal users', () => {
       const writer = await keyApi(playwright, baseURL, { creatorEmail: adminEmail })
       const user = await identify(writer.api, `${marker}@customers.example`)
 
+      const scopeDetails = { requiredScope: 'write:feedback', requiredPermission: 'people.manage' }
       const scopeMessage =
         "This API key is missing the 'write:feedback' scope required by 'people.manage'"
       await expectForbidden(
         await readOnly.api.post('/api/v1/users/identify', {
           data: { email: `${marker}-new@customers.example` },
         }),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       await expectForbidden(
         await readOnly.api.patch(`/api/v1/users/${user.principalId}`, { data: { name: 'x' } }),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       await expectForbidden(
         await readOnly.api.delete(`/api/v1/users/${user.principalId}`),
-        scopeMessage
+        scopeMessage,
+        scopeDetails
       )
       // The same key reads.
       await expectJson(await readOnly.api.get(`/api/v1/users/${user.principalId}`), 200)
@@ -702,7 +742,8 @@ test.describe('REST portal users', () => {
       ]) {
         await expectForbidden(
           await chat.api.get(path),
-          `This API key is missing the 'read:feedback' scope required by '${permission}'`
+          `This API key is missing the 'read:feedback' scope required by '${permission}'`,
+          { requiredScope: 'read:feedback', requiredPermission: permission }
         )
         await expectJson(await writer.api.get(path), 200)
       }
@@ -712,7 +753,8 @@ test.describe('REST portal users', () => {
       const personal = await keyApi(playwright, baseURL, { creatorEmail: mate.email })
       await expectForbidden(
         await personal.api.get('/api/v1/users'),
-        "Requires the 'people.view' permission"
+        "Requires the 'people.view' permission",
+        { requiredPermission: 'people.view' }
       )
       await expectJson(await personal.api.get('/api/v1/principals'), 200)
       for (const k of [readOnly, writer, chat, personal]) await k.api.dispose()

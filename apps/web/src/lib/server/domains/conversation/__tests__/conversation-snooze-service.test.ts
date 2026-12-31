@@ -67,14 +67,22 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       return c
     }
     c.where = () => c
-    c.limit = async () => [existingRow]
-    c.returning = async () => updateReturns
+    c.orderBy = () => {
+      c.limit = () => c
+      c.for = async () => updateReturns.slice(0, 1)
+      return c
+    }
+    c.for = c.limit = async () => [existingRow]
+    c.returning = async () => updateReturns.splice(0, 1)
     return c
   }
   // Spread the real db module so tables/operators stay current; override only what this suite drives.
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
+      transaction<T>(run: (tx: unknown) => Promise<T>) {
+        return run({ ...this })
+      },
       select: () => chain('select'),
       update: (t: { __name?: string }) => chain(t?.__name ?? 'unknown'),
     },

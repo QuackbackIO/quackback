@@ -6,6 +6,7 @@
  */
 
 import { db, apiKeys, principal, eq, and, gt, isNull, or } from '@/lib/server/db'
+import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { emit } from '@/lib/server/events/emit'
 import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events/catalogue'
 import type { PrincipalId } from '@quackback/ids'
@@ -16,7 +17,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
 import {
-  setPrincipalRole,
+  demoteApiKeyPrincipal,
   updatePrincipalFields,
   syncPrincipalProfileById,
 } from '@/lib/server/domains/principals/principal.factory'
@@ -245,6 +246,7 @@ export async function createApiKey(
   // transaction: a grant that fails, say because the role was just deleted,
   // must not leave a live key behind on a fallback preset.
   const apiKey = await db.transaction(async (tx) => {
+    if (workspaceRole) await lockTeamRoles(tx, workspaceRole.assignRoleId)
     const servicePrincipal = await createServicePrincipal(
       {
         role,
@@ -433,13 +435,7 @@ export async function revokeApiKey(id: ApiKeyId, filter: ApiKeyFilter = {}): Pro
     throw new NotFoundError('API_KEY_NOT_FOUND', 'API key not found or already revoked')
   }
 
-  // Downgrade the service principal so it no longer counts as admin/member
-  const revokedKey = result[0]
-  if (revokedKey.principalId) {
-    // The factory resolves the row's userId and busts PRINCIPAL_BY_USER if set.
-    // A service principal has no userId, so this stays a no-op cache-wise, as before.
-    await setPrincipalRole({ principalId: revokedKey.principalId }, 'user')
-  }
+  await demoteApiKeyPrincipal(result[0])
 
   // Emit the deletion event. The actor isn't threaded into this signature, so
   // it is attributed to the service plane; callers record the audit row.
@@ -547,6 +543,7 @@ export async function setWorkspaceKeyRole(
   // revoke either waits and then demotes the key's principal last, or commits
   // first and this finds no live key. A revoked key is never re-promoted.
   return db.transaction(async (tx) => {
+    await lockTeamRoles(tx, role.assignRoleId)
     const [key] = await tx
       .select()
       .from(apiKeys)

@@ -436,7 +436,8 @@ test.describe('Workspace keys', () => {
       expect(changed.data.ok, changed.raw).toBe(true)
       await expectForbidden(
         await key.api.post('/api/v1/boards', { data: { name: `Board two ${marker}` } }),
-        "Requires the 'board.manage' permission"
+        "Requires the 'board.manage' permission",
+        { requiredPermission: 'board.manage' }
       )
       const [updated] = await eventsFor(key.id, ['apikey.updated'])
       expect(updated.payload).toMatchObject({ changedKeys: ['role'], roleName: 'Contributor' })
@@ -490,11 +491,13 @@ test.describe('Key authority on feedback routes', () => {
       const postId = await makePost(key.api, board, `Post ${marker}`)
       await expectForbidden(
         await key.api.delete(`/api/v1/posts/${postId}`),
-        "Requires the 'post.delete' permission"
+        "Requires the 'post.delete' permission",
+        { requiredPermission: 'post.delete' }
       )
       await expectForbidden(
         await key.api.post('/api/v1/tags', { data: { name: `Tag ${marker}`.slice(0, 50) } }),
-        "Requires the 'tag.manage' permission"
+        "Requires the 'tag.manage' permission",
+        { requiredPermission: 'tag.manage' }
       )
       const [post] = await supportDb()`SELECT deleted_at FROM posts
                                        WHERE id = ${toUuid(postId as `post_${string}`)}`
@@ -541,7 +544,8 @@ test.describe('Key authority on feedback routes', () => {
           await key.api.post('/api/v1/webhooks', {
             data: { url: sink.url(marker), events: ['post.created'] },
           }),
-          "Requires the 'webhook.manage' permission"
+          "Requires the 'webhook.manage' permission",
+          { requiredPermission: 'webhook.manage' }
         )
         expect((await keyRow(key.id)).revoked_at).toBeNull()
         await expectJson(await key.api.get('/api/v1/boards'), 200)
@@ -579,7 +583,8 @@ test.describe('Key authority on feedback routes', () => {
       await expectJson(await workspace.api.get('/api/v1/users?limit=1'), 200)
       await expectForbidden(
         await workspace.api.post('/api/v1/boards', { data: { name: `Nope ${marker}` } }),
-        "Requires the 'board.manage' permission"
+        "Requires the 'board.manage' permission",
+        { requiredPermission: 'board.manage' }
       )
       await workspace.api.dispose()
       await owner.api.dispose()
@@ -602,11 +607,13 @@ test.describe('Scopes on the non-support resources', () => {
       await expectJson(await reader.api.get('/api/v1/posts?limit=1'), 200)
       await expectForbidden(
         await reader.api.post('/api/v1/posts', { data: { boardId: board, title: `No ${marker}` } }),
-        "This API key is missing the 'write:feedback' scope required by 'post.create'"
+        "This API key is missing the 'write:feedback' scope required by 'post.create'",
+        { requiredScope: 'write:feedback', requiredPermission: 'post.create' }
       )
       await expectForbidden(
         await reader.api.post(`/api/v1/posts/${postId}/vote`),
-        "This API key is missing the 'write:feedback' scope required by 'post.vote_on_behalf'"
+        "This API key is missing the 'write:feedback' scope required by 'post.vote_on_behalf'",
+        { requiredScope: 'write:feedback', requiredPermission: 'post.vote_on_behalf' }
       )
       const [posts] = await supportDb()`SELECT count(*)::int AS n FROM posts
                                         WHERE board_id = ${toUuid(board as `board_${string}`)}`
@@ -640,7 +647,8 @@ test.describe('Scopes on the non-support resources', () => {
       ]) {
         await expectForbidden(
           await chat.api.get(path),
-          `This API key is missing the 'read:feedback' scope required by '${permission}'`
+          `This API key is missing the 'read:feedback' scope required by '${permission}'`,
+          { requiredScope: 'read:feedback', requiredPermission: permission }
         )
       }
       for (const path of [
@@ -650,13 +658,15 @@ test.describe('Scopes on the non-support resources', () => {
       ]) {
         await expectForbidden(
           await chat.api.get(path),
-          "This API key is missing the 'read:feedback' scope"
+          "This API key is missing the 'read:feedback' scope",
+          { requiredScope: 'read:feedback' }
         )
       }
       // Help center reads need read:article, even for what is public.
       await expectForbidden(
         await chat.api.get('/api/v1/help-center/articles'),
-        "This API key is missing the 'read:article' scope"
+        "This API key is missing the 'read:article' scope",
+        { requiredScope: 'read:article' }
       )
       await chat.api.dispose()
     }
@@ -682,7 +692,8 @@ test.describe('Scopes on the non-support resources', () => {
       expect(service.data.name).toBe(`Service ${marker}`)
       await expectForbidden(
         await key.api.patch('/api/v1/settings/branding', { data: {} }),
-        "This API key is missing the 'write:settings' scope"
+        "This API key is missing the 'write:settings' scope",
+        { requiredScope: 'write:settings' }
       )
       await key.api.dispose()
     }
@@ -841,6 +852,7 @@ test.describe('Error envelope, pagination and repeats', () => {
         expect(await check(await owner.api.get(`/api/v1/${path}/${id}`), 404), path).toEqual({
           code: 'NOT_FOUND',
           message,
+          ...(path === 'statuses' ? { details: { reason: 'STATUS_NOT_FOUND' } } : {}),
         })
       }
       const slug = `k33-${marker}`.slice(0, 90)
@@ -859,7 +871,11 @@ test.describe('Error envelope, pagination and repeats', () => {
           await owner.api.patch(`/api/v1/boards/${second.data.id}`, { data: { slug } }),
           409
         )
-      ).toEqual({ code: 'CONFLICT', message: `A board with slug "${slug}" already exists` })
+      ).toEqual({
+        code: 'CONFLICT',
+        message: `A board with slug "${slug}" already exists`,
+        details: { reason: 'DUPLICATE_SLUG' },
+      })
       await owner.api.dispose()
     }
   )
@@ -883,7 +899,7 @@ test.describe('Error envelope, pagination and repeats', () => {
                           VALUES (${toUuid(id)}, ${`Co ${n} ${marker}`}, 'api')`
         companies.push(id)
       }
-      const walk = async (base: string, field: string) => {
+      const walk = async (base: string, field: string, insert?: () => Promise<string>) => {
         const seen: string[] = []
         let cursor: string | null = null
         for (let i = 0; i < 10; i++) {
@@ -896,18 +912,47 @@ test.describe('Error envelope, pagination and repeats', () => {
             return seen
           }
           cursor = body.meta.pagination.cursor
+          expect(cursor).toBeTruthy()
+          if (i === 0 && insert) {
+            const added = await insert()
+            const first = await expectJson(await owner.api.get(url), 200)
+            expect(first.data.map((row: Wire) => row[field])).toEqual([added, seen[0]])
+          }
         }
         throw new Error(`${base} never ended`)
       }
       const postIds = await walk(
         `/api/v1/posts?search=${encodeURIComponent(marker)}&boardId=${board}`,
-        'id'
+        'id',
+        () => makePost(owner.api, board, `Later ${marker}`)
       )
-      expect(postIds.sort()).toEqual([...posts].sort())
-      const userIds = await walk(`/api/v1/users?search=${marker}`, 'principalId')
-      expect(userIds.sort()).toEqual([...users].sort())
-      const companyIds = await walk(`/api/v1/companies?search=${marker}`, 'id')
-      expect(companyIds.sort()).toEqual([...companies].sort())
+      expect(postIds).toEqual([...posts].reverse())
+      const companyIds = await walk(`/api/v1/companies?search=${marker}`, 'id', async () => {
+        const id = generateId('company')
+        await supportDb()`INSERT INTO companies (id, name, source)
+                          VALUES (${toUuid(id)}, ${`Co 0 ${marker}`}, 'api')`
+        return id
+      })
+      expect(companyIds).toEqual(companies)
+
+      const directory = `/api/v1/users?search=${marker}`
+      const first = await expectJson(await owner.api.get(`${directory}&limit=2`), 200)
+      expect(first.meta.pagination.hasMore).toBe(true)
+      expect(first.meta.pagination.cursor).toBeTruthy()
+      expect(first.data.map((row: Wire) => row.principalId)).toEqual(users.slice(-2).reverse())
+      const added = await identify(owner.api, `${marker}-6@customers.example`)
+      const stale = await expectJson(
+        await owner.api.get(
+          `${directory}&strictCursor=true&limit=2&cursor=${first.meta.pagination.cursor}`
+        ),
+        400
+      )
+      expect(stale.error).toEqual({
+        code: 'INVALID_CURSOR',
+        message: 'The cursor is no longer available. Restart the list.',
+      })
+      const userIds = await walk(`${directory}&strictCursor=true`, 'principalId')
+      expect(userIds).toEqual([added.principalId, ...users.reverse()])
 
       // A garbage users cursor restarts at the first page.
       const page1 = await expectJson(
@@ -1094,7 +1139,10 @@ test.describe('Error envelope, pagination and repeats', () => {
       const notes = { url: sink.url(marker), events: ['message.note_created'] }
       const reason =
         "Subscribing to 'message.note_created' requires the 'conversation.view' and 'conversation.view_all' permission"
-      await expectForbidden(await key.api.post('/api/v1/webhooks', { data: notes }), reason)
+      await expectForbidden(await key.api.post('/api/v1/webhooks', { data: notes }), reason, {
+        reason: 'WEBHOOK_EVENT_NOT_ALLOWED',
+        requiredPermission: 'conversation.view',
+      })
       for (const all of [false, true]) {
         const name = `Reads ${all ? 'all' : 'own'} ${marker}`
         customTeammate(name, [
@@ -1116,7 +1164,10 @@ test.describe('Error envelope, pagination and repeats', () => {
               true
             )
           } else {
-            await expectForbidden(response, reason)
+            await expectForbidden(response, reason, {
+              reason: 'WEBHOOK_EVENT_NOT_ALLOWED',
+              requiredPermission: 'conversation.view_all',
+            })
           }
         } finally {
           await reader.api.dispose()
@@ -1125,7 +1176,8 @@ test.describe('Error envelope, pagination and repeats', () => {
       // Without board.manage the same kind of key is refused.
       await expectForbidden(
         await key.api.post('/api/v1/boards', { data: { name: marker } }),
-        "Requires the 'board.manage' permission"
+        "Requires the 'board.manage' permission",
+        { requiredPermission: 'board.manage' }
       )
       await key.api.dispose()
     }

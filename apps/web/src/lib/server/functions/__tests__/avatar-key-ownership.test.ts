@@ -36,6 +36,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/lib/server/auth/session', () => ({ getSession: hoisted.mockGetSession }))
 vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: hoisted.mockRequireAuth }))
 vi.mock('@/lib/server/functions/workspace', () => ({ getCurrentUserRole: vi.fn() }))
+vi.mock('@/lib/server/domains/principals/profile-write-lock', () => ({
+  lockPrincipalForProfile: vi.fn(),
+}))
+
 vi.mock('@/lib/server/db', () => ({
   db: {
     transaction(run: (tx: unknown) => Promise<unknown>) {

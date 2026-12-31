@@ -6,12 +6,10 @@
  * leaking into the client bundle via TanStack Router's routeTree.
  */
 
-import type { PrincipalId, UserId } from '@quackback/ids'
+import type { PrincipalId } from '@quackback/ids'
 import { getIntegration } from '.'
 import { verifyOAuthState } from '@/lib/server/auth/oauth-state'
-import { auth } from '@/lib/server/auth'
-import { toSessionScope } from '@/lib/shared/roles'
-import { db, principal, eq } from '@/lib/server/db'
+import { checkCallbackSession } from '@/lib/server/auth/callback-session'
 import {
   STATE_EXPIRY_MS,
   isSecureRequest,
@@ -225,24 +223,8 @@ export async function handleOAuthCallback(
   }
 
   // Verify the current session matches the member who initiated the flow
-  try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session?.user) {
-      return redirectResponse(fail('auth_required'))
-    }
-    // Credential-linking is dashboard-only.
-    if (toSessionScope(session.session.scope) !== 'dashboard') {
-      return redirectResponse(fail('auth_required'))
-    }
-    const principalRecord = await db.query.principal.findFirst({
-      where: eq(principal.userId, session.user.id as UserId),
-    })
-    if (!principalRecord || (principalRecord.id as PrincipalId) !== principalId) {
-      return redirectResponse(fail('session_mismatch'))
-    }
-  } catch {
-    return redirectResponse(fail('auth_required'))
-  }
+  const session = await checkCallbackSession(request.headers, principalId)
+  if (session !== 'ok') return redirectResponse(fail(session))
 
   if (fragment && request.method === 'GET') return oauthFragmentBridge()
 

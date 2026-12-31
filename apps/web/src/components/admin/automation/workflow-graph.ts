@@ -10,6 +10,7 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
+import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
   MAX_FREQUENCY_CAP_COUNT,
@@ -722,6 +723,8 @@ export interface AttributeFieldDef {
   options?: readonly { id: string; label: string }[]
   /** When true, this field is AI-populated. */
   aiDetect?: boolean
+  /** A built-in condition available before its writable field exists. */
+  conditionOnly?: true
 }
 
 /** The operators offered per attribute field type (v1: date stays valueless-only). */
@@ -771,6 +774,7 @@ export function toAttributeFieldDefs(
     fieldType: AttributeFieldType
     options?: readonly { id: string; label: string }[] | null
     aiDetect?: boolean
+    conditionOnly?: true
   }[]
 ): ReadonlyMap<string, AttributeFieldDef> {
   return new Map(
@@ -782,6 +786,7 @@ export function toAttributeFieldDefs(
         fieldType: d.fieldType,
         options: d.options ?? undefined,
         aiDetect: d.aiDetect,
+        ...(d.conditionOnly && { conditionOnly: true as const }),
       },
     ])
   )
@@ -2927,6 +2932,7 @@ export function defaultRuleGroup(): RuleGroupDraft {
 
 /** Entity id -> display name lookups for card summaries. */
 export interface EntityLabels {
+  missingAssignmentIds?: ReadonlySet<string>
   members?: ReadonlyMap<string, string>
   teams?: ReadonlyMap<string, string>
   tags?: ReadonlyMap<string, string>
@@ -3517,12 +3523,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
 // can't share one function body.
 // ---------------------------------------------------------------------------
 
-/** Sentinel ref prefix used by workflow templates for config only the workspace
- *  can supply (a team id, an SLA policy id). Sentinels keep template graphs
- *  schema-valid so they create cleanly, while reading as unset here so the list
- *  badge and the builder's issues chip demand setup before going live. */
-export const NEEDS_SETUP_PREFIX = 'needs-setup-'
-export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
+export { NEEDS_SETUP_PREFIX, NEEDS_SETUP_TEAM } from '@/lib/shared/workflows/template-references'
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {
@@ -3548,7 +3549,8 @@ function attributeLabel(
       defaultMessage: 'Choose an attribute…',
     })
   }
-  return attributes.get(key)?.label ?? key
+  const field = attributes.get(key)
+  return field && !field.conditionOnly ? field.label : key
 }
 
 export function collectDataSummary(

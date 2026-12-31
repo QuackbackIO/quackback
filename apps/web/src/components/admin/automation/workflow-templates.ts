@@ -9,10 +9,14 @@
 import { routingMessages as R } from './workflow-builder/routing-messages'
 import type { TemplateIconName } from './workflow-template-icon'
 import { workflowMessages as M } from './workflow-messages'
+import {
+  NEEDS_SETUP_POLICY,
+  NEEDS_SETUP_TAG,
+  NEEDS_SETUP_ATTRIBUTE,
+} from '@/lib/shared/workflows/template-references'
 import type { IntlShape, MessageDescriptor } from 'react-intl'
 import {
   isNeedsSetupRef,
-  NEEDS_SETUP_PREFIX,
   NEEDS_SETUP_TEAM,
   triggerText,
   type BlockBody,
@@ -67,10 +71,6 @@ export interface WorkflowTemplate {
   }
   payload: WorkflowTemplatePayload
 }
-
-const NEEDS_SETUP_POLICY = `${NEEDS_SETUP_PREFIX}sla-policy`
-const NEEDS_SETUP_TAG = `${NEEDS_SETUP_PREFIX}tag`
-const NEEDS_SETUP_ATTRIBUTE = `${NEEDS_SETUP_PREFIX}attribute`
 
 const OTHERWISE = { key: 'everything_else', condition: {}, otherwise: true } as const
 

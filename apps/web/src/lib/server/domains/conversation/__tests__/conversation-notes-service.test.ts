@@ -99,6 +99,7 @@ vi.mock('@/lib/server/db', () => {
     c.where = vi.fn(() => c)
     // loadConversationOr404 resolves to an existing conversation.
     c.limit = vi.fn(async () => [conversationRow])
+    c.for = c.limit
     c.orderBy = vi.fn(() => c)
     c.returning = vi.fn(async () => {
       if (label === 'conversation_messages') {
@@ -111,6 +112,7 @@ vi.mock('@/lib/server/db', () => {
   }
 
   const tx = {
+    select: () => chain('select'),
     insert: (table: { __name?: string }) => chain(table?.__name ?? 'unknown'),
     update: (table: { __name?: string }) => chain(table?.__name ?? 'unknown'),
   }

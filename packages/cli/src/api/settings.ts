@@ -318,7 +318,7 @@ async function applySettings(
   const dir = join(configDir(), 'receipts')
   await privateDirectory(dir)
   const warnings = approvalWarnings(area, current.changes, patch, client.profileFlag)
-  await confirm(show, opts, client, warnings)
+  await confirm({ action: 'Apply settings', resource: area, summary: show }, opts, client, warnings)
   const { data } = await client.request('/settings/' + area, {
     method: 'PATCH',
     revision: '"' + current.revision + '"',
@@ -443,7 +443,11 @@ async function restore(
   [receiptNotice, ...effects]: [string, ...string[]]
 ): Promise<Result> {
   await confirm(
-    `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
+    {
+      action: 'Restore ' + area + ' settings',
+      resource: id,
+      summary: `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
+    },
     opts,
     client,
     [receiptNotice, ...effects]

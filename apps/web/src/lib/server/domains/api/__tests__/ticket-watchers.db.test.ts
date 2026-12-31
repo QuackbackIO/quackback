@@ -50,7 +50,12 @@ describe.skipIf(!fixture.available)('ticket participants and read state', () => 
     for (const denied of [portal, blocked, other]) {
       const res = await add(denied.id)
       expect(res.status).toBe(400)
-      expect(await res.json()).toMatchObject({ error: { code: 'INVALID_WATCHER' } })
+      expect(await res.json()).toEqual({
+        error: {
+          code: 'INVALID_WATCHER',
+          message: 'Can only add active team members who can view this ticket',
+        },
+      })
       expect(await subscriptions()).toEqual([])
     }
     const reader = personalContext(['write:chat'], P.TICKET_VIEW, P.TICKET_VIEW_ALL)
@@ -118,7 +123,7 @@ describe.skipIf(!fixture.available)('ticket participants and read state', () => 
       expect(hidden.status).toBe(404)
       // The HTTP layer normalizes TICKET_NOT_FOUND to NOT_FOUND. Ensure
       // the ticket check ran before any lookup of the unread anchor.
-      expect(await hidden.json()).toMatchObject({
+      expect(await hidden.json()).toEqual({
         error: { code: 'NOT_FOUND', message: 'Ticket not found' },
       })
     }

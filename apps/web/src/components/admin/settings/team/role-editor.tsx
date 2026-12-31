@@ -33,7 +33,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -628,7 +630,24 @@ function DeleteRoleDialog({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const needsReassign = role.memberCount > 0
+  const targetId = useId()
   const targets = roles.filter((r) => r.id !== role.id && r.key !== 'owner')
+  const groups = [
+    {
+      label: intl.formatMessage({
+        id: 'admin.settings.workspace.roleEditor.builtInRoles',
+        defaultMessage: 'Built-in roles',
+      }),
+      roles: targets.filter((r) => r.isSystem),
+    },
+    {
+      label: intl.formatMessage({
+        id: 'admin.settings.workspace.rolesCard.customRoles',
+        defaultMessage: 'Custom roles',
+      }),
+      roles: targets.filter((r) => !r.isSystem),
+    },
+  ]
 
   const remove = useMutation({
     mutationFn: () =>
@@ -685,14 +704,20 @@ function DeleteRoleDialog({
         </DialogHeader>
         {needsReassign && (
           <div className="space-y-2">
-            <Label>
+            <Label htmlFor={targetId}>
               <FormattedMessage
                 id="admin.settings.workspace.roleEditor.reassignMembersTo"
                 defaultMessage="Reassign members to"
               />
             </Label>
-            <Select value={reassignTo} onValueChange={setReassignTo}>
-              <SelectTrigger>
+            <Select
+              value={reassignTo}
+              onValueChange={(value) => {
+                setReassignTo(value)
+                if (remove.isError) remove.reset()
+              }}
+            >
+              <SelectTrigger id={targetId}>
                 <SelectValue
                   placeholder={intl.formatMessage({
                     id: 'admin.settings.workspace.roleEditor.chooseARole',
@@ -701,13 +726,31 @@ function DeleteRoleDialog({
                 />
               </SelectTrigger>
               <SelectContent>
-                {targets.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.name}
-                  </SelectItem>
-                ))}
+                {groups.map(
+                  (group) =>
+                    group.roles.length > 0 && (
+                      <SelectGroup key={group.label}>
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.roles.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>
+                            <span dir="auto">{r.name}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )
+                )}
               </SelectContent>
             </Select>
+            {remove.error &&
+              'code' in remove.error &&
+              remove.error.code === 'CUSTOM_ROLES_LOCKED' && (
+                <p className="text-sm text-destructive" role="alert">
+                  <FormattedMessage
+                    id="admin.settings.workspace.roleEditor.chooseBuiltInRole"
+                    defaultMessage="Choose a built-in role."
+                  />
+                </p>
+              )}
           </div>
         )}
         <DialogFooter>

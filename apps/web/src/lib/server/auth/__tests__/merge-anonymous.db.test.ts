@@ -295,6 +295,28 @@ describe.skipIf(!fixture.available)('principal merge (real DB, rolled back)', ()
       ).resolves.toHaveLength(0)
     })
 
+    it('keeps an account that signed up before a delayed anonymous merge', async () => {
+      // Signup kept the old IDs. Only the source type tells us it is no longer anonymous.
+      const source = await seedIdentity({ type: 'user', name: 'Signed up' })
+      const target = await seedIdentity({ type: 'user', name: 'Other account' })
+      const sessionId = await seedSession(source.userId)
+      const { postId } = await seedBoardWithPost(source.principalId)
+
+      const merged = await mergeAnonymousToIdentified({
+        anonPrincipalId: source.principalId,
+        anonUserId: source.userId,
+        targetPrincipalId: target.principalId,
+        anonDisplayName: 'Guest',
+        targetDisplayName: 'Other account',
+      })
+
+      expect(merged).toBe(false)
+      const [saved] = await testDb.select().from(session).where(eq(session.id, sessionId))
+      const [post] = await testDb.select().from(posts).where(eq(posts.id, postId))
+      expect(saved?.userId).toBe(source.userId)
+      expect(post?.principalId).toBe(source.principalId)
+    })
+
     it('takes a dropped colliding vote off the post count', async () => {
       const anon = await seedIdentity({ type: 'anonymous', name: 'Curious Penguin' })
       const target = await seedIdentity({

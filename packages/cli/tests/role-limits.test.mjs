@@ -18,12 +18,17 @@ const me = {
 const grant = ['--role', 'member', '--role-id', roleId]
 const roleList = /quackback roles list/
 const memberRoles =
-  /quackback roles list.*permissions.*built-in role other than Owner.*administrator/
+  /quackback roles list.*permissions.*built-in role other than Owner.*only the access this person needs.*administrator/
 const keyRoles =
   /quackback keys roles.*isSystem.*grantable.*quackback roles get.*permissions.*only the access the key needs.*administrator/
 
 for (const [path, args, advice] of [
   ['roles/' + roleId, ['roles', 'update', roleId, '--name', 'Triage'], /keep their access/],
+  [
+    'roles/' + roleId,
+    ['roles', 'delete', roleId, '--reassign-to', 'role_01h455vb4pex5vsknk084sn02r'],
+    /quackback roles list.*permissions.*--reassign-to.*built-in role other than Owner.*isSystem.*true/,
+  ],
   ['principals/' + person, ['members', 'update', person, ...grant], memberRoles],
   [
     'members/' + person,
@@ -58,7 +63,9 @@ for (const [path, args, advice] of [
     assert.equal(error.current, undefined)
     assert.match(error.message, /custom roles/)
     assert.match(error.hint, advice)
-    assert.doesNotMatch(JSON.stringify(error), /server text|24 hours|billing usage/)
+    assert.equal(error.serverMessage, 'server text')
+    assert.equal(error.untrusted, true)
+    assert.doesNotMatch(error.message + error.hint, /server text|24 hours|billing usage/)
     assert.equal(calls.filter((call) => call.method !== 'GET').length, 1)
   })
 }
@@ -80,7 +87,7 @@ test('the custom role count stays visible when creating another role', async (t)
 })
 
 test(
-  'the suggested key role checks stay on the selected profile',
+  'key creation and role deletion suggest checks on the selected profile',
   { skip: process.platform !== 'linux' },
   async (t) => {
     const { cli } = await sandbox(t)
@@ -107,17 +114,23 @@ test(
             { ...role, grantable: true, highImpact: false },
           ],
         })
-      if (url.pathname === '/api/v1/roles/' + role.id)
-        return send({
-          data: {
-            ...role,
-            description: null,
-            permissionKeys: ['post.view_private'],
-            newPermissionKeys: [],
-            memberCount: 1,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        })
+      const detail = {
+        ...role,
+        description: null,
+        permissionKeys: ['post.view_private'],
+        newPermissionKeys: [],
+        memberCount: 1,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }
+      if (url.pathname === '/api/v1/roles/' + role.id) return send({ data: detail })
+      if (url.pathname === '/api/v1/roles') {
+        assert.equal(method, 'GET')
+        return send({ data: [detail] })
+      }
+      if (url.pathname === '/api/v1/roles/' + roleId) {
+        assert.equal(method, 'DELETE')
+        return send({ error: 'tier_limit_exceeded', limit: 'maxCustomRoles' }, 402)
+      }
       assert.equal(url.pathname, '/api/v1/keys')
       assert.equal(method, 'POST')
       send({ error: 'tier_limit_exceeded', limit: 'maxCustomRoles' }, 402)
@@ -127,8 +140,8 @@ test(
       send({ data: { ...me, workspaceId: me.workspaceId.slice(0, -1) + 'r' } })
     )
     for (const [name, origin] of [
-      ['work', selected.origin],
       ['work.', other.origin],
+      ['work', selected.origin],
     ]) {
       await cli(['auth', 'login', '--profile', name, '--url', origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -165,6 +178,26 @@ test(
     assert.equal(builtIn.highImpact, false)
     const { data } = await cli(commands[1].replace('"$ROLE_ID"', builtIn.id).split(' '), { env })
     assert.deepEqual(data.permissionKeys, ['post.view_private'])
+    const removal = await cli(
+      [
+        'roles',
+        'delete',
+        roleId,
+        '--reassign-to',
+        'role_' + suffix.slice(0, -1) + 't',
+        '--yes',
+        '--profile',
+        'work',
+        '--json',
+      ],
+      { env, code: 1 }
+    )
+    assert.equal(removal.error.code, 'tier_limit_exceeded')
+    const suggestion = removal.error.hint.match(/quackback (.+?) to /)?.[1]
+    assert.equal(suggestion, 'roles list --profile work --json')
+    const listed = await cli(suggestion.split(' '), { env })
+    assert.equal(listed.data[0].id, builtIn.id)
+    assert.deepEqual(listed.data[0].permissionKeys, ['post.view_private'])
     assert.equal(other.calls.length, before)
   }
 )

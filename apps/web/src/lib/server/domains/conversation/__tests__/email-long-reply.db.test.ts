@@ -291,6 +291,37 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
     expect((await messagesOf(conversationId)).map((m) => m.content)).toEqual([body])
   })
 
+  it.each(['pass', 'none'])(
+    'records the sender on a paired ticket reply only for passing authentication (DMARC %s)',
+    async (verdict) => {
+      const from = `visitor-${suffix()}@example.test`
+      const [requester] = await testDb
+        .insert(principal)
+        .values({ type: 'anonymous', role: 'user', contactEmail: from, createdAt: new Date() })
+        .returning()
+      const ticketId = await seedTicket(requester.id)
+      const conversationId = await seedConversation(requester.id)
+      await testDb
+        .insert(ticketConversations)
+        .values({ ticketId, conversationId, ticketType: 'customer' })
+
+      const result = await asWorkspace(() =>
+        ingestParsedEmail(
+          email({
+            toAddresses: [inboundTicketReplyToAddress(ticketId, SLUG)!],
+            from,
+            authenticationResults: 'mx.test; dmarc=' + verdict,
+          })
+        )
+      )
+
+      expect(result).toEqual({ status: 'ingested_ticket', ticketId })
+      const [reply] = await messagesOf(conversationId)
+      if (verdict === 'pass') expect(reply.metadata).toHaveProperty('authenticatedSender', from)
+      else expect(reply.metadata).not.toHaveProperty('authenticatedSender')
+    }
+  )
+
   describe('a body over the email limit', () => {
     const OVER = MAX_EMAIL_MESSAGE_LENGTH + 5000
 

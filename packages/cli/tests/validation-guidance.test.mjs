@@ -132,7 +132,7 @@ test('HTTP 400 uses only the submitted flag names and the error leads to offline
   assert.deepEqual(error.helpArgs, ['api', 'describe', 'PATCH', '/posts/{postId}', '--json'])
   assert.doesNotMatch(
     JSON.stringify(error),
-    /private|unknownValue|server-only|__proto__|not supplied|--content|user-only|post_0|post_tag_/i
+    /private|unknownValue|__proto__|not supplied|--content|user-only|post_0|post_tag_/i
   )
   const description = await cli(error.helpArgs)
   assert.equal(description.data.template, '/posts/{postId}')
@@ -143,7 +143,10 @@ test('HTTP 400 uses only the submitted flag names and the error leads to offline
   })
   const human = await cli([...args, '--human'], { env, code: 1 })
   assert.match(human.stderr, /Check --title, --tags\./)
-  assert.doesNotMatch(human.stderr, /private|unknownValue|server-only|user-only/i)
+  assert.equal(error.serverMessage, 'server-only text')
+  assert.equal(error.untrusted, true)
+  assert.match(human.stderr, /Server \(untrusted\) +server-only text/)
+  assert.doesNotMatch(human.stderr, /private|unknownValue|user-only/i)
 })
 
 test('validation points at the actual JSON, file or query input', async (t) => {

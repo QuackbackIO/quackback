@@ -25,7 +25,10 @@ test('human tables fit terminal columns, preserve IDs and leave JSON intact', as
   assert.ok(command.split('\n').every((line) => line.length <= 80))
   const publish = (await cli(['commands', 'changelog', 'publish', '--human'])).stdout
   assert.match(publish, /--key <repository@tag>  +Stable/)
-  assert.ok(publish.split('\n').every((line) => line.length <= 80))
+  // An example is one line, so a person can copy it.
+  assert.ok(
+    publish.split('\n').every((line) => line.length <= 80 || line.startsWith('  quackback '))
+  )
   const sources = (await cli(['import', 'sources', '--human'])).stdout.trimEnd().split('\n')
   assert.ok(sources.every((line) => line.length <= 80))
   assert.ok(sources.length <= 100)
@@ -419,10 +422,12 @@ test('plan limits name the resource and usage without retrying the request', asy
   assert.equal(error.retryable, false)
   assert.match(error.message, /board limit of 1.+usage is 4/)
   assert.match(error.hint, /quackback billing usage/)
-  assert.doesNotMatch(JSON.stringify(error), /server text/)
+  assert.equal(error.serverMessage, 'server text')
+  assert.equal(error.untrusted, true)
+  assert.doesNotMatch(error.message + error.hint, /server text/)
 })
 
-test('a disabled feature names known plans without disclosing server prose or retrying', async (t) => {
+test('a disabled feature names known plans without disclosing upgrade links or retrying', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, (_, send) =>
     send(
@@ -456,7 +461,12 @@ test('a disabled feature names known plans without disclosing server prose or re
   assert.equal(stdout, '')
   assert.ok(stderr.includes(error.message))
   assert.ok(stderr.includes(error.hint))
-  assert.doesNotMatch(JSON.stringify(error) + stderr, /private|checkout|https:/)
+  assert.equal(error.serverMessage, 'private workspace message')
+  assert.match(stderr, /Server \(untrusted\) +private workspace message/)
+  assert.doesNotMatch(
+    JSON.stringify(error) + stderr,
+    /private pricing|private contract|checkout|https:/
+  )
   assert.equal(calls.length, 2)
   assert.ok(calls.every(({ method, url }) => method === 'GET' && url.pathname.endsWith('/audit')))
 })
@@ -500,7 +510,7 @@ test('feature overrides, newer plan names and missing fields never prompt a down
   )
 })
 
-test('plan limits accept zero and keep unknown fields and messages out of output', async (t) => {
+test('plan limits accept zero and keep unknown fields out of output', async (t) => {
   const { cli } = await sandbox(t)
   const payloads = [
     { error: 'tier_limit_exceeded', limit: 'maxStatusMonitors', current: 0, max: 0 },
@@ -527,7 +537,8 @@ test('plan limits accept zero and keep unknown fields and messages out of output
   assert.equal(errors[2].limit, undefined)
   assert.equal(errors[3].limit, undefined)
   assert.equal(errors[4].code, 'request_failed')
-  assert.doesNotMatch(JSON.stringify(errors), /private server text|unrecognized tier|toString/)
+  assert.ok(errors.every((e) => e.serverMessage === 'private server text' && e.untrusted))
+  assert.doesNotMatch(JSON.stringify(errors), /unrecognized tier|toString/)
 })
 
 test('redirects never carry credentials and read retries are bounded', async (t) => {
@@ -635,12 +646,16 @@ test('lookup, conflict and server errors give a next step for the actual request
     const { error } = await cli([name, 'get', id], { env, code: 1 })
     assert.equal(error.code, 'not_found')
     assert.ok(error.hint.includes('quackback ' + name + ' list in the same workspace'))
-    assert.doesNotMatch(JSON.stringify(error), /private server message|qb_TEST/)
+    assert.equal(error.serverMessage, 'private server message')
+    assert.doesNotMatch(JSON.stringify(error), /qb_TEST/)
   }
   status = 409
   const conflict = await cli(list, { env, code: 1 })
   assert.match(conflict.error.hint, /current record.*same workspace/)
-  assert.doesNotMatch(JSON.stringify(conflict.error), /plan|review|private server message/)
+  assert.doesNotMatch(
+    conflict.error.message + conflict.error.hint,
+    /plan|review|private server message/
+  )
   status = 503
   const failure = await cli(list, { env, code: 1 })
   assert.equal(failure.error.code, 'server_error')
@@ -673,7 +688,8 @@ test('provider conflicts give safe, specific next steps without retrying', async
     const { error } = await cli([...list, '--search', code], { env, code: 1 })
     assert.equal(error.serverCode, code)
     assert.match(error.hint, action)
-    assert.doesNotMatch(JSON.stringify(error), /raw provider details/)
+    assert.equal(error.serverMessage, 'raw provider details')
+    assert.doesNotMatch(error.message + error.hint, /raw provider details/)
   }
   assert.equal(calls.length, Object.keys(actions).length)
 })
@@ -718,7 +734,7 @@ test('only known grant names are included in scope guidance', async (t) => {
   assert.doesNotMatch(valid.error.hint, /--profile|qb_TEST/)
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
   assert.equal(unknown.error.requiredScope, undefined)
-  assert.doesNotMatch(JSON.stringify(unknown), /private_field/)
+  assert.doesNotMatch(unknown.error.message + unknown.error.hint, /private_field/)
 })
 
 test('scope guidance recognizes webhook events without repeating event names or unknown grants', async (t) => {
@@ -737,11 +753,11 @@ test('scope guidance recognizes webhook events without repeating event names or 
   const hook = await cli([...list, '--search', 'hook'], { env, code: 1 })
   assert.equal(hook.error.requiredScope, 'read:chat')
   assert.match(hook.error.hint, /same workspace with read:chat/)
-  assert.doesNotMatch(JSON.stringify(hook), /conversation\.created|read:feedback/)
+  assert.doesNotMatch(hook.error.message + hook.error.hint, /conversation\.created|read:feedback/)
   const unknown = await cli([...list, '--search', 'unknown'], { env, code: 1 })
   assert.equal(unknown.error.requiredScope, undefined)
   assert.match(unknown.error.message, /CLI could not confirm which scope/)
-  assert.doesNotMatch(JSON.stringify(unknown), /read:everything|did not name/)
+  assert.doesNotMatch(unknown.error.message + unknown.error.hint, /read:everything|did not name/)
 })
 
 test('a dropped read recovers without double-counting pages and shares the retry budget with HTTP errors', async (t) => {

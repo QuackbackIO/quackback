@@ -25,6 +25,7 @@ export function requestAs(
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT'
     params?: Record<string, string>
     path: string
+    headers?: Record<string, string>
     body?: unknown
   }
 ) {
@@ -38,7 +39,11 @@ export function requestAs(
   lookup.authority.mockResolvedValueOnce(auth)
   const request = new Request('https://workspace.example.test/api/v1/' + path, {
     method,
-    headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer synthetic',
+      'content-type': 'application/json',
+      ...options.headers,
+    },
     body: JSON.stringify(body),
   })
   return handlers[method]!({ request, params })

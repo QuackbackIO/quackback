@@ -19,6 +19,7 @@ import { confirm } from '../prompt'
 import {
   diffOption,
   mapOption,
+  pageOptions,
   outOption,
   reportOption,
   sourceOption,
@@ -39,7 +40,7 @@ import {
   updateWarnings,
 } from './drafts'
 import { selection, selectionBlockers } from './prepare'
-import { safeImportLabel } from './report'
+import { omissionLines, safeImportLabel, type Omission } from './report'
 
 const kind = 'quackback.import'
 const scope = 'write:settings + destination read/write'
@@ -143,7 +144,26 @@ function updateMeta(v: Review, warnings: string[]) {
   return v.updates?.length ? { warnings } : {}
 }
 
-function summary(origin: string, v: Review, warnings: string[]) {
+function savedOmissions(value: unknown): Omission[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) usage('Check the list of pages left out of the plan.')
+  return value.map((item: unknown) => {
+    if (object(item)) {
+      if (typeof item.folder === 'string' && count(item.pages))
+        return { folder: safeImportLabel(item.folder), pages: item.pages }
+      if (
+        typeof item.file === 'string' &&
+        Array.isArray(item.reasons) &&
+        item.reasons.length &&
+        item.reasons.every((reason: unknown) => typeof reason === 'string')
+      )
+        return { file: safeImportLabel(item.file), reasons: item.reasons.map(safeImportLabel) }
+    }
+    usage('Check the list of pages left out of the plan.')
+  })
+}
+
+function summary(origin: string, v: Review, warnings: string[], omissions: Omission[] = []) {
   const d = v.destination
   return [
     'Workspace    ' + origin + ' · ' + v.workspaceId,
@@ -168,7 +188,8 @@ function summary(origin: string, v: Review, warnings: string[]) {
       (Object.entries(v.excluded)
         .filter(([, n]) => n > 0)
         .map(([key, n]) => n + ' ' + sanitize(key))
-        .join(' · ') || 'None'),
+        .join(' · ') || (omissions.length ? 'Local pages listed below' : 'None')),
+    ...omissionLines(omissions),
     'Review       ' + v.planId + ' · expires ' + v.expiresAt,
     ...warnings,
   ].join('\n')
@@ -186,6 +207,8 @@ async function plan(source: string, opts: Options): Promise<Result> {
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
+    if (opts.allowExcludedPages || opts.skipUnsupportedPages)
+      usage('Use page exclusions with local documentation only.')
     if (opts.batch !== undefined)
       usage(
         'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
@@ -211,7 +234,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
         error: null,
         meta: { planId: v.planId, snapshot: v.snapshot },
       })
-    await writeJson(opts.out, { version: 1, kind, destination, review: v })
+    await writeJson(opts.out, { version: 1, kind, destination, review: v, website: true })
     const warnings = approvalWarnings(v, website.profileFlag)
     return {
       data: v,
@@ -229,7 +252,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       'Use --report with import inspect for local files, or with import plan for a public website.'
     )
   const scan = await inspect(source, opts, map)
-  const blockers = selectionBlockers(scan)
+  const blockers = selectionBlockers(scan, opts)
   if (scan.exit || (scan.unit === 'articles' && blockers.length)) {
     const next = planning(scan, opts, map)
     const result = scan.result(opts.verbose, next.status)
@@ -338,7 +361,11 @@ async function plan(source: string, opts: Options): Promise<Result> {
     throw protocolError()
   // Keep the local batch label outside the server review. Only the review
   // identifies the staged changes when the caller applies this plan.
-  const artifact = { version: 1, kind, destination, review: v, ...(batch ? { batch } : {}) }
+  const local = {
+    ...(batch ? { batch } : {}),
+    ...(scan.omissions.length ? { omissions: scan.omissions } : {}),
+  }
+  const artifact = { version: 1, kind, destination, review: v, ...local }
   await writeJson(opts.out, artifact)
   const warnings = approvalWarnings(v, client.profileFlag)
   return {
@@ -349,7 +376,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       planWritten: true,
       applied: false,
       ...updateMeta(v, warnings),
-      ...(batch ? { batch } : {}),
+      ...local,
     },
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
     human:
@@ -357,7 +384,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
       (batch && 'reordered' in batch && batch.reordered
         ? 'Linked articles stay together. New drafts can appear in a different order.\n'
         : '') +
-      summary(client.origin, v, warnings) +
+      summary(client.origin, v, warnings, scan.omissions) +
       (batch
         ? '\nThe private plan file includes the batch ID and plan ID. This command did not apply changes.'
         : '\nPrivate reference saved. Nothing has been applied.'),
@@ -407,7 +434,9 @@ async function loadPlan(
   syncOnly: boolean,
   action: 'apply' | 'diff' = 'diff'
 ) {
-  const artifact = await readArtifact(file, kind)
+  // Up to 10,000 local page labels can exceed the normal 1 MiB plan limit.
+  const artifact = await readArtifact(file, kind, 16 * 1024 * 1024)
+  const omissions = savedOmissions(artifact.omissions)
   const expected = artifact.destination as Target
   const saved = review(artifact.review, expected.workspaceId)
   if (syncOnly && (saved.kind !== 'article' || !saved.updates)) usage(draftPlanAdvice)
@@ -440,13 +469,19 @@ async function loadPlan(
       'stale_plan',
       'The staged review differs from the selected file. Create and check a new plan.'
     )
-  return { current, client, destination }
+  return { current, client, destination, omissions, website: artifact.website === true }
 }
 async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
-  const { current, client, destination } = await loadPlan(file, opts, syncOnly, 'apply')
+  const loaded = await loadPlan(file, opts, syncOnly, 'apply')
+  const { current, client, destination, omissions, website } = loaded
+  const local = omissions.length ? { omissions } : {}
   await confirm(
-    summary(client.origin, current, []),
-    opts,
+    {
+      action: 'Apply import plan',
+      resource: current.planId,
+      summary: summary(client.origin, current, [], omissions),
+    },
+    { ...opts, experimental: opts.experimental || website || !!current.updates },
     client,
     approvalWarnings(current, client.profileFlag)
   )
@@ -462,6 +497,10 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
       !isDeepStrictEqual(result.data.summary, current)
     )
       throw uncertain()
+    if (omissions.length && object(response.data)) {
+      response.data = { ...response.data, omissions }
+      if (response.human) response.human += '\nLeft out\n' + omissionLines(omissions).join('\n')
+    }
     return response
   } catch (e) {
     let problem = failure(e)
@@ -472,7 +511,7 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
       throw problem
     }
     return {
-      data: { runId: current.planId },
+      data: { runId: current.planId, ...local },
       meta: { ...destination, complete: false },
       exit: 12,
       error: {
@@ -665,6 +704,7 @@ export function transferCommands(): Spec[] {
       options: [
         sourceOption,
         mapOption,
+        ...pageOptions,
         outOption,
         diffOption,
         ['--batch <id>', 'Stage one local article batch from import inspect with --map'],
@@ -700,7 +740,7 @@ export function transferCommands(): Spec[] {
       effect: 'write',
       description: 'Apply a reviewed draft sync to the original workspace, preserving URLs',
       options: [yesOption],
-      example: 'quackback docs apply sync.json --yes',
+      example: 'quackback docs apply sync.json --profile work --yes',
       run: ([file], opts) => apply(file!, opts, true),
     },
     {
@@ -708,11 +748,13 @@ export function transferCommands(): Spec[] {
       args: '<source>',
       ...access,
       effect: 'stage',
-      description: 'Stage selected files or discover an authorized public HTTPS documentation path',
+      description:
+        'Stage files or an authorized public HTTPS path. Website imports and draft sync are experimental',
       keywords: 'migration feedback draft docs transfer website URL sitemap',
       options: [
         sourceOption,
         mapOption,
+        ...pageOptions,
         outOption,
         diffOption,
         [
@@ -737,7 +779,8 @@ export function transferCommands(): Spec[] {
       args: '<plan>',
       ...access,
       effect: 'write',
-      description: 'Confirm a reviewed snapshot and obtain its durable run ID',
+      description:
+        'Apply a reviewed plan and get its run ID. Website imports and draft sync are experimental',
       options: [yesOption],
       example: 'quackback import apply plan.json',
       run: ([file], opts) => apply(file!, opts),

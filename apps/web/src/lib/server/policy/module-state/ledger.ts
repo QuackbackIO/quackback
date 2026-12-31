@@ -150,6 +150,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The AsyncLocalStorage instance marking one plan limits evaluation in progress. evaluate() opens a new store per call and the store holds only `true`, so concurrent workspaces and requests never see each other’s evaluation; the instance holds no value outside those contexts.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/assistant/connectors/connector-tokens.ts',
+    name: 'callDeadline',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance carrying the time by which one connector tool call must have sent its requests. withCallDeadline opens a new store per call and the store holds only that time, so concurrent workspaces and calls never read each other’s deadline; the instance holds no value outside those contexts.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/monitor/probe-limiter.ts',
     name: 'shared',
     category: 'process-lifetime',
@@ -483,14 +490,6 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     reason:
       "A principal id is a row in one workspace's database, so a shared memo flags a foreign id as " +
       '"this is the assistant" everywhere else, mislabelling human agents\' turns.',
-  },
-  {
-    file: 'apps/web/src/lib/server/messages/assistant-principal.ts',
-    name: 'checkedAt',
-    category: 'workspace-keyed',
-    reason:
-      "The re-check clock for the memo above; shared, one workspace's check suppresses every other " +
-      "workspace's.",
   },
   {
     file: 'apps/web/src/lib/server/realtime/stream-connection-limit.ts',

@@ -116,6 +116,7 @@ vi.mock('@/lib/server/db', () => {
     c.limit = vi.fn(async () =>
       label === 'select' && existingConversation ? [existingConversation] : []
     )
+    c.for = c.limit
     c.orderBy = vi.fn(() => c)
     c.returning = vi.fn(async () => {
       if (label === 'conversations') {

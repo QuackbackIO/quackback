@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { InMemoryTransport } from '@modelcontextprotocol/client'
+import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { applyCatalogDiff } from '../discovery'
 import { openConnectorSession } from '../mcp-client'
@@ -51,7 +51,6 @@ describe('connector MCP session (in-process transport)', () => {
     await server.connect(serverTransport)
     const session = await openConnectorSession({
       url: 'https://example.test/mcp',
-      auth: { mode: 'none' },
       transport: clientTransport,
     })
 

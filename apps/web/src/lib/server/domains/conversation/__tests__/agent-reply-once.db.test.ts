@@ -13,9 +13,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, toUuid, type PrincipalId, type TicketId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  assistantInvolvements,
+  slaPolicies,
+  sql,
   conversationMessages,
   conversations,
   principal,
+  teams,
   ticketConversations,
   ticketLinks,
   ticketStatuses,
@@ -75,6 +79,10 @@ vi.mock('@/lib/server/domains/tickets/ticket.webhooks', () => ({
   emitTicketExternalStatusChanged: vi.fn(async () => {}),
 }))
 
+vi.mock('../../settings/settings.office-hours', () => ({
+  getOfficeHoursSchedule: async () => ({ enabled: false, timezone: 'UTC', intervals: [] }),
+}))
+import { applySlaToConversation } from '../../sla/sla.service'
 import { sendAgentMessage } from '../conversation.service'
 import { replyReceiptKey } from '../reply-receipt'
 import { sendTicketMessage } from '@/lib/server/domains/tickets/ticket-message.service'
@@ -102,10 +110,10 @@ async function insertTeammate(name: string): Promise<PrincipalId> {
   return id
 }
 
-async function newConversation() {
+async function newConversation(channel: 'messenger' | 'github' = 'messenger') {
   const [row] = await testDb
     .insert(conversations)
-    .values({ visitorPrincipalId: customer, channel: 'messenger', status: 'open' })
+    .values({ visitorPrincipalId: customer, channel, status: 'open' })
     .returning()
   return row!.id
 }
@@ -172,6 +180,36 @@ beforeEach(async () => {
 })
 afterEach(fixture.rollback)
 afterAll(fixture.close)
+
+it('counts a teammate reply inserted after handoff in an older transaction', async () => {
+  const conversationId = await newConversation()
+  const [policy] = await testDb
+    .insert(slaPolicies)
+    .values({ name: 'Support', firstResponseTargetSecs: 600 })
+    .returning()
+  // The send runs in a savepoint. Its transaction timestamp already
+  // predates this handoff, just as if it waited on the conversation lock.
+  await testDb
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('update')
+  await testDb.insert(assistantInvolvements).values({
+    conversationId,
+    triggeredBy: 'first_touch',
+    status: 'handed_off',
+    handoffReason: 'explicit_request',
+    endedAt: sql`statement_timestamp()`,
+  })
+  const content = 'I can help ' + suffix()
+  await sendFromInbox(conversationId, content, newAttempt())
+  const [message] = await messagesWith(content)
+  const applied = await applySlaToConversation(conversationId, policy.id, undefined, {
+    fromAssistantHandoff: true,
+  })
+  expect(applied?.responsesSince).toBeDefined()
+  expect(applied?.firstResponseAt).toBe(message.createdAt.toISOString())
+})
 
 describe('a reply sent again after its confirmation was lost', () => {
   it('stays one message, one customer notification and one event in a conversation', async () => {
@@ -285,6 +323,109 @@ describe('a reply sent again after its confirmation was lost', () => {
     expect(spies.notifyAgentReply).toHaveBeenCalledTimes(1)
     expect(spies.emitTicketReplied).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['paired', 'standalone'])(
+    'keeps a %s reply when publishing the first response fails',
+    async (kind) => {
+      const ticketId = await newTicket('customer')
+      if (kind === 'paired') await pair(ticketId)
+      await testDb.insert(conversationMessages).values({
+        ticketId,
+        principalId: customer,
+        senderType: 'visitor',
+        content: 'Question',
+        createdAt: new Date(Date.now() - 60_000),
+      })
+      const firstResponse = await import('../../tickets/ticket-first-response')
+      const publish = vi
+        .spyOn(firstResponse, 'publishFirstResponseChange')
+        .mockImplementationOnce(() => {
+          throw new Error('unavailable')
+        })
+      const input = { ticketId, content: `Fixed ${suffix()}`, attemptId: newAttempt() }
+      const sent = await sendTicketMessage(actorOf(teammate), input)
+      expect(publish).toHaveBeenCalledOnce()
+      expect(await messagesWith(input.content)).toHaveLength(1)
+      expect((await sendTicketMessage(actorOf(teammate), input)).message.id).toBe(sent.message.id)
+    }
+  )
+
+  it('reports a tracker reply-all failure when the linked tickets cannot be listed', async () => {
+    const ticketId = await newTicket('tracker')
+    const links = await import('../../tickets/ticket-links.service')
+    vi.spyOn(links, 'listLinkedTicketIds').mockRejectedValueOnce(new Error('unavailable'))
+    const input = {
+      ticketId,
+      content: `Fixed ${suffix()}`,
+      replyAll: true,
+      attemptId: newAttempt(),
+    }
+    await expect(sendTicketMessage(actorOf(teammate), input)).rejects.toThrow('unavailable')
+    expect(await messagesWith(input.content)).toHaveLength(1)
+  })
+
+  it('publishes the conversation and message before starting thread delivery', async () => {
+    const realtime = await import('@/lib/server/realtime/conversation-channels')
+    const conversationId = await newConversation('github')
+    const { message } = await sendFromInbox(conversationId, 'Ready', newAttempt())
+
+    expect(message.channelDelivery).toMatchObject({ channel: 'github', status: 'pending' })
+    const publish = vi.mocked(realtime.publishConversationMessage)
+    expect(realtime.publishConversationUpdate).toHaveBeenCalledBefore(publish)
+    expect(publish).toHaveBeenCalledBefore(spies.notifyAgentReply)
+  })
+
+  it('keeps the stored conversation details when enrichment fails after the send', async () => {
+    const query = await import('../conversation.query')
+    const conversationId = await newConversation()
+    const [team] = await testDb.insert(teams).values({ name: suffix() }).returning()
+    await testDb
+      .update(conversations)
+      .set({
+        assignedTeamId: team.id,
+        status: 'snoozed',
+        snoozedUntil: new Date(Date.now() + 60_000),
+        customAttributes: { plan: 'basic' },
+        slaApplied: { policyName: 'Support' },
+        translationEnabled: true,
+        detectedCustomerLanguage: 'fr',
+        csatComment: 'Thanks',
+        endNote: 'Resolved earlier',
+        spamReason: 'manual',
+      })
+      .where(eq(conversations.id, conversationId))
+    const attemptId = newAttempt()
+    vi.spyOn(query, 'conversationToDTO').mockRejectedValueOnce(new Error('unavailable'))
+    const sent = await sendFromInbox(conversationId, 'Ready', attemptId)
+    const retry = await sendFromInbox(conversationId, 'Ready', attemptId)
+    expect(sent.conversation).toEqual(retry.conversation)
+  })
+
+  it.each(['notification', 'translation publish'])(
+    'keeps a translated reply if the %s throws',
+    async (step) => {
+      const conversationId = await newConversation()
+      const content = `Bonjour ${suffix()}`
+      const fail = () => {
+        throw new Error('unavailable')
+      }
+      const realtime = await import('@/lib/server/realtime/conversation-channels')
+      if (step === 'notification') spies.notifyAgentReply.mockImplementationOnce(fail)
+      else vi.mocked(realtime.publishAgentConversationEvent).mockImplementationOnce(fail)
+      const translatedFrom = { originalContent: 'Hello', sourceLocale: 'en', targetLocale: 'fr' }
+      const { message } = await sendAgentMessage(
+        conversationId,
+        content,
+        { principalId: teammate },
+        actorOf(teammate),
+        undefined,
+        null,
+        { translatedFrom }
+      )
+      expect(message.translatedFrom).toEqual(translatedFrom)
+      expect((await messagesWith(content)).map((row) => row.id)).toEqual([message.id])
+    }
+  )
 
   it('does not fan a tracker reply out to its customer tickets a second time', async () => {
     const tracker = await newTicket('tracker')

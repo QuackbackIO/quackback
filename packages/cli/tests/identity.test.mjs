@@ -50,19 +50,21 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
       code
     )
   })
-  const legacy = await cli(['doctor'], { env })
+  const legacy = await cli(['doctor'], { env, code: 1 })
+  assert.equal(legacy.error.code, 'not_found')
   assert.equal(legacy.data.api.openapi, '3.1.0')
   assert.equal(legacy.meta.verified, false)
   assert.equal(legacy.data.status, 'configured')
   assert.equal(calls[0].headers.authorization, undefined)
   assert.equal(calls[1].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
   code = 406
-  const fallback = await cli(['auth', 'status'], { env })
+  const fallback = await cli(['auth', 'status'], { env, code: 1 })
+  assert.equal(fallback.error.code, 'unsupported_response')
   assert.equal(calls.at(-1).headers.accept, 'application/json')
   assert.equal(fallback.meta.verified, false)
   assert.equal(fallback.data.status, 'configured')
   assert.equal(fallback.data.identity, null)
-  const human = await cli(['doctor', '--human'], { env })
+  const human = await cli(['doctor', '--human'], { env, code: 1 })
   assert.match(human.stdout, /Access is unverified/)
   assert.match(human.stdout, /Profiles and changes need GET \/me/)
   const publicOnly = await cli(['doctor', '--url', origin])
@@ -125,7 +127,9 @@ test('doctor reports a blocked public API check separately from a valid key', as
     assert.equal(result.meta.verified, true)
     assert.equal(result.data.status, 'verified')
     assert.equal(result.data.apiError, publicCheck.error.code)
-    assert.doesNotMatch(JSON.stringify(result), /private message|QUACKBACK_API_KEY|qb_TEST/)
+    assert.equal(result.error.serverMessage, 'private message')
+    assert.equal(result.error.untrusted, true)
+    assert.doesNotMatch(JSON.stringify(result), /QUACKBACK_API_KEY|qb_TEST/)
     assert.equal(calls[0].headers.authorization, undefined)
     assert.equal(calls[1].headers.authorization, undefined)
     assert.equal(calls[2].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
@@ -163,8 +167,8 @@ if (process.platform === 'linux') {
       send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
     )
     for (const [profile, server] of [
-      [name, selected],
       ['other', other],
+      [name, selected],
     ])
       await cli(['auth', 'login', '--profile', profile, '--url', server.origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -295,19 +299,17 @@ if (process.platform === 'linux') {
   test('server hints keep the selected profile and exclude server text', async (t) => {
     const { cli } = await sandbox(t)
     const env = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+    let code
     const { origin, calls } = await mock(t, ({ url }, send) => {
       if (url.pathname === '/api/v1/me') return send({ data: identity })
-      return send(
-        { error: { code: url.searchParams.get('search'), message: 'private details' } },
-        409
-      )
+      return send({ error: { code, message: 'private details' } }, 409)
     })
     const profile = ['--profile', 'work']
     await cli(['auth', 'login', ...profile, '--url', origin, '--with-token'], {
       input: 'qb_SYNTHETIC_LOGIN\n',
       env,
     })
-    for (const [code, command] of Object.entries({
+    for (const [reason, command] of Object.entries({
       IMPORT_BOARD_NOT_FOUND: 'boards list',
       IMPORT_CATEGORY_NOT_FOUND: 'categories list',
       IMPORT_AUTHOR: 'members list',
@@ -328,7 +330,9 @@ if (process.platform === 'linux') {
       MAPPING_UNSUPPORTED_STRIPPED: 'identity mapping',
       PROVIDER_CHANGED: 'identity providers',
     })) {
-      const { error } = await cli(['posts', 'list', '--search', code, ...profile], { env, code: 1 })
+      code = reason
+      const args = code.startsWith('IMPORT_') ? ['import', 'history'] : ['posts', 'list']
+      const { error } = await cli([...args, ...profile], { env, code: 1 })
       assert.equal(error.serverCode, code)
       assert.ok(error.hint.includes('quackback ' + command + ' --profile work '), code)
       assert.doesNotMatch(error.hint, /private details/)
@@ -368,8 +372,8 @@ if (process.platform === 'linux') {
       send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
     )
     for (const [name, server] of [
-      ['work', selected],
       ['work.', other],
+      ['work', selected],
     ])
       await cli(['auth', 'login', '--profile', name, '--url', server.origin, '--with-token'], {
         input: 'qb_SYNTHETIC_LOGIN\n',
@@ -455,7 +459,12 @@ if (process.platform === 'linux') {
       '--notify',
       'false',
     ]
-    const read = ['posts get "$POST_ID"', 'comments list "$POST_ID"']
+    const comments = 'comments list "$POST_ID" --fields id,content'
+    const read = [
+      'posts get "$POST_ID" --fields id,title,content,statusId,tags,ownerPrincipalId,attachments',
+      comments,
+    ]
+    const statuses = ['posts get "$POST_ID" --fields id,statusId', comments]
     const list = ['portal-invitations list --json --all --limit 100']
     for (const [http, args, suggestions, result] of [
       [404, ['portal-invitations', 'resend', invite], list],
@@ -463,10 +472,16 @@ if (process.platform === 'linux') {
       [404, update, read],
       [503, update, read],
       [200, update, read],
-      [503, batch, read],
-      [200, batch, read, { succeeded: [], failed: [] }],
-      [200, batch, read, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
-      [200, create, ['posts list']],
+      [503, batch, statuses],
+      [200, batch, statuses, { succeeded: [], failed: [] }],
+      [200, batch, statuses, { succeeded: ['post_' + '0'.repeat(26)], failed: [] }],
+      [
+        200,
+        create,
+        [
+          'posts list --fields id,title,content,boardId,statusId,tags,authorName,attachments,createdAt',
+        ],
+      ],
       [503, ['exports', 'start'], ['exports list']],
       [409, ['exports', 'start'], ['exports list']],
     ]) {
@@ -573,12 +588,15 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   const args = ['auth', 'login', '--profile', 'work', '--url', origin]
   const missing = await cli([...args, '--no-input'], { code: 3 })
   assert.equal(missing.error.code, 'token_required')
-  if (process.platform !== 'linux') {
-    const unsupported = await cli([...args, '--with-token'], { code: 3, input: 'qb_TEST_STDIN\n' })
-    assert.equal(unsupported.error.code, 'keychain_unavailable')
-    assert.equal(calls.length, 0)
-    return
-  }
+  const hook = "Object.defineProperty(process, 'platform', { value: 'freebsd' })"
+  const unsupported = await cli([...args, '--with-token'], {
+    code: 3,
+    input: 'qb_TEST_STDIN\n',
+    env: { NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook) },
+  })
+  assert.equal(unsupported.error.code, 'keychain_unavailable')
+  assert.equal(calls.length, 0)
+  if (process.platform !== 'linux') return
   const invalid = await cli([...args, '--with-token'], {
     code: 4,
     input: 'qb_TEST_STDIN\n',
@@ -631,10 +649,6 @@ test('request guidance matches the failed operation without repeating a write', 
   assert.equal(calls.at(-1).headers.authorization, undefined)
   await assert.rejects(client.request('/imports/runs'), hasHint(/import status.*new plan/))
   await assert.rejects(
-    client.request('/billing/reviews', { method: 'POST' }),
-    hasHint(/billing status.*current subscription/)
-  )
-  await assert.rejects(
     client.request('/posts', { method: 'POST' }),
     hasHint(/boards list.*same workspace.*board ID/)
   )
@@ -654,15 +668,7 @@ test('request guidance matches the failed operation without repeating a write', 
       /any IDs you supplied.*access.*doctor.*Check the workspace for changes before trying again/
     )
   )
-  assert.equal(calls.length, 7)
-
-  const saved = new Client({ origin, key: 'qb_TEST_SUPPLIED', profile: 'work' })
-  await assert.rejects(saved.request('/billing/reviews', { method: 'POST' }), (e) => {
-    assert.equal(e.code, 'conflict')
-    assert.match(e.details.hint, /quackback billing status --profile work /)
-    return true
-  })
-  assert.equal(calls.length, 8)
+  assert.equal(calls.length, 6)
 
   // Only a direct post update can be checked by reading the post back.
   const post = '/posts/post_' + suffix
@@ -700,6 +706,38 @@ async function profileFixture(t) {
   return { Profiles, verified, cwd }
 }
 
+test(
+  'file profiles expose the key only to the matching client',
+  { skip: !process.getuid },
+  async (t) => {
+    const { Profiles, cwd } = await profileFixture(t)
+    const dir = join(cwd, 'saved')
+    const profiles = new Profiles(dir)
+    const key = 'qb_PRIVATE_CREDENTIAL'
+    const origin = 'https://team.example'
+    await profiles.saveLogin('work', {
+      origin,
+      key,
+      workspaceId: identity.workspaceId,
+      store: 'file',
+    })
+    const entry = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8')).profiles[0]
+    assert.equal(entry.key, key)
+    const state = await profiles.read()
+    assert.ok(!JSON.stringify(state).includes(key))
+    const selected = state.profiles[0]
+    assert.ok(!Object.hasOwn(selected, 'key'))
+    assert.ok(!JSON.stringify(await profiles.select('work')).includes(key))
+    for (const change of [
+      { origin: 'https://other.example' },
+      { handle: 'changed' },
+      { workspaceId: 'workspace_' + '0'.repeat(26) },
+    ])
+      await assert.rejects(profiles.clientFor({ ...selected, ...change }), { code: 'config_busy' })
+    assert.ok(!JSON.stringify(await profiles.forget('work')).includes(key))
+  }
+)
+
 test('key replacement commits one verified local entry and rejects an outdated selection', async (t) => {
   const { Profiles, cwd } = await profileFixture(t)
   const vault = new Map()
@@ -724,6 +762,7 @@ test('key replacement commits one verified local entry and rejects an outdated s
   const second = { ...first, key: 'qb_SYNTHETIC_SECOND' }
   await profiles.saveLogin('team', first)
   await profiles.saveLogin('other', first)
+  await profiles.select('other')
   await profiles.forget('other')
   events.length = 0
   const selected = await profiles.forReplacement('team', origin)
@@ -799,7 +838,7 @@ test('named profiles switch and log out locally without storing API keys or reta
   await assert.rejects(verified(saved), { code: 'identity_unavailable' })
   assert.deepEqual(
     calls.map((c) => c.url.pathname),
-    Array(4).fill('/api/v1/me')
+    ['/api/v1/me', '/api/v1/me', '/api/v1/me', '/api/v1/openapi/json', '/api/v1/me']
   )
   mode = 'rejected'
   await assert.rejects(verified(saved), (e) => {
@@ -822,6 +861,8 @@ test('named profiles switch and log out locally without storing API keys or reta
   const workspaceId = identity.workspaceId
   await storage.saveLogin('a', { origin: 'https://first.example', key, workspaceId })
   await storage.saveLogin('b', { origin: 'https://second.example', key, workspaceId })
+  assert.equal((await storage.client()).origin, 'https://first.example')
+  await storage.select('b')
   assert.equal((await storage.client()).origin, 'https://second.example')
   assert.equal((await storage.client('a')).origin, 'https://first.example')
   await assert.rejects(
@@ -1315,6 +1356,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   const refused = await cli(apply, { env, code: 3 })
   assert.equal(refused.error.code, 'confirmation_required')
   assert.equal(refused.error.warnings, undefined)
+  assert.equal(refused.error.resource, 'messenger')
   assert.doesNotMatch(JSON.stringify(refused.error), /Welcome|Hello/)
   assert.equal(state.writes, 0)
   const result = await cli([...apply, '--yes'], { env })
@@ -1329,6 +1371,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.equal(check.url.search, '?dry_run=true')
   const previewUndo = await cli(undo, { env, code: 3 })
   assert.equal(previewUndo.error.code, 'confirmation_required')
+  assert.equal(previewUndo.error.resource, audit)
   assert.match(previewUndo.error.warnings[0], /messenger\.welcomeMessage/)
   assert.doesNotMatch(JSON.stringify(previewUndo.error), /Welcome|Hello/)
   assert.ok(!calls.some((call) => call.method === 'POST'))

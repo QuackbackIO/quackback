@@ -121,6 +121,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       return c
     }
     c.where = () => c
+    c.for = async () => [conversationRow]
     c.orderBy = () => c
     c.limit = async () => {
       if (state.table === 'conversation_messages') {
@@ -129,6 +130,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       }
       return [conversationRow]
     }
+    c.for = c.limit
     c.returning = async () => {
       updates.push({ table: state.table, values: state.values })
       if (!messageRow) return []

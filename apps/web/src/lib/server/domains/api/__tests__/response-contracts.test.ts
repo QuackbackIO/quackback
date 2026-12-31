@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { generateOpenAPISpec } from '../openapi'
 
+let components: ReturnType<typeof generateOpenAPISpec>['components']
 let paths: ReturnType<typeof generateOpenAPISpec>['paths']
 beforeAll(async () => {
   const { generateOpenAPISpec } = await import('../openapi')
   await import('../schemas')
-  paths = generateOpenAPISpec().paths
+  const document = generateOpenAPISpec()
+  paths = document.paths
+  components = document.components
 })
 
 function response(
@@ -20,6 +23,65 @@ function response(
 }
 
 describe('OpenAPI response contracts', () => {
+  it('includes skipped steps in workflow previews', () => {
+    expect(response('get', '/workflows/{workflowId}/preview/{conversationId}', 200)).toHaveProperty(
+      'properties.data.properties.trace.items.properties.outcome.enum',
+      ['planned', 'parked', 'end']
+    )
+    expect(response('get', '/workflows/{workflowId}/preview/{conversationId}', 200)).toHaveProperty(
+      'properties.data.properties.trace.items.properties.skipReason.type',
+      'string'
+    )
+  })
+
+  it('documents self-revocation without accepting a target key', () => {
+    const operation = paths?.['/me/key']?.delete
+    expect(response('delete', '/me/key', 200)).toEqual(response('delete', '/keys/{keyId}', 200))
+    expect(operation?.parameters ?? []).toEqual([])
+    expect(operation?.requestBody).toBeUndefined()
+  })
+
+  it('shares optional error details across client refusals', () => {
+    expect(components?.schemas?.ErrorDetails).toMatchObject({
+      properties: {
+        reason: { type: 'string', pattern: '^[A-Z0-9_]{1,64}$' },
+        requiredScope: { type: 'string' },
+        requiredPermission: { type: 'string' },
+      },
+    })
+    const shared = {
+      properties: {
+        error: { properties: { details: { $ref: '#/components/schemas/ErrorDetails' } } },
+      },
+    }
+    for (const status of [400, 403, 404]) {
+      expect(response('delete', '/statuses/{statusId}', status)).toMatchObject(shared)
+    }
+    expect(response('delete', '/statuses/{statusId}', 401)).not.toHaveProperty(
+      'properties.error.properties.details'
+    )
+    expect(response('patch', '/statuses/{statusId}', 409)).toMatchObject(shared)
+  })
+
+  it('reports whether the workspace accepts subscription changes in GET /me', () => {
+    expect(response('get', '/me', 200)).toMatchObject({
+      properties: {
+        data: {
+          properties: {
+            deployment: {
+              required: expect.arrayContaining(['subscriptionChanges']),
+              properties: { subscriptionChanges: { type: 'boolean' } },
+            },
+          },
+        },
+      },
+    })
+  })
+
+  it.each(['/billing/reviews', '/billing/changes'])('documents the opt-in for POST %s', (path) => {
+    expect(paths?.[path]?.post?.description).toContain('409 BILLING_CHANGES_OFF')
+  })
+
   it.each([
     '/principals/{principalId}',
     '/members/{principalId}',
@@ -209,6 +271,7 @@ describe('OpenAPI response contracts', () => {
 
   it.each([
     ['patch', '/roles/{roleId}'],
+    ['delete', '/roles/{roleId}'],
     ['post', '/keys'],
     ['put', '/keys/{keyId}/role'],
   ] as const)('documents a locked custom role without counts on %s %s', (method, path) => {

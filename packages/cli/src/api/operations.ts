@@ -24,10 +24,13 @@ import {
   postStatusChange,
   subscriberImport,
   textField,
+  threadMessage,
   type Endpoint,
   type Input,
   type Method,
 } from './catalog'
+import { macroWarning } from './notices'
+import { previewNotice, previewTarget } from './preview'
 import { call } from './call'
 import { target } from './plans'
 import { connectForRead } from './identity'
@@ -37,7 +40,7 @@ import { protocolError } from './client'
 type Flags = NonNullable<Spec['options']>
 const dry: Flags[number] = [
   '--dry-run',
-  'Validate locally and show the request shape without sending data',
+  'Preview the target and request values without sending data',
 ]
 const secret: Flags[number] = [
   '--show-secrets',
@@ -46,6 +49,10 @@ const secret: Flags[number] = [
 const data: Flags[number] = [
   '--data <json>',
   'JSON body, @file or - for stdin. Use a private file for sensitive values',
+]
+const retryKey: Flags[number] = [
+  '--retry-key <key>',
+  'Repeat a reply without sending it twice: use the same key, text and files within 24 hours on a supported server. Each reply gets a new key by default. Notes are not protected and can be sent twice.',
 ]
 const query: Flags[number] = [
   '--query <json>',
@@ -62,6 +69,43 @@ const argsFor = (ep: Endpoint) =>
   pathNames(ep)
     .map((name) => '<' + kebab(name) + '>')
     .join(' ')
+
+const arrayExamples: Record<string, unknown> = {
+  visibleSegmentIds: 'segment_01h455vb4pex5vsknk084sn02q',
+  columns: {
+    statusId: 'post_status_01h455vb4pex5vsknk084sn02q',
+    name: 'Planned',
+    icon: null,
+    color: '#059669',
+    position: 0,
+  },
+  attachments: { fileId: 'file_01h455vb4pex5vsknk084sn02q' },
+  affectedComponents: {
+    componentId: 'status_component_01h455vb4pex5vsknk084sn02q',
+    componentStatus: 'partial_outage',
+  },
+  fields: {
+    key: 'region',
+    label: 'Region',
+    type: 'text',
+    required: false,
+    visibleToCustomer: true,
+    order: 0,
+  },
+  actions: { type: 'set_priority', priority: 'high' },
+  operations: { op: 'setProfileSync', syncOnSignIn: true },
+  options: { label: 'North' },
+  events: { eventType: 'post.created', enabled: true },
+}
+
+function arrayHelp({ name, schema }: Input) {
+  if (kinds(schema).includes('string'))
+    return 'Plain text. Use --data for arrays, numbers or booleans'
+  if (kinds(schema.items ?? {}).includes('string')) return 'Comma-separated values or a JSON array'
+  return Object.hasOwn(arrayExamples, name)
+    ? "JSON array, for example '" + JSON.stringify([arrayExamples[name]]) + "'"
+    : 'JSON array'
+}
 
 function describeInput(input: Input, ep: Endpoint) {
   if (input.name === 'publishedAt') {
@@ -89,9 +133,7 @@ function describeInput(input: Input, ep: Endpoint) {
         ?.replace(/\s+/g, ' ')
         .trim()
         .replace(/^(TypeID.*|[A-Z][a-z]+ ID)$/, '') ||
-      (kinds(schema).includes('array')
-        ? 'Comma-separated values or a JSON array'
-        : kebab(input.name).replaceAll('-', ' '))
+      (kinds(schema).includes('array') ? arrayHelp(input) : kebab(input.name).replaceAll('-', ' '))
   return (
     (required ? 'Required. ' : '') +
     detail +
@@ -116,6 +158,7 @@ function requestFlags(ep: Endpoint) {
       ep.privateInput ? ['--data <source>', 'Private JSON from @file or - for stdin'] : data
     )
   }
+  if (threadMessage(ep)) options.push(retryKey)
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
   if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
@@ -291,10 +334,6 @@ const examples: Record<string, string> = {
   'posts set-subscription': '--level status_only',
   'posts set-voter-subscription': '--principal-id "$PRINCIPAL_ID" --level none',
   'suggestions list': '--status pending --all',
-  'billing keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
-  'billing keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
-  'billing keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
-  'billing keep-domains': '--domains "$SENDING_DOMAIN_IDS" --revision "$REVISION"',
   'workspace keep-board': '--board "$BOARD_ID" --revision "$REVISION"',
   'workspace keep-seats': '--members "$PRINCIPAL_IDS" --revision "$REVISION"',
   'workspace keep-components': '--components "$COMPONENT_IDS" --revision "$REVISION"',
@@ -496,6 +535,7 @@ function apiCommands(): Spec[] {
             ['--file <path>', 'Raw upload or UTF-8 text for supported requests'],
             ...writes,
           ]
+      if (method === 'POST') options.push(retryKey)
       options.push(secret)
       const samples = {
         GET: '/roadmaps',
@@ -530,8 +570,8 @@ const providers =
 // Task vocabulary that is absent from the generated API summaries.
 const taskKeywords: Partial<Record<Operation, string>> = {
   'GET /ai/agent': 'assistant',
-  'GET /inbox': 'support',
-  'GET /integrations': 'disconnect ' + providers,
+  'GET /inbox': 'support unread tickets conversations',
+  'GET /integrations': 'connections disconnect ' + providers,
   'GET /integrations/catalog': 'connect ' + providers,
   'GET /suggestions': 'find duplicate feedback',
   'GET /ticket-statuses': 'ticket-statuses list',
@@ -543,12 +583,26 @@ const taskKeywords: Partial<Record<Operation, string>> = {
   'PATCH /posts/{postId}': 'edit feedback',
   'POST /conversations/{conversationId}/note': 'private',
   'POST /conversations/{conversationId}/tags': 'label add-label',
+  'DELETE /inbox-views/{inboxViewId}/pin': 'remove pin',
+  'DELETE /messages/{messageId}/saved': 'remove saved',
+  'DELETE /posts/{postId}/vote/proxy': 'remove vote',
+  'DELETE /principals/{principalId}': 'teammate',
+  'DELETE /users/{principalId}': 'customer',
+  'DELETE /users/{principalId}/company': 'remove',
+  'DELETE /users/{principalId}/tags/{userTagId}': 'remove tag',
+  'DELETE /macros/{macroId}': 'saved reply',
+  'DELETE /integrations/{integrationId}': 'installation',
   'POST /invitations': 'add teammate',
   'POST /posts': 'add feedback feature request',
+  'POST /messages/{messageId}/reaction/remove': 'remove reaction',
+  'POST /posts/{postId}/unmerge': 'undo',
+  'POST /posts/{postId}/unpin': 'remove pin',
+  'POST /tickets': 'open',
   'POST /tickets/{ticketId}/note': 'private',
   'POST /users/identify': 'add customer',
   'POST /users/{principalId}/block': 'ban',
   'DELETE /users/{principalId}/block': 'unban',
+  'PUT /workflows/{workflowId}/status': 'disable',
 }
 
 function named(ep: Endpoint): Spec {
@@ -558,7 +612,10 @@ function named(ep: Endpoint): Spec {
     keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
-    description: ep.summary,
+    description:
+      ep.command === 'conversations bulk'
+        ? ep.summary + '. Macros are experimental. ' + macroWarning
+        : ep.summary,
     scope: ep.scope ?? undefined,
     permission: ep.permission ?? undefined,
     effect: ep.effect,
@@ -645,15 +702,18 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
       const path = formatPath(ep, args)
       if (opts.dryRun) {
         if (opts.yes) usage('Choose --dry-run or --yes.')
+        const data = {
+          method: 'POST',
+          path: '/api/v1' + path,
+          ...(await previewTarget(ep, path, opts)),
+          resolveFrom: '/api/v1/ticket-statuses',
+          category,
+          selector: kind === 'resolve' ? { slug: 'resolved' } : { isDefault: true },
+        }
         return {
-          data: {
-            method: 'POST',
-            path: '/api/v1' + path,
-            resolveFrom: '/api/v1/ticket-statuses',
-            category,
-            selector: kind === 'resolve' ? { slug: 'resolved' } : { isDefault: true },
-          },
-          meta: { offline: true, sent: false },
+          data,
+          human: JSON.stringify(data, null, 2) + '\n' + previewNotice,
+          meta: { offline: true, sent: false, notice: previewNotice },
         }
       }
       const verified = await target(opts)

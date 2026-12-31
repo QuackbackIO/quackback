@@ -46,7 +46,12 @@ import {
   resumeRunWaitingOnRating,
   resumeWorkflowRun,
 } from './workflow.engine'
-import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
+import {
+  findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
+  readMessageBlockReply,
+} from './dispatcher.guards'
+import { isAssistantWaitEvent } from './workflow-assistant-wait'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
 import { statusEventToWorkflowTrigger } from './status-trigger'
@@ -168,6 +173,9 @@ export function eventToWorkflowTrigger(
         subjectPrincipalId: (m.senderType === 'visitor'
           ? m.authorPrincipalId
           : null) as PrincipalId | null,
+        ...(event.type === 'message.created' && m.senderType === 'visitor'
+          ? { visitorMessageId: m.id as ConversationMessageId }
+          : {}),
         message: { body: m.content, senderType: m.senderType },
       }
     }
@@ -385,13 +393,25 @@ async function tryResumeInputWait(
   if (!run) return null
 
   const cursor = readCursor(run)
-  if (cursor.waitKind !== 'input' || !cursor.blockMessageId) return null
+  if (cursor.ratingMessageEventId === event.id) return null
+  if (
+    cursor.assistantConfirmationMessageId &&
+    cursor.assistantConfirmationMessageId === event.data.message.id
+  )
+    return null
+  if (cursor.waitKind !== 'input' || (!cursor.blockMessageId && !cursor.watchesRating)) return null
 
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)
-  if (!blockReply || blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
+  if (!blockReply) return null
+  // A rule can wait on the survey another rule already posted for this
+  // close. The reply is an answer, even when the message job beats the
+  // rating event. The engine checks the stored time against the exact wait.
+  const watching = cursor.watchesRating && cursor.blockKind === 'csat' && blockReply.kind === 'csat'
+  if (!watching && blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
 
   const resumed = await resumeWorkflowRun(run.id, {
     blockAnswer: toBlockAnswer(blockReply),
+    ...(watching ? { ratingReplyCreatedAt: event.data.message.createdAt } : {}),
     claimEvent: 'block_engaged',
     expectedWaitSeq: cursor.waitSeq,
     progress,
@@ -406,30 +426,68 @@ async function tryResumeInputWait(
  * lookup — an assistant-wait is always on a customer_facing run, since only
  * that class's runs are ever reachable to resume at all, see
  * workflow.schemas.ts's classRestrictedNodeIssue) but keys off
- * `cursor.waitKind === 'assistant'` instead of 'input', and there's no second
- * narrow read to gate (no block-correlation to match — the outcome alone
- * routes). Returns the resume attempt (for the caller to exclude from a
+ * `cursor.waitKind === 'assistant'` instead of 'input'. A teammate close
+ * can arrive before the handoff it follows. Return the matching wait
+ * even when it must stay parked (for the caller to exclude from a
  * follow-up interruptWaitingRuns call, and to read the post-resume state off
  * of) or null when nothing was parked there.
  */
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
   outcome: AssistantOutcome,
-  eventType: EventData['type'],
+  event: EventData,
   progress?: DispatchProgress,
-  closingRunId?: WorkflowRunId
+  closingRunId?: WorkflowRunId,
+  humanCloseId?: string
 ): Promise<ResumeAttempt | null> {
-  const run = await findWaitingCustomerFacingRun(conversationId)
+  if (!isAssistantWaitEvent(event.type)) return null
+  const run = await findWaitingCustomerFacingRun(conversationId, { type: event.type, id: event.id })
   if (!run || run.id === closingRunId) return null
 
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
+  // Classification can finish after a teammate starts another check.
+  // Ignore only the resume. The transfer still triggers independent rules.
+  if (
+    event.type === 'assistant.handed_off' &&
+    event.handoffRunId !== undefined &&
+    (event.handoffRunId !== run.id || event.handoffWaitSeq !== cursor.waitSeq)
+  )
+    return null
+
+  // Do not choose a branch until classification is available. Exclude
+  // just this wait from Close. The handoff job (or the existing timeout)
+  // still owns the next decision, and other Close rules run normally.
+  if (
+    humanCloseId &&
+    cursor.waitSeq != null &&
+    (await savedHandoffBeforeClose(conversationId, humanCloseId, {
+      runId: run.id,
+      waitSeq: cursor.waitSeq,
+    }))
+  )
+    return { runId: run.id, resumed: null }
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
+    ...(event.type === 'conversation.status_changed' &&
+    event.actor.type === 'service' &&
+    event.data.assistantResolution &&
+    !event.data.workflowRunId &&
+    event.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: event.assistantConfirmationMessageId }
+      : {}),
+    ...(event.type === 'conversation.status_changed' &&
+    outcome === 'escalated' &&
+    event.closeReplies !== undefined &&
+    (cursor.silenceReplies !== undefined || cursor.reminderReview !== 'unnecessary')
+      ? { assistantCloseReplies: event.closeReplies }
+      : {}),
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
-    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
+    ...(event.type === 'assistant.handed_off'
+      ? { claimEvent: 'block_engaged' as const, resumedHandoff: true }
+      : {}),
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
@@ -583,13 +641,24 @@ export async function dispatchWorkflowsForEvent(
   // Use the producer's identity, never elapsed time or a count of messages.
   const isVisitorMessage =
     event.type === 'message.created' && event.data.message.senderType === 'visitor'
-  const openingMessage = isVisitorMessage && event.data.isFirstMessage === true
+  const openingMessage =
+    event.type === 'message.created' &&
+    (isVisitorMessage ? event.data.isFirstMessage === true : event.teammateOpening === true)
   const isClose = event.type === 'conversation.status_changed' && event.data.newStatus === 'closed'
   const origin = isClose && event.actor.type === 'service' && event.data.workflowRunId
   const closingRunId = origin && isTypeId(origin, 'workflow_run') ? origin : undefined
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
-    ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
+    ...(event.type === 'message.created' && event.data.message.senderType === 'agent'
+      ? { teammateReply: true }
+      : {}),
+    ...(isVisitorMessage
+      ? { visitorEventId: event.id, visitorMessageId: event.data.message.id }
+      : {}),
+    ...(event.type === 'message.created' && event.data.message.senderType === 'agent'
+      ? { teammateEventId: event.id }
+      : {}),
+    ...(isClose ? { closeEventId: event.id } : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }
 
@@ -623,9 +692,10 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeAssistantWait(
           trigger.conversationId,
           assistantOutcome,
-          event.type,
+          event,
           progress,
-          closingRunId
+          closingRunId,
+          isClose && event.actor.type !== 'service' ? event.id : undefined
         )
       : null
   // A rating, however it arrived, answers a csat step waiting for it: one
@@ -636,17 +706,9 @@ export async function dispatchWorkflowsForEvent(
       ? await tryResumeRatingWait(trigger.conversationId, event.data, progress)
       : null
 
-  // Advisory hint for dispatchWorkflowTrigger's own active-customer-facing-run
-  // probe (see DispatchWorkflowTriggerOpts): this same call already learned
-  // the answer above, either by resuming a run (still active) or by settling
-  // every waiting run via interruptWaitingRuns (nothing left) — passing it
-  // along skips a second, redundant SELECT for the same fact in this one
-  // dispatch cycle. Left undefined (unknown) when neither branch below ran,
-  // OR when a resume was attempted but isRunStillActive says the run is no
-  // longer occupying the slot (resumed-and-finished, or the claim no-op'd) —
-  // in either case the hint is not advisory, it SKIPS the probe entirely, so
-  // a wrong "still active" value would wrongly block a same-event
-  // customer-facing workflow that should now be free to start.
+  // Only a successful resume can prove the slot is occupied. Even a
+  // teammate reply can leave a newer manual workflow running, so let
+  // dispatch check the slot after an interruption.
   let activeCustomerFacingRunHint: boolean | undefined
   if (!inputResume && !assistantResume && isInterruptingEvent(event)) {
     await interruptWaitingRuns(trigger.conversationId, {
@@ -654,8 +716,6 @@ export async function dispatchWorkflowsForEvent(
       excludeWaitKind: isVisitorMessage ? 'assistant' : undefined,
       progress,
     })
-    // A preserved run may still own the exclusive slot. Let dispatch check.
-    if (!isVisitorMessage && !closingRunId) activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
     await interruptWaitingRuns(trigger.conversationId, {
       ...preserve,
