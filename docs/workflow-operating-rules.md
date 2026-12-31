@@ -4,7 +4,7 @@
 
 **Workflow messages** is on by default. Steps posted together share one email. Email customers usually get it after a few seconds. A new email conversation can wait up to 30 seconds for the spam check. The automatic receipt is off by default and can arrive separately.
 
-Messenger checks for unread messages after about a minute. If the customer is still connected, it checks again each minute and sends after about five minutes if the messages are still unread. Reading or answering stops the reminder. Added participants get their own copies regardless of the primary customer's Messenger activity.
+Messenger checks for unread messages after about a minute. If the customer is still connected, it checks again each minute and sends after about five minutes if the messages are still unread. Reading or answering stops the reminder. People added to the conversation do not get workflow emails, because only the customer can answer.
 
 Use the conversation link to answer a question or fill in a form. Replying by email reaches the team and interrupts the wait. If a later step fails, messages already posted can still arrive. A batch ending in a question is skipped once the customer can no longer answer it. Rating requests keep their own rules.
 

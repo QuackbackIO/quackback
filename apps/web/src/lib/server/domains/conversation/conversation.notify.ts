@@ -860,18 +860,18 @@ export async function notifyWorkflowMessages(
     }
   }
   if (!parts.length) return
-  // A hidden Messenger can keep its stream open. Only the primary
-  // customer can read the thread there.
-  const read = !!chat.read && chat.read >= last.createdAt
+  if (chat.read && chat.read >= last.createdAt) return
+  // A hidden Messenger can keep its stream open, so being online only
+  // puts the email off for a while.
   const remaining = last.createdAt.getTime() + 300_000 - Date.now()
-  const defer =
+  if (
     chat.channel === 'messenger' &&
-    !read &&
     remaining > 0 &&
     (await isPrincipalOnline(chat.visitorPrincipalId))
+  )
+    return Math.min(60_000, remaining)
   const contentJson = { type: 'doc', content: parts }
   await notifyAgentReply({
-    skipPrimary: read || defer,
     conversationId,
     ...chat,
     visitorPrincipalId: chat.visitorPrincipalId,
@@ -881,7 +881,6 @@ export async function notifyWorkflowMessages(
     agentIsTeam: true,
     workflowBatch,
   })
-  if (defer) return Math.min(60_000, remaining)
 }
 
 /**
@@ -906,7 +905,6 @@ export async function notifyAgentReply(opts: {
    *  presence-suppression bug this parameter exists to fix. */
   channel: Conversation['channel']
   workflowBatch?: string
-  skipPrimary?: boolean
   /** The agent message being delivered; thread-addressed adapters stamp
    *  pending → sent/failed on this row. */
   messageId?: ConversationMessageId
@@ -970,7 +968,8 @@ export async function notifyAgentReply(opts: {
       // badge still carries the reply, on email nothing does and it is lost.
       // No early return: on a group thread the participants may still be
       // reachable even when the primary visitor is not.
-      log.warn(
+      // Most anonymous chats have none, so a workflow alone is no warning.
+      log[opts.workflowBatch ? 'debug' : 'warn'](
         { conversation_id: opts.conversationId, channel: opts.channel },
         'agent reply undeliverable (no email)'
       )
@@ -986,34 +985,29 @@ export async function notifyAgentReply(opts: {
     const agentName = opts.workflowBatch ? ctx.workspaceName : opts.agentName
     const adapter = requireChannelAdapter(opts.channel)
     const threadAddressed = getChannelDescriptor(opts.channel)?.addressing === 'thread'
-    let failure: unknown
-    if ((!opts.skipPrimary && recipient && wanted) || threadAddressed) {
-      try {
-        await adapter.deliverAgentMessage({
-          conversationId: opts.conversationId,
-          messageId: opts.messageId,
-          visitorPrincipalId: opts.visitorPrincipalId,
-          content: opts.content,
-          contentJson: opts.contentJson,
-          agentName,
-          workflowBatch: opts.workflowBatch,
-          senderIsTeam: opts.agentIsTeam,
-          recipient: recipient ?? '',
-          ctaUrl,
-          workspaceName: ctx.workspaceName,
-          logoUrl: ctx.logoUrl,
-          direction: 'agent_reply',
-          // On the customer's ticket this is their only copy of the reply.
-          offlineCopy: !ticketId,
-          attachments: opts.attachments,
-        })
-      } catch (err) {
-        if (!opts.workflowBatch || delivery.test) throw err
-        failure = err
-      }
+    if ((recipient && wanted) || threadAddressed) {
+      await adapter.deliverAgentMessage({
+        conversationId: opts.conversationId,
+        messageId: opts.messageId,
+        visitorPrincipalId: opts.visitorPrincipalId,
+        content: opts.content,
+        contentJson: opts.contentJson,
+        agentName,
+        workflowBatch: opts.workflowBatch,
+        senderIsTeam: opts.agentIsTeam,
+        recipient: recipient ?? '',
+        ctaUrl,
+        workspaceName: ctx.workspaceName,
+        logoUrl: ctx.logoUrl,
+        direction: 'agent_reply',
+        // On the customer's ticket this is their only copy of the reply.
+        offlineCopy: !ticketId,
+        attachments: opts.attachments,
+      })
     }
 
-    if (delivery.test) return
+    // Someone added to the thread cannot answer a workflow for the customer.
+    if (delivery.test || opts.workflowBatch) return
 
     // Group thread (§4.8): every added customer receives the reply too. One
     // participant's failure never eats the primary send (already delivered
@@ -1035,8 +1029,7 @@ export async function notifyAgentReply(opts: {
             visitorPrincipalId: participant.principalId,
             content: opts.content,
             contentJson: opts.contentJson,
-            agentName,
-            workflowBatch: opts.workflowBatch,
+            agentName: opts.agentName,
             senderIsTeam: opts.agentIsTeam,
             recipient: participant.email,
             ctaUrl,
@@ -1046,16 +1039,13 @@ export async function notifyAgentReply(opts: {
             attachments: opts.attachments,
           })
         } catch (err) {
-          failure ??= err
           log.warn(
             { err, conversation_id: opts.conversationId, principal_id: participant.principalId },
             'participant reply email failed'
           )
         }
       }
-      if (opts.workflowBatch && failure) throw failure
     } catch (err) {
-      if (opts.workflowBatch) throw err
       log.warn({ err, conversation_id: opts.conversationId }, 'participant reply fan-out failed')
     }
   } catch (err) {

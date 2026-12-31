@@ -489,21 +489,15 @@ it('queues a separate batch on resume', async () => {
   expect(mail[1].text).not.toContain('Welcome aboard')
 })
 
-it('checks each participant independently', async () => {
+it('emails only the customer, not people added to the conversation', async () => {
   const { owner, chat } = await start()
-  const [allowed, blocked, paused] = await Promise.all([customer(), customer(), customer()])
-  await testDb.insert(conversationParticipants).values(
-    [allowed, blocked, paused].map((p) => ({
-      principalId: p.id,
-      conversationId: chat.id,
-      addedByPrincipalId: owner.id,
-    }))
-  )
-  await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, blocked.id))
-  await testDb.insert(notificationPreferences).values({ principalId: paused.id, emailMuted: true })
+  await testDb.insert(conversationParticipants).values({
+    principalId: (await customer()).id,
+    conversationId: chat.id,
+    addedByPrincipalId: owner.id,
+  })
   await deliver(await claim())
-  expect(mail.map((m) => m.to)).toEqual([owner.email, allowed.email])
-  expect(mail[1].key).not.toBe(mail[0].key)
+  expect(mail.map((m) => m.to)).toEqual([owner.email])
 })
 
 it('sends test mail only to the teammate who owns the test customer', async () => {
@@ -519,7 +513,7 @@ it('sends test mail only to the teammate who owns the test customer', async () =
   expect(mail.map((m) => m.to)).toEqual([teammate.email])
 })
 
-it('caps a typed address across principals, conversations and participant copies', async () => {
+it('caps a typed address across principals and conversations', async () => {
   const email = address()
   for (let i = 0; i < 4; i++) {
     const [lead] = await testDb
@@ -531,19 +525,10 @@ it('caps a typed address across principals, conversations and participant copies
         contactEmail: i % 2 ? email.toUpperCase() : email,
       })
       .returning()
-    const { chat, owner } = await start(
-      free,
-      'messenger',
-      i === 3 ? undefined : { id: lead.id, email }
-    )
-    if (i === 3)
-      await testDb
-        .insert(conversationParticipants)
-        .values({ principalId: lead.id, conversationId: chat.id, addedByPrincipalId: owner.id })
+    await start(free, 'messenger', { id: lead.id, email })
     await deliver(await claim(i))
   }
-  expect(mail.filter((m) => m.to.toLowerCase() === email)).toHaveLength(3)
-  expect(mail).toHaveLength(4)
+  expect(mail.map((m) => m.to.toLowerCase())).toEqual([email, email, email])
 })
 
 it('allows twenty verified deliveries even after unproven mail is capped', async () => {
@@ -641,13 +626,7 @@ it('recovers after the first commit with the whole batch', async () => {
 })
 
 it('a second worker cannot repeat a send even if the first dies during delivery', async () => {
-  const { read, owner, chat } = await start()
-  const participant = await customer()
-  await testDb.insert(conversationParticipants).values({
-    principalId: participant.id,
-    conversationId: chat.id,
-    addedByPrincipalId: owner.id,
-  })
+  const { read, owner } = await start()
   const job = await claim()
   expect(await queue.claimById(job.jobId, 60000)).toBeNull()
   let fail!: (error: Error) => void
@@ -669,21 +648,15 @@ it('a second worker cannot repeat a send even if the first dies during delivery'
     fail(new Error('Provider timed out'))
     await expect(first).rejects.toThrow('Provider timed out')
   }
-  expect(mail.map((m) => m.to)).toEqual([owner.email, participant.email])
+  expect(mail.map((m) => m.to)).toEqual([owner.email])
 })
 
 it.each([
   ['messenger', 'read'],
   ['email', 'read'],
   ['messenger', 'online'],
-] as const)('on %s only the primary customer is %s', async (channel, state) => {
+] as const)('on %s the customer is %s', async (channel, state) => {
   const { owner, chat, messages } = await start(free, channel)
-  const participant = await customer()
-  await testDb.insert(conversationParticipants).values({
-    principalId: participant.id,
-    conversationId: chat.id,
-    addedByPrincipalId: owner.id,
-  })
   if (state === 'read') {
     await testDb
       .update(conversations)
@@ -691,7 +664,7 @@ it.each([
       .where(eq(conversations.id, chat.id))
   } else await markPresent(owner.id, 'customer', false)
   await runJob(await claim())
-  expect(mail.map((m) => m.to)).toEqual([participant.email])
+  expect(mail).toHaveLength(0)
   if (state === 'read') {
     expect((await jobs())[0].status).toBe('succeeded')
     return
@@ -706,7 +679,7 @@ it.each([
     .set({ createdAt: sql`now() - interval '5 minutes'` })
     .where(eq(conversationMessages.conversationId, chat.id))
   expect(await runJob(await claim())).toBe('succeeded')
-  expect(mail.map((m) => m.to)).toEqual([participant.email, owner.email])
+  expect(mail.map((m) => m.to)).toEqual([owner.email])
 })
 
 it('ends the presence wait when the visitor reads the batch', async () => {
@@ -833,60 +806,19 @@ it('allows a human turn after automatic mail', async () => {
   expect(mail).toHaveLength(1)
 })
 
-it('delivers to a participant once across repeated primary rejections', async () => {
-  const { owner, chat } = await start()
-  const participant = await customer()
-  await testDb.insert(conversationParticipants).values({
-    principalId: participant.id,
-    conversationId: chat.id,
-    addedByPrincipalId: owner.id,
-  })
-  const email = await import('@quackback/email')
-  const send = email.sendConversationMessageEmail
-  const refusal = vi
-    .spyOn(email, 'sendConversationMessageEmail')
-    .mockImplementation(async (opts) => {
-      if (opts.to === owner.email)
-        throw new SesEmailError('Rejected', 400, 'MessageRejected', false)
-      return send(opts)
-    })
+it('retries a sender lookup failure', async () => {
+  const { owner } = await start()
+  const failure = vi
+    .spyOn(senders, 'resolveConversationSender')
+    .mockRejectedValueOnce(new Error('Database unavailable'))
   try {
     expect(await runJob(await claim())).toBe('retrying')
-    expect(mail.map((m) => m.to)).toEqual([participant.email])
-    expect(await runJob(await claim())).toBe('retrying')
-    expect(mail.map((m) => m.to)).toEqual([participant.email])
   } finally {
-    refusal.mockRestore()
+    failure.mockRestore()
   }
+  await deliver(await claim())
+  expect(mail.map((m) => m.to)).toEqual([owner.email])
 })
-
-it.each(['primary', 'participant'])(
-  'retries a sender lookup failure for the %s',
-  async (target) => {
-    const { owner, chat } = await start()
-    const other = await customer()
-    const lookup = senders.resolveConversationSender
-    const failure = vi.spyOn(senders, 'resolveConversationSender')
-    if (target === 'participant') {
-      await testDb.insert(conversationParticipants).values({
-        principalId: other.id,
-        conversationId: chat.id,
-        addedByPrincipalId: owner.id,
-      })
-      failure.mockImplementationOnce(lookup)
-    }
-    failure.mockRejectedValueOnce(new Error('Database unavailable'))
-    try {
-      expect(await runJob(await claim())).toBe('retrying')
-    } finally {
-      failure.mockRestore()
-    }
-    await deliver(await claim())
-    expect(mail.map((m) => m.to)).toEqual(
-      target === 'primary' ? [owner.email] : [owner.email, other.email]
-    )
-  }
-)
 
 it.each([
   new SesEmailError('Deferred', 400, 'Throttling', true),
