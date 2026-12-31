@@ -2931,7 +2931,12 @@ export async function recordCsat(
   rating: number | undefined,
   comment: string | undefined,
   actor: Actor,
-  opts: { allowChange?: boolean } = {}
+  opts: {
+    allowChange?: boolean
+    beforeWrite?: (
+      current: Pick<Conversation, 'status' | 'resolvedAt' | 'csatRating' | 'csatSubmittedAt'>
+    ) => void
+  } = {}
 ): Promise<void> {
   validateRating(rating, comment)
   await ratingConversation(conversationId, actor)
@@ -2945,6 +2950,7 @@ export async function recordCsat(
     const [prev] = await tx
       .select({
         status: conversations.status,
+        resolvedAt: conversations.resolvedAt,
         csatRating: conversations.csatRating,
         csatComment: conversations.csatComment,
         csatSubmittedAt: conversations.csatSubmittedAt,
@@ -2953,6 +2959,7 @@ export async function recordCsat(
       .where(eq(conversations.id, conversationId))
       .for('update')
     if (!prev) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+    opts.beforeWrite?.(prev)
     const change = ratingChange(prev, rating, comment, opts.allowChange)
     const [updated] = await tx
       .update(conversations)

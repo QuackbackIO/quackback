@@ -8,8 +8,11 @@ import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import {
   conversationMessages,
+  conversationTagAssignments,
+  conversationTags,
   conversations,
   eq,
+  events,
   jobQueue,
   principal,
   sql,
@@ -27,6 +30,7 @@ import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { Actor } from '@/lib/server/policy/types'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import type { WorkflowAction } from '../action.executor'
 import { assistantGraph, makeConditionContext } from './workflow-test-utils'
 
 const schema = 'chat_lock_' + randomUUID().replaceAll('-', '')
@@ -81,7 +85,11 @@ beforeAll(async () => {
     'posts',
     'conversations',
     'conversation_messages',
+    'conversation_tags',
+    'conversation_tag_assignments',
     'tickets',
+    'ticket_types',
+    'ticket_subscriptions',
     'ticket_statuses',
     'ticket_conversations',
     'ticket_links',
@@ -291,6 +299,213 @@ async function blockedBy(pid: number, count: number, query = '%') {
     { timeout: 5000 }
   )
 }
+
+async function waitingSurvey(
+  conversationId: ConversationId,
+  rating: number,
+  action?: WorkflowAction,
+  declined = false
+) {
+  const graph = {
+    nodes: [
+      { id: 'start', type: 'trigger' },
+      {
+        id: 'ask',
+        type: 'request_csat',
+        body: { type: 'doc', content: [] },
+        allowTypingInterrupt: false,
+      },
+      ...(declined ? [{ id: 'ai', type: 'let_assistant_answer' }] : []),
+      ...(action ? [{ id: 'follow', type: 'action', action }] : []),
+    ],
+    edges: [
+      { from: 'start', to: 'ask' },
+      ...(action ? [{ from: 'ask', to: declined ? 'ai' : 'follow', branch: String(rating) }] : []),
+      ...(declined ? [{ from: 'ai', to: 'follow', branch: 'escalated' }] : []),
+    ],
+  }
+  const [workflow] = await db
+    .insert(workflows)
+    .values({
+      name: 'Survey',
+      class: 'customer_facing',
+      triggerType: 'conversation.status_changed',
+      status: 'live',
+      graph,
+    })
+    .returning()
+  const [run] = await db
+    .insert(workflowRuns)
+    .values({
+      workflowId: workflow.id,
+      conversationId,
+      customerFacing: true,
+      state: 'waiting',
+      graph,
+      cursor: {
+        waitKind: 'input',
+        blockKind: 'csat',
+        resumeNodeId: 'ask',
+        waitSeq: 1,
+        waitStartedAt: ago(3).toISOString(),
+      },
+    })
+    .returning()
+  return {
+    id: run.id,
+    resume: () =>
+      engine.resumeWorkflowRun(run.id, {
+        blockAnswer: { kind: 'csat', rating },
+        claimEvent: 'block_engaged',
+      }),
+  }
+}
+
+it.each(['add_tag', 'remove_tag'] as const)(
+  'holds the conversation lock through %s after restoring a missing score',
+  async (type) => {
+    const chat = await seedChat({ status: 'closed', resolvedAt: ago(5) })
+    const [tag] = await db.insert(conversationTags).values({ name: randomUUID() }).returning()
+    if (type === 'remove_tag')
+      await db
+        .insert(conversationTagAssignments)
+        .values({ conversationId: chat.id, conversationTagId: tag.id })
+    const run = await waitingSurvey(chat.id, 5, { type, tagId: tag.id })
+    const executor =
+      await vi.importActual<typeof import('../action.executor')>('../action.executor')
+    applyAction.mockImplementation(executor.applyAction)
+    let result!: ReturnType<typeof run.resume>
+    const unlocked = await db.transaction(async (tx) => {
+      const [me] = getExecuteRows<{ pid: number }>(
+        await tx.execute(sql`select pg_backend_pid() pid`)
+      )
+      await tx.execute(sql`lock table conversation_tag_assignments in share mode`)
+      result = run.resume()
+      result.catch(() => {})
+      await blockedBy(me.pid, 1, '%conversation_tag_assignments%')
+      return tx
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, chat.id))
+        .for('update', { skipLocked: true })
+    })
+    expect((await result)?.state).toBe('done')
+    expect(unlocked).toHaveLength(0)
+    const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+    expect(after.csatRating).toBe(5)
+    const tags = await db
+      .select()
+      .from(conversationTagAssignments)
+      .where(eq(conversationTagAssignments.conversationId, chat.id))
+    expect(tags).toHaveLength(type === 'add_tag' ? 1 : 0)
+  }
+)
+
+it.each([
+  ['add_tag', 1, false],
+  ['remove_tag', 5, false],
+  ['add_tag', 5, true],
+  ['remove_tag', 1, true],
+  ['add_note', 1, false],
+  ['convert_to_ticket', 1, false],
+  ['record_csat', 5, false],
+] as const)(
+  'rechecks the close and score at %s (rating %i, assistant declined %s)',
+  async (step, rating, declined) => {
+    const repair = step === 'record_csat'
+    const chat = await seedChat({
+      status: 'closed',
+      resolvedAt: ago(5),
+      csatRating: repair ? null : rating,
+      csatSubmittedAt: repair ? null : ago(1),
+    })
+    let followUp: WorkflowAction | undefined
+    if (step === 'add_tag' || step === 'remove_tag') {
+      const [tag] = await db.insert(conversationTags).values({ name: randomUUID() }).returning()
+      if (step === 'remove_tag')
+        await db
+          .insert(conversationTagAssignments)
+          .values({ conversationId: chat.id, conversationTagId: tag.id })
+      followUp = { type: step, tagId: tag.id }
+    } else if (step === 'convert_to_ticket') {
+      await db.insert(ticketStatuses).values({
+        name: 'Open',
+        slug: randomUUID(),
+        category: 'open',
+        position: 1,
+        isDefault: true,
+      })
+      followUp = { type: step }
+    } else if (step === 'add_note') {
+      followUp = { type: step, body: 'Check back' }
+    }
+    const run = await waitingSurvey(chat.id, rating, followUp, declined)
+    const executor =
+      await vi.importActual<typeof import('../action.executor')>('../action.executor')
+    let result!: ReturnType<typeof engine.resumeWorkflowRun>
+    await db.transaction(async (tx) => {
+      const [me] = getExecuteRows<{ pid: number }>(
+        await tx.execute(sql`select pg_backend_pid() pid`)
+      )
+      // Start the competing write after the engine has selected and checked the branch.
+      applyAction.mockImplementation(async (action, ctx) => {
+        if (action.type === 'let_assistant_answer') return { assistantDeclined: true }
+        if (action.type === step) {
+          const target = eq(conversations.id, chat.id)
+          if (repair) {
+            await tx.update(conversations).set({ status: 'open', resolvedAt: null }).where(target)
+            await tx
+              .update(conversations)
+              .set({ status: 'closed', resolvedAt: new Date() })
+              .where(target)
+          } else {
+            await tx
+              .update(conversations)
+              .set({ csatRating: rating === 1 ? 5 : 1 })
+              .where(target)
+            // Also stop an unguarded tag write until the correction commits.
+            if (step === 'add_tag' || step === 'remove_tag')
+              await tx.execute(sql`lock table conversation_tag_assignments in share mode`)
+          }
+        }
+        return executor.applyAction(action, ctx)
+      })
+      result = run.resume()
+      result.catch(() => {})
+      await blockedBy(me.pid, 1)
+    })
+    const ended = await result
+    if (repair) {
+      const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+      expect(after).toMatchObject({ csatRating: null, csatSubmittedAt: null })
+      expect(await db.select().from(events).where(eq(events.entityId, chat.id))).toHaveLength(0)
+    } else if (step === 'add_note') {
+      const notes = await db
+        .select()
+        .from(conversationMessages)
+        .where(eq(conversationMessages.conversationId, chat.id))
+      expect(notes).toHaveLength(0)
+    } else if (step === 'convert_to_ticket') {
+      const links = await db
+        .select()
+        .from(ticketConversations)
+        .where(eq(ticketConversations.conversationId, chat.id))
+      expect(links).toHaveLength(0)
+    } else {
+      const tags = await db
+        .select()
+        .from(conversationTagAssignments)
+        .where(eq(conversationTagAssignments.conversationId, chat.id))
+      expect(tags).toHaveLength(step === 'remove_tag' ? 1 : 0)
+    }
+    expect(ended?.state).toBe('interrupted')
+    const history = await db
+      .select()
+      .from(workflowRunEvents)
+      .where(eq(workflowRunEvents.runId, run.id))
+    expect(history.map((row) => row.kind)).toContain('rating_superseded')
+  }
+)
 
 it.each(['team', 'ticket'])(
   'observes the concurrent %s change before committing the step',
