@@ -25,13 +25,14 @@ import type {
   UpdateAttributeOptionInput,
 } from './conversation-attribute.types'
 import { logger } from '@/lib/server/logger'
+import { HANDOFF_REASON_ATTRIBUTE, HANDOFF_REASON_LABELS } from '@/lib/shared/conversation/types'
 import { normalizeAttributeKey } from '@/lib/shared/normalize-attribute-key'
 
 const log = logger.child({ component: 'conversation-attributes' })
 
 const SELECT_TYPES: ReadonlySet<string> = new Set(['select', 'multi_select'])
 
-export const ASSISTANT_ESCALATION_REASON_KEY = 'assistant_escalation_reason'
+export const ASSISTANT_ESCALATION_REASON_KEY = HANDOFF_REASON_ATTRIBUTE.key
 
 export { normalizeAttributeKey }
 
@@ -131,7 +132,6 @@ export async function listConversationAttributes(opts?: {
  */
 export async function ensureAssistantEscalationReasonAttribute(): Promise<void> {
   const { ASSISTANT_HANDOFF_REASONS } = await import('@/lib/server/db')
-  const { HANDOFF_REASON_LABELS } = await import('@/lib/shared/conversation/types')
   const reasonOption = (reason: string): ConversationAttributeOption => ({
     id: reason,
     label: HANDOFF_REASON_LABELS[reason] ?? reason,
@@ -157,8 +157,7 @@ export async function ensureAssistantEscalationReasonAttribute(): Promise<void> 
   }
   try {
     await db.insert(conversationAttributeDefinitions).values({
-      key: ASSISTANT_ESCALATION_REASON_KEY,
-      label: 'Escalation reason',
+      ...HANDOFF_REASON_ATTRIBUTE,
       description: 'Why the AI agent handed this conversation to the team.',
       fieldType: 'select',
       options: ASSISTANT_HANDOFF_REASONS.map(reasonOption),

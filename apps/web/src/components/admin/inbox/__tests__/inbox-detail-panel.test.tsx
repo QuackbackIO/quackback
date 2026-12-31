@@ -45,10 +45,6 @@ vi.mock('@/components/admin/inbox/ticket-controls', () => ({
   TicketWatchControl: () => null,
 }))
 vi.mock('@/components/admin/inbox/ticket-links', () => ({ TicketLinks: () => null }))
-vi.mock('@/components/admin/inbox/ticket-due-control', () => ({
-  TicketDueControl: () => null,
-  TicketDueChip: () => null,
-}))
 vi.mock('@/components/admin/users/block-person-control', () => ({
   usePersonBlockStatus: () => ({ blocked: false, isLoading: false }),
 }))
@@ -501,7 +497,6 @@ describe('<InboxDetailPanel> linked ticket watchers', () => {
     assignee: { principalId: null, displayName: null, teamId: null, teamName: null },
     company: null,
     firstResponseAt: null,
-    dueAt: null,
     resolvedAt: null,
     createdAt: '2026-07-01T00:00:00.000Z',
     updatedAt: '2026-07-01T00:00:00.000Z',

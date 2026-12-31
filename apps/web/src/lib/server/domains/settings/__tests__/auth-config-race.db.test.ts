@@ -40,11 +40,12 @@ vi.mock('@/lib/server/config-file/managed-guard', () => ({ assertNotManaged: vi.
 vi.mock('@/lib/server/auth', () => ({ resetAuth: vi.fn() }))
 
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
+import { backfillUnifiedSignInMethods } from '@/lib/server/auth/backfill-signin-methods'
 import { cacheDel } from '@/lib/server/cache'
-import { db, settings, sql } from '@/lib/server/db'
+import { db, settings, sql, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { AuthConfig } from '@/lib/shared/types/settings'
-import { updateAuthConfig } from '../settings.service'
+import { updateAuthConfig, updateDeveloperConfig } from '../settings.service'
 import type { UpdateAuthConfigInput } from '../settings.types'
 
 let admin: postgres.Sql | null = null
@@ -99,9 +100,10 @@ async function waitForBlockedBy(pid: number, count: number): Promise<void> {
  * Starts both saves while another session holds the row, waits until both
  * have read the row and queue for its lock, then lets them through.
  */
-async function saveAtOnce(
-  saves: Array<() => Promise<AuthConfig>>
-): Promise<PromiseSettledResult<AuthConfig>[]> {
+async function saveAtOnce<T>(
+  saves: Array<() => Promise<T>>,
+  during?: (tx: Transaction) => Promise<void>
+): Promise<PromiseSettledResult<T>[]> {
   let release!: () => void
   const released = new Promise<void>((resolve) => (release = resolve))
   let reportPid!: (pid: number) => void
@@ -113,6 +115,7 @@ async function saveAtOnce(
     )
     reportPid(pid)
     await released
+    await during?.(tx)
   })
   const pid = await holderPid
   const racing = Promise.allSettled(saves.map((save) => save()))
@@ -145,6 +148,40 @@ async function seed(config: AuthConfig) {
 beforeEach(() => vi.clearAllMocks())
 
 describe.skipIf(!available)('auth-config saves made at once (real Postgres)', () => {
+  it('keeps separate developer toggles saved at once', async () => {
+    await seed({ oauth: {}, openSignup: false })
+
+    const results = await saveAtOnce([
+      () => updateDeveloperConfig({ mcpEnabled: false }),
+      () => updateDeveloperConfig({ personalApiKeysEnabled: false }),
+    ])
+
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled'])
+    const [row] = await db.select({ config: settings.developerConfig }).from(settings)
+    expect(JSON.parse(row.config ?? '{}')).toMatchObject({
+      mcpEnabled: false,
+      personalApiKeysEnabled: false,
+    })
+  })
+
+  it('keeps an auth change committed while the sign-in backfill waits', async () => {
+    const oauth = { password: false }
+    await seed({ oauth, openSignup: true })
+
+    const [result] = await saveAtOnce(
+      [() => db.transaction((tx) => backfillUnifiedSignInMethods(tx))],
+      async (tx) => {
+        await tx.update(settings).set({ authConfig: JSON.stringify({ oauth, openSignup: false }) })
+      }
+    )
+
+    expect(result.status).toBe('fulfilled')
+    expect((await stored()).config).toMatchObject({
+      openSignup: false,
+      oauth: { password: false, magicLink: true },
+    })
+  })
+
   it('keeps both changes, bumps the version for each and drops the settings cache', async () => {
     await seed({ oauth: { password: true, magicLink: false, discord: false }, openSignup: false })
     const { version: before } = await stored()

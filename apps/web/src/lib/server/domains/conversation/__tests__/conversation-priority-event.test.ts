@@ -69,13 +69,16 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       return c
     }
     c.where = () => c
-    c.limit = async () => selectQueue.shift() ?? []
+    c.for = c.limit = async () => selectQueue.shift() ?? []
     c.returning = async () => [{ ...existingRow, ...(setPayloads.at(-1) ?? {}) }]
     return c
   }
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
+      transaction<T>(run: (tx: unknown) => Promise<T>) {
+        return run({ ...this })
+      },
       select: () => chain(),
       update: () => chain(),
       insert: () => chain(),
@@ -86,7 +89,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
-import { setConversationPriority, snoozeConversation } from '../conversation.service'
+import {
+  emitSystemMessage,
+  setConversationPriority,
+  snoozeConversation,
+} from '../conversation.service'
 
 const agent: Actor = {
   principalId: 'principal_agent' as PrincipalId,
@@ -110,6 +117,17 @@ beforeEach(() => {
     snoozedUntil: null,
   }
   selectQueue = [[existingRow]]
+})
+
+it('broadcasts a public system notice once on the conversation channel', async () => {
+  await emitSystemMessage(convId, 'You are connected to the support team.')
+  expect(insertPayloads).toMatchObject([{ senderType: 'system', isInternal: false }])
+  expect(publishConversationEvent).toHaveBeenCalledTimes(1)
+  expect(publishConversationEvent).toHaveBeenCalledWith(
+    convId,
+    expect.objectContaining({ kind: 'message' })
+  )
+  expect(publishAgentConversationEvent).not.toHaveBeenCalled()
 })
 
 describe('setConversationPriority thread event', () => {

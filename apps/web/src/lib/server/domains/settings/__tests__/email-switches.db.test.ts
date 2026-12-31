@@ -62,6 +62,7 @@ describe('resolveEmailSwitches defaults', () => {
     expect(on['changelog.new_entry']).toBe(true)
     expect(on['feedback.moderation_decision']).toBe(true)
     expect(on['support.automatic_reply']).toBe(false)
+    expect(on['support.workflow_message']).toBe(true)
     expect(on['security.magic_link']).toBe(true)
   })
 
@@ -239,7 +240,10 @@ describe.skipIf(!fixture.available)('workspace email switches', () => {
       await setEmailPurposeOn(admin, { purposeId: 'tickets.resolved', on: false })
       const rows = await listEmailSwitches(caller(PERMISSIONS.CHANGELOG_MANAGE))
       const byId = Object.fromEntries(rows.map((r) => [r.id, r]))
-      expect(rows).toHaveLength(39)
+      expect(rows).toHaveLength(38)
+      expect(rows).toContainEqual(
+        expect.objectContaining({ id: 'support.workflow_message', mode: 'switch', on: true })
+      )
       expect(byId['changelog.new_entry']).toMatchObject({ on: true, canChange: true })
       expect(byId['tickets.resolved']).toMatchObject({
         module: 'tickets',

@@ -8,8 +8,8 @@
  * userId). Synthetic anonymous emails are stripped via realEmail() everywhere
  * an email surfaces.
  */
-import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
-import type { ConversationId, SlaPolicyId } from '@quackback/ids'
+import type { CollectEvent, SurveyOrigin } from '@/lib/server/events/outbox-dispatch'
+import type { ConversationId, EvtId, SlaPolicyId } from '@quackback/ids'
 import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAuthorInput } from './conversation.types'
@@ -105,23 +105,25 @@ function messageData(
   }
 }
 
-async function applyDefaultSla(conversation: Conversation) {
+async function applyDefaultSla(conversation: Conversation, tx?: Transaction) {
   // Apply before dispatch so a workflow's later apply_sla still wins the stamp.
-  await safe('conversation.created.default-sla', async () => {
-    const { getDefaultSlaPolicySettings } =
-      await import('@/lib/server/domains/settings/settings.sla-default')
-    const { applySlaToConversation } = await import('@/lib/server/domains/sla/sla.service')
-    const { policyId } = await getDefaultSlaPolicySettings()
-    if (!policyId || (await isTestCustomer(conversation.visitorPrincipalId))) return
-    await applySlaToConversation(conversation.id as ConversationId, policyId as SlaPolicyId)
-  })
+  const { getDefaultSlaPolicySettings } =
+    await import('@/lib/server/domains/settings/settings.sla-default')
+  const { applySlaToConversation, applyOpeningSla } =
+    await import('@/lib/server/domains/sla/sla.service')
+  const { policyId } = await getDefaultSlaPolicySettings(tx)
+  if (!policyId || (await isTestCustomer(conversation.visitorPrincipalId, tx))) return
+  if (tx) return applyOpeningSla(tx, conversation, policyId as SlaPolicyId)
+  await applySlaToConversation(conversation.id as ConversationId, policyId as SlaPolicyId)
 }
 
-/** Persist both triggers before acknowledging a visitor send. An opening
- * conversation needs its routing and default SLA before a rule runs. A
- * rating must be recorded before a rule can act on it. Give the sender
- * time to finish those steps outside the message transaction. A crash
- * during setup can delay delivery by at most the hold interval. */
+function messageActor(actor: Actor) {
+  const type = actor.principalType === 'service' ? 'service' : 'user'
+  return { type, id: actor.principalId ?? undefined } as const
+}
+
+/** Persist both triggers before acknowledging a visitor send. Keep the
+ * opening events on hold while routing finishes after commit. */
 export async function recordVisitorEvents(
   tx: Transaction,
   actor: Actor,
@@ -140,10 +142,7 @@ export async function recordVisitorEvents(
       : undefined
   const input = {
     entityId: conversation.id,
-    actor: {
-      type: actor.principalType === 'service' ? ('service' as const) : ('user' as const),
-      id: actor.principalId ?? undefined,
-    },
+    actor: messageActor(actor),
     hold,
   }
   const openingId = isFirstMessage
@@ -162,18 +161,52 @@ export async function recordVisitorEvents(
       isFirstMessage,
     },
   })
+  if (isFirstMessage) await applyDefaultSla(conversation, tx)
   const deferred =
     considerAssistant &&
     (await import('../workflows/workflow-assistant-turn').then((m) =>
       m.deferAutomaticTurn(tx, conversation.id, message.id, messageEventId, openingId)
     ))
-  const release = hold
-    ? async () => {
-        if (isFirstMessage) await applyDefaultSla(conversation)
-        await safe('visitor.events.release', () => hold.release())
-      }
-    : undefined
-  return { release, deferred }
+  const release = hold ? () => safe('visitor.events.release', () => hold.release()) : undefined
+  return { release, deferred, messageEventId }
+}
+
+/** Persist both triggers with a conversation a teammate opens. Hold them
+ * until its default SLA is set, as for a customer's opening message. */
+export async function recordTeammateOpening(
+  tx: Transaction,
+  actor: Actor,
+  author: ConversationAuthorInput,
+  message: ConversationMessage,
+  conversation: Conversation
+) {
+  const { emit, EventDeliveryHold } = await import('@/lib/server/events/emit')
+  const { conversationCreated } = await import('@/lib/server/events/catalogue/conversation')
+  const { messageCreated } = await import('@/lib/server/events/catalogue/message')
+  const hold = new EventDeliveryHold(new Date(Date.now() + 30_000))
+  const input = {
+    entityId: conversation.id,
+    actor: messageActor(actor),
+    hold,
+  }
+  await emit(tx, conversationCreated, {
+    ...input,
+    dedupeKey: `conversation.created:${conversation.id}`,
+    payload: { conversation: conversationData(conversation) },
+  })
+  await emit(tx, messageCreated, {
+    ...input,
+    dedupeKey: `message.created:${message.id}`,
+    context: { teammateOpening: true },
+    payload: {
+      message: messageData(message, author, conversation),
+      conversation: conversationRef(conversation),
+      // Only a customer's first message rings the team bell.
+      isFirstMessage: false,
+    },
+  })
+  await applyDefaultSla(conversation, tx)
+  return () => safe('teammate.events.release', () => hold.release())
 }
 
 export async function emitConversationCreated(
@@ -182,7 +215,7 @@ export async function emitConversationCreated(
   conversation: Conversation,
   routeAfterWorkflows = false
 ): Promise<boolean> {
-  await applyDefaultSla(conversation)
+  await safe('conversation.created.default-sla', () => applyDefaultSla(conversation))
   let deferred = false
   await safe('conversation.created', async () => {
     await dispatchConversationCreated(
@@ -271,22 +304,18 @@ export async function emitConversationStatusChanged(
   actor: Actor,
   conversation: Conversation,
   previousStatus: string,
-  origin?: ConversationStatusOrigin,
-  tx?: Transaction
+  origin: ConversationStatusOrigin | undefined,
+  tx: Transaction
 ): Promise<void> {
-  const write = () =>
-    dispatchConversationStatusChanged(
-      toEventActor(actor),
-      conversationRef(conversation),
-      previousStatus,
-      conversation.status,
-      origin,
-      tx
-    )
-  // A transactional producer must roll back on failure. Other status
-  // producers still dispatch after commit and use the best-effort path.
-  if (tx) return write()
-  await safe('conversation.status_changed', write)
+  await dispatchConversationStatusChanged(
+    toEventActor(actor),
+    conversationRef(conversation),
+    previousStatus,
+    conversation.status,
+    origin,
+    tx,
+    conversation.updatedAt ?? new Date()
+  )
 }
 
 export async function emitConversationAssigned(
@@ -327,27 +356,43 @@ export async function emitConversationPriorityChanged(
 
 export async function emitConversationCsatSubmitted(
   actor: Actor,
-  conversation: Conversation
+  conversation: Conversation,
+  tx?: Transaction,
+  messageEventId?: EvtId
 ): Promise<void> {
   // Only emit for an actually-submitted rating; never fabricate a 0/no-timestamp event.
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
   const { csatRating, csatSubmittedAt } = conversation
-  await safe('conversation.csat_submitted', () =>
-    dispatchConversationCsatSubmitted(
+  const write = async () => {
+    // recordCsat holds the chat lock through the submission and its event.
+    let survey: SurveyOrigin | undefined
+    if (tx) {
+      const { captureSurvey } = await import('../assistant/assistant.survey')
+      survey = {
+        ...(messageEventId ? { causationId: messageEventId } : {}),
+        ...(await captureSurvey(tx, conversation.id)),
+      }
+    }
+    return dispatchConversationCsatSubmitted(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
       // Comments have their own once-only event. Keeping this null prevents a
       // comment-first request from delivering the same text on both topics.
       null,
-      csatSubmittedAt.toISOString()
+      csatSubmittedAt.toISOString(),
+      tx,
+      survey
     )
-  )
+  }
+  if (tx) return write()
+  await safe('conversation.csat_submitted', write)
 }
 
 export async function emitConversationCsatCommentAdded(
   actor: Actor,
-  conversation: Conversation
+  conversation: Conversation,
+  tx?: Transaction
 ): Promise<void> {
   // The optional follow-up comment is its own event so csat_submitted can stay
   // a once-per-survey signal. Only emit once the rating + comment are on file.
@@ -359,15 +404,17 @@ export async function emitConversationCsatCommentAdded(
     return
   }
   const { csatRating, csatComment, csatSubmittedAt } = conversation
-  await safe('conversation.csat_comment_added', () =>
+  const write = () =>
     dispatchConversationCsatCommentAdded(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
       csatComment,
-      csatSubmittedAt.toISOString()
+      csatSubmittedAt.toISOString(),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('conversation.csat_comment_added', write)
 }
 
 /**
@@ -378,19 +425,22 @@ export async function emitConversationCsatCommentAdded(
 export async function emitConversationCsatChanged(
   actor: Actor,
   conversation: Conversation,
-  previousRating: number
+  previousRating: number,
+  tx?: Transaction
 ): Promise<void> {
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
   if (conversation.csatRating === previousRating) return
   const { csatRating, csatSubmittedAt, updatedAt } = conversation
-  await safe('conversation.csat_changed', () =>
+  const write = () =>
     dispatchConversationCsatChanged(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
       previousRating,
       csatSubmittedAt.toISOString(),
-      (updatedAt ?? new Date()).toISOString()
+      (updatedAt ?? new Date()).toISOString(),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('conversation.csat_changed', write)
 }

@@ -16,6 +16,7 @@ import { dueWithin, registerWorkspaceDeadline } from '@/lib/server/jobs/deadline
 import {
   ASSUMED_RESOLUTION_INACTIVITY_MINUTES,
   finalizeStaleAssistantInvolvements,
+  hasUnansweredAssistantReply,
 } from '@/lib/server/domains/assistant'
 import { sweepAndNotifyExpiredPendingActions } from '@/lib/server/domains/assistant/pending-actions.service'
 import { sweepDueSnoozedConversations } from './conversation.service'
@@ -33,9 +34,8 @@ const log = logger.child({ component: 'snooze-sweep' })
  * mirrors its sweep's own predicate exactly:
  *
  * - `sweepDueSnoozedConversations` wakes `status='snoozed' AND snoozed_until <= now`
- * - `finalizeStaleAssistantInvolvements` closes `status='active'` involvements
- *   whose `last_assistant_answer_at` is older than the inactivity threshold, so
- *   the deadline is that timestamp *plus* the threshold
+ * - `finalizeStaleAssistantInvolvements` credits a visible answer with no later
+ *   customer reply once the inactivity window has passed
  * - `expireStalePendingActions` expires `status='proposed' AND expires_at < now`
  *
  * One statement rather than three round trips, each arm on the partial index its
@@ -47,9 +47,12 @@ async function nextSnoozeTickAt(): Promise<Date | null> {
     SELECT LEAST(
       (SELECT min(snoozed_until) FROM conversations
         WHERE status = 'snoozed' AND snoozed_until IS NOT NULL),
-      (SELECT min(last_assistant_answer_at)
+      (SELECT last_assistant_answer_at
               + make_interval(mins => ${ASSUMED_RESOLUTION_INACTIVITY_MINUTES})
-         FROM assistant_involvements WHERE status = 'active'),
+         FROM assistant_involvements
+        WHERE status = 'active' AND last_assistant_answer_at IS NOT NULL
+          AND ${hasUnansweredAssistantReply()}
+        ORDER BY last_assistant_answer_at LIMIT 1),
       (SELECT min(expires_at) FROM assistant_pending_actions WHERE status = 'proposed')
     ) AS due_at
   `)

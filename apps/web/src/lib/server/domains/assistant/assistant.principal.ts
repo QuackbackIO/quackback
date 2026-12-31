@@ -24,19 +24,17 @@ export const ASSISTANT_DEFAULT_NAME = 'Quackback AI'
 const ASSISTANT_SERVICE_KIND = 'integration'
 const ASSISTANT_INTEGRATION_TYPE = 'assistant'
 
+export function isAssistantPrincipal() {
+  return and(
+    eq(principal.type, 'service'),
+    sql`${principal.serviceMetadata}->>'kind' = ${ASSISTANT_SERVICE_KIND}`,
+    sql`${principal.serviceMetadata}->>'integrationType' = ${ASSISTANT_INTEGRATION_TYPE}`
+  )
+}
+
 /** The assistant's service principal, or null when it has not been provisioned. */
 export async function getAssistantPrincipal(exec: Executor = db): Promise<Principal | null> {
-  const [row] = await exec
-    .select()
-    .from(principal)
-    .where(
-      and(
-        eq(principal.type, 'service'),
-        sql`${principal.serviceMetadata}->>'kind' = ${ASSISTANT_SERVICE_KIND}`,
-        sql`${principal.serviceMetadata}->>'integrationType' = ${ASSISTANT_INTEGRATION_TYPE}`
-      )
-    )
-    .limit(1)
+  const [row] = await exec.select().from(principal).where(isAssistantPrincipal()).limit(1)
   if (!row) return null
   return typeof row.displayName === 'string'
     ? { ...row, displayName: displayAssistantName(row.displayName) }

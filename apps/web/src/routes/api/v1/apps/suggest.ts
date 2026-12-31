@@ -2,10 +2,10 @@ import { createFileRoute } from '@tanstack/react-router'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { badRequestResponse, handleDomainError } from '@/lib/server/domains/api/responses'
-import { fromUuid } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { db, posts, boards } from '@/lib/server/db'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { postViewFilter } from '@/lib/server/policy/posts'
 import { appJsonResponse, preflightResponse, withCors } from '@/lib/server/integrations/apps/cors'
 
 export const Route = createFileRoute('/api/v1/apps/suggest')({
@@ -73,6 +73,11 @@ export const Route = createFileRoute('/api/v1/apps/suggest')({
             .innerJoin(boards, eq(boards.id, posts.boardId))
             .where(
               and(
+                // Like the text search above, leave out a post that was merged into
+                // another, or whose board was deleted.
+                postViewFilter(actor),
+                isNull(boards.deletedAt),
+                isNull(posts.canonicalPostId),
                 isNull(posts.deletedAt),
                 sql`${posts.embedding} IS NOT NULL`,
                 sql`1 - (${posts.embedding} <=> ${vectorStr}::vector) >= ${minSimilarity}`
@@ -85,7 +90,7 @@ export const Route = createFileRoute('/api/v1/apps/suggest')({
             .limit(limit)
 
           const resultPosts = similar.map((p) => ({
-            id: fromUuid('post', p.id),
+            id: p.id,
             title: p.title,
             voteCount: p.voteCount,
             similarity: Math.round(Number(p.similarity) * 100) / 100,

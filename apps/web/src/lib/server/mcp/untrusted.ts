@@ -327,7 +327,6 @@ export const UNTRUSTED_TOOL_FIELDS = {
   add_ticket_note: NONE,
   link_ticket: NONE,
   unlink_ticket: NONE,
-  set_ticket_due_date: NONE,
   // A watcher who is not a teammate today (the requester, or a former
   // teammate) chose their own name.
   list_ticket_watchers: [TICKET_WATCHER_NAMES],
