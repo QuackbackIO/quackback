@@ -458,6 +458,18 @@ it('skips unanswered questions on interrupted runs', async () => {
   expect(mail).toHaveLength(0)
 })
 
+it('skips an expired question before the sweep interrupts the wait', async () => {
+  const { read } = await start()
+  const run = await read()
+  expect(run.state).toBe('waiting')
+  await testDb
+    .update(workflowRuns)
+    .set({ cursor: { ...run.cursor, expiresAt: new Date(Date.now() - 1000).toISOString() } })
+    .where(eq(workflowRuns.id, run.id))
+  await deliver(await claim())
+  expect(mail).toHaveLength(0)
+})
+
 it('leaves GitHub alone', async () => {
   await start(free, 'github')
   expect(await jobs()).toHaveLength(0)
@@ -660,8 +672,12 @@ it('a second worker cannot repeat a send even if the first dies during delivery'
   expect(mail.map((m) => m.to)).toEqual([owner.email, participant.email])
 })
 
-it.each(['read', 'online'] as const)('only the primary Messenger customer is %s', async (state) => {
-  const { owner, chat, messages } = await start(free, 'messenger')
+it.each([
+  ['messenger', 'read'],
+  ['email', 'read'],
+  ['messenger', 'online'],
+] as const)('on %s only the primary customer is %s', async (channel, state) => {
+  const { owner, chat, messages } = await start(free, channel)
   const participant = await customer()
   await testDb.insert(conversationParticipants).values({
     principalId: participant.id,
@@ -815,6 +831,33 @@ it('allows a human turn after automatic mail', async () => {
   })
   await deliver(await claim())
   expect(mail).toHaveLength(1)
+})
+
+it('delivers to a participant once across repeated primary rejections', async () => {
+  const { owner, chat } = await start()
+  const participant = await customer()
+  await testDb.insert(conversationParticipants).values({
+    principalId: participant.id,
+    conversationId: chat.id,
+    addedByPrincipalId: owner.id,
+  })
+  const email = await import('@quackback/email')
+  const send = email.sendConversationMessageEmail
+  const refusal = vi
+    .spyOn(email, 'sendConversationMessageEmail')
+    .mockImplementation(async (opts) => {
+      if (opts.to === owner.email)
+        throw new SesEmailError('Rejected', 400, 'MessageRejected', false)
+      return send(opts)
+    })
+  try {
+    expect(await runJob(await claim())).toBe('retrying')
+    expect(mail.map((m) => m.to)).toEqual([participant.email])
+    expect(await runJob(await claim())).toBe('retrying')
+    expect(mail.map((m) => m.to)).toEqual([participant.email])
+  } finally {
+    refusal.mockRestore()
+  }
 })
 
 it.each(['primary', 'participant'])(

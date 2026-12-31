@@ -1266,7 +1266,13 @@ async function ingestTicketReply(
       content,
       contentJson: converted?.contentJson ?? null,
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
-      metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
+      metadata: {
+        source: 'email',
+        emailMessageId: dedupeKey ?? undefined,
+        ...(evaluateInboundAuth(parsed.authenticationResults).verdict === 'pass'
+          ? { authenticatedSender: sender }
+          : {}),
+      },
     },
     normalizePrincipalType(requester.type),
     htmlCutOf(plainText, media, converted),

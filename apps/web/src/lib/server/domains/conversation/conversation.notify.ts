@@ -862,7 +862,7 @@ export async function notifyWorkflowMessages(
   if (!parts.length) return
   // A hidden Messenger can keep its stream open. Only the primary
   // customer can read the thread there.
-  const read = chat.channel === 'messenger' && !!chat.read && chat.read >= last.createdAt
+  const read = !!chat.read && chat.read >= last.createdAt
   const remaining = last.createdAt.getTime() + 300_000 - Date.now()
   const defer =
     chat.channel === 'messenger' &&
@@ -986,25 +986,31 @@ export async function notifyAgentReply(opts: {
     const agentName = opts.workflowBatch ? ctx.workspaceName : opts.agentName
     const adapter = requireChannelAdapter(opts.channel)
     const threadAddressed = getChannelDescriptor(opts.channel)?.addressing === 'thread'
+    let failure: unknown
     if ((!opts.skipPrimary && recipient && wanted) || threadAddressed) {
-      await adapter.deliverAgentMessage({
-        conversationId: opts.conversationId,
-        messageId: opts.messageId,
-        visitorPrincipalId: opts.visitorPrincipalId,
-        content: opts.content,
-        contentJson: opts.contentJson,
-        agentName,
-        workflowBatch: opts.workflowBatch,
-        senderIsTeam: opts.agentIsTeam,
-        recipient: recipient ?? '',
-        ctaUrl,
-        workspaceName: ctx.workspaceName,
-        logoUrl: ctx.logoUrl,
-        direction: 'agent_reply',
-        // On the customer's ticket this is their only copy of the reply.
-        offlineCopy: !ticketId,
-        attachments: opts.attachments,
-      })
+      try {
+        await adapter.deliverAgentMessage({
+          conversationId: opts.conversationId,
+          messageId: opts.messageId,
+          visitorPrincipalId: opts.visitorPrincipalId,
+          content: opts.content,
+          contentJson: opts.contentJson,
+          agentName,
+          workflowBatch: opts.workflowBatch,
+          senderIsTeam: opts.agentIsTeam,
+          recipient: recipient ?? '',
+          ctaUrl,
+          workspaceName: ctx.workspaceName,
+          logoUrl: ctx.logoUrl,
+          direction: 'agent_reply',
+          // On the customer's ticket this is their only copy of the reply.
+          offlineCopy: !ticketId,
+          attachments: opts.attachments,
+        })
+      } catch (err) {
+        if (!opts.workflowBatch || delivery.test) throw err
+        failure = err
+      }
     }
 
     if (delivery.test) return
@@ -1021,7 +1027,6 @@ export async function notifyAgentReply(opts: {
         opts.visitorPrincipalId,
         recipient
       )
-      let failure: unknown
       for (const participant of participants) {
         try {
           await adapter.deliverAgentMessage({

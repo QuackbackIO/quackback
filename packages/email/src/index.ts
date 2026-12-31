@@ -657,6 +657,7 @@ async function dispatch(
     const tenantName = await resolveSesTenant({ emailType, from })
     const result = await sendViaSes({
       from,
+      singleAttempt: options.purpose === 'support.workflow_message',
       ...(tenantName ? { tenantName } : {}),
       to: options.to,
       subject: options.subject,

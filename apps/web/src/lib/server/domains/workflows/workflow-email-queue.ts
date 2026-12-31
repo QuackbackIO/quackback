@@ -107,6 +107,7 @@ export async function runWorkflowEmail(job: ClaimedJob) {
     !batch.deleted &&
     cursor.waitKind === 'input' &&
     cursor.blockMessageId === ids.at(-1) &&
+    (!cursor.expiresAt || Date.parse(cursor.expiresAt) > Date.now()) &&
     !(await isFeaturePaused('workflows'))
   const delay = await notifyWorkflowMessages(batch.chat, ids, job.dedupeKey, waiting)
   if (delay) throw new RescheduleJobError(new Date(Math.min(expires, Date.now() + delay)))
