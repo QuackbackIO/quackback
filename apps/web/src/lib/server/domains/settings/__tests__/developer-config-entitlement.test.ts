@@ -53,7 +53,8 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 
 vi.mock('../settings.helpers', () => ({
-  requireSettings: hoisted.mockRequireSettings,
+  writeLockedSettings: async (_options: unknown, write: (tx: unknown, row: unknown) => unknown) =>
+    write({ update: hoisted.mockDbUpdate }, await hoisted.mockRequireSettings()),
   parseJsonConfig: <T>(_raw: string | null, def: T): T => def,
   invalidateSettingsCache: vi.fn(),
   wrapDbError: (_msg: string, err: unknown) => {
