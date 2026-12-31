@@ -18,5 +18,7 @@ export function ticketBulkAction(
       return { type: 'priority', priority: action.priority }
     case 'set_status':
       return { type: 'set_status', statusId: action.statusId as TicketStatusId }
+    case 'set_field':
+      return action
   }
 }

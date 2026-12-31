@@ -12,8 +12,10 @@
 import { MESSAGES } from './bulk-action-bar-messages'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { XMarkIcon, ChevronUpIcon } from '@heroicons/react/24/solid'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import type { TicketId } from '@quackback/ids'
+import type { TicketFormField } from '@/lib/shared/tickets'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { useAdminTeamMembers } from '@/lib/client/hooks/use-team-members'
 import { useConversationTags } from '@/lib/client/hooks/use-conversation-tags'
@@ -29,6 +31,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,7 +45,26 @@ import {
 import { cn } from '@/lib/shared/utils'
 
 /** The value menus the bar can pop open on demand. */
-export type BulkMenuId = 'assign' | 'assign_team' | 'priority' | 'snooze' | 'tag' | 'macro'
+export type BulkMenuId =
+  'assign' | 'assign_team' | 'priority' | 'field' | 'snooze' | 'tag' | 'macro'
+
+const BulkFieldPicker = lazy(() => import('./bulk-field-picker'))
+
+/** The Field menu, for a selection with tickets in it. */
+export interface BulkFieldControl {
+  /** True when conversations are selected too: they have no ticket fields. */
+  disabled: boolean
+  /** The fields of the one type every selected ticket has, else none. */
+  ticketFields: TicketFormField[]
+  /** Reads the workspace attributes through this ticket, for a viewer who
+   *  cannot see conversations. */
+  ticketId?: TicketId
+  onApply: (change: {
+    kind?: 'field'
+    key: string
+    value: string | number | boolean | string[] | null
+  }) => void
+}
 
 export interface BulkActionBarProps {
   /** Number of conversations the action targets. */
@@ -64,6 +86,8 @@ export interface BulkActionBarProps {
   /** Reply to every target with a macro: the rendered body posts immediately. */
   onMacro: (macroId: string) => void
   onClose: () => void
+  /** Set one field on every selected ticket; absent hides the control. */
+  field?: BulkFieldControl
   /** True when the target includes at least one ticket — snooze has no
    *  ticket-row equivalent (UNIFIED-INBOX-SPEC.md §2.5), so its trigger is
    *  disabled rather than silently no-op'd. */
@@ -100,6 +124,7 @@ export function BulkActionBar({
   onTag,
   onMacro,
   onClose,
+  field,
   disableSnooze,
   disableTag,
   disableMacro,
@@ -298,6 +323,31 @@ export function BulkActionBar({
             <PriorityMenuItems onSelect={onPriority} />
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {field && (
+          <Popover {...menuOpen('field')}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                disabled={pending || field.disabled}
+                title={field.disabled ? intl.formatMessage(MESSAGES.onlyForTickets) : undefined}
+                className={triggerClass}
+              >
+                {intl.formatMessage(MESSAGES.field)}
+                <ChevronUpIcon className="size-3" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="center" side="top" className="w-64 p-3">
+              <Suspense fallback={<div className="h-8" />}>
+                <BulkFieldPicker
+                  ticketFields={field.ticketFields}
+                  ticketId={field.ticketId}
+                  onApply={field.onApply}
+                />
+              </Suspense>
+            </PopoverContent>
+          </Popover>
+        )}
 
         {/* Tag. Applies an EXISTING tag to every target — creating taxonomy
             stays in the per-conversation editor, which holds the color picker

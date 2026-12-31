@@ -47,7 +47,11 @@ import {
   SavedMessagesColumn,
   type SavedMessageTarget,
 } from '@/components/admin/conversation/saved-messages-column'
-import { BulkActionBar, type BulkMenuId } from '@/components/admin/conversation/bulk-action-bar'
+import {
+  BulkActionBar,
+  type BulkFieldControl,
+  type BulkMenuId,
+} from '@/components/admin/conversation/bulk-action-bar'
 import { InboxCommandBar } from '@/components/admin/conversation/inbox-command-bar'
 import { ShortcutHelpPanel } from '@/components/admin/conversation/shortcut-help-panel'
 import { DETAIL_PANEL_MEDIA_QUERY } from '@/lib/client/conversation/detail-panel'
@@ -110,7 +114,7 @@ import {
 import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
-import { itemRefId } from '@/lib/client/conversation/inbox-cache'
+import { itemRefId, sharedTicketTypeId } from '@/lib/client/conversation/inbox-cache'
 import { coalescedJitter } from '@/lib/client/coalesced-jitter'
 import { createOwnSendEchoHold } from '@/components/conversation/thread-echo'
 import {
@@ -1431,6 +1435,37 @@ function InboxPage() {
     [applyVerb, priorityTicketMutation]
   )
 
+  // Fields are set on tickets only, and only on a selection: the open ticket
+  // has them in its own panel.
+  const applyField = useCallback<BulkFieldControl['onApply']>(
+    async (change) => {
+      setBulkMenu(null)
+      try {
+        await runMixedBulk('Updated', null, { type: 'set_field', ...change })
+      } catch {
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.inbox.bulkActionFailed',
+            defaultMessage: 'Bulk action failed',
+          })
+        )
+      }
+    },
+    [runMixedBulk, intl]
+  )
+  const canSetFields = permissions.has(PERMISSIONS.TICKET_SET_STATUS)
+  const bulkField = useMemo((): BulkFieldControl | undefined => {
+    const { conversationIds, ticketIds } = splitByKind(selectedIds)
+    if (!canSetFields || ticketIds.length === 0) return undefined
+    const typeId = sharedTicketTypeId(ticketIds, items)
+    return {
+      disabled: conversationIds.length > 0,
+      ticketFields: registryTypes?.find((type) => type.id === typeId)?.fields ?? [],
+      ticketId: canListAttributes ? undefined : ticketIds[0],
+      onApply: applyField,
+    }
+  }, [selectedIds, items, registryTypes, canSetFields, canListAttributes, applyField])
+
   // Snooze has no ticket-row equivalent (§2.5: the status axis stands in for
   // it) — the bulk bar disables its trigger whenever the target includes a
   // ticket (`hasTicketTarget`), so this only ever runs against conversation ids.
@@ -1950,6 +1985,7 @@ function InboxPage() {
           onTag={applyTag}
           onMacro={applyMacroReply}
           onClose={applyClose}
+          field={bulkField}
           disableSnooze={hasTicketTarget}
           disableTag={hasTicketTarget}
           disableMacro={hasTicketTarget}

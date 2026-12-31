@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { TICKET_INTAKE_TEXT_MAX_LENGTH } from '@/lib/shared/tickets'
+import { attributeValueSchema } from '@/lib/shared/schemas/inbox-bulk'
 import {
   attributeValueCountsSchema,
   updateAttributeSchema,
@@ -20,15 +22,15 @@ export const patchAttribute = updateAttributeSchema
   .refine((v) => Object.keys(v).length > 0)
 export const setSupportValue = z.strictObject({
   key: z.string().min(1).max(64),
-  value: z.union([
-    z.string().max(64000),
-    z.number(),
-    z.boolean(),
-    z.array(z.string().max(128)).max(100),
-    z.null(),
-  ]),
+  value: attributeValueSchema,
 })
 
 export const setTicketValueSchema = setSupportValue.extend({
   kind: z.literal('field').optional(),
 })
+
+/** A new ticket's answers to its type's fields, by key. */
+export const ticketFieldValuesSchema = z.record(
+  z.string().min(1).max(64),
+  z.union([z.string().max(TICKET_INTAKE_TEXT_MAX_LENGTH), z.number(), z.boolean(), z.null()])
+)

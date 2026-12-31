@@ -13,7 +13,7 @@ resource('/tickets/bulk', 'Tickets', {
   post: {
     summary: 'Apply one action to up to 200 tickets with per-record results',
     description:
-      'Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority or status change.',
+      'Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or field change. For set_field, send kind "field" for a ticket type answer or omit it for a workspace attribute, with the values that PATCH /tickets/{ticketId}/attributes accepts. Send null to clear. A ticket that already has the value counts as succeeded.',
     body: ticketBatch,
     errors: validationErrors('INVALID_ASSIGNEE'),
     data: receipt,

@@ -1510,6 +1510,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'POST /tickets': [
     'id',
@@ -1532,6 +1533,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'GET /tickets/{ticketId}': [
     'id',
@@ -1554,6 +1556,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'GET /tickets/{ticketId}/messages': [
     'id',
@@ -1612,6 +1615,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'POST /tickets/{ticketId}/assign': [
     'id',
@@ -1634,6 +1638,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'POST /tickets/{ticketId}/priority': [
     'id',
@@ -1656,6 +1661,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'reopenedCount',
+    'fieldValues',
   ],
   'GET /moderation/pending': ['posts', 'comments'],
   'POST /moderation/posts/{postId}/approve': ['ok'],

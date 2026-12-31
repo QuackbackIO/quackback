@@ -103,6 +103,12 @@ export function validateAttributeValue(
   }
 }
 
+/** The order of a multi-select's options is not part of the answer. */
+function sameAnswer(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return a === b
+  return a.length === b.length && a.every((id) => b.includes(id))
+}
+
 /** The conversation.attribute_changed event actor, derived from `src` alone.
  *  AI writes use the configured V2 assistant identity.
  *  Consumers of this event's actor (e.g. the notification handler's
@@ -154,6 +160,20 @@ export async function setConversationAttribute(
   action?: AttributeAction
 ): Promise<Record<string, JsonValue>> {
   return (await writeConversationAttribute(target, key, value, src, { viewer, action })).attributes
+}
+
+/** A teammate's value for one of many tickets. A ticket that already holds it
+ *  is left alone, unless AI chose it: the teammate's choice then sticks. */
+export async function setTicketAttribute(
+  ticketId: TicketId,
+  key: string,
+  value: unknown,
+  viewer: Actor
+): Promise<void> {
+  await writeConversationAttribute({ ticketId }, key, value, 'teammate', {
+    viewer,
+    skipUnchanged: true,
+  })
 }
 
 /** Only the classifier needs to know whether its write won. A concurrent
@@ -258,7 +278,8 @@ async function writeConversationAttribute(
       skipUnchanged &&
       (normalized === null
         ? !Object.hasOwn(current, key)
-        : readAttributeValue(current[key])?.v === normalized)
+        : (src === 'ai' || readAttributeValue(current[key])?.src !== 'ai') &&
+          sameAnswer(readAttributeValue(current[key])?.v, normalized))
     ) {
       return { attributes: current, written: false }
     }

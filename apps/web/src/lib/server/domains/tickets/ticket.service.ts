@@ -1134,8 +1134,8 @@ export async function setTicketPriority(
 /**
  * Apply one action to many tickets (support platform §4.6's ticket-axis
  * counterpart of the conversation bulk actions). Loops the SAME
- * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`)
- * their individual server fns call — never a bypass of their `assertCan`
+ * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`/
+ * `setTicketField`) their individual server fns call — never a bypass of their `assertCan`
  * checks, realtime publish, or webhook — so a bulk apply is exactly N
  * individual applies. Per-item isolation: one ticket's failure (missing,
  * hidden from the actor, forbidden, an invalid target) lands in `failed` and
@@ -1158,6 +1158,11 @@ export async function bulkUpdateTickets(
         return (id) => setTicketPriority(id, action.priority, actor)
       case 'set_status':
         return (id) => setTicketStatus(id, action.statusId, actor)
+      case 'set_field':
+        return async (id) => {
+          const { setTicketField } = await import('./ticket-field.service')
+          return setTicketField(id, action, actor)
+        }
     }
   })()
 
