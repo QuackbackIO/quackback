@@ -54,6 +54,7 @@ import {
   type TriggeringClose,
 } from './close-summary'
 import { createId, type TicketId } from '@quackback/ids'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
 
@@ -194,6 +195,9 @@ export async function summarizeTicketOnClose(
     )
     if (written) log.info({ ticket_id: ticketId }, 'ticket summary generated')
   } catch (err) {
-    log.error({ err, ticket_id: ticketId }, 'ticket summary generation failed')
+    log.error(
+      { ai_error: safeAiError(err), ticket_id: ticketId },
+      'ticket summary generation failed'
+    )
   }
 }

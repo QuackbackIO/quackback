@@ -33,6 +33,7 @@ import {
 } from '@/lib/server/translation/glossary'
 import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import {
   changelogLanguagesFor,
@@ -160,7 +161,10 @@ export async function translateChangelogEntry(
       log.info({ changelog_id: id, locale }, 'changelog translation paused: AI allowance used up')
       return { kind: 'paused', resumeAt: err.resumeAt }
     }
-    log.error({ err, changelog_id: id, locale }, 'changelog translation failed')
+    log.error(
+      { ai_error: safeAiError(err), changelog_id: id, locale },
+      'changelog translation failed'
+    )
     throw new ValidationError('AI_TRANSLATION_FAILED', 'The AI translation failed. Try again.')
   }
   if (!answer || !answer.title.trim() || !answer.content.trim()) {

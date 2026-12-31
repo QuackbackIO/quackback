@@ -11,6 +11,9 @@ import type {
   clearActivitySnapshot,
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import type { AssistantTurnResult } from '@/lib/server/domains/assistant/assistant.runtime'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const assistantMock = vi.hoisted(() => ({
   isAssistantConfigured: vi.fn(() => true),
@@ -1103,6 +1106,8 @@ describe('runAssistantTurnForConversation activity snapshot', () => {
     }
     expect(insertedMessages).toHaveLength(1)
     expect(insertedAtClear[0]).toBe(0)
+    expect(lines.join()).toContain('assistant turn failed')
+    expect(lines.join()).not.toContain('provider exhausted')
   })
 
   it('clears the snapshot only after every in-flight snapshot write has landed', async () => {

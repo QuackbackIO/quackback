@@ -239,6 +239,7 @@ describe('summarizeConversationOnClose', () => {
 
     expect(mockInsertValues).not.toHaveBeenCalled()
     expect(mockLogError).toHaveBeenCalled()
+    expect(mockLogError.mock.calls[0][0]).not.toHaveProperty('err')
   })
 
   it('never throws when the DB write fails', async () => {

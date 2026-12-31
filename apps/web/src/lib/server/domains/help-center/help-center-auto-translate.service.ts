@@ -58,6 +58,7 @@ import {
   glossaryPromptLines,
   type TranslationGlossary,
 } from '@/lib/server/translation/glossary'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
@@ -306,7 +307,10 @@ export async function runArticleTranslation(
       ],
     })
   } catch (err) {
-    log.error({ err, article_id: articleId, locale }, 'auto-translate: unparseable AI response')
+    log.error(
+      { ai_error: safeAiError(err), article_id: articleId, locale },
+      'auto-translate: unparseable AI response'
+    )
     return failed()
   }
   if (!parsed.title || !parsed.content) {

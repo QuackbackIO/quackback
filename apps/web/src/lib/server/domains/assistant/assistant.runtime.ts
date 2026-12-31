@@ -27,6 +27,7 @@ import { getChatModel, isVisionCapableModel } from '@/lib/server/domains/ai/mode
 import { createAssistantTracingMiddleware } from '@/lib/server/domains/ai/tracing-middleware'
 import type { AiAnswerKind } from '@/lib/server/domains/ai/usage-log'
 import { getAssistantRuntimeConfig } from '@/lib/server/domains/settings/settings.assistant'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import type { AssistantHandoffReason } from '@/lib/server/db'
 import type { PrincipalId, ConversationId, TicketId, AssistantInvolvementId } from '@quackback/ids'
@@ -1431,7 +1432,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         ) {
           systemPrompts.push(ASSISTANT_STRUCTURAL_REPAIR_PROMPT)
         }
-        log.warn({ err: error }, 'assistant turn attempt failed, retrying once')
+        log.warn({ ai_error: safeAiError(error) }, 'assistant turn attempt failed, retrying once')
       },
     })
 
@@ -1606,7 +1607,7 @@ export function streamAssistantTurn(
       queue.end()
     })
     .catch((error: unknown) => {
-      log.warn({ err: error }, 'assistant wire turn failed')
+      log.warn({ ai_error: safeAiError(error) }, 'assistant wire turn failed')
       pairing.closeOpen()
       closeOpenStep()
       const { code, message } = mapError(error)

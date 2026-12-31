@@ -48,6 +48,7 @@ import {
 } from './close-summary'
 import { buildConversationTranscript, GROUNDING_CHAR_BUDGET } from './transcript'
 import { createId, type ConversationId } from '@quackback/ids'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
 
@@ -208,6 +209,9 @@ export async function summarizeConversationOnClose(
     )
     if (written) log.info({ conversation_id: conversationId }, 'conversation summary generated')
   } catch (err) {
-    log.error({ err, conversation_id: conversationId }, 'conversation summary generation failed')
+    log.error(
+      { ai_error: safeAiError(err), conversation_id: conversationId },
+      'conversation summary generation failed'
+    )
   }
 }

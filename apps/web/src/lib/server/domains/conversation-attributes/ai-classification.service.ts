@@ -53,6 +53,7 @@ import { publishAgentConversationEvent } from '@/lib/server/realtime/conversatio
 import { toMessageDTO } from '@/lib/server/messages/message-core'
 import { authorFromInput } from '@/lib/server/domains/conversation/conversation.query'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { listConversationAttributes } from './conversation-attribute.service'
 import { applyAiClassification, attributeChangeActor } from './set-attribute.service'
@@ -272,7 +273,10 @@ export async function classifyConversationAttributes(
     }, 30_000)
     return await Promise.race([classify(controller.signal), timeout.promise])
   } catch (err) {
-    log.error({ err, conversationId, trigger: opts.trigger }, 'attribute classification failed')
+    log.error(
+      { ai_error: safeAiError(err), conversationId, trigger: opts.trigger },
+      'attribute classification failed'
+    )
     return []
   } finally {
     clearTimeout(timer)

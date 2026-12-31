@@ -48,6 +48,7 @@ import {
 } from '.'
 import { proposalHandoffNote, stageHandoff } from './assistant.turn-handoff'
 import { acceptTurn, mayPreview, readTurnState } from './assistant.turn-state'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 
@@ -489,7 +490,10 @@ export async function runAssistantTurnForConversation(
     if (err instanceof InternalSourcedReplyError) {
       log.error({ conversationId }, 'internal-sourced reply blocked; escalating to a human')
     } else {
-      log.error({ err, conversationId }, 'assistant turn failed; escalating to a human')
+      log.error(
+        { ai_error: safeAiError(err), conversationId },
+        'assistant turn failed; escalating to a human'
+      )
     }
     await endActivityTrace()
     try {

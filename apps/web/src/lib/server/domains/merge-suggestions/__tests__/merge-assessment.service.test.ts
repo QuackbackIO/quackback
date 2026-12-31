@@ -6,6 +6,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { z } from 'zod'
 import type { PostId } from '@quackback/ids'
 import type { MergeCandidate } from '../merge-search.service'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
@@ -213,6 +216,8 @@ describe('merge-assessment.service', () => {
       const results = await assessMergeCandidates(sourcePost, candidates, 'test-model')
 
       expect(results).toHaveLength(0)
+      expect(lines.join()).not.toContain('response did not match schema')
+      expect(lines.join()).toContain('structured-output-parse-failed')
     })
 
     it('should handle an empty LLM response', async () => {

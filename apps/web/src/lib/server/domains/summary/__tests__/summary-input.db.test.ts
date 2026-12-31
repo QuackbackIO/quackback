@@ -8,9 +8,13 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { structuredChat } from '@/lib/server/domains/ai/structured-chat'
 import { createId, type BoardId, type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { boards, postComments, posts, principal, user } from '@/lib/server/db'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -37,7 +41,7 @@ vi.mock('@/lib/server/domains/ai/models', () => ({
   getChatModel: () => 'test-model',
 }))
 vi.mock('@/lib/server/domains/ai/structured-chat', () => ({
-  structuredChat: async (args: { messages: { content: string }[] }) => {
+  structuredChat: vi.fn(async (args: { messages: { content: string }[] }) => {
     prompts.push(args.messages[0].content)
     return {
       summary: 'A summary',
@@ -45,10 +49,10 @@ vi.mock('@/lib/server/domains/ai/structured-chat', () => ({
       keyQuotes: [],
       nextSteps: [],
     }
-  },
+  }),
 }))
 
-const { generateAndSavePostSummary } = await import('../summary.service')
+const { generateAndSavePostSummary, refreshStaleSummaries } = await import('../summary.service')
 
 const fixture = await createDbTestFixture()
 const tag = Math.random().toString(36).slice(2, 8)
@@ -81,6 +85,18 @@ describe.skipIf(!fixture.available)('summary input (real DB)', () => {
       .insert(postComments)
       .values({ postId, principalId: author, content, isTeamMember: true, ...extra })
   }
+
+  it('keeps model output and provider errors out of summary logs', async () => {
+    vi.mocked(structuredChat).mockRejectedValueOnce(
+      Object.assign(new Error('private-output'), { code: 'structured-output-validation-failed' })
+    )
+    await generateAndSavePostSummary(postId)
+    vi.mocked(structuredChat).mockRejectedValueOnce(new Error('private-prompt'))
+    await refreshStaleSummaries()
+    expect(lines.join()).toContain('failed to parse summary json')
+    expect(lines.join()).toContain('failed to refresh post summary')
+    expect(lines.join()).not.toContain('private-')
+  })
 
   it('leaves private notes and held comments out of the prompt', async () => {
     await comment(`public-${tag}`)
