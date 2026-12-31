@@ -136,3 +136,22 @@ it('does not cross a gate until the collected field is available and never colle
     cycleStopped: true,
   })
 })
+
+it('keeps the new value comparison across waits without storing a ticket answer', () => {
+  const flow: WorkflowGraph = {
+    nodes: [
+      {
+        id: 'check',
+        type: 'condition',
+        condition: { field: 'ticket.new_value', op: 'eq', value: 'private' },
+      },
+    ],
+    edges: [],
+  }
+  const saved = captureMessageFacts(flow, {
+    ...makeConditionContext(),
+    message: null,
+    ticketNewValue: 'private',
+  })
+  expect(saved).toEqual({ messageFacts: [true] })
+})

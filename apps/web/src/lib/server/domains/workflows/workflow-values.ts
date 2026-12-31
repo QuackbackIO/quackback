@@ -10,14 +10,18 @@ import type { WaitCursor } from './workflow-wait-queue'
 /**
  * The run owns an immutable graph. Its node, branch and group arrays keep
  * their order across JSONB round trips. Record only the results of the
- * message tests in that order. Never copy the visitor's text into a wait.
+ * trigger comparisons in that order. Never copy a message or field into a wait.
  * A mixed group must still read its other fields when the branch is reached.
  */
 function messageTests(graph: WorkflowGraph) {
   const tests: ConditionLeaf[] = []
   function visit(condition: WorkflowCondition) {
     if ('field' in condition) {
-      if (condition.field === 'message.body' || condition.field === 'message.sender') {
+      if (
+        condition.field === 'message.body' ||
+        condition.field === 'message.sender' ||
+        condition.field === 'ticket.new_value'
+      ) {
         tests.push(condition)
       }
       return
@@ -33,7 +37,7 @@ function messageTests(graph: WorkflowGraph) {
 }
 
 export function captureMessageFacts(graph: WorkflowGraph, ctx: ConditionContext) {
-  if (!ctx.message) return {}
+  if (!ctx.message && ctx.ticketNewValue === undefined) return {}
   const tests = messageTests(graph)
   return tests.length ? { messageFacts: tests.map((test) => evaluateCondition(test, ctx)) } : {}
 }
@@ -64,6 +68,7 @@ export function pinnedRunValues(cursor: Partial<WaitCursor>) {
     ...(cursor.manualThroughEvent ? { manualThroughEvent: cursor.manualThroughEvent } : {}),
     ...(cursor.owners ? { owners: cursor.owners } : {}),
     ...(cursor.teamVersion ? { teamVersion: cursor.teamVersion } : {}),
+    ...(cursor.workflowCause ? { workflowCause: cursor.workflowCause } : {}),
     ...(cursor.messageFacts ? { messageFacts: cursor.messageFacts } : {}),
     ...(typeof cursor.initialTeamAssignment === 'boolean'
       ? { initialTeamAssignment: cursor.initialTeamAssignment }

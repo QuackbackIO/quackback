@@ -240,6 +240,7 @@ export interface WorkflowContext {
   /** The workflow run applying this action, when there is one (never set for
    *  a macro). Block-sending actions stamp it into metadata.block.runId. */
   runId?: string
+  workflowCause?: Partial<import('@/lib/server/events/envelope').EventContext>
   /** The run's own workflowId/subjectPrincipalId, threaded through by the
    *  engine (workflow.engine.ts's applyPlanAndSettle passes workflow.id and
    *  the run's subjectPrincipalId alongside runId) so a ledger write
@@ -831,7 +832,9 @@ export async function applyAction(
           { conversationId },
           action.key,
           action.value,
-          action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate')
+          action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate'),
+          undefined,
+          { principalId: actor.principalId, workflowId: ctx.workflowId, cause: ctx.workflowCause }
         )
       } catch (err) {
         // The customer answered, but the field already has a value or was

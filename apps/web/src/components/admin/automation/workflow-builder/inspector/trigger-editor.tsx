@@ -24,7 +24,7 @@ import { RuleGroupBuilder } from './rule-group-builder'
 import { editorMessages as M } from '../editor-messages'
 import { CARD_MESSAGES } from '../step-content'
 import { Input } from '@/components/ui/input'
-import { useEntityLabels } from '../entities'
+import { useEntityLabels, useWorkflowEntities } from '../entities'
 import { conditionSummary, AUTHORABLE_TRIGGER_MESSAGES } from '../../workflow-graph'
 import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
 import {
@@ -81,6 +81,7 @@ export function TriggerEditor({
 }) {
   const intl = useIntl()
   const labels = useEntityLabels()
+  const { ticketFields } = useWorkflowEntities()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const isStatusTrigger = isStatusTriggerType(triggerType)
   // A status workflow runs in the background: nothing to hold exclusively.
@@ -305,6 +306,39 @@ export function TriggerEditor({
           </>
         )}
 
+        {triggerType === 'ticket.updated' && (
+          <Field label={t(T.onlyRunFor)}>
+            <Select
+              value={
+                typeof triggerSettings.ticketField === 'string'
+                  ? triggerSettings.ticketField
+                  : 'any'
+              }
+              onValueChange={(next) =>
+                setDroppableSetting(
+                  triggerSettings,
+                  onChangeTriggerSettings,
+                  'ticketField',
+                  next,
+                  next === 'any'
+                )
+              }
+            >
+              <SelectTrigger size="sm" className="w-full" aria-label={t(T.onlyRunFor)}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="any">{t(T.anyField)}</SelectItem>
+                {ticketFields.map((field) => (
+                  <SelectItem key={field.id} value={field.id}>
+                    {field.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+
         {isTicketStatusChangedTrigger && (
           <Field label={t(T.statusFilter)}>
             <Select value={ticketStatusCategory} onValueChange={setTicketStatusCategory}>
@@ -407,6 +441,7 @@ export function TriggerEditor({
             </summary>
             <div className="mt-3">
               <RuleGroupBuilder
+                triggerType={triggerType}
                 subject={t(T.onlyRunFor)}
                 condition={audience}
                 onChange={setAudience}

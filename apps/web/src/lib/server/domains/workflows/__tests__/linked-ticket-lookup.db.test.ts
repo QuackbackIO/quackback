@@ -207,7 +207,7 @@ describe('the paired ticket lookup in workflow and macro actions (real DB, rolle
         .where(eq(ticketConversations.conversationId, chat.id))
       expect(pair).toBeDefined()
       const created = await testDb.select().from(events).where(eq(events.entityId, pair.ticketId))
-      expect.soft(created.map((e) => e.type)).toContain('ticket.created')
+      expect.soft(created.map((e) => e.type)).toEqual(['ticket.created'])
       const [row] = await testDb
         .select()
         .from(workflowRuns)

@@ -92,6 +92,7 @@ export interface WaitCursor {
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
+  workflowCause?: Partial<import('@/lib/server/events/envelope').EventContext>
   /** Carry the inactivity count across timers and assistant waits. A
    * confirmed handoff or expiry starts a new turn. */
   silenceReplies?: number

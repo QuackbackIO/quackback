@@ -11,7 +11,7 @@ import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
 import { db, type Transaction, type Workflow } from '@/lib/server/db'
 import { enqueueJobs, type EnqueueJobInput, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
-import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import type { EventData, SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { WarningLeads } from './workflow-sla-warning'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { Owners, Winners } from './workflow-assignment'
@@ -34,6 +34,7 @@ export class DispatchProgress {
   readonly previous: Progress
   originalOwners?: Owners
   readonly winners: Winners
+  readonly cause?: EventData['workflowCause']
   readonly occurredAt?: number
   readonly jobId: string
   readonly dedupeKey?: string | null
@@ -56,7 +57,9 @@ export class DispatchProgress {
       this.originalDueAt = job.payload.originalDueAt
     this.dedupeKey = job.dedupeKey
     this.jobId = job.id
-    const timestamp = (job.payload.event as { timestamp?: string } | undefined)?.timestamp
+    const event = job.payload.event as EventData | undefined
+    this.cause = event?.workflowCause
+    const timestamp = event?.timestamp
     if (timestamp) this.occurredAt = Date.parse(timestamp)
     this.lease = job.leaseToken
     this.previous = (job.payload.progress ?? {}) as Progress

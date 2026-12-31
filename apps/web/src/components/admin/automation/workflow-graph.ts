@@ -423,6 +423,10 @@ export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescr
     defaultMessage: 'User locale',
   },
   'person.plan': { id: 'admin.automation.graph.field.personPlan', defaultMessage: 'User plan' },
+  'ticket.new_value': {
+    id: 'admin.automation.graph.field.ticketNewValue',
+    defaultMessage: 'New field value',
+  },
   'ticket.type': { id: 'admin.automation.graph.field.ticketType', defaultMessage: 'Ticket type' },
   office_hours: {
     id: 'admin.automation.graph.field.officeHours',
@@ -567,6 +571,7 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
   // above — resolveConditionField fills `options` in from the `ticketTypes`
   // map it's passed rather than any fixed set here.
   'ticket.type': { label: CONDITION_FIELD_LABELS['ticket.type'], kind: 'choice' },
+  'ticket.new_value': { label: CONDITION_FIELD_LABELS['ticket.new_value'], kind: 'text' },
   office_hours: { label: CONDITION_FIELD_LABELS['office_hours'], kind: 'boolean' },
   'csat.rating': { label: CONDITION_FIELD_LABELS['csat.rating'], kind: 'number' },
 }
@@ -601,6 +606,7 @@ export const STATIC_CONDITION_FIELD_GROUP: Record<StaticConditionField, string> 
   'person.locale': 'User',
   'person.plan': 'User',
   'ticket.type': 'Ticket',
+  'ticket.new_value': 'Ticket',
   office_hours: 'Availability',
 }
 
@@ -1131,6 +1137,10 @@ export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
     id: 'admin.automation.graph.trigger.ticketCreated',
     defaultMessage: 'Ticket created',
   },
+  'ticket.updated': {
+    id: 'admin.automation.graph.trigger.ticketUpdated',
+    defaultMessage: 'Ticket updated',
+  },
   'ticket.status_changed': {
     id: 'admin.automation.graph.trigger.ticketStatusChanged',
     defaultMessage: 'Ticket status changed',
@@ -1221,6 +1231,10 @@ export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDe
     id: 'admin.automation.graph.triggerHint.ticketCreated',
     defaultMessage:
       'Only fires for a ticket that has a linked conversation. A standalone ticket with no linked conversation never triggers this.',
+  },
+  'ticket.updated': {
+    id: 'admin.automation.graph.triggerHint.ticketUpdated',
+    defaultMessage: 'Linked conversations only.',
   },
   'ticket.status_changed': {
     id: 'admin.automation.graph.triggerHint.ticketStatusChanged',

@@ -2,6 +2,7 @@
  * Event system types.
  */
 import type { ConversationStatus } from '@/lib/shared/db-types'
+import type { TicketUpdatedPayload } from '@/lib/shared/schemas/ticket-updated'
 import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import type { Channel } from '@/lib/shared/channels'
@@ -78,6 +79,7 @@ export const EVENT_TYPES = [
   'message.deleted',
   'message.updated',
   'ticket.created',
+  'ticket.updated',
   'ticket.status_changed',
   'ticket.assigned',
   'ticket.replied',
@@ -811,6 +813,8 @@ interface EventBase<T extends EventType> {
   type: T
   timestamp: string
   actor: EventActor
+  /** Private child context for workflow actions, never a webhook field. */
+  workflowCause?: Partial<import('./envelope').EventContext>
 }
 
 export interface PostCreatedEvent extends EventBase<'post.created'> {
@@ -937,6 +941,9 @@ export interface MessageUpdatedEvent extends EventBase<'message.updated'> {
 export interface TicketCreatedEvent extends EventBase<'ticket.created'> {
   data: TicketCreatedPayload
 }
+export interface TicketUpdatedEvent extends EventBase<'ticket.updated'> {
+  data: TicketUpdatedPayload
+}
 export interface TicketStatusChangedEvent extends EventBase<'ticket.status_changed'> {
   data: TicketStatusChangedPayload
 }
@@ -1025,6 +1032,7 @@ export type EventData =
   | MessageDeletedEvent
   | MessageUpdatedEvent
   | TicketCreatedEvent
+  | TicketUpdatedEvent
   | TicketStatusChangedEvent
   | TicketAssignedEvent
   | TicketRepliedEvent

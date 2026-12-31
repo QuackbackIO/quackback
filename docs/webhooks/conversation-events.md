@@ -44,6 +44,57 @@ ticket. On an open or snoozed conversation it behaves like any other reply.
 `message.note_created` and `message.updated` carry the field by the same rule. Events
 stored before the field existed omit it; treat a missing field as `null`.
 
+## Ticket field changes
+
+Subscribe to `ticket.updated` to receive edits to ticket form fields and workspace
+attributes. **Internal fields are included.** The subscriber needs `ticket.view`
+and `ticket.view_all`. API keys also need `read:chat` alongside webhook management
+access. Customers and the widget never receive this event.
+
+```json
+{
+  "id": "evt_…",
+  "type": "ticket.updated",
+  "createdAt": "2026-09-01T10:15:00.000Z",
+  "data": {
+    "ticket": {
+      "id": "ticket_…",
+      "number": 42,
+      "type": "customer",
+      "ticketTypeId": "ticket_type_…"
+    },
+    "changedBy": { "source": "teammate", "principalId": "principal_…" },
+    "changes": {
+      "workspace.region": {
+        "source": "workspace",
+        "key": "region",
+        "label": "Region",
+        "type": "select",
+        "from": null,
+        "to": { "id": "n", "name": "North" }
+      }
+    }
+  }
+}
+```
+
+Each edit produces one entry under `workspace.<key>` or `ticket_type.<key>`.
+Ignore unfamiliar entries so other ticket properties can be added later.
+Dates are calendar days (`YYYY-MM-DD`). Options carry their name at the time of
+the edit and an ID when available. Multiple choices are an array. Clearing sets
+`to` to `null`. The source of an edit is `teammate`, `api`, `customer`, `ai` or
+`workflow`. The principal ID can be null. Workflow actions include `workflowId`.
+
+Creation, repeated saves, option renames and copying existing values are silent
+on this topic. A shared workspace edit can also produce
+`conversation.attribute_changed`. Subscribe to one topic if you handle both
+sides of a pair the same way. Deduplicate delivery retries by event ID.
+
+The workflow trigger requires a linked customer conversation. Workflow writes
+reach webhooks but cannot start another workflow. The new field value condition
+uses the display text from the edit, with multiple names separated by a comma
+and space. Use the empty condition for a clear.
+
 ## Payload envelope
 
 ```json

@@ -10,6 +10,7 @@
  * scrub. Payloads persist ~90 days in the outbox, so keep snapshots minimal.
  */
 import { z } from 'zod'
+import { ticketUpdatedSchema } from '@/lib/shared/schemas/ticket-updated'
 import { BLOCK_REPLY_KINDS } from '@/lib/shared/conversation/block-reply-kinds'
 
 const id = z.string()
@@ -405,6 +406,7 @@ export const P = {
   }),
   // ticket
   'ticket.created': z.looseObject({ ticket: ticketRef.loose() }),
+  'ticket.updated': ticketUpdatedSchema,
   'ticket.status_changed': z.looseObject({
     ticket: ticketRef,
     previousStatus: z.string(),

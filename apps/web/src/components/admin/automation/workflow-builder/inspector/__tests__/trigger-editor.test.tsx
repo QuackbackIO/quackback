@@ -32,9 +32,34 @@ vi.mock('@/lib/server/functions/conversation-tags', () => ({
 vi.mock('@/lib/server/functions/sla', () => ({
   listSlaPolicyOptionsFn: vi.fn(async () => []),
 }))
+vi.mock('@/lib/client/queries/inbox', () => ({
+  ticketQueries: {
+    statuses: () => ({ queryKey: ['test', 'statuses'], queryFn: async () => [] }),
+    types: () => ({
+      queryKey: ['test', 'types'],
+      queryFn: async () => [
+        {
+          id: 'ticket_type_one',
+          name: 'Request',
+          category: 'customer',
+          fields: [{ key: 'tier', label: 'Tier' }],
+        },
+        {
+          id: 'ticket_type_two',
+          name: 'Task',
+          category: 'back_office',
+          fields: [{ key: 'tier', label: 'Tier' }],
+        },
+      ],
+    }),
+  },
+}))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
+    registry: () => ({
+      queryKey: ['test', 'attributes'],
+      queryFn: async () => [{ key: 'tier', label: 'Tier', fieldType: 'text' }],
+    }),
   },
 }))
 vi.mock('@/lib/client/hooks/use-user-attributes-queries', () => ({
@@ -376,4 +401,29 @@ describe('TriggerEditor — ticket.status_changed status category filter', () =>
     fireEvent.change(ticketStatusCategorySelect(), { target: { value: 'any' } })
     expect(ticketStatusCategorySelect().value).toBe('any')
   })
+})
+
+it('limits ticket updates to a field and explains the conversation requirement', async () => {
+  renderEditor()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'ticket.updated' } })
+  expect(screen.getByText('Linked conversations only.')).toBeInTheDocument()
+  const choice = await screen.findByRole('option', { name: 'Tier' })
+  const select = choice.closest('select')!
+  expect(select.value).toBe('any')
+  fireEvent.change(select, { target: { value: 'workspace.tier' } })
+  expect(select.value).toBe('workspace.tier')
+  expect(await screen.findByRole('option', { name: 'Request / Tier' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Task / Tier' })).toBeNull()
+  fireEvent.change(select, { target: { value: 'ticket_type.ticket_type_one.tier' } })
+  expect(select.value).toBe('ticket_type.ticket_type_one.tier')
+  fireEvent.change(select, { target: { value: 'any' } })
+  expect(select.value).toBe('any')
+})
+
+it('offers new field value conditions only for ticket updates', () => {
+  renderEditor()
+  fireEvent.click(screen.getByText('Add rule'))
+  expect(screen.queryByText('New field value')).toBeNull()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'ticket.updated' } })
+  expect(screen.getByText('New field value')).toBeInTheDocument()
 })

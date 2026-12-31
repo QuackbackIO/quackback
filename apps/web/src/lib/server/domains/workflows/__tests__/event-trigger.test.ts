@@ -385,6 +385,21 @@ describe('DISPATCHABLE_TRIGGER_TYPES stays in sync with the switch', () => {
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00Z',
         })
+      case 'ticket.updated':
+        return withData(type, {
+          ticket: { id: 'ticket_1', number: 1, type: 'customer', ticketTypeId: null },
+          changedBy: { source: 'teammate', principalId: null },
+          changes: {
+            'workspace.tier': {
+              source: 'workspace',
+              key: 'tier',
+              label: 'Tier',
+              type: 'text',
+              from: null,
+              to: 'High',
+            },
+          },
+        })
       case 'ticket.created':
         return withData(type, {
           ticket: {
@@ -415,4 +430,32 @@ describe('DISPATCHABLE_TRIGGER_TYPES stays in sync with the switch', () => {
   it.each(DISPATCHABLE_TRIGGER_TYPES)('%s maps to a non-null trigger', (type) => {
     expect(eventToWorkflowTrigger(minimalEventFor(type))).not.toBeNull()
   })
+})
+
+it('allows AI edits but blocks a workflow write even if its actor looks human', () => {
+  const change = {
+    source: 'workspace',
+    key: 'tier',
+    label: 'Tier',
+    type: 'select',
+    from: null,
+    to: { id: 'x', name: 'High' },
+  }
+  const event = (source: string) =>
+    ({
+      ...base,
+      type: 'ticket.updated',
+      actor: source === 'ai' ? serviceActor : userActor,
+      data: {
+        ticket: { id: 'ticket_1', number: 1, type: 'customer', ticketTypeId: null },
+        changedBy: { source, principalId: null },
+        changes: { 'workspace.tier': change },
+      },
+    }) as unknown as EventData
+  expect(eventToWorkflowTrigger(event('ai'))).toMatchObject({
+    allowServiceActor: true,
+    ticketField: 'workspace.tier',
+    ticketNewValue: 'High',
+  })
+  expect(eventToWorkflowTrigger(event('workflow'))).toBeNull()
 })

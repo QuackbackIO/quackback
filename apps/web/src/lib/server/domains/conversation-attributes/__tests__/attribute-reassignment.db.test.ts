@@ -34,6 +34,8 @@ beforeAll(async () => {
     'conversations',
     'tickets',
     'ticket_conversations',
+    'events',
+    'job_queue',
     'kv_store',
     'conversation_attribute_definitions',
     'team_members',
@@ -259,4 +261,9 @@ it('follows a link committed while waiting for the ticket and preserves a concur
   expect(saved.customAttributes).toMatchObject({ plan: { v: 'new' }, area: { v: 'west' } })
   const [original] = await db.select().from(tickets).where(eq(tickets.id, ticket.id))
   expect(original.customAttributes).toEqual({})
+  const updates = await pool`
+    select jsonb_object_keys(payload->'changes') as field from events
+    where type = 'ticket.updated' and entity_id = ${ticket.id}
+    order by field`
+  expect(updates.map((row) => row.field)).toEqual(['workspace.area', 'workspace.plan'])
 }, 12000)

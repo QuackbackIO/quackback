@@ -403,6 +403,7 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...(opts.progress?.cause ? { workflowCause: opts.progress.cause } : {}),
             ...(opts.silenceSinceAt !== undefined
               ? {
                   silenceReplies: await publicReplyCount(tx, opts.conversationId),
@@ -1041,6 +1042,7 @@ async function runPlanAndSettle(
             : {}),
           conversationId,
           actor: actionActor,
+          ...(prior.workflowCause ? { workflowCause: prior.workflowCause } : {}),
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,

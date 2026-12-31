@@ -40,6 +40,9 @@ const workflow = runnable.extend({
   deletedAt: z.string().nullable(),
 })
 
+const ticketUpdates =
+  'The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value.'
+
 const dateRules =
   'On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default.'
 
@@ -47,7 +50,7 @@ resource('/workflows', 'Workflows', {
   get: { summary: 'List workflow summaries by priority', data: z.array(workflow) },
   post: {
     summary: 'Create a draft workflow',
-    description: dateRules,
+    description: [dateRules, ticketUpdates].join(' '),
     body: workflowCreate,
     created: true,
     data: workflow,
@@ -62,7 +65,7 @@ resource('/workflows/{workflowId}', 'Workflows', {
   },
   patch: {
     summary: 'Edit a workflow and record a version',
-    description: dateRules,
+    description: [dateRules, ticketUpdates].join(' '),
     body: workflowPatch,
     errors: revisionErrors,
     data: workflow,

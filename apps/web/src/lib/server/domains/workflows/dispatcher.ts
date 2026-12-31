@@ -198,6 +198,8 @@ export interface WorkflowTrigger {
    * this, never against a raw event payload.
    */
   ticketStatusCategory?: TicketStatusCategory | null
+  ticketField?: string
+  ticketNewValue?: string | null
   /**
    * `page.visited` only (page-visit trigger): the visited URL's pathname,
    * carried from the beacon by track.service.ts's dispatchPageVisitWorkflows.
@@ -301,6 +303,7 @@ export async function dispatchWorkflowTrigger(
         : hasActiveCustomerFacingRun(trigger.conversationId),
   ])
   if (!ctx) return
+  if (trigger.triggerType === 'ticket.updated') ctx.ticketNewValue = trigger.ticketNewValue
   // A snooze can also hide a rule by changing what its audience or branches
   // read. Check the clock after those facts and before judging any rule.
   if (warning && progress) {
@@ -315,6 +318,9 @@ export async function dispatchWorkflowTrigger(
   const eligible = (wf: Workflow) =>
     channelAllows(wf, ctx.conversation.channel) &&
     ticketStatusCategoryAllows(wf, trigger) &&
+    (trigger.triggerType !== 'ticket.updated' ||
+      wf.triggerSettings.ticketField === undefined ||
+      wf.triggerSettings.ticketField === trigger.ticketField) &&
     pagePathAllows(wf, trigger) &&
     audienceAllows(wf, ctx) &&
     sendWindowAllows(wf, ctx)

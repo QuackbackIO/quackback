@@ -49,6 +49,7 @@ export interface WorkflowEntities {
    *  action files customer tickets, and only a customer ticket is ever paired
    *  with the conversation a condition reads). */
   ticketTypes: EntityOption[]
+  ticketFields: EntityOption[]
   /** Live attribute definitions (full shape: the value editor needs field
    *  type + options, not just id/name). */
   attributes: ConversationAttributeItem[]
@@ -146,6 +147,17 @@ export function WorkflowEntitiesProvider({
       slaPolicies: slaOptions,
       ticketStatuses: ticketStatusOptions,
       ticketTypes: ticketTypeOptions,
+      ticketFields: [
+        ...attributes.map((a) => ({ id: `workspace.${a.key}`, name: a.label })),
+        ...(registryTicketTypes ?? [])
+          .filter((t) => t.category === 'customer' && !t.archived)
+          .flatMap((t) =>
+            (t.fields ?? []).map((f) => ({
+              id: `ticket_type.${t.id}.${f.key}`,
+              name: `${t.name} / ${f.label}`,
+            }))
+          ),
+      ],
       attributes,
       conditionAttributes,
       personAttributes: personAttributeDefs ?? [],

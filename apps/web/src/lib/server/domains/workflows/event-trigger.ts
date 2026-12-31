@@ -3,10 +3,10 @@
  * a dispatched conversation/message event to a WorkflowTrigger and hands it to the
  * dispatcher. Non-conversation events (posts, comments, ...) map to null.
  *
- * Ticket triggers (ticket.created / ticket.status_changed) are conversation-linked
+ * Ticket triggers are conversation-linked
  * tickets ONLY — a ticket event's own payload never carries a conversationId (see
  * ticket.webhooks.ts's EventTicketRef/EventTicketData), and the dispatcher is
- * conversation-keyed (WorkflowTrigger.conversationId is required), so these two
+ * conversation-keyed (WorkflowTrigger.conversationId is required), so these
  * event types need an extra async step: dispatchWorkflowsForEvent's own ticket
  * branch below resolves the ticket's linked CUSTOMER conversation (one indexed
  * lookup — ticket_conversations' real primary key leads with ticket_id, wrapped
@@ -103,8 +103,8 @@ function delay(ms: number): Promise<void> {
  * it keeps the original single, immediate lookup.
  */
 async function resolveTicketConversationIdForDispatch(
-  eventType: 'ticket.created' | 'ticket.status_changed',
-  ticket: EventTicketRef
+  eventType: 'ticket.created' | 'ticket.updated' | 'ticket.status_changed',
+  ticket: Pick<EventTicketRef, 'id' | 'type'>
 ): Promise<ConversationId | null> {
   const ticketId = ticket.id as TicketId
   const first = await resolvePairConversationId(ticketId)
@@ -271,6 +271,30 @@ export function eventToWorkflowTrigger(
         conversationId: resolvedConversationId ?? UNRESOLVED_TICKET_CONVERSATION_ID,
         actorType,
         message: null,
+      }
+    }
+    case 'ticket.updated': {
+      const { ticket, changedBy, changes } = event.data
+      // Workflow writes are webhook-only, even after a wait or a manual start.
+      if (resolvedConversationId === null || changedBy.source === 'workflow') return null
+      const [change] = Object.values(changes)
+      if (!change) return null
+      const { source, key, to } = change
+      return {
+        triggerType: event.type,
+        conversationId: resolvedConversationId ?? UNRESOLVED_TICKET_CONVERSATION_ID,
+        actorType,
+        allowServiceActor: changedBy.source === 'ai',
+        message: null,
+        ticketField:
+          source === 'workspace' ? `workspace.${key}` : `ticket_type.${ticket.ticketTypeId}.${key}`,
+        ticketNewValue: Array.isArray(to)
+          ? to.map((option) => option.name).join(', ')
+          : to === null
+            ? null
+            : typeof to === 'object'
+              ? to.name
+              : String(to),
       }
     }
     case 'ticket.status_changed': {
@@ -610,7 +634,7 @@ export async function dispatchWorkflowsForEvent(
     return
   }
 
-  // Ticket triggers (ticket.created / ticket.status_changed): resolve the
+  // Ticket triggers: resolve the
   // ticket's linked customer conversation FIRST (the async step
   // eventToWorkflowTrigger itself can't do — see its doc), then hand the
   // resolved id to eventToWorkflowTrigger to build the real trigger. No
@@ -621,14 +645,18 @@ export async function dispatchWorkflowsForEvent(
   // lifecycle event), so — like the unresponsive pair above — this
   // dispatches straight through rather than falling into the
   // interrupt-then-dispatch machinery below.
-  if (event.type === 'ticket.created' || event.type === 'ticket.status_changed') {
+  if (
+    event.type === 'ticket.created' ||
+    event.type === 'ticket.updated' ||
+    event.type === 'ticket.status_changed'
+  ) {
     const conversationId = await resolveTicketConversationIdForDispatch(
       event.type,
       event.data.ticket
     )
     if (!conversationId) return
     const trigger = eventToWorkflowTrigger(event, conversationId)
-    if (!trigger) return // unreachable: a resolved conversationId always builds a trigger
+    if (!trigger) return
     if (progress) await dispatchWorkflowTrigger(trigger, { progress })
     else await dispatchWorkflowTrigger(trigger)
     return
