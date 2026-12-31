@@ -157,8 +157,7 @@ function WorkflowMute({ id, muted }: { id: string; muted: boolean }) {
       const { getNotificationPreferencesFn, updateNotificationPreferencesFn } =
         await import('@/lib/server/functions/user')
       const matrix = { ...(await getNotificationPreferencesFn()).matrix }
-      if (mute) matrix['workflow:' + id] = { inApp: false, email: false }
-      else delete matrix['workflow:' + id]
+      matrix['workflow.' + id] = { inApp: !mute, email: !mute }
       await updateNotificationPreferencesFn({ data: { matrix } })
     },
     onSuccess: (_, mute) => setOff(mute),

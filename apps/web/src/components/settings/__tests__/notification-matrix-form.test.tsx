@@ -230,7 +230,7 @@ it('offers a mute per workflow and undo in teammate settings', async () => {
   render(<NotificationMatrixForm surface="admin" initialPreferences={seed} />)
   const toggle = screen.getByRole('switch', { name: 'Follow up' })
   expect(toggle.getAttribute('aria-checked')).toBe('true')
-  const matrix = { 'workflow:workflow_1': { inApp: false, email: false } }
+  const matrix = { 'workflow.workflow_1': { inApp: false, email: false } }
   updateNotificationPreferencesFn.mockResolvedValueOnce({ ...preferences, matrix })
   fireEvent.click(toggle)
   await waitFor(() =>
@@ -246,4 +246,7 @@ it('offers a mute per workflow and undo in teammate settings', async () => {
       'true'
     )
   )
+  expect(updateNotificationPreferencesFn).toHaveBeenLastCalledWith({
+    data: { matrix: { 'workflow.workflow_1': { inApp: true, email: true } } },
+  })
 })

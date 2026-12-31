@@ -410,7 +410,7 @@ export function NotificationMatrixForm({
             })}
           </h3>
           {preferences.workflows.map(({ id, name }) => {
-            const key = 'workflow:' + id
+            const key = 'workflow.' + id
             return (
               <div
                 key={id}
@@ -424,8 +424,7 @@ export function NotificationMatrixForm({
                   disabled={busy}
                   onCheckedChange={(checked) => {
                     const matrix = { ...preferences.matrix }
-                    if (checked) delete matrix[key]
-                    else matrix[key] = { inApp: false, email: false }
+                    matrix[key] = { inApp: checked, email: checked }
                     save.mutate({ matrix })
                   }}
                 />
