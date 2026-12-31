@@ -4,20 +4,7 @@
  * Provides principal lookup operations.
  */
 
-import {
-  db,
-  eq,
-  ne,
-  and,
-  or,
-  sql,
-  ilike,
-  max,
-  principal,
-  session,
-  user,
-  type Principal,
-} from '@/lib/server/db'
+import { db, eq, ne, and, or, sql, ilike, principal, user, type Principal } from '@/lib/server/db'
 import type { PrincipalId, RoleId, UserId } from '@quackback/ids'
 import {
   DomainException,
@@ -30,6 +17,7 @@ import { isTeamMember, isAdmin, type Role } from '@/lib/shared/roles'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import type { TeamMember } from './principal.types'
+import { memberSignIn } from './member-sign-in'
 import { resolveUserAvatarUrl } from './principal-display'
 import { logger } from '@/lib/server/logger'
 import { setPrincipalRole } from './principal.factory'
@@ -102,27 +90,10 @@ export function teamMemberWhere() {
   return and(eq(principal.type, 'user'), ne(principal.role, 'user'))
 }
 
-/**
- * List all team members with user details
- *
- * `lastSignInAt` is computed as `max(session.created_at)` per user
- * via a left-join subquery so the admin team list can show a
- * "last sign-in" column without a second round-trip. Users with no
- * sessions show `null` (never signed in or all sessions pruned).
- */
+/** List all team members with user details. */
 export async function listTeamMembers(): Promise<TeamMember[]> {
   try {
-    // Subquery: latest session timestamp per user. Left-joined so
-    // users without sessions still appear in the result with null.
-    const lastSession = db
-      .select({
-        userId: session.userId,
-        lastSignInAt: max(session.createdAt).as('last_sign_in_at'),
-      })
-      .from(session)
-      .groupBy(session.userId)
-      .as('last_session')
-
+    const { lastSession, lastSignInAt } = memberSignIn()
     const rawMembers = await db
       .select({
         id: principal.id,
@@ -133,7 +104,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
         imageKey: user.imageKey,
         role: principal.role,
         createdAt: principal.createdAt,
-        lastSignInAt: sql<Date | string | null>`${lastSession.lastSignInAt}`,
+        lastSignInAt,
         language: personLanguageColumns(),
       })
       .from(principal)
