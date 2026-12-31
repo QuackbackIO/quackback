@@ -14,6 +14,7 @@ import {
   workflowRunEvents,
   workflowRuns,
   workflows,
+  settings,
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { setWorkflowStatusAction } from '../workflow-management'
@@ -54,7 +55,15 @@ const fixture = await createDbTestFixture({
     },
   },
 })
-beforeEach(fixture.begin)
+beforeEach(async () => {
+  await fixture.begin()
+  await testDb.insert(settings).values({
+    id: createId('workspace'),
+    name: 'Acme',
+    slug: 'acme',
+    createdAt: new Date(),
+  })
+})
 afterEach(async () => {
   zone = 'UTC'
   vi.useRealTimers()
