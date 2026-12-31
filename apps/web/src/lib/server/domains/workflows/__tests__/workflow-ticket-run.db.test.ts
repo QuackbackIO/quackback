@@ -50,6 +50,7 @@ import { emitTicketCreated, emitTicketStatusChanged } from '../../tickets/ticket
 import { setTicketFieldValue } from '../../tickets/ticket-field.service'
 import type { WorkflowAction } from '../action.executor'
 import * as checkpoints from '../workflow-checkpoint'
+import * as failures from '../workflow-failure'
 import { runDateSweep } from '../workflow-date-sweep'
 import { enqueueWorkflowDispatch } from '../workflow-dispatch-queue'
 import { setWorkflowStatusAction } from '../workflow-management'
@@ -702,6 +703,45 @@ it('finishes a run once after a crash between two steps', async () => {
       .where(eq(conversationMessages.ticketId, ticketId))
   ).toHaveLength(2)
 })
+
+it.each([
+  ['set_ticket_status', 'error'],
+  ['assign_agent', 'error'],
+  ['set_ticket_status', 'crash'],
+  ['assign_agent', 'crash'],
+] as const)(
+  'does not call a run complete when the work after its %s was lost to a %s',
+  async (type, cause) => {
+    const ticketId = await standalone()
+    const [closed] = await testDb
+      .select()
+      .from(ticketStatuses)
+      .where(and(eq(ticketStatuses.category, 'closed'), isNull(ticketStatuses.deletedAt)))
+      .limit(1)
+    const step =
+      type === 'assign_agent' ? { type, principalId: agent } : { type, statusId: closed.id }
+    const wf = await rule('ticket.created', [step, note])
+    await created(ticketId)
+    const channels = await import('@/lib/server/realtime/conversation-channels')
+    vi.mocked(channels.publishTicketEvent).mockImplementationOnce(() => {
+      throw new Error('Worker lost')
+    })
+    if (cause === 'crash') {
+      vi.spyOn(failures, 'handleActionFailure').mockRejectedValueOnce(new Error('Worker lost'))
+      vi.spyOn(checkpoints, 'settleRunning').mockRejectedValueOnce(new Error('Worker lost'))
+      await expect(deliver()).rejects.toThrow('Worker lost')
+      vi.restoreAllMocks()
+      await work()
+    } else await deliver()
+    const [run] = await wf.runs()
+    expect(run.state).toBe('interrupted')
+    const reason = cause === 'crash' ? 'action_outcome_unknown:' : 'action_failed:'
+    expect(await wf.history()).toEqual(['started', reason + type])
+    const now = await read(ticketId)
+    if (type === 'assign_agent') expect(now.assigneePrincipalId).toBe(agent)
+    else expect(now.statusId).toBe(closed.id)
+  }
+)
 
 const DAY = '2030-03-10'
 async function reminder(field: string, status: 'draft' | 'live' = 'draft') {
