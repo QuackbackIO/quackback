@@ -15,6 +15,7 @@ it.each([
   ['5', null],
   ['room 5', null],
   ['', null],
+  [`Jan 2 2026${' '.repeat(60_000)}x`, null],
   [20260102, null],
 ])('saves %j as %j', (value, day) => {
   expect(writtenDay(value)).toBe(day)

@@ -26,6 +26,7 @@ export function attributeDay(value: unknown): string | null {
 export function writtenDay(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const text = value.trim()
+  if (text.length > 100) return null
   const day = attributeDay(text)
   // An impossible day such as 2026-02-31 must not roll over into the next month.
   // The runtime also guesses a year for text such as "5", so ask for a written one.
