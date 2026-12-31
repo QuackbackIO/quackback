@@ -250,6 +250,7 @@ export interface TicketDTO {
   assignee: TicketAssigneeRef
   company: TicketCompanyRef | null
   firstResponseAt: string | null
+  /** @deprecated Nothing sets it. Kept for the API; due dates are ticket fields. */
   dueAt: string | null
   resolvedAt: string | null
   /** The active ticket SLA (TTR clock), or null when none is applied. */

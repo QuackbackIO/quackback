@@ -158,7 +158,7 @@ Examples:
     name: 'get_ticket',
     title: 'Get ticket',
     permissions: [PERMISSIONS.TICKET_VIEW],
-    description: `Get a ticket and its most recent thread messages, oldest-first. For a conversation-linked customer ticket the thread is the pair's shared thread (the conversation's messages plus the ticket's own legacy/internal rows). Set includeInternal to also return internal teammate notes and assignment notices, which customers never see. ticket.fields lists the ticket's fields with their values and options; change one with set_ticket_field.
+    description: `Get a ticket and its most recent thread messages, oldest-first. For a conversation-linked customer ticket the thread is the pair's shared thread (the conversation's messages plus the ticket's own legacy/internal rows). Set includeInternal to also return internal teammate notes and assignment notices, which customers never see. ticket.fields lists the ticket's fields with their values and options; change one with set_ticket_field. ticket.dueAt is deprecated and never set: use a date in ticket.fields.
 
 Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
     schema: {
