@@ -28,6 +28,7 @@ import { Route as ticketAttributes } from '@/routes/api/v1/tickets/$ticketId.att
 import { Route as conversationAttributes } from '@/routes/api/v1/conversations/$conversationId.attributes'
 import { setConversationAttribute } from '../../conversation-attributes/set-attribute.service'
 import { getTicketForActor } from '../ticket.service'
+import { attributePatch } from '../pair-attributes'
 import { buildTicketContext, ticketToDTO } from '../ticket.dto'
 import { linkTicketToConversation } from '../ticket-conversation-link.service'
 import { buildRequesterTicketContext, toRequesterTicketDTO } from '../requester-ticket.dto'
@@ -376,6 +377,14 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
       expect((await chatRow(item.conversationId))?.customAttributes).toEqual({})
     }
   }
+})
+
+it('does not let a value dated in the future replace the conversation value', () => {
+  const future = { v: 'forged', src: 'workflow', at: '9999-01-01T00:00:00Z' }
+  expect(attributePatch({ tier: future }, { tier: old }, new Set(['tier']))).toEqual({})
+  expect(attributePatch({ tier: recent }, { tier: old }, new Set(['tier']))).toEqual({
+    tier: recent,
+  })
 })
 
 it('runs the registered upgrade fixture on the test database', async () => {

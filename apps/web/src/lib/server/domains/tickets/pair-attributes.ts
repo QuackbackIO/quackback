@@ -83,7 +83,8 @@ export async function loadPairAttributes(rows: Ticket[]) {
 function writtenAt(value: unknown) {
   const at = readAttributeValue(value)?.at
   const time = at ? Date.parse(at) : NaN
-  return Number.isFinite(time) ? time : -Infinity
+  // No real write is dated ahead of now, apart from a little clock drift.
+  return Number.isFinite(time) && time <= Date.now() + 60_000 ? time : -Infinity
 }
 
 /** Called with the conversation locked. Ties (including two missing dates) stay put. */
