@@ -44,7 +44,8 @@ export async function getIntakeType(id: TicketTypeId): Promise<TicketTypeEntity 
 }
 
 /** Project a registry row to the intake wire shape (portal + Messenger New-
- *  Ticket forms): customer-visible fields only, order-sorted. */
+ *  Ticket forms): customer-visible fields only, order-sorted. Earlier option
+ *  names stay with the team; the server still accepts them on submit. */
 export function ticketTypeToIntakeDTO(row: TicketTypeEntity): TicketIntakeType {
   return {
     id: row.id,
@@ -52,7 +53,10 @@ export function ticketTypeToIntakeDTO(row: TicketTypeEntity): TicketIntakeType {
     icon: row.icon,
     color: row.color,
     isDefault: row.isDefault,
-    fields: row.fields.filter((f) => f.visibleToCustomer).sort((a, b) => a.order - b.order),
+    fields: row.fields
+      .filter((f) => f.visibleToCustomer)
+      .sort((a, b) => a.order - b.order)
+      .map(({ optionAliases: _, ...field }) => field),
   }
 }
 

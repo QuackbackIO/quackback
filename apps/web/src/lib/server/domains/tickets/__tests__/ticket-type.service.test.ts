@@ -622,5 +622,13 @@ describe.skipIf(!fixture.available)('ticket-type.service (real DB, rolled back)'
     const intake = ticketTypeToIntakeDTO(type)
     expect(intake.isDefault).toBe(false)
     expect(intake.fields.map((f) => f.key)).toEqual(['public_field'])
+
+    // A customer never sees what an option used to be called.
+    const [field] = type.fields.filter((f) => f.visibleToCustomer)
+    const renamed = { ...field!, type: 'select' as const, options: ['New'] }
+    expect(
+      ticketTypeToIntakeDTO({ ...type, fields: [{ ...renamed, optionAliases: { Old: 'New' } }] })
+        .fields
+    ).toEqual([renamed])
   })
 })
