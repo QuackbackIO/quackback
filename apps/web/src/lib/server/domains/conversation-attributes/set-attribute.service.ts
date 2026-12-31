@@ -22,6 +22,7 @@ import type { ConversationId, TicketId } from '@quackback/ids'
 import { writtenDay } from '@/lib/shared/conversation/date-rules'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
+import { writtenMoment } from '@/lib/shared/moment'
 import {
   attributeHasValue,
   readAttributeValue,
@@ -85,6 +86,8 @@ export function validateAttributeValue(
       return typeof value === 'boolean' ? value : fail('true or false')
     case 'date':
       return writtenDay(value) ?? fail('a date')
+    case 'date_time':
+      return writtenMoment(value) ?? fail('a date and time with a time zone')
     case 'select': {
       const ids = new Set((def.options ?? []).map((o) => o.id))
       if (typeof value !== 'string' || !ids.has(value)) fail('one of its option ids')

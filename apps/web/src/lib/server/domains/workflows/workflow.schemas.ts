@@ -396,7 +396,7 @@ const nodeSchema = z.discriminatedUnion('type', [
     type: z.literal('collect_data'),
     body: blockBodySchema,
     attributeKey: z.string().min(1),
-    fieldType: z.enum(['text', 'number', 'select', 'date']),
+    fieldType: z.enum(['text', 'number', 'select', 'date', 'date_time']),
     options: z.array(attributeOptionSchema).optional(),
     required: z.boolean(),
   }),

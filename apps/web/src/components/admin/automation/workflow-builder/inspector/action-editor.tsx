@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/select'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
 import { ticketOptionName } from '@/lib/shared/tickets'
+import { DEFAULT_OFFICE_HOURS_SCHEDULE } from '@/lib/shared/office-hours'
 import { canCopyField } from '@/lib/shared/workflows/fields'
 import { DATE_MODES, DayCountInput } from '@/components/admin/conversation/date-rule-input'
 import { editorMessages } from '../editor-messages'
@@ -58,11 +59,13 @@ export function ActionEditor({
   action,
   onChange,
   triggerType = '',
+  officeTimezone,
 }: {
   action: GraphAction
   onChange: (action: GraphAction) => void
   /** Narrows the action list to the ones the workflow's trigger can run. */
   triggerType?: string
+  officeTimezone?: string
 }) {
   const intl = useIntl()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
@@ -305,7 +308,9 @@ export function ActionEditor({
         </>
       )}
 
-      {action.type === 'set_field' && <SetFieldEditor action={action} onChange={onChange} />}
+      {action.type === 'set_field' && (
+        <SetFieldEditor action={action} onChange={onChange} officeTimezone={officeTimezone} />
+      )}
 
       {action.type === 'set_attribute' && (
         <>
@@ -480,9 +485,11 @@ type SetField = Extract<GraphAction, { type: 'set_field' }>
 function SetFieldEditor({
   action,
   onChange,
+  officeTimezone,
 }: {
   action: SetField
   onChange: (action: SetField) => void
+  officeTimezone?: string
 }) {
   const intl = useIntl()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
@@ -536,7 +543,7 @@ function SetFieldEditor({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="fixed">{t(A.fixed)}</SelectItem>
-                {target.fieldType === 'date' && (
+                {(target.fieldType === 'date' || target.fieldType === 'date_time') && (
                   <SelectItem value="days">{t(DATE_MODES.future)}</SelectItem>
                 )}
                 {(sources.length > 0 || value.kind === 'copy') && (
@@ -546,6 +553,11 @@ function SetFieldEditor({
               </SelectContent>
             </Select>
           </div>
+          {value.kind === 'days' && target.fieldType === 'date_time' && (
+            <span className="text-xs text-muted-foreground">
+              09:00 · {officeTimezone ?? DEFAULT_OFFICE_HOURS_SCHEDULE.timezone}
+            </span>
+          )}
           {value.kind === 'fixed' && (
             <AttributeValueInput
               definition={target}

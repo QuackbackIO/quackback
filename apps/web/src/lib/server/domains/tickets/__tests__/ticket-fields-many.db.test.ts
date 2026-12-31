@@ -25,6 +25,8 @@ import { personalContext } from '../../api/__tests__/personal-context'
 import { requestAs } from '../../api/__tests__/route-fixture'
 import { Route as ticketsRoute } from '@/routes/api/v1/tickets/index'
 import { Route as bulkRoute } from '@/routes/api/v1/tickets/bulk'
+import { Route as ticketAttributesRoute } from '@/routes/api/v1/tickets/$ticketId.attributes'
+import { Route as attributesRoute } from '@/routes/api/v1/conversation-attributes/index'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import type { TicketFormField } from '@/lib/shared/tickets'
 import type { BulkTicketAction } from '../ticket.types'
@@ -97,6 +99,7 @@ beforeEach(async () => {
         fields: [
           field('severity', { type: 'select', options: ['Low', 'High'], required: true }),
           field('due', { type: 'date' }),
+          field('call', { type: 'date_time' }),
           field('note'),
           field('old', { archivedAt: '2026-01-01T00:00:00.000Z' }),
         ],
@@ -219,6 +222,34 @@ describe('one field on many tickets', () => {
     }
   })
 
+  it('saves a date and time in UTC and names it so in the event', async () => {
+    const id = await seed(bug)
+    const chat = await pair(id)
+    const moment = '2027-02-01T08:00:00.000Z'
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'visit', label: 'Visit', fieldType: 'date_time' })
+    for (const set of [setField.bind(null, 'call'), setAttribute.bind(null, 'visit')]) {
+      await bulkUpdateTickets([id], set('2027-02-01T09:00+01:00'), member)
+      // The same moment written another way changes nothing.
+      await bulkUpdateTickets([id], set('2027-02-01T03:00:00-05:00'), member)
+    }
+    expect(await getTicketForActor(id, member)).toMatchObject({
+      fieldValues: { call: moment },
+      customAttributes: { visit: { v: moment, src: 'teammate' } },
+    })
+    const [row] = await testDb.select().from(conversations).where(eq(conversations.id, chat))
+    expect(row!.customAttributes).toMatchObject({ visit: { v: moment } })
+    const changes = (await sent(id)).map((e) => Object.values((e.payload as never)['changes']))
+    expect(changes.flat()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'call', type: 'date_time', from: null, to: moment }),
+        expect.objectContaining({ key: 'visit', type: 'date_time', from: null, to: moment }),
+      ])
+    )
+    expect(changes).toHaveLength(2)
+  })
+
   it('leaves tickets that already hold the value alone', async () => {
     const at = '2026-01-01T00:00:00.000Z'
     const areas = { v: ['web', 'app'], src: 'teammate', at }
@@ -280,6 +311,8 @@ describe('one field on many tickets', () => {
     ['an option that does not exist', setField('severity', 'Extreme')],
     ['an archived field', setField('old', 'text')],
     ['a date that does not exist', setField('due', '2027-02-31')],
+    ['a time with no zone', setField('call', '2027-02-01T09:00')],
+    ['a day where a time belongs', setField('call', '2027-02-01')],
     ['an unknown attribute', setAttribute('nothing', 'text')],
     ['an attribute date that is not one', setAttribute('deadline', 'soon')],
   ])('refuses %s', async (_name, action) => {
@@ -356,6 +389,50 @@ describe('POST /tickets with fieldValues', () => {
     expect(result.body.error.message).toMatch(message)
     expect(await saved()).toEqual([])
     expect(await testDb.select().from(conversations)).toHaveLength(chats)
+  })
+
+  it('creates a date and time attribute and takes both kinds of value', async () => {
+    const auth = keyOf(
+      admin,
+      'conversation.manage',
+      'ticket.create',
+      'ticket.view',
+      'ticket.view_all',
+      'ticket.set_status'
+    )
+    const call = async (route: typeof ticketsRoute, options: Parameters<typeof requestAs>[2]) => {
+      const response = await requestAs(route as never, auth, options)
+      return { status: response.status, body: await response.json() }
+    }
+    const made = await call(attributesRoute as never, {
+      method: 'POST',
+      path: 'conversation-attributes',
+      body: { key: 'visit', label: 'Visit', fieldType: 'date_time' },
+    })
+    expect(made).toMatchObject({ status: 201, body: { data: { fieldType: 'date_time' } } })
+    const ticket = await create({
+      ticketTypeId: bug,
+      fieldValues: { severity: 'Low', call: '2027-02-01T09:00+01:00' },
+    })
+    expect(ticket.body.data.fieldValues).toMatchObject({ call: '2027-02-01T08:00:00.000Z' })
+    const { id } = ticket.body.data
+    const patch = (value: unknown) =>
+      call(
+        ticketAttributesRoute as never,
+        {
+          method: 'PATCH',
+          path: `tickets/${id}/attributes`,
+          params: { ticketId: id },
+          body: { key: 'visit', value },
+        } as never
+      )
+    expect((await patch('2027-02-01T09:00')).status).toBe(400)
+    expect((await patch('2027-02-01T09:00Z')).body.data.customAttributes).toMatchObject({
+      visit: { v: '2027-02-01T09:00:00.000Z' },
+    })
+    expect(
+      (await create({ ticketTypeId: bug, fieldValues: { severity: 'Low', call: '09:00' } })).status
+    ).toBe(400)
   })
 
   it('needs a ticket type', async () => {

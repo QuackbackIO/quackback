@@ -109,6 +109,7 @@ const ATTRIBUTE_OPERATORS_BY_TYPE: Record<
   multi_select: ['includes_any', 'excludes_all', 'is_set', 'is_empty'],
   checkbox: ['eq'],
   date: ['is_set', 'is_empty'],
+  date_time: ['is_set', 'is_empty'],
 }
 
 export const FIELD_OPERATOR_MESSAGES = {
@@ -173,7 +174,11 @@ export function AttributeRuleControls({
   const def = field ? ticketDefinition(field) : attribute
   const value =
     field && typeof rule.value === 'string' ? ticketOptionName(field, rule.value) : rule.value
-  if (def?.fieldType === 'date' || isDateOperator(rule.operator)) {
+  if (
+    def?.fieldType === 'date' ||
+    def?.fieldType === 'date_time' ||
+    isDateOperator(rule.operator)
+  ) {
     return (
       <DateRuleControls
         operator={rule.operator}

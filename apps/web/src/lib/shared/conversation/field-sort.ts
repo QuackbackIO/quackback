@@ -21,7 +21,7 @@ export function isFieldSort(value: unknown): value is FieldSort {
 
 export interface SortField {
   label: string
-  type: 'date' | 'text' | 'long_text' | 'number' | 'checkbox' | 'select'
+  type: 'date' | 'date_time' | 'text' | 'long_text' | 'number' | 'checkbox' | 'select'
   value: string | number | boolean
   overdue?: boolean
 }

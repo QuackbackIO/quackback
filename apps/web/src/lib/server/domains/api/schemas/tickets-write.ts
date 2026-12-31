@@ -72,7 +72,7 @@ const CreateTicketBodySchema = createRequestBodySchema({
   attachments: z.array(TicketWriteAttachmentSchema).optional(),
   fieldValues: ticketFieldValuesSchema.optional().meta({
     description:
-      "Answers to the ticket type's fields, by key. Needs ticketTypeId. Send an option's name for a select and YYYY-MM-DD for a date. When sent, required fields must be answered; an unknown or archived field is refused and no ticket is created.",
+      "Answers to the ticket type's fields, by key. Needs ticketTypeId. Send an option's name for a select, YYYY-MM-DD for a date and YYYY-MM-DDTHH:mm with Z or an offset such as +02:00 for a date_time. When sent, required fields must be answered; an unknown or archived field is refused and no ticket is created.",
     example: { severity: 'High', due: '2030-01-15' },
   }),
 })

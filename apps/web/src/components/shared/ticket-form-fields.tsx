@@ -8,7 +8,7 @@
  */
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { useId, type ReactNode } from 'react'
+import { lazy, Suspense, useId, type ReactNode } from 'react'
 import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -20,6 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+const DateTimeInput = lazy(() => import('@/components/ui/date-time-input'))
 
 export interface TicketFormFieldsProps {
   fields: TicketFormField[]
@@ -156,6 +158,17 @@ export function TicketFormFields({
                 value={(values[field.key] as string) ?? ''}
                 onChange={(e) => onChange(field.key, e.target.value)}
               />
+            )}
+            {field.type === 'date_time' && (
+              <Suspense fallback={<div className="h-9" />}>
+                <DateTimeInput
+                  id={id}
+                  {...a11y}
+                  value={values[field.key]}
+                  onChange={(moment) => onChange(field.key, moment)}
+                  className="h-9"
+                />
+              </Suspense>
             )}
             {field.type === 'select' && (
               <Select

@@ -54,6 +54,8 @@ const ALLOWLIST: Record<Rule, Record<string, string>> = {
   'unzoned-date': {
     'components/ui/calendar.tsx':
       "Words the picker's own days, which it builds in the browser's zone; the calendar renders only in an opened popover, never in the server's HTML.",
+    'components/ui/date-time-input.tsx':
+      "Names the viewer's own zone, and only once hydrated; until then the input is empty.",
   },
   'date-fns-format': {},
 }

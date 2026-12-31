@@ -32,7 +32,7 @@ const item = z.object({
   sortField: z
     .object({
       label: z.string(),
-      type: z.enum(['text', 'long_text', 'number', 'date', 'select', 'checkbox']),
+      type: z.enum(['text', 'long_text', 'number', 'date', 'date_time', 'select', 'checkbox']),
       value: z.union([z.string(), z.number(), z.boolean()]),
       overdue: z.boolean().optional(),
     })
@@ -65,7 +65,7 @@ resource('/inbox/counts', 'Inbox', {
   },
 })
 const dateRules =
-  'Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today. Set filters.fieldSort with sort null. ' +
+  'Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates and date_time values, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default, and a date_time counts on its day in that zone. Use in_next_days with 1 to 3650 days including today. Set filters.fieldSort with sort null. ' +
   fieldOrder
 
 resource('/inbox-views', 'Inbox', {

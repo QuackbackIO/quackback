@@ -1,5 +1,13 @@
 import { z } from 'zod'
-const fieldTypeSchema = z.enum(['text', 'number', 'select', 'multi_select', 'checkbox', 'date'])
+const fieldTypeSchema = z.enum([
+  'text',
+  'number',
+  'select',
+  'multi_select',
+  'checkbox',
+  'date',
+  'date_time',
+])
 const sourceHintSchema = z.enum(['ai', 'workflow', 'agent'])
 
 const createOptionSchema = z.strictObject({

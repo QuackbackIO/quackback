@@ -746,7 +746,9 @@ function InboxPage() {
     () => ({
       ticketTypes: ticketTypeOptions ?? registryTypes,
       attributes,
-      fields: attributes?.filter((def) => def.fieldType === 'date') ?? [],
+      fields:
+        attributes?.filter((def) => def.fieldType === 'date' || def.fieldType === 'date_time') ??
+        [],
       rules: urlDates ?? [],
       onChange: (rules: ConversationViewAttributeRule[]) =>
         updateSearch({ dates: rules.length ? rules : undefined, i: undefined, m: undefined }),

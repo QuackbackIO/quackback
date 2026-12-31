@@ -448,3 +448,23 @@ export function workspaceDay(timezone: string, at: Date): string {
   const { year, month, day } = zonedParts(timezone, at)
   return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10)
 }
+
+/** The moment a calendar day, or one `plus` days later, starts in a time zone. */
+export function dayStart(day: string, timezone: string, plus = 0): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return zonedWallClockToUtc(year!, month!, date! + plus, 0, 0, timezone).toISOString()
+}
+
+/** The same local time some days earlier or later. */
+export function shiftDays(moment: string, days: number, timezone: string): string {
+  if (!days) return moment
+  const { year, month, day, minutes } = zonedParts(timezone, new Date(moment))
+  return zonedWallClockToUtc(
+    year,
+    month,
+    day + days,
+    Math.floor(minutes / 60),
+    minutes % 60,
+    timezone
+  ).toISOString()
+}

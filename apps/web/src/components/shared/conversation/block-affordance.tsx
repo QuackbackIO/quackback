@@ -16,13 +16,14 @@
  * from 'pending' to 'chosen' mid-interaction (the rating tap's own SSE echo
  * lands while the visitor is still filling out the optional comment).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CSAT_FACES } from '@/lib/shared/db-types'
 import { CsatFacePicker } from './csat-face-picker'
 import type { WorkflowBlockPayload } from '@/lib/shared/db-types'
 import type { BlockState } from './conversation-rows'
 import { Input } from '@/components/ui/input'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
 import {
   Select,
   SelectContent,
@@ -92,6 +93,8 @@ export function BlockButtonsRow({
   )
 }
 
+const DateTimeInput = lazy(() => import('@/components/ui/date-time-input'))
+
 /** Inline validation for a `collect` block's single field, per its
  *  `fieldType`. Returns the error message key, or null when valid. */
 function validateCollect(
@@ -145,6 +148,7 @@ export function BlockCollectField({
   onSubmit: (value: string, displayText: string) => void
 }) {
   const intl = useIntl()
+  const formatDate = useLocalDateFormatter()
   const [value, setValue] = useState('')
   const [error, setError] = useState<'required' | 'number' | null>(null)
 
@@ -167,6 +171,8 @@ export function BlockCollectField({
     if (block.fieldType === 'select') {
       const option = block.options?.find((o) => o.id === value)
       onSubmit(value, option?.label ?? value)
+    } else if (block.fieldType === 'date_time') {
+      onSubmit(value, formatDate(value, MOMENT_WITH_ZONE))
     } else {
       onSubmit(value.trim(), value.trim())
     }
@@ -213,6 +219,20 @@ export function BlockCollectField({
               ))}
             </SelectContent>
           </Select>
+        ) : block.fieldType === 'date_time' ? (
+          <Suspense fallback={<div className="h-9 flex-1" />}>
+            <DateTimeInput
+              value={value}
+              disabled={inert || submitting}
+              onChange={(moment) => {
+                setValue(moment)
+                setError(null)
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              aria-invalid={!!error}
+              className="h-9 min-w-0 flex-1"
+            />
+          </Suspense>
         ) : (
           <Input
             type={

@@ -12,6 +12,7 @@
  */
 import { isValidTypeId, type TicketTypeId } from '@quackback/ids'
 import type { TicketType, TicketStage, TicketStatusCategory } from '@/lib/shared/db-types'
+import { writtenMoment } from '@/lib/shared/moment'
 
 /**
  * Whether a failed ticket-to-conversation link was refused because one side is
@@ -97,6 +98,7 @@ export const TICKET_FORM_FIELD_TYPES = [
   'number',
   'select',
   'date',
+  'date_time',
   'checkbox',
 ] as const
 export type TicketFormFieldType = (typeof TICKET_FORM_FIELD_TYPES)[number]
@@ -215,8 +217,8 @@ export interface TicketIntakeError {
  * `opts.includeInternal` on the AGENT path (the create dialog fills every field
  * of the chosen type, including customer-hidden ones). Per-type rules: a
  * required field must be present and non-empty; `select` must be one of its
- * `options`; `number` must be finite; `date` must be an ISO date; `checkbox`
- * must be a boolean. Coerces to the field's canonical stored type.
+ * `options`; `number` must be finite; `date` must be an ISO date; `date_time`
+ * must be an ISO time with its zone; `checkbox` must be a boolean. Coerces to the field's canonical stored type.
  */
 export function validateTicketIntakeValues(
   form: TicketFormField[],
@@ -297,6 +299,16 @@ export function validateTicketIntakeValues(
           break
         }
         cleaned[field.key] = str
+        break
+      }
+      case 'date_time': {
+        const moment = writtenMoment(raw)
+        if (moment) cleaned[field.key] = moment
+        else
+          errors.push({
+            key: field.key,
+            message: `${field.label} must be a valid date and time with a time zone`,
+          })
         break
       }
       case 'checkbox': {

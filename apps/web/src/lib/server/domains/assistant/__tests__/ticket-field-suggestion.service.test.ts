@@ -197,6 +197,16 @@ describe('validateSuggestedValues — model output against the field schema (gat
     expect(result).toEqual({ ok: false })
   })
 
+  it('takes a time only with its zone', () => {
+    const fields = [field({ key: 'call', label: 'Call', type: 'date_time' })]
+    const parsed = buildSuggestionSchema(fields).parse({ call: '2026-03-14T15:00+01:00' })
+    expect(validateSuggestedValues(fields, parsed)).toEqual({
+      ok: true,
+      values: { call: '2026-03-14T14:00:00.000Z' },
+    })
+    expect(validateSuggestedValues(fields, { call: '2026-03-14T15:00' })).toEqual({ ok: false })
+  })
+
   it('rejects a malformed date', () => {
     expect(validateSuggestedValues(ALL_FIELD_TYPES, { due: 'next Friday' })).toEqual({ ok: false })
   })

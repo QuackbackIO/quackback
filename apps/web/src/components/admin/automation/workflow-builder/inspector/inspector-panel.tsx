@@ -301,6 +301,7 @@ export function InspectorPanel({
         <ActionEditor
           action={step.action}
           triggerType={triggerType}
+          officeTimezone={officeTimezone}
           onChange={(action) => onUpdateStep((s) => (s.kind === 'action' ? { ...s, action } : s))}
         />
       </div>

@@ -67,6 +67,7 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
       queryFn: async () => [
         { key: 'tier', label: 'Tier', fieldType: 'text' },
         { key: 'due', label: 'Due', fieldType: 'date' },
+        { key: 'call', label: 'Call', fieldType: 'date_time' },
       ],
     }),
   },
@@ -446,6 +447,7 @@ it('offers only dates, shows the zone and remembers the number of days', async (
   const field = (await screen.findByRole('option', { name: 'Due' })).closest('select')!
   expect([...field.options].map((o) => o.textContent)).toEqual([
     'Due',
+    'Call',
     'Request / Needed by',
     'Task / Needed by',
   ])
@@ -459,4 +461,18 @@ it('offers only dates, shows the zone and remembers the number of days', async (
   expect(days).toHaveValue(3)
   fireEvent.change(when, { target: { value: 'on' } })
   expect(screen.queryByRole('spinbutton', { name: 'days' })).toBeNull()
+})
+
+it('starts a date and time field at its own time, and names the zone only for days around it', async () => {
+  renderEditor()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'date.reached' } })
+  const field = (await screen.findByRole('option', { name: 'Call' })).closest('select')!
+  fireEvent.change(field, { target: { value: 'workspace.call' } })
+  const when = screen.getByRole('option', { name: 'At the time' }).closest('select')!
+  expect(screen.queryByText(/09:00|Europe\/London/)).toBeNull()
+  fireEvent.change(when, { target: { value: 'before' } })
+  expect(screen.getByText('Europe/London')).toBeInTheDocument()
+  fireEvent.change(field, { target: { value: 'workspace.due' } })
+  expect(screen.getByText(/09:00.*Europe\/London/)).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'On the day' })).toBeInTheDocument()
 })

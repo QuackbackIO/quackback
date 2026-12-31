@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { seedConversation, seedPerson, seedTicket } from '@/lib/server/__tests__/scope-seed'
@@ -87,7 +87,8 @@ async function reminder(
   offset = 0,
   field = 'workspace.due',
   action: WorkflowAction = note,
-  settings = {}
+  settings = {},
+  fieldType: 'date' | 'date_time' = 'date'
 ) {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-01') })
   const owner = await seedPerson('Owner', 'member')
@@ -103,7 +104,7 @@ async function reminder(
       {
         key: 'day',
         label: 'Day',
-        type: 'date',
+        type: fieldType,
         required: false,
         visibleToCustomer: false,
         order: 0,
@@ -116,7 +117,7 @@ async function reminder(
     .values({ conversationId, ticketId: ticket.id, ticketType: 'customer' })
   await testDb
     .insert(conversationAttributeDefinitions)
-    .values({ key: 'due', label: 'Due', fieldType: 'date' })
+    .values({ key: 'due', label: 'Due', fieldType })
   const [{ id }] = await testDb
     .insert(workflows)
     .values({
@@ -655,4 +656,164 @@ it('keeps running after an older server renames it, but not on a field it swappe
     .where(eq(tickets.id, r.ticketId))
   await tick('2030-03-06T09:00Z')
   expect(await r.runs()).toHaveLength(1)
+})
+
+describe('a date and time field', () => {
+  const timed = (offset = 0, field = 'workspace.due', action: WorkflowAction = note) =>
+    reminder(offset, field, action, {}, 'date_time')
+  const ago = (instant: string, ms = 1) => new Date(Date.parse(instant) - ms).toISOString()
+
+  it.each([
+    ['UTC', 0, '2030-03-10T15:05Z', '2030-03-10T15:05Z'],
+    // The local time stays 10:00 when the clocks change between the two days.
+    ['America/New_York', -1, '2030-03-10T14:00Z', '2030-03-09T15:00Z'],
+    ['America/New_York', 1, '2030-11-02T14:00Z', '2030-11-03T15:00Z'],
+    // 02:30 does not exist on 10 March, so it moves forward with the clocks.
+    ['America/New_York', 1, '2030-03-09T07:30Z', '2030-03-10T07:30Z'],
+    // The second 01:30 of the repeated hour is its own moment.
+    ['America/New_York', 0, '2030-11-03T06:30Z', '2030-11-03T06:30Z'],
+    ['Asia/Kathmandu', -3, '2030-05-10T18:15Z', '2030-05-07T18:15Z'],
+  ] as const)('in %s, %i days from %s, starts once at %s', async (tz, offset, moment, instant) => {
+    zone = tz
+    const rule = await timed(offset)
+    await rule.change(moment)
+    await rule.publish()
+    await tick(ago(instant))
+    expect(await rule.runs()).toHaveLength(0)
+    await tick(instant)
+    await tick(instant)
+    expect(await rule.runs()).toHaveLength(1)
+    expect(await rule.history()).toContain('date_reached')
+  })
+
+  it('starts for a form answer, and on a ticket with no conversation', async () => {
+    const rule = await timed(0, form)
+    await rule.publish()
+    await testDb.delete(ticketConversations).where(eq(ticketConversations.ticketId, rule.ticketId))
+    await testDb
+      .update(tickets)
+      .set({ customAttributes: { day: '2030-02-01T15:00:00.000Z' } })
+      .where(eq(tickets.id, rule.ticketId))
+    await tick('2030-02-01T14:59Z')
+    expect(await rule.runs()).toHaveLength(0)
+    await tick('2030-02-01T15:00Z')
+    expect(await rule.runs()).toMatchObject([{ ticketId: rule.ticketId, conversationId: null }])
+  })
+
+  it('catches up after an outage for as long as a date does, then stays quiet', async () => {
+    const rule = await timed()
+    await rule.publish()
+    await rule.change('2030-02-01T20:00Z')
+    await tick('2030-02-02T11:00Z')
+    expect(await rule.runs()).toHaveLength(1)
+    await rule.change('2030-02-03T20:00Z')
+    await tick('2030-02-04T11:01Z')
+    expect(await rule.runs()).toHaveLength(1)
+  })
+
+  it('follows a moved time, never repeats one, and treats two times on a day as two', async () => {
+    const rule = await timed()
+    await rule.publish()
+    await rule.change('2030-02-01T10:00Z')
+    await rule.change('2030-02-01T12:00Z')
+    await tick('2030-02-01T10:00Z')
+    expect(await rule.runs()).toHaveLength(0)
+    await tick('2030-02-01T12:00Z')
+    expect(await rule.runs()).toHaveLength(1)
+    await rule.change('2030-02-01T14:00Z')
+    await tick('2030-02-01T14:00Z')
+    expect(await rule.runs()).toHaveLength(2)
+    await rule.change('2030-02-01T12:00Z')
+    await tick('2030-02-01T14:01Z')
+    await rule.change(null)
+    await tick('2030-02-01T14:02Z')
+    expect(await rule.runs()).toHaveLength(2)
+  })
+
+  it('runs at once when a time is set inside the days before it, but not for a past time', async () => {
+    const rule = await timed(-2)
+    await rule.publish()
+    await tick('2030-03-03T20:00Z')
+    await rule.change('2030-03-03T19:00Z')
+    await tick('2030-03-03T20:01Z')
+    expect(await rule.runs()).toHaveLength(0)
+    await rule.change('2030-03-03T21:00Z')
+    await tick('2030-03-03T20:02Z')
+    await tick('2030-03-03T21:00Z')
+    expect(await rule.runs()).toHaveLength(1)
+  })
+
+  it('goes out only on its own page when many moments fall in the window', async () => {
+    const rule = await timed()
+    await rule.publish()
+    const { visitorPrincipalId } = rule.conversation
+    await testDb.insert(conversations).values(
+      Array.from({ length: 103 }, (_, i) => ({
+        visitorPrincipalId,
+        channel: 'messenger' as const,
+        customAttributes: {
+          due: {
+            v: i < 102 ? '2030-04-02T12:00:00.000Z' : '2030-04-02T12:01:00.000Z',
+            src: 'teammate',
+            at: '2030-01-01T00:00:00.000Z',
+          },
+        },
+      }))
+    )
+    await tick('2030-04-02T12:00Z')
+    await tick('2030-04-02T12:00Z')
+    expect(await rule.runs()).toHaveLength(102)
+    await tick('2030-04-02T12:01Z')
+    await tick('2030-04-02T12:01Z')
+    expect(await rule.runs()).toHaveLength(103)
+  })
+
+  it('sets days from now at 09:00 in the office hours time zone, and clears', async () => {
+    zone = 'America/New_York'
+    const rule = await timed(0, 'workspace.due', {
+      type: 'set_field',
+      field: 'workspace.due',
+      value: { kind: 'days', days: 2 },
+    })
+    await rule.publish()
+    await rule.change('2030-03-08T20:00Z')
+    await tick('2030-03-08T20:00Z')
+    const due = async () => {
+      const [row] = await testDb
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, rule.conversationId))
+      return (row!.customAttributes as Record<string, { v: unknown } | undefined>).due?.v
+    }
+    expect(await due()).toBe('2030-03-10T13:00:00.000Z')
+    const { setWorkflowField } = await import('../workflow-field')
+    const run = (value: object, field = 'workspace.due') =>
+      setWorkflowField(
+        { type: 'set_field', field, value } as never,
+        {
+          conversationId: rule.conversationId,
+          workflowId: rule.id,
+          actor: boundedServiceActor(new Set([PERMISSIONS.TICKET_SET_STATUS])),
+        } as never
+      )
+    await run({ kind: 'fixed', value: '2030-05-01T10:00+02:00' })
+    expect(await due()).toBe('2030-05-01T08:00:00.000Z')
+    await expect(run({ kind: 'fixed', value: '2030-05-01T10:00' })).rejects.toThrow()
+    // A copy keeps the moment. A plain date has no time to give.
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'only_day', label: 'Day', fieldType: 'date' })
+    await setConversationAttribute(
+      { conversationId: rule.conversationId },
+      'only_day',
+      '2030-06-01',
+      'teammate'
+    )
+    await expect(run({ kind: 'copy', field: 'workspace.only_day' })).rejects.toThrow()
+    await run({ kind: 'copy', field: 'workspace.due' }, form)
+    const [ticket] = await testDb.select().from(tickets).where(eq(tickets.id, rule.ticketId))
+    expect(ticket!.customAttributes).toMatchObject({ day: '2030-05-01T08:00:00.000Z' })
+    await run({ kind: 'clear' })
+    expect(await due()).toBeUndefined()
+  })
 })

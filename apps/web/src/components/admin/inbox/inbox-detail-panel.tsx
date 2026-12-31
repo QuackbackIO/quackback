@@ -76,7 +76,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { DETAIL_DATE, DetailDate, DetailRow as Row } from '@/components/shared/detail-row'
-import { CalendarDate, useLocalDateFormatter } from '@/components/ui/local-date'
+import {
+  CalendarDate,
+  LocalDate,
+  MOMENT_WITH_ZONE,
+  useLocalDateFormatter,
+} from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ticketOptionName } from '@/lib/shared/tickets'
 import { cn } from '@/lib/shared/utils'
@@ -871,6 +877,8 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                     <span className="text-sm font-medium text-foreground break-words">
                       {field.type === 'date' && typeof raw === 'string' && raw ? (
                         <CalendarDate value={raw} options={DETAIL_DATE} />
+                      ) : field.type === 'date_time' && savedMoment(raw) ? (
+                        <LocalDate date={savedMoment(raw)} options={MOMENT_WITH_ZONE} />
                       ) : (
                         ticketAnswerLabel(
                           intl,

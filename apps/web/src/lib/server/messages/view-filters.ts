@@ -34,15 +34,22 @@ import {
   type DateOperator,
 } from '@/lib/shared/conversation/date-rules'
 import { escapeLike } from '@/lib/server/db/like'
-import { workspaceDay } from '@/lib/shared/office-hours'
+import { MOMENT_PATTERN } from '@/lib/shared/moment'
+import { dayStart, workspaceDay } from '@/lib/shared/office-hours'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
+
+/** Today, in the office hours time zone that every day rule counts in. */
+export interface ViewDay {
+  day: string
+  zone: string
+}
 
 export interface ViewFilters {
   fieldSort?: string
   fieldOrder?: FieldOrder
   fieldCursor?: string
   /** Both branches of a merged list use the same workspace day. */
-  today?: string
+  today?: ViewDay
   /** Any selected live label matches. */
   tagIds?: ConversationTagId[]
   source?: string
@@ -104,15 +111,20 @@ function attributeIsSetExpr(v: SQL) {
   return sql`(${v} IS NOT NULL AND ${v} <> 'null'::jsonb AND ${v} <> '""'::jsonb AND ${v} <> '[]'::jsonb)`
 }
 
-export async function viewToday({ attributeFilters, ticketFieldFilters, today }: ViewFilters) {
+export async function viewToday({
+  attributeFilters,
+  ticketFieldFilters,
+  today,
+}: ViewFilters): Promise<ViewDay | undefined> {
   if (
     today ||
-    ![...(attributeFilters ?? []), ...(ticketFieldFilters ?? [])].some(
-      (f) => isDateOperator(f.operator) && typeof f.value === 'number'
+    ![...(attributeFilters ?? []), ...(ticketFieldFilters ?? [])].some((f) =>
+      isDateOperator(f.operator)
     )
   )
     return today
-  return workspaceDay((await getOfficeHoursSchedule()).timezone, new Date())
+  const zone = (await getOfficeHoursSchedule()).timezone
+  return { day: workspaceDay(zone, new Date()), zone }
 }
 
 /** An archived attribute matches nothing, so a view that uses it is empty
@@ -120,7 +132,7 @@ export async function viewToday({ attributeFilters, ticketFieldFilters, today }:
 export function attributeFilterCondition(
   column: SQLWrapper,
   filter: ConversationAttributeFilterParam,
-  today?: string
+  today?: ViewDay
 ) {
   return and(
     sql`NOT EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
@@ -132,13 +144,13 @@ export function attributeFilterCondition(
 function attributeRule(
   column: SQLWrapper,
   { key, operator, value }: ConversationAttributeFilterParam,
-  today?: string
+  today?: ViewDay
 ) {
   // Ignore incomplete rules.
   const v = attributeValueExpr(column, key)
   if (isDateOperator(operator)) {
-    const target = dateTarget(operator, value, today)
-    if (!target) return sql`false`
+    const target = dateTarget(operator, value, today?.day)
+    if (!target || !today) return sql`false`
     // Bare dates were written before the provenance envelope existed. On a
     // ticket, a key of its own form is the customer's answer instead.
     const raw = sql`(${column} -> ${key})`
@@ -146,16 +158,18 @@ function attributeRule(
       ATTRIBUTE_SOURCES.map((src) => sql`${src}`),
       sql`, `
     )
-    const day = sql`substring(CASE WHEN ${raw} ->> 'src' IN (${sources})
-      THEN ${raw} ->> 'v' WHEN ${bareWorkspaceValue(column, key)} THEN ${raw} #>> '{}' END from ${ATTRIBUTE_DAY_PATTERN.source})`
-    const dateField = sql`EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
-      WHERE key = ${key} AND field_type = 'date')`
-    return and(dateField, dateCondition(day, operator, target, today))
+    const text = sql`(CASE WHEN ${raw} ->> 'src' IN (${sources})
+      THEN ${raw} ->> 'v' WHEN ${bareWorkspaceValue(column, key)} THEN ${raw} #>> '{}' END)`
+    return sql`CASE (SELECT field_type FROM ${conversationAttributeDefinitions} WHERE key = ${key})
+      WHEN 'date' THEN ${dateCondition(text, operator, target, today)}
+      WHEN 'date_time' THEN ${momentCondition(text, operator, target, today)}
+      ELSE false END`
   }
   return valueCondition(v, { operator, value })
 }
 
-function dateCondition(day: SQL, operator: DateOperator, target: string, today?: string) {
+function dateCondition(text: SQL, operator: DateOperator, target: string, today: ViewDay) {
+  const day = sql`substring(${text} from ${ATTRIBUTE_DAY_PATTERN.source})`
   switch (operator) {
     case 'before':
       return sql`${day} < ${target}`
@@ -164,7 +178,24 @@ function dateCondition(day: SQL, operator: DateOperator, target: string, today?:
     case 'on':
       return sql`${day} = ${target}`
     case 'in_next_days':
-      return sql`${day} >= ${today} AND ${day} < ${target}`
+      return sql`${day} >= ${today.day} AND ${day} < ${target}`
+  }
+}
+
+/** A day is every moment from its start to the start of the next one. */
+function momentCondition(text: SQL, operator: DateOperator, target: string, today: ViewDay) {
+  const at = sql`substring(${text} from ${MOMENT_PATTERN})`
+  const start = dayStart(target, today.zone)
+  const end = dayStart(target, today.zone, 1)
+  switch (operator) {
+    case 'before':
+      return sql`${at} < ${start}`
+    case 'after':
+      return sql`${at} >= ${end}`
+    case 'on':
+      return sql`${at} >= ${start} AND ${at} < ${end}`
+    case 'in_next_days':
+      return sql`${at} >= ${dayStart(today.day, today.zone)} AND ${at} < ${start}`
   }
 }
 
@@ -246,7 +277,7 @@ function valueCondition(
  * building either branch, never once per ticket. */
 export async function resolveTicketFieldCondition(
   { ticketFieldCondition, ticketFieldFilters: filters }: ViewFilters,
-  today?: string
+  today?: ViewDay
 ) {
   if (ticketFieldCondition || !filters?.length) return ticketFieldCondition
   const id = coerceTicketTypeId(filters[0]?.ticketTypeId)
@@ -268,25 +299,22 @@ export async function resolveTicketFieldCondition(
 function answerCondition(
   field: TicketFormField,
   { key, operator, value }: TicketFieldFilter,
-  today?: string
+  today?: ViewDay
 ) {
   const raw = sql`(${tickets.customAttributes} -> ${key})`
+  const timed =
+    field.type === 'date' ? dateCondition : field.type === 'date_time' ? momentCondition : undefined
   const expected =
     field.type === 'checkbox' ? 'boolean' : field.type === 'number' ? 'number' : 'string'
   const answer = sql`(CASE WHEN jsonb_typeof(${raw}) = ${expected} THEN ${raw} END)`
   if (operator === 'is_set' || operator === 'is_empty')
     return valueCondition(answer, { operator, value })
   if (isDateOperator(operator)) {
-    const target = dateTarget(operator, value, today)
-    if (field.type !== 'date' || !target) return
-    return dateCondition(
-      sql`substring(${answer} #>> '{}' from ${ATTRIBUTE_DAY_PATTERN.source})`,
-      operator,
-      target,
-      today
-    )
+    const target = dateTarget(operator, value, today?.day)
+    if (!timed || !target || !today) return
+    return timed(sql`(${answer} #>> '{}')`, operator, target, today)
   }
-  if (typeof value !== expected || field.type === 'date') return
+  if (typeof value !== expected || timed) return
   if (operator === 'contains' || operator === 'not_contains') {
     if (field.type !== 'text' && field.type !== 'long_text') return
   } else if (

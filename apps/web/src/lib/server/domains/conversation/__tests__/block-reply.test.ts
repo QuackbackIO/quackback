@@ -31,7 +31,9 @@ function buttonsBlock(): BlockMessageRef {
   }
 }
 
-function collectBlock(fieldType: 'text' | 'number' | 'select' | 'date' = 'text'): BlockMessageRef {
+function collectBlock(
+  fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time' = 'text'
+): BlockMessageRef {
   return {
     id: blockId,
     senderType: 'agent',
@@ -151,6 +153,19 @@ describe('resolveBlockReply — collect', () => {
     ).toMatchObject({ content: '2024-02-29', metadata: { blockReply: { value: '2024-02-29' } } })
   })
 
+  it('stores a collected time in UTC and says so in the message', () => {
+    expect(
+      resolveBlockReply(collectBlock('date_time'), false, {
+        kind: 'collect',
+        inReplyToMessageId: blockId,
+        value: '2024-02-29T00:15+14:00',
+      })
+    ).toMatchObject({
+      content: '2024-02-28 10:15 UTC',
+      metadata: { blockReply: { value: '2024-02-28T10:15:00.000Z' } },
+    })
+  })
+
   it('stores a typed number as a number, which is what the attribute accepts', () => {
     expect(
       resolveBlockReply(collectBlock('number'), false, {
@@ -172,6 +187,7 @@ describe('resolveBlockReply — collect', () => {
     ['date', '2023-02-29'],
     ['date', 'soon'],
     ['date', 5],
+    ['date_time', '2024-02-29T10:15'],
     ['text', '   '],
     ['text', false],
   ] as const)('degrades on a %s answer the attribute would refuse: %s', (fieldType, value) => {
