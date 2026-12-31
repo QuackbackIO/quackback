@@ -32,6 +32,12 @@ vi.mock('@/lib/server/functions/conversation', () => ({
   listConversationsForUserFn: vi.fn().mockResolvedValue({ conversations: [], hasMore: false }),
   getConversationAssistantActivityFn: vi.fn().mockResolvedValue(null),
 }))
+vi.mock('@/lib/server/functions/conversation-attributes', () => ({
+  listTicketAttributeDefinitionsFn: async () => [
+    { id: 'conv_attr_day', key: 'incident_day', label: 'Incident', fieldType: 'text' },
+    { id: 'conv_attr_tier', key: 'tier', label: 'Tier', fieldType: 'text' },
+  ],
+}))
 vi.mock('@/lib/server/functions/admin', () => ({
   getPortalUserFn: vi.fn().mockResolvedValue(null),
 }))
@@ -83,7 +89,7 @@ afterEach(() => {
 })
 
 describe('InboxDetailPanel ticket date field', () => {
-  it.each([false, true])('shows the ticket date answer west of UTC (shared key: %s)', (shared) => {
+  it.each([false, true])('separates form and workspace values west of UTC (%s)', async (shared) => {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(ticketKeys.types(), [
@@ -111,9 +117,16 @@ describe('InboxDetailPanel ticket date field', () => {
                 ? {
                     ...ticket,
                     fieldValues: ticket.customAttributes,
-                    customAttributes: { incident_day: { v: '2026-10-02', src: 'teammate' } },
+                    customAttributes: {
+                      incident_day: { v: '2026-10-02', src: 'teammate' },
+                      tier: 'legacy',
+                    },
                   }
-                : ticket
+                : {
+                    ...ticket,
+                    customAttributes: { ...ticket.customAttributes, tier: 'legacy' },
+                    legacyAttributeKeys: ['tier'],
+                  }
             }
             onChanged={() => {}}
             onSelectItem={() => {}}
@@ -128,5 +141,8 @@ describe('InboxDetailPanel ticket date field', () => {
 
     const row = screen.getByText('Day it happened').closest('div')!.parentElement!
     expect(row.textContent).toContain('Oct 1, 2026')
+    const [day, tier] = await screen.findAllByRole('textbox')
+    expect(day).toHaveValue(shared ? '2026-10-02' : '')
+    expect(tier).toHaveValue(shared ? '' : 'legacy')
   })
 })

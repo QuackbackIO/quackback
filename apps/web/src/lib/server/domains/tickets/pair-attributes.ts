@@ -148,6 +148,8 @@ async function pairAttributePatches(
 // The walk and writes both hold the conversation locks. Copy silently without
 // changing the inbox order, even if the following edit is a no-op.
 export async function copyPendingAttributes(tx: Transaction, pairs: AttributePairs) {
+  // The walk may have finished and a writer cleared a value while we waited for the lock.
+  if (!(await pairAttributesPending(tx))) return
   const changes = await pairAttributePatches(tx, pairs, await attributeKeys(tx))
   if (!changes.size) return changes
   const patches = Object.fromEntries([...changes].map(([id, patch]) => [toUuid(id), patch]))
