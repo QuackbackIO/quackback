@@ -1,5 +1,13 @@
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
-import { and, conversationMessages, db, eq, isNull, type Transaction } from '@/lib/server/db'
+import {
+  and,
+  conversationMessages,
+  db,
+  eq,
+  isNull,
+  type ConversationMessage,
+  type Transaction,
+} from '@/lib/server/db'
 import { afterReply } from '@/lib/server/messages/after-reply'
 import {
   publishAgentConversationEvent,
@@ -15,6 +23,13 @@ export async function publishPairMessage(message: ConversationMessageDTO) {
     const { pairedTicketForReply, publishTicketMessage } = await import('../tickets/ticket-reply')
     const ticket = await pairedTicketForReply(db, conversationId)
     if (ticket) await publishTicketMessage(ticket, message, false)
+  })
+}
+
+export async function publishPairMessageUpdate(message: ConversationMessage) {
+  await afterReply(message.id, 'ticket publish', async () => {
+    const { publishTicketThreadEdit } = await import('./conversation.edit')
+    await publishTicketThreadEdit(message)
   })
 }
 

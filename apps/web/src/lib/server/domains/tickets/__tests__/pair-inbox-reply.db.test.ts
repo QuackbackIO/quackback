@@ -89,6 +89,7 @@ import {
   publishTicketEvent,
 } from '@/lib/server/realtime/conversation-channels'
 import { emitMessageDeleted } from '@/lib/server/domains/conversation/conversation.webhooks'
+import { persistChannelDelivery } from '../../conversation/conversation.channel-delivery'
 import { listPairThreadMessages } from '../pair-thread.service'
 import { finishPairAgentReply } from '../ticket-reply'
 import { emitPairTicketReplied } from '../ticket-message.service'
@@ -205,6 +206,34 @@ describe('a teammate reply typed in the inbox on a ticket conversation', () => {
       kind: 'ticket_message',
       ticketId,
       message: expect.objectContaining({ id: message.id }),
+    })
+  })
+
+  it.each([
+    { status: 'sent', externalId: '445' },
+    { status: 'failed', error: 'Unavailable' },
+  ] as const)('pushes $status delivery to the paired ticket', async (delivery) => {
+    const { ticketId, conversationId } = await pairedTicket()
+    await testDb
+      .update(conversations)
+      .set({ channel: 'github' })
+      .where(eq(conversations.id, conversationId))
+    const { message } = await sendAgentMessage(
+      conversationId,
+      'Ready',
+      { principalId: teammate },
+      teammateActor(teammate)
+    )
+    expect(message.channelDelivery?.status).toBe('pending')
+    await persistChannelDelivery(message.id, { channel: 'github', ...delivery })
+
+    expect(publishTicketEvent).toHaveBeenCalledWith(ticketId, {
+      kind: 'ticket_message_updated',
+      ticketId,
+      message: expect.objectContaining({
+        id: message.id,
+        channelDelivery: expect.objectContaining({ channel: 'github', ...delivery }),
+      }),
     })
   })
 

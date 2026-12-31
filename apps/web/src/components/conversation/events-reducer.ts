@@ -453,8 +453,7 @@ export interface TicketThreadCache {
  *  `ticket_message` / `ticket_message_updated` / `message_deleted` return prev untouched —
  *  `ticket_updated`/`ticket_read` have nothing in this cache to patch (see the
  *  type doc above). Ticket-parented reactions/flags don't broadcast yet (see
- *  message.actions.ts); a body edit does, and patches only the body fields so
- *  the viewer's own reaction state is kept. */
+ *  message.actions.ts). Body and delivery updates keep the viewer's own reaction state. */
 export function applyTicketThreadEvent(
   prev: TicketThreadCache | undefined,
   evt: ConversationStreamEvent,
@@ -472,8 +471,9 @@ export function applyTicketThreadEvent(
       contentJson: evt.message.contentJson,
       attachments: evt.message.attachments,
       editedAt: evt.message.editedAt ?? null,
+      channelDelivery: evt.message.channelDelivery ?? m.channelDelivery,
       // An edit replaces the sent text, so any pre-translation original is gone.
-      translatedFrom: null,
+      translatedFrom: evt.message.editedAt ? null : m.translatedFrom,
     }))
   }
   if (evt.kind !== 'ticket_message') return prev

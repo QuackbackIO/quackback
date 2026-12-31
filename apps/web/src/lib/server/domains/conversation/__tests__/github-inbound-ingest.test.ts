@@ -462,7 +462,7 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
     ])
   })
 
-  it('issue_comment.edited updates the matching body and publishes message_updated', async () => {
+  it('keeps a comment edit and updates the inbox when the paired ticket lookup fails', async () => {
     const { integration } = await seedConnection()
     const integrationRef = { id: integration.id as IntegrationId, config: integration.config }
     await ingestGitHubChannelEvent({
@@ -480,6 +480,8 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
       eventName: 'issue_comment',
       integration: integrationRef,
     })
+    const pair = await import('../../tickets/pair-thread.service')
+    vi.spyOn(pair, 'resolvePairTicketIdForConversation').mockRejectedValueOnce(new Error('offline'))
     await ingestGitHubChannelEvent({
       body: JSON.stringify(
         issuePayload({

@@ -37,7 +37,7 @@ import type { ConversationAuthorInput } from './conversation.types'
 import { githubLoginsMatch } from '@/lib/server/domains/channels/github-thread'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
-import { publishPairMessage } from './conversation.pair'
+import { publishPairMessage, publishPairMessageUpdate } from './conversation.pair'
 import { settleConversationSnooze } from './conversation.sla'
 import { applyVisitorReopenStatus, isHeldInSpam } from './conversation.lifecycle'
 
@@ -318,8 +318,7 @@ export async function publishGitHubInboxMessage(
         message: toMessageDTO(message, customerAuthor),
       })
     }
-    const { publishTicketThreadEdit } = await import('./conversation.edit')
-    await publishTicketThreadEdit(message)
+    await publishPairMessageUpdate(message)
   }
 }
 
