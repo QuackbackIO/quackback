@@ -19,6 +19,16 @@ export async function lockPrincipalForProfile(tx: Transaction, userId: UserId) {
   return person
 }
 
+/** An email given as a name never replaces a public name the person already has. */
+export function nextDisplayName(
+  name: string,
+  email: string | null,
+  current: string | null | undefined
+): string | null {
+  if (name.includes('@') && current?.trim() && !current.includes('@')) return null
+  return accountDisplayName(name, email)
+}
+
 /**
  * Mirror only the supplied fields. Read after locking the principal so a
  * delayed identify or auth hook cannot restore an older profile.
@@ -33,9 +43,13 @@ export async function syncPrincipalFromAccount(
     columns: { name: true, email: true, image: true, imageKey: true },
   })
   if (!account) return
+  const person = await tx.query.principal.findFirst({
+    where: eq(principal.userId, userId),
+    columns: { displayName: true },
+  })
   const displayName =
     fields === 'all' || fields.name !== undefined
-      ? accountDisplayName(account.name, account.email)
+      ? nextDisplayName(account.name, account.email, person?.displayName)
       : null
   const syncImage = fields === 'all' || fields.image !== undefined
   if (!displayName && !syncImage) return

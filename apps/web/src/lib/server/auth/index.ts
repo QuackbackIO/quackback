@@ -657,7 +657,7 @@ async function createAuth() {
                   const { generateAnonymousName } = await import('@/lib/shared/anonymous-names')
                   return generateAnonymousName(user.id)
                 })()
-              : (accountDisplayName(user.name, user.email) ?? user.name)
+              : accountDisplayName(user.name, user.email)
             // Race-safe lazy create (the factory's onConflictDoNothing subsumes
             // the prior explicit findFirst guard). Always 'user' — team access is
             // via invitations only.
@@ -939,7 +939,8 @@ async function createAuth() {
                 targetPrincipalId: existingPrincipal.id as PrincipalId,
                 anonUserId,
                 anonDisplayName: anonPrincipal.displayName || 'Anonymous',
-                targetDisplayName: newUser.user.name || 'User',
+                targetDisplayName:
+                  accountDisplayName(newUser.user.name, newUser.user.email) ?? 'User',
               })
             }
 

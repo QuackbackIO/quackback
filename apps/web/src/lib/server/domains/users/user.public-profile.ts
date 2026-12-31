@@ -37,6 +37,7 @@ import {
 } from '@/lib/server/db'
 import type { PrincipalId, SegmentId } from '@quackback/ids'
 import { InternalError } from '@/lib/shared/errors'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { postViewFilter, type Actor } from '@/lib/server/policy'
@@ -248,7 +249,7 @@ export async function getPublicUserProfile(
 
     return {
       principalId: owner.principalId,
-      displayName: owner.displayName ?? owner.userName ?? '',
+      displayName: owner.displayName ?? accountDisplayName(owner.userName, null) ?? '',
       avatarUrl: resolveUserAvatarUrl({
         userImage: owner.userImage,
         userImageKey: owner.userImageKey,

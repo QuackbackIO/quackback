@@ -575,7 +575,7 @@ export const Route = createFileRoute('/api/widget/identify')({
             await resolveAndMergeAnonymousToken({
               previousToken: body.previousToken,
               targetPrincipalId: principalId,
-              targetDisplayName: userRecord.name || 'User',
+              targetDisplayName: accountDisplayName(userRecord.name, userRecord.email) ?? 'User',
             })
           }
         }

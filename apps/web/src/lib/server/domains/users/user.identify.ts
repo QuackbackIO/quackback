@@ -15,6 +15,7 @@ import {
 } from '@/lib/server/domains/principals/principal.factory'
 import {
   lockPrincipalForProfile,
+  nextDisplayName,
   syncPrincipalFromAccount,
 } from '@/lib/server/domains/principals/profile-write-lock'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -456,7 +457,11 @@ async function savePortalUser(
 
   const principalUpdates: { displayName?: string; avatarUrl?: string | null } = {}
   if (input.name !== undefined) {
-    const displayName = accountDisplayName(input.name, userRecord.email)
+    const person = await tx.query.principal.findFirst({
+      where: eq(principal.id, principalId),
+      columns: { displayName: true },
+    })
+    const displayName = nextDisplayName(input.name, userRecord.email, person?.displayName)
     if (displayName) principalUpdates.displayName = displayName
   }
   if (input.image !== undefined) principalUpdates.avatarUrl = input.image

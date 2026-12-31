@@ -208,7 +208,7 @@ async function seedFeedback(keyPrincipal: PrincipalId) {
 type Shown = { name: string | null; avatar: string | null }
 
 /** Every customer-facing name the key's feedback shows, from the real loaders. */
-async function customerFacing(keyPrincipal: PrincipalId) {
+async function customerFacing(keyPrincipal: PrincipalId, authorName: string | null = KEY_NAME) {
   const seeded = await seedFeedback(keyPrincipal)
   const detail = await getPublicPostDetail(seeded.postId, ANONYMOUS_ACTOR)
   expect(detail).not.toBeNull()
@@ -247,7 +247,12 @@ async function customerFacing(keyPrincipal: PrincipalId) {
         boardId: seeded.board.id,
         boardSlug: seeded.board.slug,
       },
-      comment: { id: seeded.rootId, content: 'Root from the key', authorName: KEY_NAME },
+      comment: {
+        id: seeded.rootId,
+        content: 'Root from the key',
+        authorName: authorName ?? undefined,
+        authorEmail: '1@example.test',
+      },
     },
   }
   const targets = await getSubscriberTargets(commented, CONTEXT)
@@ -337,6 +342,55 @@ if (fixture.available) {
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 }
+
+it.skipIf(!fixture.available)(
+  'uses a neutral subscriber label when only a numeric address remains',
+  async () => {
+    const views = await customerFacing(await seedCustomer('Pat'), null)
+    expect(views).toMatchObject({ emailName: 'Someone', bellName: 'Someone' })
+  }
+)
+
+it.skipIf(!fixture.available)(
+  'keeps an email account name off the profile, emails and bells',
+  async () => {
+    const { getPublicUserProfile } = await import('../../users/user.public-profile')
+    const { statusChangeCommentText } = await import('../../comments/comment.announce')
+    const name = '1@example.test'
+    const principalId = await seedCustomer(name)
+    await testDb.update(principal).set({ displayName: null }).where(eq(principal.id, principalId))
+    const views = await customerFacing(principalId, name)
+    expect.soft(views).toMatchObject({
+      emailName: 'Someone',
+      bellName: 'Someone',
+      mentionEmailName: null,
+      mentionBellName: null,
+    })
+    const profile = await getPublicUserProfile(principalId, ANONYMOUS_ACTOR)
+    expect.soft(profile?.displayName).toBe('')
+    const status = await statusChangeCommentText({ principalId, name }, { content: 'Shipped' })
+    expect(status.authorName).toBe('Someone')
+
+    // A status change already in the outbox can still carry the old account name.
+    const { postId, rootId, board } = views.seeded
+    const targets = await getSubscriberTargets(
+      {
+        id: createId('event'),
+        type: 'post.status_changed',
+        timestamp: new Date().toISOString(),
+        actor: { type: 'user', principalId },
+        data: {
+          post: { id: postId, title: 'Idea', boardId: board.id, boardSlug: board.slug },
+          previousStatus: 'Open',
+          newStatus: 'Done',
+          comment: { id: rootId, authorName: name, excerpt: 'Shipped' },
+        },
+      },
+      CONTEXT
+    )
+    expect(targets.map((target) => target.config.commenterName)).toEqual(['Someone', 'Someone'])
+  }
+)
 
 describe.skipIf(!fixture.available)('feedback written through an API key', () => {
   it('a workspace key shows as the support team on the public board and in its emails', async () => {

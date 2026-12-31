@@ -20,6 +20,7 @@ import {
   type ConversationAttachment,
 } from '@/lib/server/db'
 import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   type PostCommentId,
@@ -183,7 +184,7 @@ export async function statusChangeCommentText(
   const keyAuthor = (await loadApiKeyFeedbackAuthors([author.principalId])).get(author.principalId)
   const authorName = keyAuthor
     ? keyAuthor.displayName || 'Someone'
-    : author.displayName || author.name || author.email?.split('@')[0] || 'Someone'
+    : (accountDisplayName(author.displayName || author.name, realEmail(author.email)) ?? 'Someone')
   return {
     authorName,
     excerpt: truncate(

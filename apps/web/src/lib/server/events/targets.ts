@@ -41,6 +41,7 @@ import {
   type ContactEmail,
 } from '@/lib/server/email/recipient'
 import { formatTicketNumber } from '@/lib/shared/tickets'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { isTeamMember } from '@/lib/shared/roles'
 import { MODERATION_DECISION_EMAIL_MAX_AGE_DAYS } from '@/lib/shared/moderation-policy'
 import { ticketEmailPurpose, type TicketEmailKind } from '@quackback/email/purposes'
@@ -714,7 +715,7 @@ function buildPostUrl(origins: SectionOrigins, post: { boardSlug: string; id: st
  * Resolve a display name for a comment author.
  */
 function resolveCommenterName(comment: { authorName?: string; authorEmail?: string }): string {
-  return comment.authorName || comment.authorEmail?.split('@')[0] || 'Someone'
+  return accountDisplayName(comment.authorName, comment.authorEmail) ?? 'Someone'
 }
 
 /**
@@ -743,7 +744,7 @@ function statusCommentConfig(
   if (!comment) return {}
   return {
     commentId: comment.id,
-    commenterName: comment.authorName,
+    commenterName: resolveCommenterName(comment),
     commentPreview: comment.excerpt,
   }
 }
@@ -868,7 +869,7 @@ async function mentionerNameOf(
       .leftJoin(user, eq(user.id, principal.userId))
       .where(eq(principal.id, mentioningPrincipalId as PrincipalId))
       .limit(1)
-    const name = row?.displayName?.trim() || row?.userName?.trim()
+    const name = row?.displayName?.trim() || accountDisplayName(row?.userName, null)
     if (name) return name
   }
   // A relayed service actor's displayName is the event source ('api', 'mcp'),

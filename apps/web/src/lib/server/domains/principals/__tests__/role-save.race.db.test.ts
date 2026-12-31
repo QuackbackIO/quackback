@@ -825,6 +825,28 @@ it.each(['create', 'identify', 'update'])(
   }
 )
 
+it.each(['identify', 'update', 'widget'])(
+  'keeps the public name when %s supplies an email with a usable prefix',
+  async (action) => {
+    const email = `sam.${randomUUID()}@example.test`
+    const { principalId, userId: id } = await identifyPortalUser({ email, name: 'Pat' })
+    const userId = id as UserId
+    if (action === 'widget') {
+      const sub = randomUUID()
+      await db.update(user).set({ externalId: sub }).where(eq(user.id, userId))
+      expect((await identifyWidget(email, sub, email, 'https://example.org/p.png')).status).toBe(
+        200
+      )
+    } else if (action === 'identify') await identifyPortalUser({ email, name: email })
+    else await updatePortalUser(principalId, { name: email })
+    expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+      name: email,
+    })
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, principalId) })
+    expect(person?.displayName).toBe('Pat')
+  }
+)
+
 it('a widget identify waiting behind a promotion cannot rename the new teammate', async () => {
   const { target, userId, email, remove } = await seedMember()
   await remove()
