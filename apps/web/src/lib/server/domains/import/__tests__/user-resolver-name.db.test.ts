@@ -69,6 +69,17 @@ describe.skipIf(!fixture.available)('ImportUserResolver name-only authors', () =
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 
+  it('does not make an email given as the author name public', async () => {
+    const email = 'sam@' + runSuffix() + '.example'
+    const resolver = new ImportUserResolver()
+    const id = await resolver.resolve(email, email)
+    await resolver.flushPendingCreates()
+    const person = await testDb.query.principal.findFirst({
+      where: eq(principal.id, id as PrincipalId),
+    })
+    expect(person?.displayName).toBe('Sam')
+  })
+
   it('batches lookups without creating users or changing name and email precedence', async () => {
     const suffix = runSuffix()
     const name = 'Tess ' + suffix

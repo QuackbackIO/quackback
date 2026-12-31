@@ -869,7 +869,7 @@ async function mentionerNameOf(
       .leftJoin(user, eq(user.id, principal.userId))
       .where(eq(principal.id, mentioningPrincipalId as PrincipalId))
       .limit(1)
-    const name = row?.displayName?.trim() || accountDisplayName(row?.userName, null)
+    const name = accountDisplayName(row?.displayName?.trim() || row?.userName, null)
     if (name) return name
   }
   // A relayed service actor's displayName is the event source ('api', 'mcp'),

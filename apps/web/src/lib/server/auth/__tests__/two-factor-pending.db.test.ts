@@ -298,7 +298,7 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
       const notice = await testDb.query.inAppNotifications.findFirst({
         where: eq(inAppNotifications.commentId, commentId),
       })
-      expect(notice?.title).toBe(source === 'widget' ? 'Sam commented' : 'User commented')
+      expect(notice?.title).toBe('Person commented')
     },
     60_000
   )

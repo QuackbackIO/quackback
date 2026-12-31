@@ -368,6 +368,10 @@ it.skipIf(!fixture.available)(
     })
     const profile = await getPublicUserProfile(principalId, ANONYMOUS_ACTOR)
     expect.soft(profile?.displayName).toBe('')
+    await testDb.update(principal).set({ displayName: name }).where(eq(principal.id, principalId))
+    const stored = await getPublicUserProfile(principalId, ANONYMOUS_ACTOR)
+    expect.soft(stored?.displayName).toBe('')
+    await testDb.update(principal).set({ displayName: null }).where(eq(principal.id, principalId))
     const status = await statusChangeCommentText({ principalId, name }, { content: 'Shipped' })
     expect(status.authorName).toBe('Someone')
 

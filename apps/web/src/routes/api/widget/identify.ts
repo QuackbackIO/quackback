@@ -572,10 +572,16 @@ export const Route = createFileRoute('/api/widget/identify')({
           const authHeader = request.headers.get('authorization') ?? ''
           const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
           if (bearerToken && bearerToken === body.previousToken) {
+            const person = await db.query.principal.findFirst({
+              where: eq(principal.id, principalId),
+              columns: { displayName: true },
+            })
             await resolveAndMergeAnonymousToken({
               previousToken: body.previousToken,
               targetPrincipalId: principalId,
-              targetDisplayName: accountDisplayName(userRecord.name, userRecord.email) ?? 'User',
+              targetDisplayName:
+                accountDisplayName(person?.displayName || userRecord.name, userRecord.email) ??
+                'User',
             })
           }
         }

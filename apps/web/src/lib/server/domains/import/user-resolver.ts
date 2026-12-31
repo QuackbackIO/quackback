@@ -14,6 +14,7 @@
 import { db, eq, and, inArray, isNull, sql, asc, user, principal } from '@/lib/server/db'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createPrincipals } from '@/lib/server/domains/principals/principal.factory'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 
 interface PendingUser {
   principalId: PrincipalId
@@ -161,7 +162,7 @@ export class ImportUserResolver {
           id: u.principalId,
           userId: u.userId,
           role: 'user' as const,
-          displayName: u.name,
+          displayName: accountDisplayName(u.name, u.email),
         }))
       )
     }

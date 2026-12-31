@@ -1451,9 +1451,7 @@ async function refreshSsoProfile(
 
   const fields = Object.keys(changes)
   if (fields.length > 0) {
-    const { syncPrincipalProfile } =
-      await import('@/lib/server/domains/principals/principal.factory')
-    const { lockPrincipalForProfile } =
+    const { lockPrincipalForProfile, syncPrincipalFromAccount } =
       await import('@/lib/server/domains/principals/profile-write-lock')
     const applied = await db.transaction(async (tx) => {
       await lockPrincipalForProfile(tx, userId)
@@ -1472,14 +1470,7 @@ async function refreshSsoProfile(
         )
         .returning({ id: userTable.id })
       if (updated.length === 0) return false
-      await syncPrincipalProfile(
-        userId,
-        {
-          ...(changes.name !== undefined ? { displayName: changes.name } : {}),
-          ...(changes.image !== undefined ? { avatarUrl: changes.image } : {}),
-        },
-        tx
-      )
+      await syncPrincipalFromAccount(tx, userId, changes)
       return true
     })
     if (!applied) {

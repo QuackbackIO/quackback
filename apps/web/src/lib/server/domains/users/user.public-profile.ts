@@ -249,7 +249,7 @@ export async function getPublicUserProfile(
 
     return {
       principalId: owner.principalId,
-      displayName: owner.displayName ?? accountDisplayName(owner.userName, null) ?? '',
+      displayName: accountDisplayName(owner.displayName ?? owner.userName, null) ?? '',
       avatarUrl: resolveUserAvatarUrl({
         userImage: owner.userImage,
         userImageKey: owner.userImageKey,

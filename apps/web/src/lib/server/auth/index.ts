@@ -940,7 +940,10 @@ async function createAuth() {
                 anonUserId,
                 anonDisplayName: anonPrincipal.displayName || 'Anonymous',
                 targetDisplayName:
-                  accountDisplayName(newUser.user.name, newUser.user.email) ?? 'User',
+                  accountDisplayName(
+                    existingPrincipal.displayName || newUser.user.name,
+                    newUser.user.email
+                  ) ?? 'User',
               })
             }
 
