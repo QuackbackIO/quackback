@@ -1,3 +1,4 @@
+import { SlackConnectionActions } from './slack-connection-actions'
 import { SlackAgentCard } from './slack-agent-card'
 import { missingSlackScopes } from '../scopes'
 import { useMemo, useState } from 'react'
@@ -150,9 +151,10 @@ export function SlackConfig({
                 <p className="text-muted-foreground">
                   {intl.formatMessage(WORDS.reconnectDescription)}
                 </p>
-                <a className="underline" href="/oauth/slack/connect">
-                  {intl.formatMessage(WORDS.reconnect)}
-                </a>
+                <SlackConnectionActions
+                  isConnected={false}
+                  connectLabel={intl.formatMessage(WORDS.reconnect)}
+                />
               </div>
             )}
             <SlackAgentCard />

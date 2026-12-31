@@ -169,6 +169,37 @@ describe('IntegrationDetail once connected', () => {
 })
 
 describe('IntegrationDetail states', () => {
+  const disconnected = { ...connected, status: 'disconnected' }
+
+  it('offers setup again without claiming the saved workspace is connected', () => {
+    const { container } = renderDetail({ data: { ...baseData, integration: disconnected } })
+    expect(within(header(container)).getByRole('button', { name: 'Connect Slack' })).toBeVisible()
+    expect(screen.getByText(/Authorize Quackback/)).toBeVisible()
+    expect(screen.queryByText(/Connected to/)).toBeNull()
+    expect(screen.getByText('Health')).toBeVisible()
+  })
+
+  it('puts a disconnected provider’s form back in the setup card', () => {
+    const { container } = renderDetail({
+      entry: makeEntry({ connectForm: true }),
+      data: { ...baseData, integration: disconnected },
+    })
+    expect(within(header(container)).queryByRole('button', { name: 'Connect Slack' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Connect Slack' })).toBeVisible()
+  })
+
+  it('requires missing platform credentials before reconnecting', () => {
+    renderDetail({
+      data: {
+        ...baseData,
+        integration: disconnected,
+        platformCredentialFields: [{ key: 'clientId', label: 'Client ID', sensitive: false }],
+      },
+    })
+    expect(screen.queryByRole('button', { name: 'Connect Slack' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Configure credentials' })).toBeVisible()
+  })
+
   it('hides Health while the integration is pending', () => {
     renderDetail({ data: { ...baseData, integration: { ...connected, status: 'pending' } } })
     expect(screen.queryByText('Health')).toBeNull()
