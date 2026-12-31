@@ -82,6 +82,17 @@ describe('rich email bodies without the app stylesheet', () => {
     }
   })
 
+  it('leaves a small image between words on the same line', async () => {
+    const text = { type: 'text', text: 'word' }
+    const doc = await renderBody('changelog', {
+      type: 'paragraph',
+      content: [text, { type: 'image', attrs: { src } }, text],
+    })
+    const img = doc.querySelector<HTMLImageElement>(`img[src="${src}"]`)!
+    expect(img.parentElement!.textContent).toBe('wordword')
+    expect(img.style.display).toBe('')
+  })
+
   it('wraps long inline code', async () => {
     const doc = await renderBody('changelog', { ...line, marks: [{ type: 'code' }] })
     expect(doc.querySelector('code')!.style.overflowWrap).toBe('anywhere')

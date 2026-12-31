@@ -1,6 +1,6 @@
 const wrap = 'word-break:break-word;overflow-wrap:anywhere;'
 const styles = {
-  img: 'display:block;max-width:100%;height:auto;border-radius:8px;',
+  img: 'max-width:100%;height:auto;border-radius:8px;',
   pre: `white-space:pre-wrap;${wrap}`,
   code: wrap,
   table: `width:100%;table-layout:fixed;border-collapse:collapse;${wrap}`,
