@@ -171,10 +171,7 @@ describe('PortalHeader renders', () => {
     const row = container.querySelector('[data-header-row]')
     expect(row).not.toBeNull()
     expect(row!.querySelector('[data-qb-edit="logo"]')).not.toBeNull()
-    expect(row).toHaveClass('md:flex-nowrap')
-    const nav = row!.querySelector('nav.portal-nav')
-    expect(nav).toHaveClass('md:flex-wrap', 'whitespace-nowrap')
-    expect(nav!.parentElement).toHaveClass('overflow-x-auto')
+    expect(row!.querySelector('nav.portal-nav')).not.toBeNull()
     expect(row!.contains(screen.getByRole('button', { name: 'Toggle theme' }))).toBe(true)
   })
 

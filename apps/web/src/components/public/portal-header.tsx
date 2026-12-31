@@ -417,10 +417,7 @@ function Navigation({
   const helpLinks = onHelpPages ? (helpHeaderLinks ?? []).slice(0, 3) : []
 
   return (
-    <nav
-      data-qb-edit="nav"
-      className="portal-nav flex items-center gap-1 whitespace-nowrap md:flex-wrap"
-    >
+    <nav data-qb-edit="nav" className="portal-nav flex items-center gap-1 whitespace-nowrap">
       {navItems.map((item) => {
         if (item.kind === 'link') {
           return (
