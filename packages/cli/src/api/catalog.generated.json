@@ -600,7 +600,7 @@
   },
   "POST /posts/{postId}/comments": {
     "summary": "Add a comment to a post",
-    "description": "Create a new comment on a post. The comment is attributed to the authenticated API key holder.",
+    "description": "Create a new comment on a post. Requires the comment.moderate permission. The comment is attributed to the API key's own principal, unless an admin key names another author with authorPrincipalId.",
     "parameters": [
       {
         "name": "postId",
@@ -622,15 +622,15 @@
           "description": "Comment content"
         },
         "authorPrincipalId": {
-          "description": "Original author. Requires an admin key with post.set_author.",
+          "description": "Original author. Requires an admin key with post.set_author. Defaults to the API key's own principal and cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
           "type": "string",
           "example": "post_01h455vb4pex5vsknk084sn02q"
         },
         "createdAt": {
-          "description": "Original timestamp. Requires an admin key with post.set_author.",
+          "description": "Original timestamp: ISO 8601 in UTC, between the years 0100 and 9999. Requires an admin key with post.set_author. Defaults to now.",
           "type": "string",
           "format": "date-time",
-          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
         },
         "parentId": {
           "anyOf": [
@@ -3428,19 +3428,6 @@
         "description": "Filter by company ID"
       },
       {
-        "name": "due",
-        "in": "query",
-        "schema": {
-          "type": "string",
-          "enum": [
-            "overdue",
-            "due_soon",
-            "none"
-          ]
-        },
-        "description": "Filter by due date: overdue (past due and still open), due_soon (due within the next 24 hours and still open), or none (no due date). Any other value returns 400."
-      },
-      {
         "name": "sort",
         "in": "query",
         "schema": {
@@ -3449,14 +3436,11 @@
             "recent",
             "oldest",
             "created",
-            "priority",
-            "sla",
-            "waiting",
-            "due"
+            "priority"
           ],
           "default": "recent"
         },
-        "description": "Sort order. `due` puts the soonest due date first and tickets without one last."
+        "description": "Sort order"
       },
       {
         "name": "strictCursor",
@@ -3574,13 +3558,6 @@
               }
             }
           }
-        },
-        "dueAt": {
-          "description": "Shared due date as an ISO 8601 instant with a Z or offset. Allowed from a year ago to five years ahead.",
-          "example": "2026-11-03T17:00:00Z",
-          "type": "string",
-          "format": "date-time",
-          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
         }
       },
       "required": [
@@ -3893,47 +3870,6 @@
       },
       "required": [
         "priority"
-      ]
-    },
-    "success": [
-      200
-    ],
-    "result": "object"
-  },
-  "POST /tickets/{ticketId}/due": {
-    "summary": "Set a ticket due date",
-    "description": "Set, move or clear (null) the due date shared with the customer. Independent of SLA targets. Setting the same value again is a no-op.",
-    "parameters": [
-      {
-        "name": "ticketId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string"
-        },
-        "description": "Ticket ID"
-      }
-    ],
-    "body": {
-      "type": "object",
-      "properties": {
-        "dueAt": {
-          "anyOf": [
-            {
-              "type": "string",
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Shared due date as an ISO 8601 instant with a Z or offset, or null to clear it. Allowed from a year ago to five years ahead.",
-          "example": "2026-11-03T17:00:00Z"
-        }
-      },
-      "required": [
-        "dueAt"
       ]
     },
     "success": [
@@ -8120,7 +8056,6 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
-              "ticket.due_changed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8130,9 +8065,7 @@
               "conversation.customer_unresponsive",
               "conversation.teammate_unresponsive",
               "sla.approaching_breach",
-              "sla.breached",
-              "ticket.due_soon",
-              "ticket.overdue"
+              "sla.breached"
             ],
             "example": "post.created"
           },
@@ -8246,7 +8179,6 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
-              "ticket.due_changed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8256,9 +8188,7 @@
               "conversation.customer_unresponsive",
               "conversation.teammate_unresponsive",
               "sla.approaching_breach",
-              "sla.breached",
-              "ticket.due_soon",
-              "ticket.overdue"
+              "sla.breached"
             ],
             "example": "post.created"
           }
@@ -10982,7 +10912,7 @@
   },
   "GET /settings/email/switches": {
     "summary": "List workspace email switches",
-    "description": "Returns every email the workspace sends, with whether it is on and whether the key may change it. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
+    "description": "Returns every email the workspace sends, with whether it is on and whether the key may change it. The support.workflow_message switch controls workflow messages and questions. It defaults to on. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
     "parameters": [],
     "success": [
       200
@@ -14746,9 +14676,6 @@
             "sla.breached",
             "ticket.created",
             "ticket.status_changed",
-            "ticket.due_changed",
-            "ticket.due_soon",
-            "ticket.overdue",
             "page.visited",
             "status.monitor_down",
             "status.monitor_up",
@@ -15282,55 +15209,6 @@
                             ]
                           },
                           {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "type": {
-                                    "type": "string",
-                                    "const": "set_ticket_due_date"
-                                  },
-                                  "dueAtIso": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time",
-                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "type",
-                                  "dueAtIso"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "type": {
-                                    "type": "string",
-                                    "const": "set_ticket_due_date"
-                                  },
-                                  "seconds": {
-                                    "type": "integer",
-                                    "minimum": 60,
-                                    "maximum": 31536000
-                                  }
-                                },
-                                "required": [
-                                  "type",
-                                  "seconds"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          },
-                          {
                             "type": "object",
                             "properties": {
                               "type": {
@@ -15861,9 +15739,6 @@
                         "required": [
                           "type"
                         ]
-                      },
-                      "askDueDate": {
-                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -16627,9 +16502,6 @@
             "sla.breached",
             "ticket.created",
             "ticket.status_changed",
-            "ticket.due_changed",
-            "ticket.due_soon",
-            "ticket.overdue",
             "page.visited",
             "status.monitor_down",
             "status.monitor_up",
@@ -17163,55 +17035,6 @@
                             ]
                           },
                           {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "type": {
-                                    "type": "string",
-                                    "const": "set_ticket_due_date"
-                                  },
-                                  "dueAtIso": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time",
-                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "type",
-                                  "dueAtIso"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "type": {
-                                    "type": "string",
-                                    "const": "set_ticket_due_date"
-                                  },
-                                  "seconds": {
-                                    "type": "integer",
-                                    "minimum": 60,
-                                    "maximum": 31536000
-                                  }
-                                },
-                                "required": [
-                                  "type",
-                                  "seconds"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          },
-                          {
                             "type": "object",
                             "properties": {
                               "type": {
@@ -17742,9 +17565,6 @@
                         "required": [
                           "type"
                         ]
-                      },
-                      "askDueDate": {
-                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -23619,27 +23439,6 @@
                     "properties": {
                       "field": {
                         "type": "string",
-                        "const": "ticket_due"
-                      },
-                      "value": {
-                        "type": "string",
-                        "enum": [
-                          "overdue",
-                          "due_soon",
-                          "none"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "field",
-                      "value"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "field": {
-                        "type": "string",
                         "const": "attribute"
                       },
                       "key": {
@@ -23713,8 +23512,7 @@
                 "created",
                 "waiting",
                 "priority",
-                "sla",
-                "due"
+                "sla"
               ]
             },
             {
@@ -23991,27 +23789,6 @@
                     "properties": {
                       "field": {
                         "type": "string",
-                        "const": "ticket_due"
-                      },
-                      "value": {
-                        "type": "string",
-                        "enum": [
-                          "overdue",
-                          "due_soon",
-                          "none"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "field",
-                      "value"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "field": {
-                        "type": "string",
                         "const": "attribute"
                       },
                       "key": {
@@ -24085,8 +23862,7 @@
                 "created",
                 "waiting",
                 "priority",
-                "sla",
-                "due"
+                "sla"
               ]
             },
             {
@@ -31910,7 +31686,7 @@
   },
   "POST /tickets/bulk": {
     "summary": "Apply one action to up to 200 tickets with per-record results",
-    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or due date change.",
+    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority or status change.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -32003,32 +31779,6 @@
               "required": [
                 "type",
                 "statusId"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "type": "string",
-                  "const": "set_due"
-                },
-                "dueAt": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "dueAt"
               ],
               "additionalProperties": false
             }

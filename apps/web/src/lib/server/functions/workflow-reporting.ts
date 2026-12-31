@@ -58,6 +58,7 @@ export interface WorkflowRunRow {
   startedAt: string
   endedAt: string | null
   conversationId: string | null
+  lastIssue: string | null
 }
 
 /** A workflow's recent runs (newest first, capped) for the manager list's
@@ -73,6 +74,7 @@ export const workflowRunsFn = createServerFn({ method: 'GET' })
       startedAt: r.startedAt.toISOString(),
       endedAt: r.endedAt ? r.endedAt.toISOString() : null,
       conversationId: r.conversationId,
+      lastIssue: r.lastIssue,
     }))
   })
 

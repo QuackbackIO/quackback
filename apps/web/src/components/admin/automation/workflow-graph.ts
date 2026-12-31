@@ -10,6 +10,7 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
+import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
   MAX_FREQUENCY_CAP_COUNT,
@@ -479,10 +480,11 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
     label: CONDITION_FIELD_LABELS['conversation.status'],
     kind: 'choice',
     // Mirrors CONVERSATION_STATUSES in @quackback/db/types.
-    options: (['open', 'snoozed', 'closed'] as const).map((value) => ({
-      value,
-      label: CONDITION_OPTION_MESSAGES[`conversation.status:${value}`]!.defaultMessage as string,
-    })),
+    options: [
+      { value: 'open', label: 'Open' },
+      { value: 'snoozed', label: 'Snoozed' },
+      { value: 'closed', label: 'Closed' },
+    ],
   },
   'conversation.inbound_address': {
     label: CONDITION_FIELD_LABELS['conversation.inbound_address'],
@@ -721,6 +723,8 @@ export interface AttributeFieldDef {
   options?: readonly { id: string; label: string }[]
   /** When true, this field is AI-populated. */
   aiDetect?: boolean
+  /** A built-in condition available before its writable field exists. */
+  conditionOnly?: true
 }
 
 /** The operators offered per attribute field type (v1: date stays valueless-only). */
@@ -770,6 +774,7 @@ export function toAttributeFieldDefs(
     fieldType: AttributeFieldType
     options?: readonly { id: string; label: string }[] | null
     aiDetect?: boolean
+    conditionOnly?: true
   }[]
 ): ReadonlyMap<string, AttributeFieldDef> {
   return new Map(
@@ -781,6 +786,7 @@ export function toAttributeFieldDefs(
         fieldType: d.fieldType,
         options: d.options ?? undefined,
         aiDetect: d.aiDetect,
+        ...(d.conditionOnly && { conditionOnly: true as const }),
       },
     ])
   )
@@ -985,10 +991,6 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
     id: 'admin.automation.graph.action.setTicketStatus',
     defaultMessage: 'Set ticket status',
   },
-  set_ticket_due_date: {
-    id: 'admin.automation.graph.action.setTicketDueDate',
-    defaultMessage: 'Set ticket due date',
-  },
   convert_to_ticket: {
     id: 'admin.automation.graph.action.convertToTicket',
     defaultMessage: 'Convert to ticket',
@@ -1127,18 +1129,6 @@ export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
     id: 'admin.automation.graph.trigger.ticketStatusChanged',
     defaultMessage: 'Ticket status changed',
   },
-  'ticket.due_changed': {
-    id: 'admin.automation.graph.trigger.ticketDueChanged',
-    defaultMessage: 'Ticket due date changed',
-  },
-  'ticket.due_soon': {
-    id: 'admin.automation.graph.trigger.ticketDueSoon',
-    defaultMessage: 'Ticket due soon',
-  },
-  'ticket.overdue': {
-    id: 'admin.automation.graph.trigger.ticketOverdue',
-    defaultMessage: 'Ticket overdue',
-  },
 }
 
 /**
@@ -1230,21 +1220,6 @@ export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDe
     id: 'admin.automation.graph.triggerHint.ticketStatusChanged',
     defaultMessage:
       'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
-  },
-  'ticket.due_changed': {
-    id: 'admin.automation.graph.triggerHint.ticketDueChanged',
-    defaultMessage:
-      'Runs when a teammate or integration sets, moves, or clears a ticket’s due date. Only fires for a ticket linked to a customer conversation.',
-  },
-  'ticket.due_soon': {
-    id: 'admin.automation.graph.triggerHint.ticketDueSoon',
-    defaultMessage:
-      'Runs once when an open ticket’s due date is less than 24 hours away. Only fires for a ticket linked to a customer conversation.',
-  },
-  'ticket.overdue': {
-    id: 'admin.automation.graph.triggerHint.ticketOverdue',
-    defaultMessage:
-      'Runs once when an open ticket’s due date passes. Only fires for a ticket linked to a customer conversation.',
   },
 }
 
@@ -1559,8 +1534,6 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type, body: '' }
     case 'set_ticket_status':
       return { type, statusId: '' }
-    case 'set_ticket_due_date':
-      return { type, seconds: 86400 }
     case 'convert_to_ticket':
       return { type }
     case 'send_webhook':
@@ -1636,7 +1609,7 @@ export type TreeStep =
   | { id: string; kind: 'branch'; paths: BranchPath[] }
   // ── Conversational block kinds (Phase C, slice C-5) ───────────────────────
   | { id: string; kind: 'message'; body: BlockBody }
-  | { id: string; kind: 'send_ticket_form'; body: BlockBody; askDueDate?: boolean }
+  | { id: string; kind: 'send_ticket_form'; body: BlockBody }
   | { id: string; kind: 'show_reply_time' }
   | { id: string; kind: 'disable_composer' }
   | {
@@ -1949,18 +1922,6 @@ function validateAction(v: unknown, where: string): string | null {
       return nonEmptyString(v.body) ? null : `${where}: write the note`
     case 'set_ticket_status':
       return nonEmptyString(v.statusId) ? null : `${where}: choose a ticket status`
-    case 'set_ticket_due_date':
-      // Relative (seconds) or absolute (dueAtIso, a UTC timestamp, or null to
-      // clear) — see workflow.schemas.ts's setTicketDueDateActionSchema. The
-      // server bounds seconds by MAX_DUE_OFFSET_SECONDS on save.
-      if ('seconds' in v) {
-        return typeof v.seconds === 'number' && Number.isInteger(v.seconds) && v.seconds >= 60
-          ? null
-          : `${where}: the due date offset must be a whole number of seconds (60 or more)`
-      }
-      return v.dueAtIso === null || isUtcTimestamp(v.dueAtIso)
-        ? null
-        : `${where}: the due date needs a UTC timestamp (e.g. 2026-08-01T09:00:00Z) or null`
     case 'convert_to_ticket':
       return null
     case 'send_webhook':
@@ -2067,9 +2028,6 @@ export function validateGraph(input: unknown): Result<WorkflowGraphJson> {
       case 'send_ticket_form': {
         const err = validateBlockBody(node.body, where)
         if (err) return fail(err)
-        if (node.askDueDate !== undefined && typeof node.askDueDate !== 'boolean') {
-          return fail(`${where}: "askDueDate" must be true or false when present`)
-        }
         break
       }
       case 'show_reply_time':
@@ -2459,12 +2417,7 @@ export function graphToTree(graph: WorkflowGraphJson): Result<WorkflowTree> {
           steps.push({ id: node.id, kind: 'message', body: node.body })
           break
         case 'send_ticket_form':
-          steps.push({
-            id: node.id,
-            kind: 'send_ticket_form',
-            body: node.body,
-            ...(node.askDueDate === true ? { askDueDate: true } : {}),
-          })
+          steps.push({ id: node.id, kind: 'send_ticket_form', body: node.body })
           break
         case 'show_reply_time':
           steps.push({ id: node.id, kind: 'show_reply_time' })
@@ -2546,13 +2499,7 @@ export function treeToGraph(tree: WorkflowTree): WorkflowGraphJson {
           nodes.push({ id: step.id, type: 'message', body: step.body })
           break
         case 'send_ticket_form':
-          nodes.push({
-            id: step.id,
-            type: 'send_ticket_form',
-            body: step.body,
-            // Only when on, so an untouched form saves the same graph as before.
-            ...(step.askDueDate === true ? { askDueDate: true } : {}),
-          })
+          nodes.push({ id: step.id, type: 'send_ticket_form', body: step.body })
           break
         case 'show_reply_time':
           nodes.push({ id: step.id, type: 'show_reply_time' })
@@ -2985,6 +2932,7 @@ export function defaultRuleGroup(): RuleGroupDraft {
 
 /** Entity id -> display name lookups for card summaries. */
 export interface EntityLabels {
+  missingAssignmentIds?: ReadonlySet<string>
   members?: ReadonlyMap<string, string>
   teams?: ReadonlyMap<string, string>
   tags?: ReadonlyMap<string, string>
@@ -3078,18 +3026,6 @@ const ACTION_SUMMARY = {
     defaultMessage: 'Set ticket status to {name}',
   },
   aStatus: { id: 'admin.automation.graph.summary.aStatus', defaultMessage: 'a status…' },
-  setTicketDueIn: {
-    id: 'admin.automation.graph.summary.setTicketDueIn',
-    defaultMessage: 'Set ticket due date: in {duration}',
-  },
-  setTicketDueAt: {
-    id: 'admin.automation.graph.summary.setTicketDueAt',
-    defaultMessage: 'Set ticket due date: {time}',
-  },
-  clearTicketDue: {
-    id: 'admin.automation.graph.summary.clearTicketDue',
-    defaultMessage: 'Clear ticket due date',
-  },
   convertTo: {
     id: 'admin.automation.graph.summary.convertTo',
     defaultMessage: 'Convert to a {name}',
@@ -3182,13 +3118,6 @@ export function actionSummary(
       return t(ACTION_SUMMARY.setTicketStatus, {
         name: named(action.statusId, labels.ticketStatuses, t(ACTION_SUMMARY.aStatus)),
       })
-    case 'set_ticket_due_date':
-      if ('seconds' in action) {
-        return t(ACTION_SUMMARY.setTicketDueIn, { duration: durationPhrase(intl, action.seconds) })
-      }
-      return action.dueAtIso
-        ? t(ACTION_SUMMARY.setTicketDueAt, { time: snoozeUntilLabel(action.dueAtIso, labels) })
-        : t(ACTION_SUMMARY.clearTicketDue)
     case 'convert_to_ticket':
       return action.ticketTypeId
         ? t(ACTION_SUMMARY.convertTo, {
@@ -3594,12 +3523,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
 // can't share one function body.
 // ---------------------------------------------------------------------------
 
-/** Sentinel ref prefix used by workflow templates for config only the workspace
- *  can supply (a team id, an SLA policy id). Sentinels keep template graphs
- *  schema-valid so they create cleanly, while reading as unset here so the list
- *  badge and the builder's issues chip demand setup before going live. */
-export const NEEDS_SETUP_PREFIX = 'needs-setup-'
-export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
+export { NEEDS_SETUP_PREFIX, NEEDS_SETUP_TEAM } from '@/lib/shared/workflows/template-references'
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {
@@ -3625,7 +3549,8 @@ function attributeLabel(
       defaultMessage: 'Choose an attribute…',
     })
   }
-  return attributes.get(key)?.label ?? key
+  const field = attributes.get(key)
+  return field && !field.conditionOnly ? field.label : key
 }
 
 export function collectDataSummary(
@@ -3743,10 +3668,6 @@ export const STEP_ISSUE_MESSAGES = {
     id: 'admin.automation.graph.issue.chooseTicketStatus',
     defaultMessage: 'Choose a ticket status',
   },
-  chooseTicketDue: {
-    id: 'admin.automation.graph.issue.chooseTicketDue',
-    defaultMessage: 'Choose how far ahead it is due',
-  },
   webhookUrl: {
     id: 'admin.automation.graph.issue.webhookUrl',
     defaultMessage: 'Enter a valid HTTPS webhook URL',
@@ -3836,10 +3757,6 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return action.body.trim() ? null : STEP_ISSUE_MESSAGES.writeNote
     case 'set_ticket_status':
       return isSetRef(action.statusId) ? null : STEP_ISSUE_MESSAGES.chooseTicketStatus
-    case 'set_ticket_due_date':
-      // A date or an explicit clear is always complete; a relative offset
-      // under a minute is one the server rejects on save.
-      return 'seconds' in action && action.seconds < 60 ? STEP_ISSUE_MESSAGES.chooseTicketDue : null
     case 'send_webhook':
       return isLikelyUrl(action.url) ? null : STEP_ISSUE_MESSAGES.webhookUrl
     case 'notify_team':
@@ -4103,20 +4020,10 @@ export function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels)
       )
     case 'message':
       return blockBodyPreview(intl, step.body)
-    case 'send_ticket_form': {
-      const summary = isBlockBodyEmpty(step.body)
+    case 'send_ticket_form':
+      return isBlockBodyEmpty(step.body)
         ? intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)
         : `${intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)} · ${blockBodyPreview(intl, step.body)}`
-      return step.askDueDate
-        ? intl.formatMessage(
-            {
-              id: 'admin.automation.graph.summary.ticketFormAsksDueDate',
-              defaultMessage: '{summary} · asks for a due date',
-            },
-            { summary }
-          )
-        : summary
-    }
     case 'show_reply_time':
     case 'disable_composer':
     case 'let_assistant_answer':

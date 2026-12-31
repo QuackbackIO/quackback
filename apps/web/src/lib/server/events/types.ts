@@ -25,10 +25,6 @@ export const TIMER_DRIVEN_EVENT_TYPES = [
   'conversation.teammate_unresponsive',
   'sla.approaching_breach',
   'sla.breached',
-  // The ticket-due sweep (domains/tickets/ticket-due.sweep.ts): one id per
-  // ticket per due date, so a repeat tick for the same date dedupes.
-  'ticket.due_soon',
-  'ticket.overdue',
 ] as const
 
 /**
@@ -89,8 +85,6 @@ export const EVENT_TYPES = [
   // Notification-only: a linked tracker issue changed status upstream (fired by
   // the inbound integration webhook path, independent of any status mapping).
   'ticket.external_status_changed',
-  // A teammate, workflow or integration set, moved or cleared the due date.
-  'ticket.due_changed',
   'assistant.handed_off',
   'assistant.resolved',
   // Help center translations: one language of an article.
@@ -490,8 +484,15 @@ export interface ConversationStatusOrigin {
   workflowRunId?: string
   /** Only an executed end_conversation tool can set this. Not a billing outcome. */
   assistantResolution?: true
+  /** Visitor message handled by the assistant turn that closed this conversation. */
+  assistantConfirmationMessageId?: string
+  /** Transcript position at an automated close, before a reply can reopen it. */
+  closeReplies?: number
 }
-export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
+export interface ConversationStatusChangedPayload extends Pick<
+  ConversationStatusOrigin,
+  'workflowRunId' | 'assistantResolution'
+> {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -620,9 +621,6 @@ export interface EventTicketRef {
   priority: 'none' | 'low' | 'medium' | 'high' | 'urgent'
   assignedPrincipalId?: string | null
   assignedTeamId?: string | null
-  /** The ticket's shared due date (ISO), null when none. Optional on the
-   *  wire: payloads recorded before due dates shipped lack the key. */
-  dueAt?: string | null
 }
 
 export interface EventTicketData extends EventTicketRef {
@@ -707,33 +705,6 @@ export interface TicketExternalStatusChangedPayload {
   /** The provider's new status name (e.g. "Done", "Closed"). */
   externalStatus: string
   transition: 'closed' | 'reopened' | null
-}
-
-/**
- * Payload for ticket.due_changed: the due date was set, moved or cleared.
- * Not fired for a due date given at creation (ticket.created carries it on
- * the ticket ref).
- */
-export interface TicketDueChangedPayload {
-  ticket: EventTicketRef
-  /** Ticket title, for notification copy (the ref carries no title). */
-  title: string
-  /** The new due date (ISO), null when cleared. */
-  dueAt: string | null
-  /** The due date before this change (ISO), null when there was none. */
-  previousDueAt: string | null
-}
-
-/**
- * Payload for the two ticket-due timer events, ticket.due_soon (within the
- * next 24 hours) and ticket.overdue (the due date passed while the ticket is
- * still open). Each fires at most once per ticket per due date.
- */
-export interface TicketDueAlertPayload {
-  ticket: EventTicketRef
-  title: string
-  /** The due date the alert is about (ISO). */
-  dueAt: string
 }
 
 /** A message attachment carried on a ticket reply/note event. */
@@ -924,6 +895,10 @@ export interface ConversationCreatedEvent extends EventBase<'conversation.create
 }
 export interface ConversationStatusChangedEvent extends EventBase<'conversation.status_changed'> {
   data: ConversationStatusChangedPayload
+  /** Private context only. Never add this to the public payload. */
+  closeReplies?: number
+  /** Private workflow context kept outside the data sent to hooks. */
+  assistantConfirmationMessageId?: string
 }
 export interface ConversationAssignedEvent extends EventBase<'conversation.assigned'> {
   data: ConversationAssignedPayload
@@ -947,6 +922,7 @@ export interface ConversationNoteMentionedEvent extends EventBase<'conversation.
   data: ConversationNoteMentionedPayload
 }
 export interface MessageCreatedEvent extends EventBase<'message.created'> {
+  teammateOpening?: boolean
   data: MessageCreatedPayload
 }
 export interface MessageNoteCreatedEvent extends EventBase<'message.note_created'> {
@@ -976,17 +952,12 @@ export interface TicketNoteAddedEvent extends EventBase<'ticket.note_added'> {
 export interface TicketExternalStatusChangedEvent extends EventBase<'ticket.external_status_changed'> {
   data: TicketExternalStatusChangedPayload
 }
-export interface TicketDueChangedEvent extends EventBase<'ticket.due_changed'> {
-  data: TicketDueChangedPayload
-}
-export interface TicketDueSoonEvent extends EventBase<'ticket.due_soon'> {
-  data: TicketDueAlertPayload
-}
-export interface TicketOverdueEvent extends EventBase<'ticket.overdue'> {
-  data: TicketDueAlertPayload
-}
 
 export interface AssistantHandedOffEvent extends EventBase<'assistant.handed_off'> {
+  /** Workflow-only metadata. Keep it outside the public payload. */
+  handoffRunId?: string | null
+  /** The transferred AI question within that run. */
+  handoffWaitSeq?: number
   data: AssistantHandedOffPayload
 }
 
@@ -1001,6 +972,8 @@ export interface ConversationTeammateUnresponsiveEvent extends EventBase<'conver
   data: ConversationUnresponsivePayload
 }
 export interface SlaApproachingBreachEvent extends EventBase<'sla.approaching_breach'> {
+  /** Private identity for warnings that share a deadline. */
+  slaPolicyId?: string
   data: SlaTimerPayload
 }
 export interface SlaBreachedEvent extends EventBase<'sla.breached'> {
@@ -1057,9 +1030,6 @@ export type EventData =
   | TicketRepliedEvent
   | TicketNoteAddedEvent
   | TicketExternalStatusChangedEvent
-  | TicketDueChangedEvent
-  | TicketDueSoonEvent
-  | TicketOverdueEvent
   | AssistantHandedOffEvent
   | AssistantResolvedEvent
   | ConversationCustomerUnresponsiveEvent

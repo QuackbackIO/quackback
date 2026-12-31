@@ -21,6 +21,7 @@ import {
   user,
   principal,
   eq,
+  sql,
 } from '@/lib/server/db'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
@@ -108,6 +109,13 @@ vi.mock('@/lib/server/domains/sla/sla.sweep', () => ({
   sweepApproachingSlaBreaches,
   sweepSlaBreachTriggers,
   claimSlaTimerTriggerMarker,
+}))
+
+const { recoverExhaustedHandoffs } = vi.hoisted(() => ({
+  recoverExhaustedHandoffs: vi.fn().mockResolvedValue(0),
+}))
+vi.mock('@/lib/server/domains/conversation/assistant-handoff-queue', () => ({
+  recoverExhaustedHandoffs,
 }))
 
 // The ticket-anchored TTR twins — stubbed for the same reason as the
@@ -538,15 +546,14 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(seq).toBe(2)
       expect(remainingSeconds).toBe(0) // elapsed wait clamps to zero, never negative
 
-      // The cursor now reflects what was actually scheduled, so the next tick
-      // looks up this exact job and its fire-time basis starts at the reschedule.
+      // Replacing the job must not move the boundary for replies during the wait.
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
       expect(after.cursor).toEqual({
         waitKind: 'timer',
         resumeNodeId: 'a2',
         waitSeconds: 0,
         waitSeq: 2,
-        waitStartedAt: now.toISOString(),
+        waitStartedAt: waitStartedAt.toISOString(),
       })
 
       const events = await testDb
@@ -586,32 +593,39 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       })
     })
 
-    it('keeps the finished steps when it reschedules a wait, so the resume cannot repeat them', async () => {
-      getWorkflowWaitJob.mockResolvedValue(undefined)
-      const conversationId = await seedConversation()
-      const wf = await seedWorkflow()
-      const cursor = {
-        waitKind: 'timer',
-        resumeNodeId: 'a2',
-        visitedNodeIds: ['t1', 'a1', 'w1'],
-        waitSeconds: 60,
-        waitSeq: 2,
-        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    it.each([0, 2])(
+      'keeps completed steps and a reply count of %i when rescheduling a wait',
+      async (silenceReplies) => {
+        getWorkflowWaitJob.mockResolvedValue(undefined)
+        const conversationId = await seedConversation()
+        const wf = await seedWorkflow()
+        const cursor = {
+          waitKind: 'timer',
+          resumeNodeId: 'a2',
+          visitedNodeIds: ['t1', 'a1', 'w1'],
+          silenceReplies,
+          silenceReplyVersion: 2,
+          waitSeconds: 60,
+          waitSeq: 2,
+          waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        }
+        const [run] = await testDb
+          .insert(workflowRuns)
+          .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+          .returning()
+
+        expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+        const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+        expect(after.cursor).toMatchObject({
+          resumeNodeId: 'a2',
+          visitedNodeIds: ['t1', 'a1', 'w1'],
+          silenceReplies,
+          silenceReplyVersion: 2,
+          waitSeq: 2,
+        })
       }
-      const [run] = await testDb
-        .insert(workflowRuns)
-        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
-        .returning()
-
-      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
-
-      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
-      expect(after.cursor).toMatchObject({
-        resumeNodeId: 'a2',
-        visitedNodeIds: ['t1', 'a1', 'w1'],
-        waitSeq: 2,
-      })
-    })
+    )
 
     it('adds no step history to a legacy cursor that never had one', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
@@ -633,6 +647,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
 
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
       expect(after.cursor).not.toHaveProperty('visitedNodeIds')
+      expect(after.cursor).not.toHaveProperty('silenceReplies')
     })
 
     it('leaves a waiting run whose durable timer job still exists untouched', async () => {
@@ -923,6 +938,109 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       return run
     }
 
+    it('captures a saved answer once even if the submitted event was never written', async () => {
+      const chat = await seedConversation()
+      const submitted = new Date(Date.now() - 120_000)
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        expiresAt: submitted.toISOString(),
+        waitSeq: 3,
+      })
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          csatRating: 2,
+          csatSubmittedAt: submitted,
+        })
+        .where(eq(conversations.id, chat))
+
+      for (let pass = 0; pass < 2; pass++) expect(await sweepExpiredInputWaits(new Date())).toBe(0)
+      const [saved] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(saved).toMatchObject({ state: 'waiting', cursor: { waitSeq: 3, ratingOnFile: 2 } })
+      const history = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(history.map((e) => e.kind)).toEqual(['block_engaged'])
+      expect(setConversationStatus).not.toHaveBeenCalled()
+    })
+
+    it('does not use a score from before this question even if the earlier event was lost', async () => {
+      const chat = await seedConversation()
+      const start = new Date(Date.now() - 240_000)
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        waitStartedAt: start.toISOString(),
+        waitSeq: 3,
+      })
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          csatRating: 2,
+          csatSubmittedAt: new Date(start.getTime() - 1),
+        })
+        .where(eq(conversations.id, chat))
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      const history = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(history.map((e) => e.kind)).toEqual(['swept_expired'])
+    })
+
+    it('keeps only the exact job for an accepted rating, even with auto-close off', async () => {
+      const chat = await seedConversation()
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        watchesRating: true,
+        ratingOnFile: 2,
+        expiresAt: null,
+        waitSeq: 2,
+      })
+      // A job for the previous question cannot answer this one.
+      await testDb.execute(sql`INSERT INTO job_queue (job_id, queue, dedupe_key, payload, run_at, max_attempts)
+        VALUES (gen_random_uuid()::text, 'workflow-rating', ${workflowWaitJobId(run.id, 1)},
+        jsonb_build_object('runId', ${run.id}::text,'waitSeq',1), now(),3)`)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(events.map((e) => e.kind)).toEqual(['rating_job_unavailable'])
+      expect(setConversationStatus).not.toHaveBeenCalled()
+    })
+
+    it('can still expire an unanswered wait behind a full batch of queued answers', async () => {
+      const workflow = await seedWorkflow()
+      const rows = await testDb
+        .insert(workflowRuns)
+        .values(
+          Array.from({ length: 201 }, () => ({
+            workflowId: workflow.id,
+            state: 'waiting' as const,
+            cursor: expiredInputCursor({ blockKind: 'csat', watchesRating: true, ratingOnFile: 2 }),
+            startedAt: new Date(Date.now() - 360000),
+          }))
+        )
+        .returning({ id: workflowRuns.id })
+      const values = rows.map(
+        ({ id }) =>
+          sql`(gen_random_uuid()::text,'workflow-rating',${workflowWaitJobId(id, 1)},jsonb_build_object('runId',${id}::text,'waitSeq',1),now(),3)`
+      )
+      await testDb.execute(
+        sql`INSERT INTO job_queue (job_id,queue,dedupe_key,payload,run_at,max_attempts) VALUES ${sql.join(values, sql`, `)}`
+      )
+      const chat = await seedConversation()
+      const run = await seedExpiredRun(chat)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(0)
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.state).toBe('interrupted')
+      expect(setConversationStatus).toHaveBeenCalledTimes(1)
+    })
+
     it('does not close a new question if an answer arrived during expiry checks', async () => {
       const conversationId = await seedConversation()
       const run = await seedExpiredRun(conversationId)
@@ -966,7 +1084,8 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         'closed',
         expect.objectContaining({ principalType: 'service' }),
         undefined,
-        'auto_closed'
+        'auto_closed',
+        expect.objectContaining({ tx: expect.anything() })
       )
     })
 
@@ -1020,7 +1139,8 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         'closed',
         expect.anything(),
         undefined,
-        'auto_closed'
+        'auto_closed',
+        expect.objectContaining({ tx: expect.anything() })
       )
     })
 
@@ -1435,7 +1555,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(sweepTicketSlaBreachTriggers).toHaveBeenCalledWith(now, undefined, now)
     })
 
-    it('resolves the widest breachLeadMinutes across live approaching_breach workflows and dispatches each scanned candidate, claiming the marker after the enqueue', async () => {
+    it('resolves the widest breachLeadMinutes across live approaching_breach workflows and dispatches the warning in the transaction that claimed its marker', async () => {
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 10 })
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 30 })
       const conversationId = await seedConversation()
@@ -1460,14 +1580,32 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           conversation: conversationRef(conversationId),
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00.000Z',
-        }
+        },
+        expect.anything(),
+        { policyId: candidate.policyId, origin: candidate.appliedAt, cycle: null }
       )
-      // Claim-after-enqueue: the fire-once marker is claimed only after the
-      // dispatch was enqueued, with the sweep's `now`.
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now)
+      const tx = dispatchSlaApproachingBreach.mock.calls[0][2]
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now, tx)
     })
 
-    it('dispatches sla.breached for each scanned candidate', async () => {
+    it('skips dispatch when the conversation clock changed after the scan', async () => {
+      const conversationId = await seedConversation()
+      sweepApproachingSlaBreaches.mockResolvedValue([
+        {
+          conversationId,
+          conversation: conversationRef(conversationId),
+          policyId: 'sla_policy_1',
+          clock: 'first_response',
+          dueAt: '2026-01-05T11:00:00.000Z',
+          appliedAt: '2026-01-05T10:00:00.000Z',
+        },
+      ])
+      claimSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(new Date('2026-01-05T10:55:00Z'))).toBe(0)
+      expect(dispatchSlaApproachingBreach).not.toHaveBeenCalled()
+    })
+
+    it('dispatches sla.breached only for a clock claimed in the same transaction', async () => {
       await seedLiveTimerWorkflow('sla.breached', {})
       const conversationId = await seedConversation()
       const candidate = {
@@ -1483,13 +1621,22 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       const now = new Date()
       const fired = await sweepSlaTimerTriggers(now)
       expect(fired).toBe(1)
-      expect(dispatchSlaBreached).toHaveBeenCalledWith(expect.any(String), {
-        conversationId,
-        conversation: conversationRef(conversationId),
-        clock: 'resolution',
-        dueAt: '2026-01-05T09:00:00.000Z',
-      })
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now)
+      expect(dispatchSlaBreached).toHaveBeenCalledWith(
+        expect.any(String),
+        {
+          conversationId,
+          conversation: conversationRef(conversationId),
+          clock: 'resolution',
+          dueAt: '2026-01-05T09:00:00.000Z',
+        },
+        expect.anything()
+      )
+      const tx = dispatchSlaBreached.mock.calls[0][2]
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now, tx)
+
+      claimSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaBreached).toHaveBeenCalledTimes(1)
     })
 
     it('one failed sla.breached dispatch does not stop the rest of the scanned batch — and leaves its own marker unclaimed', async () => {
@@ -1515,14 +1662,16 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
       expect(dispatchSlaBreached).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ conversationId: okConversationId })
+        expect.objectContaining({ conversationId: okConversationId }),
+        expect.anything()
       )
-      // Only the successfully enqueued candidate gets its marker claimed.
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      // Both attempt to claim. Only the successful transaction commits.
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: okConversationId }),
         'breach',
-        expect.any(Date)
+        expect.any(Date),
+        expect.anything()
       )
     })
 
@@ -1537,23 +1686,24 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         dueAt: '2026-01-05T11:00:00.000Z',
         appliedAt: '2026-01-05T10:00:00.000Z',
       }
-      // The marker is never claimed while the enqueue fails, so the scan
+      // The marker rolls back if the enqueue fails, so the scan
       // keeps re-finding the candidate on later ticks.
       sweepSlaBreachTriggers.mockResolvedValue([candidate])
       dispatchSlaBreached.mockRejectedValueOnce(new Error('queue down'))
 
       const firstTick = await sweepSlaTimerTriggers(new Date('2026-01-05T11:05:00Z'))
       expect(firstTick).toBe(0)
-      expect(claimSlaTimerTriggerMarker).not.toHaveBeenCalled()
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
 
       const secondTick = await sweepSlaTimerTriggers(new Date('2026-01-05T11:10:00Z'))
       expect(secondTick).toBe(1)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
         candidate,
         'breach',
-        new Date('2026-01-05T11:10:00Z')
+        new Date('2026-01-05T11:10:00Z'),
+        expect.anything()
       )
     })
 
@@ -1592,7 +1742,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       }
     }
 
-    it('dispatches sla.approaching_breach for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId, claiming after the enqueue', async () => {
+    it('dispatches sla.approaching_breach for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId', async () => {
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 20 })
       const candidate = ticketCandidate()
       sweepApproachingTicketSlaBreaches.mockResolvedValue([candidate])
@@ -1611,9 +1761,15 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           dueAt: candidate.dueAt,
           ticketId: candidate.ticketId,
           ticket: candidate.ticket,
-        }
+        },
+        expect.anything(),
+        { policyId: candidate.policyId, origin: candidate.appliedAt, cycle: null }
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now)
+      const tx = dispatchSlaApproachingBreach.mock.calls[0][2]
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now, tx)
+      claimTicketSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaApproachingBreach).toHaveBeenCalledTimes(1)
     })
 
     it('dispatches sla.breached for a scanned ticket candidate with the ticket identity and a ticket-keyed jobId', async () => {
@@ -1633,12 +1789,17 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           dueAt: candidate.dueAt,
           ticketId: candidate.ticketId,
           ticket: candidate.ticket,
-        }
+        },
+        expect.anything()
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now)
+      const tx = dispatchSlaBreached.mock.calls[0][2]
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'breach', now, tx)
+      claimTicketSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(now)).toBe(0)
+      expect(dispatchSlaBreached).toHaveBeenCalledTimes(1)
     })
 
-    it('one failed ticket dispatch does not stop the rest of the scanned ticket batch — and leaves its own marker unclaimed', async () => {
+    it('continues the ticket batch and counts only successful dispatches', async () => {
       await seedLiveTimerWorkflow('sla.breached', {})
       const failing = ticketCandidate({ ticketId: 'ticket_bad' })
       const ok = ticketCandidate({ ticketId: 'ticket_ok' })
@@ -1652,13 +1813,15 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(dispatchSlaBreached).toHaveBeenCalledTimes(2)
       expect(dispatchSlaBreached).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ ticketId: 'ticket_ok' })
+        expect.objectContaining({ ticketId: 'ticket_ok' }),
+        expect.anything()
       )
-      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledTimes(1)
+      expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledTimes(2)
       expect(claimTicketSlaTimerTriggerMarker).toHaveBeenCalledWith(
         expect.objectContaining({ ticketId: 'ticket_ok' }),
         'breach',
-        expect.any(Date)
+        expect.any(Date),
+        expect.anything()
       )
     })
   })
@@ -1666,6 +1829,18 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
   describe('sweepWorkflowRuns', () => {
     it('runs every pass without throwing when there is nothing to sweep', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
+      await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
+    })
+
+    it('recovers handoffs even when another pass fails', async () => {
+      recoverExhaustedHandoffs.mockClear()
+      await expect(sweepWorkflowRuns(new Date(Number.NaN))).rejects.toThrow()
+      expect(recoverExhaustedHandoffs).toHaveBeenCalledTimes(1)
+    })
+
+    it('runs the other passes when handoff recovery fails', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      recoverExhaustedHandoffs.mockRejectedValueOnce(new Error('database unavailable'))
       await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
     })
   })

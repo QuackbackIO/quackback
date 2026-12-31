@@ -34,11 +34,11 @@ import {
   type AssignmentTurn,
 } from './workflow-assignment'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
-import { dueWarnings } from './workflow-sla-warning'
+import { dueWarnings, recheckAfterSnooze } from './workflow-sla-warning'
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, PrincipalId, WorkflowId } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
-import type { Workflow } from '@/lib/server/db'
+import { db, type Workflow } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
 import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
@@ -184,6 +184,7 @@ export interface WorkflowTrigger {
    * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
+  visitorMessageId?: ConversationMessageId
   slaWarning?: SlaApproachingBreachEvent
   /** The triggering message (body + sender), if the trigger carried one. */
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
@@ -272,9 +273,9 @@ export async function dispatchWorkflowTrigger(
     return
   }
 
-  const pending = trigger.slaWarning
+  const { pending, warning } = trigger.slaWarning
     ? await dueWarnings(trigger.slaWarning, remaining, progress)
-    : remaining
+    : { pending: remaining, warning: undefined }
   if (!pending.length) return
   const customerFacing = pending.filter((w) => w.class === 'customer_facing')
 
@@ -300,6 +301,11 @@ export async function dispatchWorkflowTrigger(
         : hasActiveCustomerFacingRun(trigger.conversationId),
   ])
   if (!ctx) return
+  // A snooze can also hide a rule by changing what its audience or branches
+  // read. Check the clock after those facts and before judging any rule.
+  if (warning && progress) {
+    if (await db.transaction((tx) => recheckAfterSnooze(tx, warning, progress))) return
+  }
 
   // Only a missing subject falls back to the customer. Preserve explicit null.
   const subject =
@@ -346,7 +352,10 @@ export async function dispatchWorkflowTrigger(
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
-      ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
+      ...(progress && trigger.visitorMessageId
+        ? { visitorMessageId: trigger.visitorMessageId }
+        : {}),
+      ...(warning ? { slaWarning: warning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),
@@ -366,6 +375,7 @@ export async function dispatchWorkflowTrigger(
       if (!eligible(wf)) continue
       if (!(await frequencyCapAllows(wf, subject))) continue
       const run = await start(wf)
+      if (progress?.recheckWarning) return
       if (run) break // locked + ran; the rest are excluded for this conversation
     }
   }

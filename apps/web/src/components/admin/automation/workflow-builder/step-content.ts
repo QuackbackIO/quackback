@@ -41,6 +41,7 @@ import {
   pathLabel,
   type TreeStep,
 } from '../workflow-graph'
+import { WORKFLOW_SKIPS } from '../workflow-messages'
 import { truncate } from '@/lib/shared/utils/string'
 import { ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF } from '@/lib/shared/workflows/abandoned-auto-close'
 
@@ -73,6 +74,7 @@ export interface StepNodeData {
   sections?: StepSectionData[]
   startTag?: boolean
   warn: boolean
+  warning?: string
   selected: boolean
   /** False only for the trigger — every other step card can be removed. */
   deletable: boolean
@@ -107,7 +109,6 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   reopen: 'blue',
   add_note: 'green',
   set_ticket_status: 'green',
-  set_ticket_due_date: 'green',
   convert_to_ticket: 'blue',
   send_webhook: 'green',
   notify_team: 'green',
@@ -209,11 +210,6 @@ export const CARD_MESSAGES = {
     id: 'admin.automation.builder.card.chooseStatus',
     defaultMessage: 'Choose a status…',
   },
-  dueIn: { id: 'admin.automation.builder.card.dueIn', defaultMessage: 'In {duration}' },
-  clearDue: {
-    id: 'admin.automation.builder.card.clearDue',
-    defaultMessage: 'Clear the due date',
-  },
   setUrl: { id: 'admin.automation.builder.card.setUrl', defaultMessage: 'Set a URL…' },
   chooseTeammates: {
     id: 'admin.automation.builder.card.chooseTeammates',
@@ -232,6 +228,23 @@ export const CARD_MESSAGES = {
 /** Minutes as a short unit ("10 min") in the page language. */
 export function assistantEscalatePhrase(intl: IntlShape, minutes: number): string {
   return intl.formatNumber(minutes, { style: 'unit', unit: 'minute', unitDisplay: 'short' })
+}
+
+export function missingAssignment(action: GraphAction, labels: EntityLabels) {
+  if (
+    action.type === 'assign_agent' &&
+    action.principalId &&
+    labels.missingAssignmentIds?.has(action.principalId) &&
+    labels.members?.has(action.principalId) === false
+  )
+    return 'assignment_skipped:missing_agent'
+  if (
+    action.type === 'assign_team' &&
+    action.teamId &&
+    labels.missingAssignmentIds?.has(action.teamId) &&
+    labels.teams?.has(action.teamId) === false
+  )
+    return 'assignment_skipped:missing_team'
 }
 
 /** Ref -> display name, tolerant of an unset or needs-setup-template ref. */
@@ -286,17 +299,6 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
     case 'set_ticket_status':
       return [
         { label: named(action.statusId, labels.ticketStatuses, t(CARD_MESSAGES.chooseStatus)) },
-      ]
-    case 'set_ticket_due_date':
-      return [
-        {
-          label:
-            'seconds' in action
-              ? t(CARD_MESSAGES.dueIn, { duration: durationPhrase(intl, action.seconds) })
-              : action.dueAtIso
-                ? snoozeUntilLabel(action.dueAtIso, labels)
-                : t(CARD_MESSAGES.clearDue),
-        },
       ]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
@@ -378,9 +380,11 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         icon: 'wait',
         tone: 'amber',
       }
-    case 'action':
+    case 'action': {
+      const missing = missingAssignment(step.action, ctx.labels)
       return {
         ...base,
+        warning: missing && t(WORKFLOW_SKIPS[missing]),
         eyebrow: t(CARD_MESSAGES.action),
         title: t(ACTION_MESSAGES[step.action.type]),
         icon: step.action.type,
@@ -393,6 +397,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
               ? t(CARD_MESSAGES.reactivates)
               : undefined,
       }
+    }
     case 'message':
       return {
         ...base,

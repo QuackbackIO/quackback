@@ -22,10 +22,24 @@ export interface EventContext {
   correlationId?: string
   /** event_id of the event that caused this one — reaction-loop tracing. */
   causationId?: string
+  /** Public reply count at an automated close. Only read by reminder runs. */
+  closeReplies?: number
   /** 0 for user-originated; +1 per reaction-caused mutation. Relay refuses > 5. */
   depth: number
   /** Provenance: 'api' | 'admin' | 'widget' | 'scheduler' | 'workflow' | 'import' | ... */
   source?: string
+  /** Private count of public customer and direct AI messages at the first rating. */
+  surveyMessageCount?: number
+  /** Private attribution at submission. Never include a name, ID or message. */
+  surveyLastResponder?: 'assistant' | 'teammate' | 'none'
+  slaPolicyId?: string
+  teammateOpening?: boolean
+  /** Customer-facing run at AI transfer. Null records a vacant slot. */
+  handoffRunId?: string | null
+  /** The AI question that was transferred, when known. One run can ask several. */
+  handoffWaitSeq?: number
+  /** Private visitor message handled by the AI close. Never part of the event payload. */
+  assistantConfirmationMessageId?: string
 }
 
 /** The canonical in-memory event, hydrated from an `events` row. */

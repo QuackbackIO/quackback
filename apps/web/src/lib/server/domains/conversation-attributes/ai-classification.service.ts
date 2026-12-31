@@ -12,7 +12,7 @@
  * just the attributes that gate actually references, never the full
  * catalogue.
  *
- * Writes go through the shared `setConversationAttribute` writer with
+ * Writes go through the shared attribute writer with
  * `src: 'ai'`, so the existing precedence rule (AI never overwrites a
  * non-AI value) applies unchanged. A result that would just reproduce the
  * value already on record is skipped before ever calling the writer (churn
@@ -38,8 +38,9 @@
  * this never throws into a caller, all of which invoke it fire-and-forget or
  * in a best-effort try/catch of their own.
  */
-import { db, conversations, conversationMessages, eq } from '@/lib/server/db'
-import type { ConversationId } from '@quackback/ids'
+import { insertAssistantNote } from '../conversation/assistant-note'
+import { db, conversations, eq, type Transaction } from '@/lib/server/db'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 import { config } from '@/lib/server/config'
 import { isAiClientConfigured } from '@/lib/server/domains/ai/config'
 import { getChatModel } from '@/lib/server/domains/ai/models'
@@ -54,8 +55,8 @@ import { authorFromInput } from '@/lib/server/domains/conversation/conversation.
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { logger } from '@/lib/server/logger'
 import { listConversationAttributes } from './conversation-attribute.service'
-import { setConversationAttribute } from './set-attribute.service'
-import { maybeCloseConversationIfSpamClassified } from './close-if-spam'
+import { applyAiClassification, attributeChangeActor } from './set-attribute.service'
+import { maybeCloseConversationIfSpamClassified, type ClassifiedOption } from './close-if-spam'
 import type { ConversationAttribute } from './conversation-attribute.types'
 import {
   runClassificationCall,
@@ -130,45 +131,24 @@ interface AppliedChange {
   reasoning: string
 }
 
-/**
- * Post ONE internal note recording every applied change this run (mirrors
- * `appendAssistantHandoffNote`'s shape — agent-authored, inbox-only,
- * `conversation_messages`). Best-effort: a failure here must never undo the
- * attribute writes that already landed, so it is caught and logged, not
- * propagated.
- */
 async function recordClassificationNote(
+  tx: Transaction,
   conversationId: ConversationId,
+  author: { principalId: PrincipalId; displayName: string },
   applied: readonly AppliedChange[]
-): Promise<void> {
-  try {
-    // Bounded Quackback AI identity (never a raw, role-inheriting service
-    // principal) — mirrors the workflow engine's boundedServiceActor
-    // pattern. Nothing in this flow is permission-checked (setConversationAttribute
-    // takes no actor, and this note insert is the same unchecked shape
-    // appendAssistantHandoffNote already uses), but the AUTHOR identity is
-    // still Quackback AI's bounded actor, not an ambient admin-equivalent principal.
-    const assistantPrincipal = await ensureAssistantPrincipal()
-    const actor = quinnActor(assistantPrincipal.id)
-    const author = { principalId: actor.principalId!, displayName: 'Quackback AI' }
-
-    const lines = applied.map((a) => `- Set ${a.label} → ${a.optionLabel}: ${a.reasoning}`)
-    const content = ['Quackback AI classified this conversation:', ...lines].join('\n')
-
-    const [message] = await db
-      .insert(conversationMessages)
-      .values({
-        conversationId,
-        principalId: author.principalId,
-        senderType: 'agent',
-        isInternal: true,
-        content,
-      })
-      .returning()
+) {
+  const lines = applied.map((a) => `- Set ${a.label} → ${a.optionLabel}: ${a.reasoning}`)
+  const content = ['Quackback AI classified this conversation:', ...lines].join('\n')
+  const message = await insertAssistantNote(
+    conversationId,
+    author.principalId,
+    content,
+    undefined,
+    tx
+  )
+  return () => {
     const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
     publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
-  } catch (err) {
-    log.warn({ err, conversationId }, 'failed to record ai attribute classification note')
   }
 }
 
@@ -182,7 +162,8 @@ export async function classifyConversationAttributes(
   conversationId: ConversationId,
   opts: ClassifyAttributesOptions
 ): Promise<ClassificationOutcome[]> {
-  try {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  async function classify(signal?: AbortSignal): Promise<ClassificationOutcome[]> {
     const model = getChatModel('classification')
     if (!isAiClientConfigured(config.openaiApiKey, config.openaiBaseUrl) || !model) return []
     // A teammate's test thread spends no AI tokens.
@@ -222,54 +203,78 @@ export async function classifyConversationAttributes(
       .limit(1)
     const currentAttributes = (row?.customAttributes ?? {}) as Record<string, unknown>
 
+    signal?.throwIfAborted()
     const results = await runClassificationCall({
+      signal,
       model,
       definitions: toClassificationDefinitionInput(definitions),
       transcript,
       usageMetadata: { conversationId, trigger: opts.trigger },
     })
+    // The limit is for the provider. Once it has answered, save the values,
+    // their note and a spam close together instead of stopping halfway.
+    signal?.throwIfAborted()
+    clearTimeout(timer)
     if (results.length === 0) return []
 
     const defsByKey = new Map(definitions.map((d) => [d.key, d]))
+    const changes = results.filter(
+      ({ key, optionId }) =>
+        defsByKey.has(key) && (readAttributeValue(currentAttributes[key])?.v ?? null) !== optionId
+    )
+    if (!changes.length) return []
+    const assistant = await ensureAssistantPrincipal()
+    const author = {
+      principalId: quinnActor(assistant.id).principalId!,
+      displayName: 'Quackback AI',
+    }
+    const actor = await attributeChangeActor('ai')
     const outcomes: ClassificationOutcome[] = []
-    const appliedChanges: AppliedChange[] = []
-    const appliedForClose: { key: string; optionLabel: string }[] = []
-
-    for (const raw of results) {
-      const def = defsByKey.get(raw.key)
-      if (!def) continue // unknown key — drop (defense in depth; the core already validates against the same catalogue)
-      const optionId = raw.optionId
-      const reasoning = raw.reasoning
-
-      // Churn avoidance: a result that would just reproduce the value
-      // already on record (whatever its source) never reaches the writer.
-      const current = readAttributeValue(currentAttributes[def.key])
-      if ((current?.v ?? null) === optionId) continue
-
-      const updated = await setConversationAttribute({ conversationId }, def.key, optionId, 'ai')
-      const applied =
-        optionId === null
-          ? updated[def.key] === undefined
-          : readAttributeValue(updated[def.key])?.v === optionId
-      if (!applied) continue // precedence rule blocked it (a human/workflow already owns the slot)
-
-      outcomes.push({ key: def.key, applied: true, reasoning })
-      const optionLabel =
-        optionId === null
-          ? '(cleared)'
-          : ((def.options ?? []).find((o) => o.id === optionId)?.label ?? optionId)
-      appliedChanges.push({ label: def.label, optionLabel, reasoning })
-      appliedForClose.push({ key: def.key, optionLabel })
+    const publish = await db.transaction(async (tx) => {
+      const appliedChanges: AppliedChange[] = []
+      const appliedForClose: ClassifiedOption[] = []
+      for (const { key, optionId, reasoning } of changes) {
+        // A teammate may have chosen the same option during classification.
+        if (!(await applyAiClassification(conversationId, key, optionId, { tx, actor }))) continue
+        const def = defsByKey.get(key)!
+        outcomes.push({ key, applied: true, reasoning })
+        const optionLabel =
+          optionId === null
+            ? '(cleared)'
+            : ((def.options ?? []).find((o) => o.id === optionId)?.label ?? optionId)
+        appliedChanges.push({ label: def.label, optionLabel, reasoning })
+        appliedForClose.push({ key, optionId, optionLabel })
+      }
+      if (!appliedChanges.length) return
+      const notify = await recordClassificationNote(tx, conversationId, author, appliedChanges)
+      await maybeCloseConversationIfSpamClassified(conversationId, appliedForClose, tx)
+      return notify
+    })
+    try {
+      publish?.()
+    } catch (err) {
+      log.warn({ err, conversationId }, 'failed to publish classification note')
     }
-
-    if (appliedChanges.length > 0) {
-      await recordClassificationNote(conversationId, appliedChanges)
-      await maybeCloseConversationIfSpamClassified(conversationId, appliedForClose)
-    }
-
     return outcomes
+  }
+
+  try {
+    if (opts.trigger !== 'handoff') return await classify()
+
+    // Bound the wait for the provider, including retries. A provider that
+    // ignores cancellation must not hold the queue slot or write later.
+    const controller = new AbortController()
+    const timeout = Promise.withResolvers<never>()
+    timer = setTimeout(() => {
+      const error = new Error('Handoff classification timed out')
+      controller.abort(error)
+      timeout.reject(error)
+    }, 30_000)
+    return await Promise.race([classify(controller.signal), timeout.promise])
   } catch (err) {
     log.error({ err, conversationId, trigger: opts.trigger }, 'attribute classification failed')
     return []
+  } finally {
+    clearTimeout(timer)
   }
 }

@@ -309,15 +309,9 @@ export const runSendConversationMessage = createServerOnlyFn(
       // reaches this function) and ALWAYS reopen, the only viable behavior on
       // email mid-thread.
       //
-      // SF3 carve-out: a MATCHED structured reply (a post-close CSAT rating,
-      // a post-close button tap, ...) is the intended flow, not the customer
-      // reopening the thread (see conversation.lifecycle.ts's
-      // applyVisitorReopenStatus) — this gate must not reject it just
-      // because the conversation happens to be closed. The match is
-      // resolved the SAME way sendVisitorMessage itself will (below), not
-      // just "a blockReply is present on the payload": a forged/stale/
-      // unmatched one is functionally an ordinary free-text reply and must
-      // still be refused here like any other.
+      // A validated block reply, including a retried rating tap, can
+      // post to a closed chat. Use the same resolution as the send so
+      // plain text and stale replies still respect the closed-chat policy.
       if (data.conversationId) {
         const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
         const messenger = await getMessengerConfig()
@@ -335,7 +329,8 @@ export const runSendConversationMessage = createServerOnlyFn(
                     await import('@/lib/server/domains/conversation/conversation.service')
                   return resolveVisitorBlockReply(
                     data.conversationId as ConversationId,
-                    data.blockReply!
+                    data.blockReply!,
+                    data
                   )
                 })()
               : null
@@ -611,7 +606,7 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   const [dto, page, linkedTicket] = await Promise.all([
     conversationToDTO(conversation, 'visitor'),
-    listMessages(conversation.id),
+    listMessages(conversation.id, { visitorSurveyState: true }),
     loadLinkedTicketForVisitor(conversation.id, ctx.principal.id),
   ])
   return {
@@ -878,6 +873,8 @@ export const runListConversationMessages = createServerOnlyFn(
       await listMessages(data.conversationId as ConversationId, {
         before: data.before,
         includeInternal: isTeam,
+        // A teammate can be a visitor in their own portal thread too.
+        visitorSurveyState: !isTeam || conversation.visitorPrincipalId === ctx.principal.id,
         linkedTicketViewer: isTeam ? actor : undefined,
       })
     // Team members get the agent-only reaction/flag/suggestion/pending-action

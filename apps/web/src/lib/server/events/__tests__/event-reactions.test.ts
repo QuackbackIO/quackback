@@ -507,6 +507,23 @@ describe.skipIf(!fixture.available)('event reactions (real DB, rolled back)', ()
     expect(reactions.recomputePairTicketFirstResponseFromEvent).toHaveBeenCalledTimes(1)
   })
 
+  it('never substitutes the change time for an invalid original survey time', async () => {
+    const conversation = convRef()
+    await dispatch.dispatchConversationCsatChanged(
+      actor(),
+      conversation,
+      5,
+      2,
+      'invalid',
+      new Date('2026-01-02').toISOString()
+    )
+    const [row] = await eventRowsFor(conversation.id)
+    const jobs = await reactionJobsFor(row.eventId)
+    expect(jobs).toHaveLength(1)
+    await expect(runEventReactions(jobs[0])).rejects.toThrow(/original submission time/)
+    expect(reactions.confirmResolutionFromCsat).not.toHaveBeenCalled()
+  })
+
   it('a job whose event row is gone is a no-op', async () => {
     await expect(
       runEventReactions({
@@ -568,6 +585,23 @@ describe.skipIf(!fixture.available)('event reactions (real DB, rolled back)', ()
         recordSlaFromEvent: slaSaw('conversation.status_changed'),
         summarizeConversationOnClose: summaryOf,
       },
+    },
+    {
+      type: 'conversation.csat_changed',
+      run: async () => {
+        const conversation = convRef()
+        await dispatch.dispatchConversationCsatChanged(
+          actor(),
+          conversation,
+          2,
+          5,
+          new Date('2026-01-01').toISOString(),
+          new Date('2026-01-02').toISOString()
+        )
+        return conversation.id
+      },
+      queues: [EVENT_REACTIONS_QUEUE],
+      expected: { confirmResolutionFromCsat: (id) => [id, 2, new Date('2026-01-01')] },
     },
     {
       type: 'conversation.csat_submitted',

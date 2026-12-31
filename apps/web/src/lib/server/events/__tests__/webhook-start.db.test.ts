@@ -8,6 +8,7 @@ import {
   eq,
   events,
   hookDeliveries,
+  jobQueue,
   principal,
   sql,
   webhooks,
@@ -15,6 +16,7 @@ import {
 import { snoozedSpans } from '@/lib/server/domains/sla/sla.pause-history'
 import { conversationStatusChanged } from '../catalogue/conversation'
 import { emit, emitTogether } from '../emit'
+import { EVENT_DISPATCH_QUEUE } from '../event-dispatch-queue'
 import { webhookHook } from '../handlers/webhook'
 import { toLegacyEvent } from '../to-legacy-event'
 import { hydrateEvent } from '../outbox'
@@ -85,7 +87,7 @@ describe.skipIf(!fixture.available)('webhook subscription time', () => {
     ])
   })
 
-  it.each(['single', 'batch'])(
+  it.each(['single', 'batch', 'explicit time'])(
     'delivers a close to a mid-transaction subscription and keeps its write time private (%s)',
     async (kind) => {
       const [user] = await testDb
@@ -109,8 +111,10 @@ describe.skipIf(!fixture.available)('webhook subscription time', () => {
         })
       expect(hook.afterStart).toBe(true)
       const entityId = createId('conversation')
+      const occurredAt = kind === 'explicit time' ? new Date('2026-01-01T00:00:00Z') : undefined
       const input = {
         entityId,
+        occurredAt,
         actor: { type: 'user' as const, id: user.id },
         payload: {
           conversation: { id: entityId, status: 'closed', channel: 'chat', priority: 'normal' },
@@ -132,7 +136,7 @@ describe.skipIf(!fixture.available)('webhook subscription time', () => {
       await webhookHook.run(legacy, {}, { webhookId: hook.id })
       const body = vi.mocked(safeFetch).mock.calls[0]?.[1]?.body
       assert(body, 'expected a webhook delivery')
-      const timestamp = hook.transactionStart.toISOString()
+      const timestamp = (occurredAt ?? hook.transactionStart).toISOString()
       expect.soft(legacy).toEqual({
         id: row.eventId,
         type: row.type,
@@ -146,7 +150,14 @@ describe.skipIf(!fixture.available)('webhook subscription time', () => {
         createdAt: timestamp,
         data: input.payload,
       })
-      expect(row.context).toMatchObject({ writtenAt: expect.any(String) })
+      const [dispatch] = await testDb
+        .select({ jobId: jobQueue.jobId })
+        .from(jobQueue)
+        .where(eq(jobQueue.dedupeKey, `${EVENT_DISPATCH_QUEUE}:${row.eventId}`))
+      expect(row.context).toMatchObject({
+        writtenAt: expect.any(String),
+        dispatchJobId: dispatch.jobId,
+      })
     }
   )
 

@@ -121,6 +121,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       return c
     }
     c.where = () => c
+    c.for = async () => [conversationRow]
     c.orderBy = () => c
     c.limit = async () => {
       if (state.table === 'conversation_messages') {

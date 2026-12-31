@@ -113,6 +113,15 @@ describe.skipIf(!fixture.available)('company.service (real DB, rolled back)', ()
     expect(await getForPrincipal(principalId)).toBeNull()
   })
 
+  it('rejects attaching a person who does not exist', async () => {
+    const company = await createCompany({ name: 'Linked Co' })
+    const missing = createId('principal') as PrincipalId
+
+    await expect(attachPrincipal(company.id as CompanyId, missing)).rejects.toMatchObject({
+      code: 'PRINCIPAL_NOT_FOUND',
+    })
+  })
+
   it('counts members per company', async () => {
     const company = await createCompany({ name: `Counted ${suffix()}` })
     const p1 = await seedPrincipal()

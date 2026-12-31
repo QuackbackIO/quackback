@@ -34,7 +34,7 @@ export type EmailPurposeAudience = 'customers' | 'team' | 'both' | 'subscribers'
  */
 export type EmailPurposeMode = 'switch' | 'always' | 'workflow' | 'personal' | 'on_request'
 
-/** The nine copies the ticket email renders. */
+/** The seven copies the ticket email renders. */
 export const TICKET_EMAIL_KINDS = [
   'created',
   'reply',
@@ -43,8 +43,6 @@ export const TICKET_EMAIL_KINDS = [
   'assigned_team',
   'sla_warning',
   'sla_breach',
-  'due_soon',
-  'overdue',
 ] as const
 
 export type TicketEmailKind = (typeof TICKET_EMAIL_KINDS)[number]
@@ -60,7 +58,7 @@ export const CONVERSATION_MESSAGE_AUDIENCES = ['customers', 'team'] as const
 export interface EmailPurposeTemplate {
   /** The template, as named in ./mail-class. */
   emailType: string
-  /** For a template with several copies (the ticket email's kinds). Absent = every copy. */
+  /** For a template with several copies (the ticket email's kinds). Absent = the default copy. */
   kind?: string
   /** For a template sent to more than one audience. Absent = every audience. */
   audience?: 'customers' | 'team'
@@ -180,6 +178,16 @@ export const EMAIL_PURPOSES = [
     templates: [{ emailType: 'ConversationMessageEmail', audience: 'customers' }],
   },
   {
+    id: 'support.workflow_message',
+    module: 'support',
+    audience: 'customers',
+    mode: 'switch',
+    templates: [
+      { emailType: 'ConversationMessageEmail', kind: 'workflow', audience: 'customers' },
+      { emailType: 'ConversationReplyEmail', kind: 'workflow' },
+    ],
+  },
+  {
     id: 'support.rating_request',
     module: 'support',
     audience: 'customers',
@@ -227,21 +235,6 @@ export const EMAIL_PURPOSES = [
       { emailType: 'TicketEventEmail', kind: 'assigned' },
       { emailType: 'TicketEventEmail', kind: 'assigned_team' },
     ],
-  },
-  {
-    // A ticket's due date is within 24 hours, sent to whoever answers for it.
-    id: 'tickets.due_soon',
-    module: 'tickets',
-    audience: 'team',
-    mode: 'switch',
-    templates: [{ emailType: 'TicketEventEmail', kind: 'due_soon' }],
-  },
-  {
-    id: 'tickets.overdue',
-    module: 'tickets',
-    audience: 'team',
-    mode: 'switch',
-    templates: [{ emailType: 'TicketEventEmail', kind: 'overdue' }],
   },
 
   // Changelog
@@ -395,7 +388,10 @@ export type TicketEmailPurpose = Extract<
 
 /** The purposes the conversation message email serves (with its human reply template). */
 export type ConversationMessagePurpose =
-  'support.new_message' | 'support.team_reply' | 'support.offline_reply'
+  | 'support.new_message'
+  | 'support.team_reply'
+  | 'support.offline_reply'
+  | 'support.workflow_message'
 
 export function isEmailPurposeId(id: string): id is EmailPurposeId {
   return EMAIL_PURPOSES.some((p) => p.id === id)
@@ -449,7 +445,7 @@ export function emailPurposeFor(query: {
     (p.templates as readonly EmailPurposeTemplate[]).some(
       (t) =>
         t.emailType === query.emailType &&
-        (t.kind === undefined || t.kind === query.kind) &&
+        t.kind === query.kind &&
         (t.audience === undefined || t.audience === query.audience)
     )
   )

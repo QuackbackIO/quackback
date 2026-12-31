@@ -387,12 +387,13 @@ describe('Emails tab', () => {
     step('Previous')
     expect(shown()).toBe('Portal invitation')
     const seen = new Set<string | null>()
-    for (let i = 0; i < 31; i++) {
+    for (let i = 0; i < 30; i++) {
       seen.add(shown())
       step('Next')
     }
-    // All 31 (Ticket due soon and Ticket overdue included), and back where it began.
-    expect(seen.size).toBe(31)
+    // All 30, and back where it began.
+    expect(seen).toContain('Workflow messages')
+    expect(seen.size).toBe(30)
     expect(shown()).toBe('Portal invitation')
   })
 })

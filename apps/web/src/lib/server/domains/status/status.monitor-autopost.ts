@@ -22,6 +22,7 @@ import { logger } from '@/lib/server/logger'
 import { getStatusSettings } from '@/lib/server/domains/settings/settings.status'
 import type { PostGuardFacts } from './status.monitor-guard'
 import type { GuardFactDeps } from './status.monitor-guard-facts'
+import type { WorkflowDown } from './status.monitor-recovery'
 import type { ComponentRow } from './status.monitor-locks'
 import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 
@@ -52,6 +53,7 @@ export interface EscalationDeps extends GuardFactDeps {
   concurrency?: number
   /** False: post without the email, as a caller that asked for none. */
   allowEmail?: boolean
+  workflowPost?: WorkflowDown & { retry?: boolean }
 }
 
 /**

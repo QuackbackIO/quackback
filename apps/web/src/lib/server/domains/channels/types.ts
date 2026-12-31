@@ -28,6 +28,8 @@ export interface AgentMessageDeliveryCtx {
    *  a conversation a teammate opened, a reply on their ticket, a reply to
    *  someone added to the thread) and always goes. */
   offlineCopy?: boolean
+  /** Stable across retries, shared by all recipients of these blocks. */
+  workflowBatch?: string
   attachments?: ConversationAttachment[]
 }
 
