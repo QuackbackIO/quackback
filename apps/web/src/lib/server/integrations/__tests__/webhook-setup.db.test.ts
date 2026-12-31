@@ -4,6 +4,7 @@ vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
+vi.mock('../install-registry', () => ({ unregisterInstall: vi.fn() }))
 vi.mock('@/lib/server/secret-key', () => ({
   activeSecretKey: () => 'integration-sync-review-key-32-characters-only',
 }))
@@ -20,6 +21,9 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({
 }))
 import { createHmac } from 'node:crypto'
 import { integrations, integrationSyncOperations, eq } from '@/lib/server/db'
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import { isInsideDbTransaction } from '@/lib/server/workspaces/after-commit'
+import { updateInstallation, disconnectInstallation } from '../management'
 import { encryptSecrets } from '../encryption'
 import { enableStatusSyncFn, disableStatusSyncFn } from '@/lib/server/functions/status-sync'
 import { handleInboundWebhook } from '../inbound-webhook-handler'
@@ -56,18 +60,265 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         .returning()
     )[0]
   }
+  const hook = { externalWebhookId: '41', webhookSecret: 'original', statusSyncEnabled: true }
+  const repo = { ...hook, channelId: 'sample/old' }
+  const changeRepo = (id: string) =>
+    updateInstallation({ id, config: { channelId: 'sample/new' } }, undefined, ALL_PERMISSIONS)
+
+  function requests() {
+    return vi
+      .mocked(fetch)
+      .mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname])
+  }
+
+  async function enableInbox() {
+    const { teams, channelAccounts } = await import('@/lib/server/db')
+    const [team] = await testDb.insert(teams).values({ name: 'GitHub inbox' }).returning()
+    await testDb.insert(channelAccounts).values({
+      owningTeamId: team!.id,
+      channel: 'github',
+      role: 'connection',
+    })
+  }
+
+  it.each(['sync', 'inbox', 'first inbox repository'])(
+    'registers the GitHub hook before retiring the old one (%s)',
+    async (mode) => {
+      const inbox = mode !== 'sync'
+      const first = mode === 'first inbox repository'
+      if (inbox) await enableInbox()
+      const row = await seed('github', 'token', first ? {} : { ...repo, statusSyncEnabled: !inbox })
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json({ id: 42 }))
+        .mockResolvedValue(new Response(null, { status: 204 }))
+      await changeRepo(row.id)
+      expect(requests()).toEqual([
+        ['POST', '/repos/sample/new/hooks'],
+        ...(first ? [] : [['DELETE', '/repos/sample/old/hooks/41']]),
+      ])
+      const request = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body))
+      expect(request.events).toEqual(inbox ? ['issues', 'issue_comment'] : ['issues'])
+      expect(request.config.secret).toBeTruthy()
+      expect((await savedRow(row.id))?.config).toMatchObject({
+        channelId: 'sample/new',
+        externalWebhookId: '42',
+        webhookSecret: request.config.secret,
+        ...(first ? {} : { statusSyncEnabled: !inbox }),
+      })
+    }
+  )
+
+  it('removes only the replacement hook if the destination write rolls back', async () => {
+    const row = await seed('github', 'token', repo)
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: 42 }))
+    // The duplicate key makes the mappings upsert fail after registration.
+    const event = { eventType: 'post.created', enabled: true }
+    await expect(
+      updateInstallation(
+        {
+          id: row.id,
+          config: { channelId: 'sample/new' },
+          eventMappings: [event, event],
+        },
+        undefined,
+        ALL_PERMISSIONS
+      )
+    ).rejects.toThrow()
+    expect((await savedRow(row.id))?.config).toEqual(repo)
+    expect(requests()).toEqual([
+      ['POST', '/repos/sample/new/hooks'],
+      ['DELETE', '/repos/sample/new/hooks/42'],
+    ])
+  })
+
+  it('refuses a board-only move without permission to resume status sync', async () => {
+    const row = await seed('trello', 'token', { ...hook, boardId: 'one', apiKey: 'key' })
+    vi.mocked(fetch).mockRejectedValue(new Error('unexpected provider call'))
+    await expect(
+      updateInstallation({ id: row.id, config: { boardId: 'two' } }, undefined, [])
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([403, 201])(
+    'keeps the working repository when registration returns no hook (%s)',
+    async (status) => {
+      const row = await seed('github', 'token', repo)
+      vi.mocked(fetch).mockResolvedValue(
+        Response.json({ message: 'private provider detail' }, { status })
+      )
+      await expect(changeRepo(row.id)).rejects.toThrow(/webhook/i)
+      expect((await savedRow(row.id))?.config).toEqual(repo)
+      expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.method)).toEqual(['POST'])
+    }
+  )
+
+  it('keeps the new hook and flags a failed retirement of the old one', async () => {
+    const row = await seed('github', 'token', repo)
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ id: 42 }))
+      .mockResolvedValue(new Response(null, { status: 403 }))
+    await changeRepo(row.id)
+    const saved = await savedRow(row.id)
+    expect(saved?.lastError).toMatch(/previous webhook/i)
+    expect(saved?.config).toMatchObject({ channelId: 'sample/new', externalWebhookId: '42' })
+  })
+
+  it('keeps an adopted GitHub hook if the provider returns the same id', async () => {
+    const row = await seed('github', 'token', repo)
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: 41 }))
+    await changeRepo(row.id)
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.method)).toEqual(['POST'])
+    expect((await savedRow(row.id))?.config).toMatchObject({
+      channelId: 'sample/new',
+      externalWebhookId: '41',
+    })
+  })
+
+  it('moves an Asana project with its new signing secret', async () => {
+    const row = await seed('asana', 'token', {
+      ...hook,
+      channelId: 'first',
+      webhookSecretFromProvider: true,
+    })
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ data: { gid: '42' }, 'X-Hook-Secret': 'issued' })
+    )
+    await updateInstallation(
+      { id: row.id, config: { channelId: 'second' } },
+      undefined,
+      ALL_PERMISSIONS
+    )
+    expect((await savedRow(row.id))?.config).toMatchObject({
+      externalWebhookId: '42',
+      webhookSecret: 'issued',
+      webhookSecretFromProvider: true,
+    })
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).data.resource).toBe(
+      'second'
+    )
+    expect(String(vi.mocked(fetch).mock.calls[1]![0])).toMatch(/webhooks\/41$/)
+  })
+
+  it('moves a Jira label hook only when the project changes and resets its refresh schedule', async () => {
+    const row = await seed('jira', 'token', {
+      ...hook,
+      cloudId: 'site',
+      channelId: '100:1',
+      statusSyncEnabled: false,
+      labelToPost: { enabled: true },
+      externalWebhookExpiresAt: 'old',
+      externalWebhookRetryAt: 'old',
+    })
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ webhookRegistrationResult: [{ createdWebhookId: 42 }] })
+    )
+    const select = (channelId: string) =>
+      updateInstallation({ id: row.id, config: { channelId } }, undefined, ALL_PERMISSIONS)
+    await select('100:2')
+    expect(fetch).not.toHaveBeenCalled()
+    await select('200:2')
+    expect((await savedRow(row.id))?.config).toMatchObject({
+      externalWebhookId: '42',
+      statusSyncEnabled: false,
+    })
+    expect((await savedRow(row.id))?.config).not.toHaveProperty('externalWebhookExpiresAt')
+    expect((await savedRow(row.id))?.config).not.toHaveProperty('externalWebhookRetryAt')
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).webhooks).toEqual([
+      { jqlFilter: 'project = 200', events: ['jira:issue_updated', 'jira:issue_created'] },
+    ])
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1]![1]?.body))).toEqual({
+      webhookIds: [41],
+    })
+  })
+
+  it('moves a Linear team without reclaiming the working callback URL', async () => {
+    const original = 'https://tenant.example/api/integrations/linear/webhook'
+    const row = await seed('linear', 'token', {
+      ...hook,
+      channelId: 'first',
+      webhookCallbackUrl: original,
+    })
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ data: { webhookCreate: { success: true, webhook: { id: '42' } } } })
+    )
+    await updateInstallation(
+      { id: row.id, config: { channelId: 'second' } },
+      undefined,
+      ALL_PERMISSIONS
+    )
+    expect((await savedRow(row.id))?.config).toMatchObject({ externalWebhookId: '42' })
+    const input = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).variables.input
+    expect(input.teamId).toBe('second')
+    expect(input.url).not.toBe(original)
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1]![1]?.body)).variables.id).toBe('41')
+  })
+
+  it('moves the Trello hook on a board change but keeps it for another list on the same board', async () => {
+    const row = await seed('trello', 'token', {
+      ...hook,
+      apiKey: 'key',
+      boardId: 'one',
+      channelId: 'list',
+    })
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: '42' }))
+    const select = (boardId: string) =>
+      updateInstallation(
+        { id: row.id, config: { boardId, channelId: 'other' } },
+        undefined,
+        ALL_PERMISSIONS
+      )
+    await select('one')
+    expect(fetch).not.toHaveBeenCalled()
+    await select('two')
+    expect((await savedRow(row.id))?.config).toMatchObject({ externalWebhookId: '42' })
+    expect(new URL(String(vi.mocked(fetch).mock.calls[0]![0])).searchParams.get('idModel')).toBe(
+      'two'
+    )
+    expect(new URL(String(vi.mocked(fetch).mock.calls[1]![0])).pathname).toBe('/1/webhooks/41')
+  })
+
+  it.each(['github', 'asana', 'clickup', 'jira', 'linear', 'trello'])(
+    'removes the %s hook after disconnect commits, even if cleanup fails',
+    async (provider) => {
+      const credentials =
+        await import('@/lib/server/domains/platform-credentials/platform-credential.service')
+      vi.spyOn(credentials, 'getPlatformCredentials').mockResolvedValue({
+        clientId: 'client',
+        clientSecret: 'secret',
+      })
+      const row = await seed(provider, 'token', { ...repo, apiKey: 'key', cloudId: 'site' })
+      const insideTransaction: boolean[] = []
+      vi.mocked(fetch).mockImplementation(async () => {
+        insideTransaction.push(isInsideDbTransaction())
+        throw new Error('provider unavailable')
+      })
+      await disconnectInstallation({ id: row.id })
+      expect(await savedRow(row.id)).toBeUndefined()
+      expect(insideTransaction[0]).toBe(false)
+      const [cleanup, revoke] = requests()
+      if (provider === 'linear') {
+        expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).variables.id).toBe('41')
+      } else if (provider === 'jira') {
+        expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body))).toEqual({
+          webhookIds: [41],
+        })
+      } else {
+        expect(cleanup).toEqual(['DELETE', expect.stringMatching(/hooks?\/41$/)])
+      }
+      if (provider === 'github') {
+        expect(cleanup[1]).toBe('/repos/sample/old/hooks/41')
+        expect(revoke).toEqual(['DELETE', '/applications/client/token'])
+      }
+    }
+  )
+
   it.each([false, true])(
     'uses the GitHub inbox decision outside the provider transaction (%s)',
     async (inbox) => {
       const connection = await import('@/lib/server/domains/channel-accounts/github-connection')
       const lookup = vi.spyOn(connection, 'getLiveGitHubConnectionAccount')
-      if (inbox) {
-        const { teams, channelAccounts } = await import('@/lib/server/db')
-        const [team] = await testDb.insert(teams).values({ name: 'GitHub inbox' }).returning()
-        await testDb
-          .insert(channelAccounts)
-          .values({ owningTeamId: team!.id, channel: 'github', role: 'connection' })
-      }
+      if (inbox) await enableInbox()
       const { switchSync } = await import('../status-sync')
       const row = await seed('github', 'token', { channelId: 'acme/project' })
       vi.mocked(fetch).mockResolvedValue(Response.json({ id: 42 }, { status: 201 }))

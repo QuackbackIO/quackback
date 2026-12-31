@@ -4,6 +4,8 @@ import { ConflictError, NotFoundError } from '@/lib/shared/errors'
 import { db, integrations, integrationEventMappings, eq, and, sql } from '@/lib/server/db'
 import type { IntegrationId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
+import { afterCommit } from '@/lib/server/workspaces/after-commit'
+import { prepareWebhookMove, retireWebhook } from './destination-webhook'
 import { installationRevision } from './sync/identity'
 import type {
   UpdateIntegrationInput,
@@ -107,11 +109,19 @@ export async function updateInstallation(
 ) {
   const integrationId = data.id as IntegrationId
 
+  const destination = data.config?.channelId !== undefined || data.config?.boardId !== undefined
+  const webhook =
+    destination && data.config
+      ? await prepareWebhookMove(integrationId, data.config, expected)
+      : undefined
   const integration = await transaction(
     integrationId,
-    expected,
+    webhook?.revision ?? expected,
     async (tx, integration) => {
-      const move = data.enabled || data.config?.channelId !== undefined
+      const move =
+        data.enabled ||
+        data.config?.channelId !== undefined ||
+        (integration.integrationType === 'trello' && data.config?.boardId !== undefined)
       if (move) assertMayResumeSync(integration.config, permissions)
       await reviewDeliveries(
         tx,
@@ -131,6 +141,11 @@ export async function updateInstallation(
       if (data.config) {
         const existingConfig = (integration.config as Record<string, unknown>) || {}
         updates.config = { ...existingConfig, ...data.config }
+        if (webhook?.register) {
+          await webhook.register(updates.config)
+          const { finish } = webhook
+          await afterCommit(() => finish?.(true))
+        }
       }
 
       await tx.update(integrations).set(updates).where(eq(integrations.id, integrationId))
@@ -162,7 +177,10 @@ export async function updateInstallation(
       }
     },
     false
-  )
+  ).catch(async (error) => {
+    await webhook?.finish?.(false)
+    throw error
+  })
   await invalidate()
   return integration
 }
@@ -205,16 +223,24 @@ export async function disconnectInstallation(data: DeleteIntegrationInput, expec
         'INTEGRATION_RECONNECTED',
         'Integration was reconnected. Reload before disconnecting.'
       )
-    if (current.secrets && definition?.onDisconnect) {
-      try {
-        await definition.onDisconnect(
-          decryptSecrets(current.secrets),
-          (current.config ?? {}) as Record<string, unknown>,
-          credentials
-        )
-      } catch (err) {
-        log.error({ err, integration_type: current.integrationType }, 'onDisconnect failed')
+    const registration = definition?.webhookRegistration
+    const managed =
+      registration !== 'manual' && current.config.externalWebhookId ? registration : undefined
+    const secrets = current.secrets
+    if (secrets && (definition?.onDisconnect || managed)) {
+      const cleanup = async () => {
+        try {
+          const decrypted = decryptSecrets(secrets)
+          const token = decrypted.accessToken
+          if (managed && typeof token === 'string')
+            await retireWebhook(managed, token, current.config)
+          await definition?.onDisconnect?.(decrypted, current.config, credentials)
+        } catch (err) {
+          log.error({ err, integration_type: current.integrationType }, 'onDisconnect failed')
+        }
       }
+      if (managed) await afterCommit(cleanup)
+      else await cleanup()
     }
     const { unregisterInstall } = await import('@/lib/server/integrations/install-registry')
     await unregisterInstall(
