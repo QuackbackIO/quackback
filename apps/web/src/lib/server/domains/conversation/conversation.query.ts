@@ -2007,7 +2007,13 @@ export async function listConversationsForAgent(
   const page = hasMore ? rows.slice(0, limit) : rows
 
   if (page.length === 0) {
-    return { conversations: [], hasMore: false, nextCursor: null }
+    // The merged list may still have tickets to page through, so it needs these.
+    return {
+      conversations: [],
+      hasMore: false,
+      nextCursor: null,
+      ...(ordering && { movedIds }),
+    }
   }
 
   // Authors for all visitors + assigned agents in one batch.

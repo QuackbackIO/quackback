@@ -127,7 +127,8 @@ function fieldKey(order: FieldOrder, value: SQL) {
     case 'select':
       return sql`case when jsonb_typeof(${value})='string' then (${JSON.stringify(order.ranks)}::jsonb ->> ${text})::int end`
     default:
-      return sql`(case when jsonb_typeof(${value})='string' then lower(nullif(${text},'')) end) collate "C"`
+      // The cursor carries this key, so keep it short. The id settles longer ties.
+      return sql`(case when jsonb_typeof(${value})='string' then left(lower(nullif(${text},'')),200) end) collate "C"`
   }
 }
 

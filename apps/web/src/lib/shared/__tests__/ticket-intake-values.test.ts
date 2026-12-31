@@ -181,7 +181,7 @@ it('validates a single edit without coercing unrelated types or replacing clear 
 })
 
 it('keeps string options and answers compatible when an older editor drops the alias map', async () => {
-  const { ticketFormSchema } = await import('@/lib/shared/tickets')
+  const { ticketFormSchema } = await import('@/lib/shared/ticket-form')
   const legacy = [field({ key: 'tree', type: 'select', options: ['Oak'] })]
   const current = [{ ...legacy[0], options: ['Elm'], optionAliases: { Oak: 'Elm' } }]
   const oldEditor = ticketFormSchema.parse(current)

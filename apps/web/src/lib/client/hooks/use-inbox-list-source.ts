@@ -8,7 +8,7 @@
  * The loader keeps its own `usesUnifiedInboxList` call (server context, no
  * hooks available there), but reads the exact same predicate this hook does.
  */
-import type { InboxOrder } from '@/lib/shared/conversation/field-sort'
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { useMemo } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import type { CompanyId } from '@quackback/ids'
@@ -97,7 +97,8 @@ export function useInboxListSource({
   const countsFromToday = activeViewFilters?.rules.some(
     (rule) => 'operator' in rule && isDateOperator(rule.operator) && typeof rule.value === 'number'
   )
-  const connectedInterval = countsFromToday ? 5 * 60_000 : false
+  // A field value can also change without a ticket event, and turns overdue at midnight.
+  const connectedInterval = countsFromToday || isFieldSort(sort) ? 5 * 60_000 : false
 
   const { data: unifiedData, isLoading: unifiedLoading } = useQuery({
     ...inboxQueries.itemList(
