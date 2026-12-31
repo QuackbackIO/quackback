@@ -56,10 +56,10 @@ export async function snoozeDowntime(
   }
   function snooze(row: DowntimeRow | GroupDraftRow) {
     const active = principalId === null ? activePersonSnooze(row, now) : null
-    if (active && active.until >= until) return null
+    const later = active && active.until > until ? active.until : until
     return {
-      postAt: until,
-      snoozedUntil: until,
+      postAt: later,
+      snoozedUntil: later,
       snoozedBy: active?.by ?? principalId,
       postBlockedReason: null,
       updatedAt: now,
@@ -75,11 +75,9 @@ export async function snoozeDowntime(
       if (monitor?.visibility === 'hidden') return refusals.hidden()
       const held = heldForAPerson(downtime.postBlockedReason, monitor ? [monitor] : [])
       if (held) return refusals.held(held)
-      const values = snooze(downtime)
-      if (!values) return { ok: true as const }
       await tx
         .update(statusMonitorDowntimes)
-        .set(values)
+        .set(snooze(downtime))
         .where(eq(statusMonitorDowntimes.id, downtime.id))
       return { ok: true as const }
     },
@@ -93,9 +91,10 @@ export async function snoozeDowntime(
       const waiting = members.filter(isPending).map((m) => m.monitor)
       const held = heldForAPerson(draft.postBlockedReason, waiting)
       if (held) return refusals.held(held)
-      const values = snooze(draft)
-      if (!values) return { ok: true as const }
-      await tx.update(statusGroupDrafts).set(values).where(eq(statusGroupDrafts.id, draft.id))
+      await tx
+        .update(statusGroupDrafts)
+        .set(snooze(draft))
+        .where(eq(statusGroupDrafts.id, draft.id))
       return { ok: true as const }
     }
   )

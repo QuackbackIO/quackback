@@ -310,6 +310,50 @@ describe.skipIf(!available)('posting a monitor incident under races', { timeout:
     }
   )
 
+  it('a delayed Down never waits for a downtime while it holds the incident', async () => {
+    expect(await autoPostDowntime(downtimeId, new Date(), deps)).toBe('posted')
+    const [dt] = await db!
+      .select()
+      .from(statusMonitorDowntimes)
+      .where(eq(statusMonitorDowntimes.id, downtimeId))
+    const [run] = await db!
+      .insert(workflowRuns)
+      .values({ workflowId: createId('workflow') as WorkflowId })
+      .returning()
+    const confirmedAt = dt.confirmedAt!
+    const trigger = statusEventToWorkflowTrigger({
+      type: 'status.monitor_down',
+      timestamp: confirmedAt.toISOString(),
+      data: { componentId: monitor, downtimeId, confirmedAt: confirmedAt.toISOString() },
+    } as unknown as EventData)!
+    let publication: ReturnType<typeof publishCurrentUpdate> | undefined
+    try {
+      await holder!.transaction(async (tx) => {
+        // A recovery takes the downtime first, then its incident.
+        await tx
+          .select()
+          .from(statusMonitorDowntimes)
+          .where(eq(statusMonitorDowntimes.id, downtimeId))
+          .for('update')
+        publication = publishCurrentUpdate(
+          run,
+          0,
+          trigger,
+          { id: downtimeId, componentId: monitor, confirmedAt },
+          { status: 'identified', body: 'Found the cause.', notifySubscribers: false }
+        )
+        const settled = publication.then(
+          () => true,
+          () => true
+        )
+        const waited = new Promise((resolve) => setTimeout(() => resolve('blocked'), 5_000))
+        expect(await Promise.race([settled, waited])).toBe(true)
+      })
+    } finally {
+      await publication?.catch(() => {})
+    }
+  })
+
   it("a person's Post racing a sweep posts once", async () => {
     const results = await queuedBehindMonitorLock(monitor, () => [
       autoPostDowntime(downtimeId, new Date(), deps),

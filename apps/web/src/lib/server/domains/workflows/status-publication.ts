@@ -87,7 +87,8 @@ export async function publishCurrentUpdate(
       input,
       { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
       async (incident) => {
-        // Like Send again, lock the incident before its downtime.
+        // Look again under the incident lock. Locking the downtime here could
+        // deadlock with a recovery, which takes the two in the other order.
         if (outage) {
           const [row] = await tx
             .select({
@@ -96,7 +97,6 @@ export async function publishCurrentUpdate(
             })
             .from(statusMonitorDowntimes)
             .where(outage)
-            .for('share')
           if (row?.incidentId !== id) throw new Error('The incident is not posted')
           if (!target) {
             // A resumed downtime can rejoin the same incident without a timeline update.

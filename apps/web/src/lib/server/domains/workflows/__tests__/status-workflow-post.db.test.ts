@@ -18,6 +18,7 @@ import { toUuid } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   eq,
+  statusGroupDrafts,
   inArray,
   sql,
   statusComponents,
@@ -157,13 +158,14 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
   })
 
   it.each([
-    [false, 5],
-    [true, 5],
-    [false, 60],
-    [true, 60],
+    [false, 5, false],
+    [true, 5, false],
+    [false, 60, false],
+    [true, 60, false],
+    [true, 60, true],
   ] as const)(
-    'keeps the later snooze and the teammate’s name (group: %s, minutes: %s)',
-    async (group, minutes) => {
+    'keeps the later snooze and the teammate’s name (group: %s, minutes: %s, deadline moved: %s)',
+    async (group, minutes, moved) => {
       if (group) await groupMonitors()
       const wf = await addStatusWorkflow('status.monitor_down', [
         { type: 'snooze_status_incident', minutes: 30 },
@@ -174,6 +176,13 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
       expect(await snoozeDowntime(dt.id, teammate, new Date(now + minutes * 60_000))).toEqual({
         ok: true,
       })
+      // Another monitor joining a posted group makes its draft due at once.
+      if (moved) {
+        await testDb
+          .update(statusGroupDrafts)
+          .set({ postAt: new Date(now) })
+          .where(eq(statusGroupDrafts.id, dt.groupDraftId!))
+      }
       await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
       const row = dt.groupDraftId ? await draftOf(dt.groupDraftId) : await downtime(dt.id)
       expect(row.snoozedBy).toBe(teammate)
