@@ -12,6 +12,8 @@ A blocked teammate, a paused seat or missing access still causes an assignment f
 
 ## Will a reminder still go out after Pause?
 
+When you resume a workflow, it goes live even if a reachable step still needs a choice, and you can open it from the warning to finish setup.
+
 Suppose a reminder is due at noon. The worker checks whether the workflow is live when it claims the timer and again on retry.
 
 | What happened                                                             | What to expect                                                                                                                                   |

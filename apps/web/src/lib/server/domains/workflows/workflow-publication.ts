@@ -5,18 +5,13 @@ import {
   type Database,
   type Workflow,
 } from '@/lib/server/db'
-import { HANDOFF_REASON_ATTRIBUTE } from '@/lib/shared/conversation/types'
 import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
-  NEEDS_SETUP_POLICY,
-  NEEDS_SETUP_TAG,
-  NEEDS_SETUP_TEAM,
+  missingActionChoice,
+  blankTemplateSelect,
 } from '@/lib/shared/workflows/template-references'
-import {
-  ATTRIBUTE_FIELD_PREFIX,
-  type WorkflowCondition,
-} from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowCondition } from '@/lib/shared/workflows/condition.evaluator'
 import {
   possibleSuccessorIds,
   type WorkflowGraph,
@@ -24,16 +19,26 @@ import {
 } from '@/lib/shared/workflows/graph'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
 
-const templateSelects = new Map([
-  ['issue_type', 'Issue type'],
-  [HANDOFF_REASON_ATTRIBUTE.key, HANDOFF_REASON_ATTRIBUTE.label],
-  ['urgency', 'Urgency'],
-  ['sentiment', 'Sentiment'],
-])
+const choiceMessages = {
+  assign_team: 'Choose a team for each assignment.',
+  apply_sla: 'Choose an SLA policy for each deadline.',
+  add_tag: 'Choose a tag for each tag action.',
+  remove_tag: 'Choose a tag for each tag action.',
+  attribute: 'Choose where to save each answer.',
+}
 
-// Check only when making a graph live. Drafts and saved versions must keep
-// accepting unfinished templates, including ones saved before this check.
-export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Database, 'select'>) {
+export type TemplateIssue =
+  | { code: 'WORKFLOW_SETUP_REQUIRED'; choice: keyof typeof choiceMessages; message: string }
+  | { code: 'WORKFLOW_OPTION_REQUIRED'; values: { field: string }; message: string }
+
+function missingChoice(choice: keyof typeof choiceMessages): TemplateIssue {
+  return { code: 'WORKFLOW_SETUP_REQUIRED', choice, message: choiceMessages[choice] }
+}
+
+export async function findTemplateIssue(
+  graph: Workflow['graph'],
+  tx: Pick<Database, 'select'>
+): Promise<TemplateIssue | undefined> {
   const { nodes, edges } = (graph ?? {}) as Partial<ValidatedWorkflowGraph>
   if (!Array.isArray(nodes) || !Array.isArray(edges)) return
 
@@ -56,13 +61,8 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   // audiences and the {} default path in older graphs unchanged.
   const blank = new Map<string, string>()
   function checkChoice(condition: WorkflowCondition) {
-    if (!condition || typeof condition !== 'object' || !('field' in condition)) return
-    if (condition.op !== 'eq' || condition.value !== '' || typeof condition.field !== 'string')
-      return
-    if (!condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return
-    const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
-    const label = templateSelects.get(key)
-    if (label) blank.set(key, label)
+    const select = blankTemplateSelect(condition)
+    if (select) blank.set(select.key, select.label)
   }
 
   let checkAttribute = false
@@ -72,22 +72,8 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
       for (const path of node.branches) if (path && !path.otherwise) checkChoice(path.condition)
     }
     if (node.type === 'action' && node.action) {
-      const action = node.action
-      if (action.type === 'assign_team' && action.teamId === NEEDS_SETUP_TEAM) {
-        throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose a team for each assignment.')
-      }
-      if (action.type === 'apply_sla' && action.policyId === NEEDS_SETUP_POLICY) {
-        throw new ValidationError(
-          'WORKFLOW_SETUP_REQUIRED',
-          'Choose an SLA policy for each deadline.'
-        )
-      }
-      if (
-        (action.type === 'add_tag' || action.type === 'remove_tag') &&
-        action.tagId === NEEDS_SETUP_TAG
-      ) {
-        throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose a tag for each tag action.')
-      }
+      const choice = missingActionChoice(node.action)
+      if (choice) return missingChoice(choice)
     }
     if (
       (node.type === 'collect_data' || node.type === 'collect_reply') &&
@@ -110,13 +96,11 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
     for (const [key, label] of blank) {
       const field = definitions.find((row) => row.key === key)
       if (field && field.fieldType !== 'select') continue
-      throw withRefusalValues(
-        new ValidationError(
-          'WORKFLOW_OPTION_REQUIRED',
-          `Choose an option for ${label} or use “is empty”.`
-        ),
-        { field: label }
-      )
+      return {
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        message: `Choose an option for ${label} or use “is empty”.`,
+        values: { field: label },
+      }
     }
   }
 
@@ -128,8 +112,13 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
       .from(conversationAttributeDefinitions)
       .where(eq(conversationAttributeDefinitions.key, NEEDS_SETUP_ATTRIBUTE))
       .limit(1)
-    if (!existing) {
-      throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose where to save each answer.')
-    }
+    if (!existing) return missingChoice('attribute')
   }
+}
+
+export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Database, 'select'>) {
+  const issue = await findTemplateIssue(graph, tx)
+  if (!issue) return
+  const error = new ValidationError(issue.code, issue.message)
+  throw issue.code === 'WORKFLOW_OPTION_REQUIRED' ? withRefusalValues(error, issue.values) : error
 }

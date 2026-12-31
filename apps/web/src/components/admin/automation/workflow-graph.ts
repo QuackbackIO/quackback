@@ -10,7 +10,12 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
-import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
+import {
+  NEEDS_SETUP_PREFIX,
+  NEEDS_SETUP_ATTRIBUTE,
+  blankTemplateSelect,
+  missingActionChoice,
+} from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
   MAX_FREQUENCY_CAP_COUNT,
@@ -3864,6 +3869,7 @@ function inspectSetup(
 ) {
   let branchOptions = 0
   let incompleteBranches = 0
+  let templateChoices = 0
   const issues = new Map<string, MessageDescriptor>()
   const addresses = triggerSettings?.addresses
   if (disconnected(triggerSettings?.audience, addresses)) {
@@ -3877,12 +3883,14 @@ function inspectSetup(
       if (workflowClass !== 'customer_facing' && PARKING_BLOCK_KINDS.has(step.kind)) {
         issues.set(step.id, STEP_ISSUE_MESSAGES.classRestricted)
       } else if (step.kind === 'action') {
+        if (missingActionChoice(step.action)) templateChoices++
         const message = actionIssue(step.action)
         if (message) issues.set(step.id, message)
       } else if (step.kind === 'condition') {
         if (disconnected(step.condition, addresses)) {
           issues.set(step.id, R.removed)
         } else if (conditionNeedsSetup(step.condition)) {
+          if (blankTemplateSelect(step.condition)) templateChoices++
           issues.set(step.id, STEP_ISSUE_MESSAGES.conditionValue)
         }
       } else if (step.kind === 'branch') {
@@ -3894,6 +3902,9 @@ function inspectSetup(
               .length
           : 1
         if (missing) {
+          templateChoices += step.paths.filter(
+            (path) => !path.otherwise && blankTemplateSelect(path.condition)
+          ).length
           branchOptions += missing
           incompleteBranches++
           issues.set(step.id, pathIssues.find(Boolean) ?? STEP_ISSUE_MESSAGES.branchValue)
@@ -3904,6 +3915,12 @@ function inspectSetup(
           issues.set(step.id, STEP_ISSUE_MESSAGES.disableComposer)
         }
       } else {
+        if (
+          (step.kind === 'collect_data' || step.kind === 'collect_reply') &&
+          step.attributeKey === NEEDS_SETUP_ATTRIBUTE &&
+          !isBlockBodyEmpty(step.body)
+        )
+          templateChoices++
         const message = blockStepIssue(step)
         if (message) issues.set(step.id, message)
       }
@@ -3914,7 +3931,10 @@ function inspectSetup(
   walk(tree.steps)
   // Each unfinished condition is a separate thing to fix, even when the
   // canvas shows just one warning on their shared branch card.
-  return { issues, branchOptions, other: issues.size - incompleteBranches }
+  const other = issues.size - incompleteBranches
+  // Resume may skip template choices, but no other setup checks.
+  const templateOnly = templateChoices > 0 && templateChoices === branchOptions + other
+  return { issues, branchOptions, other, templateOnly }
 }
 
 export function collectStepIssues(...args: Parameters<typeof inspectSetup>) {
@@ -3922,8 +3942,8 @@ export function collectStepIssues(...args: Parameters<typeof inspectSetup>) {
 }
 
 export function countSetupIssues(...args: Parameters<typeof inspectSetup>) {
-  const { branchOptions, other } = inspectSetup(...args)
-  return { branchOptions, other }
+  const { branchOptions, other, templateOnly } = inspectSetup(...args)
+  return { branchOptions, other, templateOnly }
 }
 
 /** A condition alone (or an empty split) can never do any work. */
@@ -3936,6 +3956,7 @@ export function hasWorkflowActions(steps: TreeStep[]): boolean {
 }
 
 export interface DraftIssues {
+  templateOnly?: boolean
   count: number
   ids: ReadonlySet<string>
   firstId: string | null
@@ -3972,12 +3993,13 @@ export function draftIssues(
   }
   const {
     issues: stepIssues,
+    templateOnly,
     branchOptions,
     other,
   } = inspectSetup(draft.tree, workflowClass, triggerSettings)
   const ids = new Set(stepIssues.keys())
   const [firstId = null] = ids
-  return { count: branchOptions + other, ids, firstId, blocking: null }
+  return { count: branchOptions + other, ids, firstId, blocking: null, templateOnly }
 }
 
 // ---------------------------------------------------------------------------

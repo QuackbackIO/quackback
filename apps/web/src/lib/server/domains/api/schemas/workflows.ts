@@ -64,7 +64,22 @@ resource('/workflows/{workflowId}/status', 'Workflows', {
     summary: 'Set a workflow to draft, live or paused',
     body: workflowStatus,
     errors: revisionErrors,
-    data: workflow,
+    data: workflow.extend({
+      resumeWarning: z
+        .union([
+          z.object({
+            code: z.literal('WORKFLOW_SETUP_REQUIRED'),
+            choice: z.enum(['assign_team', 'apply_sla', 'add_tag', 'remove_tag', 'attribute']),
+            message: z.string(),
+          }),
+          z.object({
+            code: z.literal('WORKFLOW_OPTION_REQUIRED'),
+            values: z.object({ field: z.string() }),
+            message: z.string(),
+          }),
+        ])
+        .optional(),
+    }),
   },
 })
 resource('/workflows/order', 'Workflows', {

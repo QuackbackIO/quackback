@@ -11,6 +11,7 @@ import { toastError } from '@/lib/client/error-notice'
 import { isRevisionConflict } from '@/lib/client/autosave'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { useUpdateWorkflow, useSetWorkflowStatus } from '@/lib/client/mutations/workflows'
+import { showResumeWarning } from '../workflow-resume-warning'
 import { useEntityLabels } from './entities'
 import type { BuilderSelection } from './types'
 import { BUILDER_TOAST_MESSAGES as TOAST } from './builder-messages'
@@ -293,9 +294,10 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     [intl, tree, triggerLabelText, stepIssues, labels]
   )
   const empty = tree ? !hasWorkflowActions(tree.steps) : false
-  const complete = !issues.blocking && issues.count === 0 && !empty
-  const checkingRecipients = complete && needsMail && recipients.isPending
-  const canGoLive = complete && (!needsMail || !!recipients.data)
+  const resuming = status === 'paused' && issues.templateOnly === true
+  const ready = !issues.blocking && (issues.count === 0 || resuming) && !empty
+  const checkingRecipients = ready && needsMail && recipients.isPending
+  const canGoLive = ready && (!needsMail || !!recipients.data)
   function jumpToIssue() {
     if (!tree) {
       setEditorMode('visual')
@@ -348,7 +350,10 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     statusMutation.mutate(
       { id: workflow.id, status: next, revision: expected },
       {
-        onSuccess: (row) => setRevision({ updatedAt: row.updatedAt, status: row.status }),
+        onSuccess: (row) => {
+          setRevision({ updatedAt: row.updatedAt, status: row.status })
+          showResumeWarning(intl, row, jumpToIssue)
+        },
         onError: (err) => showFailure(err, TOAST.statusFailed),
         onSettled: () => {
           locked.current = false

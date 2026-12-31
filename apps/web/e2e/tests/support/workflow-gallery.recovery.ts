@@ -27,7 +27,7 @@ import {
 } from '../../support/routing'
 import { callFn, createSlaPolicy, fnOk, uuidOf } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
-import { waitForHydration } from '../../utils/helpers'
+import { waitForHydration, waitForToast } from '../../utils/helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(() => app.setup())
@@ -316,7 +316,7 @@ for (const missing of ['team', 'issue type'] as const) {
   })
 }
 
-test('an unfinished version can be restored while paused and completed before reactivation', async ({
+test('a version restored while paused warns on resume until setup is complete', async ({
   request,
   browser,
   playwright,
@@ -368,19 +368,29 @@ test('an unfinished version can be restored while paused and completed before re
       expect(unfinished.graph).toEqual(draft.graph)
       expect(unfinished.status).toBe('paused')
       const page = await browser.newPage({ storageState: await api.storageState() })
-      const warning = page.getByRole('button', { name: /^Finish setup/ })
+      const activate = page.getByRole('button', { name: 'Set live', exact: true })
       let restored: WorkflowDTO
       try {
         await page.goto('/admin/settings/workflows/' + id, { waitUntil: 'domcontentloaded' })
-        await waitForHydration(warning)
+        await waitForHydration(activate)
+        await activate.click()
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Set live' }).click()
+        const warning = await waitForToast(page, 'Choose a team for each assignment.')
+        await expect(warning).toContainText('Live')
+        const active = await readWorkflow(api, id)
+        expect(active.status).toBe('live')
+        const pausedAgain = await fnOk<WorkflowDTO>(api, 'setWorkflowStatusFn', {
+          id,
+          status: 'paused',
+          revision: revision(active),
+        })
         restored = await fnOk<WorkflowDTO>(
           api,
           'restoreWorkflowVersionFn',
-          restore(complete.id, unfinished)
+          restore(complete.id, pausedAgain)
         )
         await page.reload({ waitUntil: 'domcontentloaded' })
-        await waitForHydration(page.getByRole('button', { name: 'Set live', exact: true }))
-        await expect(warning).toHaveCount(0)
+        await waitForHydration(activate)
       } finally {
         await page.close()
       }
@@ -389,6 +399,7 @@ test('an unfinished version can be restored while paused and completed before re
         status: 'live',
         revision: revision(restored),
       })
+      expect(resumed).not.toHaveProperty('resumeWarning')
       expect(resumed.class).toBe(draft.class)
       expect(resumed.graph).toEqual(saved.graph)
 
