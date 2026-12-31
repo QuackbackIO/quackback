@@ -54,7 +54,6 @@ import { judgeSectionDomainProbe, type SectionDomainCheck } from './section-doma
 import {
   getSectionDomains,
   readHostingIfSetUp,
-  readStoredSectionDomains,
   writeSectionDomains,
 } from './section-domains.service'
 import {
@@ -249,21 +248,18 @@ export async function watchSectionDomains(
   )
   result.checked = verified.length
 
-  // Read again just before writing, so the window for an admin's edit is the
-  // write itself, not the seconds the checks took.
-  // As stored, so an entry hidden as the primary domain's is kept.
-  const current = await readStoredSectionDomains('fresh')
-  const next: SectionDomainMap = { ...current }
+  if (!decisions.some(({ decision }) => decision)) return result
   const changed: { section: PortalSection; entry: SectionDomain; decision: Decision }[] = []
-  for (const { section, entry, decision } of decisions) {
-    if (!decision) continue
-    // Still the entry that was judged: an admin's change since then wins.
-    if (!same(current[section], entry)) continue
-    next[section] = decision.next
-    changed.push({ section, entry, decision })
-  }
-  if (changed.length === 0) return result
-  await writeSectionDomains(next, hosting)
+  await writeSectionDomains(hosting, (current) => {
+    const next: SectionDomainMap = { ...current }
+    for (const { section, entry, decision } of decisions) {
+      // An admin's change since the check wins.
+      if (!decision || !same(current[section], entry)) continue
+      next[section] = decision.next
+      changed.push({ section, entry, decision })
+    }
+    return changed.length ? next : null
+  })
 
   for (const { section, entry, decision } of changed) {
     const hostname = entry.hostname

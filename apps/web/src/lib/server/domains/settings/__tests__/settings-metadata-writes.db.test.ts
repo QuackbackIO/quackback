@@ -36,6 +36,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   ),
 }))
 
+vi.mock('@/lib/server/domains/domain-proof/ensure-domain', () => ({
+  ensureDomainForCustomDomain: async () => {},
+}))
+vi.mock('@/lib/server/domains/domain-proof/reachability-probe', () => ({
+  probeCustomDomain: async () => ({
+    status: { dnsResolved: true, instanceReachable: true, verified: true },
+    dns: 'resolved',
+    instance: 'ok',
+  }),
+}))
+
 const cache = vi.hoisted(() => ({ del: vi.fn(async (..._keys: string[]) => {}) }))
 
 vi.mock('@/lib/server/cache', async (importOriginal) => ({
@@ -52,7 +63,10 @@ import { CACHE_KEYS } from '@/lib/server/cache'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { InternalError } from '@/lib/shared/errors'
 import { writeMetadataKey } from '../settings.helpers'
-import { updateFeatureFlags } from '../settings.service'
+import { setSectionDomain, verifySectionDomain } from '../section-domains.service'
+import { watchSectionDomains } from '../section-domains-watch'
+import { updateFeatureFlags, updateHelpCenterLocaleChrome } from '../settings.service'
+import { DEFAULT_TICKET_STAGE_LABELS, setStageLabels } from '../settings.tickets'
 
 let admin: postgres.Sql | null = null
 let pool: postgres.Sql | null = null
@@ -193,7 +207,31 @@ describe.skipIf(!available)('settings.metadata writes', () => {
     cache.del.mockClear()
   })
 
+  it('keeps saved ticket stage labels and fills missing labels from defaults', async () => {
+    await seed(JSON.stringify({ ticketStageLabels: { received: 'New' } }))
+
+    const labels = await setStageLabels({ resolved: 'Done' })
+
+    expect(labels).toEqual({ ...DEFAULT_TICKET_STAGE_LABELS, received: 'New', resolved: 'Done' })
+    expect((await storedBag()).ticketStageLabels).toEqual(labels)
+  })
+
   describe('concurrent writers', () => {
+    it('keeps both ticket stage labels when two fields are saved at once', async () => {
+      await seed(null)
+
+      await behindHeldRow([
+        () => setStageLabels({ received: 'New' }),
+        () => setStageLabels({ resolved: 'Done' }),
+      ])
+
+      expect((await storedBag()).ticketStageLabels).toEqual({
+        ...DEFAULT_TICKET_STAGE_LABELS,
+        received: 'New',
+        resolved: 'Done',
+      })
+    })
+
     it('keeps both keys when two writers change different keys at once', async () => {
       await seed(JSON.stringify({ instanceId: 'inst_1' }))
 
@@ -322,5 +360,93 @@ describe.skipIf(!available)('settings.metadata writes', () => {
       instanceId: 'inst_1',
       emailAutoAck: { enabled: true },
     })
+  })
+})
+
+describe.skipIf(!available)('partial settings saves', () => {
+  it('keeps two texts saved together for the same help center language', async () => {
+    await seed(null)
+    const locales = {
+      additional: ['de'],
+      chrome: { de: { homepageTitle: 'Hilfe', homepageDescription: '', searchPlaceholder: '' } },
+    }
+    await db.update(settings).set({ helpCenterConfig: JSON.stringify({ locales }) })
+
+    await behindHeldRow([
+      () => updateHelpCenterLocaleChrome({ locale: 'de', chrome: { homepageTitle: 'Start' } }),
+      () => updateHelpCenterLocaleChrome({ locale: 'de', chrome: { searchPlaceholder: 'Suche' } }),
+    ])
+
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.helpCenterConfig ?? '{}').locales.chrome.de).toMatchObject({
+      homepageTitle: 'Start',
+      searchPlaceholder: 'Suche',
+    })
+  })
+
+  it('keeps both section domains when saved at once', async () => {
+    await seed(null)
+
+    const results = await behindHeldRow([
+      () => setSectionDomain('help', 'help.example.org'),
+      () => setSectionDomain('status', 'status.example.org'),
+    ])
+
+    expect(results.map((result) => result.ok)).toEqual([true, true])
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.portalConfig ?? '{}').sectionDomains).toMatchObject({
+      help: { hostname: 'help.example.org' },
+      status: { hostname: 'status.example.org' },
+    })
+    expect(JSON.parse(row.helpCenterConfig ?? '{}').domain.domain).toBe('help.example.org')
+  })
+
+  it('keeps a section added while clearing another', async () => {
+    await seed(null)
+    await setSectionDomain('help', 'help.example.org')
+
+    await behindHeldRow([
+      () => setSectionDomain('help', null),
+      () => setSectionDomain('status', 'status.example.org'),
+    ])
+
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.portalConfig ?? '{}').sectionDomains).toEqual({
+      status: { hostname: 'status.example.org', verifiedAt: null },
+    })
+  })
+
+  it('allows only one section to claim the same domain at once', async () => {
+    await seed(null)
+
+    const results = await behindHeldRow([
+      () => setSectionDomain('help', 'shared.example.org'),
+      () => setSectionDomain('status', 'shared.example.org'),
+    ])
+
+    expect(results.filter((result) => !result.ok)).toMatchObject([{ code: 'SECTION_DOMAIN_TAKEN' }])
+  })
+
+  it.each(['verify', 'watch'])('keeps a domain changed while %s waits to save', async (check) => {
+    await seed(null)
+    const help = {
+      hostname: 'help.example.org',
+      verifiedAt: '2026-01-01T00:00:00.000Z',
+      missedAt: '2026-01-02T00:00:00.000Z',
+    }
+    await db.update(settings).set({ portalConfig: JSON.stringify({ sectionDomains: { help } }) })
+    const replacement = { hostname: 'new.example.org', verifiedAt: null }
+
+    await behindHeldRow<unknown>(
+      [() => (check === 'verify' ? verifySectionDomain('help') : watchSectionDomains())],
+      async (tx) => {
+        await tx.update(settings).set({
+          portalConfig: JSON.stringify({ sectionDomains: { help: replacement } }),
+        })
+      }
+    )
+
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.portalConfig ?? '{}').sectionDomains.help).toEqual(replacement)
   })
 })
