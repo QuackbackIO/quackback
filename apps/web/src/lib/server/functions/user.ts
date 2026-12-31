@@ -10,9 +10,12 @@ import {
   user,
   principal,
   posts,
+  workflows,
+  sql,
   postVotes,
   postComments,
   eq,
+  inArray,
   and,
   isNull,
   count,
@@ -91,6 +94,7 @@ export interface NotificationPreferences {
   emailNewComment: boolean
   emailMuted: boolean
   matrix?: NotificationMatrix
+  workflows?: { id: string; name: string }[]
 }
 
 // ============================================
@@ -236,7 +240,27 @@ export const getNotificationPreferencesFn = createServerFn({ method: 'GET' }).ha
   async (): Promise<NotificationPreferences> => {
     log.debug('get notification preferences')
     const principalId = await requirePrincipalId()
-    const preferences = await getNotificationPreferences(principalId)
+    const preferences: NotificationPreferences = await getNotificationPreferences(principalId)
+    const rows = await db
+      .select({ id: workflows.id, name: workflows.name })
+      .from(workflows)
+      .innerJoin(
+        principal,
+        and(
+          eq(principal.id, principalId),
+          eq(principal.type, 'user'),
+          inArray(principal.role, ['admin', 'member'])
+        )
+      )
+      .where(
+        and(
+          isNull(workflows.deletedAt),
+          eq(workflows.status, 'live'),
+          sql`${workflows.graph} @> '{"nodes":[{"action":{"type":"notify_teammates"}}]}'::jsonb`
+        )
+      )
+      .orderBy(workflows.name)
+    if (rows.length) preferences.workflows = rows
     log.debug('notification preferences fetched')
     return preferences
   }

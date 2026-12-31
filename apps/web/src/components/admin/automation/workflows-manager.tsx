@@ -436,8 +436,17 @@ export function WorkflowsManager({
   const createFromTemplate = (template: WorkflowTemplate) => {
     setCreation(null)
     refuseOr(() => {
+      const graph = structuredClone(template.payload.graph)
+      for (const node of graph.nodes) {
+        if (
+          template.notificationMessage &&
+          node.type === 'action' &&
+          node.action.type === 'notify_teammates'
+        )
+          node.action.message = intl.formatMessage(template.notificationMessage)
+      }
       create.mutate(
-        { ...template.payload, name: intl.formatMessage(template.title) },
+        { ...template.payload, graph, name: intl.formatMessage(template.title) },
         {
           onSuccess: (wf) => goToBuilder(wf.id),
           onError: (error) => {
@@ -805,6 +814,8 @@ function rowSetup(workflow: WorkflowDTO): { branchOptions: number; other: number
     workflow.class,
     audience && typeof audience === 'object' ? { audience: audience as GraphCondition } : undefined
   )
+  if (workflow.triggerType === 'date.reached' && !workflow.triggerSettings?.dateField)
+    counts.other++
   if (!counts.branchOptions && !counts.other && !hasWorkflowActions(tree.value.steps))
     counts.other++
   return counts

@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { AUTOSAVE } from '@/lib/client/autosave'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ArchiveBoxIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
@@ -101,17 +103,22 @@ export function NotificationItem({
 
   if (target) {
     return (
-      <Link
-        to={target.to}
-        params={target.params}
-        search={target.search}
-        hash={target.hash}
-        onClick={handleClick}
-        className={cn(rowClassName, FOCUS_RING_CLASS)}
-        style={style}
-      >
-        {content}
-      </Link>
+      <>
+        <Link
+          to={target.to}
+          params={target.params}
+          search={target.search}
+          hash={target.hash}
+          onClick={handleClick}
+          className={cn(rowClassName, FOCUS_RING_CLASS)}
+          style={style}
+        >
+          {content}
+        </Link>
+        {notification.workflowId && (
+          <WorkflowMute id={notification.workflowId} muted={!!notification.workflowMuted} />
+        )}
+      </>
     )
   }
 
@@ -138,6 +145,43 @@ export function NotificationItem({
     <div className={rowClassName} style={style}>
       {content}
     </div>
+  )
+}
+
+function WorkflowMute({ id, muted }: { id: string; muted: boolean }) {
+  const intl = useIntl()
+  const [off, setOff] = useState(muted)
+  const save = useMutation({
+    meta: AUTOSAVE,
+    mutationFn: async (mute: boolean) => {
+      const { getNotificationPreferencesFn, updateNotificationPreferencesFn } =
+        await import('@/lib/server/functions/user')
+      const matrix = { ...(await getNotificationPreferencesFn()).matrix }
+      if (mute) matrix['workflow:' + id] = { inApp: false, email: false }
+      else delete matrix['workflow:' + id]
+      await updateNotificationPreferencesFn({ data: { matrix } })
+    },
+    onSuccess: (_, mute) => setOff(mute),
+  })
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={save.isPending}
+      className="mb-1 ml-12 text-xs text-muted-foreground"
+      onClick={() => save.mutate(!off)}
+    >
+      {off
+        ? intl.formatMessage({
+            id: 'admin.shell.notifications.unmuteWorkflow',
+            defaultMessage: 'Unmute workflow',
+          })
+        : intl.formatMessage({
+            id: 'admin.shell.notifications.muteWorkflow',
+            defaultMessage: 'Mute workflow',
+          })}
+    </Button>
   )
 }
 

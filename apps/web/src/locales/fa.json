@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "مهلت انتظار برای پاسخ عامل هوش مصنوعی به پایان رسید",
   "admin.automation.runs.event.sendMessage": "ارسال پیام",
   "admin.automation.runs.event.saveRating": "ذخیره امتیاز",
-  "admin.automation.runs.event.alreadyNotified": "اعلان‌های تکراری نادیده گرفته شدند"
+  "admin.automation.runs.event.alreadyNotified": "اعلان‌های تکراری نادیده گرفته شدند",
+  "admin.automation.graph.notifyAssignee": "مسئول و در نبود او تیم",
+  "admin.automation.graph.chooseDate": "یک فیلد تاریخ انتخاب کنید",
+  "admin.automation.templates.tomorrow": "سررسید فرداست",
+  "admin.automation.templates.overdue": "از موعد گذشته",
+  "admin.automation.templates.remindDate": "یادآوری پیش از تاریخ",
+  "admin.automation.templates.escalateDate": "ارجاع به سطح بالاتر پس از تاریخ",
+  "admin.automation.templates.escalateThen": "اطلاع به مسئول و افزایش اولویت",
+  "admin.automation.runs.event.notificationLimit": "سقف اعلان‌ها پر شد",
+  "admin.automation.runs.event.notificationEmpty": "اعلانی ارسال نشد",
+  "admin.automation.runs.event.notified": "به همکاران اطلاع داده شد",
+  "email.mention.workflow": "اعلان گردش کار",
+  "portal.settings.notifications.workflowDescription": "یک گردش کار به شما اطلاع می‌دهد",
+  "admin.shell.notifications.muteWorkflow": "بی‌صدا کردن گردش کار",
+  "admin.shell.notifications.unmuteWorkflow": "فعال کردن اعلان‌های گردش کار",
+  "admin.settings.workspace.email.rows.workflowNotification": "اعلان گردش کار",
+  "portal.settings.notifications.workflow": "اعلان گردش کار",
+  "portal.settings.notifications.workflows": "گردش‌های کار"
 }

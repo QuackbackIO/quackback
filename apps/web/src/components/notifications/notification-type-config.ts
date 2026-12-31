@@ -24,6 +24,11 @@ export interface NotificationTypeConfig {
 // indigo separates ticket stage changes from violet ticket assignment and blue post status
 // changes; yellow marks AI-assistant handoffs as high-signal.
 export const notificationTypeConfigs: Record<NotificationType, NotificationTypeConfig> = {
+  workflow_notification: {
+    icon: BellIcon,
+    iconClass: 'text-muted-foreground',
+    bgClass: 'bg-muted',
+  },
   post_status_changed: {
     icon: CheckCircleIcon,
     iconClass: 'text-blue-500',

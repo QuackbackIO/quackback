@@ -46,6 +46,9 @@ const ticketUpdates =
 const setField =
   'The set_field action uses field workspace.<key> or ticket_type.<typeId>.<key>. Use value.kind fixed with value.value, days with value.days (0 to 3650 from today), copy with value.field, or clear. Copies require matching types and option IDs. Empty sources and missing or mismatched tickets are skipped. Internal fields cannot be copied to customer-visible fields.'
 
+const notifyTeammates =
+  'The notify_teammates action requires conversation.note and message (1 to 500 characters, with workflow variables). Combine assignee: true (assigned team if unassigned), teamId and principalIds. Only teammates who can open the item receive it, once each, subject to preferences. Steps exceeding 25 recipients or 100 deliveries per workflow in a rolling hour are skipped.'
+
 const dateReached =
   'The date.reached trigger uses triggerSettings.dateField (workspace.<key> or ticket_type.<typeId>.<key>) and dateDays (-3650 to 3650, default 0). Negative days run before the date, positive days after. Runs once per date at 09:00 in the office hours time zone, UTC by default. Tickets need a linked conversation.'
 
@@ -56,7 +59,7 @@ resource('/workflows', 'Workflows', {
   get: { summary: 'List workflow summaries by priority', data: z.array(workflow) },
   post: {
     summary: 'Create a draft workflow',
-    description: [dateRules, ticketUpdates, setField, dateReached].join(' '),
+    description: [dateRules, ticketUpdates, setField, notifyTeammates, dateReached].join(' '),
     body: workflowCreate,
     created: true,
     data: workflow,
@@ -71,7 +74,7 @@ resource('/workflows/{workflowId}', 'Workflows', {
   },
   patch: {
     summary: 'Edit a workflow and record a version',
-    description: [dateRules, ticketUpdates, setField, dateReached].join(' '),
+    description: [dateRules, ticketUpdates, setField, notifyTeammates, dateReached].join(' '),
     body: workflowPatch,
     errors: revisionErrors,
     data: workflow,

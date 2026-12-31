@@ -251,7 +251,7 @@ export async function previewWorkflow(input: {
   const { trace, finalStatus } = await traceWalk(graph, ctx)
   const rows = new Map(trace.map((row) => [row.nodeId, row]))
   const path = graph.nodes.filter((node) => rows.has(node.id))
-  const missing = new Set(await missingAssignmentIds(path))
+  const missing = new Set<string>(await missingAssignmentIds(path))
   for (const node of path) {
     if (node.type !== 'action') continue
     const row = rows.get(node.id)!
@@ -260,6 +260,12 @@ export async function previewWorkflow(input: {
       row.skipReason = 'assignment_skipped:missing_agent'
     if (action.type === 'assign_team' && missing.has(action.teamId))
       row.skipReason = 'assignment_skipped:missing_team'
+    if (action.type === 'notify_teammates') {
+      if (action.teamId && missing.has(action.teamId))
+        row.skipReason = 'assignment_skipped:missing_team'
+      else if (action.principalIds?.some((id) => missing.has(id)))
+        row.skipReason = 'assignment_skipped:missing_agent'
+    }
     if (row.skipReason) row.summary = skipSummaries[row.skipReason]
   }
 

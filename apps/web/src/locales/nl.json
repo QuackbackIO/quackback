@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Wachttijd voor een antwoord van de AI-agent verstreken",
   "admin.automation.runs.event.sendMessage": "Bericht verzenden",
   "admin.automation.runs.event.saveRating": "Beoordeling opslaan",
-  "admin.automation.runs.event.alreadyNotified": "Dubbele meldingen overgeslagen"
+  "admin.automation.runs.event.alreadyNotified": "Dubbele meldingen overgeslagen",
+  "admin.automation.graph.notifyAssignee": "Behandelaar, anders het team",
+  "admin.automation.graph.chooseDate": "Kies een datumveld",
+  "admin.automation.templates.tomorrow": "Morgen vervalt de termijn",
+  "admin.automation.templates.overdue": "Te laat",
+  "admin.automation.templates.remindDate": "Herinner vóór een datum",
+  "admin.automation.templates.escalateDate": "Escaleer na het verstrijken van een datum",
+  "admin.automation.templates.escalateThen": "Waarschuw de behandelaar en verhoog de prioriteit",
+  "admin.automation.runs.event.notificationLimit": "Meldingslimiet bereikt",
+  "admin.automation.runs.event.notificationEmpty": "Geen meldingen verstuurd",
+  "admin.automation.runs.event.notified": "Teamleden op de hoogte gebracht",
+  "email.mention.workflow": "Workflowmelding",
+  "portal.settings.notifications.workflowDescription": "Een workflow stuurt je een melding",
+  "admin.shell.notifications.muteWorkflow": "Workflow dempen",
+  "admin.shell.notifications.unmuteWorkflow": "Workflowmeldingen hervatten",
+  "admin.settings.workspace.email.rows.workflowNotification": "Workflowmelding",
+  "portal.settings.notifications.workflow": "Workflowmelding",
+  "portal.settings.notifications.workflows": "Workflows"
 }

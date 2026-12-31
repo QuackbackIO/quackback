@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Час очікування відповіді ШІ-агента минув",
   "admin.automation.runs.event.sendMessage": "Надіслати повідомлення",
   "admin.automation.runs.event.saveRating": "Зберегти оцінку",
-  "admin.automation.runs.event.alreadyNotified": "Повторні сповіщення пропущено"
+  "admin.automation.runs.event.alreadyNotified": "Повторні сповіщення пропущено",
+  "admin.automation.graph.notifyAssignee": "Виконавець, а за його відсутності команда",
+  "admin.automation.graph.chooseDate": "Виберіть поле дати",
+  "admin.automation.templates.tomorrow": "Термін спливає завтра",
+  "admin.automation.templates.overdue": "Прострочено",
+  "admin.automation.templates.remindDate": "Нагадати до дати",
+  "admin.automation.templates.escalateDate": "Передати на вищий рівень після дати",
+  "admin.automation.templates.escalateThen": "Сповістити виконавця й підвищити пріоритет",
+  "admin.automation.runs.event.notificationLimit": "Досягнуто ліміту сповіщень",
+  "admin.automation.runs.event.notificationEmpty": "Сповіщення не надіслано",
+  "admin.automation.runs.event.notified": "Колег сповіщено",
+  "email.mention.workflow": "Сповіщення від робочого процесу",
+  "portal.settings.notifications.workflowDescription": "Робочий процес надсилає вам сповіщення",
+  "admin.shell.notifications.muteWorkflow": "Вимкнути сповіщення процесу",
+  "admin.shell.notifications.unmuteWorkflow": "Увімкнути сповіщення процесу",
+  "admin.settings.workspace.email.rows.workflowNotification": "Сповіщення від робочого процесу",
+  "portal.settings.notifications.workflow": "Сповіщення від робочого процесу",
+  "portal.settings.notifications.workflows": "Робочі процеси"
 }

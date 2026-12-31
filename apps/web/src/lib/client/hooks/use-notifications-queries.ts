@@ -41,6 +41,8 @@ export interface SerializedNotification {
   id: NotificationId
   principalId: string
   type: NotificationType
+  workflowId?: string
+  workflowMuted?: boolean
   title: string
   body: string | null
   postId: string | null

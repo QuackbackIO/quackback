@@ -14,7 +14,7 @@ import {
   countSetupIssues,
   graphToTree,
   NEEDS_SETUP_PREFIX,
-  TRIGGER_TYPES,
+  AUTHORABLE_TRIGGER_MESSAGES,
 } from '../workflow-graph'
 import {
   WORKFLOW_TEMPLATES,
@@ -38,7 +38,7 @@ describe('WORKFLOW_TEMPLATES', () => {
   })
 
   it.each(WORKFLOW_TEMPLATES)('$id uses a known trigger type', (template) => {
-    expect(TRIGGER_TYPES).toContain(template.payload.triggerType)
+    expect(Object.keys(AUTHORABLE_TRIGGER_MESSAGES)).toContain(template.payload.triggerType)
   })
 
   it.each(WORKFLOW_TEMPLATES.filter((t) => t.payload.triggerSettings))(
@@ -80,6 +80,8 @@ describe('WORKFLOW_TEMPLATES', () => {
     )
     expect(workflowTemplatesByCategory('messages')).toEqual(withMessages)
     expect(workflowTemplatesByCategory('follow_up').map((t) => t.id)).toEqual([
+      'remind-date',
+      'escalate-date',
       'auto-close-idle',
       'post-resolution-follow-up',
       'close-the-loop-ticket',
@@ -341,4 +343,17 @@ describe('template previews', () => {
     expect(JSON.stringify(message?.body)).toContain('ticket is now closed')
     expect(JSON.stringify(message?.body)).not.toMatch(/shipped|fixed/i)
   })
+})
+
+// workflow-date.db.test.ts runs these same steps against the database.
+it.each([
+  ['remind-date', -1, 'Due tomorrow', []],
+  ['escalate-date', 1, 'Overdue', [{ type: 'set_priority', priority: 'high' }]],
+])('%s notifies the assignee', (id, dateDays, message, rest) => {
+  const { payload } = WORKFLOW_TEMPLATES.find((t) => t.id === id)!
+  expect(payload).toMatchObject({ triggerType: 'date.reached', triggerSettings: { dateDays } })
+  expect(payload.graph.nodes.flatMap((n) => (n.type === 'action' ? [n.action] : []))).toEqual([
+    { type: 'notify_teammates', assignee: true, message },
+    ...rest,
+  ])
 })

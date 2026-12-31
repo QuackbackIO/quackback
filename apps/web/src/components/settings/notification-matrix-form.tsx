@@ -237,7 +237,7 @@ export function NotificationMatrixForm({
     mutationFn: (input: { matrix: NotificationMatrix } | { emailMuted: boolean }) =>
       updateNotificationPreferencesFn({ data: input }),
     onMutate: () => ({ previous: preferences }),
-    onSuccess: (result) => setPreferences(result),
+    onSuccess: (result) => setPreferences({ ...result, workflows: preferences?.workflows }),
     onError: (_error, _input, context) => {
       if (context?.previous) setPreferences(context.previous)
     },
@@ -401,6 +401,39 @@ export function NotificationMatrixForm({
           </TabsContent>
         ))}
       </Tabs>
+      {surface === 'admin' && !!preferences.workflows?.length && (
+        <Panel surface={surface}>
+          <h3 className="text-sm font-medium">
+            {intl.formatMessage({
+              id: 'portal.settings.notifications.workflows',
+              defaultMessage: 'Workflows',
+            })}
+          </h3>
+          {preferences.workflows.map(({ id, name }) => {
+            const key = 'workflow:' + id
+            return (
+              <div
+                key={id}
+                id={id}
+                className="flex items-center justify-between gap-4 py-2 text-sm"
+              >
+                <span>{name}</span>
+                <Switch
+                  aria-label={name}
+                  checked={preferences.matrix?.[key]?.inApp !== false}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    const matrix = { ...preferences.matrix }
+                    if (checked) delete matrix[key]
+                    else matrix[key] = { inApp: false, email: false }
+                    save.mutate({ matrix })
+                  }}
+                />
+              </div>
+            )
+          })}
+        </Panel>
+      )}
     </div>
   )
 }

@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI yordamchisining javobini kutish muddati tugadi",
   "admin.automation.runs.event.sendMessage": "Xabar yuborish",
   "admin.automation.runs.event.saveRating": "Bahoni saqlash",
-  "admin.automation.runs.event.alreadyNotified": "Takroriy bildirishnomalar oʻtkazib yuborildi"
+  "admin.automation.runs.event.alreadyNotified": "Takroriy bildirishnomalar oʻtkazib yuborildi",
+  "admin.automation.graph.notifyAssignee": "Mas’ul shaxs, aks holda jamoa",
+  "admin.automation.graph.chooseDate": "Sana maydonini tanlang",
+  "admin.automation.templates.tomorrow": "Muddat ertaga tugaydi",
+  "admin.automation.templates.overdue": "Muddat o‘tgan",
+  "admin.automation.templates.remindDate": "Sanadan oldin eslatish",
+  "admin.automation.templates.escalateDate": "Sana o‘tgach yuqori bosqichga o‘tkazish",
+  "admin.automation.templates.escalateThen": "Mas’ul shaxsga xabar berish va ustuvorlikni oshirish",
+  "admin.automation.runs.event.notificationLimit": "Bildirishnomalar chegarasiga yetildi",
+  "admin.automation.runs.event.notificationEmpty": "Bildirishnoma yuborilmadi",
+  "admin.automation.runs.event.notified": "Jamoa a’zolariga xabar berildi",
+  "email.mention.workflow": "Ish jarayoni bildirishnomasi",
+  "portal.settings.notifications.workflowDescription": "Ish jarayoni sizga xabar beradi",
+  "admin.shell.notifications.muteWorkflow": "Ish jarayoni bildirishnomalarini o‘chirish",
+  "admin.shell.notifications.unmuteWorkflow": "Ish jarayoni bildirishnomalarini yoqish",
+  "admin.settings.workspace.email.rows.workflowNotification": "Ish jarayoni bildirishnomasi",
+  "portal.settings.notifications.workflow": "Ish jarayoni bildirishnomasi",
+  "portal.settings.notifications.workflows": "Ish jarayonlari"
 }

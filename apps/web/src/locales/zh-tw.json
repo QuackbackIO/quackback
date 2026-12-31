@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "等待 AI 代理回覆逾時",
   "admin.automation.runs.event.sendMessage": "傳送訊息",
   "admin.automation.runs.event.saveRating": "儲存評分",
-  "admin.automation.runs.event.alreadyNotified": "已略過重複通知"
+  "admin.automation.runs.event.alreadyNotified": "已略過重複通知",
+  "admin.automation.graph.notifyAssignee": "負責人，若無人負責則通知團隊",
+  "admin.automation.graph.chooseDate": "選擇日期欄位",
+  "admin.automation.templates.tomorrow": "明天到期",
+  "admin.automation.templates.overdue": "已逾期",
+  "admin.automation.templates.remindDate": "在指定日期前提醒",
+  "admin.automation.templates.escalateDate": "超過指定日期後升級處理",
+  "admin.automation.templates.escalateThen": "通知負責人並提高優先順序",
+  "admin.automation.runs.event.notificationLimit": "已達通知上限",
+  "admin.automation.runs.event.notificationEmpty": "未傳送通知",
+  "admin.automation.runs.event.notified": "已通知團隊成員",
+  "email.mention.workflow": "工作流程通知",
+  "portal.settings.notifications.workflowDescription": "工作流程傳送通知給你",
+  "admin.shell.notifications.muteWorkflow": "將工作流程設為靜音",
+  "admin.shell.notifications.unmuteWorkflow": "取消工作流程靜音",
+  "admin.settings.workspace.email.rows.workflowNotification": "工作流程通知",
+  "portal.settings.notifications.workflow": "工作流程通知",
+  "portal.settings.notifications.workflows": "自動化流程"
 }

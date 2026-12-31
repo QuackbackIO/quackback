@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createId, type ConversationId } from '@quackback/ids'
+import { createId, type ConversationId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   seedConversation,
@@ -10,6 +10,10 @@ import {
 import {
   conversationAttributeDefinitions,
   events,
+  inAppNotifications,
+  jobQueue,
+  notificationPreferences,
+  settings,
   tickets,
   ticketTypes,
   ticketActivity,
@@ -829,4 +833,208 @@ it('rejects disjoint registry selects even before the source has an answer', asy
   }
   expect((await rule.start())?.state).toBe('interrupted')
   expect(await rule.history()).toContain('action_failed:set_field')
+})
+
+const alert = { type: 'notify_teammates', assignee: true, message: 'Check {name}' } as const
+const bells = () =>
+  testDb
+    .select()
+    .from(inAppNotifications)
+    .where(eq(inAppNotifications.type, 'workflow_notification'))
+const mail = () => testDb.select().from(jobQueue).where(eq(jobQueue.queue, 'workflow-notification'))
+
+it.each([true, false])(
+  'notifies the current assignee or falls back to their team (assigned %s)',
+  async (assigned) => {
+    const rule = await setup(alert)
+    const other = await seedPerson('Second', 'member')
+    const team = await seedTeam('Next', [other.id])
+    await testDb
+      .update(conversations)
+      .set({
+        assignedAgentPrincipalId: assigned ? rule.conversation.assignedAgentPrincipalId : null,
+        assignedTeamId: team,
+      })
+      .where(eq(conversations.id, rule.conversation.id))
+    await rule.start()
+    const expected = assigned ? rule.conversation.assignedAgentPrincipalId : other.id
+    expect(await bells()).toMatchObject([{ principalId: expected, body: 'Check Visitor' }])
+    expect(await mail()).toMatchObject([{ payload: { principalId: expected } }])
+    expect(await notes(rule.conversation.id)).toEqual([])
+  }
+)
+
+it('unions named, team and assignee targets once across a lost commit and recovery', async () => {
+  const a = await seedPerson('First', 'member')
+  const b = await seedPerson('Second', 'member')
+  const teamId = await seedTeam('Team', [a.id, b.id])
+  const rule = await setup({ ...alert, teamId, principalIds: [a.id, a.id] }, note)
+  await testDb
+    .update(conversations)
+    .set({ assignedAgentPrincipalId: b.id })
+    .where(eq(conversations.id, rule.conversation.id))
+  loseCommit = 'teammates_notified'
+  crashBeforeNote()
+  await expect(rule.start()).rejects.toThrow('Worker stopped')
+  expect(loseCommit).toBeNull()
+  vi.restoreAllMocks()
+  const [run] = await testDb
+    .select()
+    .from(workflowRuns)
+    .where(eq(workflowRuns.workflowId, rule.workflow.id))
+  expect((await recoverConversationRun(run, rule.workflow))?.state).toBe('done')
+  expect((await bells()).map((n) => n.principalId).sort()).toEqual([a.id, b.id].sort())
+  expect(await mail()).toHaveLength(2)
+})
+
+it('excludes customers, blocked, paused, removed and out-of-scope people and reports missing targets', async () => {
+  const former = await seedPerson('Former', 'member')
+  const blocked = await seedPerson('Blocked', 'member')
+  const paused = await seedPerson('Paused', 'member')
+  const hidden = await seedPerson('Hidden', 'member', { keys: [] })
+  const customer = await seedPerson('Customer', 'user')
+  const active = await seedPerson('Active', 'member')
+  const teamId = await seedTeam('Old', [])
+  const rule = await setup(
+    {
+      ...alert,
+      assignee: false,
+      principalIds: [former.id, blocked.id, paused.id, hidden.id, customer.id, active.id],
+    },
+    { ...alert, assignee: false, teamId }
+  )
+  await testDb.update(teams).set({ deletedAt: new Date() }).where(eq(teams.id, teamId))
+  await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, former.id))
+  await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, blocked.id))
+  vi.spyOn(seats, 'withoutPausedSeats').mockImplementation(async (ids) =>
+    ids.filter((id) => id !== paused.id)
+  )
+  expect((await rule.preview()).trace.at(-1)?.skipReason).toBe('assignment_skipped:missing_team')
+  await rule.start()
+  expect(await rule.history()).toContain('assignment_skipped:missing_agent')
+  expect(await rule.history()).toContain('assignment_skipped:missing_team')
+  expect(await bells()).toMatchObject([{ principalId: active.id }])
+  expect(await mail()).toMatchObject([{ payload: { principalId: active.id } }])
+})
+
+it('requires access to the linked ticket as well as the conversation', async () => {
+  const agent = await seedPerson('Limited', 'member', {
+    keys: [PERMISSIONS.CONVERSATION_VIEW_ALL, PERMISSIONS.CONVERSATION_VIEW],
+  })
+  const rule = await setup({ ...alert, assignee: false, principalIds: [agent.id] })
+  const ticket = await seedTicket({ requester: rule.conversation.visitorPrincipalId! })
+  await testDb
+    .insert(ticketConversations)
+    .values({ ticketType: 'customer', ticketId: ticket.id, conversationId: rule.conversation.id })
+  await rule.start()
+  expect(await rule.history()).toContain('notification_skipped:empty')
+  expect(await bells()).toHaveLength(0)
+  expect(await mail()).toHaveLength(0)
+})
+
+it('applies both channel switches, global email pause and per-workflow mute and undo', async () => {
+  const a = await seedPerson('App', 'member')
+  const b = await seedPerson('Mail', 'member')
+  const c = await seedPerson('Muted', 'member')
+  const teamId = await seedTeam('Support', [a.id, b.id, c.id])
+  const rule = await setup({ ...alert, assignee: false, teamId })
+  await testDb.insert(notificationPreferences).values([
+    { principalId: a.id, emailMuted: true },
+    { principalId: b.id, matrix: { workflow_notification: { inApp: false } } },
+    {
+      principalId: c.id,
+      matrix: { ['workflow:' + rule.workflow.id]: { inApp: false, email: false } },
+    },
+  ])
+  await rule.start()
+  expect(await bells()).toMatchObject([{ principalId: a.id }])
+  expect(await mail()).toMatchObject([{ payload: { principalId: b.id } }])
+  await testDb
+    .update(notificationPreferences)
+    .set({ matrix: {} })
+    .where(eq(notificationPreferences.principalId, c.id))
+  await runWorkflow(rule.workflow, rule.ctx, { conversationId: rule.conversation.id })
+  expect((await bells()).map((row) => row.principalId)).toContain(c.id)
+  expect(
+    (await mail()).map((row) => (row.payload as { principalId: string }).principalId)
+  ).toContain(c.id)
+})
+
+it('skips oversized teams and the step crossing the hourly cap, then continues', async () => {
+  const ids: PrincipalId[] = []
+  for (let i = 0; i < 26; i++) ids.push((await seedPerson('Agent' + i, 'member')).id)
+  const teamId = await seedTeam('Large', ids)
+  const group = { ...alert, assignee: false, principalIds: ids.slice(1) }
+  const rule = await setup({ ...alert, teamId }, group, group, group, group, alert, close)
+  await rule.start()
+  expect((await rule.history()).filter((s) => s === 'notification_skipped:limit')).toHaveLength(2)
+  expect(await bells()).toHaveLength(100)
+  expect(await mail()).toHaveLength(100)
+  expect((await rule.chat()).status).toBe('closed')
+})
+
+it('does not send for a test customer', async () => {
+  const rule = await setup(alert)
+  await testDb
+    .update(principal)
+    .set({ testOwnerPrincipalId: rule.conversation.assignedAgentPrincipalId })
+    .where(eq(principal.id, rule.conversation.visitorPrincipalId!))
+  await rule.start()
+  expect(await rule.history()).toContain('notification_skipped:empty')
+  expect(await mail()).toHaveLength(0)
+  expect(await bells()).toHaveLength(0)
+})
+
+it.each(['removed', 'muted', 'delivered'])(
+  'rechecks at mail delivery and fences a repeated worker: %s',
+  async (outcome) => {
+    const { previewEmail } = await import('@quackback/email/preview')
+    await testDb.insert(settings).values({ name: 'Help', slug: 'help', createdAt: new Date() })
+    const { findJobDefinition } = await import('@/lib/server/jobs/definitions')
+    const rule = await setup(alert)
+    const principalId = rule.conversation.assignedAgentPrincipalId!
+    await rule.start()
+    const [queued] = await mail()
+    expect(queued).toBeDefined()
+    const job = (await claimById(queued.jobId, 30000))!
+    const send = await findJobDefinition('workflow-notification')!.handler()
+    if (outcome === 'removed')
+      await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, principalId))
+    if (outcome === 'muted')
+      await testDb.insert(notificationPreferences).values({
+        principalId,
+        matrix: { ['workflow:' + rule.workflow.id]: { inApp: false, email: false } },
+      })
+    const attempt = () => previewEmail(() => send(job))
+    if (outcome === 'delivered') expect((await attempt()).html).toContain('Check Visitor')
+    await expect(attempt()).rejects.toThrow('nothing was rendered')
+  }
+)
+
+it('sends on the next attempt after the mail provider refuses one', async () => {
+  const email = await import('@quackback/email')
+  const { previewEmail } = await import('@quackback/email/preview')
+  const { runWorkflowNotification } = await import('../workflow-notification')
+  await testDb.insert(settings).values({ name: 'Help', slug: 'help', createdAt: new Date() })
+  const rule = await setup(alert)
+  await rule.start()
+  const [queued] = await mail()
+  const job = (await claimById(queued.jobId, 30000))!
+  vi.spyOn(email, 'sendWorkflowNotificationEmail').mockRejectedValueOnce(new Error('offline'))
+  await expect(runWorkflowNotification(job)).rejects.toThrow('offline')
+  vi.restoreAllMocks()
+  expect((await previewEmail(() => runWorkflowNotification(job))).html).toContain('Check Visitor')
+})
+
+it('requires the internal note permission to publish notifications', async () => {
+  const rule = await setup(alert)
+  await expect(
+    setWorkflowStatusAction(
+      {
+        principal: { id: rule.conversation.assignedAgentPrincipalId! },
+        permissions: [PERMISSIONS.WORKFLOW_MANAGE],
+      },
+      { id: rule.workflow.id, status: 'live' }
+    )
+  ).rejects.toThrow('conversation.note')
 })

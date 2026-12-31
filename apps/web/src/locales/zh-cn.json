@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "等待 AI 智能体回答超时",
   "admin.automation.runs.event.sendMessage": "发送消息",
   "admin.automation.runs.event.saveRating": "保存评分",
-  "admin.automation.runs.event.alreadyNotified": "已跳过重复通知"
+  "admin.automation.runs.event.alreadyNotified": "已跳过重复通知",
+  "admin.automation.graph.notifyAssignee": "负责人，若无人负责则通知团队",
+  "admin.automation.graph.chooseDate": "选择日期字段",
+  "admin.automation.templates.tomorrow": "明天到期",
+  "admin.automation.templates.overdue": "已逾期",
+  "admin.automation.templates.remindDate": "在指定日期前提醒",
+  "admin.automation.templates.escalateDate": "超过指定日期后升级处理",
+  "admin.automation.templates.escalateThen": "通知负责人并提高优先级",
+  "admin.automation.runs.event.notificationLimit": "已达到通知上限",
+  "admin.automation.runs.event.notificationEmpty": "未发送通知",
+  "admin.automation.runs.event.notified": "已通知队友",
+  "email.mention.workflow": "工作流通知",
+  "portal.settings.notifications.workflowDescription": "工作流向你发送通知",
+  "admin.shell.notifications.muteWorkflow": "静音此工作流",
+  "admin.shell.notifications.unmuteWorkflow": "取消静音此工作流",
+  "admin.settings.workspace.email.rows.workflowNotification": "工作流通知",
+  "portal.settings.notifications.workflow": "工作流通知",
+  "portal.settings.notifications.workflows": "工作流"
 }

@@ -340,12 +340,13 @@ export async function hasPausedAllEmail(principalId: PrincipalId): Promise<boole
  * Returns a Map with defaults filled in for members without preferences.
  */
 export async function batchGetNotificationPreferences(
-  principalIds: PrincipalId[]
+  principalIds: PrincipalId[],
+  executor: Transaction | typeof db = db
 ): Promise<Map<PrincipalId, NotificationPreferencesData>> {
   log.debug({ count: principalIds.length }, 'batch get notification preferences')
   if (principalIds.length === 0) return new Map()
 
-  const rows = await db
+  const rows = await executor
     .select({
       principalId: notificationPreferences.principalId,
       emailStatusChange: notificationPreferences.emailStatusChange,

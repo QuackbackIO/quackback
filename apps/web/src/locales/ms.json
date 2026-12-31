@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Tempoh menunggu jawapan ejen AI tamat",
   "admin.automation.runs.event.sendMessage": "Hantar mesej",
   "admin.automation.runs.event.saveRating": "Simpan penilaian",
-  "admin.automation.runs.event.alreadyNotified": "Pemberitahuan pendua dilangkau"
+  "admin.automation.runs.event.alreadyNotified": "Pemberitahuan pendua dilangkau",
+  "admin.automation.graph.notifyAssignee": "Penerima tugas, jika tiada, pasukan",
+  "admin.automation.graph.chooseDate": "Pilih medan tarikh",
+  "admin.automation.templates.tomorrow": "Tarikh akhir esok",
+  "admin.automation.templates.overdue": "Lewat",
+  "admin.automation.templates.remindDate": "Ingatkan sebelum tarikh",
+  "admin.automation.templates.escalateDate": "Eskalasi selepas tarikh berlalu",
+  "admin.automation.templates.escalateThen": "Maklumkan penerima tugas dan tingkatkan keutamaan",
+  "admin.automation.runs.event.notificationLimit": "Had pemberitahuan dicapai",
+  "admin.automation.runs.event.notificationEmpty": "Tiada pemberitahuan dihantar",
+  "admin.automation.runs.event.notified": "Ahli pasukan dimaklumkan",
+  "email.mention.workflow": "Pemberitahuan aliran kerja",
+  "portal.settings.notifications.workflowDescription": "Aliran kerja memaklumkan anda",
+  "admin.shell.notifications.muteWorkflow": "Senyapkan aliran kerja",
+  "admin.shell.notifications.unmuteWorkflow": "Aktifkan pemberitahuan aliran kerja",
+  "admin.settings.workspace.email.rows.workflowNotification": "Pemberitahuan aliran kerja",
+  "portal.settings.notifications.workflow": "Pemberitahuan aliran kerja",
+  "portal.settings.notifications.workflows": "Aliran kerja"
 }

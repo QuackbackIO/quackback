@@ -1060,6 +1060,18 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'workflow-notification',
+    concurrency: 4,
+    maxAttempts: 4,
+    retryBackoffMs: 1000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-notification').then(
+        (m) => m.runWorkflowNotification
+      ),
+  },
+  {
     name: 'workflow-email',
     concurrency: 4,
     maxAttempts: 10,
@@ -1268,7 +1280,13 @@ function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   // Respect existing operator pauses when work moves to a dedicated queue.
   const extra = []
   if (result.paused.has('workflow-dispatch'))
-    extra.push('workflow-date', 'workflow-sla-warning', 'workflow-assistant-turn', 'workflow-email')
+    extra.push(
+      'workflow-date',
+      'workflow-sla-warning',
+      'workflow-assistant-turn',
+      'workflow-email',
+      'workflow-notification'
+    )
   if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
   if (!extra.length) return result
   const paused = new Set(result.paused)

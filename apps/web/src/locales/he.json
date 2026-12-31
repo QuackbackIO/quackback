@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "תם זמן ההמתנה לתשובת סוכן ה-AI",
   "admin.automation.runs.event.sendMessage": "שליחת הודעה",
   "admin.automation.runs.event.saveRating": "שמירת דירוג",
-  "admin.automation.runs.event.alreadyNotified": "המערכת דילגה על התראות כפולות"
+  "admin.automation.runs.event.alreadyNotified": "המערכת דילגה על התראות כפולות",
+  "admin.automation.graph.notifyAssignee": "האחראי, ובהיעדרו הצוות",
+  "admin.automation.graph.chooseDate": "בחירת שדה תאריך",
+  "admin.automation.templates.tomorrow": "מועד היעד מחר",
+  "admin.automation.templates.overdue": "באיחור",
+  "admin.automation.templates.remindDate": "תזכורת לפני תאריך",
+  "admin.automation.templates.escalateDate": "הסלמה לאחר חלוף התאריך",
+  "admin.automation.templates.escalateThen": "שליחת התראה לאחראי והעלאת העדיפות",
+  "admin.automation.runs.event.notificationLimit": "הגעת למגבלת ההתראות",
+  "admin.automation.runs.event.notificationEmpty": "לא נשלחו התראות",
+  "admin.automation.runs.event.notified": "חברי הצוות קיבלו התראה",
+  "email.mention.workflow": "התראה מתהליך עבודה",
+  "portal.settings.notifications.workflowDescription": "תהליך עבודה שולח לך התראה",
+  "admin.shell.notifications.muteWorkflow": "השתקת תהליך העבודה",
+  "admin.shell.notifications.unmuteWorkflow": "ביטול השתקת תהליך העבודה",
+  "admin.settings.workspace.email.rows.workflowNotification": "התראה מתהליך עבודה",
+  "portal.settings.notifications.workflow": "התראה מתהליך עבודה",
+  "portal.settings.notifications.workflows": "תהליכי עבודה"
 }

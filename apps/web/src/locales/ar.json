@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "انتهت مهلة انتظار رد وكيل الذكاء الاصطناعي",
   "admin.automation.runs.event.sendMessage": "إرسال الرسالة",
   "admin.automation.runs.event.saveRating": "حفظ التقييم",
-  "admin.automation.runs.event.alreadyNotified": "تم تخطي الإشعارات المكررة"
+  "admin.automation.runs.event.alreadyNotified": "تم تخطي الإشعارات المكررة",
+  "admin.automation.graph.notifyAssignee": "المكلّف، وإلا فالفريق",
+  "admin.automation.graph.chooseDate": "اختر حقل تاريخ",
+  "admin.automation.templates.tomorrow": "موعد الاستحقاق غدًا",
+  "admin.automation.templates.overdue": "متأخر",
+  "admin.automation.templates.remindDate": "التذكير قبل تاريخ محدد",
+  "admin.automation.templates.escalateDate": "التصعيد بعد انقضاء التاريخ",
+  "admin.automation.templates.escalateThen": "إشعار المكلّف ورفع الأولوية",
+  "admin.automation.runs.event.notificationLimit": "تم بلوغ حد الإشعارات",
+  "admin.automation.runs.event.notificationEmpty": "لم تُرسل إشعارات",
+  "admin.automation.runs.event.notified": "تم إشعار الزملاء",
+  "email.mention.workflow": "إشعار من سير العمل",
+  "portal.settings.notifications.workflowDescription": "يرسل إليك سير عمل إشعارًا",
+  "admin.shell.notifications.muteWorkflow": "كتم إشعارات سير العمل",
+  "admin.shell.notifications.unmuteWorkflow": "إلغاء كتم إشعارات سير العمل",
+  "admin.settings.workspace.email.rows.workflowNotification": "إشعار من سير العمل",
+  "portal.settings.notifications.workflow": "إشعار من سير العمل",
+  "portal.settings.notifications.workflows": "سير العمل"
 }

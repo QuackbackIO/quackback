@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI एजेंट के जवाब का इंतज़ार करने का समय समाप्त हुआ",
   "admin.automation.runs.event.sendMessage": "मैसेज भेजें",
   "admin.automation.runs.event.saveRating": "रेटिंग सहेजें",
-  "admin.automation.runs.event.alreadyNotified": "दोहराई गई सूचनाएँ छोड़ दी गईं"
+  "admin.automation.runs.event.alreadyNotified": "दोहराई गई सूचनाएँ छोड़ दी गईं",
+  "admin.automation.graph.notifyAssignee": "ज़िम्मेदार व्यक्ति, नहीं तो टीम",
+  "admin.automation.graph.chooseDate": "तारीख का फ़ील्ड चुनें",
+  "admin.automation.templates.tomorrow": "कल अंतिम तारीख है",
+  "admin.automation.templates.overdue": "समय सीमा बीत गई",
+  "admin.automation.templates.remindDate": "तारीख से पहले याद दिलाएँ",
+  "admin.automation.templates.escalateDate": "तारीख बीतने पर ऊपर भेजें",
+  "admin.automation.templates.escalateThen": "ज़िम्मेदार व्यक्ति को सूचित करें और प्राथमिकता बढ़ाएँ",
+  "admin.automation.runs.event.notificationLimit": "सूचनाओं की सीमा पूरी हो गई",
+  "admin.automation.runs.event.notificationEmpty": "कोई सूचना नहीं भेजी गई",
+  "admin.automation.runs.event.notified": "साथियों को सूचित किया गया",
+  "email.mention.workflow": "वर्कफ़्लो की सूचना",
+  "portal.settings.notifications.workflowDescription": "कोई वर्कफ़्लो आपको सूचित करता है",
+  "admin.shell.notifications.muteWorkflow": "वर्कफ़्लो की सूचनाएँ बंद करें",
+  "admin.shell.notifications.unmuteWorkflow": "वर्कफ़्लो की सूचनाएँ चालू करें",
+  "admin.settings.workspace.email.rows.workflowNotification": "वर्कफ़्लो की सूचना",
+  "portal.settings.notifications.workflow": "वर्कफ़्लो की सूचना",
+  "portal.settings.notifications.workflows": "वर्कफ़्लो"
 }

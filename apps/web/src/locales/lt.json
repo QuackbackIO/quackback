@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Baigėsi DI agento atsakymo laukimo laikas",
   "admin.automation.runs.event.sendMessage": "Siųsti žinutę",
   "admin.automation.runs.event.saveRating": "Išsaugoti įvertinimą",
-  "admin.automation.runs.event.alreadyNotified": "Pasikartojantys pranešimai praleisti"
+  "admin.automation.runs.event.alreadyNotified": "Pasikartojantys pranešimai praleisti",
+  "admin.automation.graph.notifyAssignee": "Atsakingas asmuo arba komanda",
+  "admin.automation.graph.chooseDate": "Pasirinkite datos lauką",
+  "admin.automation.templates.tomorrow": "Terminas rytoj",
+  "admin.automation.templates.overdue": "Terminas praleistas",
+  "admin.automation.templates.remindDate": "Priminti prieš datą",
+  "admin.automation.templates.escalateDate": "Persiųsti aukštesniam lygiui praėjus datai",
+  "admin.automation.templates.escalateThen": "Pranešti atsakingam asmeniui ir padidinti prioritetą",
+  "admin.automation.runs.event.notificationLimit": "Pasiekta pranešimų riba",
+  "admin.automation.runs.event.notificationEmpty": "Pranešimų neišsiųsta",
+  "admin.automation.runs.event.notified": "Komandos nariams pranešta",
+  "email.mention.workflow": "Darbo eigos pranešimas",
+  "portal.settings.notifications.workflowDescription": "Darbo eiga jums siunčia pranešimą",
+  "admin.shell.notifications.muteWorkflow": "Nutildyti darbo eigą",
+  "admin.shell.notifications.unmuteWorkflow": "Įjungti darbo eigos pranešimus",
+  "admin.settings.workspace.email.rows.workflowNotification": "Darbo eigos pranešimas",
+  "portal.settings.notifications.workflow": "Darbo eigos pranešimas",
+  "portal.settings.notifications.workflows": "Darbo eigos"
 }

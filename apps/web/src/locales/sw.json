@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Muda wa kusubiri jibu la wakala wa AI umeisha",
   "admin.automation.runs.event.sendMessage": "Tuma ujumbe",
   "admin.automation.runs.event.saveRating": "Hifadhi ukadiriaji",
-  "admin.automation.runs.event.alreadyNotified": "Arifa zilizojirudia zilirukwa"
+  "admin.automation.runs.event.alreadyNotified": "Arifa zilizojirudia zilirukwa",
+  "admin.automation.graph.notifyAssignee": "Aliyekabidhiwa, la sivyo timu",
+  "admin.automation.graph.chooseDate": "Chagua sehemu ya tarehe",
+  "admin.automation.templates.tomorrow": "Mwisho ni kesho",
+  "admin.automation.templates.overdue": "Muda umepita",
+  "admin.automation.templates.remindDate": "Kumbusha kabla ya tarehe",
+  "admin.automation.templates.escalateDate": "Peleka ngazi ya juu baada ya tarehe",
+  "admin.automation.templates.escalateThen": "Mjulishe aliyekabidhiwa na uongeze kipaumbele",
+  "admin.automation.runs.event.notificationLimit": "Kikomo cha arifa kimefikiwa",
+  "admin.automation.runs.event.notificationEmpty": "Hakuna arifa zilizotumwa",
+  "admin.automation.runs.event.notified": "Wenzako wamejulishwa",
+  "email.mention.workflow": "Arifa ya mtiririko wa kazi",
+  "portal.settings.notifications.workflowDescription": "Mtiririko wa kazi unakujulisha",
+  "admin.shell.notifications.muteWorkflow": "Nyamazisha mtiririko wa kazi",
+  "admin.shell.notifications.unmuteWorkflow": "Washa arifa za mtiririko wa kazi",
+  "admin.settings.workspace.email.rows.workflowNotification": "Arifa ya mtiririko wa kazi",
+  "portal.settings.notifications.workflow": "Arifa ya mtiririko wa kazi",
+  "portal.settings.notifications.workflows": "Mitiririko ya kazi"
 }

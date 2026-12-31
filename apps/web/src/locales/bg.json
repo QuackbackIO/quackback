@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Времето за изчакване на отговор от AI агента изтече",
   "admin.automation.runs.event.sendMessage": "Изпращане на съобщение",
   "admin.automation.runs.event.saveRating": "Запазване на оценката",
-  "admin.automation.runs.event.alreadyNotified": "Дублиращите се известия са пропуснати"
+  "admin.automation.runs.event.alreadyNotified": "Дублиращите се известия са пропуснати",
+  "admin.automation.graph.notifyAssignee": "Отговорникът или екипът, ако няма такъв",
+  "admin.automation.graph.chooseDate": "Изберете поле за дата",
+  "admin.automation.templates.tomorrow": "Срокът е утре",
+  "admin.automation.templates.overdue": "Просрочено",
+  "admin.automation.templates.remindDate": "Напомни преди дата",
+  "admin.automation.templates.escalateDate": "Ескалирай след изтичане на срока",
+  "admin.automation.templates.escalateThen": "Уведоми отговорника и повиши приоритета",
+  "admin.automation.runs.event.notificationLimit": "Достигнат е лимитът за известия",
+  "admin.automation.runs.event.notificationEmpty": "Няма изпратени известия",
+  "admin.automation.runs.event.notified": "Екипът е уведомен",
+  "email.mention.workflow": "Известие от работен процес",
+  "portal.settings.notifications.workflowDescription": "Работен процес ви изпраща известие",
+  "admin.shell.notifications.muteWorkflow": "Заглуши работния процес",
+  "admin.shell.notifications.unmuteWorkflow": "Включи известията от работния процес",
+  "admin.settings.workspace.email.rows.workflowNotification": "Известие от работен процес",
+  "portal.settings.notifications.workflow": "Известие от работен процес",
+  "portal.settings.notifications.workflows": "Работни потоци"
 }

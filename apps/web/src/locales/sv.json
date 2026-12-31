@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Tidsgränsen för att vänta på svar från AI-agenten har gått ut",
   "admin.automation.runs.event.sendMessage": "Skicka meddelande",
   "admin.automation.runs.event.saveRating": "Spara betyg",
-  "admin.automation.runs.event.alreadyNotified": "Dubbla aviseringar hoppades över"
+  "admin.automation.runs.event.alreadyNotified": "Dubbla aviseringar hoppades över",
+  "admin.automation.graph.notifyAssignee": "Ansvarig, annars teamet",
+  "admin.automation.graph.chooseDate": "Välj ett datumfält",
+  "admin.automation.templates.tomorrow": "Förfaller i morgon",
+  "admin.automation.templates.overdue": "Försenad",
+  "admin.automation.templates.remindDate": "Påminn före ett datum",
+  "admin.automation.templates.escalateDate": "Eskalera när ett datum har passerat",
+  "admin.automation.templates.escalateThen": "Meddela den ansvariga och höj prioriteten",
+  "admin.automation.runs.event.notificationLimit": "Aviseringsgränsen har nåtts",
+  "admin.automation.runs.event.notificationEmpty": "Inga aviseringar skickades",
+  "admin.automation.runs.event.notified": "Teammedlemmar meddelade",
+  "email.mention.workflow": "Avisering från arbetsflöde",
+  "portal.settings.notifications.workflowDescription": "Ett arbetsflöde meddelar dig",
+  "admin.shell.notifications.muteWorkflow": "Tysta arbetsflödet",
+  "admin.shell.notifications.unmuteWorkflow": "Aktivera aviseringar från arbetsflödet",
+  "admin.settings.workspace.email.rows.workflowNotification": "Avisering från arbetsflöde",
+  "portal.settings.notifications.workflow": "Avisering från arbetsflöde",
+  "portal.settings.notifications.workflows": "Arbetsflöden"
 }

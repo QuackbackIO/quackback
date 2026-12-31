@@ -116,6 +116,13 @@ export const EMAIL_PURPOSES = [
     templates: [{ emailType: 'ConversationMessageEmail', audience: 'team' }],
   },
   {
+    id: 'support.workflow_notification',
+    module: 'support',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'WorkflowNotificationEmail' }],
+  },
+  {
     id: 'support.note_mention',
     module: 'support',
     audience: 'team',

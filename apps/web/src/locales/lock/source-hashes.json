@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "bd4a6e60",
   "admin.automation.runs.event.sendMessage": "93a26b1e",
   "admin.automation.runs.event.saveRating": "c1227f8e",
-  "admin.automation.runs.event.alreadyNotified": "ca2ff966"
+  "admin.automation.runs.event.alreadyNotified": "ca2ff966",
+  "admin.automation.graph.notifyAssignee": "68b48a8c",
+  "admin.automation.graph.chooseDate": "2b166a7b",
+  "admin.automation.templates.tomorrow": "e55bd62a",
+  "admin.automation.templates.overdue": "d660945b",
+  "admin.automation.templates.remindDate": "d72d30aa",
+  "admin.automation.templates.escalateDate": "8f3ab37a",
+  "admin.automation.templates.escalateThen": "1392abea",
+  "admin.automation.runs.event.notificationLimit": "7f96d443",
+  "admin.automation.runs.event.notificationEmpty": "2139217f",
+  "admin.automation.runs.event.notified": "717fe51d",
+  "email.mention.workflow": "22db57f0",
+  "portal.settings.notifications.workflowDescription": "73e23b58",
+  "admin.shell.notifications.muteWorkflow": "58cce1f5",
+  "admin.shell.notifications.unmuteWorkflow": "d7db8451",
+  "admin.settings.workspace.email.rows.workflowNotification": "22db57f0",
+  "portal.settings.notifications.workflow": "22db57f0",
+  "portal.settings.notifications.workflows": "e2073645"
 }

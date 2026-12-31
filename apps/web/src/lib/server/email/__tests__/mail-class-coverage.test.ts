@@ -40,6 +40,7 @@ const MAIL_CLASS: Record<string, 'account' | 'sealed' | 'contact' | 'unused'> = 
   sendNewCommentEmail: 'contact',
   sendPostMentionEmail: 'contact',
   sendModerationDecisionEmail: 'contact',
+  sendWorkflowNotificationEmail: 'contact',
   sendNoteMentionEmail: 'contact',
   sendChangelogPublishedEmail: 'contact',
   sendStatusIncidentPublishedEmail: 'contact',

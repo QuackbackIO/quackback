@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Beidzās MI aģenta atbildes gaidīšanas laiks",
   "admin.automation.runs.event.sendMessage": "Sūtīt ziņu",
   "admin.automation.runs.event.saveRating": "Saglabāt vērtējumu",
-  "admin.automation.runs.event.alreadyNotified": "Atkārtotie paziņojumi izlaisti"
+  "admin.automation.runs.event.alreadyNotified": "Atkārtotie paziņojumi izlaisti",
+  "admin.automation.graph.notifyAssignee": "Atbildīgais, citādi komanda",
+  "admin.automation.graph.chooseDate": "Izvēlieties datuma lauku",
+  "admin.automation.templates.tomorrow": "Termiņš ir rīt",
+  "admin.automation.templates.overdue": "Termiņš nokavēts",
+  "admin.automation.templates.remindDate": "Atgādināt pirms datuma",
+  "admin.automation.templates.escalateDate": "Eskalēt pēc datuma",
+  "admin.automation.templates.escalateThen": "Paziņot atbildīgajam un palielināt prioritāti",
+  "admin.automation.runs.event.notificationLimit": "Sasniegts paziņojumu limits",
+  "admin.automation.runs.event.notificationEmpty": "Paziņojumi nav nosūtīti",
+  "admin.automation.runs.event.notified": "Kolēģiem paziņots",
+  "email.mention.workflow": "Darbplūsmas paziņojums",
+  "portal.settings.notifications.workflowDescription": "Darbplūsma jums nosūta paziņojumu",
+  "admin.shell.notifications.muteWorkflow": "Apklusināt darbplūsmu",
+  "admin.shell.notifications.unmuteWorkflow": "Atjaunot darbplūsmas paziņojumus",
+  "admin.settings.workspace.email.rows.workflowNotification": "Darbplūsmas paziņojums",
+  "portal.settings.notifications.workflow": "Darbplūsmas paziņojums",
+  "portal.settings.notifications.workflows": "Darbplūsmas"
 }

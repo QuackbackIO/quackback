@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Se agotó el tiempo de espera de la respuesta del agente de IA",
   "admin.automation.runs.event.sendMessage": "Enviar mensaje",
   "admin.automation.runs.event.saveRating": "Guardar valoración",
-  "admin.automation.runs.event.alreadyNotified": "Se omitieron las notificaciones duplicadas"
+  "admin.automation.runs.event.alreadyNotified": "Se omitieron las notificaciones duplicadas",
+  "admin.automation.graph.notifyAssignee": "Responsable o, en su defecto, equipo",
+  "admin.automation.graph.chooseDate": "Elige un campo de fecha",
+  "admin.automation.templates.tomorrow": "Vence mañana",
+  "admin.automation.templates.overdue": "Vencido",
+  "admin.automation.templates.remindDate": "Recordar antes de una fecha",
+  "admin.automation.templates.escalateDate": "Escalar cuando pase una fecha",
+  "admin.automation.templates.escalateThen": "Avisar al responsable y subir la prioridad",
+  "admin.automation.runs.event.notificationLimit": "Límite de notificaciones alcanzado",
+  "admin.automation.runs.event.notificationEmpty": "No se enviaron notificaciones",
+  "admin.automation.runs.event.notified": "Compañeros avisados",
+  "email.mention.workflow": "Notificación de flujo de trabajo",
+  "portal.settings.notifications.workflowDescription": "Un flujo de trabajo te avisa",
+  "admin.shell.notifications.muteWorkflow": "Silenciar flujo de trabajo",
+  "admin.shell.notifications.unmuteWorkflow": "Reactivar avisos del flujo de trabajo",
+  "admin.settings.workspace.email.rows.workflowNotification": "Notificación de flujo de trabajo",
+  "portal.settings.notifications.workflow": "Notificación de flujo de trabajo",
+  "portal.settings.notifications.workflows": "Flujos de trabajo"
 }

@@ -272,7 +272,7 @@ export function walkWorkflow(
           // uses that day's context, while a retry keeps the original day.
           node.action.type === 'set_field' && node.action.value.kind === 'days'
             ? { ...node.action, today: ctx.today }
-            : node.action.type === 'send_webhook'
+            : node.action.type === 'send_webhook' || node.action.type === 'notify_teammates'
               ? { ...node.action, nodeId: node.id }
               : node.action
         )

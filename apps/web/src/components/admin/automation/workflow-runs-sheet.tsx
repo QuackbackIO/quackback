@@ -58,6 +58,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     id: 'admin.automation.runs.event.incidentChanged',
     defaultMessage: 'Update skipped · The incident has changed',
   },
+  teammates_notified: {
+    id: 'admin.automation.runs.event.notified',
+    defaultMessage: 'Teammates notified',
+  },
   date_reached: AUTHORABLE_TRIGGER_MESSAGES['date.reached'],
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },

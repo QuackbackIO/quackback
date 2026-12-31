@@ -4,6 +4,7 @@
   "feedback.mention#0": ["e08847d4a166be89", "6398e2889360f89b"],
   "feedback.moderation_decision#0": ["f2c0dbe35119e0f1", "57d4b9819db45595"],
   "support.new_message#0": ["76001f4a26523bd7", "aa3f05b03fb240a5"],
+  "support.workflow_notification#0": ["75eba41edc269c7f", "0f4d2a6fcb21b5ac"],
   "support.note_mention#0": ["6523d696ccbc841a", "d4d6493eb4499080"],
   "support.automatic_reply#0": ["6a7dacf198868be8", "c5f16433ef0c0259"],
   "support.closing_message#0": ["50bfa08885568658", "abb77be89e9b97e8"],

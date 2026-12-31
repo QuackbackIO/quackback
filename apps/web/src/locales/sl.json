@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Čas čakanja na odgovor agenta AI je potekel",
   "admin.automation.runs.event.sendMessage": "Pošlji sporočilo",
   "admin.automation.runs.event.saveRating": "Shrani oceno",
-  "admin.automation.runs.event.alreadyNotified": "Podvojena obvestila so bila preskočena"
+  "admin.automation.runs.event.alreadyNotified": "Podvojena obvestila so bila preskočena",
+  "admin.automation.graph.notifyAssignee": "Zadolžena oseba, sicer ekipa",
+  "admin.automation.graph.chooseDate": "Izberite datumsko polje",
+  "admin.automation.templates.tomorrow": "Rok je jutri",
+  "admin.automation.templates.overdue": "Rok je potekel",
+  "admin.automation.templates.remindDate": "Opomni pred datumom",
+  "admin.automation.templates.escalateDate": "Po datumu predaj na višjo raven",
+  "admin.automation.templates.escalateThen": "Obvesti zadolženo osebo in zvišaj prednost",
+  "admin.automation.runs.event.notificationLimit": "Dosežena omejitev obvestil",
+  "admin.automation.runs.event.notificationEmpty": "Ni poslanih obvestil",
+  "admin.automation.runs.event.notified": "Člani ekipe so obveščeni",
+  "email.mention.workflow": "Obvestilo poteka dela",
+  "portal.settings.notifications.workflowDescription": "Potek dela vam pošlje obvestilo",
+  "admin.shell.notifications.muteWorkflow": "Utišaj potek dela",
+  "admin.shell.notifications.unmuteWorkflow": "Vklopi obvestila poteka dela",
+  "admin.settings.workspace.email.rows.workflowNotification": "Obvestilo poteka dela",
+  "portal.settings.notifications.workflow": "Obvestilo poteka dela",
+  "portal.settings.notifications.workflows": "Poteki dela"
 }

@@ -387,13 +387,14 @@ describe('Emails tab', () => {
     step('Previous')
     expect(shown()).toBe('Portal invitation')
     const seen = new Set<string | null>()
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 31; i++) {
       seen.add(shown())
       step('Next')
     }
-    // All 30, and back where it began.
+    // All 31, and back where it began.
     expect(seen).toContain('Workflow messages')
-    expect(seen.size).toBe(30)
+    expect(seen).toContain('Workflow notification')
+    expect(seen.size).toBe(31)
     expect(shown()).toBe('Portal invitation')
   })
 })

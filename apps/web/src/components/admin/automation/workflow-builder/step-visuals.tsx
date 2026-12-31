@@ -60,6 +60,7 @@ export const ACTION_ICONS: Record<ActionType, typeof BoltIcon> = {
   set_ticket_status: TicketIcon,
   convert_to_ticket: TicketIcon,
   send_webhook: PaperAirplaneIcon,
+  notify_teammates: BellAlertIcon,
   notify_team: BellAlertIcon,
   post_to_chat: ChatBubbleLeftRightIcon,
   post_status_incident: MegaphoneIcon,

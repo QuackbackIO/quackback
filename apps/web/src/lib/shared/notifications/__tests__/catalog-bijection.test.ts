@@ -20,6 +20,7 @@ const ALL_TYPES: Record<NotificationType, true> = {
   status_incident: true,
   chat_message: true,
   chat_mention: true,
+  workflow_notification: true,
   ticket_status_changed: true,
   conversation_assigned: true,
   ticket_assigned: true,

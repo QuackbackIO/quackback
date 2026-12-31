@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Время ожидания ответа ИИ-агента истекло",
   "admin.automation.runs.event.sendMessage": "Отправить сообщение",
   "admin.automation.runs.event.saveRating": "Сохранить оценку",
-  "admin.automation.runs.event.alreadyNotified": "Повторные уведомления пропущены"
+  "admin.automation.runs.event.alreadyNotified": "Повторные уведомления пропущены",
+  "admin.automation.graph.notifyAssignee": "Исполнитель, а если его нет, команда",
+  "admin.automation.graph.chooseDate": "Выберите поле даты",
+  "admin.automation.templates.tomorrow": "Срок завтра",
+  "admin.automation.templates.overdue": "Срок истёк",
+  "admin.automation.templates.remindDate": "Напомнить до даты",
+  "admin.automation.templates.escalateDate": "Передать на уровень выше после даты",
+  "admin.automation.templates.escalateThen": "Уведомить исполнителя и повысить приоритет",
+  "admin.automation.runs.event.notificationLimit": "Достигнут лимит уведомлений",
+  "admin.automation.runs.event.notificationEmpty": "Уведомления не отправлены",
+  "admin.automation.runs.event.notified": "Коллеги уведомлены",
+  "email.mention.workflow": "Уведомление от рабочего процесса",
+  "portal.settings.notifications.workflowDescription": "Рабочий процесс отправляет вам уведомление",
+  "admin.shell.notifications.muteWorkflow": "Отключить уведомления процесса",
+  "admin.shell.notifications.unmuteWorkflow": "Включить уведомления процесса",
+  "admin.settings.workspace.email.rows.workflowNotification": "Уведомление от рабочего процесса",
+  "portal.settings.notifications.workflow": "Уведомление от рабочего процесса",
+  "portal.settings.notifications.workflows": "Рабочие процессы"
 }

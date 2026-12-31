@@ -17,6 +17,7 @@
  * key isn't one the node declares. Applies to writes only (create/update) —
  * an already-stored graph is never re-validated on read.
  */
+import { isTypeId } from '@quackback/ids'
 import { z } from 'zod'
 import {
   DATE_OPERATORS,
@@ -167,6 +168,32 @@ export const setFieldSchema = z.lazy(() => {
 })
 export type SetFieldAction = z.infer<typeof setFieldSchema>
 
+export const MAX_NOTIFICATION_PEOPLE = 25
+export const MAX_NOTIFICATION_LENGTH = 500
+export const notifyTeammatesSchema = z.lazy(() =>
+  z
+    .strictObject({
+      type: z.literal('notify_teammates'),
+      assignee: z.boolean().optional(),
+      teamId: z
+        .string()
+        .refine((id): boolean => isTypeId(id, 'team'))
+        .optional(),
+      principalIds: z
+        .array(z.string().refine((id): boolean => isTypeId(id, 'principal')))
+        .max(MAX_NOTIFICATION_PEOPLE)
+        .optional(),
+      message: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_NOTIFICATION_LENGTH)
+        .regex(/^[^\0]+$/),
+    })
+    .refine((a) => a.assignee || a.teamId || a.principalIds?.length)
+)
+export type NotifyTeammatesAction = z.infer<typeof notifyTeammatesSchema>
+
 export const actionSchema = z.union([
   z.object({ type: z.literal('assign_agent'), principalId: z.string().min(1) }),
   z.object({ type: z.literal('assign_team'), teamId: z.string().min(1) }),
@@ -197,6 +224,7 @@ export const actionSchema = z.union([
     target: z.enum(['conversation', 'ticket']).optional(),
   }),
   setFieldSchema,
+  notifyTeammatesSchema,
   z.object({ type: z.literal('set_attribute'), key: z.string().min(1), value: z.unknown() }),
   // EVENTING-V2 WO-10: outbound webhook delivery is awaited through safeFetch
   // (the SSRF chokepoint); the URL is validated here.

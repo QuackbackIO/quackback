@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI агентын хариуг хүлээх хугацаа дууссан",
   "admin.automation.runs.event.sendMessage": "Зурвас илгээх",
   "admin.automation.runs.event.saveRating": "Үнэлгээ хадгалах",
-  "admin.automation.runs.event.alreadyNotified": "Давхардсан мэдэгдлүүдийг алгассан"
+  "admin.automation.runs.event.alreadyNotified": "Давхардсан мэдэгдлүүдийг алгассан",
+  "admin.automation.graph.notifyAssignee": "Хариуцагч, байхгүй бол баг",
+  "admin.automation.graph.chooseDate": "Огнооны талбар сонгоно уу",
+  "admin.automation.templates.tomorrow": "Хугацаа маргааш дуусна",
+  "admin.automation.templates.overdue": "Хугацаа хэтэрсэн",
+  "admin.automation.templates.remindDate": "Огнооноос өмнө сануулах",
+  "admin.automation.templates.escalateDate": "Хугацаа өнгөрөхөд дээд шатанд шилжүүлэх",
+  "admin.automation.templates.escalateThen": "Хариуцагчид мэдэгдэж, ач холбогдлыг нэмэгдүүлэх",
+  "admin.automation.runs.event.notificationLimit": "Мэдэгдлийн хязгаарт хүрсэн",
+  "admin.automation.runs.event.notificationEmpty": "Мэдэгдэл илгээгээгүй",
+  "admin.automation.runs.event.notified": "Багийн гишүүдэд мэдэгдсэн",
+  "email.mention.workflow": "Ажлын урсгалын мэдэгдэл",
+  "portal.settings.notifications.workflowDescription": "Ажлын урсгал танд мэдэгдэнэ",
+  "admin.shell.notifications.muteWorkflow": "Ажлын урсгалын мэдэгдлийг хаах",
+  "admin.shell.notifications.unmuteWorkflow": "Ажлын урсгалын мэдэгдлийг нээх",
+  "admin.settings.workspace.email.rows.workflowNotification": "Ажлын урсгалын мэдэгдэл",
+  "portal.settings.notifications.workflow": "Ажлын урсгалын мэдэгдэл",
+  "portal.settings.notifications.workflows": "Ажлын урсгалууд"
 }

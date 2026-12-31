@@ -130,6 +130,7 @@ export async function beginAction(run: WorkflowRun, action: WorkflowAction, tx?:
       'send_block',
       'add_note',
       'set_field',
+      'notify_teammates',
       'convert_to_ticket',
       'add_tag',
       'remove_tag',

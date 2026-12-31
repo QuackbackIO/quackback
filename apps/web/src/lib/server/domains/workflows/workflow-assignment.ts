@@ -78,6 +78,10 @@ export async function missingAssignmentIds(nodes: WorkflowGraph['nodes']) {
   for (const node of nodes) {
     if (node?.type !== 'action') continue
     const action = node.action
+    if (action?.type === 'notify_teammates') {
+      if (action.teamId && isTypeId(action.teamId, 'team')) groups.add(action.teamId)
+      for (const id of action.principalIds ?? []) if (isTypeId(id, 'principal')) agents.add(id)
+    }
     if (action?.type === 'assign_agent' && isTypeId(action.principalId, 'principal'))
       agents.add(action.principalId)
     if (action?.type === 'assign_team' && isTypeId(action.teamId, 'team')) groups.add(action.teamId)

@@ -277,16 +277,17 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     () => recipients.data && new Set(recipients.data.map((row) => row.address)),
     [recipients.data]
   )
+  const missingDate = triggerType === 'date.reached' && !triggerSettings.dateField
   const stepIssues = useMemo(
     () =>
       tree
-        ? collectStepIssues(tree, workflowClass, { audience, addresses })
+        ? collectStepIssues(tree, workflowClass, { audience, addresses, missingDate })
         : new Map<string, MessageDescriptor>(),
-    [tree, workflowClass, audience, addresses]
+    [tree, workflowClass, audience, addresses, missingDate]
   )
   const issues = useMemo(
-    () => draftIssues(graphDraft, workflowClass, { audience, addresses }),
-    [graphDraft, workflowClass, audience, addresses]
+    () => draftIssues(graphDraft, workflowClass, { audience, addresses, missingDate }),
+    [graphDraft, workflowClass, audience, addresses, missingDate]
   )
   const outline = useMemo(
     () => (tree ? deriveOutline(intl, tree, triggerLabelText, stepIssues, labels) : []),

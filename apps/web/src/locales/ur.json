@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI ایجنٹ کے جواب کے انتظار کی مدت ختم ہو گئی",
   "admin.automation.runs.event.sendMessage": "پیغام بھیجیں",
   "admin.automation.runs.event.saveRating": "ریٹنگ محفوظ کریں",
-  "admin.automation.runs.event.alreadyNotified": "دہرائی گئی اطلاعات چھوڑ دی گئیں"
+  "admin.automation.runs.event.alreadyNotified": "دہرائی گئی اطلاعات چھوڑ دی گئیں",
+  "admin.automation.graph.notifyAssignee": "ذمہ دار فرد، ورنہ ٹیم",
+  "admin.automation.graph.chooseDate": "تاریخ کا خانہ منتخب کریں",
+  "admin.automation.templates.tomorrow": "آخری تاریخ کل ہے",
+  "admin.automation.templates.overdue": "تاریخ گزر گئی",
+  "admin.automation.templates.remindDate": "تاریخ سے پہلے یاد دلائیں",
+  "admin.automation.templates.escalateDate": "تاریخ گزرنے پر اعلیٰ سطح پر بھیجیں",
+  "admin.automation.templates.escalateThen": "ذمہ دار فرد کو اطلاع دیں اور ترجیح بڑھائیں",
+  "admin.automation.runs.event.notificationLimit": "اطلاعات کی حد پوری ہو گئی",
+  "admin.automation.runs.event.notificationEmpty": "کوئی اطلاع نہیں بھیجی گئی",
+  "admin.automation.runs.event.notified": "ساتھیوں کو اطلاع دی گئی",
+  "email.mention.workflow": "ورک فلو کی اطلاع",
+  "portal.settings.notifications.workflowDescription": "ورک فلو آپ کو اطلاع دیتا ہے",
+  "admin.shell.notifications.muteWorkflow": "ورک فلو کی اطلاعات بند کریں",
+  "admin.shell.notifications.unmuteWorkflow": "ورک فلو کی اطلاعات بحال کریں",
+  "admin.settings.workspace.email.rows.workflowNotification": "ورک فلو کی اطلاع",
+  "portal.settings.notifications.workflow": "ورک فلو کی اطلاع",
+  "portal.settings.notifications.workflows": "ورک فلوز"
 }

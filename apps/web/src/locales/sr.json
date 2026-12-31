@@ -11928,5 +11928,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Истекло је време чекања на одговор AI агента",
   "admin.automation.runs.event.sendMessage": "Пошаљи поруку",
   "admin.automation.runs.event.saveRating": "Сачувај оцену",
-  "admin.automation.runs.event.alreadyNotified": "Дуплирана обавештења су прескочена"
+  "admin.automation.runs.event.alreadyNotified": "Дуплирана обавештења су прескочена",
+  "admin.automation.graph.notifyAssignee": "Задужена особа, иначе тим",
+  "admin.automation.graph.chooseDate": "Изаберите поље за датум",
+  "admin.automation.templates.tomorrow": "Рок је сутра",
+  "admin.automation.templates.overdue": "Рок је истекао",
+  "admin.automation.templates.remindDate": "Подсети пре датума",
+  "admin.automation.templates.escalateDate": "Ескалирај након датума",
+  "admin.automation.templates.escalateThen": "Обавести задужену особу и повећај приоритет",
+  "admin.automation.runs.event.notificationLimit": "Достигнуто је ограничење обавештења",
+  "admin.automation.runs.event.notificationEmpty": "Нема послатих обавештења",
+  "admin.automation.runs.event.notified": "Чланови тима су обавештени",
+  "email.mention.workflow": "Обавештење тока рада",
+  "portal.settings.notifications.workflowDescription": "Ток рада вам шаље обавештење",
+  "admin.shell.notifications.muteWorkflow": "Утишај ток рада",
+  "admin.shell.notifications.unmuteWorkflow": "Укључи обавештења тока рада",
+  "admin.settings.workspace.email.rows.workflowNotification": "Обавештење тока рада",
+  "portal.settings.notifications.workflow": "Обавештење тока рада",
+  "portal.settings.notifications.workflows": "Радни токови"
 }

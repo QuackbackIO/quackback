@@ -62,6 +62,13 @@ export const getNotificationsFn = createServerFn({ method: 'GET' })
       actor
     )
 
+    const matrix = result.notifications.some((n) => n.metadata?.workflowId)
+      ? (
+          await (
+            await import('@/lib/server/domains/subscriptions/subscription.service')
+          ).getNotificationPreferences(auth.principal.id)
+        ).matrix
+      : undefined
     // Serialize dates for JSON transport
     return {
       notifications: result.notifications.map((n) => {
@@ -85,6 +92,12 @@ export const getNotificationsFn = createServerFn({ method: 'GET' })
           id: n.id,
           principalId: n.principalId,
           type: n.type,
+          ...(n.type === 'workflow_notification' && typeof n.metadata?.workflowId === 'string'
+            ? {
+                workflowId: n.metadata.workflowId,
+                workflowMuted: matrix?.['workflow:' + n.metadata.workflowId]?.inApp === false,
+              }
+            : {}),
           title: n.title,
           body: n.body,
           postId: n.post?.id ?? null,

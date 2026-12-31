@@ -970,6 +970,7 @@ async function runPlanAndSettle(
       const staged =
         checkTarget ||
         action.type === 'set_field' ||
+        action.type === 'notify_teammates' ||
         ((action.type === 'add_note' || action.type === 'convert_to_ticket') && saved)
           ? { ...run }
           : null
@@ -1088,6 +1089,29 @@ async function runPlanAndSettle(
                   if (!claim) throw new Error('Workflow lost its claim before setting a field')
                 }
               : undefined,
+          ticketNotification:
+            workflow.triggerType.startsWith('ticket.') ||
+            (workflow.triggerType === 'date.reached' &&
+              String(workflow.triggerSettings.dateField).startsWith('ticket_type.')),
+          onNotification:
+            action.type === 'notify_teammates' && staged
+              ? async (tx, delivered) => {
+                  if (
+                    !(await finishAction(
+                      staged,
+                      index,
+                      {
+                        assistantDeclined,
+                        parkedBlockSkipped,
+                        effectsStarted: effects.started || delivered,
+                        onlySkips: !delivered,
+                      },
+                      tx
+                    ))
+                  )
+                    throw new Error('Workflow lost its claim before notifying teammates')
+                }
+              : undefined,
           onFieldDecision:
             action.type === 'set_field' && staged
               ? async (tx, skip) => {
@@ -1159,7 +1183,7 @@ async function runPlanAndSettle(
         if (prepareAssistant && !result.assistantDeclined) {
           return parkRun(run, prepareAssistant(null), true, repliesBeforePreview)
         }
-        if (action.type === 'set_field' && staged) {
+        if ((action.type === 'set_field' || action.type === 'notify_teammates') && staged) {
           run.cursor = staged.cursor
           if (result.label) effects.started = true
           continue
@@ -1232,7 +1256,8 @@ async function runPlanAndSettle(
         }
         log.error(
           {
-            err: action.type === 'set_field' ? undefined : err,
+            err:
+              action.type === 'set_field' || action.type === 'notify_teammates' ? undefined : err,
             action: action.type,
             workflowId: workflow.id,
           },

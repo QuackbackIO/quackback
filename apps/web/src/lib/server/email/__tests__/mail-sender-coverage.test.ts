@@ -55,6 +55,7 @@ const MAIL_FROM_CLASS: Record<string, 'platform' | 'workspace-identity'> = {
   sendNewCommentEmail: 'platform',
   sendPostMentionEmail: 'platform',
   sendModerationDecisionEmail: 'platform',
+  sendWorkflowNotificationEmail: 'platform',
   sendNoteMentionEmail: 'platform',
   sendStatusIncidentPublishedEmail: 'platform',
   sendStatusMaintenanceScheduledEmail: 'platform',
