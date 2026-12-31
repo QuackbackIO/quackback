@@ -182,7 +182,9 @@ export function NotificationMatrixForm({
     let cancelled = false
     async function fetchPreferences() {
       try {
-        const result = await getNotificationPreferencesFn()
+        const result = await getNotificationPreferencesFn({
+          data: { workflows: surface === 'admin' },
+        })
         if (!cancelled) setPreferences(result)
       } catch (err) {
         if (!cancelled) {

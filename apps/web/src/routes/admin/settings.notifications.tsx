@@ -19,7 +19,7 @@ export const Route = createFileRoute('/admin/settings/notifications')({
   loader: async ({ context }) => {
     const { getNotificationPreferencesFn } = await import('@/lib/server/functions/user')
     const [preferences, messages] = await Promise.all([
-      getNotificationPreferencesFn().catch(() => null),
+      getNotificationPreferencesFn({ data: { workflows: true } }).catch(() => null),
       seedAreaMessages(context.personLocale ?? DEFAULT_LOCALE, 'notificationPreferences'),
     ])
     return { preferences, messages }

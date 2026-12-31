@@ -723,11 +723,11 @@
       "componentRenders": 403
     },
     "sweep:doc:admin:/admin/settings/notifications": {
-      "dbQueries": 7,
+      "dbQueries": 8,
       "htmlKB": 82.2
     },
     "sweep:ui:admin:/admin/settings/notifications": {
-      "dbQueries": 7,
+      "dbQueries": 8,
       "serverRequests": 1,
       "requests": 105,
       "jsRequests": 100,
