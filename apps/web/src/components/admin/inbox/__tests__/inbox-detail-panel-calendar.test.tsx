@@ -38,7 +38,10 @@ vi.mock('@/lib/server/functions/admin', () => ({
 }))
 const context = vi.hoisted(() => ({ permissions: [] as string[] }))
 vi.mock('@/lib/server/functions/conversation-attributes', () => ({
-  listTicketAttributeDefinitionsFn: async () => [],
+  listTicketAttributeDefinitionsFn: async () => [
+    { id: 'conv_attr_day', key: 'incident_day', label: 'Incident', fieldType: 'text' },
+    { id: 'conv_attr_tier', key: 'tier', label: 'Tier', fieldType: 'text' },
+  ],
   setTicketFieldValueFn: async ({ data }: { data: { key: string; value: string } }) => ({
     ...ticket,
     fieldValues: { [data.key]: data.value },
@@ -146,9 +149,16 @@ describe('InboxDetailPanel ticket date field', () => {
                 ? {
                     ...ticket,
                     fieldValues: ticket.customAttributes,
-                    customAttributes: { incident_day: { v: '2026-10-02', src: 'teammate' } },
+                    customAttributes: {
+                      incident_day: { v: '2026-10-02', src: 'teammate' },
+                      tier: 'legacy',
+                    },
                   }
-                : ticket
+                : {
+                    ...ticket,
+                    customAttributes: { ...ticket.customAttributes, tier: 'legacy' },
+                    legacyAttributeKeys: ['tier'],
+                  }
             }
             onChanged={() => {}}
             onSelectItem={() => {}}
@@ -208,11 +218,15 @@ describe('InboxDetailPanel ticket date field', () => {
     applyTicketDetail(client, updated)
     expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
     expect(client.getQueryState(activity)?.isInvalidated).toBe(true)
+    // An answer to an earlier edit that arrives late does not replace a newer one.
+    applyTicketDetail(client, { ...ticket, updatedAt: '2026-09-19T10:00:00.000Z' })
+    expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
+    expect(client.getQueryState(ticketKeys.detail(ticket.id))?.isInvalidated).toBe(true)
   })
 
   it.each([false, true])(
     'shows read-only empty fields and the date west of UTC (shared key: %s)',
-    (shared) => {
+    async (shared) => {
       context.permissions = ['ticket.view']
       panel(shared)
       expect(screen.getByText('Browser')).toBeInTheDocument()
@@ -220,6 +234,8 @@ describe('InboxDetailPanel ticket date field', () => {
       expect(screen.queryByLabelText('Day it happened')).toBeNull()
       const row = screen.getByText('Day it happened').closest('div')!.parentElement!
       expect(row.textContent).toContain('Oct 1, 2026')
+      expect(await screen.findByLabelText('Incident')).toHaveValue(shared ? '2026-10-02' : '')
+      expect(screen.getByLabelText('Tier')).toHaveValue(shared ? '' : 'legacy')
     }
   )
 })

@@ -905,10 +905,8 @@ function InboxPage() {
         // Seed the event DTO, then reapply after any in-flight detail prefetch
         // so its older snapshot cannot overwrite this and stay fresh for 60s.
         applyTicketDetail(queryClient, evt.ticket)
-        reconcileCachedThread<TicketDTO>(
-          queryClient,
-          ticketKeys.detail(evt.ticket.id),
-          () => evt.ticket
+        reconcileCachedThread<TicketDTO>(queryClient, ticketKeys.detail(evt.ticket.id), (cached) =>
+          cached && cached.updatedAt > evt.ticket.updatedAt ? cached : evt.ticket
         )
         patchTicketInInboxLists(queryClient, evt.ticket)
         // A saved view can filter on the property that just changed.

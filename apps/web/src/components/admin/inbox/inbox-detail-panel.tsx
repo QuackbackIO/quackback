@@ -1105,6 +1105,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
             customAttributes={
               isTicketItem ? ticket!.customAttributes : conversation!.customAttributes
             }
+            legacyAttributeKeys={ticket?.legacyAttributeKeys}
             onChanged={onChanged}
             enabled={isVisible}
           />

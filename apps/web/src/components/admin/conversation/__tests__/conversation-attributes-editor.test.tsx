@@ -162,6 +162,42 @@ describe('ConversationAttributesEditor', () => {
     expect(await screen.findByRole('textbox')).toHaveValue('')
   })
 
+  it('keeps unsaved typing when a saved value arrives, and follows it once settled', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = (v: string) => (
+      <QueryClientProvider client={queryClient}>
+        <ConversationAttributesEditor
+          target={TARGET}
+          customAttributes={{ priority: { v, src: 'teammate' } }}
+          onChanged={() => {}}
+        />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui('one'))
+    const input = await screen.findByRole('textbox')
+    rerender(ui('two'))
+    expect(input).toHaveValue('two')
+    fireEvent.change(input, { target: { value: 'typing' } })
+    rerender(ui('three'))
+    expect(input).toHaveValue('typing')
+  })
+
+  it('does not clear the answer when the browser cannot read what was typed', async () => {
+    const client = renderWithClient(
+      <ConversationAttributesEditor
+        target={TARGET}
+        customAttributes={{ priority: { v: 'kept', src: 'teammate' } }}
+        onChanged={() => {}}
+      />
+    )
+    const input = await screen.findByRole('textbox')
+    Object.defineProperty(input, 'validity', { value: { badInput: true } })
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(input).toHaveValue('kept')
+    expect(client.getMutationCache().getAll()).toHaveLength(0)
+  })
+
   it('does not show a badge for an unset attribute', async () => {
     renderWithClient(
       <ConversationAttributesEditor target={TARGET} customAttributes={{}} onChanged={() => {}} />

@@ -9,7 +9,7 @@
 import type { IntlShape } from 'react-intl'
 import { attributeDay } from '@/lib/shared/conversation/date-rules'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState, type FocusEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, TicketId } from '@quackback/ids'
@@ -80,10 +80,24 @@ function InlineValueInput({
   onCommit: (next: string) => void
 }) {
   const [draft, setDraft] = useState(value)
-  // Re-sync when another writer (workflow, another agent) changes the value.
-  useEffect(() => setDraft(value), [value])
-  const commit = () => {
-    if (draft !== value) onCommit(draft)
+  const settled = useRef(value)
+  // Re-sync when another writer (workflow, another agent) changes the value,
+  // but never over something still being typed.
+  useEffect(() => {
+    const before = settled.current
+    settled.current = value
+    setDraft((typed) => (typed === before ? value : typed))
+  }, [value])
+  const commit = (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    // A half-typed number or date reads as empty. It must not clear the answer.
+    if (e.target.validity.badInput) {
+      e.target.value = value
+      setDraft(value)
+      return
+    }
+    if (draft === value) return
+    settled.current = draft
+    onCommit(draft)
   }
   if (type === 'long_text') {
     return (
@@ -289,11 +303,13 @@ export function TicketFieldEditor({
 export const ConversationAttributesEditor = memo(function ConversationAttributesEditor({
   target,
   customAttributes,
+  legacyAttributeKeys,
   onChanged,
   enabled = true,
 }: {
   target: ConversationAttributesEditorTarget
   customAttributes: Record<string, unknown>
+  legacyAttributeKeys?: string[]
   onChanged: () => void
   /** Skip fetching while the panel is hidden (mirrors the sibling queries). */
   enabled?: boolean
@@ -357,7 +373,12 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
       </span>
       {definitions.map((def) => {
         const stored = customAttributes[def.key]
-        const raw = 'ticketId' in target && !readAttributeValue(stored)?.src ? undefined : stored
+        const raw =
+          'ticketId' in target &&
+          !readAttributeValue(stored)?.src &&
+          !legacyAttributeKeys?.includes(def.key)
+            ? undefined
+            : stored
         const isAiSet = readAttributeValue(raw)?.src === 'ai'
         return (
           <div key={def.id} title={isAiSet ? undefined : provenanceTitle(intl, raw)}>
@@ -379,6 +400,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
                   </Badge>
                 )}
                 <AttributeEditor
+                  key={setValue.variables?.key === def.key ? setValue.failureCount : 0}
                   definition={def}
                   raw={raw}
                   onSet={(value) => setValue.mutate({ key: def.key, value })}

@@ -221,8 +221,10 @@ async function writeConversationAttribute(
       const pairs = await attributePairs(connection, eq(conversations.id, conversationId))
       if (pairs.length) {
         const changes = await copyPendingAttributes(connection, pairs)
-        current = { ...current, ...changes.get(conversationId) }
-        rememberClear = normalized === null && Object.hasOwn(pairs[0].ticketValues ?? {}, key)
+        if (changes) {
+          current = { ...current, ...changes.get(conversationId) }
+          rememberClear = normalized === null && Object.hasOwn(pairs[0].ticketValues ?? {}, key)
+        }
       }
     }
     // Live and handoff classifications can agree after reading the same
