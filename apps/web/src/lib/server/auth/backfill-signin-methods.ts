@@ -37,6 +37,7 @@ export async function backfillUnifiedSignInMethods(database: DbOrTx): Promise<{ 
     })
     .from(settings)
     .limit(1)
+    .for('update')
   if (rows.length === 0) return { merged: false }
 
   // Team oauth as the runtime sees it: stored config wins; an absent
