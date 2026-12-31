@@ -34,7 +34,6 @@ import {
   emitTicketAssigned,
   emitTicketReplied,
   emitTicketNoteAdded,
-  ticketRef,
   emitTicketUpdated,
   emitTicketPriorityChanged,
 } from '../ticket.webhooks'
