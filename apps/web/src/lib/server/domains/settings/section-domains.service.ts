@@ -140,6 +140,20 @@ export async function readHostingIfSetUp(): Promise<Hosting | null> {
   return row ? hostingOf(row) : null
 }
 
+/** Whether two entries say the same thing. */
+export function sameSectionDomain(a: SectionDomain | undefined, b: SectionDomain): boolean {
+  return (
+    !!a &&
+    a.hostname === b.hostname &&
+    a.verifiedAt === b.verifiedAt &&
+    (a.unconfirmedSince ?? null) === (b.unconfirmedSince ?? null) &&
+    (a.unconfirmedReason ?? null) === (b.unconfirmedReason ?? null) &&
+    (a.missedAt ?? null) === (b.missedAt ?? null) &&
+    (a.reachWarning?.reason ?? null) === (b.reachWarning?.reason ?? null) &&
+    (a.reachWarning?.since ?? null) === (b.reachWarning?.since ?? null)
+  )
+}
+
 /**
  * Change the locked map, or return null to skip a stale check or refused edit.
  * Keep the legacy help center domain in the same transaction for rollbacks.
@@ -223,8 +237,11 @@ export async function setSectionDomain(
   const next = await writeSectionDomains(hosting, (current) => {
     const owner = sectionOfHost(hostname, current)
     if (owner && owner !== section) return null
-    if (!hosting.cloud && current[section]?.hostname === hostname) {
-      verifiedAt = current[section].verifiedAt
+    const stored = current[section]
+    if (!hosting.cloud && stored?.hostname === hostname) {
+      verifiedAt = stored.verifiedAt
+      // Saving again is no check: a failed one stays on record.
+      return current
     }
     return { ...current, [section]: { hostname, verifiedAt } }
   })
@@ -327,9 +344,11 @@ export async function verifySectionDomain(
     )
   }
 
-  const next = await writeSectionDomains(hosting, (stored) =>
-    stored[section]?.hostname === entry.hostname ? { ...stored, [section]: checked } : null
-  )
+  const next = await writeSectionDomains(hosting, (stored) => {
+    if (stored[section]?.hostname !== entry.hostname) return null
+    // A check saved since this one started wins.
+    return sameSectionDomain(stored[section], entry) ? { ...stored, [section]: checked } : stored
+  })
   if (!next) return refuse('SECTION_DOMAIN_NOT_SET', 'That domain is no longer set.')
   return { ok: true, sectionDomains: withoutPrimaryHost(next, currentPrimaryHost()), status }
 }

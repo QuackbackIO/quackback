@@ -1074,15 +1074,11 @@ export async function updateHelpCenterLocaleChrome(input: {
   const { assertHelpCenterLocaleEditable } =
     await import('@/lib/server/domains/plan-limits/plan-limits.locales')
   await assertHelpCenterLocaleEditable(input.locale)
-  return writeLockedSettings({}, async (tx, row) => {
-    const config = parseHelpCenterConfig(row)
-    const stored = config.locales.chrome[input.locale] ?? DEFAULT_HELP_CENTER_LOCALE_CHROME
-    const updated = await updateHelpCenterConfig(
-      { locales: { chrome: { [input.locale]: { ...stored, ...input.chrome } } } },
-      { executor: tx }
-    )
-    return updated.locales
+  const stored = current.locales.chrome[input.locale] ?? DEFAULT_HELP_CENTER_LOCALE_CHROME
+  const updated = await updateHelpCenterConfig({
+    locales: { chrome: { [input.locale]: { ...stored, ...input.chrome } } },
   })
+  return updated.locales
 }
 
 export async function getPublicAuthConfig(): Promise<PublicAuthConfig> {

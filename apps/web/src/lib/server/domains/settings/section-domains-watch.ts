@@ -54,6 +54,7 @@ import { judgeSectionDomainProbe, type SectionDomainCheck } from './section-doma
 import {
   getSectionDomains,
   readHostingIfSetUp,
+  sameSectionDomain,
   writeSectionDomains,
 } from './section-domains.service'
 import {
@@ -146,7 +147,7 @@ function decide(entry: SectionDomain, result: SectionDomainCheck, now: Date): De
     // The verification record still holds: the hostname is ours, so no grace.
     const next = { ...bare(entry), reachWarning: warning(entry, 'unreachable', now) }
     if (entry.unconfirmedSince) return { next, event: 'confirmed' }
-    if (same(entry, next)) return null
+    if (sameSectionDomain(entry, next)) return null
     return { next, event: entry.reachWarning ? 'cleared' : 'warned' }
   }
   if (result === 'unverified') {
@@ -154,14 +155,14 @@ function decide(entry: SectionDomain, result: SectionDomainCheck, now: Date): De
     // but a mark from an earlier failure stays as it was.
     if (entry.unconfirmedSince) return null
     const next = { ...bare(entry), reachWarning: warning(entry, 'unverified', now) }
-    if (same(entry, next)) return null
+    if (sameSectionDomain(entry, next)) return null
     return { next, event: entry.reachWarning ? 'cleared' : 'warned' }
   }
   if (result === 'unsure') {
     // Says nothing either way: a mark or a first miss stays as it was.
     if (entry.unconfirmedSince) return null
     const next = { ...entry, reachWarning: warning(entry, 'dns', now) }
-    if (same(entry, next)) return null
+    if (sameSectionDomain(entry, next)) return null
     return { next, event: entry.reachWarning ? 'cleared' : 'warned' }
   }
   // Failed: the warning gives way to the miss, the mark and the grace.
@@ -186,20 +187,6 @@ function decide(entry: SectionDomain, result: SectionDomainCheck, now: Date): De
   // The same boundary routing uses: a mark it cannot read has no grace left.
   if (now.getTime() - since <= UNCONFIRMED_GRACE_MS) return null
   return { next: { ...bare(entry), verifiedAt: null }, event: 'lapsed' }
-}
-
-/** Whether two entries say the same thing. */
-function same(a: SectionDomain | undefined, b: SectionDomain): boolean {
-  return (
-    !!a &&
-    a.hostname === b.hostname &&
-    a.verifiedAt === b.verifiedAt &&
-    (a.unconfirmedSince ?? null) === (b.unconfirmedSince ?? null) &&
-    (a.unconfirmedReason ?? null) === (b.unconfirmedReason ?? null) &&
-    (a.missedAt ?? null) === (b.missedAt ?? null) &&
-    (a.reachWarning?.reason ?? null) === (b.reachWarning?.reason ?? null) &&
-    (a.reachWarning?.since ?? null) === (b.reachWarning?.since ?? null)
-  )
 }
 
 /**
@@ -254,7 +241,7 @@ export async function watchSectionDomains(
     const next: SectionDomainMap = { ...current }
     for (const { section, entry, decision } of decisions) {
       // An admin's change since the check wins.
-      if (!decision || !same(current[section], entry)) continue
+      if (!decision || !sameSectionDomain(current[section], entry)) continue
       next[section] = decision.next
       changed.push({ section, entry, decision })
     }

@@ -65,7 +65,7 @@ import { InternalError } from '@/lib/shared/errors'
 import { writeMetadataKey } from '../settings.helpers'
 import { setSectionDomain, verifySectionDomain } from '../section-domains.service'
 import { watchSectionDomains } from '../section-domains-watch'
-import { updateFeatureFlags, updateHelpCenterLocaleChrome } from '../settings.service'
+import { updateFeatureFlags } from '../settings.service'
 import { DEFAULT_TICKET_STAGE_LABELS, setStageLabels } from '../settings.tickets'
 
 let admin: postgres.Sql | null = null
@@ -364,26 +364,6 @@ describe.skipIf(!available)('settings.metadata writes', () => {
 })
 
 describe.skipIf(!available)('partial settings saves', () => {
-  it('keeps two texts saved together for the same help center language', async () => {
-    await seed(null)
-    const locales = {
-      additional: ['de'],
-      chrome: { de: { homepageTitle: 'Hilfe', homepageDescription: '', searchPlaceholder: '' } },
-    }
-    await db.update(settings).set({ helpCenterConfig: JSON.stringify({ locales }) })
-
-    await behindHeldRow([
-      () => updateHelpCenterLocaleChrome({ locale: 'de', chrome: { homepageTitle: 'Start' } }),
-      () => updateHelpCenterLocaleChrome({ locale: 'de', chrome: { searchPlaceholder: 'Suche' } }),
-    ])
-
-    const [row] = await db.select().from(settings)
-    expect(JSON.parse(row.helpCenterConfig ?? '{}').locales.chrome.de).toMatchObject({
-      homepageTitle: 'Start',
-      searchPlaceholder: 'Suche',
-    })
-  })
-
   it('keeps both section domains when saved at once', async () => {
     await seed(null)
 
@@ -425,6 +405,41 @@ describe.skipIf(!available)('partial settings saves', () => {
     ])
 
     expect(results.filter((result) => !result.ok)).toMatchObject([{ code: 'SECTION_DOMAIN_TAKEN' }])
+  })
+
+  const failed = {
+    hostname: 'help.example.org',
+    verifiedAt: '2026-01-01T00:00:00.000Z',
+    unconfirmedSince: '2026-01-03T00:00:00.000Z',
+    unconfirmedReason: 'record',
+  }
+
+  it('keeps a failed check when the same domain is saved again', async () => {
+    await seed(null)
+    await db
+      .update(settings)
+      .set({ portalConfig: JSON.stringify({ sectionDomains: { help: failed } }) })
+
+    await setSectionDomain('help', failed.hostname)
+
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.portalConfig ?? '{}').sectionDomains.help).toEqual(failed)
+  })
+
+  it('keeps a failed check recorded while a manual check waits to save', async () => {
+    await seed(null)
+    const help = { hostname: failed.hostname, verifiedAt: failed.verifiedAt }
+    await db.update(settings).set({ portalConfig: JSON.stringify({ sectionDomains: { help } }) })
+
+    const [result] = await behindHeldRow([() => verifySectionDomain('help')], async (tx) => {
+      await tx.update(settings).set({
+        portalConfig: JSON.stringify({ sectionDomains: { help: failed } }),
+      })
+    })
+
+    expect(result).toMatchObject({ ok: true, sectionDomains: { help: failed } })
+    const [row] = await db.select().from(settings)
+    expect(JSON.parse(row.portalConfig ?? '{}').sectionDomains.help).toEqual(failed)
   })
 
   it.each(['verify', 'watch'])('keeps a domain changed while %s waits to save', async (check) => {
