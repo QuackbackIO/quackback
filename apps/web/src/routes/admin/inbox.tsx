@@ -947,10 +947,8 @@ function InboxPage() {
           cached && cached.updatedAt > evt.ticket.updatedAt ? cached : evt.ticket
         )
         patchTicketInInboxLists(queryClient, evt.ticket)
-        // A saved view can filter on the property that just changed.
-        if (nav.kind === 'custom') {
-          void queryClient.invalidateQueries({ queryKey: inboxKeys.items() })
-        }
+        // A saved view or field filter can use the property that just changed.
+        if (nav.kind === 'custom' || urlDates) refreshInboxList()
       } else if (evt.kind === 'read' && evt.side === 'agent') {
         // An agent-side read moves only the row's unread badge, so the row is
         // patched in each cached list; a list the patch cannot be sure of

@@ -28,6 +28,7 @@ import {
   isDateOperator,
   type DateOperator,
 } from '@/lib/shared/conversation/date-rules'
+import { escapeLike } from '@/lib/server/db/like'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 
 export interface ViewFilters {
@@ -170,7 +171,7 @@ function valueCondition(
       // consistent with `applyOp`'s contains/not_contains in
       // condition.evaluator.ts.
       const text = sql`(${v} #>> '{}')`
-      const matches = sql`(${text} IS NOT NULL AND ${text} ILIKE ${'%' + value + '%'})`
+      const matches = sql`(${text} IS NOT NULL AND ${text} ILIKE ${`%${escapeLike(value)}%`})`
       return operator === 'contains' ? matches : sql`NOT (${matches})`
     }
     case 'gt':

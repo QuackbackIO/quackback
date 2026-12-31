@@ -393,6 +393,8 @@ describe('saved views through the unified list', () => {
     const cases: Array<[ConversationAttributeFilterParam, string[]]> = [
       [{ key: 'plan', operator: 'contains', value: 'GOL' }, [a.id]],
       [{ key: 'plan', operator: 'not_contains', value: 'old' }, [b.id]],
+      [{ key: 'plan', operator: 'contains', value: 'G%d' }, []],
+      [{ key: 'plan', operator: 'contains', value: 'G_ld' }, []],
       [{ key: 'plan', operator: 'neq', value: 'Gold' }, [b.id]],
       [{ key: 'size', operator: 'gt', value: 2 }, [a.id]],
       [{ key: 'size', operator: 'gte', value: 5 }, [a.id]],

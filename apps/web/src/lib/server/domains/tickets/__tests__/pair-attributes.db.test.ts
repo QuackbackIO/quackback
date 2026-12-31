@@ -816,6 +816,14 @@ it('stores the current name on an explicit write of the same choice without reco
   expect(await api.history()).toEqual([])
 })
 
+it('refuses to give the name of a removed choice to another choice', async () => {
+  await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
+  await changeOptions(['Two'])
+  await expect(changeOptions(['New'], [{ from: 'Two', to: 'New' }])).rejects.toThrow(
+    'already in use'
+  )
+})
+
 it('preserves aliases on list-only updates, with no inferred rename', async () => {
   await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
   const result = await changeOptions(['New', 'Three'])

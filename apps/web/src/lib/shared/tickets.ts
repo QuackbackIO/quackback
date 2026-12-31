@@ -171,6 +171,7 @@ export function applyTicketOptionRenames(
   { optionRenames = [], ...field }: TicketFormFieldPatch
 ): TicketFormField | null {
   const aliases = new Map(Object.entries(previous?.optionAliases ?? {}))
+  const current = new Set(aliases.values())
   const renames = new Map<string, string>()
   const targets = new Set<string>()
   for (const { from, to } of optionRenames) {
@@ -183,6 +184,8 @@ export function applyTicketOptionRenames(
       field.options.includes(from) ||
       renames.has(from) ||
       targets.has(to) ||
+      // A removed choice keeps its answers, so its name is not free either.
+      current.has(to) ||
       (aliases.has(to) && aliases.get(to) !== from)
     ) {
       return null
