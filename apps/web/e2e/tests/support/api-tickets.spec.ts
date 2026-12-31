@@ -31,6 +31,7 @@ const TICKET_KEYS = [
   'companyId',
   'createdAt',
   'dueAt',
+  'fieldValues',
   'firstResponseAt',
   'id',
   'number',
