@@ -9,30 +9,20 @@
  * fresh check before an unattended post, through the post harness's doubles).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  createId,
-  toUuid,
-  type PrincipalId,
-  type StatusComponentId,
-  type UserId,
-} from '@quackback/ids'
+import { createId, toUuid, type PrincipalId, type UserId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   and,
   eq,
-  inAppNotifications,
   principal,
   sql,
   statusComponentGroups,
   statusComponents,
   statusMonitorDowntimes,
   user,
-  workflowRunEvents,
   workflowRuns,
   workflows,
 } from '@/lib/server/db'
-import type { EventData } from '@/lib/server/events/types'
-import { claimById } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -69,7 +59,6 @@ vi.mock('@/lib/server/domains/status/status.monitor-requested-post', async (impo
 
 import {
   addMonitor,
-  beginPostTest,
   deps,
   doubles,
   downtime,
@@ -78,11 +67,18 @@ import {
   goDown,
   goUp,
   incidents,
+  sweepAt,
   updatesOf,
   URL_A,
   URL_B,
 } from '../../status/__tests__/status-monitor-post-harness'
-import { dismissDowntime, postDowntime, snoozeDowntime } from '../../status/status.monitor-post'
+import * as groupEscalation from '../../status/status.monitor-group-escalation'
+import {
+  dismissDowntime,
+  postDowntime,
+  snoozeDowntime,
+  undoDismissDowntime,
+} from '../../status/status.monitor-post'
 import { postDowntimeUnattended } from '../../status/status.monitor-requested-post'
 import { postIncidentUpdate } from '../../status/status.service'
 import { claimedDispatch } from './dispatch-fixture'
@@ -91,94 +87,26 @@ import { applyStatusAction } from '../status-action.executor'
 import { commitStatusEffect } from '../status-publication'
 import { checkpoint, startCheckpoint } from '../workflow-checkpoint'
 import * as checkpoints from '../workflow-checkpoint'
-import { recoverJobRun } from '../workflow-recovery'
 import { continueStatusRun, resolveStatusFacts, runStatusWorkflow } from '../status-dispatcher'
 import { statusEventToWorkflowTrigger } from '../status-trigger'
-import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
 
-let teammate: PrincipalId
-
-/** An event row as the workflow dispatch job receives it (the relay's toLegacyEvent). */
-function delivered(row: Awaited<ReturnType<typeof eventsOfType>>[number]): EventData {
-  return toLegacyEvent({
-    eventId: row.eventId,
-    type: row.type,
-    occurredAt: row.occurredAt,
-    actorType: row.actorType,
-    actorId: row.actorId ?? undefined,
-    payload: row.payload,
-    context: row.context,
-  } as unknown as Parameters<typeof toLegacyEvent>[0])
-}
-
-/** The newest event of a type, as delivered. */
-async function lastEvent(type: string): Promise<EventData> {
-  const row = (await eventsOfType(type)).at(-1)
-  expect(row).toBeDefined()
-  return delivered(row!)
-}
-
-async function addStatusWorkflow(
-  triggerType: string,
-  actions: Record<string, unknown>[],
-  status: Record<string, unknown> = {}
-) {
-  const nodes = [
-    { id: 'trigger', type: 'trigger' },
-    ...actions.map((action, i) => ({ id: `step${i}`, type: 'action', action })),
-  ]
-  const edges = nodes.slice(1).map((n, i) => ({ from: nodes[i].id, to: n.id }))
-  const [row] = await testDb
-    .insert(workflows)
-    .values({
-      name: `Status ${triggerType}`,
-      class: 'background',
-      status: 'live',
-      triggerType,
-      triggerSettings: Object.keys(status).length ? { status } : {},
-      graph: { nodes, edges },
-    })
-    .returning({ id: workflows.id })
-  return row.id
-}
-
-async function runsOf(workflowId: string) {
-  return testDb
-    .select()
-    .from(workflowRuns)
-    .where(eq(workflowRuns.workflowId, workflowId as never))
-}
-
-async function runEventKinds(runId: string) {
-  const rows = await testDb
-    .select({ kind: workflowRunEvents.kind })
-    .from(workflowRunEvents)
-    .where(eq(workflowRunEvents.runId, runId as never))
-  return rows.map((r) => r.kind)
-}
-
-async function bellsFor(principalId: PrincipalId) {
-  return testDb
-    .select()
-    .from(inAppNotifications)
-    .where(eq(inAppNotifications.principalId, principalId))
-}
+import {
+  addStatusWorkflow,
+  beginWorkflowTest,
+  bellsFor,
+  delivered,
+  draftOf,
+  groupMonitors,
+  interruptedPost,
+  lastEvent,
+  monitor,
+  runEventKinds,
+  runsOf,
+  teammate,
+} from './status-workflow-harness'
 
 describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
-  let monitor: StatusComponentId
-
-  beforeEach(async () => {
-    await beginPostTest()
-    monitor = await addMonitor()
-    const userId = createId('user') as UserId
-    teammate = createId('principal') as PrincipalId
-    await testDb
-      .insert(user)
-      .values({ id: userId, name: 'Robin', email: `robin-${teammate}@example.com` })
-    await testDb
-      .insert(principal)
-      .values({ id: teammate, userId, role: 'admin', type: 'user', createdAt: new Date() })
-  })
+  beforeEach(beginWorkflowTest)
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 
@@ -195,25 +123,31 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(await bellsFor(teammate)).toHaveLength(1)
   })
 
-  it('checks the confirmation when a new failure reuses the recovered downtime', async () => {
-    const wf = await addStatusWorkflow('status.monitor_down', [
-      { type: 'notify_team', principalIds: [teammate] },
-    ])
-    const first = await goDown(monitor)
-    const oldEvent = await lastEvent('status.monitor_down')
-    await goUp(monitor)
-    const second = await goDown(monitor)
-    expect(second.id).toBe(first.id)
-    expect(second.confirmedAt!.getTime()).toBeGreaterThan(first.confirmedAt!.getTime())
+  it.each([false, true])(
+    'checks the confirmation when a new failure reuses the recovered downtime (missing: %s)',
+    async (missing) => {
+      const wf = await addStatusWorkflow('status.monitor_down', [
+        { type: 'notify_team', principalIds: [teammate] },
+      ])
+      const first = await goDown(monitor)
+      const oldEvent = await lastEvent('status.monitor_down')
+      await goUp(monitor)
+      const second = await goDown(monitor)
+      expect(second.id).toBe(first.id)
+      expect(second.confirmedAt!.getTime()).toBeGreaterThan(first.confirmedAt!.getTime())
 
-    await dispatchWorkflowsForEvent(oldEvent)
-    const [stale] = await runsOf(wf)
-    expect(await runEventKinds(stale.id)).toContain('status_skipped:monitor_recovered:notify_team')
-    expect(await bellsFor(teammate)).toHaveLength(0)
+      if (missing) Reflect.deleteProperty(oldEvent.data, 'confirmedAt')
+      await dispatchWorkflowsForEvent(oldEvent)
+      const [stale] = await runsOf(wf)
+      expect(await runEventKinds(stale.id)).toContain(
+        'status_skipped:monitor_recovered:notify_team'
+      )
+      expect(await bellsFor(teammate)).toHaveLength(0)
 
-    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
-    expect(await bellsFor(teammate)).toHaveLength(1)
-  })
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      expect(await bellsFor(teammate)).toHaveLength(1)
+    }
+  )
 
   it('"Monitor went down" runs with no conversation: it rings the bell and snoozes the incident', async () => {
     const wf = await addStatusWorkflow(
@@ -305,45 +239,151 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
   })
 
-  // The checkpoint written by a worker that started Post but never saved its result.
-  async function interruptedPost(group = false) {
-    if (group) {
-      const [row] = await testDb
-        .insert(statusComponentGroups)
-        .values({ name: 'Payments' })
-        .returning()
-      await testDb
-        .update(statusComponents)
-        .set({ groupId: row.id })
-        .where(eq(statusComponents.id, monitor))
-      await goDown(
-        await addMonitor({ groupId: row.id, name: 'Cards', checkConfig: { url: URL_B } })
+  const diagnosis = {
+    type: 'add_status_incident_update',
+    status: 'identified',
+    body: 'We found the cause.',
+    notifySubscribers: true,
+  }
+
+  it.each(['new Down', 'missing confirmation', 'same Down'])(
+    'keeps a diagnosis after Continue on the original outage (%s)',
+    async (change) => {
+      const { dt, run, event, recover } = await interruptedPost(false, [diagnosis])
+      if (change === 'missing confirmation') Reflect.deleteProperty(event.data, 'confirmedAt')
+      if (change === 'new Down') {
+        await goUp(monitor)
+        expect((await goDown(monitor)).id).toBe(dt.id)
+      }
+      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
+      await recover()
+      const [incident] = await incidents()
+      const current = change === 'same Down'
+      expect(await updatesOf(incident.id)).toHaveLength(current ? 2 : 1)
+      expect(await eventsOfType('status.incident_updated')).toHaveLength(current ? 1 : 0)
+      expect(await runEventKinds(run.id)).toEqual(
+        current
+          ? ['status_skipped:already_posted', 'completed']
+          : [
+              'action_failed:post_status_incident',
+              'action_failed:add_status_incident_update',
+              'completed',
+            ]
       )
     }
-    const dt = await goDown(monitor)
-    const event = await lastEvent('status.monitor_down')
-    const id = await addStatusWorkflow('status.monitor_down', [
-      { type: 'post_status_incident' },
-      { type: 'notify_team', principalIds: [teammate] },
-    ])
-    const [workflow] = await testDb.select().from(workflows).where(eq(workflows.id, id))
-    const jobId = crypto.randomUUID()
-    await testDb.execute(sql`INSERT INTO job_queue (job_id, queue, status, attempts, max_attempts)
-      VALUES (${jobId}, 'workflow-dispatch', 'pending', 1, 3)`)
-    const job = (await claimById(jobId, 30_000))!
-    const [run] = await testDb
-      .insert(workflowRuns)
-      .values({
-        workflowId: id,
-        state: 'running',
-        graph: workflow.graph,
-        cursor: {
-          checkpoint: { ...startCheckpoint(job.id).checkpoint, inFlight: 'post_status_incident' },
-        },
+  )
+
+  it.each(['update', 'post', 'snooze', 'group snooze'])(
+    'a delayed Down cannot act on a reused downtime without a restart (%s)',
+    async (step) => {
+      if (step === 'group snooze') await groupMonitors()
+      const action =
+        step === 'update'
+          ? diagnosis
+          : step === 'post'
+            ? { type: 'post_status_incident' }
+            : { type: 'snooze_status_incident', minutes: 30 }
+      const wf = await addStatusWorkflow('status.monitor_down', [action])
+      const dt = await goDown(monitor)
+      const event = await lastEvent('status.monitor_down')
+      await goUp(monitor)
+      expect((await goDown(monitor)).id).toBe(dt.id)
+      if (step === 'update') expect(await postDowntimeUnattended(dt.id)).toBe('posted')
+      await dispatchWorkflowsForEvent(event)
+      if (step === 'update') {
+        expect(await updatesOf((await incidents())[0].id)).toHaveLength(1)
+      } else {
+        expect(await incidents()).toEqual([])
+        expect((await downtime(dt.id)).snoozedUntil).toBeNull()
+        if (dt.groupDraftId) expect((await draftOf(dt.groupDraftId)).snoozedUntil).toBeNull()
+      }
+      expect(await runsOf(wf)).toMatchObject([{ state: 'interrupted' }])
+    }
+  )
+
+  it.each(['blocked', 'snoozed', 'join group'])(
+    'keeps the usual Post outcome without a restart (%s)',
+    async (mode) => {
+      if (mode === 'join group') {
+        const first = await goDown(await groupMonitors())
+        expect(await postDowntimeUnattended(first.id)).toBe('posted')
+      }
+      const wf = await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      const dt = await goDown(monitor)
+      if (mode === 'blocked') doubles.freshByUrl[URL_A] = 'up'
+      if (mode === 'snoozed') {
+        const until = new Date(Date.now() + 600_000)
+        expect(await snoozeDowntime(dt.id, teammate, until)).toEqual({ ok: true })
+      }
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      expect(await runsOf(wf)).toMatchObject([{ state: 'done' }])
+      expect((await downtime(dt.id)).state).toBe(mode === 'join group' ? 'posted' : 'not_posted')
+    }
+  )
+
+  it('keeps the group deadline if the trigger recovers after the first lookup', async () => {
+    const { dt, run, recover } = await interruptedPost(true)
+    const draft = await draftOf(dt.groupDraftId!)
+    const post = groupEscalation.postGroupDraftUnattended
+    const race = vi
+      .spyOn(groupEscalation, 'postGroupDraftUnattended')
+      .mockImplementationOnce(async (...args) => {
+        await goUp(monitor)
+        return post(...args)
       })
-      .returning()
-    return { dt, run, recover: () => recoverJobRun(job, run.id, event) }
-  }
+    try {
+      await recover()
+    } finally {
+      race.mockRestore()
+    }
+    expect((await downtime(dt.id)).endedAt).not.toBeNull()
+    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
+    expect((await draftOf(draft.id)).postAt).toEqual(draft.postAt)
+    expect((await sweepAt(draft.postAt, -1000)).posted).toBe(0)
+    expect((await sweepAt(draft.postAt)).posted).toBe(1)
+  })
+
+  it('rejects a closed draft when a later Down reopens its incident', async () => {
+    const { dt, run, other, recover } = await interruptedPost(true)
+    doubles.freshByUrl[URL_A] = 'up'
+    expect(await postDowntimeUnattended(dt.id)).toBe('posted')
+    const [incident] = await incidents()
+    await goUp(other!)
+    const next = await goDown(other!)
+    expect(await postDowntimeUnattended(next.id)).toBe('posted')
+    expect((await downtime(next.id)).incidentId).toBe(incident.id)
+    expect((await draftOf(dt.groupDraftId!)).closedAt).not.toBeNull()
+    await recover()
+    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
+    expect(await bellsFor(teammate)).toHaveLength(0)
+  })
+
+  it.each([
+    'fresh check',
+    'group fresh check',
+    'minimum hold',
+    'source restored',
+    'group source restored',
+  ])('continues a recovered Post while the sweep waits (%s)', async (hold) => {
+    const { dt, run, recover } = await interruptedPost(hold.includes('group'))
+    if (hold === 'minimum hold') {
+      expect(await dismissDowntime(dt.id, teammate)).toMatchObject({ ok: true })
+      expect(await undoDismissDowntime(dt.id)).toMatchObject({ ok: true })
+    } else if (hold.includes('source')) {
+      doubles.liveSources.clear()
+      expect(await postDowntimeUnattended(dt.id)).toBe('blocked')
+      doubles.liveSources.add('loc_a')
+    } else {
+      doubles.freshByUrl = { [URL_A]: 'up', [URL_B]: 'up' }
+    }
+    await recover()
+    expect(await incidents()).toEqual([])
+    expect(await runEventKinds(run.id)).toEqual(['completed'])
+    expect(await bellsFor(teammate)).toHaveLength(1)
+    doubles.freshByUrl = { [URL_A]: 'down', [URL_B]: 'down' }
+    const pending = dt.groupDraftId ? await draftOf(dt.groupDraftId) : await downtime(dt.id)
+    expect((await sweepAt(pending.postAt)).posted).toBe(1)
+  })
 
   it.each([
     'before',
@@ -407,6 +447,7 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
   })
 
   it.each([
+    'lasting hold',
     'dismissed',
     'snoozed',
     'group snoozed',
@@ -423,7 +464,9 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
       expect(await postDowntimeUnattended(dt.id)).toBe('posted')
       expect((await downtime(dt.id)).state).toBe('not_posted')
     }
-    if (change.includes('dismissed')) {
+    if (change === 'lasting hold') {
+      doubles.freshByUrl[URL_A] = 'not_verifiable'
+    } else if (change.includes('dismissed')) {
       expect(await dismissDowntime(dt.id, teammate)).toMatchObject({ ok: true })
     } else if (change.includes('snoozed')) {
       expect(await snoozeDowntime(dt.id, teammate, new Date(Date.now() + 600_000))).toMatchObject({
@@ -468,12 +511,16 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
   })
 
-  it.each([false, true])(
-    'checks for a new Down during the retry probe (group: %s)',
-    async (group) => {
-      const { dt, run, recover } = await interruptedPost(group)
+  it.each(['new Down', 'group new Down', 'rescheduled', 'group rescheduled'])(
+    'rejects a change during the retry probe (%s)',
+    async (change) => {
+      const { dt, run, recover } = await interruptedPost(change.includes('group'))
+      const rescheduled = change.includes('rescheduled')
+      const until = new Date(Date.now() + 600_000)
       const probe = vi.spyOn(deps, 'freshCheck').mockImplementation(async (component) => {
-        if (component.id === monitor) {
+        if (component.id !== monitor) return 'down'
+        if (rescheduled) await snoozeDowntime(dt.id, null, until)
+        else {
           await goUp(monitor)
           await goDown(monitor)
         }
@@ -486,7 +533,10 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
       }
       const current = await downtime(dt.id)
       expect(current.endedAt).toBeNull()
-      expect(current.confirmedAt!.getTime()).toBeGreaterThan(dt.confirmedAt!.getTime())
+      if (rescheduled) {
+        const schedule = dt.groupDraftId ? await draftOf(dt.groupDraftId) : current
+        expect(schedule.postAt).toEqual(until)
+      } else expect(current.confirmedAt!.getTime()).toBeGreaterThan(dt.confirmedAt!.getTime())
       expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
       expect(await incidents()).toEqual([])
     }
@@ -604,14 +654,7 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
   describe("an update step's email counts against the daily automatic email cap", () => {
     async function postAndUpdate() {
       await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
-      await addStatusWorkflow('status.incident_posted', [
-        {
-          type: 'add_status_incident_update',
-          status: 'identified',
-          body: 'We found the cause.',
-          notifySubscribers: true,
-        },
-      ])
+      await addStatusWorkflow('status.incident_posted', [diagnosis])
       await goDown(monitor)
       await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
       await dispatchWorkflowsForEvent(await lastEvent('status.incident_created'))

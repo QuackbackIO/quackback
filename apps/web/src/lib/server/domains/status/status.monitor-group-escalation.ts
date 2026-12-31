@@ -59,6 +59,7 @@ import {
   type GroupMember,
 } from './status.monitor-group'
 import { joinPostedIncident, moveToNewDraft, publishGroupDraft } from './status.monitor-group-post'
+import { matchesDown } from './status.monitor-recovery'
 import { withLockedDraft } from './status.monitor-locks'
 import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
 import { initialPostAt, strictestMode } from './status.monitor-timing'
@@ -104,8 +105,9 @@ export async function autoPostGroupDraft(
   deps: EscalationDeps = {}
 ): Promise<AutoPostOutcome> {
   const [seenDraft] = await db.select().from(statusGroupDrafts).where(eq(statusGroupDrafts.id, id))
-  if (!seenDraft || !isDraftDue(seenDraft, now)) return 'skipped'
-  if (deps.retryPost && seenDraft.incidentId) return 'skipped'
+  const post = deps.workflowPost
+  if (!seenDraft || !isDraftDue(seenDraft, now) || (post?.retry && seenDraft.incidentId))
+    return 'skipped'
   const seenPending = (await draftMembers(db, id)).filter(isPending)
   if (seenPending.length === 0) return 'skipped'
 
@@ -191,16 +193,8 @@ export async function autoPostGroupDraft(
     // Snoozed or rescheduled since it was read: the new time decides.
     if (draft.postAt?.getTime() !== seenDraft.postAt?.getTime()) return 'skipped'
     const pending = members.filter(isPending)
-    if (pending.length === 0) return 'skipped'
-    const retry = deps.retryPost
-    if (retry) {
-      const target = pending.find((m) => m.downtime.id === retry.id)
-      if (
-        draft.incidentId ||
-        target?.downtime.confirmedAt?.getTime() !== retry.confirmedAt.getTime()
-      )
-        return 'skipped'
-    }
+    if (!pending.length || (post?.retry && draft.incidentId)) return 'skipped'
+    if (post && !pending.some((m) => matchesDown(m.downtime, post))) return 'skipped'
 
     // Monitors whose fresh check is still owed stay Not posted: the draft stays due.
     const { verified, held, unsure } = await judgeMembers(tx, pending, checks, now)
@@ -304,25 +298,36 @@ export async function postGroupDraftUnattended(
   now: Date,
   deps: EscalationDeps
 ): Promise<AutoPostOutcome> {
+  const post = deps.workflowPost
   const earliest = sql`greatest(${now.toISOString()}::timestamptz, coalesce(${statusGroupDrafts.holdUntil}, ${now.toISOString()}::timestamptz))`
-  await db
-    .update(statusGroupDrafts)
-    .set({ postAt: earliest, updatedAt: now })
-    .where(
-      and(
-        eq(statusGroupDrafts.id, id),
-        isNull(statusGroupDrafts.closedAt),
-        deps.retryPost ? isNull(statusGroupDrafts.incidentId) : undefined,
-        sql`${statusGroupDrafts.postAt} > ${earliest}`,
-        or(
-          isNull(statusGroupDrafts.snoozedBy),
-          isNull(statusGroupDrafts.snoozedUntil),
-          lte(statusGroupDrafts.snoozedUntil, now)
+  const bringForward = (tx: Pick<Transaction, 'update'>) =>
+    tx
+      .update(statusGroupDrafts)
+      .set({ postAt: earliest, updatedAt: now })
+      .where(
+        and(
+          eq(statusGroupDrafts.id, id),
+          isNull(statusGroupDrafts.closedAt),
+          sql`${statusGroupDrafts.postAt} > ${earliest}`,
+          or(
+            isNull(statusGroupDrafts.snoozedBy),
+            isNull(statusGroupDrafts.snoozedUntil),
+            lte(statusGroupDrafts.snoozedUntil, now)
+          )
         )
       )
-    )
+  if (post) {
+    // Recovery must not shorten another monitor's confirmation window.
+    const current = await withLockedDraft(id, async (tx, draft, members) => {
+      if (draft.closedAt || (post.retry && draft.incidentId)) return false
+      if (!members.some((m) => isPending(m) && matchesDown(m.downtime, post))) return false
+      await bringForward(tx)
+      return true
+    })
+    if (!current) return 'skipped'
+  } else await bringForward(db)
   const outcome = await autoPostGroupDraft(id, now, deps)
-  if (outcome !== 'skipped') return outcome
+  if (outcome !== 'skipped' || post?.retry) return outcome
   const [draft] = await db
     .select({ postAt: statusGroupDrafts.postAt })
     .from(statusGroupDrafts)

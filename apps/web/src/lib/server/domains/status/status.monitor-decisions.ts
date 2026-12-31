@@ -12,6 +12,7 @@ import {
   statusMonitorDowntimes,
   type Transaction,
 } from '@/lib/server/db'
+import { matchesDown, type WorkflowDown } from './status.monitor-recovery'
 import { MIN_HOLD_MS } from './status.monitor-timing'
 import { isPending, settleDraftOnAttach } from './status.monitor-group'
 import { moveToNewDraft } from './status.monitor-group-post'
@@ -40,7 +41,8 @@ export const MAX_SNOOZE_MS = 7 * 24 * 60 * MINUTE_MS
 export async function snoozeDowntime(
   id: StatusMonitorDowntimeId,
   principalId: PrincipalId | null,
-  until: Date
+  until: Date,
+  down?: WorkflowDown
 ): Promise<DowntimeActionResult> {
   const now = new Date()
   if (
@@ -53,6 +55,7 @@ export async function snoozeDowntime(
   return withLockedDowntime(
     id,
     async (tx, downtime, monitor) => {
+      if (down && !matchesDown(downtime, down)) return refusals.notFound()
       const refused = refuseUnlessNotPosted(downtime)
       if (refused) return refused
       if (downtime.endedAt) return refusals.recovered()
@@ -73,6 +76,7 @@ export async function snoozeDowntime(
     },
     // The whole group's incident waits.
     async (tx, draft, members, target) => {
+      if (down && !matchesDown(target.downtime, down)) return refusals.notFound()
       const refused = refuseGroupMember(target)
       if (refused) return refused
       if (target.downtime.endedAt) return refusals.recovered()

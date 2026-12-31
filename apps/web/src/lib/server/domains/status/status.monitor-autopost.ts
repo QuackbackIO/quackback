@@ -4,7 +4,7 @@
  * its seams, the guard's view of a monitor, the daily auto-post email cap and
  * flap damping.
  */
-import type { StatusComponentId, StatusGroupDraftId, StatusMonitorDowntimeId } from '@quackback/ids'
+import type { StatusComponentId } from '@quackback/ids'
 import {
   and,
   eq,
@@ -22,6 +22,7 @@ import { logger } from '@/lib/server/logger'
 import { getStatusSettings } from '@/lib/server/domains/settings/settings.status'
 import type { PostGuardFacts } from './status.monitor-guard'
 import type { GuardFactDeps } from './status.monitor-guard-facts'
+import type { WorkflowDown } from './status.monitor-recovery'
 import type { ComponentRow } from './status.monitor-locks'
 import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 
@@ -44,14 +45,6 @@ export function hasFreshCheck(checkType: string): boolean {
   return VERIFIABLE_CHECK_TYPES.includes(checkType)
 }
 
-/** A workflow retry can only post the Down and draft that started the run. */
-export interface PostRetry {
-  id: StatusMonitorDowntimeId
-  componentId: StatusComponentId
-  confirmedAt: Date
-  groupDraftId?: StatusGroupDraftId
-}
-
 /** What the sweep needs besides this database: sources, leases, ingest, the fresh check, the cap. */
 export interface EscalationDeps extends GuardFactDeps {
   /** The workspace's daily auto-post email cap. */
@@ -60,7 +53,7 @@ export interface EscalationDeps extends GuardFactDeps {
   concurrency?: number
   /** False: post without the email, as a caller that asked for none. */
   allowEmail?: boolean
-  retryPost?: PostRetry
+  workflowPost?: WorkflowDown & { retry?: boolean }
 }
 
 /**

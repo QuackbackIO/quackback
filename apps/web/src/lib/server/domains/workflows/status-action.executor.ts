@@ -22,12 +22,7 @@
  * it; who may put such a step in a workflow is checked at save
  * (workflow-subject.ts).
  */
-import type {
-  PrincipalId,
-  StatusGroupDraftId,
-  StatusMonitorDowntimeId,
-  IntegrationId,
-} from '@quackback/ids'
+import type { PrincipalId, StatusGroupDraftId, IntegrationId } from '@quackback/ids'
 import {
   and,
   db,
@@ -37,7 +32,6 @@ import {
   sql,
   integrations,
   principal,
-  statusMonitorDowntimes,
   type Workflow,
   type WorkflowRun,
 } from '@/lib/server/db'
@@ -61,7 +55,10 @@ import {
 import type { StatusTrigger } from './status-trigger'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { incidentChangeKey } from '@/lib/server/events/status-change'
-import { monitorRecovered } from '@/lib/server/domains/status/status.monitor-recovery'
+import {
+  monitorRecovered,
+  type WorkflowDown,
+} from '@/lib/server/domains/status/status.monitor-recovery'
 import { commitStatusEffect, publishCurrentUpdate } from './status-publication'
 import type { StatusFacts } from './status-dispatcher'
 
@@ -155,50 +152,43 @@ export async function applyStatusAction(action: StatusRunAction, ctx: StatusActi
       return postToChat(action.integrationId, action.channelId, ctx)
     case 'post_status_incident': {
       requirePublish(actor)
-      const downtimeId = requireDowntime(ctx)
-      const { postDowntimeUnattended, hasPostedIncident } =
+      const down = requireDown(ctx)
+      const { postDowntimeUnattended, recoveredPost } =
         await import('@/lib/server/domains/status/status.monitor-requested-post')
-      if (ctx.retryPost) {
-        const { confirmedAt, groupDraftId } = ctx.trigger.event.data as {
-          confirmedAt?: string
-          groupDraftId?: StatusGroupDraftId
-        }
-        if (!confirmedAt || !Number.isFinite(Date.parse(confirmedAt)))
-          throw new Error('The incident is not waiting to be posted')
-        const retryPost = {
-          id: downtimeId,
-          componentId: ctx.trigger.componentIds[0]!,
-          confirmedAt: new Date(confirmedAt),
-          groupDraftId,
-        }
-        const outcome = await postDowntimeUnattended(downtimeId, { retryPost })
-        return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
-          if (!(await hasPostedIncident(tx, retryPost)))
-            throw new Error('The incident is not waiting to be posted')
-          return outcome === 'posted' ? {} : { skipped: 'already_posted' }
-        })
+      const outcome = await postDowntimeUnattended(down.id, {
+        workflowPost: { ...down, retry: ctx.retryPost },
+      })
+      if (!ctx.retryPost) {
+        if (outcome === 'skipped') throw new Error('The incident is not waiting to be posted')
+        return outcome
       }
-      const outcome = await postDowntimeUnattended(downtimeId)
-      if (outcome === 'skipped') throw new Error('The incident is not waiting to be posted')
-      return outcome
+      return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
+        const result = await recoveredPost(tx, down, outcome)
+        if (!result) throw new Error('The incident is not waiting to be posted')
+        return result === 'already_posted' ? { skipped: result } : {}
+      })
     }
     case 'snooze_status_incident': {
       requirePublish(actor)
       const { snoozeDowntime } = await import('@/lib/server/domains/status/status.monitor-post')
       const until = new Date(Date.now() + action.minutes * 60_000)
-      const result = await snoozeDowntime(requireDowntime(ctx), null, until)
+      const down = requireDown(ctx)
+      const result = await snoozeDowntime(down.id, null, until, down)
       if (!result.ok) throw new Error(result.message)
       return 'snoozed'
     }
     case 'add_status_incident_update': {
       requirePublish(actor)
-      const incidentId = ctx.facts.incident?.id ?? (await postedIncidentOf(ctx))
-      if (!incidentId) throw new Error('The incident is not posted')
+      const target =
+        ctx.trigger.triggerType === 'status.monitor_down'
+          ? requireDown(ctx)
+          : ctx.facts.incident?.id
+      if (!target) throw new Error('The incident is not posted')
       return publishCurrentUpdate(
         ctx.run,
         ctx.index,
         ctx.trigger,
-        incidentId,
+        target,
         {
           status: action.status,
           body: action.body,
@@ -239,19 +229,19 @@ async function underUnattendedEmailCap(): Promise<boolean> {
   return sent < cap
 }
 
-function requireDowntime(ctx: StatusActionContext): StatusMonitorDowntimeId {
-  if (!ctx.trigger.downtimeId) throw new Error('This step needs a monitor that went down')
-  return ctx.trigger.downtimeId
-}
-
-/** The incident a monitor trigger's downtime was posted as, read now. */
-async function postedIncidentOf(ctx: StatusActionContext) {
-  if (!ctx.trigger.downtimeId) return null
-  const [row] = await db
-    .select({ incidentId: statusMonitorDowntimes.incidentId })
-    .from(statusMonitorDowntimes)
-    .where(eq(statusMonitorDowntimes.id, ctx.trigger.downtimeId))
-  return row?.incidentId ?? null
+function requireDown({ trigger }: StatusActionContext): WorkflowDown {
+  const { confirmedAt, groupDraftId } = trigger.event.data as {
+    confirmedAt?: string
+    groupDraftId?: StatusGroupDraftId
+  }
+  if (!trigger.downtimeId || !confirmedAt || !Number.isFinite(Date.parse(confirmedAt)))
+    throw new Error('This step needs a monitor that went down')
+  return {
+    id: trigger.downtimeId,
+    componentId: trigger.componentIds[0]!,
+    confirmedAt: new Date(confirmedAt),
+    groupDraftId,
+  }
 }
 
 /** The chosen teammates who still manage or publish the status page. */

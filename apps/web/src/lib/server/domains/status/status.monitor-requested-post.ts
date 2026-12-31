@@ -38,6 +38,7 @@ import {
   type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
+import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import { emit } from '@/lib/server/events/emit'
 import { statusMonitorAutoPosted } from '@/lib/server/events/catalogue'
 import { componentReadFilter } from '@/lib/server/policy/status'
@@ -48,8 +49,8 @@ import {
   readEmailCap,
   type AutoPostOutcome,
   type EscalationDeps,
-  type PostRetry,
 } from './status.monitor-autopost'
+import { sameDown, type WorkflowDown } from './status.monitor-recovery'
 import { autoPostDowntime } from './status.monitor-escalation'
 import { postGroupDraftUnattended } from './status.monitor-group-escalation'
 import { isPending, isRecoveredUnposted } from './status.monitor-group'
@@ -66,40 +67,46 @@ import {
 } from './status.monitor-locks'
 import { publishDowntime } from './status.monitor-post'
 
-function sameDown(retry: PostRetry) {
-  return and(
-    eq(statusMonitorDowntimes.id, retry.id),
-    eq(statusMonitorDowntimes.componentId, retry.componentId),
-    eq(statusMonitorDowntimes.confirmedAt, retry.confirmedAt),
-    retry.groupDraftId
-      ? eq(statusMonitorDowntimes.groupDraftId, retry.groupDraftId)
-      : isNull(statusMonitorDowntimes.groupDraftId),
-    isNull(statusMonitorDowntimes.endedAt)
-  )
-}
-
-/** A skipped attempt alone proves nothing. Keep the outage, draft and
- * incident current through the workflow's checkpoint. */
-export async function hasPostedIncident(tx: Transaction, retry: PostRetry) {
+/** Keep the original outage and its outcome locked through the checkpoint. */
+export async function recoveredPost(tx: Transaction, down: WorkflowDown, outcome: AutoPostOutcome) {
   const [downtime] = await tx
     .select()
     .from(statusMonitorDowntimes)
-    .where(sameDown(retry))
+    .where(sameDown(down))
     .for('share')
-  if (!downtime || downtime.state === 'dismissed') return false
-  let incidentId = downtime.state === 'posted' ? downtime.incidentId : null
-  if (downtime.state === 'not_posted' && downtime.groupDraftId) {
-    // A group can post while this monitor is still waiting for its check.
-    const [draft] = await tx
-      .select()
-      .from(statusGroupDrafts)
-      .where(eq(statusGroupDrafts.id, downtime.groupDraftId))
-      .for('share')
-    if (!draft || (draft.snoozedBy && draft.snoozedUntil && draft.snoozedUntil > new Date()))
-      return false
-    incidentId = draft.incidentId
+  if (!downtime || downtime.state === 'dismissed') return null
+  const [draft] = downtime.groupDraftId
+    ? await tx
+        .select()
+        .from(statusGroupDrafts)
+        .where(
+          and(eq(statusGroupDrafts.id, downtime.groupDraftId), isNull(statusGroupDrafts.closedAt))
+        )
+        .for('share')
+    : [null]
+  if (downtime.groupDraftId && !draft) return null
+
+  // A group can post while this monitor is still waiting for its check.
+  const pending = draft ?? downtime
+  if (downtime.state === 'not_posted') {
+    if (pending.snoozedBy && pending.snoozedUntil && pending.snoozedUntil > new Date()) return null
+    if (!pending.incidentId) {
+      if (!pending.postAt || !canSnoozeHold(pending.postBlockedReason)) return null
+      // A fresh confirmation can reschedule the post. For a skipped probe,
+      // only the minimum hold explains why we are still waiting.
+      if (outcome === 'blocked' || outcome === 'rescheduled') return 'pending'
+      if (
+        outcome === 'skipped' &&
+        pending.holdUntil &&
+        pending.holdUntil > new Date() &&
+        pending.postAt.getTime() === pending.holdUntil.getTime()
+      )
+        return 'pending'
+      return null
+    }
   }
-  if (!incidentId) return false
+  const incidentId = pending.incidentId
+  if (!incidentId) return null
   const [incident] = await tx
     .select({ id: statusIncidents.id })
     .from(statusIncidents)
@@ -111,7 +118,8 @@ export async function hasPostedIncident(tx: Transaction, retry: PostRetry) {
       )
     )
     .for('share')
-  return !!incident
+  if (!incident) return null
+  return outcome === 'posted' ? 'posted' : 'already_posted'
 }
 
 /**
@@ -132,8 +140,8 @@ export async function postDowntimeUnattended(
   id: StatusMonitorDowntimeId,
   deps: EscalationDeps = {}
 ): Promise<AutoPostOutcome> {
-  const target = deps.retryPost
-    ? and(sameDown(deps.retryPost), eq(statusMonitorDowntimes.state, 'not_posted'))
+  const target = deps.workflowPost
+    ? and(sameDown(deps.workflowPost), eq(statusMonitorDowntimes.state, 'not_posted'))
     : eq(statusMonitorDowntimes.id, id)
   // A hidden monitor never posts: its outages are for the team only.
   const [monitor] = await db
@@ -166,7 +174,7 @@ export async function postDowntimeUnattended(
       )
     )
   const outcome = await autoPostDowntime(id, now, deps)
-  if (outcome !== 'skipped') return outcome
+  if (outcome !== 'skipped' || deps.workflowPost?.retry) return outcome
   const [row] = await db
     .select({ postAt: statusMonitorDowntimes.postAt })
     .from(statusMonitorDowntimes)

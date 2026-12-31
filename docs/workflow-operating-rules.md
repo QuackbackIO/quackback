@@ -52,7 +52,9 @@ On the five-star path from **Ask for a rating**, an immediate plain thank-you ke
 
 ## How do I keep incident updates in order?
 
-Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail. If a restart interrupts **Post the incident** and the monitor recovers or someone dismisses, snoozes or resolves the incident, the step follows **If an action fails**.
+Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail. A temporary check failure or minimum hold lets the workflow continue, even after a restart. The system tries to post again later.
+
+If a restart interrupts **Post the incident**, recovery follows **If an action fails** when the monitor is back up, a teammate’s snooze is active, or the incident was dismissed or resolved. Even with **Continue**, a run can only post, snooze or update the outage that started it. If the monitor goes down again, the new outage has its own run.
 
 Separate workflows on the same monitor event can run in either order. An update before publication fails. After publication, a delayed update can be skipped if someone already posted a newer one, even with the same status. The run can still show as completed. Check the public timeline before posting again.
 

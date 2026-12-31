@@ -6,10 +6,12 @@ import {
   eq,
   desc,
   statusIncidentUpdates,
+  statusMonitorDowntimes,
   workflowRuns,
   type Transaction,
   type WorkflowRun,
 } from '@/lib/server/db'
+import { sameDown, type WorkflowDown } from '@/lib/server/domains/status/status.monitor-recovery'
 import type { PostIncidentUpdateInput } from '@/lib/server/domains/status/status.types'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import { finishAction, runningClaim } from './workflow-checkpoint'
@@ -56,7 +58,7 @@ export async function publishCurrentUpdate(
   run: WorkflowRun,
   index: number,
   trigger: StatusTrigger,
-  id: StatusIncidentId,
+  target: StatusIncidentId | WorkflowDown,
   input: PostIncidentUpdateInput,
   previousUpdateId?: string,
   progress?: DispatchProgress
@@ -64,6 +66,17 @@ export async function publishCurrentUpdate(
   const { advancesIncidentStatus, postedByPerson, updateIncidentIfCurrent } =
     await import('@/lib/server/domains/status/status.service')
   return commitStatusEffect(run, index, async (tx) => {
+    let id: StatusIncidentId
+    if (typeof target === 'string') id = target
+    else {
+      const [row] = await tx
+        .select({ incidentId: statusMonitorDowntimes.incidentId })
+        .from(statusMonitorDowntimes)
+        .where(sameDown(target))
+        .for('share')
+      if (!row?.incidentId) throw new Error('The incident is not posted')
+      id = row.incidentId
+    }
     const updateId = await updateIncidentIfCurrent(
       tx,
       id,
