@@ -13,6 +13,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, toUuid, type PrincipalId, type TicketId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  assistantInvolvements,
+  slaPolicies,
+  sql,
   conversationMessages,
   conversations,
   principal,
@@ -76,6 +79,10 @@ vi.mock('@/lib/server/domains/tickets/ticket.webhooks', () => ({
   emitTicketExternalStatusChanged: vi.fn(async () => {}),
 }))
 
+vi.mock('../../settings/settings.office-hours', () => ({
+  getOfficeHoursSchedule: async () => ({ enabled: false, timezone: 'UTC', intervals: [] }),
+}))
+import { applySlaToConversation } from '../../sla/sla.service'
 import { sendAgentMessage } from '../conversation.service'
 import { replyReceiptKey } from '../reply-receipt'
 import { sendTicketMessage } from '@/lib/server/domains/tickets/ticket-message.service'
@@ -173,6 +180,36 @@ beforeEach(async () => {
 })
 afterEach(fixture.rollback)
 afterAll(fixture.close)
+
+it('counts a teammate reply inserted after handoff in an older transaction', async () => {
+  const conversationId = await newConversation()
+  const [policy] = await testDb
+    .insert(slaPolicies)
+    .values({ name: 'Support', firstResponseTargetSecs: 600 })
+    .returning()
+  // The send runs in a savepoint. Its transaction timestamp already
+  // predates this handoff, just as if it waited on the conversation lock.
+  await testDb
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('update')
+  await testDb.insert(assistantInvolvements).values({
+    conversationId,
+    triggeredBy: 'first_touch',
+    status: 'handed_off',
+    handoffReason: 'explicit_request',
+    endedAt: sql`statement_timestamp()`,
+  })
+  const content = 'I can help ' + suffix()
+  await sendFromInbox(conversationId, content, newAttempt())
+  const [message] = await messagesWith(content)
+  const applied = await applySlaToConversation(conversationId, policy.id, undefined, {
+    fromAssistantHandoff: true,
+  })
+  expect(applied?.responsesSince).toBeDefined()
+  expect(applied?.firstResponseAt).toBe(message.createdAt.toISOString())
+})
 
 describe('a reply sent again after its confirmation was lost', () => {
   it('stays one message, one customer notification and one event in a conversation', async () => {

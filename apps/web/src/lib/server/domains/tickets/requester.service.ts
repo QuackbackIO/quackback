@@ -65,7 +65,13 @@ function requireRequester(actor: Actor): PrincipalId {
 /** Normalize a contact email; returns undefined when it isn't plausibly one. */
 function normalizeContactEmail(raw: string | undefined | null): string | undefined {
   const email = raw?.trim().toLowerCase() ?? ''
-  if (!email || email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return undefined
+  if (
+    !email ||
+    email.length > 320 ||
+    /[<>,;"]/.test(email) ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  )
+    return undefined
   return email
 }
 
@@ -198,8 +204,6 @@ export interface ConversationTicketSummary {
   reference: string
   title: string
   stage: TicketStageRef
-  /** The ticket's shared due date (ISO), null when none. */
-  dueAt: string | null
 }
 
 /**
@@ -221,7 +225,6 @@ export async function getRequesterTicketSummaries(
       number: tickets.number,
       title: tickets.title,
       statusId: tickets.statusId,
-      dueAt: tickets.dueAt,
     })
     .from(ticketConversations)
     .innerJoin(tickets, eq(ticketConversations.ticketId, tickets.id))
@@ -244,7 +247,6 @@ export async function summarizePairs(
     number: number
     title: string
     statusId: Ticket['statusId']
-    dueAt: Date | null
   }>
 ): Promise<Map<ConversationId, ConversationTicketSummary>> {
   const map = new Map<ConversationId, ConversationTicketSummary>()
@@ -267,7 +269,6 @@ export async function summarizePairs(
         label: slot ? stageLabels[slot] : null,
         closed: status?.category === 'closed',
       },
-      dueAt: r.dueAt ? r.dueAt.toISOString() : null,
     })
   }
   return map
@@ -289,8 +290,6 @@ export interface MyTicketSummary {
   conversationId: ConversationId | null
   /** The last change the customer can see (see `requesterUpdatedAtSql`). */
   updatedAt: string
-  /** The ticket's shared due date (ISO), null when none. */
-  dueAt: string | null
   /** The caller's own ticket, or one a colleague or the team shared with them. */
   relation: TicketRelation
 }
@@ -320,7 +319,6 @@ export async function listMyTicketSummaries(
       statusId: tickets.statusId,
       conversationId: ticketConversations.conversationId,
       updatedAt,
-      dueAt: tickets.dueAt,
       relation: sql<TicketRelation>`case when ${tickets.requesterPrincipalId} = ${sql.param(requesterPrincipalId, tickets.requesterPrincipalId)} then 'requester' else 'participant' end`,
     })
     .from(tickets)
@@ -372,7 +370,6 @@ export async function listMyTicketSummaries(
       },
       conversationId: r.conversationId,
       updatedAt: r.updatedAt.toISOString(),
-      dueAt: r.dueAt ? r.dueAt.toISOString() : null,
       relation: r.relation,
     }
   })
@@ -403,9 +400,6 @@ export async function createMyTicket(
     ticketTypeId?: TicketTypeId | null
     /** Validated intake-form answers, stored on the ticket's customAttributes. */
     customAttributes?: Record<string, unknown>
-    /** The requester's proposed "Needed by" date; createTicketCore holds it to
-     *  the customer window (the requester files for themselves). */
-    dueAt?: Date | null
   }
 ): Promise<RequesterTicketDTO> {
   const principalId = requireRequester(actor)
@@ -428,7 +422,6 @@ export async function createMyTicket(
       descriptionJson: input.descriptionJson,
       attachments: input.attachments,
       customAttributes: input.customAttributes,
-      dueAt: input.dueAt ?? null,
       requesterPrincipalId: principalId,
       withBackingConversation: true,
     },

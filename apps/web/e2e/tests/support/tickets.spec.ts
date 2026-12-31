@@ -1027,7 +1027,7 @@ test.describe('tickets: workflow actions', () => {
   )
 
   test(
-    'TKT-75 a workflow set_ticket_status moves the linked ticket; with no ticket the step fails',
+    'TKT-75 a workflow set_ticket_status moves the linked ticket; with no ticket the step is skipped',
     { tag: '@nightly' },
     async ({ playwright, baseURL, request, marker, customerEmail }) => {
       test.setTimeout(150_000)
@@ -1075,14 +1075,15 @@ test.describe('tickets: workflow actions', () => {
         const [run] = await waitForEndedRuns(conversationId, flow.id, 1)
         expect(run.events.filter((e) => e.startsWith('action_failed'))).toEqual([])
 
-        // A conversation with no linked ticket: the step fails, nothing else changes.
+        // A conversation with no linked ticket: skip the step without creating a ticket.
         const lone = await emailConversation(
           request,
           `${marker}-lone@customers.example`,
           `${marker}-lone`
         )
-        const [failed] = await waitForEndedRuns(lone, flow.id, 1)
-        expect(failed.events).toContain('action_failed:set_ticket_status')
+        const [skipped] = await waitForEndedRuns(lone, flow.id, 1)
+        expect(skipped.events).toContain('ticket_skipped:no_ticket')
+        expect(skipped.events).toContain('completed')
         expect(await linkedCustomerTicket(lone)).toBeNull()
       } finally {
         flow.cleanup()

@@ -17,6 +17,10 @@ import {
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   workflows,
+  assistantInvolvements,
+  jobQueue,
+  events,
+  eq,
   workflowRuns,
   workflowRunEvents,
   conversations,
@@ -24,6 +28,8 @@ import {
   principal,
   type Workflow,
 } from '@/lib/server/db'
+import { writeEventToOutbox, writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
+import type { ConversationStatusChangedEvent } from '@/lib/server/events/types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -38,6 +44,7 @@ import {
   frequencyCapAllows,
   claimFrequencyCapSlot,
   hasActiveCustomerFacingRun,
+  savedHandoffBeforeClose,
 } from '../dispatcher.guards'
 import type { WorkflowTrigger } from '../dispatcher'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
@@ -280,6 +287,115 @@ describe.skipIf(!fixture.available)('dispatcher guards (real DB, rolled back)', 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it.each(['single', 'batch'])(
+    'honours a pending handoff only for the original close job (%s)',
+    async (mode) => {
+      const chat = await seedConversation()
+      const wait = { runId: createId('workflow_run'), waitSeq: 1 }
+      const [transfer] = await testDb
+        .insert(assistantInvolvements)
+        .values({
+          conversationId: chat,
+          triggeredBy: 'first_touch',
+          status: 'handed_off',
+          endedAt: new Date('2026-01-01T10:01:00Z'),
+        })
+        .returning()
+      await testDb.insert(jobQueue).values({
+        queue: 'assistant-handoff',
+        jobId: createId('job'),
+        dedupeKey: transfer.id,
+        payload: { origin: { handoffRunId: wait.runId, handoffWaitSeq: wait.waitSeq } },
+      })
+      const closedAt = new Date('2026-01-01T10:02:00Z')
+      const event: ConversationStatusChangedEvent = {
+        id: createId('event'),
+        type: 'conversation.status_changed',
+        actor: { type: 'user', principalId: createId('principal') },
+        timestamp: closedAt.toISOString(),
+        data: {
+          conversation: { id: chat, status: 'closed', channel: 'messenger', priority: 'medium' },
+          previousStatus: 'open',
+          newStatus: 'closed',
+        },
+      }
+      await testDb.transaction(async (tx) => {
+        if (mode === 'single') await writeEventToOutbox(event, tx)
+        else await writeEventsToOutbox(tx, async (add) => add(event))
+      })
+      const [close] = await testDb.select().from(events).where(eq(events.entityId, chat))
+      expect(close.occurredAt).toEqual(closedAt)
+      const dedupeKey = 'event-dispatch:' + close.eventId
+      const [job] = await testDb.select().from(jobQueue).where(eq(jobQueue.dedupeKey, dedupeKey))
+      expect(job.payload).toMatchObject({ eventId: close.eventId })
+      expect.soft(await savedHandoffBeforeClose(chat, close.eventId, wait)).toBe(true)
+
+      await testDb.delete(jobQueue).where(eq(jobQueue.id, job.id))
+      await testDb.insert(jobQueue).values({
+        queue: job.queue,
+        jobId: createId('job'),
+        dedupeKey,
+        payload: job.payload,
+        createdAt: closedAt,
+      })
+      expect.soft(await savedHandoffBeforeClose(chat, close.eventId, wait)).toBe(false)
+    }
+  )
+
+  it('only an earlier transfer in this wait can postpone a saved close', async () => {
+    const chat = await seedConversation()
+    const other = await seedConversation()
+    const at = new Date('2026-01-01T10:00:01Z')
+    const wait = { runId: createId('workflow_run'), waitSeq: 1 }
+    const close = async (conversationId = chat, requeued = false) => {
+      const id = createId('event')
+      await testDb.insert(events).values({
+        eventId: id,
+        type: 'conversation.status_changed',
+        entityType: 'conversation',
+        entityId: conversationId,
+        actorType: 'user',
+        payload: { newStatus: 'closed' },
+        occurredAt: at,
+      })
+      await testDb.insert(jobQueue).values({
+        queue: 'event-dispatch',
+        jobId: createId('job'),
+        dedupeKey: 'event-dispatch:' + id,
+        createdAt: requeued ? new Date(at.getTime() + 1000) : at,
+      })
+      return id
+    }
+    const [transfer] = await testDb
+      .insert(assistantInvolvements)
+      .values({
+        conversationId: chat,
+        triggeredBy: 'first_touch',
+        status: 'handed_off',
+        endedAt: at,
+      })
+      .returning()
+    const before = await close()
+    await testDb.insert(jobQueue).values({
+      queue: 'assistant-handoff',
+      jobId: createId('job'),
+      dedupeKey: transfer.id,
+      payload: { origin: { handoffRunId: wait.runId, handoffWaitSeq: wait.waitSeq } },
+      createdAt: at,
+    })
+    const after = await close()
+    expect(await savedHandoffBeforeClose(chat, before, wait)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, after, wait)).toBe(true)
+    expect(await savedHandoffBeforeClose(chat, after, { ...wait, waitSeq: 2 })).toBe(false)
+    expect(
+      await savedHandoffBeforeClose(chat, after, { ...wait, runId: createId('workflow_run') })
+    ).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, await close(other), wait)).toBe(false)
+    expect(await savedHandoffBeforeClose(other, after, wait)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, await close(chat, true), wait)).toBe(false)
+    expect(await savedHandoffBeforeClose(chat, createId('event'), wait)).toBe(false)
+  })
 
   it('no cap / unlimited / anonymous subject are always allowed', async () => {
     const none = await seedWorkflow('background')

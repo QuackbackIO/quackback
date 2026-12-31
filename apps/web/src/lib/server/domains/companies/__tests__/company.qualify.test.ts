@@ -105,6 +105,27 @@ describe.skipIf(!fixture.available)('company qualification (real DB, rolled back
     expect(company.industry).toBe('Fintech')
   })
 
+  it('does not create a company for a missing person', async () => {
+    const name = `Missing person ${suffix()}`
+    await expect(
+      qualifyCompany({ principalId: createId('principal'), name })
+    ).rejects.toMatchObject({
+      code: 'PRINCIPAL_NOT_FOUND',
+    })
+    const rows = await testDb.select().from(companies).where(eq(companies.name, name))
+    expect(rows).toHaveLength(0)
+  })
+
+  it('does not edit a matched company for a missing person', async () => {
+    const name = `Existing Co ${suffix()}`
+    const existing = await createCompany({ name, size: '11-50' })
+    await expect(
+      qualifyCompany({ principalId: createId('principal'), name, size: '51-200' })
+    ).rejects.toMatchObject({ code: 'PRINCIPAL_NOT_FOUND' })
+    const [row] = await testDb.select().from(companies).where(eq(companies.id, existing.id))
+    expect(row.size).toBe('11-50')
+  })
+
   it('rejects an empty name', async () => {
     const principalId = await seedPrincipal()
     await expect(qualifyCompany({ principalId, name: '   ' })).rejects.toMatchObject({

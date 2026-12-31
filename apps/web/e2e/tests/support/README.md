@@ -111,6 +111,35 @@ upgrade command and starts the current worker against the same database.
 Only the release control pauses **after** authorisation. The other cases
 pause **during** the claim and must keep the conversation open.
 
+To test the upgrade from v0.19.0 (`8b8177a102`), point both variables
+at its web build. The first worker parks the wait. In the claim cases it
+also claims the timer and dies before acting. The current worker resumes
+on the same database.
+
+```sh
+E2E_REMINDER_LEGACY_WEB=/path/to/v019/apps/web \
+E2E_TIMER_CHECKPOINT_WEB=/path/to/v019/apps/web \
+bun run test:e2e:workflows workflow-reminder-upgrade.recovery
+```
+
+v0.19.0 saves a public reply count without a version. It excludes replies
+from personal API keys. The suite holds reply dispatch so the timer itself
+must notice customer, teammate and personal-key replies made before or
+after the upgrade. A personal-key reply before the wait leaves it quiet.
+The suite also checks automatic closes, lost timers after edits, ordinary
+timers, a new turn after an answer, a pending rating and an AI handoff.
+
+The two earlier builds above save no reply count. Run once for each.
+Only `a18e659096` can also save the claimed plan.
+
+```sh
+E2E_REMINDER_LEGACY_WEB=/path/to/legacy/apps/web \
+bun run test:e2e:workflows workflow-reminder-upgrade.recovery
+
+E2E_TIMER_CHECKPOINT_WEB=/path/to/checkpoint/apps/web \
+bun run test:e2e:workflows workflow-reminder-upgrade.recovery --grep 'claimed then|claimed and pruned'
+```
+
 ## Writing a test
 
 ```ts

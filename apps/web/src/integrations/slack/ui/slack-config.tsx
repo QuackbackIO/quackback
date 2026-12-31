@@ -1,3 +1,4 @@
+import { SlackConnectionActions } from './slack-connection-actions'
 import { SlackAgentCard } from './slack-agent-card'
 import { missingSlackScopes } from '../scopes'
 import { useMemo, useState } from 'react'
@@ -144,15 +145,17 @@ export function SlackConfig({
       <NotificationChannelRouter<SlackChannel>
         feedback={
           <>
-            {missingSlackScopes(initialConfig.scopes).length > 0 && (
+            {/* Reconnecting also resumes the integration, so not while it is paused. */}
+            {integrationEnabled && missingSlackScopes(initialConfig.scopes).length > 0 && (
               <div className="rounded-lg border p-4 text-sm">
                 <p className="font-medium">{intl.formatMessage(WORDS.reconnectTitle)}</p>
                 <p className="text-muted-foreground">
                   {intl.formatMessage(WORDS.reconnectDescription)}
                 </p>
-                <a className="underline" href="/oauth/slack/connect">
-                  {intl.formatMessage(WORDS.reconnect)}
-                </a>
+                <SlackConnectionActions
+                  isConnected={false}
+                  connectLabel={intl.formatMessage(WORDS.reconnect)}
+                />
               </div>
             )}
             <SlackAgentCard />

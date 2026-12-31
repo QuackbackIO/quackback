@@ -38,7 +38,11 @@ vi.mock('@/lib/server/domains/activity/activity.service', () => ({
 }))
 
 import { mergePost } from '../post.merge'
-import { acceptMergeSuggestion } from '../../merge-suggestions/merge-suggestion.service'
+import {
+  acceptMergeSuggestion,
+  dismissMergeSuggestion,
+  restoreMergeSuggestion,
+} from '../../merge-suggestions/merge-suggestion.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -79,13 +83,17 @@ async function seedPost(boardId: BoardId, principalId: PrincipalId, title: strin
   return post.id as PostId
 }
 
-async function seedSuggestion(source: PostId, target: PostId): Promise<PostMergeSuggestionId> {
+async function seedSuggestion(
+  source: PostId,
+  target: PostId,
+  status: 'pending' | 'accepted' | 'expired' = 'pending'
+): Promise<PostMergeSuggestionId> {
   const [row] = await testDb
     .insert(mergeSuggestions)
     .values({
       sourcePostId: source,
       targetPostId: target,
-      status: 'pending',
+      status,
       vectorScore: 0.9,
       ftsScore: 0.9,
       hybridScore: 0.9,
@@ -104,6 +112,44 @@ describe.skipIf(!fixture.available)('merging resolves pending merge suggestions 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  async function suggestionFor(actor: PrincipalId, status: 'pending' | 'accepted' | 'expired') {
+    const board = await seedBoard()
+    const source = await seedPost(board, actor, 'Source')
+    const target = await seedPost(board, actor, 'Target')
+    return seedSuggestion(source, target, status)
+  }
+
+  describe.each([
+    ['dismiss', dismissMergeSuggestion],
+    ['restore', restoreMergeSuggestion],
+  ] as const)('%s a merge suggestion', (_, change) => {
+    it('rejects a missing suggestion', async () => {
+      const actor = await seedPrincipal('Actor')
+      await expect(change(createId('post_merge_suggestion'), actor)).rejects.toMatchObject({
+        code: 'SUGGESTION_NOT_FOUND',
+      })
+    })
+
+    it.each(['accepted', 'expired'] as const)('rejects an %s suggestion', async (status) => {
+      const actor = await seedPrincipal('Actor')
+      const id = await suggestionFor(actor, status)
+      await expect(change(id, actor)).rejects.toMatchObject({ code: 'SUGGESTION_NOT_FOUND' })
+      expect(await statusOf(id)).toBe(status)
+    })
+  })
+
+  it('allows retrying dismiss and restore without changing the result', async () => {
+    const actor = await seedPrincipal('Actor')
+    const id = await suggestionFor(actor, 'pending')
+
+    await dismissMergeSuggestion(id, actor)
+    await dismissMergeSuggestion(id, actor)
+    expect(await statusOf(id)).toBe('dismissed')
+    await restoreMergeSuggestion(id, actor)
+    await restoreMergeSuggestion(id, actor)
+    expect(await statusOf(id)).toBe('pending')
+  })
 
   it('a manual merge dismisses every pending suggestion naming the merged post', async () => {
     const author = await seedPrincipal('Author')
