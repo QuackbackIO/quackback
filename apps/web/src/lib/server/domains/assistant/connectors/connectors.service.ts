@@ -28,6 +28,7 @@ import {
 import type { ConnectorSecrets } from './connector-secrets'
 import { applyCatalogDiff, groupForCachedTool, isNewTool } from './discovery'
 import { UnauthorizedError } from '@modelcontextprotocol/client'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 
 const log = logger.child({ component: 'assistant-connectors' })
 
@@ -254,7 +255,7 @@ export async function createConnector(
     tools = diff.tools
     toolPolicies = diff.toolPolicies
   } catch (err) {
-    log.warn({ err }, 'connector discover on create failed')
+    log.warn({ ai_error: safeAiError(err) }, 'connector discover on create failed')
     if (isUnauthorized(err) && parsed.data.authMode !== 'bearer') {
       const pending = await insertPendingOAuthRow(
         {
