@@ -925,7 +925,9 @@ export async function applyAction(
     case 'record_csat':
       // A rating given in the thread is recorded when it is sent, so a run
       // resuming on it finds the conversation already rated: nothing to do.
-      if (await isConversationRated(conversationId)) return label('csat already recorded')
+      // With a guard, only the check under the lock below may decide that.
+      if (!ctx.beforeWrite && (await isConversationRated(conversationId)))
+        return label('csat already recorded')
       // recordCsat requires the caller to BE the visitor (amendment 1); the
       // engine passes a visitor-scoped actor for this action specifically,
       // never its own service actor.

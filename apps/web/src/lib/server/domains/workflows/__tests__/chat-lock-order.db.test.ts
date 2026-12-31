@@ -437,6 +437,23 @@ it.each([5, 1])('keeps a rating of %i saved while an older 5 is restored', async
   expect(after).toMatchObject({ csatRating: newer, csatComment: 'Newer' })
 })
 
+it.each([5, 1])('sees a rating of %i saved just before an older 5 is restored', async (newer) => {
+  const chat = await seedChat({ status: 'closed', resolvedAt: ago(5) })
+  const run = await waitingSurvey(chat.id, 5, { type: 'add_note', body: 'Later' }, false, true)
+  const executor = await vi.importActual<typeof import('../action.executor')>('../action.executor')
+  applyAction.mockImplementation(async (action, ctx) => {
+    if (action.type === 'record_csat')
+      await db
+        .update(conversations)
+        .set({ csatRating: newer, csatComment: 'Newer', csatSubmittedAt: new Date() })
+        .where(eq(conversations.id, chat.id))
+    return executor.applyAction(action, ctx)
+  })
+  expect((await run.resume('Older'))?.state).toBe(newer === 5 ? 'waiting' : 'interrupted')
+  const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+  expect(after).toMatchObject({ csatRating: newer, csatComment: 'Newer' })
+})
+
 it.each([
   ['add_tag', 1, false],
   ['remove_tag', 5, false],
