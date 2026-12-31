@@ -158,3 +158,22 @@ export const workflowMessages = {
     defaultMessage: 'Route chats the AI Agent hands off by topic.',
   },
 } satisfies Record<string, MessageDescriptor>
+
+export const WORKFLOW_SKIPS = {
+  'ticket_skipped:no_ticket': {
+    id: 'admin.automation.runs.event.noTicket',
+    defaultMessage: 'Skipped: this conversation has no ticket',
+  },
+  'assignment_skipped:missing_agent': {
+    id: 'admin.automation.runs.event.missingAgent',
+    defaultMessage: 'Skipped: this teammate is no longer here',
+  },
+  'assignment_skipped:missing_team': {
+    id: 'admin.automation.runs.event.missingTeam',
+    defaultMessage: 'Skipped: this team no longer exists',
+  },
+  'status_skipped:already_posted': {
+    id: 'admin.automation.runs.event.alreadyPosted',
+    defaultMessage: 'Skipped: this update was already posted',
+  },
+} as const

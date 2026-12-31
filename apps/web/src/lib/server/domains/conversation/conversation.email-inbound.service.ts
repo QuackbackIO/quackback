@@ -89,6 +89,9 @@ import {
 import { fixedSpamSignalFor, maybeAutoFileSpam } from './conversation.spam-filter'
 import { CONVERSATION_SPAM_FILED_BY_LABELS } from '@/lib/shared/conversation/types'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { evaluateInboundAuth } from './email-auth'
+import { kvDel } from '@/lib/server/kv/pg-kv'
+import { getSpamFilterConfig, isTrustedSender } from '../settings/settings.spam'
 import { senderAuthSpamSignal } from './conversation.spam-signals'
 
 export type IngestInboundResult =
@@ -793,7 +796,13 @@ async function ingestConversationReply(
     {
       conversationId,
       content,
-      metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
+      metadata: {
+        source: 'email',
+        emailMessageId: dedupeKey ?? undefined,
+        ...(evaluateInboundAuth(parsed.authenticationResults).verdict === 'pass'
+          ? { authenticatedSender: sender }
+          : {}),
+      },
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
     },
     { principalId: authorPrincipalId, displayName: author.displayName },
@@ -987,6 +996,9 @@ async function ingestColdInbound(
         }
       : null
 
+  const filter = filing ? null : await getSpamFilterConfig().catch(() => null)
+  const spamCheckPending =
+    !!filter?.aiClassifier && !isTrustedSender(senderEmail, filter.trustedSenders)
   let conversationId: ConversationId
   try {
     conversationId = await createEmailConversation({
@@ -997,6 +1009,8 @@ async function ingestColdInbound(
       inboundAddress: inboundRoute?.receivedAddress ?? platformInboxAddress(currentMailSlug()),
       principalId: resolution.principalId,
       unverified: resolution.unverified,
+      authenticatedSender: resolution.verdict.verdict === 'pass' ? senderEmail : undefined,
+      spamCheckPending,
       // Any sender-auth failure, whether or not it filed the thread to Spam
       // (the trusted-sender list can outrank that filing, not the failure).
       senderAuthFailed: authSignal !== null,
@@ -1036,6 +1050,11 @@ async function ingestColdInbound(
     content,
     signalsChecked: true,
   })
+  if (spamCheckPending) {
+    await kvDel('inbound-spam-check:' + conversationId).catch((err) =>
+      log.warn({ err, conversationId }, 'could not clear inbound spam check')
+    )
+  }
   // Mail filed to Spam gets no acknowledgement.
   if (!filedBySpamFilter && opts.autoResponder !== true) {
     // Fire-and-forget on purpose — the ack must not delay the ingest response —
@@ -1281,7 +1300,13 @@ async function ingestTicketReply(
       content,
       contentJson: converted?.contentJson ?? null,
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
-      metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
+      metadata: {
+        source: 'email',
+        emailMessageId: dedupeKey ?? undefined,
+        ...(evaluateInboundAuth(parsed.authenticationResults).verdict === 'pass'
+          ? { authenticatedSender: sender }
+          : {}),
+      },
     },
     normalizePrincipalType(requester.type),
     htmlCutOf(plainText, media, converted),

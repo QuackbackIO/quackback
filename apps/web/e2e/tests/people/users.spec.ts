@@ -714,7 +714,7 @@ test.describe('removing a person', () => {
             await pollFor('removal to wait on the chat', async () => {
               const [waiting] = await sql`SELECT pid FROM pg_stat_activity
                 WHERE datname = current_database() AND ${sender.pid} = ANY(pg_blocking_pids(pid))
-                  AND query ILIKE '%update%conversations%'`
+                  AND query ILIKE 'select%from "conversations"%for no key update%'`
               return waiting
             })
           })

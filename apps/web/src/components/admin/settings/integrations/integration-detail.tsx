@@ -110,16 +110,18 @@ export function IntegrationDetail({
     platformCredentialsConfigured,
     platformCredentialsManaged,
   })
-  const workspaceName = integration
+  const needsConnection = !integration || status === 'disconnected'
+  const workspaceName = !needsConnection
     ? (entry.getWorkspaceName?.(integration) ?? integration.workspaceName)
     : undefined
   const showDisconnect = isConnected || isPaused
-  const showConnect = !integration && canConnect
-  const showCredentials = hasCredentials && canEditCredentials && (showDisconnect || !integration)
+  const showConnect = needsConnection && canConnect
+  const showCredentials =
+    hasCredentials && canEditCredentials && (showDisconnect || needsConnection)
   const credentialsPrimary = showCredentials && !showDisconnect && !showConnect
   // A connect that needs typed input lives in the setup card; a one-click
   // connect is the header's primary action.
-  const connectInSetup = entry.connectForm === true && !integration
+  const connectInSetup = entry.connectForm === true && needsConnection
   const health = integration?.health
     ? {
         ...integration.health,
@@ -251,7 +253,7 @@ export function IntegrationDetail({
         </DirectorySearch.Provider>
       )}
 
-      {!integration && (
+      {needsConnection && (
         <IntegrationSetupCard
           {...setupCopy(intl, setup, catalog.name)}
           connectionForm={connectInSetup && showConnect ? connection : undefined}

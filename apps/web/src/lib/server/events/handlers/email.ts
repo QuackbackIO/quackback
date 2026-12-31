@@ -65,7 +65,7 @@ import {
   maintenanceWindow,
 } from '@/lib/server/email/email-labels'
 
-/** The event types whose email is one of the ten ticket-lifecycle kinds. */
+/** The event types whose email is one of the eight ticket-lifecycle kinds. */
 const TICKET_EMAIL_EVENT_TYPES = new Set<string>([
   'ticket.created',
   'ticket.replied',
@@ -73,8 +73,6 @@ const TICKET_EMAIL_EVENT_TYPES = new Set<string>([
   'ticket.subscriber_added',
   'ticket.status_changed',
   'ticket.assigned',
-  'ticket.due_soon',
-  'ticket.overdue',
   'sla.approaching_breach',
   'sla.breached',
 ])
@@ -83,9 +81,8 @@ const TICKET_EMAIL_EVENT_TYPES = new Set<string>([
  * Threading headers for a ticket email. The `created` confirmation IS the thread
  * root (its own Message-ID is the deterministic root id); every later ticket
  * email mints a fresh Message-ID and References the root, so a ticket's emails
- * collapse into one client conversation. The due-soon and overdue alerts carry
- * the ticket id and so join that thread too. SLA emails carry no ticket id
- * (they're conversation-scoped agent alerts) and so thread on nothing.
+ * collapse into one client conversation. SLA emails carry no ticket id (they're
+ * conversation-scoped agent alerts) and so thread on nothing.
  *
  * These ids are what we ASK for, which is not always what goes out. A transport
  * that owns the Message-ID header replaces ours and reports back the id it

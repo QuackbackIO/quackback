@@ -853,35 +853,28 @@ export async function updateDeveloperConfig(
       await assertTierFeature('mcpServer', 'MCP server')
     }
 
-    const org = await requireSettings()
-    const existing = parseJsonConfig(org.developerConfig, DEFAULT_DEVELOPER_CONFIG)
-    const updated = deepMerge(existing, input as Partial<DeveloperConfig>)
-
-    const writeConfig = (executor: Database | Transaction) =>
-      executor
+    const { updated, registrationChanged } = await writeLockedSettings({}, async (tx, org) => {
+      const existing = parseJsonConfig(org.developerConfig, DEFAULT_DEVELOPER_CONFIG)
+      const updated = deepMerge(existing, input as Partial<DeveloperConfig>)
+      await tx
         .update(settings)
         .set({ developerConfig: JSON.stringify(updated) })
         .where(eq(settings.id, org.id))
 
-    // The oauthProvider and CIMD plugins read the client-registration toggle
-    // at auth-instance build time, so a change must bump auth_config_version
-    // in the same transaction to rebuild cached Better-Auth instances on
-    // every pod (same pattern as updateAuthConfig).
-    if (
-      updated.oauthDynamicClientRegistrationEnabled !==
-      existing.oauthDynamicClientRegistrationEnabled
-    ) {
-      const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
+      // The OAuth plugins read this toggle at auth-instance build time.
+      const registrationChanged =
+        updated.oauthDynamicClientRegistrationEnabled !==
+        existing.oauthDynamicClientRegistrationEnabled
+      if (registrationChanged) {
+        const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
+        await bumpAuthConfigVersionInTx(tx as Transaction)
+      }
+      return { updated, registrationChanged }
+    })
+    if (registrationChanged) {
       const { resetAuth } = await import('@/lib/server/auth')
-      await db.transaction(async (tx) => {
-        await writeConfig(tx)
-        await bumpAuthConfigVersionInTx(tx)
-      })
       resetAuth()
-    } else {
-      await writeConfig(db)
     }
-    await invalidateSettingsCache()
     return updated
   } catch (error) {
     log.error({ err: error }, 'update developer config failed')
