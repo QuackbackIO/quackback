@@ -6,6 +6,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationId } from '@quackback/ids'
+import type {
+  writeActivitySnapshot,
+  clearActivitySnapshot,
+} from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import type { AssistantTurnResult } from '@/lib/server/domains/assistant/assistant.runtime'
 
 const assistantMock = vi.hoisted(() => ({
@@ -40,6 +44,29 @@ const assistantMock = vi.hoisted(() => ({
         : 'reviewing_conversation'
   ),
 }))
+// The worker tests exercise the aggregate against PostgreSQL. Here the
+// model and ownership changes are independently controllable.
+const getAnsweredThrough = vi.hoisted(() => vi.fn(async (): Promise<number | null> => null))
+const setAnsweredThrough = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/lib/server/kv/pg-kv', async (original) => ({
+  ...(await original<typeof import('@/lib/server/kv/pg-kv')>()),
+  kvGet: getAnsweredThrough,
+  kvSet: setAnsweredThrough,
+}))
+const stableTurn = vi.hoisted(() => ({
+  startedAt: '1772355600000001',
+  team: [] as string[],
+  ai: 0,
+  customer: 1,
+  handoffs: 0,
+}))
+const readTurnState = vi.hoisted(() => vi.fn(async () => stableTurn))
+vi.mock('@/lib/server/domains/assistant/assistant.turn-state', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/assistant/assistant.turn-state')>()),
+  readTurnState,
+  mayPreview: vi.fn(),
+}))
+
 const testCustomers = vi.hoisted(() => new Set<string>())
 const testConversations = vi.hoisted(() => new Set<string>())
 vi.mock('@/lib/server/test-data', () => ({
@@ -85,9 +112,13 @@ const mockClassifyConversationAttributes = vi.hoisted(() => vi.fn(async () => []
 vi.mock('@/lib/server/domains/conversation-attributes/ai-classification.service', () => ({
   classifyConversationAttributes: mockClassifyConversationAttributes,
 }))
-const mockSetConversationAttribute = vi.hoisted(() => vi.fn(async () => ({})))
+const mockEnqueueHandoff = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../assistant-handoff-queue', () => ({
+  enqueueHandoff: mockEnqueueHandoff,
+}))
+
 vi.mock('@/lib/server/domains/conversation-attributes/set-attribute.service', () => ({
-  setConversationAttribute: mockSetConversationAttribute,
+  setConversationAttribute: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/conversation-attributes/conversation-attribute.service', () => ({
   ensureAssistantEscalationReasonAttribute: vi.fn(async () => {}),
@@ -100,10 +131,14 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationUpdate: vi.fn(),
   publishTyping: vi.fn(),
   publishConversationOnlyEvent: vi.fn(),
-  publishConversationOnlyEventAsync: vi.fn(async () => {}),
+  publishConversationOnlyEventAsync: vi.fn(async () => true),
 }))
-const mockWriteActivitySnapshot = vi.hoisted(() => vi.fn(async () => {}))
-const mockClearActivitySnapshot = vi.hoisted(() => vi.fn(async () => {}))
+const mockWriteActivitySnapshot = vi.hoisted(() =>
+  vi.fn<typeof writeActivitySnapshot>(async () => {})
+)
+const mockClearActivitySnapshot = vi.hoisted(() =>
+  vi.fn<typeof clearActivitySnapshot>(async () => {})
+)
 vi.mock('@/lib/server/domains/assistant/assistant-activity-snapshot', () => ({
   writeActivitySnapshot: mockWriteActivitySnapshot,
   clearActivitySnapshot: mockClearActivitySnapshot,
@@ -175,6 +210,7 @@ function conversationRow(override: Record<string, unknown> = {}) {
     customAttributes: {},
     visitorPrincipalId: 'principal_visitor',
     assignedAgentPrincipalId: null,
+    assignedTeamId: null,
     createdAt: new Date(),
     updatedAt: null,
     ...override,
@@ -197,6 +233,7 @@ vi.mock('@/lib/server/db', () => {
     })
     c.where = vi.fn(() => c)
     c.orderBy = vi.fn(() => c)
+    c.for = vi.fn(async () => [conversationRow({ status: storedConversation.status })])
     c.limit = vi.fn(async () =>
       label === 'conversations' ? [conversationRow({ status: storedConversation.status })] : []
     )
@@ -272,6 +309,13 @@ const PRIVACY_SAFE_TRACE: DeliveredFields['trace'] = {
   responseLength: 'brief',
   appliedGuidance: [],
   toolCalls: [],
+}
+
+const PROPOSAL = {
+  id: 'assistant_action_1',
+  toolName: 'refund_order',
+  summary: 'Refund order 1042',
+  label: 'Refund order',
 }
 
 const HANDOFF_PACKET: Omit<NonNullable<AnsweredTurn['escalation']>, 'mode'> = {
@@ -489,9 +533,13 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
     expect(insertedMessages[0].content).toBe('Here is the answer. Want me to connect a human?')
     // A normal answer moves the inactivity clock but never smuggles an action
     // through response metadata.
-    expect(assistantMock.recordAssistantAnswer).toHaveBeenCalledWith('assistant_involvement_1', {
-      sources: [{ type: 'article', id: 'a1', title: 'T', url: 'u' }],
-    })
+    expect(assistantMock.recordAssistantAnswer).toHaveBeenCalledWith(
+      'assistant_involvement_1',
+      {
+        sources: [{ type: 'article', id: 'a1', title: 'T', url: 'u' }],
+      },
+      expect.anything()
+    )
     expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
   })
 
@@ -552,7 +600,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
     expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'system_error'
+      'system_error',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).not.toHaveBeenCalled()
   })
@@ -569,7 +618,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
 
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'low_confidence'
+      'low_confidence',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).toHaveBeenCalledWith(
       CONV,
@@ -578,7 +628,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
         principalId: 'principal_assistant',
         displayName: 'Nova',
         avatarUrl: 'https://cdn.example.com/nova.png',
-      }
+      },
+      expect.objectContaining({ update: expect.any(Function) })
     )
     // The hand-off path keeps the model's exact customer-facing prose; the
     // structured packet is only passed to the internal note seam.
@@ -588,13 +639,46 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
       senderType: 'agent',
       content: 'I am connecting you with a teammate now.',
     })
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
       'low_confidence',
-      'ai'
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
   })
+
+  for (const reason of ['low_confidence', 'awaiting_confirmation'] as const) {
+    it('still hands off after a failed realtime update for ' + reason, async () => {
+      const { publishConversationUpdate } =
+        await import('@/lib/server/realtime/conversation-channels')
+      vi.mocked(publishConversationUpdate).mockRejectedValueOnce(new Error('publish failed'))
+      assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
+      assistantMock.recordHandoff.mockImplementationOnce(async () => {
+        assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('handed_off'))
+        return { id: 'assistant_involvement_1', status: 'handed_off' }
+      })
+      assistantMock.runAssistantTurn.mockResolvedValue(
+        reason === 'low_confidence'
+          ? answered({ escalation: { ...HANDOFF_PACKET, mode: 'handoff' } })
+          : answered({ proposedActions: [PROPOSAL] })
+      )
+      await runAssistantTurnForConversation(CONV)
+      expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
+      expect(mockAppendAssistantHandoffNote).toHaveBeenCalledTimes(1)
+      expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+        expect.objectContaining({ update: expect.any(Function) }),
+        'assistant_involvement_1',
+        CONV,
+        null,
+        reason,
+        expect.objectContaining({ principalId: 'principal_assistant' }),
+        undefined
+      )
+    })
+  }
 
   it('threads the active involvement id and the latest customer message id into the engine', async () => {
     assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
@@ -642,12 +726,31 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
 })
 
 describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
-  const PROPOSAL = {
-    id: 'assistant_action_1',
-    toolName: 'refund_order',
-    summary: 'Refund order 1042',
-    label: 'Refund order',
-  }
+  it('routes a filed proposal once even if an ordinary AI answer saved first', async () => {
+    getAnsweredThrough.mockResolvedValueOnce(2)
+    readTurnState
+      .mockResolvedValueOnce(stableTurn)
+      .mockResolvedValueOnce({ ...stableTurn, customer: 2, ai: 1 })
+    assistantMock.getLatestInvolvement
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(involvementRow('active'))
+    assistantMock.runAssistantTurn.mockResolvedValue(answered({ proposedActions: [PROPOSAL] }))
+    await runAssistantTurnForConversation(CONV)
+    expect(setAnsweredThrough).toHaveBeenCalledWith(
+      'assistant:answered-through:' + CONV,
+      2,
+      expect.any(Number),
+      expect.objectContaining({ executor: expect.anything() })
+    )
+    expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
+    expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
+    expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
+      'assistant_involvement_1',
+      'awaiting_confirmation',
+      expect.objectContaining({ update: expect.any(Function) })
+    )
+    expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
+  })
 
   it('hands the conversation to the team when the turn filed a pending action', async () => {
     assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
@@ -669,13 +772,17 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'awaiting_confirmation'
-    )
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
       'awaiting_confirmation',
-      'ai'
+      expect.objectContaining({ update: expect.any(Function) })
+    )
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
+      'awaiting_confirmation',
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
     expect(insertedMessages.map((m) => m.content)).toContain('Connecting you to the team')
     // The teammate's note names the action waiting on them.
@@ -698,13 +805,14 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
 
     await runAssistantTurnForConversation(CONV)
 
-    expect(assistantMock.openInvolvement).toHaveBeenCalledWith({
-      conversationId: CONV,
-      triggeredBy: 'first_touch',
-    })
+    expect(assistantMock.openInvolvement).toHaveBeenCalledWith(
+      { conversationId: CONV, triggeredBy: 'first_touch' },
+      expect.objectContaining({ insert: expect.any(Function) })
+    )
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'awaiting_confirmation'
+      'awaiting_confirmation',
+      expect.objectContaining({ update: expect.any(Function) })
     )
   })
 
@@ -723,7 +831,8 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'low_confidence'
+      'low_confidence',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).toHaveBeenCalledTimes(1)
     expect(insertedMessages.filter((m) => m.content === 'Connecting you to the team')).toHaveLength(
@@ -790,6 +899,36 @@ describe('runAssistantTurnForConversation preview retraction (invalidated attemp
     expect(deltas.slice(retractionIndex + 1)).toEqual([])
   })
 
+  for (const reason of ['team', 'handoffs'] as const) {
+    it('drops the answer without a second handoff after a takeover by ' + reason, async () => {
+      const { publishConversationOnlyEventAsync } =
+        await import('@/lib/server/realtime/conversation-channels')
+      // The takeover blocks even an empty delta from this turn.
+      vi.mocked(publishConversationOnlyEventAsync)
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false)
+      // A teammate can delete an earlier reply while sending a replacement.
+      // Use an equal count and a lower replacement ID so neither a numeric
+      // count nor a greater-than comparison on the mock arrays can pass.
+      readTurnState
+        .mockResolvedValueOnce({ ...stableTurn, team: ['reply-b'] })
+        .mockResolvedValueOnce(
+          reason === 'team' ? { ...stableTurn, team: ['reply-a'] } : { ...stableTurn, handoffs: 1 }
+        )
+      assistantMock.runAssistantTurn.mockImplementation(
+        async (input: { onTextDelta: (d: string) => void }) => {
+          input.onTextDelta('Let me check your payment.')
+          return answered({ text: 'Let me check your payment.' })
+        }
+      )
+      await runAssistantTurnForConversation(CONV)
+      expect(mockClearActivitySnapshot).toHaveBeenCalledOnce()
+      expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
+      expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
+      expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
+    })
+  }
+
   it('a clean single-attempt turn streams without any retraction frame', async () => {
     assistantMock.runAssistantTurn.mockImplementation(
       async (input: { onActivity: (a: unknown) => void; onTextDelta: (d: string) => void }) => {
@@ -822,6 +961,7 @@ describe('runAssistantTurnForConversation turn signal order', () => {
       const label = event.kind === 'assistant_delta' ? `delta:${event.text}` : event.kind
       // Whether the reply row was already written when this signal went out.
       published.push(insertedMessages.length > 0 ? `${label} (after reply)` : label)
+      return true
     })
     assistantMock.runAssistantTurn.mockImplementation(
       async (input: { onActivity: (a: unknown) => void; onTextDelta: (d: string) => void }) => {
@@ -851,6 +991,35 @@ describe("runAssistantTurnForConversation on a teammate's test thread", () => {
     return answered({ text: 'Hi! I am here.' })
   }
 
+  it('stops all preview signals and mirrors once the guard declines a frame', async () => {
+    const { publishConversationOnlyEventAsync } =
+      await import('@/lib/server/realtime/conversation-channels')
+    const publish = vi.mocked(publishConversationOnlyEventAsync)
+    publish.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    testConversations.add(CONV)
+    try {
+      assistantMock.runAssistantTurn.mockImplementation(
+        async (input: { onActivity: (a: unknown) => void; onTextDelta: (d: string) => void }) => {
+          input.onActivity({ kind: 'thinking' })
+          input.onTextDelta('First draft')
+          input.onActivity({ kind: 'thinking' })
+          input.onTextDelta('Second draft')
+          return answered({ text: 'Second draft' })
+        }
+      )
+      await runAssistantTurnForConversation(CONV)
+    } finally {
+      testConversations.clear()
+    }
+    expect(publish.mock.calls.map(([, e]) => e.kind)).toEqual([
+      'assistant_activity',
+      'assistant_delta',
+    ])
+    expect((await inboxEvents()).map((e) => e.kind)).toEqual(['assistant_activity'])
+    expect(mockWriteActivitySnapshot).toHaveBeenCalledTimes(1)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledTimes(1)
+  })
+
   it('mirrors the live turn to the inbox so the Try Messenger pane streams it too', async () => {
     testConversations.add(CONV)
     try {
@@ -873,8 +1042,8 @@ describe("runAssistantTurnForConversation on a teammate's test thread", () => {
   })
 })
 
-describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () => {
-  it('mirrors every onActivity publish into Redis, keyed by conversation', async () => {
+describe('runAssistantTurnForConversation activity snapshot', () => {
+  it('mirrors activity and clears the same request', async () => {
     assistantMock.runAssistantTurn.mockImplementation(
       async (input: { onActivity: (a: unknown) => void }) => {
         input.onActivity({ kind: 'thinking' })
@@ -885,14 +1054,17 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
 
     expect(mockWriteActivitySnapshot).toHaveBeenCalledWith(
       CONV,
-      expect.objectContaining({ kind: 'assistant_activity', status: 'thinking' })
+      expect.objectContaining({ kind: 'assistant_activity', status: 'thinking' }),
+      expect.objectContaining({ requestId: expect.any(String), startedAt: stableTurn.startedAt })
     )
+    const owner = mockWriteActivitySnapshot.mock.calls[0][2]
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, owner.requestId)
   })
 
   it('clears the snapshot once the reply lands (answer/offer path)', async () => {
     assistantMock.runAssistantTurn.mockResolvedValue(answered({}))
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   // A stream that opens the moment the reply is published must not replay a
@@ -972,13 +1144,13 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
       answered({ escalation: { ...HANDOFF_PACKET, mode: 'handoff' } })
     )
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('clears the snapshot when the engine suppresses on the silence rule', async () => {
     assistantMock.runAssistantTurn.mockResolvedValue({ status: 'suppressed', reason: 'silence' })
     await runAssistantTurnForConversation(CONV)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('fails over to a human handoff on a model failure: no Quinn reply, system message only', async () => {
@@ -989,22 +1161,45 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
 
     // The only persisted message is the visitor-visible transition marker from
-    // executeAssistantHandoff — never a server-authored Quackback AI reply.
+    // stageAssistantHandoff — never a server-authored Quackback AI reply.
     expect(insertedMessages).toHaveLength(1)
     expect(insertedMessages[0].content).toBe('Connecting you to the team')
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'system_error'
+      'system_error',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).not.toHaveBeenCalled()
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
       'system_error',
-      'ai'
+      expect.objectContaining({ principalId: 'principal_assistant' }),
+      undefined
     )
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
+
+  it.each(['a model failure', 'a requested handoff'])(
+    'keeps the workflow question that started the turn after %s',
+    async (kind) => {
+      if (kind === 'a model failure')
+        assistantMock.runAssistantTurn.mockRejectedValue(new Error('provider exhausted'))
+      else
+        assistantMock.runAssistantTurn.mockResolvedValue(
+          answered({
+            text: 'I am connecting you with a teammate now.',
+            escalation: { ...HANDOFF_PACKET, mode: 'handoff' },
+          })
+        )
+      const workflowWait = { runId: 'workflow_run_1' as const, waitSeq: 2 }
+      await runAssistantTurnForConversation(CONV, { surface: 'workflow_step', workflowWait })
+      expect(mockEnqueueHandoff).toHaveBeenCalledTimes(1)
+      expect(mockEnqueueHandoff.mock.calls[0]).toHaveProperty('6', workflowWait)
+    }
+  )
 
   it('skips the failure-floor handoff when a human took over mid-turn', async () => {
     assistantMock.runAssistantTurn.mockRejectedValue(new Error('provider exhausted'))
@@ -1016,7 +1211,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
 
     expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('skips the failure-floor handoff when the conversation is already handed off', async () => {
@@ -1033,7 +1228,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
     expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
     expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
-    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
+    expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
   it('never writes or clears when the turn never starts (respond off)', async () => {

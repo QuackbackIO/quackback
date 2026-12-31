@@ -80,6 +80,45 @@ jobs:
       - run: bun run build
         env:
           SKIP_ENV_VALIDATION: true
+      - name: Run the built CLI against the built application
+        timeout-minutes: 8
+        env:
+          SECRET_KEY: cli-smoke-secret-key-for-ci-only-at-least-32-characters
+          BASE_URL: http://127.0.0.1:3000
+          DISABLE_TELEMETRY: 'true'
+          DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          # Compare the PR merge with its first parent before starting Postgres.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            packages ':!packages/widget' scripts bun.lock package.json apps/web/package.json \
+            apps/web/scripts apps/web/src/routes/api apps/web/src/lib/server \
+            apps/web/src/lib/shared .github/workflows/ci.yml; then
+            echo '::notice::Skipped the live CLI check. No server, package or CLI file changed.'
+            exit 0
+          fi
+
+          postgres=$(docker run -d --rm -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=password -e POSTGRES_DB=quackback_test pgvector/pgvector:pg17)
+          cleanup() {
+            if [ -n "${server:-}" ]; then kill "$server" || true; fi
+            docker stop "$postgres" > /dev/null
+          }
+          trap cleanup EXIT
+          timeout 60 bash -c 'until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+          bun run db:migrate
+          bun run db:seed
+          QUACKBACK_API_KEY=$(bun apps/web/scripts/create-ci-api-key.ts)
+          echo "::add-mask::$QUACKBACK_API_KEY"
+          QUACKBACK_READ_ONLY_API_KEY=$(bun apps/web/scripts/create-ci-api-key.ts --read-only)
+          echo "::add-mask::$QUACKBACK_READ_ONLY_API_KEY"
+
+          NODE_ENV=production QUACKBACK_ROLE=web HOST=127.0.0.1 PORT=3000 \
+            bun apps/web/.output/server/index.mjs > "$RUNNER_TEMP/quackback-cli.log" 2>&1 &
+          server=$!
+          curl --fail --silent --retry 90 --retry-delay 1 --retry-connrefused \
+            "$BASE_URL/api/health/ready" > /dev/null || { cat "$RUNNER_TEMP/quackback-cli.log"; exit 1; }
+          export QUACKBACK_URL="$BASE_URL" QUACKBACK_API_KEY QUACKBACK_READ_ONLY_API_KEY
+          node --test packages/cli/tests/live/smoke.test.mjs
       # A server function the client graph never references is left out of the
       # generated manifest, so calling it 500s at request time and only in a
       # production build. Compare the built bundle's call sites against the
@@ -761,7 +800,7 @@ jobs:
             echo 'Label run-support-e2e is set.'
             exit 0
           fi
-          support_paths='^(apps/web/src/lib/server/domains/(conversation|conversation-attributes|conversation-views|tickets|inbox|sla|office-hours|notifications|teams|macros|workflows|assistant|subscriptions|channel-accounts|channels)/|apps/web/src/lib/server/(realtime|events|jobs|email|e2e-harness)/|apps/web/src/routes/(admin/inbox|admin/tickets|_portal/support|widget|api/widget|api/chat|api/e2e|api/v1/conversations|api/v1/tickets)|apps/web/src/components/(admin/inbox|conversation|widget|notifications)/|apps/web/e2e/(support|tests/support|scripts)/|apps/web/playwright[.](support|workflow-recovery)[.]config[.]ts|packages/(email|widget)/|[.]github/workflows/ci[.]yml)'
+          support_paths='^(apps/web/src/lib/server/domains/(conversation|conversation-attributes|conversation-views|tickets|inbox|sla|office-hours|notifications|teams|macros|workflows|assistant|subscriptions|channel-accounts|channels)/|apps/web/src/lib/server/(realtime|events|jobs|email|e2e-harness)/|apps/web/src/lib/server/functions/workflow|apps/web/src/lib/shared/workflows/|apps/web/src/lib/server/domains/(status|roles|integrations)/|apps/web/src/routes/(admin/inbox|admin/tickets|_portal/support|widget|api/widget|api/chat|api/e2e|api/v1/(conversations|tickets|workflows|macros|sla-policies|teams|inbox))|apps/web/src/components/(admin/inbox|admin/automation|conversation|widget|notifications)/|packages/db/(drizzle/|src/schema|src/rbac-catalogue)|apps/web/e2e/(support|tests/support|scripts)/|apps/web/playwright[.](support|workflow-recovery)[.]config[.]ts|packages/(email|widget)/|[.]github/workflows/ci[.]yml)'
           # Three dots: what this branch changed since it left main, not what
           # main changed since.
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
@@ -1013,10 +1052,19 @@ jobs:
         run: |
           case "$GITHUB_JOB" in
             workflow-recovery)
-              exec bun run test:e2e:workflows --shard=1/2 --global-timeout=1800000
+              exec bun run test:e2e:workflows --shard=1/5 --global-timeout=1800000
               ;;
             workflow-recovery-2)
-              exec bun run test:e2e:workflows --shard=2/2 --global-timeout=1800000
+              exec bun run test:e2e:workflows --shard=2/5 --global-timeout=1800000
+              ;;
+            workflow-recovery-3)
+              exec bun run test:e2e:workflows --shard=3/5 --global-timeout=1800000
+              ;;
+            workflow-recovery-4)
+              exec bun run test:e2e:workflows --shard=4/5 --global-timeout=1800000
+              ;;
+            workflow-recovery-5)
+              exec bun run test:e2e:workflows --shard=5/5 --global-timeout=1800000
               ;;
             support-isolated-specs)
               export E2E_SUPPORT_ISOLATED=1
@@ -1048,20 +1096,33 @@ jobs:
   # Split by file so each shard still owns its app, clock and queue worker.
   workflow-recovery: *support-isolated-suite
   workflow-recovery-2: *support-isolated-suite
+  workflow-recovery-3: *support-isolated-suite
+  workflow-recovery-4: *support-isolated-suite
+  workflow-recovery-5: *support-isolated-suite
 
-  # Keep the existing required check. Neither suite can pass on behalf of
-  # the other. A PR outside support deliberately skips both.
+  # Keep one required check for isolated specs and every recovery shard.
+  # Pull requests outside support skip the whole group.
   support-isolated:
-    needs: [support-changes, support-isolated-specs, workflow-recovery, workflow-recovery-2]
+    needs:
+      - support-changes
+      - support-isolated-specs
+      - workflow-recovery
+      - workflow-recovery-2
+      - workflow-recovery-3
+      - workflow-recovery-4
+      - workflow-recovery-5
     if: ${{ always() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Isolated specs and both recovery shards passed
+      - name: Isolated specs and all recovery shards passed
         run: |
           test "${{ needs.support-isolated-specs.result }}" = "success"
           test "${{ needs.workflow-recovery.result }}" = "success"
           test "${{ needs.workflow-recovery-2.result }}" = "success"
+          test "${{ needs.workflow-recovery-3.result }}" = "success"
+          test "${{ needs.workflow-recovery-4.result }}" = "success"
+          test "${{ needs.workflow-recovery-5.result }}" = "success"
 
   # ---------------------------------------------------------------------------
   # Product e2e suite (apps/web/playwright.product.config.ts): feedback,
@@ -1477,6 +1538,9 @@ jobs:
       - support-isolated-specs
       - workflow-recovery
       - workflow-recovery-2
+      - workflow-recovery-3
+      - workflow-recovery-4
+      - workflow-recovery-5
       - product-smoke
       - product-core
       - product-core-report

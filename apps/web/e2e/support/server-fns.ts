@@ -15,8 +15,14 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { APIRequestContext, PlaywrightWorkerArgs } from '@playwright/test'
-import { supportEnv } from './env'
+import type {
+  APIRequestContext,
+  APIResponse,
+  Page,
+  PlaywrightWorkerArgs,
+  Response,
+} from '@playwright/test'
+import { recoveryHeaders, supportEnv } from './env'
 import { personStatePath, type SupportPersonName } from './people'
 
 const appDir = resolve(import.meta.dirname, '../..')
@@ -140,6 +146,7 @@ export async function callServerFn<T = unknown>(
   const payload = JSON.stringify(await lib.toJSONAsync({ data }, { plugins }))
   const baseUrl = supportEnv().baseUrl
   const headers = {
+    ...recoveryHeaders(),
     'x-tsr-serverFn': 'true',
     accept: 'application/json',
     origin: baseUrl,
@@ -152,6 +159,21 @@ export async function callServerFn<T = unknown>(
           headers: { ...headers, 'content-type': 'application/json' },
           data: payload,
         })
+  return readServerFnResult<T>(name, res)
+}
+
+/** Observe a real browser call using the same decoder as callServerFn. */
+export async function waitForServerFn<T = unknown>(page: Page, name: string) {
+  const id = serverFnId(name)
+  const response = await page.waitForResponse((r) => r.url().includes(id))
+  return readServerFnResult<T>(name, response)
+}
+
+async function readServerFnResult<T>(
+  name: string,
+  res: APIResponse | Response
+): Promise<ServerFnResult<T>> {
+  const { lib, plugins } = await loadSeroval()
   const raw = await res.text()
   let json: unknown = undefined
   try {

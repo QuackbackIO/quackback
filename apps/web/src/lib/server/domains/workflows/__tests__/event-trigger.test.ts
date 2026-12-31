@@ -54,6 +54,7 @@ describe('eventToWorkflowTrigger', () => {
       conversationId: 'conversation_9',
       actorType: 'user',
       subjectPrincipalId: 'principal_visitor',
+      visitorMessageId: 'm1',
       message: { body: 'I need help', senderType: 'visitor' },
     })
   })

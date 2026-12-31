@@ -10,6 +10,8 @@ import { sql, type SQL } from 'drizzle-orm'
 import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
 import { db, type Transaction, type Workflow } from '@/lib/server/db'
 import { enqueueJobs, type EnqueueJobInput, type ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { WarningLeads } from './workflow-sla-warning'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { Owners, Winners } from './workflow-assignment'
@@ -34,13 +36,25 @@ export class DispatchProgress {
   readonly winners: Winners
   readonly occurredAt?: number
   readonly jobId: string
+  readonly dedupeKey?: string | null
+  readonly queue?: ClaimedJob['queue']
+  private warningPayload?: SQL
+  readonly originalDueAt?: string
+  recheckWarning?: SlaApproachingBreachEvent
   private readonly lease: string
   private initialBackground = '{}'
   private readonly choices = new Map<WorkflowId, boolean[]>()
   private background = new Set<WorkflowId>()
   private needsReceipt = false
 
-  constructor(job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'>) {
+  constructor(
+    job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'> &
+      Partial<Pick<ClaimedJob, 'queue' | 'dedupeKey'>>
+  ) {
+    this.queue = job.queue
+    if (typeof job.payload.originalDueAt === 'string')
+      this.originalDueAt = job.payload.originalDueAt
+    this.dedupeKey = job.dedupeKey
     this.jobId = job.id
     const timestamp = (job.payload.event as { timestamp?: string } | undefined)?.timestamp
     if (timestamp) this.occurredAt = Date.parse(timestamp)
@@ -118,7 +132,8 @@ export class DispatchProgress {
       - ${workflow.id}::text,
       'runs', coalesce(payload->'progress'->'runs', '[]'::jsonb)
         || ${JSON.stringify(runId ? [runId] : [])}::jsonb)
-      || ${JSON.stringify({ originalOwners: this.originalOwners })}::jsonb`
+      || ${JSON.stringify({ originalOwners: this.originalOwners })}::jsonb`,
+      this.warningPayload
     )
     this.needsReceipt = false
     this.background.delete(workflow.id)
@@ -142,13 +157,57 @@ export class DispatchProgress {
   /** A late retry cannot promote a future warning to a second immediate
    * start. The parent remembers its own group in the same transaction as
    * the private timers for the remaining groups. */
-  async scheduleWarnings(ready: WarningLeads, timers: EnqueueJobInput[]) {
+  async scheduleWarnings(
+    tx: Transaction,
+    ready: WarningLeads,
+    timers: EnqueueJobInput[],
+    revisedDueAt?: string
+  ) {
+    // A retry before the first decision needs the original deadline to
+    // verify another snooze. Only a committed start or skip fixes the
+    // private dispatch date for recovery and the remaining siblings.
+    this.warningPayload = revisedDueAt
+      ? sql`jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${revisedDueAt}::text))`
+      : undefined
+    await this.record(tx, sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`)
+    if (timers.length) await enqueueJobs(timers, { executor: tx })
+  }
+
+  // Until the first start, customer rules must still compete for the slot.
+  // Afterwards only the saved background decisions travel with each group.
+  warningGroup(warningLeads: WarningLeads, saved = this.previous): Progress {
+    if (!saved.remaining) return { warningLeads }
+    const remaining: Record<WorkflowId, Match> = {}
+    for (const id of Object.keys(warningLeads) as WorkflowId[]) {
+      const match = saved.remaining[id]
+      if (match) remaining[id] = match
+    }
+    return { warningLeads, remaining, originalOwners: saved.originalOwners, winners: saved.winners }
+  }
+
+  /** A snooze can win after planning while a rule is blocked. Wait for
+   * parallel starts to finish, then transfer only the unstarted part of
+   * this group. A failed enqueue rolls back the receipt too. */
+  private async requeueWarning(event: SlaApproachingBreachEvent) {
     await db.transaction(async (tx) => {
-      await this.record(
-        tx,
-        sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`
-      )
-      if (timers.length) await enqueueJobs(timers, { executor: tx })
+      const result = await tx.execute(sql`
+        SELECT payload->'progress' AS progress FROM job_queue
+        WHERE id=${this.jobId} AND status='running' AND lease_token=${this.lease} FOR UPDATE
+      `)
+      const saved = getExecuteRows<{ progress: Progress }>(result)[0]?.progress
+      if (!saved?.warningLeads) throw new Error('Missing leased warning group')
+      const leads: WarningLeads = {}
+      for (const id of Object.keys(saved.warningLeads) as WorkflowId[]) {
+        if (saved.skippedWarnings?.[id] || (saved.remaining && !saved.remaining[id])) continue
+        leads[id] = saved.warningLeads[id]
+      }
+      if (!Object.keys(leads).length) return
+      await this.deferWarning(tx, {
+        queue: 'workflow-dispatch',
+        dedupeKey: PAUSED_WARNING_PREFIX + this.jobId,
+        payload: { event, progress: this.warningGroup(leads, saved) },
+        maxAttempts: 3,
+      })
     })
   }
 
@@ -164,7 +223,8 @@ export class DispatchProgress {
       tx,
       sql`jsonb_build_object('skippedWarnings',
       coalesce(payload->'progress'->'skippedWarnings', '{}'::jsonb)
-      || ${JSON.stringify({ [workflowId]: reason })}::jsonb)`
+      || ${JSON.stringify({ [workflowId]: reason })}::jsonb)`,
+      this.warningPayload
     )
   }
 
@@ -187,16 +247,21 @@ export class DispatchProgress {
   // A successful batch may have skipped every rule, or a remaining rule
   // may have hit its cap. Preserve those decisions on lost acknowledgement.
   async finish(): Promise<void> {
+    if (this.recheckWarning) return this.requeueWarning(this.recheckWarning)
     if (!this.needsReceipt && !this.background.size) return
     await this.record(db, sql`jsonb_build_object('wait', 'handled', 'remaining', '{}'::jsonb)`)
   }
 
   // Merge in PostgreSQL. Parallel background runs must not replace one
   // another's entries. A reclaimed job fences the stale worker's transaction.
-  private async record(tx: typeof db | Transaction, patch: SQL): Promise<void> {
+  private async record(
+    tx: typeof db | Transaction,
+    patch: SQL,
+    payload: SQL = sql`payload`
+  ): Promise<void> {
     const updated = await tx.execute(sql`
       UPDATE job_queue
-      SET payload = jsonb_set(payload, '{progress}',
+      SET payload = jsonb_set(${payload}, '{progress}',
         coalesce(payload->'progress', '{}'::jsonb) || ${patch})
       WHERE id = ${this.jobId} AND queue IN ('workflow-dispatch', 'workflow-sla-warning')
         AND status = 'running' AND lease_token = ${this.lease}
@@ -208,7 +273,7 @@ export class DispatchProgress {
   /** A no-op interrupt is still complete. A lost resume race claimed nothing. */
   async transition<T>(
     wait: WaitProgress,
-    write: (executor: typeof db | Transaction) => Promise<T[]>
+    write: (executor: Transaction) => Promise<T[]>
   ): Promise<T[]> {
     return db.transaction(async (tx) => {
       const rows = await write(tx)

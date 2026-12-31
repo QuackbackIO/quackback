@@ -14,6 +14,7 @@
  * 25-webhook cap is workspace-wide).
  */
 import { generateId } from '@quackback/ids'
+import { createRole } from '../../support/access'
 import { test, expect } from '../../support/fixtures'
 import { expectJson, newTeammate, seedCustomer } from '../../support/api-client'
 import { deliveriesOf, bodyOf, subscribe, unsubscribe, type Hook } from '../../support/webhooks'
@@ -276,6 +277,46 @@ test.describe('REST posts: create', () => {
       })
       expect(explicit.statusId).toBe(planned)
       await admin.api.dispose()
+    }
+  )
+
+  test(
+    'API-R-010b creating a post with a status or tags needs the corresponding permission',
+    { tag: '@core' },
+    async ({ playwright, baseURL, people, marker, newTeammate }) => {
+      const admin = await keyApi(playwright, baseURL, {
+        creatorEmail: people.people.admin.email,
+        kind: 'workspace',
+      })
+      const board = await newBoard(admin.api, marker)
+      const tag = await newTag(admin.api, marker)
+      const statusId = await statusIdBySlug('planned')
+      const roleKey = await createRole(marker, ['post.create'])
+      const mate = await newTeammate({ roleKey })
+      const writer = await keyApi(playwright, baseURL, {
+        creatorEmail: mate.email,
+        scopes: ['write:feedback'],
+      })
+      try {
+        for (const [permission, field] of [
+          ['post.set_status', { statusId }],
+          ['post.set_tags', { tagIds: [tag.id] }],
+        ] as const) {
+          const res = await writer.api.post('/api/v1/posts', {
+            data: { boardId: board.id, title: `${marker} ${permission}`, ...field },
+          })
+          const body = await expectError(res, 403, 'FORBIDDEN')
+          expect(body.error.details.requiredPermission).toBe(permission)
+        }
+        const rows = await supportDb()`SELECT id FROM posts WHERE board_id = ${uuid(board.id)}`
+        expect(rows).toEqual([])
+        const plain = await newPost(writer.api, board.id, `${marker} plain`)
+        expect(plain.statusId).toBe(await statusIdBySlug('open'))
+        expect(await postTagIds(plain.id)).toEqual([])
+      } finally {
+        await admin.api.dispose()
+        await writer.api.dispose()
+      }
     }
   )
 

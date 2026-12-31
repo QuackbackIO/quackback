@@ -22,15 +22,18 @@ import {
   ticketConversations,
   conversations,
   principal,
+  type Transaction,
   type Ticket,
   type Conversation,
 } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import {
   validateContent,
   resolveMessageContent,
   richMessageFallbackLabel,
   preview,
 } from '@/lib/server/messages/message-core'
+import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
 import { resolveAttachments, linkFilesToMessage } from '@/lib/server/domains/files/files.service'
 import { canActAsAgent } from '@/lib/server/policy/conversation'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -48,7 +51,7 @@ import { loadAuthors, fallbackAuthor } from '../principals/principal-display'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { resolveStage } from './ticket.lifecycle'
 import type { CreateTicketInput, TicketDTO } from './ticket.types'
-import type { PrincipalId } from '@quackback/ids'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 
 const log = logger.child({ component: 'tickets' })
 
@@ -84,6 +87,10 @@ export interface CreateTicketCoreOptions {
    * API key's teammate) or nobody (a workspace key).
    */
   creatorWatcher?: PrincipalId | null
+  /** A workflow converts an existing conversation. Kept out of the
+   * public create input and separate from ticket-form intake. */
+  workflowConversationId?: ConversationId
+  onConverted?: (tx: Transaction, current: Conversation) => Promise<void>
 }
 /**
  * Open a ticket WITHOUT a permission check — the caller authorizes (agent
@@ -197,7 +204,25 @@ export async function createTicketCore(
   const hasOpeningMessage =
     !!resolvedDescription.trim() || openingAttachments.length > 0 || !!fallbackLabel
 
+  if (options.workflowConversationId && input.withBackingConversation) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'A workflow conversion must use the existing conversation'
+    )
+  }
+
+  const status = { category: defaultStatus.category, stage: resolveStage(defaultStatus) }
   const created = await db.transaction(async (tx) => {
+    // Sign-in moves the conversation before its tickets and subscriptions.
+    // Take the same lock first. The visitor who started this workflow may
+    // already have signed in while the job was waiting.
+    const current = options.workflowConversationId
+      ? await assertConversationVisible(options.workflowConversationId, actor, tx)
+      : null
+    const requesterPrincipalId = current
+      ? current.visitorPrincipalId
+      : (input.requesterPrincipalId ?? null)
+
     // Read and hold the type before choosing the category or creating its
     // conversation. A concurrent move must finish first or see this ticket.
     const resolvedType = await resolveTicketTypeForCreate(
@@ -261,7 +286,7 @@ export async function createTicketCore(
         title,
         statusId: defaultStatus.id,
         priority: input.priority ?? 'none',
-        requesterPrincipalId: input.requesterPrincipalId ?? null,
+        requesterPrincipalId,
         assigneePrincipalId: input.assigneePrincipalId ?? null,
         companyId: input.companyId ?? null,
         customAttributes: input.customAttributes ?? {},
@@ -315,17 +340,17 @@ export async function createTicketCore(
     // (the subscription FKs principal, so a bare/synthetic actor id could
     // never be written). First-reason-wins ordering: requester, then
     // assignee, then creator, with onConflictDoNothing collapsing any overlap.
-    if (input.requesterPrincipalId) {
-      await subscribeToTicket(input.requesterPrincipalId, ticket.id, 'requester', { tx })
+    if (requesterPrincipalId) {
+      await subscribeToTicket(requesterPrincipalId, ticket.id, 'requester', { tx })
     }
-    if (input.assigneePrincipalId && input.assigneePrincipalId !== input.requesterPrincipalId) {
+    if (input.assigneePrincipalId && input.assigneePrincipalId !== requesterPrincipalId) {
       await subscribeToTicket(input.assigneePrincipalId, ticket.id, 'assignee', { tx })
     }
     const creatorWatcher =
       options.creatorWatcher === undefined ? actor.principalId : options.creatorWatcher
     if (
       creatorWatcher &&
-      creatorWatcher !== input.requesterPrincipalId &&
+      creatorWatcher !== requesterPrincipalId &&
       creatorWatcher !== input.assigneePrincipalId
     ) {
       const [creator] = await tx
@@ -334,6 +359,13 @@ export async function createTicketCore(
         .where(eq(principal.id, creatorWatcher))
         .limit(1)
       if (creator) await subscribeToTicket(creatorWatcher, ticket.id, 'manual', { tx })
+    }
+    if (current) {
+      const { stageWorkflowConversion } = await import('./ticket-conversation-link.service')
+      const conversion = await stageWorkflowConversion(tx, ticket, current.id, actor)
+      await emitTicketCreated(actor, ticket, status, tx)
+      await options.onConverted?.(tx, current)
+      return { ticket, backingConversation, openingViaRedirect, conversion }
     }
     return { ticket, backingConversation, openingViaRedirect }
   })
@@ -399,20 +431,42 @@ export async function createTicketCore(
             'opening-message redirect failed; falling back to a ticket-parented opening row'
           )
           try {
-            const [opening] = await db
-              .insert(conversationMessages)
-              .values({
-                ticketId: created.ticket.id,
-                principalId: actor.principalId,
-                senderType: filedByRequester ? 'visitor' : 'agent',
-                content: validateContent(
-                  resolvedDescription,
-                  openingAttachments.length > 0 || !!fallbackLabel
-                ),
-                contentJson: safeDescriptionJson,
-                attachments: openingAttachments.length > 0 ? openingAttachments : null,
-              })
-              .returning({ id: conversationMessages.id })
+            const opening = await db.transaction(async (tx) => {
+              // The backing pair has already committed. Lock it in the
+              // same order as a link before inserting the fallback.
+              await tx
+                .select({ id: conversations.id })
+                .from(ticketConversations)
+                .innerJoin(conversations, eq(conversations.id, ticketConversations.conversationId))
+                .where(
+                  and(
+                    eq(ticketConversations.ticketId, created.ticket.id),
+                    eq(ticketConversations.conversationId, backingConversation.id)
+                  )
+                )
+                .for('no key update', { of: conversations })
+              await tx
+                .select({ id: tickets.id })
+                .from(tickets)
+                .where(eq(tickets.id, created.ticket.id))
+                .for('no key update')
+              const [row] = await tx
+                .insert(conversationMessages)
+                .values({
+                  createdAt: messageCreatedAt,
+                  ticketId: created.ticket.id,
+                  principalId: actor.principalId,
+                  senderType: filedByRequester ? 'visitor' : 'agent',
+                  content: validateContent(
+                    resolvedDescription,
+                    openingAttachments.length > 0 || !!fallbackLabel
+                  ),
+                  contentJson: safeDescriptionJson,
+                  attachments: openingAttachments.length > 0 ? openingAttachments : null,
+                })
+                .returning({ id: conversationMessages.id })
+              return row
+            })
             await linkFilesToMessage(db, openingAttachments, opening!.id)
           } catch (fallbackErr) {
             log.error(
@@ -480,10 +534,16 @@ export async function createTicketCore(
   // the backing conversation's side effects above — a ticket.created dispatch
   // now always finds the link, closing the ordering race
   // workflows/event-trigger.ts's TICKET_CREATED_LINK_POLL worked around.
-  void emitTicketCreated(actor, ticket, {
-    category: defaultStatus.category,
-    stage: resolveStage(defaultStatus),
-  })
+  if (!created.conversion) void emitTicketCreated(actor, ticket, status)
+  if (created.conversion) {
+    // Keep the event's creation snapshot. Publish the committed deadline
+    // before first-response sync can publish a newer version of this row.
+    try {
+      return await publishTicketUpdated(created.conversion.linkedTicket)
+    } finally {
+      await created.conversion.publish()
+    }
+  }
   // Realtime signal (unified inbox §3.2, M3): a fresh ticket is a new inbox
   // row, so the same 'ticket_updated' kind the update paths use below also
   // covers creation, mirroring how the conversation domain's 'conversation'

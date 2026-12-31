@@ -1,5 +1,5 @@
 import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
-import pkg from '../package.json'
+import { buildInfo, versionLabel } from './version'
 import {
   InvalidRange,
   Problem,
@@ -205,7 +205,7 @@ async function main(argv: string[]): Promise<number> {
   let help = ''
   const root = new Command('quackback')
     .description(overview)
-    .version(pkg.version, '-V, --version')
+    .version(versionLabel, '-V, --version')
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
     .option('--quiet', 'Hide experimental command notices')
@@ -250,8 +250,7 @@ async function main(argv: string[]): Promise<number> {
       if (argv.includes('--json'))
         return display(
           {
-            data:
-              e.code === 'commander.version' ? { version: pkg.version } : { help: help.trimEnd() },
+            data: e.code === 'commander.version' ? buildInfo : { help: help.trimEnd() },
           },
           true
         )

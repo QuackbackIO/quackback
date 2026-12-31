@@ -1,7 +1,7 @@
 /** An inbox retry uses its original send receipt. It cannot recreate a
  * missing message event or repeat an assignment that already committed. */
 import { randomUUID } from 'node:crypto'
-import { toUuid, type ConversationId } from '@quackback/ids'
+import { fromUuid, toUuid, type ConversationId } from '@quackback/ids'
 import {
   markerChain,
   messagesOf,
@@ -14,7 +14,8 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { fnOk } from '../../support/sla-csat'
+import { fnOk, seedPerson } from '../../support/sla-csat'
+import { mailTo } from '../../support/mailpit'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(async ({ request }) => {
@@ -180,6 +181,139 @@ for (const phase of [
           expect
             .soft(messages.filter((m) => m.is_internal && m.content === 'Claimed by a teammate'))
             .toHaveLength(1)
+        })
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// A teammate can start a conversation in the inbox. Both the new-chat rule
+// and the teammate-message rule depend on the opening transaction.
+for (const phase of [
+  'restart during the write',
+  'write failure',
+  'restart after commit',
+] as const) {
+  test(
+    'a teammate opens a conversation (' + phase + ')',
+    async ({ request, playwright, newTeammate, marker }) => {
+      test.setTimeout(125000)
+      const sql = supportDb()
+      const customer = await seedPerson(marker, 'customer')
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const content = 'The replacement is ready for collection. ' + marker
+      const start = () =>
+        fnOk<{ conversation: { id: string } }>(admin, 'startAgentConversationFn', {
+          targetPrincipalId: customer.principalId,
+          content,
+        })
+      const chatIds = () =>
+        sql`SELECT id FROM conversations WHERE visitor_principal_id=${customer.principalUuid}`
+      const onChat: WorkflowSpec = {
+        name: 'New chat ' + marker,
+        live: true,
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            {
+              id: 'record',
+              type: 'action',
+              action: { type: 'add_note', body: 'New chat received' },
+            },
+          ],
+          edges: [{ from: 'start', to: 'record' }],
+        },
+      }
+      const onMessage: WorkflowSpec = {
+        name: 'New message ' + marker,
+        live: true,
+        class: 'background',
+        triggerType: 'message.created',
+        graph: markerChain(marker, [
+          {
+            id: 'sent',
+            type: 'action',
+            action: { type: 'add_note', body: 'Replacement confirmed' },
+          },
+        ]),
+      }
+      try {
+        await withWorkflows([onChat, onMessage], async ([opening, message]) => {
+          await app.crash()
+          await app.start(request, { pauseEvents: true, pauseReactions: true })
+          const interrupt = phase !== 'restart after commit'
+          if (interrupt) {
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+              await tx`LOCK TABLE events IN SHARE MODE`
+              const [lock] = await tx`SELECT pg_backend_pid() AS pid`
+              const writers =
+                () => sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+        AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+              const response = start().then(
+                () => true,
+                () => false
+              )
+              await pollFor(
+                'an opening event waiting on the fixture',
+                async () => (await writers())[0],
+                { timeoutMs: 20000 }
+              )
+              const visible = await chatIds()
+              expect.soft(visible, 'visible before the events').toHaveLength(0)
+              if (visible.length) {
+                await response
+                await pollFor('both independent opening writes', async () =>
+                  (await writers()).length >= 2 ? true : null
+                )
+              }
+              const stop = phase === 'restart during the write'
+              if (stop) await app.crash()
+              await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
+        AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+              await pollFor('the blocked statements to drain', async () =>
+                (await writers()).length ? null : true
+              )
+              expect.soft(await response, 'confirmed before recording the events').toBe(false)
+            })
+            if (phase === 'write failure') await app.crash()
+            await app.start(request, { pauseEvents: true, pauseReactions: true })
+            expect.soft(await chatIds(), 'partial conversation after restart').toHaveLength(0)
+            expect
+              .soft(await mailTo(customer.email), 'a notification from the failed start')
+              .toHaveLength(0)
+          }
+          // Retry only if nothing was saved. Starting a conversation has no send receipt.
+          if (!(await chatIds()).length) await start()
+          const chats = await chatIds()
+          expect(chats).toHaveLength(1)
+          const chat = fromUuid('conversation', chats[0].id)
+          const events = () =>
+            sql`SELECT type FROM events WHERE entity_id=${chat} AND type IN ('conversation.created','message.created') ORDER BY type`
+          if (!interrupt)
+            await pollFor('both events to commit', async () =>
+              (await events()).length === 2 ? true : null
+            )
+          await app.crash()
+          await app.start(request)
+          const kinds = (await events()).map((e) => e.type)
+          expect.soft(kinds).toEqual(['conversation.created', 'message.created'])
+          if (kinds.includes('conversation.created')) await waitForRun(chat, opening, 'done', 20000)
+          if (kinds.includes('message.created')) await waitForRun(chat, message, 'done', 20000)
+          const messages = await messagesOf(chat)
+          expect.soft(messages.filter((m) => m.content === content)).toHaveLength(1)
+          expect
+            .soft(
+              messages
+                .filter((m) => m.is_internal)
+                .map((m) => m.content)
+                .sort()
+            )
+            .toEqual(['New chat received', 'Replacement confirmed'])
         })
       } finally {
         await admin.dispose()

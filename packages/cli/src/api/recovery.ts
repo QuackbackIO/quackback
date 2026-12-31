@@ -106,6 +106,8 @@ function writeAdvice(ep: Endpoint, path: string, body: RecordData, flag: string)
         `The secret cannot be read back. If you find the new record, ${remove} and create it again.`
       )
     }
+    case 'workflows status':
+      return check(read('status'))
     case 'workflows run':
       return check(
         isId(body.conversationId, 'conversation')

@@ -657,6 +657,7 @@ async function dispatch(
     const tenantName = await resolveSesTenant({ emailType, from })
     const result = await sendViaSes({
       from,
+      singleAttempt: options.purpose === 'support.workflow_message',
       ...(tenantName ? { tenantName } : {}),
       to: options.to,
       subject: options.subject,
@@ -1710,6 +1711,8 @@ interface SendConversationMessageEmailParams {
   purpose: ConversationMessagePurpose
 }
 
+const automaticReplyHeaders = { 'Auto-Submitted': 'auto-replied', Precedence: 'auto_reply' }
+
 /**
  * Notify someone of a conversation message when they're offline: an agent of a new
  * visitor message, or a visitor of an agent reply.
@@ -1757,6 +1760,10 @@ export async function sendConversationMessageEmail(
     correspondence,
   })
 
+  const workflow = purpose === 'support.workflow_message'
+  const { t } = i18n ?? ENGLISH_EMAIL
+  // Only for Messenger: an email customer may have no account to open the chat.
+  const viewLabel = workflow ? t(CONVERSATION_MESSAGES.replyOnline) : undefined
   const react = copy.useHumanTemplate
     ? ConversationReplyEmail({
         bodyHtml,
@@ -1777,9 +1784,9 @@ export async function sendConversationMessageEmail(
         messagePreview,
         bodyHtml,
         ctaUrl,
-        ctaLabel: copy.ctaLabel,
+        ctaLabel: viewLabel ?? copy.ctaLabel,
         organizationName: workspaceName,
-        reason: copy.reason,
+        reason: workflow && replyTo ? t(CONVERSATION_MESSAGES.continueByReply) : copy.reason,
         logoUrl,
       })
 
@@ -1795,6 +1802,7 @@ export async function sendConversationMessageEmail(
     fromDisplayName,
     conversationId,
     attachments,
+    extraHeaders: workflow ? automaticReplyHeaders : undefined,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
     purpose,
     workspaceName,
@@ -1882,10 +1890,7 @@ export async function sendConversationAutoAckEmail(params: {
     inReplyTo: params.inReplyTo,
     references: params.references,
     conversationId: params.conversationId,
-    extraHeaders: {
-      'Auto-Submitted': 'auto-replied',
-      Precedence: 'auto_reply',
-    },
+    extraHeaders: automaticReplyHeaders,
     emailType: 'ConversationAutoAckEmail',
     workspaceName: params.workspaceName,
   })

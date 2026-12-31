@@ -84,6 +84,7 @@ vi.mock('@/lib/server/domains/conversation/conversation-tag.service', () => ({
 vi.mock('@/lib/server/domains/sla/sla.service', () => ({ applySlaToConversation }))
 vi.mock('@/lib/server/domains/sla/ticket-sla.service', () => ({ applySlaToTicket }))
 vi.mock('@/lib/server/domains/conversation-attributes/set-attribute.service', () => ({
+  CUSTOMER_ATTRIBUTE_LOCKED_CODE: 'ATTRIBUTE_LOCKED',
   setConversationAttribute,
 }))
 vi.mock('@/lib/server/domains/assistant/assistant.principal', () => ({ ensureAssistantPrincipal }))
@@ -529,6 +530,19 @@ describe('applyAction', () => {
     expect(applySlaToTicket).not.toHaveBeenCalled()
   })
 
+  it('checks for closure only on a handoff applying a conversation policy', async () => {
+    applySlaToConversation.mockResolvedValueOnce(null)
+    const result = await applyAction(
+      { type: 'apply_sla', policyId: 'sla_policy_1' as SlaPolicyId },
+      { ...ctx, fromAssistantHandoff: true }
+    )
+    expect(applySlaToConversation).toHaveBeenCalledWith(conversationId, 'sla_policy_1', undefined, {
+      fromAssistantHandoff: true,
+    })
+    expect(result).toEqual({ label: null, slaSkipped: 'closed' })
+    expect(applySlaToTicket).not.toHaveBeenCalled()
+  })
+
   it('apply_sla with an explicit conversation target behaves like the default', async () => {
     expect(
       await applyAction(
@@ -615,6 +629,25 @@ describe('applyAction', () => {
       'customer' // NOT 'workflow', despite the service actor
     )
   })
+
+  it.each(['ATTRIBUTE_LOCKED', 'ATTRIBUTE_ARCHIVED'])(
+    'carries on when a customer answer cannot be saved: %s',
+    async (code) => {
+      const refused = new ValidationError(code, 'refused')
+      const action = { type: 'set_attribute', key: 'plan', value: 'Pro' } as const
+      setConversationAttribute.mockRejectedValueOnce(refused)
+      await expect(applyAction({ ...action, src: 'customer' }, ctx)).resolves.toEqual({
+        label: 'plan not changed',
+      })
+
+      // Any other refusal, or the same one for a step's own value, still fails.
+      setConversationAttribute.mockRejectedValueOnce(refused)
+      await expect(applyAction(action, ctx)).rejects.toBe(refused)
+      const invalid = new ValidationError('VALIDATION_ERROR', 'expects a number')
+      setConversationAttribute.mockRejectedValueOnce(invalid)
+      await expect(applyAction({ ...action, src: 'customer' }, ctx)).rejects.toBe(invalid)
+    }
+  )
 
   it('propagates a service failure to the caller', async () => {
     setConversationStatus.mockRejectedValueOnce(new Error('boom'))
@@ -992,6 +1025,18 @@ describe('applyAction', () => {
       )
     })
 
+    it('tells the turn which workflow question it answers', async () => {
+      runAssistantTurnForConversation.mockResolvedValue(undefined)
+      const runId = 'workflow_run_1'
+      await applyAction({ type: 'let_assistant_answer' }, { ...ctx, runId, assistantWaitSeq: 2 })
+      await vi.waitFor(() =>
+        expect(runAssistantTurnForConversation).toHaveBeenCalledWith(
+          conversationId,
+          expect.objectContaining({ workflowWait: { runId, waitSeq: 2 } })
+        )
+      )
+    })
+
     it('never throws into the caller when the assistant turn itself fails', async () => {
       runAssistantTurnForConversation.mockRejectedValue(new Error('llm down'))
       await expect(applyAction({ type: 'let_assistant_answer' }, ctx)).resolves.toMatchObject({
@@ -1179,13 +1224,10 @@ describe('applyAction', () => {
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
         },
-        expect.objectContaining({ principalType: 'service' })
+        expect.objectContaining({ principalType: 'service' }),
+        { workflowConversationId: conversationId }
       )
-      expect(linkTicketToConversation).toHaveBeenCalledWith(
-        'ticket_2',
-        conversationId,
-        expect.objectContaining({ principalType: 'service' })
-      )
+      expect(linkTicketToConversation).not.toHaveBeenCalled()
     })
 
     it('files the configured registry type when ticketTypeId is set (category checked server-side)', async () => {
@@ -1201,7 +1243,8 @@ describe('applyAction', () => {
       })
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'customer', ticketTypeId: 'ticket_type_bug' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1228,7 +1271,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ ticketTypeId: null }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1244,7 +1288,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Hi, my account is locked' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
   })

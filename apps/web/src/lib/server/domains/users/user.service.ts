@@ -14,7 +14,6 @@ import {
   db,
   eq,
   and,
-  ne,
   or,
   ilike,
   inArray,
@@ -31,21 +30,18 @@ import {
   userTagAssignments,
   visitorDevices,
 } from '@/lib/server/db'
+import { withRemovalLocks } from './user-removal-locks'
 import { buildCountCondition, leadEngagementWhere } from './directory-activity'
 import { fetchSegmentsForPrincipals } from './directory-segments'
 import { directoryCounts } from './directory-counts'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, SegmentId, UserTagId } from '@quackback/ids'
-import {
-  DELETED_USER_PRINCIPAL_ID,
-  reattributeAuthoredContent,
-} from '@/lib/server/domains/principals/principal-reattribute'
+import { reattributeAuthoredContent } from '@/lib/server/domains/principals/principal-reattribute'
 import { ForbiddenError, NotFoundError, InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
-import { lockTeamRoles } from '@/lib/server/domains/roles/role-write-lock'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import { withdrawThreadVotes } from '@/lib/server/domains/posts/post.merge-ids'
 import { EXTERNAL_ID_KEY } from '@/lib/server/domains/users/user.attributes'
@@ -414,33 +410,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
       import('@/lib/server/test-customer'),
       import('@/lib/server/domains/principals/principal.factory'),
     ])
-    const userId = await db.transaction(async (tx) => {
-      // A pending invitation can turn a portal user into a teammate. Take
-      // the team lock before the person and any keys, as role changes do.
-      // NO KEY UPDATE keeps a role change out but lets a writer that already
-      // holds a post or comment finish checking its author or voter.
-      await lockTeamRoles(tx)
-      const [person] = await tx
-        .select({ userId: principal.userId })
-        .from(principal)
-        .where(
-          and(
-            eq(principal.id, principalId),
-            eq(principal.role, 'user'),
-            // The placeholder also has role='user'. It owns the content
-            // kept from previous removals and must never be deleted.
-            ne(principal.id, DELETED_USER_PRINCIPAL_ID)
-          )
-        )
-        .limit(1)
-        .for('no key update')
-      if (!person) {
-        throw new NotFoundError(
-          'USER_NOT_FOUND',
-          `Portal user with principal ID ${principalId} not found`
-        )
-      }
-
+    const userId = await withRemovalLocks(principalId, async (tx, person) => {
       // Verification and password reset update the account before they clear
       // sessions. Take the same lock here, then revoke sessions after the wait.
       if (person.userId) {

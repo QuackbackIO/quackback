@@ -8,25 +8,28 @@
  * reach this function.
  */
 import type { ConversationId } from '@quackback/ids'
-import { logger } from '@/lib/server/logger'
+import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import type { Transaction } from '@/lib/server/db'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { AUTOMATION_PERMISSIONS } from '@/lib/server/domains/workflows/workflow-actor-permissions'
 import { getWorkflowCloseSpamSettings } from '@/lib/server/domains/settings/settings.workflows'
 
-const log = logger.child({ component: 'close-if-spam' })
-
-export function isSpamClassification(
-  applied: ReadonlyArray<{ key: string; optionLabel: string }>
-): boolean {
-  return applied.some((a) => a.key === 'spam' && a.optionLabel === 'Spam')
+export interface ClassifiedOption {
+  key: string
+  optionId: string | null
+  optionLabel: string
 }
+
+class SpamChoiceChanged extends Error {}
 
 export async function maybeCloseConversationIfSpamClassified(
   conversationId: ConversationId,
-  applied: ReadonlyArray<{ key: string; optionLabel: string }>
+  applied: readonly ClassifiedOption[],
+  tx?: Transaction
 ): Promise<void> {
-  if (!isSpamClassification(applied)) return
-  const settings = await getWorkflowCloseSpamSettings()
+  const spam = applied.find((option) => option.key === 'spam' && option.optionLabel === 'Spam')
+  if (!spam?.optionId) return
+  const settings = await getWorkflowCloseSpamSettings(tx)
   if (!settings.enabled) return
 
   try {
@@ -35,9 +38,20 @@ export async function maybeCloseConversationIfSpamClassified(
     await setConversationStatus(
       conversationId,
       'closed',
-      boundedServiceActor(AUTOMATION_PERMISSIONS)
+      boundedServiceActor(AUTOMATION_PERMISSIONS),
+      undefined,
+      undefined,
+      {
+        tx,
+        // A teammate's choice of the same option must never close the chat.
+        beforeWrite(current) {
+          const saved = readAttributeValue(current.customAttributes.spam)
+          if (saved?.src !== 'ai' || saved.v !== spam.optionId) throw new SpamChoiceChanged()
+        },
+      }
     )
   } catch (err) {
-    log.warn({ err, conversationId }, 'close-spam failed')
+    if (err instanceof SpamChoiceChanged) return
+    throw err
   }
 }
