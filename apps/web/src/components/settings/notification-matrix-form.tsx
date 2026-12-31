@@ -230,6 +230,13 @@ export function NotificationMatrixForm({
     () => groups[0]?.group
   )
 
+  // Another page may have muted a workflow since this one opened. The server
+  // keeps the workflow keys a save leaves out, so send only the changed one.
+  const withoutWorkflows = (matrix?: NotificationMatrix): NotificationMatrix =>
+    Object.fromEntries(
+      Object.entries(matrix ?? {}).filter(([type]) => !type.startsWith('workflow.'))
+    )
+
   // Every change saves on toggle; a failure reverts the switch and the global
   // autosave handler shows the one toast.
   const save = useMutation({
@@ -254,7 +261,7 @@ export function NotificationMatrixForm({
         [type]: { ...prevMatrix?.[type], [channel]: checked },
       }
       setPreferences({ ...preferences, matrix: nextMatrix })
-      save.mutate({ matrix: nextMatrix })
+      save.mutate({ matrix: withoutWorkflows(nextMatrix) })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [preferences]
@@ -423,7 +430,7 @@ export function NotificationMatrixForm({
                   checked={preferences.matrix?.[key]?.inApp !== false}
                   disabled={busy}
                   onCheckedChange={(checked) => {
-                    const matrix = { ...preferences.matrix }
+                    const matrix = withoutWorkflows(preferences.matrix)
                     matrix[key] = { inApp: checked, email: checked }
                     save.mutate({ matrix })
                   }}

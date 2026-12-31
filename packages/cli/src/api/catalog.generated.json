@@ -23241,7 +23241,7 @@
   },
   "PATCH /notifications/preferences": {
     "summary": "Change personal notification preferences",
-    "description": "Only the fields supplied change. Supplying matrix replaces the entire per-channel matrix.",
+    "description": "Only the fields supplied change. Supplying matrix replaces the entire per-channel matrix, except omitted workflow.<id> entries, which keep their value.",
     "parameters": [],
     "body": {
       "type": "object",
