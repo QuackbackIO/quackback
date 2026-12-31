@@ -10,6 +10,7 @@ import type { PrincipalId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
 import {
   createPrincipal,
+  ensurePrincipalForUser,
   updatePrincipalFields,
 } from '@/lib/server/domains/principals/principal.factory'
 import {
@@ -17,6 +18,7 @@ import {
   syncPrincipalFromAccount,
 } from '@/lib/server/domains/principals/profile-write-lock'
 import { NotFoundError } from '@/lib/shared/errors'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { isTeamMember } from '@/lib/shared/roles'
 import { clearUnprovenAccess } from '@/lib/server/auth/clear-unproven-access'
 import { isUniqueViolation } from '@/lib/server/utils'
@@ -124,22 +126,40 @@ export async function writeIdentifyUpdates(
   wasVerified: boolean,
   profile: { name?: string; image?: string },
   source: 'widget' | 'api'
-): Promise<PersonField[] | null> {
-  const changed = Object.keys(updates).length > 0
-  if (profile.name === undefined && profile.image === undefined) {
-    return changed ? writeUserUpdates(userId, updates, wasVerified) : []
-  }
-
+) {
   return db.transaction(async (tx) => {
-    const person = await lockPrincipalForProfile(tx, userId)
-    if (source === 'widget' && person && (person.type !== 'user' || person.role !== 'user')) {
+    let person = await lockPrincipalForProfile(tx, userId)
+    let created = false
+    if (!person) {
+      // The account can outlive portal removal. Claim the principal before
+      // locking the account, or lock the concurrent creator's row.
+      const result = await ensurePrincipalForUser({ userId, role: 'user' }, tx)
+      created = result.created
+      person = created ? result.principal : await lockPrincipalForProfile(tx, userId)
+    }
+    if (!person) throw new NotFoundError('USER_NOT_FOUND', 'User record not found')
+    if (source === 'widget' && (person.type !== 'user' || person.role !== 'user')) {
       return null
     }
 
-    const fields = changed ? await writeUserUpdates(userId, updates, wasVerified, tx) : []
+    const hasProfile = profile.name !== undefined || profile.image !== undefined
+    if (hasProfile) {
+      const [current] = await tx
+        .select({ name: user.name, image: user.image })
+        .from(user)
+        .where(eq(user.id, userId))
+        .for(updates.emailVerified === true ? 'update' : 'no key update')
+      if (!current) throw new NotFoundError('USER_NOT_FOUND', 'User record not found')
+      if (profile.name !== undefined && profile.name !== current.name) updates.name = profile.name
+      if (profile.image !== undefined && profile.image !== current.image)
+        updates.image = profile.image
+    }
 
-    if (person) await syncPrincipalFromAccount(tx, userId, profile)
-    return fields
+    const changed = Object.keys(updates).length > 0
+    if (changed && source === 'api') updates.updatedAt = new Date()
+    const fields = changed ? await writeUserUpdates(userId, updates, wasVerified, tx) : []
+    if (created || hasProfile) await syncPrincipalFromAccount(tx, userId, created ? 'all' : profile)
+    return { fields, created, principalId: person.id }
   })
 }
 
@@ -196,8 +216,6 @@ export async function identifyPortalUser(
       userUpdates.detectedLocale = detectedLocale
       userUpdates.detectedLocaleAt = new Date()
     }
-    if (input.name !== undefined && input.name !== record.name) userUpdates.name = input.name
-    if (input.image !== undefined && input.image !== record.image) userUpdates.image = input.image
     if (input.emailVerified !== undefined && input.emailVerified !== record.emailVerified) {
       userUpdates.emailVerified = input.emailVerified
       if (input.emailVerified) emailVerifiedAsserted = true
@@ -216,21 +234,20 @@ export async function identifyPortalUser(
       userUpdates.metadata = metadataMergeSql(metadataUpdates, metadataRemovals)
     }
 
-    const changed = Object.keys(userUpdates).length > 0
-    if (changed) userUpdates.updatedAt = new Date()
-    const alsoChanged = await writeIdentifyUpdates(
+    const result = await writeIdentifyUpdates(
       record.id,
       userUpdates,
       record.emailVerified,
       input,
       'api'
     )
-    if (changed && alsoChanged) {
+    if (!result) throw new NotFoundError('USER_NOT_FOUND', 'User record not found')
+    if (Object.keys(userUpdates).length > 0) {
       await reevaluateSegmentsForPerson(
         { userId: record.id },
         [
           ...changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
-          ...alsoChanged,
+          ...result.fields,
         ],
         'identify'
       )
@@ -244,26 +261,25 @@ export async function identifyPortalUser(
     if (!updated) {
       throw new Error(`Failed to re-read user ${record.id} after update`)
     }
-    return updated
+    return { userRecord: updated, principalId: result.principalId, created: result.created }
   }
 
   // Try to find existing user
-  let userRecord = await db.query.user.findFirst({
+  let existing = await db.query.user.findFirst({
     where: eq(user.email, normalizedEmail),
     columns: USER_COLUMNS,
   })
 
-  let created = false
-
-  if (userRecord) {
-    userRecord = await applyUpdates(userRecord)
+  let identified: Awaited<ReturnType<typeof applyUpdates>>
+  if (existing) {
+    identified = await applyUpdates(existing)
   } else {
     const initialMeta: Record<string, unknown> = { ...validAttrs }
     if (input.externalId) initialMeta[EXTERNAL_ID_KEY] = input.externalId
     const metadata = Object.keys(initialMeta).length > 0 ? JSON.stringify(initialMeta) : null
 
     try {
-      const newUser = await db.transaction(async (tx) => {
+      identified = await db.transaction(async (tx) => {
         const [createdUser] = await tx
           .insert(user)
           .values({
@@ -279,63 +295,37 @@ export async function identifyPortalUser(
             updatedAt: new Date(),
           })
           .returning()
-        await createPrincipal(
+        const person = await createPrincipal(
           {
             userId: createdUser.id,
             role: 'user',
-            displayName: defaultName,
+            displayName: accountDisplayName(defaultName, normalizedEmail),
             avatarUrl: input.image ?? null,
           },
           tx
         )
-        return createdUser
+        return { userRecord: createdUser, principalId: person.id, created: true }
       })
-      userRecord = newUser
-
-      created = true
       if (input.emailVerified === true) emailVerifiedAsserted = true
     } catch (err) {
       // Handle concurrent insert race condition (unique constraint on email)
       if (isUniqueViolation(err)) {
-        userRecord = (await db.query.user.findFirst({
+        existing = (await db.query.user.findFirst({
           where: eq(user.email, normalizedEmail),
           columns: USER_COLUMNS,
         }))!
-        userRecord = await applyUpdates(userRecord)
+        identified = await applyUpdates(existing)
       } else {
         throw err
       }
     }
   }
 
-  let principalRecord = await db.query.principal.findFirst({
-    where: eq(principal.userId, userRecord.id),
-    columns: { id: true },
-  })
-  if (!principalRecord) {
-    const [inserted] = await db
-      .insert(principal)
-      .values({
-        id: generateId('principal'),
-        userId: userRecord.id,
-        role: 'user',
-        displayName: userRecord.name ?? defaultName,
-        avatarUrl: userRecord.image ?? null,
-        createdAt: new Date(),
-      })
-      .returning({ id: principal.id })
-    principalRecord = inserted
-    created = true
-  }
-  if (created) {
-    await reevaluateSegmentsForNewcomer(
-      { principalId: principalRecord.id as PrincipalId },
-      'identify'
-    )
-  }
+  const { userRecord, principalId, created } = identified
+  if (!existing) await reevaluateSegmentsForNewcomer({ principalId }, 'identify')
 
   return {
-    principalId: principalRecord.id as PrincipalId,
+    principalId,
     userId: userRecord.id,
     name: userRecord.name ?? defaultName,
     email: userRecord.email ?? normalizedEmail, // identify always provides email
@@ -420,6 +410,7 @@ async function savePortalUser(
   const [userRecord] = await tx
     .select({
       name: user.name,
+      email: user.email,
       image: user.image,
       emailVerified: user.emailVerified,
       preferredLanguage: user.preferredLanguage,
@@ -464,7 +455,10 @@ async function savePortalUser(
   }
 
   const principalUpdates: { displayName?: string; avatarUrl?: string | null } = {}
-  if (input.name !== undefined) principalUpdates.displayName = input.name
+  if (input.name !== undefined) {
+    const displayName = accountDisplayName(input.name, userRecord.email)
+    if (displayName) principalUpdates.displayName = displayName
+  }
   if (input.image !== undefined) principalUpdates.avatarUrl = input.image
   if (Object.keys(principalUpdates).length > 0) {
     await updatePrincipalFields({ principalId }, principalUpdates, {

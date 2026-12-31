@@ -709,12 +709,19 @@ async function createAuth() {
               context?.path === '/update-user' &&
               (context.body?.name !== undefined || context.body?.image !== undefined)
             ) {
-              const { lockPrincipalForProfile, syncPrincipalFromAccount } =
-                await import('@/lib/server/domains/principals/profile-write-lock')
-              await db.transaction(async (tx) => {
-                await lockPrincipalForProfile(tx, userId)
-                await syncPrincipalFromAccount(tx, userId, context.body)
-              })
+              try {
+                const { lockPrincipalForProfile, syncPrincipalFromAccount } =
+                  await import('@/lib/server/domains/principals/profile-write-lock')
+                await db.transaction(async (tx) => {
+                  await lockPrincipalForProfile(tx, userId)
+                  await syncPrincipalFromAccount(tx, userId, context.body)
+                })
+              } catch (err) {
+                log.error(
+                  { err, user_id: userId },
+                  'failed to sync public profile after account update'
+                )
+              }
             }
             const { reevaluateSegmentsForPerson } =
               await import('@/lib/server/domains/segments/segment-person-change')

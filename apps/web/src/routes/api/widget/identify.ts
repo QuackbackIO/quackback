@@ -17,6 +17,7 @@ import {
 } from '@/lib/server/db'
 import { ensurePrincipalForUser } from '@/lib/server/domains/principals/principal.factory'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getWidgetConfig, getWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
 import { recordTokenExpiryWarning } from '@/lib/server/domains/settings/widget-token-expiry'
@@ -374,32 +375,15 @@ export const Route = createFileRoute('/api/widget/identify')({
           // Do not write host-app profile fields onto a teammate row.
           const existingPrincipal = await db.query.principal.findFirst({
             where: eq(principal.userId, userRecord.id),
-            columns: { role: true, displayName: true, avatarUrl: true },
+            columns: { role: true },
           })
           const isTeammate = isTeamMember(existingPrincipal?.role)
 
           const updates: Record<string, unknown> = {}
           const profile: { name?: string; image?: string } = {}
           if (!isTeammate) {
-            if (identified.name && identified.name !== userRecord.name) {
-              updates.name = identified.name
-            }
-            if (identified.avatarURL && identified.avatarURL !== userRecord.image) {
-              updates.image = identified.avatarURL
-            }
-            // An earlier identify may have updated only the account.
-            if (
-              identified.name &&
-              ('name' in updates || identified.name !== existingPrincipal?.displayName)
-            ) {
-              profile.name = identified.name
-            }
-            if (
-              identified.avatarURL &&
-              ('image' in updates || identified.avatarURL !== existingPrincipal?.avatarUrl)
-            ) {
-              profile.image = identified.avatarURL
-            }
+            if (identified.name) profile.name = identified.name
+            if (identified.avatarURL) profile.image = identified.avatarURL
             if (hasAttrs) {
               // Atomic JSONB merge in SQL (not a JS read/merge/write) so a
               // concurrent writer landing between the load above and this
@@ -463,7 +447,7 @@ export const Route = createFileRoute('/api/widget/identify')({
                 )
               : null
           if (alsoChanged) {
-            segmentFields.push(...alsoChanged)
+            segmentFields.push(...alsoChanged.fields)
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')
@@ -471,9 +455,9 @@ export const Route = createFileRoute('/api/widget/identify')({
             if ('metadata' in updates) {
               segmentFields.push(...changedMetadataFields(userRecord.metadata, validAttrs, []))
             }
-            if (typeof updates.name === 'string') userRecord.name = updates.name
+            if (profile.name) userRecord.name = profile.name
             if (typeof updates.email === 'string') userRecord.email = updates.email
-            if ('image' in updates) userRecord.image = (updates.image as string | null) ?? null
+            if (profile.image) userRecord.image = profile.image
             if (typeof updates.externalId === 'string') userRecord.externalId = updates.externalId
           }
         } else {
@@ -509,7 +493,7 @@ export const Route = createFileRoute('/api/widget/identify')({
           await ensurePrincipalForUser({
             userId,
             role: 'user',
-            displayName: userRecord.name,
+            displayName: accountDisplayName(userRecord.name, userRecord.email),
             avatarUrl: userRecord.image ?? null,
           })
 

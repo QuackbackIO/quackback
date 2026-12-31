@@ -760,29 +760,70 @@ function identifyWidget(email: string, sub: string, name: string, avatarURL: str
   return POST({ request })
 }
 
-it('keeps the account and principal together across overlapping widget identifies', async () => {
-  const { target, userId, email, remove } = await seedMember()
+it.each(['widget', 'api'])(
+  'applies the complete second profile across overlapping %s identifies',
+  async (source) => {
+    const { target, userId, email, remove } = await seedMember()
+    await remove()
+    const sub = randomUUID()
+    await db.update(user).set({ externalId: sub }).where(eq(user.id, userId))
+    await db.update(principal).set({ displayName: 'Pat' }).where(eq(principal.id, target))
+    const identify = (name: string, image: string) =>
+      source === 'widget'
+        ? identifyWidget(email, sub, name, image)
+        : identifyPortalUser({ email, name, image })
+    const image = 'https://example.org/second.png'
+    const results = await queued(
+      () => identify('First', 'https://example.org/first.png'),
+      () => identify('Pat', image),
+      async (tx) => {
+        await tx
+          .select({ id: principal.id })
+          .from(principal)
+          .where(eq(principal.id, target))
+          .for('update')
+        await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+      }
+    )
+    expect(results).toMatchObject([ok, ok])
+    const owner = await db.query.user.findFirst({ where: eq(user.id, userId) })
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+    expect(owner).toMatchObject({ name: 'Pat', image })
+    expect(person).toMatchObject({ displayName: 'Pat', avatarUrl: image })
+  },
+  30_000
+)
+
+it('recreates the principal with the account before another identify can update it', async () => {
+  const { target, email, remove } = await seedMember()
   await remove()
-  const sub = randomUUID()
-  await db.update(user).set({ externalId: sub }).where(eq(user.id, userId))
-  const results = await queued(
-    () => identifyWidget(email, sub, 'First', 'https://example.org/first.png'),
-    () => identifyWidget(email, sub, 'Pat', 'https://example.org/second.png'),
-    async (tx) => {
-      await tx
-        .select({ id: principal.id })
-        .from(principal)
-        .where(eq(principal.id, target))
-        .for('update')
-      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
-    }
-  )
-  expect(results).toMatchObject([ok, ok])
-  const owner = await db.query.user.findFirst({ where: eq(user.id, userId) })
-  const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
-  expect(owner?.image).toBe('https://example.org/second.png')
-  expect(person).toMatchObject({ displayName: owner?.name, avatarUrl: owner?.image })
-}, 30_000)
+  await removePortalUser(target)
+  const image = 'https://example.org/first.png'
+  vi.mocked(reevaluateSegmentsForPerson).mockImplementationOnce(async () => {
+    await identifyPortalUser({ email, name: 'Second' })
+  })
+
+  const first = await identifyPortalUser({ email, name: 'First', image })
+
+  expect(first.created).toBe(true)
+  const person = await db.query.principal.findFirst({ where: eq(principal.id, first.principalId) })
+  expect(person).toMatchObject({ displayName: 'Second', avatarUrl: image })
+})
+
+it.each(['create', 'identify', 'update'])(
+  'keeps email addresses out of the public name on REST %s',
+  async (action) => {
+    const email = `sam.${randomUUID()}@example.test`
+    const { principalId } = await identifyPortalUser({
+      email,
+      name: action === 'create' ? email : 'Pat',
+    })
+    if (action === 'identify') await identifyPortalUser({ email, name: '1@example.test' })
+    if (action === 'update') await updatePortalUser(principalId, { name: '1@example.test' })
+    const person = await db.query.principal.findFirst({ where: eq(principal.id, principalId) })
+    expect(person?.displayName).toBe(action === 'create' ? 'Sam' : 'Pat')
+  }
+)
 
 it('a widget identify waiting behind a promotion cannot rename the new teammate', async () => {
   const { target, userId, email, remove } = await seedMember()
@@ -827,6 +868,23 @@ it('keeps both profile rows together when a second identify lands during segment
     displayName: name,
     avatarUrl: image,
   })
+})
+
+it('restores the current account profile and uploaded avatar on rejoining', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  await removePortalUser(target)
+  const image = 'https://example.org/old.png'
+  const imageKey = 'avatars/upload.png'
+  await db
+    .update(user)
+    .set({ name: 'sam@example.test', image, imageKey })
+    .where(eq(user.id, userId))
+
+  const joined = await identifyPortalUser({ email })
+
+  const person = await db.query.principal.findFirst({ where: eq(principal.id, joined.principalId) })
+  expect(person).toMatchObject({ displayName: 'Sam', avatarUrl: image, avatarKey: imageKey })
 })
 
 it('allows a fresh identify by email after removal but refuses an edit by the old ID', async () => {

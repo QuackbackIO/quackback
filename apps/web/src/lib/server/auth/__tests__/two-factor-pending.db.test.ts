@@ -33,11 +33,13 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 const hoisted = vi.hoisted(() => {
+  const error = vi.fn()
   const log: Record<string, unknown> = new Proxy(
     {},
     {
       get: (_target, prop) => {
         if (prop === 'child') return () => log
+        if (prop === 'error') return error
         if (prop === 'level') return 'info'
         if (prop === 'isLevelEnabled') return () => true
         if (prop === 'then') return undefined
@@ -45,7 +47,7 @@ const hoisted = vi.hoisted(() => {
       },
     }
   )
-  return { log }
+  return { log, error }
 })
 
 vi.mock('@/lib/server/logger', () => ({ logger: hoisted.log }))
@@ -179,7 +181,7 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
       createdAt: new Date(),
       updatedAt: new Date(),
     } as typeof account.$inferInsert)
-  })
+  }, 60_000)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
@@ -203,6 +205,41 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
       where: eq(principal.userId, owner!.id),
     })
     expect(person).toMatchObject({ displayName: name, avatarUrl: image })
+  })
+
+  it('keeps the public name when /update-user supplies an unusable email name', async () => {
+    await setRequired(false)
+    const token = await signIn()
+    const name = '1@example.test'
+    const image = 'https://example.org/profile.png'
+    const res = await call('POST', '/update-user', { token, body: { name, image } })
+    expect(res.status).toBe(200)
+    const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+    expect(owner).toMatchObject({ name, image })
+    const person = await testDb.query.principal.findFirst({
+      where: eq(principal.userId, owner!.id),
+    })
+    expect(person).toMatchObject({ displayName: 'Person', avatarUrl: image })
+  })
+
+  it('logs a failed public profile sync without failing the saved account update', async () => {
+    await setRequired(false)
+    const token = await signIn()
+    const profile = await import('@/lib/server/domains/principals/profile-write-lock')
+    const err = new Error('Profile write failed')
+    const sync = vi.spyOn(profile, 'syncPrincipalFromAccount').mockRejectedValueOnce(err)
+    try {
+      const res = await call('POST', '/update-user', { token, body: { name: 'Renamed' } })
+      const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+      expect(owner?.name).toBe('Renamed')
+      expect(res.status).toBe(200)
+      expect(hoisted.error).toHaveBeenCalledWith(
+        expect.objectContaining({ err, user_id: owner!.id }),
+        expect.any(String)
+      )
+    } finally {
+      sync.mockRestore()
+    }
   })
 
   it('gives an un-enrolled password sign-in no usable session', async () => {

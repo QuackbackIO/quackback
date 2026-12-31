@@ -131,6 +131,28 @@ describe.skipIf(!fixture.available)('widget identify email binding (real DB, rol
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
+  it('uses a friendly public name when the first widget name is an email', async () => {
+    const email = `sam.${suffix()}@example.com`
+    const res = await identify({ sub: suffix(), email, name: email })
+    expect(res.status).toBe(200)
+    const owner = await loadUser({ email })
+    const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, owner.id) })
+    expect(person?.displayName).toBe('Sam')
+  })
+
+  it('keeps the previous public name when a returning account has no usable name', async () => {
+    const email = `1${suffix()}@example.com`
+    const sub = suffix()
+    const id = await seedPerson({ email, externalId: sub, emailVerified: true })
+    await testDb.update(user).set({ name: email }).where(eq(user.id, id))
+
+    const res = await identify({ sub, email, name: email })
+
+    expect(res.status).toBe(200)
+    const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, id) })
+    expect(person?.displayName).toBe('Seeded Person')
+  })
+
   it.each(['changed', 'already on the account'])(
     'syncs a returning profile (%s)',
     async (state) => {
