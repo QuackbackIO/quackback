@@ -55,3 +55,15 @@ it('starts scope reauthorization with a signed state for the current workspace',
     principalId: 'principal_1',
   })
 })
+
+it('does not offer to reconnect while Slack is paused, because that would resume it', () => {
+  renderInEnglish(
+    <SlackConfig
+      integrationId="int_existing"
+      initialConfig={{ scopes: 'chat:write' }}
+      initialEventMappings={[]}
+      enabled={false}
+    />
+  )
+  expect(screen.queryByText('Reconnect Slack')).toBeNull()
+})

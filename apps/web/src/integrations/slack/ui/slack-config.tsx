@@ -145,7 +145,8 @@ export function SlackConfig({
       <NotificationChannelRouter<SlackChannel>
         feedback={
           <>
-            {missingSlackScopes(initialConfig.scopes).length > 0 && (
+            {/* Reconnecting also resumes the integration, so not while it is paused. */}
+            {integrationEnabled && missingSlackScopes(initialConfig.scopes).length > 0 && (
               <div className="rounded-lg border p-4 text-sm">
                 <p className="font-medium">{intl.formatMessage(WORDS.reconnectTitle)}</p>
                 <p className="text-muted-foreground">
