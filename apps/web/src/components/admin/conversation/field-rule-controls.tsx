@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import {
   isDateOperator,
   validDateTarget,
@@ -26,10 +27,14 @@ import { Input } from '@/components/ui/input'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { cn } from '@/lib/shared/utils'
 import { DateRuleControls, DATE_RULE_MESSAGES } from './date-rule-input'
-import {
-  AttributeValueInput,
-  type AttributeInputValue,
-} from '@/components/admin/conversation/attribute-value-input'
+import type { AttributeInputValue } from '@/components/admin/conversation/attribute-value-input'
+
+// Only a field rule being edited needs this. The inbox loads this file at once.
+const AttributeValueInput = lazy(() =>
+  import('@/components/admin/conversation/attribute-value-input').then((m) => ({
+    default: m.AttributeValueInput,
+  }))
+)
 
 export type TicketRuleType = Pick<TicketTypeDTO, 'id' | 'name' | 'fields'>
 type Definition = Pick<ConversationAttributeItem, 'fieldType' | 'options'>
@@ -214,12 +219,14 @@ export function AttributeRuleControls({
       </Select>
       {needsValue &&
         (def ? (
-          <AttributeValueInput
-            definition={def}
-            value={value}
-            onChange={(value) => onChange({ ...rule, value })}
-            className="min-w-0 flex-1"
-          />
+          <Suspense fallback={<div className="h-8 min-w-0 flex-1" />}>
+            <AttributeValueInput
+              definition={def}
+              value={value}
+              onChange={(value) => onChange({ ...rule, value })}
+              className="min-w-0 flex-1"
+            />
+          </Suspense>
         ) : (
           <Input
             value={typeof rule.value === 'string' ? rule.value : ''}
