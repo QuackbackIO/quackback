@@ -38,7 +38,6 @@ import {
   type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
-import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import { emit } from '@/lib/server/events/emit'
 import { statusMonitorAutoPosted } from '@/lib/server/events/catalogue'
 import { componentReadFilter } from '@/lib/server/policy/status'
@@ -50,12 +49,14 @@ import {
   type AutoPostOutcome,
   type EscalationDeps,
 } from './status.monitor-autopost'
-import { activePersonSnooze, sameDown, type WorkflowDown } from './status.monitor-recovery'
+import { activePersonSnooze, sameOpenDown, type WorkflowDown } from './status.monitor-recovery'
 import { autoPostDowntime } from './status.monitor-escalation'
 import { postGroupDraftUnattended } from './status.monitor-group-escalation'
 import { isPending, isRecoveredUnposted } from './status.monitor-group'
 import { publishGroupDraft } from './status.monitor-group-post'
+import { draftWaitingMonitors, heldForAPerson } from './status.monitor-held'
 import {
+  readMonitor,
   refusals,
   refuseGroupMember,
   refuseUnlessNotPosted,
@@ -72,9 +73,11 @@ export async function recoveredPost(tx: Transaction, down: WorkflowDown, outcome
   const [downtime] = await tx
     .select()
     .from(statusMonitorDowntimes)
-    .where(sameDown(down))
+    .where(sameOpenDown(down))
     .for('share')
-  if (!downtime || downtime.endedAt || downtime.state === 'dismissed') return null
+  if (!downtime) return null
+  const monitor = await readMonitor(tx, down.componentId)
+  if (!monitor || monitor.visibility === 'hidden') return null
   const [draft] = downtime.groupDraftId
     ? await tx
         .select()
@@ -91,11 +94,9 @@ export async function recoveredPost(tx: Transaction, down: WorkflowDown, outcome
   if (downtime.state === 'not_posted' && activePersonSnooze(pending, new Date())) return null
   const incidentId = pending.incidentId
   if (!incidentId) {
-    return downtime.state === 'not_posted' &&
-      pending.postAt &&
-      canSnoozeHold(pending.postBlockedReason)
-      ? 'pending'
-      : null
+    if (downtime.state !== 'not_posted' || !pending.postAt) return null
+    const waiting = draft ? await draftWaitingMonitors(tx, draft.id) : [monitor]
+    return heldForAPerson(pending.postBlockedReason, waiting) ? null : 'pending'
   }
   const [incident] = await tx
     .select({ id: statusIncidents.id })
@@ -133,11 +134,7 @@ export async function postDowntimeUnattended(
   // A retry leaves the deadline alone, including one set by the first attempt.
   if (deps.workflowPost?.retry) return autoPostDowntime(id, new Date(), deps)
   const target = deps.workflowPost
-    ? and(
-        sameDown(deps.workflowPost),
-        eq(statusMonitorDowntimes.state, 'not_posted'),
-        isNull(statusMonitorDowntimes.endedAt)
-      )
+    ? sameOpenDown(deps.workflowPost)
     : eq(statusMonitorDowntimes.id, id)
   // A hidden monitor never posts: its outages are for the team only.
   const [monitor] = await db
@@ -176,7 +173,7 @@ export async function postDowntimeUnattended(
     .from(statusMonitorDowntimes)
     .where(
       and(
-        eq(statusMonitorDowntimes.id, id),
+        target,
         eq(statusMonitorDowntimes.state, 'not_posted'),
         isNull(statusMonitorDowntimes.endedAt)
       )

@@ -59,7 +59,7 @@ import {
   type GroupMember,
 } from './status.monitor-group'
 import { joinPostedIncident, moveToNewDraft, publishGroupDraft } from './status.monitor-group-post'
-import { canRetryPost, matchesDown } from './status.monitor-recovery'
+import { canPostFor, canRetryPost, sameOpenDraft } from './status.monitor-recovery'
 import { withLockedDraft } from './status.monitor-locks'
 import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
 import { initialPostAt, strictestMode } from './status.monitor-timing'
@@ -193,7 +193,8 @@ export async function autoPostGroupDraft(
     // Snoozed or rescheduled since it was read: the new time decides.
     if (draft.postAt?.getTime() !== seenDraft.postAt?.getTime()) return 'skipped'
     const pending = members.filter(isPending)
-    if (!pending.some((m) => !post || matchesDown(m.downtime, post))) return 'skipped'
+    if (pending.length === 0) return 'skipped'
+    if (post && !canPostFor(members, post)) return 'skipped'
     if (post?.retry && !canRetryPost(draft, now)) return 'skipped'
 
     // Monitors whose fresh check is still owed stay Not posted: the draft stays due.
@@ -319,8 +320,7 @@ export async function postGroupDraftUnattended(
   if (post) {
     // The triggering monitor can recover before we lock the draft.
     const current = await withLockedDraft(id, async (tx, draft, members) => {
-      if (draft.closedAt) return false
-      if (!members.some((m) => isPending(m) && matchesDown(m.downtime, post))) return false
+      if (draft.closedAt || !canPostFor(members, post)) return false
       await bringForward(tx)
       return true
     })
@@ -331,7 +331,7 @@ export async function postGroupDraftUnattended(
   const [draft] = await db
     .select({ postAt: statusGroupDrafts.postAt })
     .from(statusGroupDrafts)
-    .where(and(eq(statusGroupDrafts.id, id), isNull(statusGroupDrafts.closedAt)))
+    .where(sameOpenDraft(id, post))
   return draft?.postAt && draft.postAt.getTime() > now.getTime() ? 'rescheduled' : outcome
 }
 

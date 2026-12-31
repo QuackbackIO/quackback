@@ -16,7 +16,7 @@ import {
 } from './status-workflow-harness'
 import { toUuid } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { eq, sql, workflows } from '@/lib/server/db'
+import { eq, inArray, sql, statusComponents, workflows } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import {
   deps,
@@ -82,6 +82,34 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
         'completed',
       ])
       expect(await updatesOf(incidentId)).toEqual(before)
+    }
+  )
+
+  it.each(['resumed', 'ended again'])(
+    'ignores an old Up after rejoining a group (%s)',
+    async (when) => {
+      const wf = await addStatusWorkflow('status.monitor_up', [
+        { ...diagnosis, status: 'resolved', body: 'Back up.' },
+      ])
+      await goDown(await groupMonitors())
+      expect(await postDowntimeUnattended((await goDown(monitor)).id)).toBe('posted')
+      const [incident] = await incidents()
+      await goUp(monitor)
+      const dt = await goDown(monitor)
+      await goUp(monitor)
+      const up = await lastEvent('status.monitor_up')
+      expect(up.data).toMatchObject({ downtimeId: dt.id, incidentId: null })
+      expect((await goDown(monitor)).id).toBe(dt.id)
+      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
+      if (when === 'ended again') await goUp(monitor)
+      expect((await downtime(dt.id)).incidentId).toBe(incident.id)
+      expect(await updatesOf(incident.id)).toHaveLength(1)
+      await dispatchWorkflowsForEvent(up)
+      expect((await incidents())[0].status).toBe(incident.status)
+      expect(await eventsOfType('status.incident_updated')).toHaveLength(0)
+      expect(await runEventKinds((await runsOf(wf))[0].id)).toContain(
+        'status_skipped:incident_changed'
+      )
     }
   )
 
@@ -201,6 +229,51 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
     }
   )
 
+  it('tries the remaining group members when the sweep already posted the trigger', async () => {
+    const other = await goDown(await groupMonitors())
+    const dt = await goDown(monitor)
+    const wf = await addStatusWorkflow('status.monitor_down', [
+      { type: 'post_status_incident' },
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    doubles.freshByUrl[URL_B] = 'up'
+    expect((await sweepAt((await draftOf(dt.groupDraftId!)).postAt)).posted).toBe(1)
+    const [incident] = await incidents()
+    expect((await downtime(dt.id)).incidentId).toBe(incident.id)
+    expect((await downtime(other.id)).state).toBe('not_posted')
+    doubles.freshByUrl[URL_B] = 'down'
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    expect((await downtime(other.id)).incidentId).toBe(incident.id)
+    expect(await runsOf(wf)).toMatchObject([{ state: 'done' }])
+    expect(await bellsFor(teammate)).toHaveLength(1)
+  })
+
+  it.each([false, true])(
+    'rejects a new deadline for a different Down during Post (group: %s)',
+    async (group) => {
+      if (group) await groupMonitors()
+      const dt = await goDown(monitor)
+      const wf = await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      const probe = vi.spyOn(deps, 'freshCheck').mockImplementationOnce(async () => {
+        await goUp(monitor)
+        await goDown(monitor)
+        if (!group) await snoozeDowntime(dt.id, null, new Date(Date.now() + 600_000))
+        return 'down'
+      })
+      try {
+        await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      } finally {
+        probe.mockRestore()
+      }
+      const current = await downtime(dt.id)
+      expect(current.confirmedAt!.getTime()).toBeGreaterThan(dt.confirmedAt!.getTime())
+      const schedule = dt.groupDraftId ? await draftOf(dt.groupDraftId) : current
+      expect(schedule.postAt!.getTime()).toBeGreaterThan(Date.now())
+      expect(await incidents()).toEqual([])
+      expect(await runsOf(wf)).toMatchObject([{ state: 'interrupted' }])
+    }
+  )
+
   it('keeps the group deadline if the trigger recovers after the first lookup', async () => {
     await goDown(await groupMonitors())
     const dt = await goDown(monitor)
@@ -308,6 +381,23 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
     const pending = dt.groupDraftId ? await draftOf(dt.groupDraftId) : await downtime(dt.id)
     expect((await sweepAt(pending.postAt)).posted).toBe(1)
   })
+
+  it.each(['never up', 'group never up', 'hidden'])(
+    'rejects a recovered Post before the sweep records its hold (%s)',
+    async (hold) => {
+      const { dt, run, other, recover } = await interruptedPost(hold.includes('group'))
+      await testDb
+        .update(statusComponents)
+        .set(hold === 'hidden' ? { visibility: 'hidden' } : { firstUpAt: null })
+        .where(inArray(statusComponents.id, other ? [monitor, other] : [monitor]))
+      const pending = dt.groupDraftId ? await draftOf(dt.groupDraftId) : dt
+      expect(pending.postAt!.getTime()).toBeGreaterThan(Date.now())
+      expect(pending.postBlockedReason).toBeNull()
+      await recover()
+      expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
+      expect(await bellsFor(teammate)).toHaveLength(0)
+    }
+  )
 
   it('joins the current group incident when the pending monitor is due', async () => {
     const { dt, run, recover } = await interruptedPost(true)

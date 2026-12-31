@@ -72,10 +72,19 @@ export async function publishCurrentUpdate(
       // An Up event can arrive before the recovered incident is posted.
       if (!trigger.downtimeId) throw new Error('The incident is not posted')
       const [row] = await tx
-        .select({ incidentId: statusMonitorDowntimes.incidentId })
+        .select({
+          incidentId: statusMonitorDowntimes.incidentId,
+          endedAt: statusMonitorDowntimes.endedAt,
+        })
         .from(statusMonitorDowntimes)
         .where(target ? sameDown(target) : eq(statusMonitorDowntimes.id, trigger.downtimeId))
         .for('share')
+      if (!target) {
+        // A resumed downtime can rejoin the same incident without a timeline update.
+        const { endedAt } = trigger.event.data as { endedAt?: string }
+        if (!endedAt || row?.endedAt?.getTime() !== Date.parse(endedAt))
+          return { skipped: 'incident_changed' }
+      }
       if (!row?.incidentId) throw new Error('The incident is not posted')
       id = row.incidentId
     }
