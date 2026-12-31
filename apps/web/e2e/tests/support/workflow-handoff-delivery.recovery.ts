@@ -226,7 +226,8 @@ async function editAfterClassification<T>(
         const [writer] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
           AND wait_event_type='Lock' AND ${classifier.pid}=ANY(pg_blocking_pids(pid))
           AND EXISTS (SELECT FROM pg_locks WHERE pid=pg_stat_activity.pid
-            AND relation='conversations'::regclass AND mode='RowExclusiveLock')`
+            AND relation='conversations'::regclass
+            AND mode IN ('RowShareLock','RowExclusiveLock'))`
         return writer
       },
       { timeoutMs: 15000 }
