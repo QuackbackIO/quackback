@@ -1762,6 +1762,7 @@ export async function sendConversationMessageEmail(
 
   const workflow = purpose === 'support.workflow_message'
   const { t } = i18n ?? ENGLISH_EMAIL
+  // Only for Messenger: an email customer may have no account to open the chat.
   const viewLabel = workflow ? t(CONVERSATION_MESSAGES.replyOnline) : undefined
   const react = copy.useHumanTemplate
     ? ConversationReplyEmail({
@@ -1771,7 +1772,6 @@ export async function sendConversationMessageEmail(
         // The template says the workspace name once when the signature already is it.
         teamName: workspaceName,
         viewUrl: ctaUrl,
-        viewLabel,
         quotedPrevious,
         logoUrl,
         i18n,

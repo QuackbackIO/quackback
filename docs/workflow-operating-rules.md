@@ -6,7 +6,7 @@
 
 Messenger checks for unread messages after about a minute. If the customer is still connected, it checks again each minute and sends after about five minutes if the messages are still unread. Reading or answering stops the reminder. People added to the conversation do not get workflow emails, because only the customer can answer.
 
-Use the conversation link to answer a question or fill in a form. Replying by email reaches the team and interrupts the wait. If a later step fails, messages already posted can still arrive. A batch ending in a question is skipped once the customer can no longer answer it. Rating requests keep their own rules.
+Messenger customers answer a question or fill in a form through the conversation link. Replying by email reaches the team and interrupts the wait. Customers without an account can only reply by email, so keep questions with buttons for Messenger workflows. If a later step fails, messages already posted can still arrive. A batch ending in a question is skipped once the customer can no longer answer it. Rating requests keep their own rules.
 
 Verified account addresses and senders authenticated by email in the conversation can receive up to 20 workflow emails per hour. Other addresses get a generic subject and a separate limit of three per hour, shared across plus tags.
 

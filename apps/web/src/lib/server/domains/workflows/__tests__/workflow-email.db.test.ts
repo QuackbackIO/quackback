@@ -329,7 +329,8 @@ it.each(['messenger', 'email'] as const)(
       /Welcome aboard[\s\S]*Open a ticket[\s\S]*Where to\?[\s\S]*North side[\s\S]*South/
     )
     expect(message.text.split('Open a ticket')).toHaveLength(2)
-    expect(message.text).toMatch(/Reply in the conversation/i)
+    // An email customer may have no account to open the conversation with.
+    expect(/Reply in the conversation/i.test(message.text)).toBe(channel === 'messenger')
     expect(message.text).toContain('Reply to this email to continue the conversation')
     expect(message.subject).toBe('New reply from Help')
     expect(message.html).not.toContain('Directions')
