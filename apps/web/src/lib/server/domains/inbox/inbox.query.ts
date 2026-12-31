@@ -9,6 +9,9 @@
  * or that the caller excluded via `filter.kinds` is skipped outright rather
  * than run as a guaranteed-empty query.
  *
+ * Field sorts share one frozen key, kind and id across both branches.
+ * See field-sort.ts for the handling of rows edited between pages.
+ *
  * CURSOR CONTRACT (a documented deviation from the spec's literal
  * `{ activityAt, kind, id }` triple): the opaque cursor instead carries EACH
  * branch's own native keyset cursor forward — `{ c: ConversationId | null, t:
@@ -51,6 +54,12 @@ import {
   resolveTicketFieldCondition,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
+import {
+  compareFieldKeys,
+  fieldCursor,
+  resolveFieldOrder,
+  type FieldPage,
+} from '@/lib/server/messages/field-sort'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
@@ -171,7 +180,7 @@ function encodeInboxCursor(state: InboxCursorState): string {
 // ---------------------------------------------------------------------------
 
 /** One branch's fetch result, as the pure merge needs it. */
-export interface InboxBranchFetch {
+export interface InboxBranchFetch extends Pick<FieldPage, 'fieldKeys' | 'movedIds'> {
   /** Rows already in the branch's own native sort order, length 0..limit+1. */
   items: InboxItemDTO[]
   /** Whether the branch itself has more rows beyond what it fetched. */
@@ -446,7 +455,7 @@ export async function loadLinkedCustomerTicketSummaries(
 /** Whether the list runs in mention-time order: the Mentions view under its
  *  'recent' sort (both branches then order by the latest mention). */
 function mentionOrdered(filter: InboxListFilter, sort: InboxSort): boolean {
-  return !!filter.mentionedPrincipalId && sort === 'recent'
+  return !filter.fieldOrder && !!filter.mentionedPrincipalId && sort === 'recent'
 }
 
 /** The mention order's cursor for one branch: its id and mention time, both
@@ -487,6 +496,8 @@ async function fetchConversationBranch(
       : undefined
   const page = await listConversationsForAgent(
     {
+      fieldOrder: filter.fieldOrder,
+      fieldCursor: filter.cursor,
       status: facetToConversationStatus(filter.facet),
       priority: filter.priority,
       tagIds: filter.tagIds,
@@ -529,6 +540,7 @@ async function fetchConversationBranch(
   const items: InboxItemDTO[] = page.conversations.map((conversation) => ({
     kind: 'conversation',
     conversation,
+    ...(page.sortFields && { sortField: page.sortFields[conversation.id] }),
     linkedTicket: linkedTickets.get(conversation.id) ?? null,
     searchSnippet: snippets?.get(conversation.id) ?? null,
   }))
@@ -537,6 +549,8 @@ async function fetchConversationBranch(
     hasMore: page.hasMore,
     cursor,
     cursorMentionedAt,
+    fieldKeys: page.fieldKeys,
+    movedIds: page.movedIds,
     mentionedAt: page.mentionedAtMicros,
   }
 }
@@ -559,6 +573,8 @@ async function fetchTicketBranch(
   }
   const page = await listTickets(
     {
+      fieldOrder: filter.fieldOrder,
+      fieldCursor: filter.cursor,
       type: filter.ticketType,
       ticketTypeId: filter.ticketTypeId,
       statusCategory: filter.ticketStatusCategory ?? category,
@@ -596,6 +612,7 @@ async function fetchTicketBranch(
   const items: InboxItemDTO[] = page.tickets.map((ticket) => ({
     kind: 'ticket',
     ticket,
+    ...(page.sortFields && { sortField: page.sortFields[ticket.id] }),
     unreadCount: unreadMap.get(ticket.id) ?? 0,
   }))
   return {
@@ -603,6 +620,8 @@ async function fetchTicketBranch(
     hasMore: page.hasMore,
     cursor,
     cursorMentionedAt,
+    fieldKeys: page.fieldKeys,
+    movedIds: page.movedIds,
     mentionedAt: page.mentionedAtMicros,
   }
 }
@@ -663,21 +682,22 @@ export async function listInboxItems(
   filter: InboxListFilter
 ): Promise<InboxListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
-  const sort = resolveInboxSort(filter.sort, filter.search)
-  const cursorState = decodeInboxCursor(filter.cursor)
+  const today = await viewToday(filter)
+  const fieldOrder = await resolveFieldOrder(filter.fieldSort, today)
+  const sort = fieldOrder ? 'recent' : resolveInboxSort(filter.sort, filter.search)
+  const cursorState = fieldOrder ? EMPTY_CURSOR : decodeInboxCursor(filter.cursor)
 
   const wantConversations = !filter.kinds || filter.kinds.includes('conversation')
   const wantTickets = !filter.kinds || filter.kinds.includes('ticket')
   const runConversationBranch = wantConversations && canViewConversations(actor)
   const runTicketBranch = wantTickets && canViewTickets(actor)
 
-  const today = await viewToday(filter)
   const ticketFieldCondition =
     filter.ticketTypeId &&
     filter.ticketFieldFilters?.some((f) => f.ticketTypeId !== filter.ticketTypeId)
       ? sql`false`
       : await resolveTicketFieldCondition(filter, today)
-  filter = { ...filter, today, ticketFieldCondition }
+  filter = { ...filter, today, ticketFieldCondition, fieldOrder }
   const [conversationBranch, ticketBranch] = await Promise.all([
     runConversationBranch
       ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c, cursorState.cm)
@@ -687,6 +707,20 @@ export async function listInboxItems(
       : Promise.resolve(EMPTY_BRANCH(cursorState.t, cursorState.tm)),
   ])
 
+  if (fieldOrder) {
+    const keys = { ...conversationBranch.fieldKeys, ...ticketBranch.fieldKeys }
+    // Stable sort preserves SQL id order and puts conversations first on ties.
+    const rows = [...conversationBranch.items, ...ticketBranch.items].sort((a, b) =>
+      compareFieldKeys(keys[itemId(a)], keys[itemId(b)], fieldOrder)
+    )
+    const items = rows.slice(0, limit)
+    const more = rows.length > limit || conversationBranch.hasMore || ticketBranch.hasMore
+    const moved = [...(conversationBranch.movedIds ?? []), ...(ticketBranch.movedIds ?? [])]
+    return {
+      items,
+      cursor: more ? fieldCursor(fieldOrder, items.map(itemId), keys, moved) : null,
+    }
+  }
   return mergeInboxBranches({
     conversation: conversationBranch,
     ticket: ticketBranch,

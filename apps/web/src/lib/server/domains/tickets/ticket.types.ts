@@ -4,6 +4,7 @@
  * plain JSON (ISO strings, resolved display names) so a client can import them
  * type-only with no server dependency.
  */
+import type { FieldPage } from '@/lib/server/messages/field-sort'
 import type {
   TicketId,
   TicketStatusId,
@@ -305,7 +306,7 @@ export interface RequesterTicketDTO {
 }
 
 /** A page of `listTickets`: the rows plus whether an older page follows. */
-export interface TicketListPage {
+export interface TicketListPage extends FieldPage {
   tickets: TicketDTO[]
   hasMore: boolean
   /** Mention order only: each row's latest mention time in epoch

@@ -1,3 +1,4 @@
+import type { FieldOrder } from './field-sort'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { ConversationTagId } from '@quackback/ids'
 import { coerceTicketTypeId, ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
@@ -32,6 +33,9 @@ import { escapeLike } from '@/lib/server/db/like'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 
 export interface ViewFilters {
+  fieldSort?: string
+  fieldOrder?: FieldOrder
+  fieldCursor?: string
   /** Both branches of a merged list use the same workspace day. */
   today?: string
   /** Any selected live label matches. */

@@ -53,6 +53,7 @@ import {
   conversationViewCondition,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
+import { fieldOrdering, fieldPage, fieldWindow } from '@/lib/server/messages/field-sort'
 import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
@@ -341,6 +342,9 @@ export async function listTickets(
   const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
+  const ordering = filter.fieldOrder
+    ? fieldOrdering(filter.fieldOrder, false, filter.fieldCursor)
+    : undefined
 
   // The Mentions view's own order joins one grouped row per mentioned ticket
   // (its latest mention), which is also the list's filter.
@@ -395,6 +399,7 @@ export async function listTickets(
   let listQuery = db
     .select({
       ticket: tickets,
+      ...ordering?.select,
       mentionedAtMicros: mentionTimes
         ? sql<number>`${mentionTimeMicrosSql}::float8`
         : sql<number | null>`NULL::float8`,
@@ -404,7 +409,7 @@ export async function listTickets(
   if (mentionTimes) {
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(tickets.id))
   }
-  const rows = await listQuery
+  const fetched = await listQuery
     // The Unassigned filter reads the owner's principal from this join, once,
     // never per row. Postgres drops the join when no filter reads it.
     .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(tickets.assigneePrincipalId))
@@ -415,7 +420,14 @@ export async function listTickets(
         filter.type ? eq(tickets.type, filter.type) : undefined,
         filter.ticketTypeId ? eq(tickets.ticketTypeId, filter.ticketTypeId) : undefined,
         filter.priority ? eq(tickets.priority, filter.priority) : undefined,
-        filter.excludeConversationLinked ? excludeConversationLinkedCondition() : undefined,
+        ordering?.after,
+        // The field sort scans the full set. Hash the non-null linked ids once
+        // to avoid the correlated subplan's JIT cost on large inboxes.
+        filter.excludeConversationLinked
+          ? ordering
+            ? sql`not (${tickets.type} = 'customer' and ${tickets.id} in (select ticket_id from ${ticketConversations}))`
+            : excludeConversationLinkedCondition()
+          : undefined,
         linked
           ? inArray(
               tickets.id,
@@ -470,18 +482,22 @@ export async function listTickets(
       )
     )
     .orderBy(
-      ...(mentionTimes
-        ? [sql`${mentionTimeMicrosSql} DESC`, desc(tickets.id)]
-        : orderByForTicketSort(sort))
+      ...(ordering?.orderBy ??
+        (mentionTimes
+          ? [sql`${mentionTimeMicrosSql} DESC`, desc(tickets.id)]
+          : orderByForTicketSort(sort)))
     )
-    .limit(limit + 1)
+    .limit(limit + 1 + (ordering?.previous.length ?? 0))
 
+  const { rows, movedIds } = fieldWindow(fetched, ordering?.previous, (r) => r.ticket.id)
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   const pageTickets = page.map((r) => r.ticket)
 
   const ctx = await buildTicketContext(pageTickets)
   return {
+    ...(filter.fieldOrder ? fieldPage(filter.fieldOrder, page, (r) => r.ticket.id) : {}),
+    ...(ordering && { movedIds }),
     tickets: pageTickets.map((r) => ticketToDTO(r, ctx)),
     hasMore,
     ...(mentionTimes

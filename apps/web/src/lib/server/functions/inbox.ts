@@ -24,6 +24,7 @@ import {
   CONVERSATION_PRIORITIES,
 } from '@/lib/shared/db-types'
 import {
+  fieldSortSchema,
   conversationAttributeFilterSchema,
   ticketFieldFilterSchema,
   MAX_VIEW_RULES,
@@ -93,6 +94,7 @@ const inboxListInput = z.object({
   assignee: z.string().optional(),
   teamId: z.string().optional(),
   companyId: z.string().optional(),
+  fieldSort: fieldSortSchema.optional(),
   sort: inboxSortSchema.optional(),
   limit: PageLimitMinOneSchema,
   cursor: z.string().optional(),
@@ -157,6 +159,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
         data.companyId && isValidTypeId(data.companyId, 'company')
           ? (data.companyId as CompanyId)
           : undefined,
+      fieldSort: data.fieldSort,
       sort: data.sort,
       limit: data.limit,
       cursor: data.cursor,

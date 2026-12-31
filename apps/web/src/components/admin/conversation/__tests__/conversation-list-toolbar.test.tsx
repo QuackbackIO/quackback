@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { createId } from '@quackback/ids'
+import type { TicketDTO } from '@/lib/server/domains/tickets/ticket.types'
 import type { ComponentProps } from 'react'
 
 afterEach(cleanup)
@@ -150,4 +152,60 @@ it('offers workspace dates in Filter and shows a removable rule', async () => {
   fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Due date' }))
   expect(await screen.findByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('offers both directions for single values and skips multi select', async () => {
+  renderColumn({
+    dateFilter: {
+      fields: [],
+      attributes: [
+        { key: 'due', label: 'Due date', fieldType: 'date' },
+        { key: 'tags', label: 'Topics', fieldType: 'multi_select' },
+      ],
+      rules: [],
+      onChange: noop,
+    },
+  })
+  fireEvent.click(screen.getByRole('button', { name: /Sort: Most recent/ }))
+  expect(await screen.findByText('Due date ↑')).toBeTruthy()
+  expect(screen.getByText('Due date ↓')).toBeTruthy()
+  expect(screen.queryByText(/Topics/)).toBeNull()
+})
+
+it('names the sorted ticket value beside the title', () => {
+  const ticket: TicketDTO = {
+    id: createId('ticket'),
+    reference: '#9',
+    ticketType: null,
+    stage: { slot: null, label: null },
+    priority: 'none',
+    requester: null,
+    company: null,
+    firstResponseAt: null,
+    dueAt: null,
+    resolvedAt: null,
+    sla: null,
+    createdAt: new Date().toISOString(),
+    reopenedCount: 0,
+    customAttributes: {},
+    lastMessagePreview: null,
+    lastMessageAt: null,
+    type: 'customer',
+    title: 'Delivery',
+    number: 9,
+    updatedAt: new Date().toISOString(),
+    assignee: { principalId: null, displayName: null, teamId: null, teamName: null },
+    status: { id: createId('ticket_status'), color: '#333333', category: 'open', name: 'Open' },
+  }
+  renderColumn({
+    items: [
+      {
+        kind: 'ticket',
+        ticket,
+        unreadCount: 0,
+        sortField: { label: 'Confirmed', type: 'checkbox', value: false },
+      },
+    ],
+  })
+  expect(screen.getByRole('button', { name: /Delivery.*Confirmed.*No/ })).toBeInTheDocument()
 })

@@ -8,6 +8,7 @@
  * The loader keeps its own `usesUnifiedInboxList` call (server context, no
  * hooks available there), but reads the exact same predicate this hook does.
  */
+import type { InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { useMemo } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import type { CompanyId } from '@quackback/ids'
@@ -15,7 +16,6 @@ import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import type { Channel } from '@/lib/shared/channels'
 import {
   viewFiltersToListParams,
-  type ConversationSort,
   type ConversationViewFilters,
 } from '@/lib/shared/conversation/views'
 import {
@@ -35,7 +35,7 @@ export interface UseInboxListSourceParams {
   priorityFilter: ConversationPriority | 'all'
   search: string
   companyId?: CompanyId
-  sort: ConversationSort
+  sort: InboxOrder
   /** The tickets-branch registry-type dropdown (Phase 4) — only applied on the
    *  Tickets-section scopes (see buildInboxListParams). */
   ticketTypeId?: string
@@ -148,6 +148,7 @@ export function useInboxListSource({
     return (legacyData?.conversations ?? []).map((conversation) => ({
       kind: 'conversation' as const,
       conversation,
+      sortField: legacyData?.sortFields?.[conversation.id],
       linkedTicket: null,
       searchSnippet: legacyData?.searchSnippets?.[conversation.id] ?? null,
     }))

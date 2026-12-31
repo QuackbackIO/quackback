@@ -10,6 +10,7 @@
  * @quackback/db). Zod caps a view at 15 rules per the spec.
  */
 import { z } from 'zod'
+import { isFieldSort } from './field-sort'
 import { ticketTypeIdSchema } from '@/lib/shared/schemas/ticket-settings'
 import { DATE_OPERATORS, isDateOperator, validDateTarget } from './date-rules'
 import type { ConversationViewId } from '@quackback/ids'
@@ -243,7 +244,11 @@ export type ConversationViewAttributeRule = Extract<
   { field: 'attribute' | 'ticket_field' }
 >
 
+export const fieldSortSchema = z.string().max(160).refine(isFieldSort)
+
 export const conversationViewFiltersSchema = z.object({
+  // Older inboxes ignore this property and still understand the sort column.
+  fieldSort: fieldSortSchema.optional(),
   rules: z.array(conversationViewRuleSchema).max(MAX_VIEW_RULES),
 })
 export type ConversationViewFilters = z.infer<typeof conversationViewFiltersSchema>
