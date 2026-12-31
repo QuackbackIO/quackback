@@ -15,7 +15,7 @@ import {
   tickets,
   conversationAttributeDefinitions,
 } from '@/lib/server/db'
-import type { ConversationAttributeOption } from '@/lib/server/db'
+import type { ConversationAttributeOption, Database, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
@@ -91,7 +91,7 @@ export function validateAttributeValue(
  *  Teammate and customer writes are 'user' actors, matching how
  *  conversation.webhooks.ts's toEventActor treats every non-service principal
  *  (including anonymous visitors) as 'user'. */
-async function attributeChangeActor(src: ConversationAttributeSource): Promise<EventActor> {
+export async function attributeChangeActor(src: ConversationAttributeSource): Promise<EventActor> {
   if (src !== 'ai') return { type: 'user' }
   const { getAssistantRuntimeConfig } =
     await import('@/lib/server/domains/settings/settings.assistant')
@@ -122,8 +122,8 @@ export const CUSTOMER_ATTRIBUTE_LOCKED_CODE = 'ATTRIBUTE_LOCKED'
  *     collect block's write-once semantics ("only our team can change this
  *     now"): teammate/workflow writes always win over the customer, and the
  *     customer may still fill an empty slot or one only AI has touched.
- *     Callers that must proceed regardless (the collect resume path) catch
- *     this and continue without overwriting.
+ *     A workflow handles the refusal according to its action failure
+ *     policy. Continuing leaves the existing value intact.
  */
 export async function setConversationAttribute(
   target: SetAttributeTarget,
@@ -132,7 +132,40 @@ export async function setConversationAttribute(
   src: ConversationAttributeSource,
   viewer?: Actor
 ): Promise<Record<string, JsonValue>> {
-  const def = await db.query.conversationAttributeDefinitions.findFirst({
+  return (await writeConversationAttribute(target, key, value, src, { viewer })).attributes
+}
+
+/** Only the classifier needs to know whether its write won. A concurrent
+ * teammate may have chosen exactly the same option. */
+export async function applyAiClassification(
+  conversationId: ConversationId,
+  key: string,
+  optionId: string | null,
+  classification?: { tx: Transaction; actor: EventActor }
+): Promise<boolean> {
+  const result = await writeConversationAttribute({ conversationId }, key, optionId, 'ai', {
+    skipUnchanged: true,
+    classification,
+  })
+  return result.written
+}
+
+async function writeConversationAttribute(
+  target: SetAttributeTarget,
+  key: string,
+  value: unknown,
+  src: ConversationAttributeSource,
+  {
+    viewer,
+    skipUnchanged,
+    classification,
+  }: {
+    viewer?: Actor
+    skipUnchanged?: boolean
+    classification?: { tx: Transaction; actor: EventActor }
+  }
+) {
+  const def = await (classification?.tx ?? db).query.conversationAttributeDefinitions.findFirst({
     where: eq(conversationAttributeDefinitions.key, key),
   })
   if (!def) {
@@ -153,106 +186,112 @@ export async function setConversationAttribute(
       : ticketFilter(viewer)
     : undefined
   const targetRow = and(eq(table.id, id), scope)
-  const [row] = await db
-    .select({ customAttributes: table.customAttributes })
-    .from(table)
-    .where(targetRow)
-  const missingTarget = () =>
-    'conversationId' in target
-      ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
-      : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-  if (!row) throw missingTarget()
+  // Classification and collection can race a teammate's edit. Check
+  // precedence under the chat lock and hold it until this field is saved.
+  const protectChoice = (src === 'ai' || src === 'customer') && 'conversationId' in target
+  const save = async (connection: Database | Transaction) => {
+    const selection = connection
+      .select({ customAttributes: table.customAttributes })
+      .from(table)
+      .where(targetRow)
+    const [row] = await (protectChoice ? selection.for('no key update') : selection)
+    const missingTarget = () =>
+      'conversationId' in target
+        ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+        : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    if (!row) throw missingTarget()
 
-  // jsonb is JSON-safe by construction, hence the serializable value type.
-  const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
-  if (src === 'ai' && attributeHasValue(current[key])) {
-    // Occupied by teammate/workflow/customer or a legacy value of unknown
-    // provenance: AI only overwrites its own writes.
-    if (readAttributeValue(current[key])?.src !== 'ai') return current
-  }
-  if (src === 'customer' && attributeHasValue(current[key])) {
-    // Occupied by teammate/workflow/customer or a legacy value of unknown
-    // provenance: a customer write may only fill an empty slot or one only
-    // AI has touched. Unlike the AI rule above, this is a VISIBLE refusal —
-    // see the doc comment.
-    if (readAttributeValue(current[key])?.src !== 'ai') {
-      throw new ValidationError(
-        CUSTOMER_ATTRIBUTE_LOCKED_CODE,
-        `Attribute '${key}' is already set and can no longer be changed by the customer`
-      )
+    // jsonb is JSON-safe by construction, hence the serializable value type.
+    const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    // Live and handoff classifications can agree after reading the same
+    // snapshot. Only the first writer should get an event and a note.
+    if (
+      skipUnchanged &&
+      (normalized === null
+        ? !Object.hasOwn(current, key)
+        : readAttributeValue(current[key])?.v === normalized)
+    ) {
+      return { attributes: current, written: false }
     }
+    if (src === 'ai' && attributeHasValue(current[key])) {
+      // Occupied by teammate/workflow/customer or a legacy value of unknown
+      // provenance: AI only overwrites its own writes.
+      if (readAttributeValue(current[key])?.src !== 'ai')
+        return { attributes: current, written: false }
+    }
+    if (src === 'customer' && attributeHasValue(current[key])) {
+      // Occupied by teammate/workflow/customer or a legacy value of unknown
+      // provenance: a customer write may only fill an empty slot or one only
+      // AI has touched. Unlike the AI rule above, this is a VISIBLE refusal —
+      // see the doc comment.
+      if (readAttributeValue(current[key])?.src !== 'ai') {
+        throw new ValidationError(
+          CUSTOMER_ATTRIBUTE_LOCKED_CODE,
+          `Attribute '${key}' is already set and can no longer be changed by the customer`
+        )
+      }
+    }
+
+    const patch =
+      normalized === null
+        ? sql`${table.customAttributes} - ${key}::text`
+        : sql`${table.customAttributes} || ${JSON.stringify({
+            [key]: {
+              v: normalized,
+              src,
+              at: new Date().toISOString(),
+            } satisfies ConversationAttributeEnvelope,
+          })}::jsonb`
+
+    const [updated] = await connection
+      .update(table)
+      .set({ customAttributes: patch, updatedAt: new Date() })
+      .where(targetRow)
+      .returning({ customAttributes: table.customAttributes })
+
+    if (!updated) throw missingTarget()
+
+    return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
 
-  const patch =
-    normalized === null
-      ? sql`${table.customAttributes} - ${key}::text`
-      : sql`${table.customAttributes} || ${JSON.stringify({
-          [key]: {
-            v: normalized,
-            src,
-            at: new Date().toISOString(),
-          } satisfies ConversationAttributeEnvelope,
-        })}::jsonb`
-
-  const [updated] = await db
-    .update(table)
-    .set({ customAttributes: patch, updatedAt: new Date() })
-    .where(targetRow)
-    .returning({ customAttributes: table.customAttributes })
-
-  if (!updated) throw missingTarget()
-  // Fire conversation.attribute_changed so a workflow can trigger directly off
-  // an AI classification (or a teammate/customer edit) instead of only being
-  // able to branch on it at handoff. CRITICAL LOOP RULE: never emit for
-  // src === 'workflow' — a workflow's own set_attribute action writes through
-  // this exact function, and re-firing this event for that write would let a
-  // workflow retrigger itself (directly, or transitively through another
-  // workflow on this same trigger) forever. 'ai', 'teammate', and 'customer'
-  // are all real, non-workflow-originated writes and DO emit. This is the
-  // only gate the loop needs: the trigger side (event-trigger.ts) separately
-  // sets `allowServiceActor: true` for this trigger, but that is ONLY about
-  // letting an AI (service-actored) write reach the dispatcher at all — it is
-  // not a second copy of the loop rule, which lives here, once, upstream of
-  // every caller. Scoped to conversations: a ticket target has no
-  // conversationId for the payload, and ticket-scoped triggers don't exist
-  // yet (see event-trigger.ts's module doc).
-  if (src !== 'workflow' && 'conversationId' in target) {
-    // The actor is resolved (awaited) inline — a cheap settings read only for
-    // src 'ai', a same-tick resolve otherwise — so the dispatch call below is
-    // invoked synchronously relative to this function's own return, exactly
-    // as it was before this was a lookup: only the dispatch ITSELF stays
-    // fire-and-forget (void), same as ever.
-    const actor = await attributeChangeActor(src)
-    // A small extra SELECT (scoped to this branch only) to build the
-    // EventConversationRef every sibling conversation event embeds — the
-    // update above only returned customAttributes, not the ref fields, and
-    // `table` above is generic over conversations/tickets (tickets has no
-    // `channel` column), so it can't be widened for both branches at once.
-    const [convRow] = await db
+  const emitChange = async (conversationId: ConversationId, tx?: Transaction) => {
+    const actor = classification?.actor ?? (await attributeChangeActor(src))
+    const [conversation] = await (tx ?? db)
       .select({
+        id: conversations.id,
         status: conversations.status,
         channel: conversations.channel,
         priority: conversations.priority,
         assignedTeamId: conversations.assignedTeamId,
       })
       .from(conversations)
-      .where(eq(conversations.id, target.conversationId))
-    if (convRow) {
-      void dispatchConversationAttributeChanged(
-        actor,
-        {
-          id: target.conversationId,
-          status: convRow.status,
-          channel: convRow.channel,
-          priority: convRow.priority,
-          assignedTeamId: convRow.assignedTeamId ?? null,
-        },
-        key,
-        normalized as JsonValue | null,
-        src
-      )
+      .where(eq(conversations.id, conversationId))
+    if (!conversation) {
+      if (tx) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+      return
     }
+    const change = [actor, conversation, key, normalized as JsonValue | null, src] as const
+    if (tx) await dispatchConversationAttributeChanged(...change, tx)
+    else void dispatchConversationAttributeChanged(...change)
   }
 
-  return updated.customAttributes as Record<string, JsonValue>
+  // Keep the conversation locked through event insertion so a later edit
+  // cannot overtake the customer or teammate write.
+  if ((classification || src === 'teammate' || src === 'customer') && 'conversationId' in target) {
+    const write = async (tx: Transaction) => {
+      const result = await save(tx)
+      if (result.written) await emitChange(target.conversationId, tx)
+      return result
+    }
+    return classification ? write(classification.tx) : db.transaction(write)
+  }
+
+  const result = protectChoice ? await db.transaction(save) : await save(db)
+  // Workflow writes must never trigger themselves. AI edits keep their
+  // existing post-write dispatch and actor lookup.
+  if (result.written && src !== 'workflow' && 'conversationId' in target) {
+    await emitChange(target.conversationId)
+  }
+
+  return result
 }

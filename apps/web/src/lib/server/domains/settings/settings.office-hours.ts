@@ -12,17 +12,21 @@
  * `holidays` key the clock engine skips); per-team schedules remain out of
  * scope for this object.
  */
+import { z } from 'zod'
 import { logger } from '@/lib/server/logger'
 import {
   DEFAULT_OFFICE_HOURS_SCHEDULE,
   officeHoursIntervalSchema,
   officeHoursScheduleSchema,
   officeHoursScheduleFromLegacyDays,
+  parseHm,
 } from '@/lib/shared/office-hours'
+import type { Transaction } from '@/lib/server/db'
 import type { OfficeHoursSchedule, OfficeHoursScheduleInput } from '@/lib/shared/office-hours'
 import {
   wrapDbError,
   writeMetadataKey,
+  requireSettings,
   requireSettingsCached,
   type SettingsWriteOptions,
 } from './settings.helpers'
@@ -49,43 +53,79 @@ const METADATA_KEY = 'officeHours'
  */
 export function resolveOfficeHoursSchedule(
   metadataJson: string | null,
-  widgetConfigJson: string | null
+  widgetConfigJson: string | null,
+  strict = false
 ): OfficeHoursSchedule {
   if (metadataJson) {
     try {
       const meta = JSON.parse(metadataJson) as Record<string, unknown>
       if (METADATA_KEY in meta) {
+        if (strict) return officeHoursScheduleSchema.parse(meta[METADATA_KEY])
         const parsed = officeHoursScheduleSchema.safeParse(meta[METADATA_KEY])
         return parsed.success ? parsed.data : DEFAULT_OFFICE_HOURS_SCHEDULE
       }
-    } catch {
+    } catch (error) {
+      if (strict) throw error
       // Fall through to the legacy fallback / default on unparseable metadata.
     }
   }
-  const legacy = readLegacyOfficeHours(widgetConfigJson)
+  const legacy = readLegacyOfficeHours(widgetConfigJson, strict)
   if (legacy?.enabled) return officeHoursScheduleFromLegacyDays(legacy)
   return DEFAULT_OFFICE_HOURS_SCHEDULE
 }
 
+// The legacy converter silently drops unreadable days. An opening SLA
+// cannot treat a broken schedule as round-the-clock availability.
+const legacyTime = z.string().refine((value) => Number.isFinite(parseHm(value)))
+const legacyHours = z.discriminatedUnion('enabled', [
+  z.object({ enabled: z.literal(false) }),
+  z.object({
+    enabled: z.literal(true),
+    timezone: officeHoursScheduleSchema.shape.timezone.optional(),
+    days: z
+      .array(
+        z
+          .union([
+            z.object({ enabled: z.literal(false) }),
+            z.object({ enabled: z.literal(true), start: legacyTime, end: legacyTime }),
+          ])
+          .nullable()
+      )
+      .max(7),
+  }),
+])
+
 /** Pull the released `messenger.officeHours` blob out of raw widget-config JSON. */
 function readLegacyOfficeHours(
-  widgetConfigJson: string | null
+  widgetConfigJson: string | null,
+  strict: boolean
 ): Parameters<typeof officeHoursScheduleFromLegacyDays>[0] {
   if (!widgetConfigJson) return null
   try {
     const wc = JSON.parse(widgetConfigJson) as { messenger?: { officeHours?: unknown } }
     const oh = wc?.messenger?.officeHours
+    if (strict && oh !== undefined) return legacyHours.parse(oh)
     return oh && typeof oh === 'object'
       ? (oh as Parameters<typeof officeHoursScheduleFromLegacyDays>[0])
       : null
+  } catch (error) {
+    if (strict) throw error
+    return null
+  }
+}
+
+export async function getOpeningOfficeHoursSchedule(tx: Transaction) {
+  const org = await requireSettings(tx)
+  try {
+    return resolveOfficeHoursSchedule(org.metadata, org.widgetConfig, true)
   } catch {
     return null
   }
 }
 
-export async function getOfficeHoursSchedule(): Promise<OfficeHoursSchedule> {
+export async function getOfficeHoursSchedule(tx?: Transaction): Promise<OfficeHoursSchedule> {
   try {
-    const org = await requireSettingsCached()
+    const org = tx ? await requireSettings(tx) : await requireSettingsCached()
     return resolveOfficeHoursSchedule(org.metadata, org.widgetConfig)
   } catch (error) {
     log.error({ err: error }, 'get office hours failed')

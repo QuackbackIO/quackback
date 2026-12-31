@@ -14,6 +14,7 @@ import {
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
+import { crashDuringReply } from '../../support/reply-commit'
 import { RecoveryApp } from '../../support/recovery-app'
 import { runSweep } from '../../support/sweeps'
 
@@ -99,20 +100,20 @@ for (const [phase, when] of [
       await app.crash()
 
       // Allow the run, frequency cap and dispatch receipt to commit. Hold
-      // only the conversation update in the reply's own transaction.
+      // only the chat lock in the reply's own transaction.
       const gate = await sql.reserve()
       try {
         await gate`BEGIN`
         await gate`SET LOCAL idle_in_transaction_session_timeout = '60s'`
         const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
-          WHERE id = ${cid} FOR NO KEY UPDATE`
+          WHERE id = ${cid} FOR SHARE`
         await app.start(request)
-        await pollFor(
-          'the reply transaction to reach its conversation update',
+        const writer = await pollFor(
+          'the reply transaction to lock the chat',
           async () => {
             const [blocked] =
               await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-            AND ${lock.pid} = ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%conversations%last_message_preview%'`
+            AND ${lock.pid} = ANY(pg_blocking_pids(pid)) AND query ILIKE '%select%last_message_preview%from%conversations%for no key update%'`
             return blocked
           },
           { timeoutMs: 15000 }
@@ -161,7 +162,7 @@ for (const [phase, when] of [
             await app.crash()
           })
         } else {
-          await app.crash()
+          await crashDuringReply(app, gate, cid, writer.pid)
         }
       } finally {
         await gate`ROLLBACK`

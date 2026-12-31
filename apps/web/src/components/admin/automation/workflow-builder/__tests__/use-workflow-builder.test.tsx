@@ -11,12 +11,14 @@
  * load instead of being carried forward uneditable.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
 import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { useWorkflowBuilder } from '../use-workflow-builder'
+import { createId } from '@quackback/ids'
+import { SamplePanel } from '../sample-panel'
 import { WorkflowEntitiesProvider } from '../entities'
 
 // useWorkflowBuilder pulls entity labels from WorkflowEntitiesProvider, which
@@ -24,8 +26,9 @@ import { WorkflowEntitiesProvider } from '../entities'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
+let refreshing = false
 vi.mock('@/lib/client/queries/inbox-teams', () => ({
-  useInboxTeams: () => ({ data: [] }),
+  useInboxTeams: () => ({ data: [], isFetching: refreshing }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
   fetchConversationTagsFn: vi.fn(async () => []),
@@ -35,7 +38,7 @@ vi.mock('@/lib/server/functions/sla', () => ({
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
   },
 }))
 
@@ -53,6 +56,7 @@ vi.mock('@/lib/client/mutations/workflows', () => ({
 
 afterEach(() => {
   cleanup()
+  refreshing = false
   mutate.mockClear()
   status.mockClear()
   vi.useRealTimers()
@@ -302,4 +306,41 @@ describe('editing and publishing', () => {
     act(() => result.current.changeName('Manual'))
     expect(result.current.workflowClass).toBe('background')
   })
+})
+
+it('updates an open sample receipt when the roster confirms a missing team', () => {
+  const teamId = createId('team')
+  const workflow = fixtureWorkflow({
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'route', type: 'action', action: { type: 'assign_team', teamId } },
+      ],
+      edges: [{ from: 'start', to: 'route' }],
+    },
+  })
+  const client = new QueryClient()
+  function Panel() {
+    const builder = useWorkflowBuilder(workflow)
+    return (
+      <SamplePanel builder={builder} tree={builder.tree!} onResult={vi.fn()} onSelect={vi.fn()} />
+    )
+  }
+  const panel = () => (
+    <EnglishIntl>
+      <QueryClientProvider client={client}>
+        <WorkflowEntitiesProvider missingAssignmentIds={[teamId]}>
+          <Panel />
+        </WorkflowEntitiesProvider>
+      </QueryClientProvider>
+    </EnglishIntl>
+  )
+  refreshing = true
+  const view = render(panel())
+  fireEvent.click(view.getByRole('button', { name: /run test/i }))
+  const receipt = view.container.querySelector('.wf-receipt')
+  expect(receipt).not.toHaveTextContent('Skipped:')
+  refreshing = false
+  view.rerender(panel())
+  expect(receipt).toHaveTextContent('Skipped: this team no longer exists')
 })

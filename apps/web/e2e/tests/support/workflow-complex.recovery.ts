@@ -761,7 +761,7 @@ test(
 )
 
 test(
-  'the first matching reply and team win while other rules survive a failed ticket action',
+  'the first matching reply and team win alongside a skipped ticket action',
   { tag: '@core' },
   async ({ page, request, browser, newTeammate, marker }) => {
     await app.start(request)
@@ -783,13 +783,13 @@ test(
         messageRule(opening, 30, [assign(fallback.id), note(address)]),
         messageRule(opening, 5, [
           action('ticket', { type: 'set_ticket_status', statusId: await statusId('Resolved') }),
-          note('Ticket resolved.'),
+          note('Check the ticket.'),
         ]),
         messageRule(opening, 10, [assign(primary.id), note(review)]),
         messageRule(opening, 40, [action('rush', { type: 'set_priority', priority: 'high' })]),
         messageRule(followUp, 1, [reply('address', confirmation)], 'customer_facing'),
       ]
-      await withWorkflows(rules, async ([other, winner, lower, broken, higher, rush, later]) => {
+      await withWorkflows(rules, async ([other, winner, lower, ticket, higher, rush, later]) => {
         const chat = await widgetStartConversation(page, opening)
         await dispatched(chat, 'message.created', 1, 'visitor')
         await dispatched(chat, 'message.created', 1, 'agent')
@@ -797,11 +797,12 @@ test(
         expect(await runsFor(chat, other)).toEqual([])
         expect(await runsFor(chat, later)).toEqual([])
         expect((await conversationRow(chat)).priority).toBe('high')
-        const [failed] = await runsFor(chat, broken)
-        expect(failed.state).toBe('interrupted')
-        expect(await runEventKinds(failed.id)).toEqual([
+        const [ticketRun] = await runsFor(chat, ticket)
+        expect(ticketRun.state).toBe('done')
+        expect(await runEventKinds(ticketRun.id)).toEqual([
           'started',
-          'action_failed:set_ticket_status',
+          'ticket_skipped:no_ticket',
+          'completed',
         ])
         const [skipped] = await runsFor(chat, lower)
         expect(await runEventKinds(skipped.id)).toEqual([
@@ -810,13 +811,13 @@ test(
           'completed',
         ])
         expect(await transcript(chat)).toEqual([opening, answer])
-        expect((await notes(chat)).sort()).toEqual([address, review])
+        expect((await notes(chat)).sort()).toEqual([address, 'Check the ticket.', review].sort())
         await widgetSend(page, followUp)
         await dispatched(chat, 'message.created', 2, 'visitor')
         await dispatched(chat, 'message.created', 2, 'agent')
         await expect(page.getByText(confirmation, { exact: true })).toBeVisible()
         expect(await transcript(chat)).toEqual([opening, answer, followUp, confirmation])
-        expect((await notes(chat)).sort()).toEqual([address, review])
+        expect((await notes(chat)).sort()).toEqual([address, 'Check the ticket.', review].sort())
         expect(await runsFor(chat)).toHaveLength(6)
         for (const id of [winner, lower, higher, rush, later])
           expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])

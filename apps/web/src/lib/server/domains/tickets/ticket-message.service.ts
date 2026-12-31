@@ -77,6 +77,7 @@ import {
   type ConversationSystemEventKind,
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { TicketId, PrincipalId, ConversationId } from '@quackback/ids'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
 import type { ConversationAttachment, TiptapContent } from '@/lib/shared/db-types'
@@ -111,7 +112,7 @@ import { crossPostTicketNote } from './ticket-conversation-link.service'
 import { messageCanMoveFirstResponse, recomputeTicketFirstResponse } from './ticket-first-response'
 import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
 import { emitTicketReplied, emitTicketNoteAdded } from './ticket.webhooks'
-import { safeSubscribeToTicket } from './ticket-subscription.service'
+import { safeSubscribeToTicket, watchAgainOnCustomerReply } from './ticket-subscription.service'
 import { finishRedirectedMessage, publishTicketMessage } from './ticket-reply'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
@@ -159,6 +160,7 @@ export async function emitTicketSystemMessage(
   const rows = await exec
     .insert(conversationMessages)
     .values({
+      createdAt: messageCreatedAt,
       ticketId,
       principalId: null,
       senderType: 'system',
@@ -331,6 +333,7 @@ export async function insertTicketMessage(
     const [row] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         ticketId: input.ticketId,
         principalId,
         senderType: opts.senderType,
@@ -494,16 +497,7 @@ export async function emitPairTicketReplied(
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
   if (message.senderType === 'visitor' && actor.principalId) {
-    if (actor.principalId === ticket.requesterPrincipalId) {
-      await safeSubscribeToTicket(actor.principalId, ticketId, 'requester')
-    } else {
-      const { hasParticipantThreadAccess } =
-        await import('@/lib/server/domains/conversation/conversation-participant.service')
-      if (await hasParticipantThreadAccess(conversationId, actor.principalId)) {
-        // A customer the ticket was shared with watches it again the same way.
-        await safeSubscribeToTicket(actor.principalId, ticketId, 'participant')
-      }
-    }
+    await watchAgainOnCustomerReply(ticket, conversationId, actor.principalId)
   }
   await emitTicketReplied(actor, ticket, message)
 }
