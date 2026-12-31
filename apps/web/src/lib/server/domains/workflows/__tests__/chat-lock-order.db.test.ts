@@ -353,9 +353,9 @@ async function waitingSurvey(
     .returning()
   return {
     id: run.id,
-    resume: () =>
+    resume: (comment?: string) =>
       engine.resumeWorkflowRun(run.id, {
-        blockAnswer: { kind: 'csat', rating },
+        blockAnswer: { kind: 'csat', rating, comment },
         claimEvent: 'block_engaged',
       }),
   }
@@ -400,6 +400,30 @@ it.each(['add_tag', 'remove_tag'] as const)(
     expect(tags).toHaveLength(type === 'add_tag' ? 1 : 0)
   }
 )
+
+it('keeps a rating and comment saved while an older answer is being restored', async () => {
+  const chat = await seedChat({ status: 'closed', resolvedAt: ago(5) })
+  const run = await waitingSurvey(chat.id, 5)
+  const executor = await vi.importActual<typeof import('../action.executor')>('../action.executor')
+  let result!: ReturnType<typeof run.resume>
+  await db.transaction(async (tx) => {
+    const [me] = getExecuteRows<{ pid: number }>(await tx.execute(sql`select pg_backend_pid() pid`))
+    applyAction.mockImplementation(async (action, ctx) => {
+      if (action.type === 'record_csat')
+        await tx
+          .update(conversations)
+          .set({ csatRating: 5, csatComment: 'Newer', csatSubmittedAt: new Date() })
+          .where(eq(conversations.id, chat.id))
+      return executor.applyAction(action, ctx)
+    })
+    result = run.resume('Older')
+    result.catch(() => {})
+    await blockedBy(me.pid, 1)
+  })
+  expect((await result)?.state).toBe('done')
+  const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+  expect(after).toMatchObject({ csatRating: 5, csatComment: 'Newer' })
+})
 
 it.each([
   ['add_tag', 1, false],

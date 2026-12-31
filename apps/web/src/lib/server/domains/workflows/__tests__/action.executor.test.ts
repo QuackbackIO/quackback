@@ -1068,7 +1068,7 @@ describe('applyAction', () => {
         )
       ).toMatchObject({ label: 'csat recorded' })
       expect(recordCsat).toHaveBeenCalledWith(conversationId, 5, 'Great!', visitorActor, {
-        beforeWrite: undefined,
+        beforeWrite: expect.any(Function),
       })
     })
 

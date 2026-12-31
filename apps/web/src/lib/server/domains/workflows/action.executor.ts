@@ -679,6 +679,8 @@ export async function deliverWorkflowWebhook(
   if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
 }
 
+class AlreadyRated extends Error {}
+
 export async function applyAction(
   action: WorkflowAction,
   ctx: WorkflowContext
@@ -929,9 +931,14 @@ export async function applyAction(
       // never its own service actor.
       try {
         await conversationService.recordCsat(conversationId, action.rating, action.comment, actor, {
-          beforeWrite: ctx.beforeWrite,
+          beforeWrite: (current) => {
+            ctx.beforeWrite?.(current)
+            // The customer's own rating can arrive after the check above.
+            if (current.csatRating != null) throw new AlreadyRated()
+          },
         })
       } catch (err) {
+        if (err instanceof AlreadyRated) return label('csat already recorded')
         // A rating is only taken once the conversation is closed; a run that
         // reaches this step on an open one moves on without it.
         if (
