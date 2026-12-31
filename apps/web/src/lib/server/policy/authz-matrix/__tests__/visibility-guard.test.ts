@@ -81,7 +81,7 @@ const BY_ID_CONVERSATION_READS: Record<string, string> = {
   'lib/server/domains/conversation/conversation.service.ts::recordCsat::unscopedConversationRead':
     'reads after assertConversationVisible checked the row',
   'lib/server/domains/conversation-attributes/set-attribute.service.ts::writeConversationAttribute::unscopedConversationRead':
-    'builds the change event after the write; every agent caller checked the conversation',
+    'builds the internal event after checking scope on the requested ticket or conversation',
   'lib/server/domains/tickets/ticket-conversation-link.service.ts::linkTicketToConversation::unscopedConversationRead':
     'locks the row after assertConversationVisible at the top of the function',
   'lib/server/integrations/sync/eligibility.ts::validateSyncSource::unscopedConversationRead':

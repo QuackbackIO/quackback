@@ -11,7 +11,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { render, screen, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ConversationId } from '@quackback/ids'
+import type { ConversationId, TicketId } from '@quackback/ids'
 
 const DEFINITIONS = [
   {
@@ -108,6 +108,17 @@ describe('ConversationAttributesEditor', () => {
     expect(screen.queryByText('AI')).not.toBeInTheDocument()
     const row = screen.getByText('Issue type').closest('div')!.parentElement as HTMLElement
     expect(row).toHaveAttribute('title', 'Set by teammate')
+  })
+
+  it('keeps a bare form answer out of the ticket workspace editor after a clear', async () => {
+    renderWithClient(
+      <ConversationAttributesEditor
+        target={{ ticketId: 'ticket_1' as TicketId }}
+        customAttributes={{ priority: 'form answer' }}
+        onChanged={() => {}}
+      />
+    )
+    expect(await screen.findByRole('textbox')).toHaveValue('')
   })
 
   it('does not show a badge for an unset attribute', async () => {

@@ -218,7 +218,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
   const intl = useOptionalIntl()
   const queryClient = useQueryClient()
   const { data: definitions } = useQuery({
-    ...conversationAttributeQueries.live(),
+    ...conversationAttributeQueries.live('ticketId' in target ? target.ticketId : undefined),
     enabled,
   })
 
@@ -255,7 +255,8 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
         })}
       </span>
       {definitions.map((def) => {
-        const raw = customAttributes[def.key]
+        const stored = customAttributes[def.key]
+        const raw = 'ticketId' in target && !readAttributeValue(stored)?.src ? undefined : stored
         const isAiSet = readAttributeValue(raw)?.src === 'ai'
         return (
           <div key={def.id} title={isAiSet ? undefined : provenanceTitle(intl, raw)}>

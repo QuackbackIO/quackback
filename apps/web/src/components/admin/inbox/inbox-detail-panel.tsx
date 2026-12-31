@@ -845,13 +845,13 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               </Row>
             )}
             {/* Custom-field rows (Phase 4): the type's fields render the
-                ticket's customAttributes answers under the standard
+                ticket's form answers under the standard
                 properties. Orphaned answers (their field left the schema) stay
                 stored but hidden — the retype rule never rewrites them. The
                 join is against the LIVE registry: an archived type keeps its
                 chip above but its field rows return with a restore. */}
             {ticketTypeFields.map((field) => {
-              const raw = ticket.customAttributes[field.key]
+              const raw = (ticket.fieldValues ?? ticket.customAttributes)[field.key]
               if (raw === undefined || raw === null || raw === '') return null
               const display =
                 field.type === 'checkbox' ? (

@@ -84,6 +84,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ForbiddenError, ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { formatTicketNumber } from '@/lib/shared/tickets'
+import { copyLinkedAttributes } from './pair-attributes'
 import { logger } from '@/lib/server/logger'
 import { notTestTicket, notTestConversation } from '@/lib/server/test-data'
 import { loadSlaApplied } from '../sla/sla.service'
@@ -289,6 +290,7 @@ async function insertLink(
       ticketType: currentTicket.type,
       linkedByPrincipalId: actor.principalId ?? null,
     })
+    await copyLinkedAttributes(tx, currentTicket, conversationId)
   } catch (err) {
     if (isUniqueViolation(err)) {
       // Three constraints can fire: the two partial uniques guarding the 1:1

@@ -83,7 +83,7 @@ afterEach(() => {
 })
 
 describe('InboxDetailPanel ticket date field', () => {
-  it('shows a date answer as the day it names, west of UTC', () => {
+  it.each([false, true])('shows the ticket date answer west of UTC (shared key: %s)', (shared) => {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(ticketKeys.types(), [
@@ -106,7 +106,15 @@ describe('InboxDetailPanel ticket date field', () => {
         <QueryClientProvider client={client}>
           <InboxDetailPanel
             item={{ kind: 'ticket', id: ticket.id }}
-            ticket={ticket}
+            ticket={
+              shared
+                ? {
+                    ...ticket,
+                    fieldValues: ticket.customAttributes,
+                    customAttributes: { incident_day: { v: '2026-10-02', src: 'teammate' } },
+                  }
+                : ticket
+            }
             onChanged={() => {}}
             onSelectItem={() => {}}
             onTrackAsFeedback={() => {}}
