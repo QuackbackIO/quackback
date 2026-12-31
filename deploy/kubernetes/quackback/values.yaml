@@ -2,8 +2,8 @@
 # Field-by-field docs: ../README.md
 # Environment variable reference: /.env.prod.example (repo root)
 
-nameOverride: ""
-fullnameOverride: ""
+nameOverride: ''
+fullnameOverride: ''
 
 # Pull secrets for private image registries (app image and/or bundled
 # datastore images, if you've mirrored them internally).
@@ -14,12 +14,19 @@ imagePullSecrets: []
 # Required — no default. Set via --set or a values override file.
 # ──────────────────────────────────────────────────────────────────────────
 
-# Session signing + encryption key, >= 32 chars. Generate with:
+# Session signing + encryption key, >= 32 chars. Permanent: never change it, and
+# back it up with the database. Generate with:
 #   openssl rand -base64 32
-secretKey: ""
+secretKey: ''
 
 # Public URL of this instance. Auth, emails and OAuth callbacks depend on it.
-baseUrl: ""
+baseUrl: ''
+
+# Reverse proxies in front of the app, used to read the client IP from
+# X-Forwarded-For for rate limiting. Empty means 1 with ingress.enabled and 0
+# without. Set 2 behind a CDN plus the ingress controller. If your proxy sets a
+# single client-IP header instead, put TRUSTED_CLIENT_IP_HEADER in app.extraEnv.
+trustedProxyHops: ''
 
 # ──────────────────────────────────────────────────────────────────────────
 # Quackback application
@@ -28,10 +35,9 @@ app:
   replicaCount: 1
   image:
     repository: ghcr.io/quackbackio/quackback
-    # Defaults to .Chart.AppVersion when empty. Pin to a release tag in
-    # production — see https://quackback.io/docs/self-hosting/docker#docker-images
-    # for the tag scheme (latest / latest-enterprise / vX.Y.Z / vX.Y.Z-enterprise).
-    tag: ""
+    # Defaults to .Chart.AppVersion when empty. Release tags have no `v`
+    # prefix (0.19.0) — see "Docker Images" in deploy/self-hosted/README.md.
+    tag: ''
     pullPolicy: IfNotPresent
   port: 3000
 
@@ -49,14 +55,14 @@ app:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: false
     capabilities:
-      drop: ["ALL"]
+      drop: ['ALL']
 
   resources:
     requests:
       cpu: 100m
       memory: 256Mi
     limits:
-      cpu: "1"
+      cpu: '1'
       memory: 1Gi
 
   autoscaling:
@@ -74,17 +80,19 @@ app:
   affinity: {}
 
   # Escape hatch for anything not covered by an explicit value below —
-  # integrations (Slack/Linear/Jira/Discord/...), AI_*_MODEL overrides,
-  # EMAIL_INBOUND_*, etc. See .env.prod.example for the full variable list.
+  # Amazon SES (EMAIL_SES_*), AI_*_MODEL overrides, EMAIL_INBOUND_*, etc. See
+  # docs/configuration.md for the full variable list.
   extraEnv: []
-  # - name: DISCORD_WEBHOOK_URL
-  #   value: https://discord.com/api/webhooks/...
+  # - name: EMAIL_INBOUND_PROVIDER
+  #   value: resend
   extraEnvFrom: []
   # - secretRef:
   #     name: quackback-integrations
 
-disableTelemetry: "true"
-seedDatabase: "false"
+disableTelemetry: 'true'
+# Throwaway demos only: creates an admin with a publicly known password. The image
+# refuses to seed unless SEED_ALLOW_PRODUCTION=true is also set in app.extraEnv.
+seedDatabase: 'false'
 
 # ──────────────────────────────────────────────────────────────────────────
 # Migrations
@@ -98,78 +106,48 @@ seedDatabase: "false"
 migrations:
   enabled: true
   backoffLimit: 3
-  activeDeadlineSeconds: 300
+  # An upgrade can run many migrations in one transaction, and an interrupted
+  # run starts over, so leave it room. Helm waits only --timeout (default 5m).
+  activeDeadlineSeconds: 1800
   resources:
     requests:
       cpu: 100m
       memory: 256Mi
     limits:
-      cpu: "1"
+      cpu: '1'
       memory: 512Mi
 
 # ──────────────────────────────────────────────────────────────────────────
-# Email — leave smtp.host and resendApiKey both empty to log OTP/invite codes
-# to the pod's console instead of sending real email (fine for evaluation).
+# Email — configure exactly one sending provider; with more than one the app
+# refuses to start. Leave smtp.host and resendApiKey both empty to log emails to
+# the pod's console instead (fine for evaluation).
 # ──────────────────────────────────────────────────────────────────────────
 email:
   smtp:
-    host: ""
-    port: ""
-    user: ""
-    pass: ""
-    secure: ""
-  resendApiKey: ""
-  from: ""
-
-# ──────────────────────────────────────────────────────────────────────────
-# OAuth sign-in providers (optional)
-# ──────────────────────────────────────────────────────────────────────────
-oauth:
-  github:
-    clientId: ""
-    clientSecret: ""
-  google:
-    clientId: ""
-    clientSecret: ""
+    host: ''
+    port: ''
+    user: ''
+    pass: ''
+    secure: ''
+  resendApiKey: ''
+  from: ''
 
 # ──────────────────────────────────────────────────────────────────────────
 # AI features (optional) — summaries, duplicate detection, feedback
-# extraction. All AI features stay off until both an API key and at least
-# one model are set; Quackback talks to any OpenAI-compatible endpoint.
+# extraction. All AI features stay off until an API key, a base URL and at
+# least one model are set; Quackback talks to any OpenAI-compatible endpoint.
 # ──────────────────────────────────────────────────────────────────────────
 ai:
-  openaiApiKey: ""
-  openaiBaseUrl: ""
-  chatModel: ""
-  embeddingModel: ""
-
-# ──────────────────────────────────────────────────────────────────────────
-# The internal SLA-tick CronJob (below) and any external scheduler need this
-# to call authenticated internal endpoints. Leave empty to disable both the
-# CronJob and the endpoints it targets.
-# ──────────────────────────────────────────────────────────────────────────
-internalTaskSecret: ""
-
-# Drives the SLA escalation tick (POST /api/v1/internal/sla-tick once a
-# minute) the way deploy/self-hosted/README.md recommends for operators who
-# aren't running pg_cron: "drive the SLA tick from any external scheduler
-# (systemd timer, Kubernetes CronJob, ...)". Requires internalTaskSecret.
-slaTickCronJob:
-  enabled: false
-  schedule: "* * * * *"
-  resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 100m
-      memory: 64Mi
+  openaiApiKey: ''
+  openaiBaseUrl: ''
+  chatModel: ''
+  embeddingModel: ''
 
 # ──────────────────────────────────────────────────────────────────────────
 # PostgreSQL — bundled StatefulSet, enabled by default so the chart is
 # deployable with just secretKey/baseUrl/ingress.host. Set enabled: false and
-# externalDatabaseUrl for a managed database (recommended for production —
-# see the note in README.md about pg_cron and the bundled image).
+# externalDatabaseUrl for a managed database (recommended for production):
+# PostgreSQL 14+ with pgvector 0.5+ and pg_trgm.
 # ──────────────────────────────────────────────────────────────────────────
 postgres:
   enabled: true
@@ -177,9 +155,9 @@ postgres:
     repository: pgvector/pgvector
     tag: pg17
     pullPolicy: IfNotPresent
-  user: "quackback"
-  password: "" # auto-generated at install time when left empty
-  database: "quackback"
+  user: 'quackback'
+  password: '' # auto-generated at install time when left empty
+  database: 'quackback'
   resources:
     requests:
       cpu: 50m
@@ -190,50 +168,32 @@ postgres:
   storage:
     size: 5Gi
     # Empty uses the cluster's default StorageClass.
-    storageClassName: ""
+    storageClassName: ''
 
-# Required when postgres.enabled is false.
-externalDatabaseUrl: ""
-
-# ──────────────────────────────────────────────────────────────────────────
-# Dragonfly — Redis-compatible store for the BullMQ job queue.
-# ──────────────────────────────────────────────────────────────────────────
-dragonfly:
-  enabled: true
-  image:
-    repository: docker.dragonflydb.io/dragonflydb/dragonfly
-    tag: v1.27.1
-    pullPolicy: IfNotPresent
-  # 4 Dragonfly threads need at least ~1GiB; keep maxmemory above that floor.
-  maxmemory: "1280mb"
-  resources:
-    requests:
-      cpu: 50m
-      memory: 1536Mi
-    limits:
-      cpu: 200m
-      memory: 2Gi
-  storage:
-    size: 5Gi
-    storageClassName: ""
-
-# Required when dragonfly.enabled is false.
-externalRedisUrl: ""
+# Required when postgres.enabled is false. Use a direct or session-mode
+# connection; realtime features need LISTEN/NOTIFY.
+externalDatabaseUrl: ''
 
 # ──────────────────────────────────────────────────────────────────────────
-# MinIO — bundled S3-compatible object storage for uploads (logos, avatars,
-# changelog images). Traffic is proxied through the app (S3_PROXY) since the
-# in-cluster MinIO has no public endpoint of its own.
+# Object storage — bundled PGSTY Silo, the maintained community fork of MinIO
+# (MinIO no longer publishes images). Same pinned images as
+# docker-compose.prod.yml. Traffic is proxied through the app (S3_PROXY) since
+# the in-cluster server has no public endpoint of its own.
 # ──────────────────────────────────────────────────────────────────────────
 minio:
   enabled: true
   image:
-    repository: minio/minio
-    tag: latest
+    repository: pgsty/silo
+    tag: RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     pullPolicy: IfNotPresent
-  rootUser: "quackback"
-  rootPassword: "" # auto-generated at install time when left empty
-  bucketName: "quackback"
+  # Client used once to create the bucket.
+  clientImage:
+    repository: pgsty/mc
+    tag: RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
+    pullPolicy: IfNotPresent
+  rootUser: 'quackback'
+  rootPassword: '' # auto-generated at install time when left empty
+  bucketName: 'quackback'
   resources:
     requests:
       cpu: 50m
@@ -243,25 +203,25 @@ minio:
       memory: 256Mi
   storage:
     size: 20Gi
-    storageClassName: ""
+    storageClassName: ''
 
 # ──────────────────────────────────────────────────────────────────────────
 # Ingress
 # ──────────────────────────────────────────────────────────────────────────
 ingress:
   enabled: true
-  className: "nginx"
+  className: 'nginx'
   # Extra annotations merged in verbatim — use this for cert-manager
   # (cert-manager.io/cluster-issuer: ...) or controller-specific tuning.
   annotations: {}
-  host: ""
+  host: ''
   tls:
     enabled: true
-    secretName: ""
+    secretName: ''
 
 # ──────────────────────────────────────────────────────────────────────────
-# Scheduling shared by every bundled workload (app, postgres, dragonfly,
-# minio). Per-component overrides live under app.nodeSelector etc. above.
+# Scheduling for the migration Job and the bundled datastores (postgres, minio).
+# The app has its own app.nodeSelector / app.tolerations above.
 # ──────────────────────────────────────────────────────────────────────────
 nodeSelector: {}
 tolerations: []

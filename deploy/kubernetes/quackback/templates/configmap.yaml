@@ -7,15 +7,13 @@ metadata:
 data:
   BASE_URL: {{ required "baseUrl is required" .Values.baseUrl | quote }}
   PORT: {{ .Values.app.port | quote }}
+  TRUSTED_PROXY_HOPS: {{ include "quackback.trustedProxyHops" . | quote }}
   DISABLE_TELEMETRY: {{ .Values.disableTelemetry | quote }}
   SEED_DATABASE: {{ .Values.seedDatabase | quote }}
   {{- if .Values.migrations.enabled }}
   # Migrations run in the pre-install/pre-upgrade hook Job instead — see
   # templates/migration-job.yaml.
   SKIP_MIGRATIONS: "true"
-  {{- end }}
-  {{- if .Values.dragonfly.enabled }}
-  REDIS_URL: {{ include "quackback.redisUrl" . | quote }}
   {{- end }}
   {{- if .Values.email.from }}
   EMAIL_FROM: {{ .Values.email.from | quote }}
@@ -42,7 +40,7 @@ data:
   S3_BUCKET: {{ .Values.minio.bucketName | quote }}
   S3_REGION: "us-east-1"
   S3_FORCE_PATH_STYLE: "true"
-  # The bundled MinIO is an in-cluster, HTTP-only ClusterIP service the
+  # The bundled Silo is an in-cluster, HTTP-only ClusterIP service the
   # browser can't reach directly. Proxy all object I/O through the app
   # (BASE_URL/api/storage, HTTPS) so presigned URLs never expose the internal
   # http://...-minio:9000 endpoint (which would otherwise trip Mixed Content

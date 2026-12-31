@@ -9,11 +9,11 @@ spec:
   {{- if not .Values.app.autoscaling.enabled }}
   replicas: {{ .Values.app.replicaCount }}
   {{- end }}
+  # Every pod runs web and background work. Old and new versions must not run
+  # side by side: that can deadlock, drop handoffs and skip SLA reminders. See
+  # "Update order" in deploy/self-hosted/README.md.
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+    type: Recreate
   selector:
     matchLabels:
       {{- include "quackback.selectorLabels" . | nindent 6 }}
@@ -49,8 +49,8 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.postgres.enabled }}
       initContainers:
-        {{- if .Values.postgres.enabled }}
         - name: wait-for-postgres
           image: busybox:1.37
           command:
@@ -69,27 +69,7 @@ spec:
             limits:
               cpu: 50m
               memory: 32Mi
-        {{- end }}
-        {{- if .Values.dragonfly.enabled }}
-        - name: wait-for-dragonfly
-          image: busybox:1.37
-          command:
-            - sh
-            - -c
-            - |
-              until nc -z {{ include "quackback.fullname" . }}-dragonfly 6379; do
-                echo "Waiting for Dragonfly..."
-                sleep 2
-              done
-              echo "Dragonfly is ready."
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              cpu: 50m
-              memory: 32Mi
-        {{- end }}
+      {{- end }}
       containers:
         - name: quackback
           image: "{{ include "quackback.appImage" . }}"
@@ -134,15 +114,16 @@ spec:
             {{- end }}
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/live
               port: http
             initialDelaySeconds: 30
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          # Also starts the pod's background work, which begins on its first request.
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/ready
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10

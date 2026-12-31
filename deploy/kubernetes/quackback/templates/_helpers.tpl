@@ -48,15 +48,7 @@ project's latest tested release — see Chart.yaml).
 {{- end }}
 
 {{/*
-Redis/Dragonfly internal URL. Only meaningful when dragonfly.enabled — the
-bundled Dragonfly runs with no auth, same as docker-compose.prod.yml.
-*/}}
-{{- define "quackback.redisUrl" -}}
-redis://{{ include "quackback.fullname" . }}-dragonfly:6379
-{{- end }}
-
-{{/*
-MinIO internal endpoint.
+Object storage (Silo) internal endpoint.
 */}}
 {{- define "quackback.minioEndpoint" -}}
 http://{{ include "quackback.fullname" . }}-minio:9000
@@ -81,7 +73,7 @@ to postgres.password, then to a random 24-char value on first install.
 {{- end }}
 
 {{/*
-Stable MinIO root password — same reuse-on-upgrade rationale as
+Stable object storage root password — same reuse-on-upgrade rationale as
 quackback.postgresPassword above.
 */}}
 {{- define "quackback.minioPassword" -}}
@@ -93,5 +85,18 @@ quackback.postgresPassword above.
 {{- .Values.minio.rootPassword -}}
 {{- else -}}
 {{- randAlphaNum 24 -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Reverse proxies in front of the app (TRUSTED_PROXY_HOPS). Defaults to 1 behind
+this chart's Ingress and 0 without it. Left at 0 behind a proxy, every client
+shares the proxy's IP and one rate-limit bucket.
+*/}}
+{{- define "quackback.trustedProxyHops" -}}
+{{- if ne (toString .Values.trustedProxyHops) "" -}}
+{{- .Values.trustedProxyHops -}}
+{{- else -}}
+{{- ternary "1" "0" .Values.ingress.enabled -}}
 {{- end -}}
 {{- end }}

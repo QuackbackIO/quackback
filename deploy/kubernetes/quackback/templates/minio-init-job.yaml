@@ -31,10 +31,10 @@ spec:
             - -c
             - |
               until nc -z {{ include "quackback.fullname" . }}-minio 9000; do
-                echo "Waiting for MinIO..."
+                echo "Waiting for Silo..."
                 sleep 2
               done
-              echo "MinIO is ready."
+              echo "Silo is ready."
           resources:
             requests:
               cpu: 10m
@@ -44,7 +44,8 @@ spec:
               memory: 32Mi
       containers:
         - name: create-bucket
-          image: minio/mc:latest
+          image: "{{ .Values.minio.clientImage.repository }}:{{ .Values.minio.clientImage.tag }}"
+          imagePullPolicy: {{ .Values.minio.clientImage.pullPolicy }}
           env:
             - name: MINIO_ROOT_USER
               value: {{ .Values.minio.rootUser | quote }}

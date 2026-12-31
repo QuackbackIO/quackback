@@ -82,7 +82,15 @@ spec:
               mountPath: /var/lib/postgresql/data
             - name: init-extensions
               mountPath: /docker-entrypoint-initdb.d
+            - name: shm
+              mountPath: /dev/shm
       volumes:
+        # Containers get 64 MB of shared memory. A parallel index build asks for
+        # up to maintenance_work_mem of it and fails without more room.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
         - name: init-extensions
           configMap:
             name: {{ include "quackback.fullname" . }}-postgres-init

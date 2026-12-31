@@ -22,8 +22,7 @@ Migrations run automatically via a pre-install/pre-upgrade hook Job
 
 A bundled PostgreSQL StatefulSet is running for evaluation. For production,
 point at a managed database instead: set postgres.enabled=false and
-externalDatabaseUrl, then see the note on pg_cron in
-deploy/kubernetes/README.md.
+externalDatabaseUrl.
 {{- end }}
 
 Check the rollout with:

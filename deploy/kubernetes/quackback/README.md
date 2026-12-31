@@ -1,8 +1,8 @@
 # Quackback Helm Chart
 
 Deploy Quackback on Kubernetes with a single, self-contained chart: the app plus
-bundled PostgreSQL, Dragonfly (Redis-compatible queue store), and MinIO
-(S3-compatible object storage) — the same stack `docker-compose.prod.yml`
+bundled PostgreSQL and Silo (S3-compatible object storage, the maintained MinIO
+fork) — the same stack `docker-compose.prod.yml`
 bundles for single-host self-hosting, adapted for a cluster.
 
 ## Table of Contents
@@ -12,7 +12,7 @@ bundles for single-host self-hosting, adapted for a cluster.
 - [Configuration](#configuration)
 - [Bundled vs. External Datastores](#bundled-vs-external-datastores)
 - [Ingress](#ingress)
-- [Scheduled Jobs](#scheduled-jobs)
+- [Background Jobs](#background-jobs)
 - [Upgrading](#upgrading)
 - [Uninstalling](#uninstalling)
 
@@ -27,7 +27,7 @@ helm install quackback ./deploy/kubernetes/quackback \
   --set ingress.tls.secretName=feedback-tls
 ```
 
-This brings up the app plus in-cluster Postgres, Dragonfly, and MinIO —
+This brings up the app plus in-cluster Postgres and Silo —
 enough to try Quackback end to end. `ingress.tls.secretName` must name a
 TLS secret that already exists in the namespace (e.g. one managed by
 cert-manager); the chart doesn't create certificates itself.
@@ -61,19 +61,21 @@ same behavior as `docker run`).
 
 ## Configuration
 
-The chart covers the same environment variables as
-[`.env.prod.example`](../../../.env.prod.example) — see that file for the
-full, authoritative list (including every integration: Slack, Linear, Jira,
-Discord, etc.). Commonly-set fields:
+Every environment variable the app reads is listed in the
+[configuration reference](../../../docs/configuration.md). Commonly-set fields:
 
-| Value                      | Purpose                                                          |
-| --------------------------- | ----------------------------------------------------------------- |
-| `secretKey`                 | Required. Session signing/encryption key, 32+ chars.               |
-| `baseUrl`                   | Required. Public URL — drives auth, emails, OAuth callbacks.       |
-| `email.smtp.*` / `email.resendApiKey` | Outbound email. Leave unset to log OTP/invite codes to the pod's console. |
-| `oauth.github.*` / `oauth.google.*`   | OAuth sign-in providers. |
-| `ai.openaiApiKey` / `ai.openaiBaseUrl` / `ai.chatModel` / `ai.embeddingModel` | AI features (summaries, duplicate detection, extraction) — all four must be set together. |
-| `app.extraEnv` / `app.extraEnvFrom`   | Escape hatch for anything else in `.env.prod.example` (integrations, `EMAIL_INBOUND_*`, per-feature `AI_*_MODEL` overrides). |
+| Value                                                                         | Purpose                                                                                                                                    |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `secretKey`                                                                   | Required. Session signing/encryption key, 32+ chars. Permanent: never change it, and back it up with the database.                         |
+| `baseUrl`                                                                     | Required. Public URL — drives auth, emails, OAuth callbacks.                                                                               |
+| `trustedProxyHops`                                                            | Reverse proxies in front of the app. Defaults to 1 with the Ingress enabled and 0 without; set 2 behind a CDN plus the ingress controller. |
+| `email.smtp.*` / `email.resendApiKey`                                         | Outbound email. Configure exactly one provider. Leave unset to log emails to the pod's console.                                            |
+| `ai.openaiApiKey` / `ai.openaiBaseUrl` / `ai.chatModel` / `ai.embeddingModel` | AI features (summaries, duplicate detection, extraction). Needs the key, the base URL and at least one model.                              |
+| `app.extraEnv` / `app.extraEnvFrom`                                           | Escape hatch for any other variable (Amazon SES, `EMAIL_INBOUND_*`, per-feature `AI_*_MODEL` overrides).                                   |
+
+Sign-in providers (GitHub, Google, Microsoft, OIDC) and integrations (Slack,
+Linear, Jira, ...) are set up in the admin UI under Settings, not through
+environment variables.
 
 Values not set fall back to the same defaults the app itself uses (see
 `docker-entrypoint.sh` and the app's env validation) — nothing in this chart
@@ -84,21 +86,16 @@ invents new defaults beyond what self-hosting already documents.
 Each datastore defaults to **enabled** (bundled, in-cluster) so the chart is
 usable standalone. For production, point at managed services instead:
 
-| Datastore  | Disable with            | Then set                |
-| ---------- | ------------------------ | ------------------------ |
-| PostgreSQL | `postgres.enabled=false` | `externalDatabaseUrl`   |
-| Dragonfly  | `dragonfly.enabled=false`| `externalRedisUrl`      |
-| MinIO      | `minio.enabled=false`    | your own `S3_*` vars via `app.extraEnv` |
+| Datastore  | Disable with             | Then set                                |
+| ---------- | ------------------------ | --------------------------------------- |
+| PostgreSQL | `postgres.enabled=false` | `externalDatabaseUrl`                   |
+| Silo       | `minio.enabled=false`    | your own `S3_*` vars via `app.extraEnv` |
 
-The bundled PostgreSQL image (`pgvector/pgvector:pg17`) has `pgvector` but
-not `pg_cron` — it's meant for evaluation, not production. If you rely on
-the scheduled jobs `pg_cron` normally drives (see
-[Scheduled Jobs](#scheduled-jobs) below and the self-hosting docs), use an
-external Postgres built from [`docker/postgres/Dockerfile`](../../../docker/postgres/Dockerfile)
-(which enables both extensions), or handle the SLA tick via this chart's
-`slaTickCronJob` instead.
+An external database needs PostgreSQL 14+ with `pgvector` 0.5+ and `pg_trgm`,
+reached over a direct or session-mode connection (not a transaction-mode
+pooler). See [Database Setup](../../self-hosted/README.md#database-setup).
 
-Generated passwords (bundled Postgres/MinIO, when left blank) are stable
+Generated passwords (bundled Postgres/Silo, when left blank) are stable
 across `helm upgrade` — the chart reads back the existing Secret instead of
 re-rolling a new one, so upgrades never desync from data already written to
 the PVC.
@@ -109,7 +106,7 @@ the PVC.
 `nginx.ingress.kubernetes.io/*` annotations (body size, redirect, timeouts)
 tuned for Quackback's upload endpoints. Any other `ingress.className`
 (`traefik`, `caddy`, ...) — both mentioned as supported reverse proxies in
-the [self-hosting guide](../self-hosted/README.md#reverse-proxy) — skips
+the [self-hosting guide](../../self-hosted/README.md#reverse-proxy) — skips
 those and applies only `ingress.annotations` verbatim, so you can add
 controller-specific annotations (e.g. `cert-manager.io/cluster-issuer`)
 without fighting nginx-specific ones.
@@ -118,35 +115,35 @@ Set `ingress.enabled: false` to skip the Ingress entirely and expose the
 `ClusterIP` Service through your own means (a Gateway API `HTTPRoute`, a
 different ingress mechanism, `kubectl port-forward`, ...).
 
-## Scheduled Jobs
+## Background Jobs
 
-The self-hosting guide's [pg_cron section](../self-hosted/README.md#scheduled-jobs-pg_cron)
-recommends two jobs: an SLA escalation tick (`POST /api/v1/internal/sla-tick`
-every minute) and a webhook-delivery audit purge. This chart adds an
-optional CronJob for the first one — the one with an HTTP endpoint to call:
-
-```yaml
-internalTaskSecret: "<same value as your pg_cron setup's x-internal-secret, or a fresh one>"
-slaTickCronJob:
-  enabled: true
-```
-
-The webhook-delivery purge is a raw SQL statement, not an HTTP endpoint —
-run it via `pg_cron` on whichever Postgres you're using (bundled or
-external), per the self-hosting guide.
+Background work (email, workflow timers, SLA reminders, analytics, uptime
+checks) runs inside the app pods on a PostgreSQL-backed queue. There is nothing
+to schedule: no Redis, `pg_cron` or CronJob. With more than one replica the pods
+share the queue.
 
 ## Upgrading
 
+Back up the database and `secretKey` first. Migrations are not reversible, so a
+rollback means restoring that backup. This chart doesn't automate backups: see
+[Database Backups](../../self-hosted/README.md#database-backups) for the
+`pg_dump`/`pg_restore` commands, and run them via `kubectl exec` into the
+`*-postgres-0` pod if you use the bundled PostgreSQL.
+
+Old and new versions must not run at the same time (see
+[Update order](../../self-hosted/README.md#update-order)), and the migration
+hook runs while the old pods are still up. Stop them first:
+
 ```bash
-helm upgrade quackback ./deploy/kubernetes/quackback -f my-values.yaml
+kubectl -n quackback scale deployment/quackback --replicas=0
+helm upgrade quackback ./deploy/kubernetes/quackback \
+  --namespace quackback -f my-values.yaml --timeout 30m
 ```
 
-The `pre-upgrade` migration hook runs and must succeed before the app's
-Deployment is touched. Back up your database first if you're using the
-bundled PostgreSQL — this chart doesn't automate backups (see
-[Database Backups](../self-hosted/README.md#database-backups) for the
-`pg_dump`/`pg_restore` commands; run them via `kubectl exec` into the
-`*-postgres-0` pod).
+The `pre-upgrade` migration hook must succeed before the Deployment is touched.
+The upgrade then restores `app.replicaCount`. With `app.autoscaling.enabled` the
+chart doesn't set a replica count, so scale the Deployment back up yourself
+afterwards. The long `--timeout` leaves room for upgrades with many migrations.
 
 ## Uninstalling
 
@@ -154,7 +151,7 @@ bundled PostgreSQL — this chart doesn't automate backups (see
 helm uninstall quackback -n quackback
 ```
 
-PersistentVolumeClaims (Postgres data, Dragonfly data, MinIO data) are not
+PersistentVolumeClaims (Postgres data, object storage data) are not
 deleted automatically — remove them explicitly if you want a clean slate:
 
 ```bash
