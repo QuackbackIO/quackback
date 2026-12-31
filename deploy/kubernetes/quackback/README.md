@@ -43,21 +43,21 @@ helm install quackback ./deploy/kubernetes/quackback \
 
 ## Migrations
 
-`apps/web/Dockerfile` documents the intended Kubernetes pattern: skip the
-container's built-in startup migration and run migrations from a Helm hook
-Job instead, so a rolling deploy doesn't pay a DB round-trip on every cold
-start. This chart implements that directly:
+- **First install:** the app runs migrations when it starts, before it serves
+  traffic. Helm runs install hooks before it creates the chart's Secret and
+  PostgreSQL, so a hook Job could not reach the database yet. With several
+  replicas a database lock lets one migrate while the others wait.
+- **Upgrades:** `templates/migration-job.yaml` runs `bun /app/migrate.mjs` as a
+  `pre-upgrade` hook, the pattern `apps/web/Dockerfile` documents. It must
+  succeed before the new version is rolled out, and the app gets
+  `SKIP_MIGRATIONS=true`.
 
-- `templates/migration-job.yaml` runs `bun /app/migrate.mjs` as a
-  `pre-install,pre-upgrade` hook — it must succeed before the release
-  proceeds.
-- The app Deployment gets `SKIP_MIGRATIONS=true` automatically whenever
-  `migrations.enabled` is `true` (the default), so it never re-runs them.
+Set `migrations.enabled: false` to have the app always migrate at startup. Do
+that for an upgrade that also moves to a different database: the hook runs
+before the new connection settings are applied, so it would use the old ones.
 
-Set `migrations.enabled: false` only if you're managing migrations through
-some other out-of-band process; in that case the app's `SKIP_MIGRATIONS` is
-left unset and it falls back to running migrations on container start (the
-same behavior as `docker run`).
+Tools that render the chart with `helm template` (Argo CD, for example) always
+get the first-install behavior.
 
 ## Configuration
 

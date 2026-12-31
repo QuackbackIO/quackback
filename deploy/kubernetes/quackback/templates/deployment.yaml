@@ -112,6 +112,15 @@ spec:
             {{- with .Values.app.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          # The server listens only after any startup migration. Allow 30 minutes,
+          # like migrations.activeDeadlineSeconds, before a restart.
+          startupProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 360
           livenessProbe:
             httpGet:
               path: /api/health/live

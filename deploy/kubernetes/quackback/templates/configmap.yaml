@@ -10,9 +10,8 @@ data:
   TRUSTED_PROXY_HOPS: {{ include "quackback.trustedProxyHops" . | quote }}
   DISABLE_TELEMETRY: {{ .Values.disableTelemetry | quote }}
   SEED_DATABASE: {{ .Values.seedDatabase | quote }}
-  {{- if .Values.migrations.enabled }}
-  # Migrations run in the pre-install/pre-upgrade hook Job instead — see
-  # templates/migration-job.yaml.
+  {{- if include "quackback.migrateInHook" . }}
+  # Migrations ran in the pre-upgrade hook Job — see templates/migration-job.yaml.
   SKIP_MIGRATIONS: "true"
   {{- end }}
   {{- if .Values.email.from }}

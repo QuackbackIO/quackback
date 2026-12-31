@@ -100,3 +100,12 @@ shares the proxy's IP and one rate-limit bucket.
 {{- ternary "1" "0" .Values.ingress.enabled -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+"true" when the pre-upgrade hook Job runs migrations, empty when the app does
+at startup. The first install is left to the app: Helm runs pre-install hooks
+before it creates the chart's Secret and PostgreSQL, which the Job needs.
+*/}}
+{{- define "quackback.migrateInHook" -}}
+{{- if and .Values.migrations.enabled .Release.IsUpgrade -}}true{{- end -}}
+{{- end }}

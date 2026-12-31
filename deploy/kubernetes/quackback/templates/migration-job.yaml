@@ -2,10 +2,11 @@
 apps/web/Dockerfile documents this exact pattern: "K8s deployments should set
 SKIP_MIGRATIONS=true and run migrations from a pre-upgrade Helm hook Job
 instead — that way cold starts don't wait on a DB round-trip." This Job is
-that hook: it runs once before the app Deployment is created/updated and
-blocks the release until migrations succeed.
+that hook: it runs once before the app Deployment is updated and blocks the
+release until migrations succeed. It is left out of the first install, where the
+app migrates at startup (see quackback.migrateInHook).
 */}}
-{{- if .Values.migrations.enabled }}
+{{- if include "quackback.migrateInHook" . }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -14,7 +15,7 @@ metadata:
     {{- include "quackback.labels" . | nindent 4 }}
     app.kubernetes.io/component: migrate
   annotations:
-    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook: pre-upgrade
     helm.sh/hook-weight: "-5"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:

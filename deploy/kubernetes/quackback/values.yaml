@@ -97,11 +97,10 @@ seedDatabase: 'false'
 # ──────────────────────────────────────────────────────────────────────────
 # Migrations
 #
-# apps/web/Dockerfile documents the intended K8s pattern: run migrations from
-# a pre-install/pre-upgrade Helm hook Job, and set SKIP_MIGRATIONS=true on the
-# app Deployment so it never races the hook (or double-runs them per replica).
-# This chart follows that pattern — the app's SKIP_MIGRATIONS is hardcoded to
-# "true" whenever migrations.enabled is true.
+# On the first install the app migrates the database when it starts. On upgrades
+# a pre-upgrade hook Job does it before the new pods start, and the app gets
+# SKIP_MIGRATIONS=true. Set enabled: false to have the app always migrate at
+# startup.
 # ──────────────────────────────────────────────────────────────────────────
 migrations:
   enabled: true

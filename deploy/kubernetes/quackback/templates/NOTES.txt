@@ -11,11 +11,13 @@ No ingress was created (ingress.enabled=false). Reach the app with:
 then open http://localhost:3000
 {{- end }}
 
-{{- if .Values.migrations.enabled }}
+{{- if include "quackback.migrateInHook" . }}
 
-Migrations run automatically via a pre-install/pre-upgrade hook Job
-({{ include "quackback.fullname" . }}-migrate). Check its status with:
-  kubectl -n {{ .Release.Namespace }} logs job/{{ include "quackback.fullname" . }}-migrate
+Migrations ran in a pre-upgrade hook Job before this release was applied.
+{{- else }}
+
+The app runs database migrations when it starts. Follow them with:
+  kubectl -n {{ .Release.Namespace }} logs deployment/{{ include "quackback.fullname" . }}
 {{- end }}
 
 {{- if .Values.postgres.enabled }}
