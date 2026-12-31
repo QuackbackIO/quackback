@@ -24591,7 +24591,7 @@
     "result": "object"
   },
   "GET /tickets/{ticketId}/attributes": {
-    "summary": "Read attribute values for a visible ticket",
+    "summary": "Read ticket attributes and field answers",
     "description": "",
     "parameters": [
       {
@@ -24612,8 +24612,8 @@
     "result": "object"
   },
   "PATCH /tickets/{ticketId}/attributes": {
-    "summary": "Set or clear a ticket attribute",
-    "description": "Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.",
+    "summary": "Set or clear a ticket attribute or field answer",
+    "description": "Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind \"field\" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues.",
     "parameters": [
       {
         "name": "ticketId",
@@ -24659,6 +24659,10 @@
               "type": "null"
             }
           ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "field"
         }
       },
       "required": [

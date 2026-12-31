@@ -225,10 +225,10 @@ export interface TicketIntakeError {
 export function validateTicketIntakeValues(
   form: TicketFormField[],
   values: Record<string, unknown>,
-  opts?: { includeInternal?: boolean }
+  opts?: { includeInternal?: boolean; edit?: boolean }
 ): { ok: true; values: Record<string, unknown> } | { ok: false; errors: TicketIntakeError[] } {
   const errors: TicketIntakeError[] = []
-  const cleaned: Record<string, unknown> = {}
+  const cleaned: Record<string, unknown> = opts?.edit ? Object.create(null) : {}
 
   for (const field of form) {
     if (!field.visibleToCustomer && !opts?.includeInternal) continue
@@ -237,16 +237,20 @@ export function validateTicketIntakeValues(
       raw === undefined || raw === null || (typeof raw === 'string' && raw.trim().length === 0)
 
     if (missing) {
-      if (field.required && field.type !== 'checkbox') {
-        errors.push({ key: field.key, message: `${field.label} is required` })
-      }
-      // A required checkbox means "must be checked" — handled in its case below.
-      if (field.type !== 'checkbox') continue
+      // Creation defaults an omitted checkbox to false. Clearing an existing
+      // answer removes the key, just like every other optional field.
+      if (!opts?.edit && field.type === 'checkbox' && !field.required) cleaned[field.key] = false
+      if (field.required) errors.push({ key: field.key, message: `${field.label} is required` })
+      continue
     }
 
     switch (field.type) {
       case 'text':
       case 'long_text': {
+        if (opts?.edit && typeof raw !== 'string') {
+          errors.push({ key: field.key, message: `${field.label} must be text` })
+          break
+        }
         const str = typeof raw === 'string' ? raw : String(raw ?? '')
         if (str.length > TICKET_INTAKE_TEXT_MAX_LENGTH) {
           errors.push({
@@ -271,7 +275,7 @@ export function validateTicketIntakeValues(
       }
       case 'select': {
         const str = typeof raw === 'string' ? raw : String(raw ?? '')
-        if (!(field.options ?? []).includes(str)) {
+        if ((opts?.edit && typeof raw !== 'string') || !(field.options ?? []).includes(str)) {
           errors.push({ key: field.key, message: `${field.label} is not a valid option` })
           break
         }
@@ -300,6 +304,10 @@ export function validateTicketIntakeValues(
         break
       }
       case 'checkbox': {
+        if (opts?.edit && typeof raw !== 'boolean') {
+          errors.push({ key: field.key, message: `${field.label} must be true or false` })
+          break
+        }
         const bool = raw === true || raw === 'true'
         if (field.required && !bool) {
           errors.push({ key: field.key, message: `${field.label} is required` })

@@ -68,6 +68,7 @@ import { CONVERSATION_TAGS_KEY } from '@/lib/client/hooks/use-conversation-tags'
 import { assignConversationTeamFn } from '@/lib/server/functions/teams'
 import { bulkUpdateTicketsFn, type BulkTicketActionInput } from '@/lib/server/functions/tickets'
 import {
+  applyTicketDetail,
   useAssignTicket,
   useSetTicketPriority,
   useSetTicketStatus,
@@ -864,7 +865,7 @@ function InboxPage() {
       refreshIfCompanionLost(evt)
       // A ticket's live properties (status/assignee/priority/stage/type) name
       // their own cache keys precisely, so this patches them directly instead
-      // of invalidating anything: the detail cache any open thread/panel
+      // of refetching the ticket: the detail cache any open thread/panel
       // reads (`inboxQueries.ticketDetail`, keyed under `ticketKeys.detail`,
       // regardless of whether THIS ticket is the active item — it may be the
       // active conversation's linked ticket instead), and the matching row(s)
@@ -874,7 +875,7 @@ function InboxPage() {
       if (evt.kind === 'ticket_updated') {
         // Seed the event DTO, then reapply after any in-flight detail prefetch
         // so its older snapshot cannot overwrite this and stay fresh for 60s.
-        queryClient.setQueryData(ticketKeys.detail(evt.ticket.id), evt.ticket)
+        applyTicketDetail(queryClient, evt.ticket)
         reconcileCachedThread<TicketDTO>(
           queryClient,
           ticketKeys.detail(evt.ticket.id),

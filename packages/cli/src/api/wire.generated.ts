@@ -4067,8 +4067,8 @@ export const responseFields = {
   'POST /conversation-attributes/draft': ['attributeDescription', 'options'],
   'GET /conversations/{conversationId}/attributes': ['id', 'customAttributes'],
   'PATCH /conversations/{conversationId}/attributes': ['id', 'customAttributes'],
-  'GET /tickets/{ticketId}/attributes': ['id', 'customAttributes'],
-  'PATCH /tickets/{ticketId}/attributes': ['id', 'customAttributes'],
+  'GET /tickets/{ticketId}/attributes': ['id', 'customAttributes', 'fieldValues'],
+  'PATCH /tickets/{ticketId}/attributes': ['id', 'customAttributes', 'fieldValues'],
   'GET /status/subscribers': [
     'id',
     'principalId',

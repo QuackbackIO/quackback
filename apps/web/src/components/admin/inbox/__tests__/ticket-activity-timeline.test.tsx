@@ -19,7 +19,7 @@ function activity(id: string, actorName: string | null, actorViaApi?: boolean) {
     id,
     ticketId: TICKET,
     principalId: actorName ? `principal_${id}` : null,
-    type: 'ticket.created' as const,
+    type: 'ticket.created',
     metadata: {},
     createdAt: '2026-11-19T10:00:00.000Z',
     actorName,
@@ -54,4 +54,23 @@ describe('TicketActivityTimeline via API mark', () => {
     expect(screen.getByText(/System created this ticket/)).toBeInTheDocument()
     expect(screen.queryByText('via API')).not.toBeInTheDocument()
   })
+})
+
+it('shows the actor, saved field label and both sides of a field change', () => {
+  renderTimeline([
+    {
+      ...activity('c', 'Alex'),
+      type: 'field.changed',
+      metadata: { key: 'seats', label: 'Seats', from: 0, to: 2 },
+    },
+    {
+      ...activity('d', 'Sam'),
+      type: 'field.changed',
+      metadata: { key: 'checked', label: 'Checked', from: false, to: null },
+    },
+  ])
+  expect(screen.getByText(/Alex.*Seats/)).toBeInTheDocument()
+  expect(screen.getByText('0 → 2')).toBeInTheDocument()
+  expect(screen.getByText(/Sam.*Checked/)).toBeInTheDocument()
+  expect(screen.getByText('No → None')).toBeInTheDocument()
 })

@@ -7,6 +7,7 @@ import {
   previewAttributeDetectionSchema,
   draftAttributeDescriptionsSchema,
   setSupportValue,
+  setTicketValueSchema,
 } from '../support-attributes-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -100,13 +101,20 @@ resource('/conversations/{conversationId}/attributes', 'Conversation attributes'
     data: values,
   },
 })
+const fieldValues = z.record(z.string(), z.unknown()).meta({
+  description: 'Bare ticket answers, including keys also used by workspace attributes.',
+})
+
 resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
-  get: { summary: 'Read attribute values for a visible ticket', data: values },
+  get: {
+    summary: 'Read ticket attributes and field answers',
+    data: values.extend({ fieldValues }),
+  },
   patch: {
-    summary: 'Set or clear a ticket attribute',
+    summary: 'Set or clear a ticket attribute or field answer',
     description:
-      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
-    body: setSupportValue,
-    data: values,
+      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues.',
+    body: setTicketValueSchema,
+    data: values.extend({ fieldValues: fieldValues.optional() }),
   },
 })

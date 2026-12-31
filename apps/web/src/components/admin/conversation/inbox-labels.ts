@@ -277,3 +277,16 @@ export const TICKET_STAGE_LABELS: Record<TicketStage, Descriptor> = {
   },
   resolved: { id: 'admin.inbox.labels.ticketStage.resolved', defaultMessage: 'Resolved' },
 }
+
+export function ticketAnswerLabel(intl: IntlShape, value: unknown): string {
+  if (value == null || value === '') {
+    return intl.formatMessage({
+      id: 'admin.inbox.conversationAttributesEditor.none',
+      defaultMessage: 'None',
+    })
+  }
+  if (typeof value !== 'boolean') return String(value)
+  return value
+    ? intl.formatMessage({ id: 'admin.inbox.inboxDetailPanel.yes', defaultMessage: 'Yes' })
+    : intl.formatMessage({ id: 'admin.inbox.inboxDetailPanel.no', defaultMessage: 'No' })
+}

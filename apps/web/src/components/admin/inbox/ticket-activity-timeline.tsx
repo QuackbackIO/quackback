@@ -12,7 +12,11 @@ import type { IntlShape } from 'react-intl'
 import type { TicketId } from '@quackback/ids'
 import type { TicketActivityType } from '@/lib/server/domains/tickets'
 import { activityQueries } from '@/lib/client/queries/activity'
-import { PRIORITY_LABELS, formatLabel } from '@/components/admin/conversation/inbox-labels'
+import {
+  PRIORITY_LABELS,
+  formatLabel,
+  ticketAnswerLabel,
+} from '@/components/admin/conversation/inbox-labels'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ViaApiBadge } from '@/components/admin/conversation/via-api-badge'
@@ -140,6 +144,12 @@ function rowContent(intl: IntlShape, item: TicketActivityItem): RowContent | nul
       }
       return { icon: UserIcon, label, details }
     }
+    case 'field.changed':
+      return {
+        icon: ArrowsRightLeftIcon,
+        label: `${actor} · ${str(m.label) ?? str(m.key)}`,
+        details: [fromTo(intl, ticketAnswerLabel(intl, m.from), ticketAnswerLabel(intl, m.to))],
+      }
     case 'priority.changed':
       return {
         icon: FlagIcon,
