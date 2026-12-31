@@ -301,8 +301,7 @@ export async function sendEmailVisitorMessage(
   actor: Actor,
   contentJson?: TiptapContent | null,
   htmlCut?: EmailHtmlCut,
-  delivery: EmailReplyBody = { pendingEmailFiles: [] },
-  emailReply?: { parent?: string }
+  delivery: EmailReplyBody = { pendingEmailFiles: [] }
 ): Promise<SendVisitorMessageResult> {
   // Imported here so the fit above stays cheap to import: the ticket and
   // first-email writes use it without loading the conversation service.
@@ -319,10 +318,7 @@ export async function sendEmailVisitorMessage(
       author,
       actor,
       contentJson,
-      {
-        maxContentLength: fitted.maxLength,
-        emailReply: fitted.metadata?.emailBodyCut ? undefined : emailReply,
-      }
+      { maxContentLength: fitted.maxLength }
     )
   )
 }

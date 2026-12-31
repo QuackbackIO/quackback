@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: jūsu ziņa uzņēmumam {workspace}",
   "email.conversation.ackBody": "Mēs saņēmām jūsu e-pastu un drīz atbildēsim.",
   "email.conversation.memberReason": "Šo e-pastu saņemat, jo jums ir dalība šajā darbvietā.",
+  "email.conversation.replyOnline": "Atbildēt sarunā",
   "email.conversation.replyReason": "Šo e-pastu saņemat, jo jums ir atvērta saruna ar šo komandu.",
   "email.conversation.messageReason": "Šo e-pastu saņemat, jo {workspace} jums nosūtīja ziņu.",
   "email.csat.heading": "Kā mums veicās?",

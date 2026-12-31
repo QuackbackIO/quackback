@@ -41,7 +41,6 @@ import {
 } from '@/lib/server/db'
 import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import {
-  emailBlockReply,
   isSurveyTap,
   resolveBlockReply,
   type VisitorReplyContent,
@@ -284,67 +283,20 @@ export async function resolveVisitorBlockReply(
 
   if (blockMessage?.conversationId !== conversationId) return null
   const ratingTap = isSurveyTap(input, message)
-  const answered = !ratingTap && (await blockAnswered(db, conversationId, input.inReplyToMessageId))
-  const answer = resolveBlockReply(blockMessage, answered, input)
+  const [alreadyAnswered] = ratingTap
+    ? []
+    : await db
+        .select({ id: conversationMessages.id })
+        .from(conversationMessages)
+        .where(
+          and(
+            eq(conversationMessages.conversationId, conversationId),
+            sql`${conversationMessages.metadata}->'blockReply'->>'inReplyToMessageId' = ${input.inReplyToMessageId}`
+          )
+        )
+        .limit(1)
+  const answer = resolveBlockReply(blockMessage, !!alreadyAnswered, input)
   return ratingTap && answer ? { ...answer, ratingTap: true } : answer
-}
-
-/** Under the visitor write lock, bind mail to the exact question sent to
- * this customer. A reply to an older email stays ordinary conversation. */
-async function resolveEmailAnswer(
-  tx: Transaction,
-  conversationId: ConversationId,
-  text: string,
-  parent?: string
-) {
-  const { findWaitingCustomerFacingRun } = await import('../workflows/dispatcher.guards')
-  const run = await findWaitingCustomerFacingRun(conversationId, undefined, tx)
-  if (!run) return null
-  const { readCursor } = await import('../workflows/workflow-wait-queue')
-  const cursor = readCursor(run)
-  if (cursor.waitKind !== 'input' || !cursor.blockMessageId || cursor.blockKind === 'csat')
-    return null
-  const [prompt] = await tx
-    .select({
-      id: conversationMessages.id,
-      metadata: conversationMessages.metadata,
-      senderType: conversationMessages.senderType,
-      emailId: sql<string | null>`${conversationMessages.metadata}->>'workflowEmailId'`,
-    })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.id, cursor.blockMessageId as ConversationMessageId),
-        eq(conversationMessages.conversationId, conversationId),
-        isNull(conversationMessages.deletedAt)
-      )
-    )
-  if (!prompt || prompt.emailId === null || prompt.metadata?.block?.runId !== run.id) return null
-  if (parent && prompt.emailId) {
-    const { storedFormsOf } = await import('./conversation.email-store')
-    if (!storedFormsOf(parent).includes(prompt.emailId.toLowerCase())) return null
-  }
-  const input = emailBlockReply(prompt, text)
-  if (!input) return null
-  return resolveBlockReply(prompt, await blockAnswered(tx, conversationId, prompt.id), input)
-}
-
-async function blockAnswered(
-  executor: typeof db | Transaction,
-  conversationId: ConversationId,
-  promptId: string
-) {
-  const [answer] = await executor
-    .select({ id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        sql`${conversationMessages.metadata}->'blockReply'->>'inReplyToMessageId' = ${promptId}`
-      )
-    )
-    .limit(1)
-  return !!answer
 }
 
 /** The first tap wins even if two devices saw an unanswered survey.
@@ -377,7 +329,7 @@ async function savedSurveyReply(tx: Transaction, conversationId: ConversationId,
  * confirmed. Read from the account, never from what the caller passed, so no
  * channel can vouch for an address on the visitor's behalf.
  */
-async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
+export async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
   try {
     const [row] = await db
       .select({ email: user.email, emailVerified: user.emailVerified, type: principal.type })
@@ -409,7 +361,6 @@ export async function sendVisitorMessage(
      *  the caller is the inbound email path, whose bound is its own. Never
      *  read from the request: only server code names another limit. */
     maxContentLength?: number
-    emailReply?: { parent?: string }
   } = {}
 ): Promise<SendVisitorMessageResult> {
   // Defense in depth: every visitor-ingress channel funnels through here, so a
@@ -528,7 +479,6 @@ export async function sendVisitorMessage(
       }
     }
     let conversation: Conversation
-    let emailAnswer: ResolvedBlockReply | null = null
     if (input.conversationId) {
       // Lock before the message FK pins its author. Removal may already
       // own this chat and need an exclusive lock to delete the author.
@@ -598,13 +548,6 @@ export async function sendVisitorMessage(
       }
       priorStatus = conversation.status
       heldInSpam = isHeldInSpam(conversation)
-      if (
-        !heldInSpam &&
-        opts.emailReply &&
-        conversation.visitorPrincipalId === author.principalId
-      ) {
-        emailAnswer = await resolveEmailAnswer(tx, conversation.id, content, opts.emailReply.parent)
-      }
     } else {
       const start = canStartConversation(actor)
       if (!start.allowed) throw new ForbiddenError('FORBIDDEN', start.reason)
@@ -647,7 +590,7 @@ export async function sendVisitorMessage(
         content,
         contentJson: safeContentJson,
         attachments: attachments.length > 0 ? attachments : null,
-        metadata: emailAnswer ? { ...messageMetadata, ...emailAnswer.metadata } : messageMetadata,
+        metadata: messageMetadata,
       })
       .returning()
     await linkFilesToMessage(tx, attachments, message!.id)
@@ -668,7 +611,7 @@ export async function sendVisitorMessage(
         ? 'closed'
         : applyVisitorReopenStatus(
             conversation.status,
-            !!resolvedBlockReply || !!emailAnswer,
+            !!resolvedBlockReply,
             getChannelDescriptor(conversation.channel)?.reopenOnReply ?? 'always'
           )
     const rating =
@@ -3319,7 +3262,11 @@ interface AppendAssistantReplyOpts {
   beforeWrite?: (current: Conversation) => void
   waiting: boolean
   /** A queued workflow advances past the reply in this same transaction. */
-  onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  onInserted?: (
+    tx: Transaction,
+    messageId: ConversationMessageId,
+    current: Conversation
+  ) => Promise<void>
   /** Runs once the insert commits, before the fallible realtime updates. */
   onCommitted?: () => void
   onlyIf?: (tx: Transaction) => Promise<boolean>
@@ -3442,7 +3389,7 @@ export async function appendAssistantReply(
         collect
       )
     )
-    await opts.onInserted?.(tx, message.id)
+    await opts.onInserted?.(tx, message.id, updated)
     return { conversation: updated, message }
   })
   if (!txResult) return null

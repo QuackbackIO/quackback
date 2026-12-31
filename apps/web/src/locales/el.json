@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: το μήνυμά σας προς το {workspace}",
   "email.conversation.ackBody": "Λάβαμε το email σας και θα σας απαντήσουμε σύντομα.",
   "email.conversation.memberReason": "Λαμβάνετε αυτό το email επειδή είστε μέλος αυτού του χώρου εργασίας.",
+  "email.conversation.replyOnline": "Απαντήστε στη συνομιλία",
   "email.conversation.replyReason": "Λαμβάνετε αυτό το email επειδή έχετε μια ανοιχτή συνομιλία με αυτή την ομάδα.",
   "email.conversation.messageReason": "Λαμβάνετε αυτό το email επειδή ο χώρος εργασίας {workspace} σάς έστειλε μήνυμα.",
   "email.csat.heading": "Πώς τα πήγαμε;",

@@ -54,48 +54,6 @@ export async function assertAutoAckRate(senderEmail: string): Promise<boolean> {
   return true
 }
 
-/** Opening a thread queues two independent triggers. Let them finish before
- * sending a generic receipt. If dispatch stalls, skip the best-effort receipt
- * rather than race a later workflow reply. The ingest does not await this. */
-async function workflowHandlesOpening(conversationId: ConversationId) {
-  const { isEmailPurposeOn } = await import('../settings/settings.email-switches')
-  if (!(await isEmailPurposeOn('support.workflow_message'))) return false
-  const { db, eq, and, events, conversationMessages, sql, workflows } =
-    await import('@/lib/server/db')
-  const opening = await db
-    .select({ id: events.eventId })
-    .from(events)
-    .where(
-      and(
-        eq(events.entityId, conversationId),
-        sql`exists (select 1 from ${workflows} where ${workflows.status} = 'live'
-          and ${workflows.deletedAt} is null and ${workflows.triggerType} = ${events.type})`,
-        sql`(${events.type} = 'conversation.created' or (${events.type} = 'message.created' and ${events.payload}->>'isFirstMessage' = 'true'))`
-      )
-    )
-  if (opening.length) {
-    const { pendingWorkflowEvents } = await import('../workflows/workflow-assistant-turn')
-    let pending = opening.map((row) => row.id)
-    for (let attempt = 0; pending.length; attempt++) {
-      pending = await pendingWorkflowEvents(db, pending)
-      if (!pending.length) break
-      if (attempt >= 18) return true
-      await new Promise((resolve) => setTimeout(resolve, Math.min(150 * 2 ** attempt, 2000)))
-    }
-  }
-  const [reply] = await db
-    .select({ id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        sql`${conversationMessages.metadata} #>> '{block,kind}' <> 'csat'`
-      )
-    )
-    .limit(1)
-  return !!reply
-}
-
 export async function maybeSendColdInboundAck(opts: {
   parsed: ParsedInboundEmail
   conversationId: ConversationId
@@ -116,8 +74,6 @@ export async function maybeSendColdInboundAck(opts: {
 
   const sender = normalizeSenderAddress(opts.parsed.from)
   if (!sender) return 'no_sender'
-  if (opts.senderPrincipalId && (await workflowHandlesOpening(opts.conversationId)))
-    return 'skipped'
   if (!(await assertAutoAckRate(sender))) {
     log.info({ reason: 'rate_capped' }, 'auto-ack suppressed')
     return 'rate_capped'

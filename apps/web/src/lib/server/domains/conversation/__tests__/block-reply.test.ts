@@ -6,12 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ConversationMessageId } from '@quackback/ids'
 import { CSAT_FACES } from '@/lib/shared/db-types'
-import {
-  emailBlockReply,
-  isSurveyTap,
-  resolveBlockReply,
-  type BlockMessageRef,
-} from '../block-reply'
+import { isSurveyTap, resolveBlockReply, type BlockMessageRef } from '../block-reply'
 
 const blockId = 'conversation_msg_block1' as ConversationMessageId
 
@@ -362,34 +357,5 @@ describe('a rating receipt only covers the face itself', () => {
         { content }
       )
     ).toBe(false)
-  })
-})
-
-describe('an email answer to a waiting question', () => {
-  function answer(message: BlockMessageRef, text: string) {
-    const input = emailBlockReply(message, text)
-    return input && resolveBlockReply(message, false, input)?.metadata.blockReply
-  }
-
-  it('uses the label the customer saw and saves its key or id', () => {
-    expect(answer(buttonsBlock(), '  “YES please!” ')).toMatchObject({ buttonKey: 'yes' })
-    expect(answer(collectBlock('select'), '  (BILLING). ')).toMatchObject({ value: 'opt_1' })
-  })
-  it('keeps ambiguous labels, prefixes, keys and ratings as ordinary mail', () => {
-    const message = buttonsBlock()
-    const block = message.metadata?.block
-    if (block?.kind === 'buttons') block.options.push({ key: 'again', label: 'Yes please!' })
-    expect(answer(message, 'yes please')).toBeNull()
-    expect(answer(buttonsBlock(), 'Yes')).toBeNull()
-    expect(answer(collectBlock('select'), 'opt_1')).toBeNull()
-    expect(answer(csatBlock(), '5')).toBeNull()
-  })
-  it('leaves type conversion and rejection to the block validator', () => {
-    expect(answer(collectReplyBlock(), 'A\nB')).toMatchObject({ value: 'A\nB' })
-    expect(answer(collectBlock(), ' a value ')).toMatchObject({ value: 'a value' })
-    expect(answer(collectBlock('number'), '42')).toMatchObject({ value: 42 })
-    expect(answer(collectBlock('number'), '42 seats')).toBeFalsy()
-    expect(answer(collectBlock('date'), '2026-08-12')).toMatchObject({ value: '2026-08-12' })
-    expect(answer(collectBlock('date'), 'later')).toBeFalsy()
   })
 })

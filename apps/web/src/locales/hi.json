@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace} को भेजा गया आपका मैसेज",
   "email.conversation.ackBody": "हमें आपका ईमेल मिल गया है। हम जल्द ही आपसे संपर्क करेंगे।",
   "email.conversation.memberReason": "आपको यह ईमेल इसलिए मिला है क्योंकि आप इस वर्कस्पेस के सदस्य हैं।",
+  "email.conversation.replyOnline": "बातचीत में जवाब दें",
   "email.conversation.replyReason": "आपको यह ईमेल इसलिए मिला है क्योंकि इस टीम के साथ आपकी एक खुली बातचीत है।",
   "email.conversation.messageReason": "आपको यह ईमेल इसलिए मिला है क्योंकि {workspace} ने आपको मैसेज भेजा है।",
   "email.csat.heading": "हमारी सेवा कैसी रही?",

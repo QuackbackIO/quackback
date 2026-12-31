@@ -789,10 +789,7 @@ async function ingestConversationReply(
     actor,
     contentJson,
     htmlCutOf(plainText, media, converted),
-    delivery,
-    plainText || converted?.text
-      ? { parent: parsed.inReplyTo ?? parsed.references.at(-1) }
-      : undefined
+    delivery
   )
 
   return { status: 'ingested', conversationId }

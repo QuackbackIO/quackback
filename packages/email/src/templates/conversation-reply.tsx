@@ -21,6 +21,7 @@ export interface ConversationReplyEmailProps {
   teamName?: string
   /** Portal or widget deep link; omitted when the visitor has no web surface. */
   viewUrl?: string
+  viewLabel?: string
   quotedPrevious?: {
     date: Date | string
     name: string
@@ -95,6 +96,7 @@ export function ConversationReplyEmail({
   agentName,
   teamName,
   viewUrl,
+  viewLabel,
   quotedPrevious,
   logoUrl,
   i18n = ENGLISH_EMAIL,
@@ -128,7 +130,7 @@ export function ConversationReplyEmail({
           <>
             {' · '}
             <BrandLink href={viewUrl} style={footerLink}>
-              {t(M.viewOnline)}
+              {viewLabel ?? t(M.viewOnline)}
             </BrandLink>
           </>
         ) : null}

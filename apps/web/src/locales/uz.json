@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace} jamoasiga xabaringiz",
   "email.conversation.ackBody": "Xatingizni oldik va tez orada javob beramiz.",
   "email.conversation.memberReason": "Bu xatni ushbu ish maydoni aʼzosi boʻlganingiz sababli oldingiz.",
+  "email.conversation.replyOnline": "Suhbatda javob berish",
   "email.conversation.replyReason": "Bu xatni ushbu jamoa bilan ochiq suhbatingiz borligi sababli oldingiz.",
   "email.conversation.messageReason": "Bu xatni {workspace} sizga xabar yuborgani sababli oldingiz.",
   "email.csat.heading": "Xizmatimizni qanday baholaysiz?",

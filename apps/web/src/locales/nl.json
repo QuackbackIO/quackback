@@ -2003,6 +2003,7 @@
   "email.conversation.ackSubject": "Re: je bericht aan {workspace}",
   "email.conversation.ackBody": "We hebben je e-mail ontvangen en nemen snel contact met je op.",
   "email.conversation.memberReason": "Je ontvangt dit omdat je lid bent van deze Werkruimte.",
+  "email.conversation.replyOnline": "Reageren in het gesprek",
   "email.conversation.replyReason": "Je ontvangt dit omdat je een open Gesprek hebt met dit team.",
   "email.conversation.messageReason": "Je ontvangt dit omdat {workspace} je een bericht heeft gestuurd.",
   "email.csat.heading": "Hoe hebben we het gedaan?",

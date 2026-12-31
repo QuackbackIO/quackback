@@ -42,18 +42,18 @@ const day = 86400
 // without a job. A job-owned event and its delivery job commit together.
 // The hook is enqueued before the outbox job finishes, and the workflow
 // job before the hook finishes. Read all three stages in one snapshot.
-export async function pendingWorkflowEvents(tx: Pick<Transaction, 'select'>, pending: string[]) {
+async function pendingEvents(tx: Transaction, prior: Turn) {
   const relay = await tx
     .select({ id: events.eventId })
     .from(events)
     .where(
       and(
-        inArray(events.eventId, pending),
+        inArray(events.eventId, prior.pending),
         eq(events.dispatchOwner, 'relay'),
         sql`${events.publishedAt} is null`
       )
     )
-  const keys = pending.map(
+  const keys = prior.pending.map(
     (id) =>
       [
         'event-dispatch:' + id,
@@ -73,7 +73,7 @@ export async function pendingWorkflowEvents(tx: Pick<Transaction, 'select'>, pen
   // Trust the furthest delivery. Its parent can still look 'running'
   // if the worker died after enqueueing the child but before acknowledgement.
   const status = new Map(jobs.map(({ key, status }) => [key, status]))
-  return pending.filter((id, i) => {
+  return prior.pending.filter((id, i) => {
     if (relay.some((row) => row.id === id)) return true
     const [dispatch, hook, workflow] = keys[i]!
     const latest = status.get(workflow) ?? status.get(hook) ?? status.get(dispatch)
@@ -115,7 +115,7 @@ export async function deferAutomaticTurn(
 
   // A second question must not forget the first one's pending menu.
   const prior = await kvGet<Turn>(key(chat), { executor: tx })
-  const pending = prior?.pending.length ? await pendingWorkflowEvents(tx, prior.pending) : []
+  const pending = prior?.pending.length ? await pendingEvents(tx, prior) : []
   const step = prior?.step && (await pinnedStep(tx, chat, prior.step)) ? prior.step : undefined
   pending.push(eventId)
   if (openingId) pending.push(openingId)
@@ -221,7 +221,7 @@ async function prepareTurn(job: ClaimedJob, chat: ConversationId) {
       throw new Error(
         'Assistant turn may already have started. Check the conversation before replying.'
       )
-    if ((await pendingWorkflowEvents(tx, turn.pending)).length) {
+    if ((await pendingEvents(tx, turn)).length) {
       // Do not hold a worker while waiting, or compete with other
       // conversations if the workspace is backed up. Retrying this job
       // cannot create two successors.

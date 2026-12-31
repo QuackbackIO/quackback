@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace}へのお問い合わせ",
   "email.conversation.ackBody": "メールを受け取りました。追ってご連絡いたします。",
   "email.conversation.memberReason": "このワークスペースのメンバーであるため、このメールをお送りしています。",
+  "email.conversation.replyOnline": "会話で返信する",
   "email.conversation.replyReason": "このチームとの会話がオープンになっているため、このメールをお送りしています。",
   "email.conversation.messageReason": "{workspace}からメッセージが届いたため、このメールをお送りしています。",
   "email.csat.heading": "対応はいかがでしたか？",

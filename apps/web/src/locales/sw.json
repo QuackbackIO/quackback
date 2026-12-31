@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: ujumbe wako kwa {workspace}",
   "email.conversation.ackBody": "Tumepokea barua pepe yako na tutakujibu hivi karibuni.",
   "email.conversation.memberReason": "Unapokea ujumbe huu kwa sababu wewe ni mwanachama wa eneo hili la kazi.",
+  "email.conversation.replyOnline": "Jibu kwenye mazungumzo",
   "email.conversation.replyReason": "Unapokea ujumbe huu kwa sababu una mazungumzo yaliyo wazi na timu hii.",
   "email.conversation.messageReason": "Unapokea ujumbe huu kwa sababu {workspace} imekutumia ujumbe.",
   "email.csat.heading": "Tumefanyaje?",

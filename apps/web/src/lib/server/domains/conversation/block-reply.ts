@@ -155,24 +155,3 @@ export function resolveBlockReply(
     }
   }
 }
-
-/** Turn the customer's words into the same input the widget submits.
- * Two options can read alike after translation or punctuation removal. */
-export function emailBlockReply(message: BlockMessageRef, text: string): BlockReplyInput | null {
-  const block = message.metadata?.block
-  const inReplyToMessageId = message.id
-  if (!block?.waiting || !text.trim()) return null
-  if (block.kind === 'collectReply' || (block.kind === 'collect' && block.fieldType !== 'select'))
-    return { kind: block.kind, inReplyToMessageId, value: text }
-  if (block.kind !== 'buttons' && block.kind !== 'collect') return null
-
-  const normalize = (value: string) => value.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '').toLowerCase()
-  const label = normalize(text)
-  if (!label) return null
-  const matches = block.options?.filter((option) => normalize(option.label) === label)
-  if (matches?.length !== 1) return null
-  const option = matches[0]!
-  return 'key' in option
-    ? { kind: 'buttons', inReplyToMessageId, buttonKey: option.key }
-    : { kind: 'collect', inReplyToMessageId, value: option.id }
-}

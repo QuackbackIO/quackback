@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: üzeneted a(z) {workspace} csapatának",
   "email.conversation.ackBody": "Megkaptuk az e-mailedet, hamarosan válaszolunk.",
   "email.conversation.memberReason": "Azért kapod ezt, mert tagja vagy ennek a munkaterületnek.",
+  "email.conversation.replyOnline": "Válasz a beszélgetésben",
   "email.conversation.replyReason": "Azért kapod ezt, mert nyitott beszélgetésed van ezzel a csapattal.",
   "email.conversation.messageReason": "Azért kapod ezt, mert a(z) {workspace} munkaterület üzenetet küldött neked.",
   "email.csat.heading": "Hogy teljesítettünk?",

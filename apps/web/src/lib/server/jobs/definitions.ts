@@ -1041,6 +1041,16 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'workflow-email',
+    concurrency: 4,
+    maxAttempts: 10,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-email-queue').then((m) => m.runWorkflowEmail),
+  },
+  {
     // Provider latency must not block the serial workflow dispatcher. Do
     // not repeat an unconfirmed model request after losing a worker.
     name: 'workflow-assistant-turn',
@@ -1239,7 +1249,7 @@ function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   // Respect existing operator pauses when work moves to a dedicated queue.
   const extra = []
   if (result.paused.has('workflow-dispatch'))
-    extra.push('workflow-sla-warning', 'workflow-assistant-turn')
+    extra.push('workflow-sla-warning', 'workflow-assistant-turn', 'workflow-email')
   if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
   if (!extra.length) return result
   const paused = new Set(result.paused)

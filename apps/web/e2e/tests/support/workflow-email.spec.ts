@@ -1,3 +1,5 @@
+import { fromUuid } from '@quackback/ids'
+import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import {
   attributeOf,
@@ -6,7 +8,6 @@ import {
   emailConversation,
   identifiedWidgetConversation,
   markerChain,
-  runEventKinds,
   waitForRun,
   withWorkflows,
 } from '../../support/automation'
@@ -24,32 +25,47 @@ import { fnOk } from '../../support/sla-csat'
 
 test.describe.configure({ timeout: 120_000 })
 
+async function deliverNow(runUuid: string) {
+  const sql = supportDb()
+  const rows = await sql`UPDATE job_queue SET run_at = now()
+    WHERE queue = 'workflow-email' AND status = 'pending'
+    AND payload ->> 'runId' = ${fromUuid('workflow_run', runUuid)} RETURNING job_id`
+  expect(rows).toHaveLength(1)
+  await pollFor('workflow email job to finish', async () => {
+    const [row] = await sql`SELECT status FROM job_queue WHERE job_id = ${rows[0].job_id}`
+    return row.status === 'succeeded' ? true : null
+  })
+}
+
 test(
   'workflow messages reach the mailbox only after the customer leaves Messenger',
   { tag: '@core' },
   async ({ browser, playwright, newTeammate, marker, customerEmail }) => {
     const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
     const context = await browser.newContext()
+    const page = await context.newPage()
+    // The first message can start the workflow before the stream has a conversation id.
+    let connect!: () => void
+    const ready = new Promise<void>((resolve) => {
+      connect = resolve
+    })
+    await page.route('**/api/chat/stream?**', async (route) => {
+      await ready
+      await route.continue()
+    })
     try {
-      const { widget, conversationId } = await identifiedWidgetConversation(
-        await context.newPage(),
-        { id: marker, email: customerEmail, name: 'Visitor' },
-        marker
-      )
-      const visitor = await principalForUserEmail(customerEmail)
-      await waitForVisitorPresence(visitor, true)
       await withWorkflows(
         [
           {
             name: 'Directions ' + marker,
             class: 'customer_facing',
             live: true,
-            triggerType: 'conversation.priority_changed',
+            triggerType: 'conversation.created',
             triggerSettings: {
               audience: {
                 field: 'person.email',
                 op: 'eq',
-                value: 'unused-' + marker + '@example.test',
+                value: customerEmail,
               },
             },
             graph: {
@@ -66,8 +82,17 @@ test(
           },
         ],
         async ([workflowId]) => {
-          await fnOk(admin, 'runWorkflowManuallyFn', { workflowId, conversationId })
-          await waitForRun(conversationId, workflowId, 'done')
+          const { widget, conversationId } = await identifiedWidgetConversation(
+            page,
+            { id: marker, email: customerEmail, name: 'Visitor' },
+            marker
+          )
+          const visitor = await principalForUserEmail(customerEmail)
+          const run = await waitForRun(conversationId, workflowId, 'done')
+          await waitForVisitorPresence(visitor, false)
+          connect()
+          await waitForVisitorPresence(visitor, true)
+          await deliverNow(run.id)
           await expect(widget.getByText('Where to? ' + marker)).toBeVisible()
           expect(await mailTo(customerEmail)).toHaveLength(0)
           await context.close()
@@ -77,7 +102,7 @@ test(
             subject: 'Travel ' + marker,
           })
           await fnOk(admin, 'runWorkflowManuallyFn', { workflowId, conversationId: offline.id })
-          await waitForRun(offline.id, workflowId, 'done')
+          await deliverNow((await waitForRun(offline.id, workflowId, 'done')).id)
           const mail = await waitForMailMatching({ to: customerEmail, body: 'Where to? ' + marker })
           expect(mailText(mail)).toMatch(/Welcome .*Where to\?/)
           expect(mail.HTML).toContain(offline.id)
@@ -85,6 +110,7 @@ test(
         }
       )
     } finally {
+      connect()
       await context.close()
       await admin.dispose()
     }
@@ -92,7 +118,7 @@ test(
 )
 
 test(
-  'a customer answers the current workflow question by email',
+  'an email customer gets the question and their reply reaches the team',
   { tag: '@core' },
   async ({ request, customerEmail, marker }) => {
     const key = await createAttributeDefinition({
@@ -118,6 +144,8 @@ test(
         const chat = await emailConversation(request, customerEmail, 'Travel ' + marker)
         await waitForRun(chat, workflowId, 'waiting')
         const question = await waitForMailMatching({ to: customerEmail, body: prompt })
+        expect(question.HTML).toContain(chat)
+        expect(mailText(question)).toContain('Reply to this email')
         const headers = await getMailHeaders(question.ID)
         expect(header(headers, 'Auto-Submitted')).toBe('auto-replied')
         expect(header(headers, 'Message-ID')).toBeTruthy()
@@ -129,12 +157,8 @@ test(
           text: 'Hilltop\n-- \nVisitor\nOn Tuesday someone wrote:\n> ' + prompt,
         })
         expect(reply.status).toBe('ingested')
-        const run = await waitForRun(chat, workflowId, 'done')
-        await waitForMailMatching({ to: customerEmail, body: 'Safe travels ' + marker })
-        expect(await attributeOf(chat, key)).toMatchObject({ v: 'Hilltop', src: 'customer' })
-        expect(
-          (await runEventKinds(run.id)).filter((kind) => kind === 'block_engaged')
-        ).toHaveLength(1)
+        await waitForRun(chat, workflowId, 'interrupted')
+        expect(await attributeOf(chat, key)).toBeUndefined()
       }
     )
   }

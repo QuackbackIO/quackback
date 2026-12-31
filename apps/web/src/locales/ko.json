@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace}에 보낸 메시지",
   "email.conversation.ackBody": "이메일을 잘 받았어요. 곧 답장드릴게요.",
   "email.conversation.memberReason": "이 워크스페이스의 멤버라서 이 이메일을 받았어요.",
+  "email.conversation.replyOnline": "대화에서 답장하기",
   "email.conversation.replyReason": "이 팀과 진행 중인 대화가 있어서 이 이메일을 받았어요.",
   "email.conversation.messageReason": "{workspace}에서 메시지를 보내서 이 이메일을 받았어요.",
   "email.csat.heading": "저희 응대는 어떠셨나요?",

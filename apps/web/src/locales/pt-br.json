@@ -2003,6 +2003,7 @@
   "email.conversation.ackSubject": "Re: sua mensagem para {workspace}",
   "email.conversation.ackBody": "Recebemos seu email e responderemos em breve.",
   "email.conversation.memberReason": "Você está recebendo este e-mail porque é membro deste espaço.",
+  "email.conversation.replyOnline": "Responder na conversa",
   "email.conversation.replyReason": "Você está recebendo este e-mail porque tem uma Conversa aberta com esta equipe.",
   "email.conversation.messageReason": "Você está recebendo este e-mail porque {workspace} enviou uma mensagem para você.",
   "email.csat.heading": "Como nos saímos?",

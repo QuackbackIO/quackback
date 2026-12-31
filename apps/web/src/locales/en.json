@@ -2035,6 +2035,7 @@
   "email.conversation.personReplied": "{name} replied to your conversation with {workspace}.",
   "email.conversation.personSent": "{name} from {workspace} sent you a message.",
   "email.conversation.view": "View conversation",
+  "email.conversation.replyOnline": "Reply in the conversation",
   "email.conversation.replyReason": "You're receiving this because you have an open conversation with this team.",
   "email.conversation.messageReason": "You're receiving this because {workspace} sent you a message.",
   "email.conversation.agentFrom": "{name} from {workspace}",

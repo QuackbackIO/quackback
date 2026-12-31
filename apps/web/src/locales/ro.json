@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: mesajul dvs. către {workspace}",
   "email.conversation.ackBody": "Am primit e-mailul dvs. și vă vom răspunde în curând.",
   "email.conversation.memberReason": "Primiți acest e-mail deoarece faceți parte din echipa acestui spațiu de lucru.",
+  "email.conversation.replyOnline": "Răspunde în conversație",
   "email.conversation.replyReason": "Primiți acest e-mail deoarece aveți o conversație deschisă cu această echipă.",
   "email.conversation.messageReason": "Primiți acest e-mail deoarece echipa {workspace} v-a trimis un mesaj.",
   "email.csat.heading": "Cum ne-am descurcat?",

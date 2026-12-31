@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace} کو آپ کا پیغام",
   "email.conversation.ackBody": "ہمیں آپ کی ای میل مل گئی ہے اور ہم جلد آپ سے رابطہ کریں گے۔",
   "email.conversation.memberReason": "آپ کو یہ ای میل اس لیے موصول ہو رہی ہے کہ آپ اس ورک اسپیس کے رکن ہیں۔",
+  "email.conversation.replyOnline": "گفتگو میں جواب دیں",
   "email.conversation.replyReason": "آپ کو یہ ای میل اس لیے موصول ہو رہی ہے کہ اس ٹیم کے ساتھ آپ کی ایک کھلی گفتگو ہے۔",
   "email.conversation.messageReason": "آپ کو یہ ای میل اس لیے موصول ہو رہی ہے کہ {workspace} نے آپ کو پیغام بھیجا ہے۔",
   "email.csat.heading": "ہماری کارکردگی کیسی رہی؟",

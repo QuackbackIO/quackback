@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: sinu sõnum meeskonnale {workspace}",
   "email.conversation.ackBody": "Saime sinu e-kirja kätte ja vastame peagi.",
   "email.conversation.memberReason": "Saad selle e-kirja, sest oled selle tööruumi liige.",
+  "email.conversation.replyOnline": "Vasta vestluses",
   "email.conversation.replyReason": "Saad selle e-kirja, sest sul on selle meeskonnaga avatud vestlus.",
   "email.conversation.messageReason": "Saad selle e-kirja, sest tööruum {workspace} saatis sulle sõnumi.",
   "email.csat.heading": "Kuidas meil läks?",

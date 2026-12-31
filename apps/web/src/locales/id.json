@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: pesan Anda untuk {workspace}",
   "email.conversation.ackBody": "Kami sudah menerima email Anda dan akan segera membalasnya.",
   "email.conversation.memberReason": "Anda menerima email ini karena merupakan anggota ruang kerja ini.",
+  "email.conversation.replyOnline": "Balas di percakapan",
   "email.conversation.replyReason": "Anda menerima email ini karena memiliki percakapan terbuka dengan tim ini.",
   "email.conversation.messageReason": "Anda menerima email ini karena {workspace} mengirim pesan kepada Anda.",
   "email.csat.heading": "Bagaimana layanan kami?",

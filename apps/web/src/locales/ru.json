@@ -2003,6 +2003,7 @@
   "email.conversation.ackSubject": "Re: ваше сообщение для {workspace}",
   "email.conversation.ackBody": "Мы получили ваше письмо и скоро ответим.",
   "email.conversation.memberReason": "Вы получили это письмо, потому что состоите в этом пространстве.",
+  "email.conversation.replyOnline": "Ответить в переписке",
   "email.conversation.replyReason": "Вы получили это письмо, потому что у вас открыта переписка с этой командой.",
   "email.conversation.messageReason": "Вы получили это письмо, потому что {workspace} отправило вам сообщение.",
   "email.csat.heading": "Как мы справились?",

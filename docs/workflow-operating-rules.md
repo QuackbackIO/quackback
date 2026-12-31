@@ -2,11 +2,11 @@
 
 ## When do customers get email?
 
-**Workflow messages** is on by default in email settings. Customers get one email for steps posted together if they use email or have left the chat. An opening workflow message takes the place of the automatic receipt. Rating requests keep their own rules.
+**Workflow messages** is on by default. Steps posted together share one email. Email customers get it after a few seconds. Messenger customers get it after about a minute if they have left and the messages are still unread. The automatic receipt is off by default and can arrive alongside the workflow email.
 
-The customer can reply to the current question by email. For a choice, send just one option label. For a field, send a valid value. Other replies interrupt the wait. Use the conversation link to fill out a ticket form.
+Use the conversation link to answer a question or fill in a form. Replying by email reaches the team and interrupts the wait. Rating requests keep their own rules.
 
-A restart can leave a message in the conversation without an email. Recovery skips messages already posted.
+A crash during delivery can lose an email. We skip repeat attempts for that address to avoid duplicates.
 
 ## When does a step get skipped?
 

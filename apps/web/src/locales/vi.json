@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: tin nhắn của bạn gửi {workspace}",
   "email.conversation.ackBody": "Chúng tôi đã nhận được email của bạn và sẽ sớm phản hồi.",
   "email.conversation.memberReason": "Bạn nhận được email này vì là thành viên của không gian làm việc này.",
+  "email.conversation.replyOnline": "Trả lời trong cuộc trò chuyện",
   "email.conversation.replyReason": "Bạn nhận được email này vì đang có cuộc trò chuyện đang mở với nhóm này.",
   "email.conversation.messageReason": "Bạn nhận được email này vì {workspace} đã gửi tin nhắn cho bạn.",
   "email.csat.heading": "Bạn thấy chúng tôi hỗ trợ thế nào?",

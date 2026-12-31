@@ -25,6 +25,8 @@ import {
   eq,
   inArray,
   sql,
+  or,
+  gt,
   desc,
   and,
   isNull,
@@ -38,13 +40,14 @@ import {
   senderFrom,
   resolveConversationSender,
 } from '@/lib/server/domains/channel-accounts/sender-resolver'
-import { randomUUID } from 'node:crypto'
+import { incrementRateBucket, kvSetNx } from '@/lib/server/kv/pg-kv'
+import { createHash, randomUUID } from 'node:crypto'
 import { agentReplyDisplayName, assembleOutboundThreading } from '@quackback/email'
 import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import type { EmailAttachment } from '@quackback/email'
 import { getChannelDescriptor } from '@/lib/shared/channels'
-import { requireChannelAdapter, type AgentMessageDeliveryCtx } from '@/lib/server/domains/channels'
+import { requireChannelAdapter } from '@/lib/server/domains/channels'
 import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
@@ -68,6 +71,7 @@ import {
   inboundReplyToAddress,
   isEmailInboundConfigured,
   mintOutboundMessageId,
+  ownEmailDomains,
 } from './conversation.email-channel'
 import { currentMailSlug } from './conversation.mail-slug'
 import {
@@ -519,7 +523,7 @@ export async function sendVisitorConversationEmail(opts: {
   direction: 'agent_reply' | 'agent_started'
   /** See AgentMessageDeliveryCtx.offlineCopy. */
   offlineCopy?: boolean
-  workflow?: AgentMessageDeliveryCtx['workflow']
+  workflowBatch?: string
   senderName: string
   /** `senderName` is the support team's, not a person's: the From and the
    *  copy speak as the team, with no "X from" in front. */
@@ -532,15 +536,6 @@ export async function sendVisitorConversationEmail(opts: {
   channel?: Conversation['channel']
   attachments?: ConversationAttachment[]
 }): Promise<void> {
-  if (opts.workflow) {
-    const { getsAutomatedEmail } = await import('../principals/blocking')
-    const { hasPausedAllEmail } = await import('../subscriptions/subscription.service')
-    if (
-      !(await getsAutomatedEmail(opts.visitorPrincipalId)) ||
-      (await hasPausedAllEmail(opts.visitorPrincipalId))
-    )
-      return
-  }
   const delivery = await conversationTestDelivery(opts.conversationId)
   if (
     delivery.test &&
@@ -549,6 +544,34 @@ export async function sendVisitorConversationEmail(opts: {
       (opts.channel && opts.channel !== 'email' && opts.channel !== 'messenger'))
   )
     return
+  let useConversationSubject = true
+  let key: string | undefined
+  if (opts.workflowBatch) {
+    const { getsAutomatedEmail } = await import('../principals/blocking')
+    const { hasPausedAllEmail } = await import('../subscriptions/subscription.service')
+    if (
+      !(await getsAutomatedEmail(opts.visitorPrincipalId)) ||
+      (await hasPausedAllEmail(opts.visitorPrincipalId))
+    )
+      return
+    const address = opts.recipient.trim().toLowerCase()
+    const { confirmedAccountEmail } = await import('./conversation.service')
+    useConversationSubject = (await confirmedAccountEmail(opts.visitorPrincipalId)) === address
+
+    // Claim before contacting the provider. Losing a send after this point
+    // is preferable to sending twice, even across overlapping leases.
+    key = opts.workflowBatch + ':' + address
+    const digest = createHash('sha256').update(address).digest('hex')
+    if (!(await kvSetNx(opts.workflowBatch + ':' + digest, true, 86_400))) return
+    const { count } = await incrementRateBucket({
+      key: 'workflow-email:' + digest,
+      windowSeconds: 3600,
+    })
+    if (count > (useConversationSubject ? 20 : 3)) {
+      log.info({ conversation_id: opts.conversationId }, 'workflow email rate capped')
+      return
+    }
+  }
   // Only advertise a reply address we can actually receive on, so a visitor's
   // email reply threads back into this conversation (inbound email channel).
   // The mail slug is what makes an address routable on a shared inbound domain;
@@ -564,7 +587,7 @@ export async function sendVisitorConversationEmail(opts: {
   const correspondence = descriptor?.surface === 'theirs'
   // The previous row can be part of this same batch.
   const quotedPrevious =
-    correspondence && !opts.workflow
+    correspondence && !opts.workflowBatch
       ? ((await loadQuotedPreviousMessage(opts.conversationId)) ?? undefined)
       : undefined
   // Reply from the thread's sender, else the address chosen for support in
@@ -592,7 +615,7 @@ export async function sendVisitorConversationEmail(opts: {
       direction: opts.direction,
       // The message itself, unless the caller marks it a cover for a customer
       // who left the chat. On a channel they write from (email) it never is.
-      purpose: opts.workflow
+      purpose: opts.workflowBatch
         ? 'support.workflow_message'
         : opts.offlineCopy && !correspondence
           ? 'support.offline_reply'
@@ -612,15 +635,15 @@ export async function sendVisitorConversationEmail(opts: {
       // No resolved sender: the platform default, under the agent and workspace.
       fromDisplayName: from ? undefined : asAgent(opts.ctx.workspaceName),
       channel,
-      conversationSubject: mailCtx.subject,
+      conversationSubject: useConversationSubject ? mailCtx.subject : null,
       correspondence,
       quotedPrevious,
       conversationId: opts.conversationId,
       ...threading,
     })
   // A timed-out automatic send might already have reached the mailbox.
-  const result = await withEmailIdempotencyKey(`conversation-email:${randomUUID()}`, () =>
-    opts.workflow ? send() : sendWithRetry(opts.conversationId, send)
+  const result = await withEmailIdempotencyKey(key ?? `conversation-email:${randomUUID()}`, () =>
+    opts.workflowBatch ? send() : sendWithRetry(opts.conversationId, send)
   )
   if (result?.reason === 'workspace_off') {
     // The workspace turned this email off: nothing went out, so there is no
@@ -647,15 +670,6 @@ export async function sendVisitorConversationEmail(opts: {
   // guarantee a miss.
   const outboundMessageId =
     result?.messageId === undefined ? threading.messageId : (result.messageId ?? undefined)
-  if (opts.workflow?.promptId && result?.sent) {
-    // Keep the actual parent on the question, separate from inbound dedupe ids.
-    await db
-      .update(conversationMessages)
-      .set({
-        metadata: sql`${conversationMessages.metadata} || jsonb_build_object('workflowEmailId', ${outboundMessageId ?? ''}::text)`,
-      })
-      .where(eq(conversationMessages.id, opts.workflow.promptId))
-  }
   await Promise.all([
     outboundMessageId
       ? recordOutboundEmail(outboundMessageId, opts.conversationId)
@@ -669,11 +683,18 @@ export async function sendVisitorConversationEmail(opts: {
 /** Email exactly the blocks committed by this execution, in plan order. */
 export async function notifyWorkflowMessages(
   conversationId: ConversationId,
-  ids: ConversationMessageId[]
+  ids: ConversationMessageId[],
+  workflowBatch: string
 ) {
   const [chat] = await db
     .select({
       channel: conversations.channel,
+      status: conversations.status,
+      closed: conversations.resolvedAt,
+      read: conversations.visitorLastReadAt,
+      held: conversations.inboundRoutingHeld,
+      endReason: conversations.endReason,
+      spam: conversations.spamReason,
       visitorPrincipalId: conversations.visitorPrincipalId,
       capturedEmail: conversations.visitorEmail,
     })
@@ -681,11 +702,16 @@ export async function notifyWorkflowMessages(
     .where(eq(conversations.id, conversationId))
   if (!chat?.visitorPrincipalId || (chat.channel !== 'email' && chat.channel !== 'messenger'))
     return
-  const { isEmailPurposeOn } = await import('../settings/settings.email-switches')
-  if (!(await isEmailPurposeOn('support.workflow_message'))) return
+  if (chat.held || chat.endReason === 'spam' || chat.spam) return
+  const domain = chat.capturedEmail?.split('@')[1]?.toLowerCase()
+  if (chat.channel === 'email' && domain && ownEmailDomains().has(domain)) return
+  const { resolveEmailSwitches } = await import('../settings/settings.email-switches')
+  const { readSettingsRow } = await import('../settings/settings.helpers')
+  if (!resolveEmailSwitches(await readSettingsRow('fresh'))['support.workflow_message']) return
   const rows = await db
     .select({
       id: conversationMessages.id,
+      createdAt: conversationMessages.createdAt,
       content: conversationMessages.content,
       contentJson: conversationMessages.contentJson,
       metadata: conversationMessages.metadata,
@@ -700,13 +726,37 @@ export async function notifyWorkflowMessages(
       )
     )
   const byId = new Map(rows.map((row) => [row.id, row]))
+  const first = byId.get(ids[0]!)
+  const last = byId.get(ids.at(-1)!)
+  if (!first || !last || rows.length !== ids.length) return
+  if (chat.status === 'closed' && (!chat.closed || chat.closed >= first.createdAt)) return
+  if (chat.channel === 'messenger' && chat.read && chat.read >= last.createdAt) return
+  const { humanReply } = await import('@/lib/server/messages/reply-rule')
+  const [superseded] = await db
+    .select({ id: conversationMessages.id })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.isInternal, false),
+        or(
+          sql`${conversationMessages.metadata}->>'automaticMail' = 'true'`,
+          and(
+            gt(conversationMessages.createdAt, first.createdAt),
+            or(humanReply, eq(conversationMessages.senderType, 'visitor'))
+          )
+        )
+      )
+    )
+    .limit(1)
+  if (superseded) return
+
   const parts: JSONContent[] = []
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
-  let promptId: ConversationMessageId | undefined
   for (const id of ids) {
     const row = byId.get(id)
     const block = row?.metadata?.block
-    if (!row || !block || block.kind === 'csat') continue
+    if (!row || !block || block.kind === 'csat') return
     const rich = row.contentJson?.content
     if (rich?.length) parts.push(...rich)
     else if (row.content) parts.push(paragraph(row.content))
@@ -716,7 +766,6 @@ export async function notifyWorkflowMessages(
     ) {
       for (const option of block.options ?? []) parts.push(paragraph('• ' + option.label))
     }
-    if (block.waiting) promptId = id
   }
   if (!parts.length) return
   const contentJson = { type: 'doc', content: parts }
@@ -728,7 +777,7 @@ export async function notifyWorkflowMessages(
     contentJson,
     agentName: '',
     agentIsTeam: true,
-    workflow: { promptId },
+    workflowBatch,
   })
 }
 
@@ -753,7 +802,7 @@ export async function notifyAgentReply(opts: {
    *  compile rather than silently default to 'messenger' and reinstate the
    *  presence-suppression bug this parameter exists to fix. */
   channel: Conversation['channel']
-  workflow?: AgentMessageDeliveryCtx['workflow']
+  workflowBatch?: string
   /** The agent message being delivered; thread-addressed adapters stamp
    *  pending → sent/failed on this row. */
   messageId?: ConversationMessageId
@@ -829,7 +878,7 @@ export async function notifyAgentReply(opts: {
     // the visitor's own session (or a re-identify in the host app), so the URL
     // only navigates — it carries no capability of its own.
     const ctaUrl = await resolveVisitorConversationLink(ctx, opts.conversationId)
-    const agentName = opts.workflow ? ctx.workspaceName : opts.agentName
+    const agentName = opts.workflowBatch ? ctx.workspaceName : opts.agentName
     const adapter = requireChannelAdapter(opts.channel)
     const threadAddressed = getChannelDescriptor(opts.channel)?.addressing === 'thread'
     if ((recipient && wanted) || threadAddressed) {
@@ -840,7 +889,7 @@ export async function notifyAgentReply(opts: {
         content: opts.content,
         contentJson: opts.contentJson,
         agentName,
-        workflow: opts.workflow,
+        workflowBatch: opts.workflowBatch,
         senderIsTeam: opts.agentIsTeam,
         recipient: recipient ?? '',
         ctaUrl,
@@ -876,7 +925,7 @@ export async function notifyAgentReply(opts: {
             content: opts.content,
             contentJson: opts.contentJson,
             agentName,
-            workflow: opts.workflow ? {} : undefined,
+            workflowBatch: opts.workflowBatch,
             senderIsTeam: opts.agentIsTeam,
             recipient: participant.email,
             ctaUrl,
@@ -896,6 +945,7 @@ export async function notifyAgentReply(opts: {
       log.warn({ err, conversation_id: opts.conversationId }, 'participant reply fan-out failed')
     }
   } catch (err) {
+    if (opts.workflowBatch) throw err
     log.warn({ err, conversation_id: opts.conversationId }, 'notify agent reply failed')
   }
 }

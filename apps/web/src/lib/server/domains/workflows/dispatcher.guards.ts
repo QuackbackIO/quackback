@@ -371,10 +371,9 @@ export async function savedHandoffForWait(
  */
 export async function findWaitingCustomerFacingRun(
   conversationId: ConversationId,
-  cause?: { id: string; type: AssistantWaitEvent },
-  executor: Executor = db
+  cause?: { id: string; type: AssistantWaitEvent }
 ): Promise<Pick<WorkflowRun, 'id' | 'cursor'> | null> {
-  const [row] = await executor
+  const [row] = await db
     .select({ id: workflowRuns.id, cursor: workflowRuns.cursor })
     .from(workflowRuns)
     .where(

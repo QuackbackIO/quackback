@@ -2003,6 +2003,7 @@
   "email.conversation.ackSubject": "Re: 你傳給 {workspace} 的訊息",
   "email.conversation.ackBody": "我們已收到你的電子郵件，會盡快回覆你。",
   "email.conversation.memberReason": "你會收到這封郵件，是因為你是這個工作區的成員。",
+  "email.conversation.replyOnline": "在對話中回覆",
   "email.conversation.replyReason": "你會收到這封郵件，是因為你與這個團隊有一段尚未結束的對話。",
   "email.conversation.messageReason": "你會收到這封郵件，是因為 {workspace} 傳訊息給你。",
   "email.csat.heading": "我們做得如何？",

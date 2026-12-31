@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: ההודעה שלכם ל-{workspace}",
   "email.conversation.ackBody": "קיבלנו את האימייל שלכם ונחזור אליכם בקרוב.",
   "email.conversation.memberReason": "אתם מקבלים את האימייל הזה כי אתם חברים בסביבת העבודה הזאת.",
+  "email.conversation.replyOnline": "השבה בשיחה",
   "email.conversation.replyReason": "אתם מקבלים את האימייל הזה כי יש לכם שיחה פתוחה עם הצוות הזה.",
   "email.conversation.messageReason": "אתם מקבלים את האימייל הזה כי {workspace} שלחה לכם הודעה.",
   "email.csat.heading": "איך היה השירות שלנו?",

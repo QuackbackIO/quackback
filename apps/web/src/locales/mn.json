@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: {workspace} багт илгээсэн таны зурвас",
   "email.conversation.ackBody": "Бид таны имэйлийг хүлээн авлаа. Удахгүй хариу өгнө.",
   "email.conversation.memberReason": "Та энэ имэйлийг энэ ажлын орчны гишүүн учраас хүлээн авч байна.",
+  "email.conversation.replyOnline": "Харилцан ярианд хариулах",
   "email.conversation.replyReason": "Та энэ имэйлийг энэ багтай нээлттэй харилцан яриатай учраас хүлээн авч байна.",
   "email.conversation.messageReason": "Та энэ имэйлийг {workspace} ажлын орчноос танд зурвас илгээсэн учраас хүлээн авч байна.",
   "email.csat.heading": "Бидний үйлчилгээ ямар байв?",

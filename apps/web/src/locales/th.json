@@ -2514,6 +2514,7 @@
   "email.conversation.ackSubject": "Re: ข้อความของคุณถึง {workspace}",
   "email.conversation.ackBody": "เราได้รับอีเมลของคุณแล้วและจะติดต่อกลับโดยเร็ว",
   "email.conversation.memberReason": "คุณได้รับอีเมลนี้เพราะเป็นสมาชิกของเวิร์กสเปซนี้",
+  "email.conversation.replyOnline": "ตอบกลับในการสนทนา",
   "email.conversation.replyReason": "คุณได้รับอีเมลนี้เพราะมีการสนทนาที่ยังเปิดอยู่กับทีมนี้",
   "email.conversation.messageReason": "คุณได้รับอีเมลนี้เพราะ {workspace} ส่งข้อความถึงคุณ",
   "email.csat.heading": "เราทำได้ดีแค่ไหน?",

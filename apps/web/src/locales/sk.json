@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: vaša správa pre tím {workspace}",
   "email.conversation.ackBody": "Váš e-mail sme dostali a čoskoro sa vám ozveme.",
   "email.conversation.memberReason": "Tento e-mail dostávate, pretože máte členstvo v tomto pracovnom priestore.",
+  "email.conversation.replyOnline": "Odpovedať v konverzácii",
   "email.conversation.replyReason": "Tento e-mail dostávate, pretože máte otvorenú konverzáciu s týmto tímom.",
   "email.conversation.messageReason": "Tento e-mail dostávate, pretože vám prišla správa z pracovného priestoru {workspace}.",
   "email.csat.heading": "Ako sme to zvládli?",

@@ -1759,6 +1759,9 @@ export async function sendConversationMessageEmail(
     correspondence,
   })
 
+  const workflow = purpose === 'support.workflow_message'
+  const { t } = i18n ?? ENGLISH_EMAIL
+  const viewLabel = workflow ? t(CONVERSATION_MESSAGES.replyOnline) : undefined
   const react = copy.useHumanTemplate
     ? ConversationReplyEmail({
         bodyHtml,
@@ -1767,6 +1770,7 @@ export async function sendConversationMessageEmail(
         // The template says the workspace name once when the signature already is it.
         teamName: workspaceName,
         viewUrl: ctaUrl,
+        viewLabel,
         quotedPrevious,
         logoUrl,
         i18n,
@@ -1779,9 +1783,9 @@ export async function sendConversationMessageEmail(
         messagePreview,
         bodyHtml,
         ctaUrl,
-        ctaLabel: copy.ctaLabel,
+        ctaLabel: viewLabel ?? copy.ctaLabel,
         organizationName: workspaceName,
-        reason: copy.reason,
+        reason: workflow && replyTo ? t(CONVERSATION_MESSAGES.continueByReply) : copy.reason,
         logoUrl,
       })
 
@@ -1797,7 +1801,7 @@ export async function sendConversationMessageEmail(
     fromDisplayName,
     conversationId,
     attachments,
-    extraHeaders: purpose === 'support.workflow_message' ? automaticReplyHeaders : undefined,
+    extraHeaders: workflow ? automaticReplyHeaders : undefined,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
     purpose,
     workspaceName,

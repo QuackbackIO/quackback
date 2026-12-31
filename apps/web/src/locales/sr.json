@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: ваша порука тиму {workspace}",
   "email.conversation.ackBody": "Примили смо ваш имејл и ускоро ћемо вам одговорити.",
   "email.conversation.memberReason": "Ову поруку добијате јер сте члан овог радног простора.",
+  "email.conversation.replyOnline": "Одговори у разговору",
   "email.conversation.replyReason": "Ову поруку добијате јер имате отворен разговор са овим тимом.",
   "email.conversation.messageReason": "Ову поруку добијате јер сте добили поруку из радног простора {workspace}.",
   "email.csat.heading": "Како смо се снашли?",

@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Sv: meldingen din til {workspace}",
   "email.conversation.ackBody": "Vi har mottatt e-posten din og svarer deg så snart vi kan.",
   "email.conversation.memberReason": "Du får denne e-posten fordi du er medlem av dette arbeidsområdet.",
+  "email.conversation.replyOnline": "Svar i samtalen",
   "email.conversation.replyReason": "Du får denne e-posten fordi du har en åpen samtale med dette teamet.",
   "email.conversation.messageReason": "Du får denne e-posten fordi {workspace} har sendt deg en melding.",
   "email.csat.heading": "Hvordan gjorde vi det?",

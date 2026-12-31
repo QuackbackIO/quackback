@@ -2003,6 +2003,7 @@
   "email.conversation.ackSubject": "Re: رسالتك إلى {workspace}",
   "email.conversation.ackBody": "وصلتنا رسالتك وسنرد عليك قريبًا.",
   "email.conversation.memberReason": "تتلقى هذه الرسالة لأنك عضو في مساحة العمل هذه.",
+  "email.conversation.replyOnline": "الرد في المحادثة",
   "email.conversation.replyReason": "تتلقى هذه الرسالة لأن لديك محادثة مفتوحة مع هذا الفريق.",
   "email.conversation.messageReason": "تتلقى هذه الرسالة لأن {workspace} أرسل إليك رسالة.",
   "email.csat.heading": "كيف كانت تجربتك معنا؟",

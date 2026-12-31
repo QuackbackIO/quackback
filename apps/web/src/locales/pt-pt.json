@@ -1995,6 +1995,7 @@
   "email.conversation.ackSubject": "Re: a sua mensagem para {workspace}",
   "email.conversation.ackBody": "Recebemos o seu e-mail e responderemos em breve.",
   "email.conversation.memberReason": "Está a receber este e-mail porque é membro deste espaço de trabalho.",
+  "email.conversation.replyOnline": "Responder na conversa",
   "email.conversation.replyReason": "Está a receber este e-mail porque tem uma conversa aberta com esta equipa.",
   "email.conversation.messageReason": "Está a receber este e-mail porque {workspace} lhe enviou uma mensagem.",
   "email.csat.heading": "Como correu?",

@@ -93,7 +93,7 @@ function normalizeMessageId(id: string): string {
  * that the transport composing those hosts imports too, so a change to either
  * side cannot silently leave the other behind.
  */
-export function storedFormsOf(id: string): string[] {
+function storedFormsOf(id: string): string[] {
   const normalized = normalizeMessageId(id)
   if (!normalized) return []
   const bare = sesBareMessageId(normalized)
