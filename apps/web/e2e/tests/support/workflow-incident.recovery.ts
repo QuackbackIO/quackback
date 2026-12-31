@@ -1,5 +1,11 @@
 /** Exercise the status workflow path through the real outbox and job worker. */
-import { toUuid } from '@quackback/ids'
+import { fromUuid, toUuid } from '@quackback/ids'
+import {
+  createMonitor,
+  deleteMadeMonitors,
+  downtimesOf,
+  waitForState,
+} from '../../product/monitors'
 import {
   createIncident,
   createService,
@@ -16,6 +22,7 @@ import { pollFor, supportDb } from '../../support/db'
 import { connectIntegration, fakeProvider } from '../../support/fake-provider-client'
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
+import { monitorTarget } from '../../support/monitor-target-client'
 import { RecoveryApp } from '../../support/recovery-app'
 import { incidentRule, reasons, replay } from '../../support/status-workflows'
 import { loseTimelineWrite } from '../../support/timeline-write'
@@ -217,6 +224,94 @@ test('incident announcement survives a worker loss at the incident lock', async 
     await app.start(request)
     await deleteMadeIncidents(admin)
     await must(admin, 'deleteStatusComponentFn', { id: service.id })
+    await admin.dispose()
+  }
+})
+
+test('Post survives losing its checkpoint and then its recovery history', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(150_000)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const monitor = await createMonitor(admin, marker, {
+    downAlertRecipients: [],
+    upAlertRecipients: [],
+  })
+  const rule = incidentRule(
+    monitor.id,
+    [{ type: 'post_status_incident' }, { type: 'send_webhook', url: sink.url(marker) }],
+    'status.monitor_down'
+  )
+  const sql = supportDb()
+  try {
+    await waitForState(admin, monitor.id, 'up', 65_000)
+    await withWorkflows([rule], async ([id]) => {
+      const job = await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+        // Let the post commit, but hold the run before the worker can save it.
+        const run = await sql.begin(async (gate) => {
+          await gate`SET LOCAL idle_in_transaction_session_timeout='45s'`
+          await gate`LOCK TABLE status_incidents IN SHARE MODE`
+          await monitorTarget.script(monitor.key, { status: 503 })
+          await pollFor(
+            'the incident insert',
+            async () => {
+              await gate`SELECT pg_stat_clear_snapshot()`
+              const [insert] = await gate`SELECT pid FROM pg_stat_activity
+              WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))
+              AND query ILIKE '%insert%status_incidents%'`
+              return insert
+            },
+            { timeoutMs: 30000 }
+          )
+          const [row] = await tx`SELECT cursor#>>'{checkpoint,jobId}' AS job FROM workflow_runs
+            WHERE workflow_id=${toUuid(id)} AND cursor#>>'{checkpoint,inFlight}'='post_status_incident'
+            FOR NO KEY UPDATE`
+          expect(row).toBeTruthy()
+          return row
+        })
+        const [lock] = await tx`SELECT pg_backend_pid() AS pid`
+        const blocked = () => sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
+        const writer = await pollFor('the Post checkpoint', async () => (await blocked())[0])
+        expect(await downtimesOf(monitor.id)).toMatchObject([{ state: 'posted' }])
+        await app.crash()
+        await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid=${writer.pid}
+          AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
+        await pollFor('the checkpoint to leave the queue', async () =>
+          (await blocked()).length ? null : true
+        )
+        return run.job as string
+      })
+      const [down] = await downtimesOf(monitor.id)
+      const incident = fromUuid('status_incident', down.incident_id!)
+      const retry = async () => {
+        const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+          WHERE id=${job} AND queue='workflow-dispatch' AND status='running' RETURNING id`
+        expect(expired).toHaveLength(1)
+        await app.start(request)
+      }
+      await loseTimelineWrite(app, retry, async () => {
+        expect(await reasons(id)).toEqual(['started'])
+      })
+      await retry()
+      await expect
+        .poll(() => reasons(id), { timeout: 25000 })
+        .toEqual(['started', 'status_skipped:already_posted', 'completed'])
+      expect(await sink.deliveries(marker)).toHaveLength(1)
+      expect(await downtimesOf(monitor.id)).toEqual([down])
+      expect(await incidentUpdates(incident)).toHaveLength(1)
+      const events = await sql`SELECT id FROM events WHERE type='status.incident_created'
+        AND payload#>>'{incident,id}'=${incident}`
+      expect(events).toHaveLength(1)
+    })
+  } finally {
+    await app.start(request)
+    await monitorTarget.script(monitor.key, {})
+    await deleteMadeMonitors(admin)
     await admin.dispose()
   }
 })
