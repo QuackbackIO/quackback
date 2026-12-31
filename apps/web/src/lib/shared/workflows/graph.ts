@@ -92,9 +92,8 @@ export type WorkflowNode =
   // The ticket intake form as an in-thread block: posts the form card into
   // the conversation (visitor files the ticket in-thread — the widget renders
   // the intake form for block.kind 'ticketForm') and continues immediately,
-  // same SEND-and-continue shape as `message` above. `askDueDate` adds the
-  // optional "Needed by" date field to the form (absent = off).
-  | { id: string; type: 'send_ticket_form'; body: TiptapContent; askDueDate?: boolean }
+  // same SEND-and-continue shape as `message` above.
+  | { id: string; type: 'send_ticket_form'; body: TiptapContent }
   | { id: string; type: 'show_reply_time' }
   | {
       id: string
@@ -201,6 +200,18 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
   return edge?.to
 }
 
+/** Every step the walker could go to next, whatever the answers are. */
+export function possibleSuccessorIds(graph: WorkflowGraph, node: WorkflowNode): string[] {
+  let branches: (string | undefined)[] = [undefined]
+  if (node.type === 'branch')
+    branches = Array.isArray(node.branches) ? node.branches.map((path) => path?.key) : []
+  if (node.type === 'reply_buttons')
+    branches = Array.isArray(node.options) ? node.options.map((option) => option?.key) : []
+  if (node.type === 'request_csat') branches = ['1', '2', '3', '4', '5']
+  if (node.type === 'let_assistant_answer') branches = [undefined, LET_ASSISTANT_ESCALATED_BRANCH]
+  return branches.flatMap((branch) => successorId(graph, node.id, branch) ?? [])
+}
+
 /** Optional diagnostics for the editor. The walker only plans actions.
  * Executing those plans remains a separate, server-only responsibility. */
 export type WorkflowVisit = { nodeId: string; branchKey?: string }
@@ -296,13 +307,7 @@ export function walkWorkflow(
         actions.push({
           type: 'send_block',
           nodeId: node.id,
-          block: {
-            kind: 'ticketForm',
-            body: node.body,
-            // Only when set, so a form authored before the toggle existed
-            // posts the exact same block payload it always did.
-            ...(node.askDueDate === true ? { askDueDate: true } : {}),
-          },
+          block: { kind: 'ticketForm', body: node.body },
         })
         nextId = successorId(graph, node.id)
         break

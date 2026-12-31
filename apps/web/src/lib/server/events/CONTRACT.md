@@ -19,8 +19,6 @@ checklist.
     `replied`, `handed_off`, `resolved`, `csat_submitted`, `csat_changed`, `breached`, `voted`,
     `approved` / `rejected` (the team's decision on a held post or comment),
     `external_status_changed` (a linked tracker issue moved upstream),
-    `due_changed` · `due_soon` · `overdue` (a ticket's due date moved, is
-    within 24 hours, or has passed),
     `subscriber_added` · `subscriber_removed` (someone starts or stops
     following the entity by hand: a watcher, a subscriber), …
     (add new ones to the list _on purpose_).

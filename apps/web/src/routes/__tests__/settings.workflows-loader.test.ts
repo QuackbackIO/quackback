@@ -1,8 +1,10 @@
+// @vitest-environment node
 /**
  * The Workflows page warms the auto-assign switch's read for routing.manage
  * holders only, so the switch renders from the document for them and a
  * viewer without the permission never asks the server for it.
  */
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
@@ -11,6 +13,9 @@ vi.mock('@/lib/server/functions/entitlement-status', () => ({
 }))
 vi.mock('@/lib/client/queries/billing', () => ({
   ensureBillingCatalogue: vi.fn(async () => undefined),
+}))
+vi.mock('@/lib/server/functions/workflows', () => ({
+  getWorkflowFn: async () => ({ name: 'Current' }),
 }))
 
 const { Route } = await import('../admin/settings.workflows')
@@ -80,8 +85,12 @@ describe('workflow editor first paint', () => {
         }
       }
     ).options.loader
+    const cache = new QueryClient()
+    const detail = ['workflows', 'routing']
+    cache.setQueryData(detail, { name: 'Cached' })
     const keys: string[][] = []
     const queryClient = {
+      fetchQuery: cache.fetchQuery.bind(cache),
       ensureQueryData: async (opts: { queryKey: string[] }) => {
         keys.push(opts.queryKey)
         // A temporary roster failure must leave the workflow usable.
@@ -89,13 +98,18 @@ describe('workflow editor first paint', () => {
       },
     }
     await load({ context: { permissions, queryClient }, params: { workflowId: 'routing' } })
-    return keys
+    return { keys, workflow: cache.getQueryData(detail) }
   }
+
+  it('reads the current workflow even when the editor has a fresh cached copy', async () => {
+    const { workflow } = await editorReads([PERMISSIONS.WORKFLOW_MANAGE])
+    expect(workflow).toEqual({ name: 'Current' })
+  })
 
   it('requests team names for the initial document only with permission to see them', async () => {
     const editor = [PERMISSIONS.WORKFLOW_MANAGE]
     const teams = ['admin', 'inbox', 'teams']
-    expect(await editorReads(editor)).not.toContainEqual(teams)
-    expect(await editorReads([...editor, PERMISSIONS.MEMBER_VIEW])).toContainEqual(teams)
+    expect((await editorReads(editor)).keys).not.toContainEqual(teams)
+    expect((await editorReads([...editor, PERMISSIONS.MEMBER_VIEW])).keys).toContainEqual(teams)
   })
 })

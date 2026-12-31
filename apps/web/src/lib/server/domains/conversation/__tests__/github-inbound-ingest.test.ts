@@ -18,6 +18,8 @@ process.env.SECRET_KEY ||= 'x'.repeat(32)
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  and,
+  events,
   teams,
   channelAccounts,
   conversations,
@@ -34,6 +36,10 @@ import {
   ticketConversations,
   eq,
 } from '@/lib/server/db'
+
+vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
+  getOfficeHoursSchedule: vi.fn(async () => ({ enabled: false, timezone: 'UTC', intervals: [] })),
+}))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -236,6 +242,52 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
     })
     const rows = await testDb.select().from(conversations)
     expect(rows).toHaveLength(0)
+  })
+
+  it.each(['created', 'closed', 'reopened'])('resumes a snoozed clock on %s', async (action) => {
+    const { integration } = await seedConnection()
+    const ingest = (change: string) =>
+      ingestGitHubChannelEvent({
+        body: JSON.stringify(
+          issuePayload({
+            action: change,
+            comment: change === 'created' ? { id: 557, login: 'reader', body: 'Hello' } : undefined,
+          })
+        ),
+        eventName: change === 'created' ? 'issue_comment' : 'issues',
+        integration: { id: integration.id, config: integration.config },
+      })
+    await ingest('opened')
+    const [conv] = await testDb.select().from(conversations)
+    await testDb
+      .update(conversations)
+      .set({ status: 'snoozed' })
+      .where(eq(conversations.id, conv.id))
+    const { createSlaPolicy } = await import('../../sla/sla-policy.service')
+    const { applySlaToConversation, loadSlaApplied } = await import('../../sla/sla.service')
+    const { reconcileSnoozePauses } = await import('../../sla/sla.pause-reconcile')
+    const policy = await createSlaPolicy({
+      name: suffix(),
+      firstResponseTargetSecs: 3600,
+      timeToCloseTargetSecs: 7200,
+    })
+    await applySlaToConversation(conv.id, policy.id, new Date(Date.now() - 60000))
+    await ingest(action)
+    const stamp = await loadSlaApplied(conv.id)
+    const [updated] = await testDb.select().from(conversations).where(eq(conversations.id, conv.id))
+    expect(updated.status).toBe(action === 'closed' ? 'closed' : 'open')
+    expect(stamp?.pausedAt).toBeNull()
+    expect(stamp?.firstResponseDueAt).toBe(
+      new Date(updated.updatedAt!.getTime() + 3600000).toISOString()
+    )
+    if (action === 'closed') expect(stamp?.resolvedAt).toBe(updated.resolvedAt?.toISOString())
+    const changes = await testDb
+      .select()
+      .from(events)
+      .where(and(eq(events.entityId, conv.id), eq(events.type, 'conversation.status_changed')))
+    expect(changes).toEqual([])
+    await reconcileSnoozePauses(conv.id, new Date())
+    expect(await loadSlaApplied(conv.id)).toEqual(stamp)
   })
 
   it('comment on a github-native issue appends without reopening a closed conversation', async () => {

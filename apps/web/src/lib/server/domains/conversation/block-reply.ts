@@ -8,23 +8,9 @@
  * re-derived from the block's OWN stored config, never from what the client
  * sent alongside the structured answer.
  *
- * Three ways a reply degrades to plain text (contract: "An invalid/stale/
- * second reply degrades to an ordinary free-text message, never an error"):
- *   - invalid: the referenced message doesn't exist, isn't an agent-authored
- *     block, isn't the SAME interactive kind as the reply claims, or the
- *     answer itself doesn't validate against the block's own config (an
- *     unknown buttonKey, an empty collect value, an out-of-range rating).
- *   - stale / second: `alreadyAnswered` is true — some earlier visitor
- *     message in this conversation already carries a blockReply for this
- *     exact `inReplyToMessageId`. A losing double-tap (the run's atomic
- *     waiting->running claim is the true arbiter of which one "won"; this is
- *     a best-effort message-level check, not the authoritative source of
- *     truth) lands here the same way a stale one does.
- *
- * `sendVisitorMessage` (conversation.service.ts) does the DB lookups (the
- * referenced message, the already-answered check) and calls this; this
- * module stays DB-free so the echo/validation rules unit-test without a
- * fixture.
+ * Invalid references and stale replies fall back to plain text.
+ * The caller checks for a previous answer separately for rating taps
+ * so the check and any new answer share the same conversation lock.
  */
 import type {
   ConversationMessage,
@@ -41,6 +27,27 @@ export type BlockReplyInput =
   | { kind: 'collect'; inReplyToMessageId: string; value: string | number | boolean }
   | { kind: 'collectReply'; inReplyToMessageId: string; value: string }
   | { kind: 'csat'; inReplyToMessageId: string; rating: number; comment?: string }
+
+export interface VisitorReplyContent {
+  content: string
+  attachments?: readonly unknown[]
+  contentJson?: unknown
+}
+
+/** A retried face carries no other content. Keep the ordinary fallback
+ * for a stale reply that includes a new message, a comment or a file. */
+export function isSurveyTap(input: BlockReplyInput, message: VisitorReplyContent): boolean {
+  if (
+    input.kind !== 'csat' ||
+    input.comment?.trim() ||
+    message.attachments?.length ||
+    message.contentJson != null
+  )
+    return false
+  const face = CSAT_FACES[input.rating - 1]
+  const text = message.content.trim()
+  return !!face && (!text || text === face)
+}
 
 export interface ResolvedBlockReply {
   /** The canonical echo — what renders as this visitor message's `content`. */

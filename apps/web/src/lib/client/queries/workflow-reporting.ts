@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import {
   workflowEffectivenessFn,
+  type WorkflowRunRow,
   workflowRunsFn,
   workflowRunTimelineFn,
 } from '@/lib/server/functions/workflow-reporting'
@@ -23,11 +24,10 @@ export const workflowRunsQuery = (workflowId: string | null) =>
     staleTime: 30 * 1000,
   })
 
-/** One run's ordered event timeline — the drill-down's selected-run detail. */
-export const workflowRunTimelineQuery = (runId: string | null) =>
+/** The list can refresh while the selected run's timeline is still cached. */
+export const workflowRunTimelineQuery = (run: WorkflowRunRow) =>
   queryOptions({
-    queryKey: ['workflow-run-timeline', runId],
-    queryFn: () => workflowRunTimelineFn({ data: { runId: runId! } }),
-    enabled: !!runId,
+    queryKey: ['workflow-run-timeline', run.id, run.state, run.lastIssue],
+    queryFn: () => workflowRunTimelineFn({ data: { runId: run.id } }),
     staleTime: 30 * 1000,
   })

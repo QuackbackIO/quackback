@@ -6,11 +6,13 @@ import { disconnectDescription } from '@/components/admin/settings/integrations/
 interface SlackConnectionActionsProps {
   integrationId?: string
   isConnected: boolean
+  connectLabel?: string
 }
 
 export function SlackConnectionActions({
   integrationId,
   isConnected,
+  connectLabel,
 }: SlackConnectionActionsProps) {
   const intl = useIntl()
   return (
@@ -20,6 +22,7 @@ export function SlackConnectionActions({
       searchParamKey="slack"
       getConnectUrl={getSlackConnectUrl}
       displayName="Slack"
+      connectLabel={connectLabel}
       disconnectDescription={disconnectDescription(intl, 'notifications', 'Slack')}
     />
   )

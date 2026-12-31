@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createId } from '@quackback/ids'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
@@ -29,7 +30,7 @@ vi.mock('@/lib/server/functions/sla', () => ({
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
   },
 }))
 vi.mock('@/lib/client/queries/settings', () => ({
@@ -46,7 +47,10 @@ afterEach(() => {
   inboxTeams.mockReset()
 })
 
-function renderList(props: Partial<Parameters<typeof StepList>[0]> = {}) {
+function renderList(
+  props: Partial<Parameters<typeof StepList>[0]> = {},
+  missingAssignmentIds?: string[]
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onSelectNode = vi.fn()
   const onSelectInsertion = vi.fn()
@@ -54,7 +58,7 @@ function renderList(props: Partial<Parameters<typeof StepList>[0]> = {}) {
   const utils = render(
     <IntlProvider locale="en" defaultLocale="en" messages={{}}>
       <QueryClientProvider client={queryClient}>
-        <WorkflowEntitiesProvider>
+        <WorkflowEntitiesProvider missingAssignmentIds={missingAssignmentIds}>
           <StepList
             tree={newTree()}
             triggerLabel="New conversation"
@@ -122,6 +126,55 @@ describe('StepList', () => {
     inboxTeams.mockReturnValue({ data: [{ id: teamId, name: 'Studio' }], isLoading: false })
     expect(renderList(props).container).toHaveTextContent('Studio')
   })
+
+  const agent = createId('principal')
+  const team = createId('team')
+  it.each([
+    [{ type: 'assign_agent', principalId: agent }, 'Skipped: this teammate is no longer here'],
+    [{ type: 'assign_team', teamId: team }, 'Skipped: this team no longer exists'],
+  ] as const)('warns about a missing assignment without a validation error', (action, text) => {
+    const tree = insertStepAt(newTree(), ROOT_LOCATION, 0, { id: 'route', kind: 'action', action })
+    renderList({ tree }, [agent, team])
+    expect(screen.getByText(text).closest('button')).toHaveClass('border-warning/60')
+  })
+
+  it('warns about a deleted team on a branch path', () => {
+    const tree = newTree()
+    const branch = createStep(tree, 'branch', intl)
+    if (branch.kind !== 'branch') throw new Error('Expected branch')
+    branch.paths[0]!.steps = [
+      { kind: 'action', id: 'a', action: { type: 'assign_team', teamId: team } },
+    ]
+    renderList({ tree: insertStepAt(tree, ROOT_LOCATION, 0, branch) }, [team])
+    expect(
+      screen.getByText('Skipped: this team no longer exists').closest('button')
+    ).toHaveAttribute('data-issue', 'true')
+  })
+
+  it.each(['malformed', agent])(
+    'does not treat missing roster labels as proof of removal (%s)',
+    (principalId) => {
+      const tree = insertStepAt(newTree(), ROOT_LOCATION, 0, {
+        id: 'route',
+        kind: 'action',
+        action: { type: 'assign_agent', principalId },
+      })
+      expect(renderList({ tree }).container).not.toHaveTextContent('Skipped:')
+    }
+  )
+
+  it.each([{ isFetching: true }, { isError: true }])(
+    'suppresses a cached warning during a refresh or after failure (%j)',
+    (state) => {
+      const tree = insertStepAt(newTree(), ROOT_LOCATION, 0, {
+        id: 'route',
+        kind: 'action',
+        action: { type: 'assign_team', teamId: team },
+      })
+      inboxTeams.mockReturnValue({ data: [], isLoading: false, ...state })
+      expect(renderList({ tree }, [team]).container).not.toHaveTextContent('Skipped:')
+    }
+  )
 
   it('does not flash stored action IDs before their labels arrive', () => {
     const tree = newTree()
