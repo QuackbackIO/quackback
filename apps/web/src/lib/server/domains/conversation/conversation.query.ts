@@ -65,16 +65,12 @@ import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
-  hasLinkedCustomerTicketSql,
-  linkedCustomerTicketDueAtSql,
-  linkedCustomerTicketDueSql,
-  loadLinkedCustomerTicketDueAt,
   customerListedThreadSql,
+  hasLinkedCustomerTicketSql,
   pairTicketWatchedBySql,
   participantThreadAccessSql,
 } from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
-import type { TicketDueFilter } from '@/lib/shared/ticket-due'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import {
@@ -113,6 +109,7 @@ import {
   type AuthorAudiences,
 } from '../principals/principal-display'
 import { toMessageDTO } from '@/lib/server/messages/message-core'
+import { withAnsweredSurveys } from './visitor-survey'
 import { aggregateReactions } from '@/lib/shared'
 import { truncate } from '@/lib/shared/utils/string'
 import type { Channel } from '@/lib/shared/channels'
@@ -1328,12 +1325,13 @@ export async function listMissedMessagesForBackfill(
     missed.map((m) => m.principalId),
     { preferAccountName: opts.includeInternal, forCustomer: true }
   )
-  return missed.map((m) =>
+  const messages = missed.map((m) =>
     toMessageDTO(
       m,
       m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null
     )
   )
+  return opts.includeInternal ? messages : withAnsweredSurveys(conversationId, messages)
 }
 
 // ---------------------------------------------------------------------------
@@ -1396,6 +1394,8 @@ export async function listMessages(
     strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
+    /** Only the interactive visitor thread needs to restore a survey's state. */
+    visitorSurveyState?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
     linkedTicketViewer?: Actor
     /** Agent surfaces show the account name. Posts and the visitor widget do not. */
@@ -1450,15 +1450,18 @@ export async function listMessages(
     const translatedFrom = m.metadata?.translatedFrom
     if (translatedFrom) translatedFromPointers.set(m.id, translatedFrom)
   }
+  const messages = page.map((m) =>
+    // System events have a null principal and therefore no author.
+    toMessageDTO(
+      m,
+      m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
+      assistantPrincipalId
+    )
+  )
   return {
-    messages: page.map((m) =>
-      // System events have a null principal and therefore no author.
-      toMessageDTO(
-        m,
-        m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
-        assistantPrincipalId
-      )
-    ),
+    messages: opts?.visitorSurveyState
+      ? await withAnsweredSurveys(conversationId, messages)
+      : messages,
     hasMore,
     nextCursor: page[0]?.id ?? null,
     postSuggestions,
@@ -1564,12 +1567,6 @@ export interface ConversationListFilter extends CursorPolicy {
    *  standalone ticket rows from the ticket branch. Never set by the plain
    *  conversation scopes (their rows are unrestricted). */
   hasLinkedCustomerTicket?: boolean
-  /** The inbox's Due date filter, read through the pair edge: only
-   *  conversations whose linked live customer ticket is overdue, due within
-   *  24 hours, or has no due date. A customer ticket lists as its
-   *  conversation's row (the one-row rule), so this is where most tickets
-   *  meet the filter. */
-  linkedTicketDue?: TicketDueFilter
   /** The inbox's Watching view: only pairs whose customer ticket this
    *  principal watches (see `pairTicketWatchedBySql`). */
   pairTicketWatchedBy?: PrincipalId
@@ -1603,13 +1600,7 @@ export interface ConversationListFilter extends CursorPolicy {
  * unit-testable without a database.
  */
 export interface SortDescriptor {
-  primary:
-    | 'lastMessageAt'
-    | 'createdAt'
-    | 'waitingSince'
-    | 'priorityRank'
-    | 'slaDueAt'
-    | 'linkedTicketDueAt'
+  primary: 'lastMessageAt' | 'createdAt' | 'waitingSince' | 'priorityRank' | 'slaDueAt'
   direction: 'asc' | 'desc'
 }
 
@@ -1625,8 +1616,6 @@ export function sortDescriptorFor(sort: ConversationSort = 'recent'): SortDescri
       return { primary: 'priorityRank', direction: 'desc' }
     case 'sla':
       return { primary: 'slaDueAt', direction: 'asc' }
-    case 'due':
-      return { primary: 'linkedTicketDueAt', direction: 'asc' }
     // 'relevance' has no descriptor of its own: it orders on a score computed
     // from the search term, not on a column, and degrades to most-recent
     // activity on a list that carries no term to score against.
@@ -1656,7 +1645,7 @@ const slaDueExpr = sql`LEAST(
 )`
 
 /** ORDER BY clause list for a sort. `id` breaks ties so keyset never dupes/skips. */
-function orderByForSort(sort: ConversationSort, actor: Actor) {
+function orderByForSort(sort: ConversationSort) {
   const d = sortDescriptorFor(sort)
   const idTie = d.direction === 'asc' ? asc(conversations.id) : desc(conversations.id)
   switch (d.primary) {
@@ -1671,11 +1660,6 @@ function orderByForSort(sort: ConversationSort, actor: Actor) {
     case 'slaDueAt':
       // Soonest breach first; rows with no active SLA clock sit at the end.
       return [sql`${slaDueExpr} ASC NULLS LAST`, asc(conversations.id)]
-    case 'linkedTicketDueAt':
-      // Soonest-due linked ticket first; conversations with no dated ticket
-      // (no link, a deleted ticket, or no date) sit at the end. A correlated
-      // subquery per row, like the SLA sort.
-      return [sql`${linkedCustomerTicketDueAtSql(actor)} ASC NULLS LAST`, asc(conversations.id)]
     case 'createdAt':
       return [
         d.direction === 'asc' ? asc(conversations.createdAt) : desc(conversations.createdAt),
@@ -1737,15 +1721,8 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
  * pair, most-significant-first. The cursor is re-resolved from the DB (never
  * a client string) so ties + sub-ms precision are exact. Covers every sort,
  * including the waiting/SLA NULLS-LAST boundary and the priority-rank CASE.
- * `linkedTicketDueAt` is the cursor row's linked ticket due date, re-read
- * with the cursor (only the 'due' sort reads it).
  */
-function cursorConditionForSort(
-  sort: ConversationSort,
-  c: ConversationCursor,
-  actor: Actor,
-  linkedTicketDueAt: string | null = null
-) {
+function cursorConditionForSort(sort: ConversationSort, c: ConversationCursor) {
   const d = sortDescriptorFor(sort)
   switch (d.primary) {
     case 'priorityRank': {
@@ -1793,21 +1770,6 @@ function cursorConditionForSort(
           }
         : { equal: sql`${slaDueExpr} IS NULL`, strict: undefined }
       return buildKeysetCondition([slaCol, ascColumn(conversations.id, c.id)])
-    }
-    case 'linkedTicketDueAt': {
-      // Same NULLS-LAST boundary shape as the SLA sort, against the linked
-      // ticket's due date re-read alongside the cursor row.
-      const linkedTicketDueExpr = linkedCustomerTicketDueAtSql(actor)
-      const dueCol: KeysetColumn = linkedTicketDueAt
-        ? {
-            equal: sql`${linkedTicketDueExpr} = ${exactTime(linkedTicketDueAt)}`,
-            strict: or(
-              sql`${linkedTicketDueExpr} > ${exactTime(linkedTicketDueAt)}`,
-              sql`${linkedTicketDueExpr} IS NULL`
-            )!,
-          }
-        : { equal: sql`${linkedTicketDueExpr} IS NULL`, strict: undefined }
-      return buildKeysetCondition([dueCol, ascColumn(conversations.id, c.id)])
     }
     case 'createdAt': {
       const col =
@@ -2091,39 +2053,32 @@ export async function listConversationsForAgent(
   // ordering columns (which vary per sort) + ties are handled deterministically
   // (mirrors listMessages). An unknown or hidden id → first page, and a malformed cursor
   // can no longer reach a date parse / 500 the list. Relevance-ordered pages
-  // additionally need the cursor row's score, recomputed by the same expression,
-  // and 'due'-ordered pages the cursor row's linked ticket due date.
+  // additionally need the cursor row's score, recomputed by the same expression.
   let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
-  let cursorLinkedTicketDueAt: string | null = null
   // The mention order's cursor carries its own position (afterMention).
   if (filter.before && !mentionTimes) {
-    const cursorId = filter.before as ConversationId
-    const [[row], linkedTicketDueAt] = await Promise.all([
-      db
-        .select({
-          row: {
-            id: conversations.id,
-            priority: conversations.priority,
-            slaApplied: conversations.slaApplied,
-            createdAt: sql<string>`${conversations.createdAt}::text`,
-            lastMessageAt: sql<string>`${conversations.lastMessageAt}::text`,
-            waitingSince: sql<string | null>`${conversations.waitingSince}::text`,
-          },
-          relevance: relevance ?? sql<number>`0::float8`,
-        })
-        .from(conversations)
-        // Scoped like the page: a cursor on a conversation the actor cannot see
-        // reads like an unknown one (the first page), and its text is never scored.
-        .where(and(eq(conversations.id, cursorId), conversationFilter(actor)))
-        .limit(1),
-      sort === 'due' ? loadLinkedCustomerTicketDueAt(cursorId, actor) : Promise.resolve(null),
-    ])
+    const [row] = await db
+      .select({
+        row: {
+          id: conversations.id,
+          priority: conversations.priority,
+          slaApplied: conversations.slaApplied,
+          createdAt: sql<string>`${conversations.createdAt}::text`,
+          lastMessageAt: sql<string>`${conversations.lastMessageAt}::text`,
+          waitingSince: sql<string | null>`${conversations.waitingSince}::text`,
+        },
+        relevance: relevance ?? sql<number>`0::float8`,
+      })
+      .from(conversations)
+      // Scoped like the page: a cursor on a conversation the actor cannot see
+      // reads like an unknown one (the first page), and its text is never scored.
+      .where(and(eq(conversations.id, filter.before as ConversationId), conversationFilter(actor)))
+      .limit(1)
     checkCursorAnchor(row, filter)
     if (row) {
       cursor = row.row
       cursorRelevance = Number(row.relevance)
-      cursorLinkedTicketDueAt = linkedTicketDueAt
     }
   }
 
@@ -2309,11 +2264,6 @@ export async function listConversationsForAgent(
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
         filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
-        // The Due date filter, through the pair edge to the linked customer
-        // ticket (see `linkedCustomerTicketDueSql`).
-        filter.linkedTicketDue
-          ? linkedCustomerTicketDueSql(filter.linkedTicketDue, new Date(), actor)
-          : undefined,
         filter.pairTicketWatchedBy
           ? pairTicketWatchedBySql(filter.pairTicketWatchedBy, actor)
           : undefined,
@@ -2326,7 +2276,7 @@ export async function listConversationsForAgent(
           : cursor
             ? relevance
               ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
-              : cursorConditionForSort(sort, cursor, actor, cursorLinkedTicketDueAt)
+              : cursorConditionForSort(sort, cursor)
             : undefined
       )
     )
@@ -2335,7 +2285,7 @@ export async function listConversationsForAgent(
         ? relevanceOrderBy(relevance)
         : mentionTimes
           ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
-          : orderByForSort(sort, actor))
+          : orderByForSort(sort))
     )
     .limit(limit + 1)
 

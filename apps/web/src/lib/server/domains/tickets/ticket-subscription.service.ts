@@ -23,10 +23,11 @@ import {
   notInArray,
   ticketSubscriptions,
   principal,
+  type Ticket,
   type Transaction,
   type TicketSubscriptionReason,
 } from '@/lib/server/db'
-import type { TicketId, PrincipalId } from '@quackback/ids'
+import type { TicketId, PrincipalId, ConversationId } from '@quackback/ids'
 import { seatHolders } from '../plan-limits/plan-limits.service'
 import { isPausedTeamSeat } from '../plan-limits/plan-limits.seats'
 import { isTeamMember } from '@/lib/shared/roles'
@@ -104,6 +105,26 @@ export async function safeSubscribeToTicket(
       { ticket_id: ticketId, principal_id: principalId, reason, error },
       'auto-subscribe failed'
     )
+  }
+}
+
+/**
+ * A customer who replies on the ticket's conversation watches it again: the
+ * requester as 'requester', a customer it was shared with as 'participant'.
+ * Anyone else, and an existing row and its mute, are left alone.
+ */
+export async function watchAgainOnCustomerReply(
+  ticket: Pick<Ticket, 'id' | 'requesterPrincipalId'>,
+  conversationId: ConversationId,
+  principalId: PrincipalId
+): Promise<void> {
+  if (principalId === ticket.requesterPrincipalId) {
+    return safeSubscribeToTicket(principalId, ticket.id, 'requester')
+  }
+  const { hasParticipantThreadAccess } =
+    await import('@/lib/server/domains/conversation/conversation-participant.service')
+  if (await hasParticipantThreadAccess(conversationId, principalId)) {
+    await safeSubscribeToTicket(principalId, ticket.id, 'participant')
   }
 }
 

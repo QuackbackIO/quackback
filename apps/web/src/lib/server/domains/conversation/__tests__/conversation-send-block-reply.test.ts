@@ -122,7 +122,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     const c: Record<string, unknown> = {}
     c.from = () => c
     c.where = () => c
-    c.for = async () => (label === 'conversations' ? [conversationRow] : [])
+    c.limit = async () => (label === 'conversations' ? [conversationRow] : [])
+    c.for = c.limit
     c.values = (row: Record<string, unknown>) => {
       if (label === 'conversation_messages') insertedMessage.current = row
       return c
@@ -133,7 +134,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     }
     c.returning = async () => {
       if (label === 'conversation_messages') {
-        return [{ id: 'conversation_msg_new', createdAt: new Date(), ...insertedMessage.current }]
+        return [{ id: 'conversation_msg_new', ...insertedMessage.current, createdAt: new Date() }]
       }
       // Reflect the update's .set() payload merged onto the base row (like a
       // real UPDATE ... RETURNING would) so a test can assert on the status/

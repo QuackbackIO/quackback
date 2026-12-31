@@ -23,6 +23,7 @@ import { supportEnv } from '../../support/env'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { crashAtClaim } from '../../support/timer-claim'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -168,6 +169,27 @@ test.describe('pause and edit', () => {
   }
 })
 
+test('a quiet timer first checked after reactivation can finish once', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await withWorkflows([delayed(marker, close)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parked(chat, id)
+    await app.crash()
+    setWorkflowStatus(id, 'paused')
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    expect(await waitJobsOf(run.id)).toMatchObject([{ status: 'pending' }])
+    setWorkflowStatus(id, 'live')
+    await app.start(request)
+    await delivered(run.id)
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await transcript(chat)).toEqual([marker, 'Conversation ended'])
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+  })
+})
+
 test('a reply sent while paused stops the old timer even when its dispatch lags', async ({
   page,
   marker,
@@ -195,90 +217,16 @@ test('a reply sent while paused stops the old timer even when its dispatch lags'
   })
 })
 
-// Read the first commit after Pause. Hold this timer's job as well, so a
-// restart has to redeliver it even if the stop was saved in that commit.
-async function crashAtClaim(
-  runId: string,
-  workflowId: string,
-  key: string,
-  pause: 'during' | 'after'
-) {
-  const sql = supportDb()
-  const gate = await sql.reserve()
-  let released = false
-  async function unlock() {
-    if (released) return
-    released = true
-    try {
-      await gate`ROLLBACK`
-    } finally {
-      gate.release()
-    }
-  }
-  try {
-    await gate`BEGIN`
-    await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
-    const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM workflow_runs
-      WHERE id=${runId} FOR NO KEY UPDATE`
-    expect(await fireWaitJobsNow(runId)).toBe(1)
-    const claim = await pollFor('the timer to attempt its claim', async () => {
-      const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-        AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
-      return row
-    })
-    // The plan is ready. Only the first case sees Pause inside the claim.
-    if (pause === 'during') setWorkflowStatus(workflowId, 'paused')
-    return await sql.begin(async (tx) => {
-      await tx`SET LOCAL lock_timeout='15s'`
-      const [reader] = await tx`SELECT pg_backend_pid() AS pid, job_id FROM job_queue
-        WHERE queue='workflow-wait' AND dedupe_key=${key} AND status='running'
-          AND attempts=1 FOR NO KEY UPDATE`
-      expect(reader).toBeDefined()
-      const saved =
-        tx`SELECT state, cursor ? 'checkpoint' AS recoverable FROM workflow_runs WHERE id=${runId} FOR NO KEY UPDATE`.execute()
-      try {
-        // The gate and reader have both connections until unlock().
-        await pollFor('the reader to queue behind the timer', async () => {
-          const [row] = await gate`SELECT 1 WHERE ${claim.pid}=ANY(pg_blocking_pids(${reader.pid}))`
-          return row
-        })
-      } finally {
-        await unlock()
-        await saved
-      }
-      // The next write is the stop, the job acknowledgement or the first action.
-      // PostgreSQL may finish it after a client crash, so cancel just that
-      // write as well to simulate losing it on a database restart.
-      const writer = await pollFor('the write after the claim', async () => {
-        const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-          AND ${reader.pid}=ANY(pg_blocking_pids(pid)) AND
-            (query ILIKE '%update%workflow_runs%' OR query ILIKE '%update%job_queue%succeeded%')`
-        return row
-      })
-      if (pause === 'after') setWorkflowStatus(workflowId, 'paused')
-      await app.crash()
-      await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
-        AND pid=${writer.pid} AND ${reader.pid}=ANY(pg_blocking_pids(pid))`
-      await pollFor('the interrupted write to leave the queue', async () => {
-        const [pending] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-          AND pid=${writer.pid} AND ${reader.pid}=ANY(pg_blocking_pids(pid))`
-        return pending ? null : true
-      })
-      // Keep the original job and token. Control only when the lease expires.
-      await tx`UPDATE job_queue SET locked_until=now()+interval '1 hour'
-        WHERE job_id=${reader.job_id}`
-      const [firstCommit] = await saved
-      return { jobId: reader.job_id as string, firstCommit }
-    })
-  } finally {
-    await unlock()
-  }
-}
-
-for (const [title, pause, reply] of [
-  ['a timer refused during its claim stays stopped after restart and a reply', 'during', true],
-  ['a timer refused during its claim stays stopped on a quiet chat', 'during', false],
-  ['a timer authorised before Pause can finish once after reactivation', 'after', false],
+for (const [title, pause, reply, retryPaused] of [
+  [
+    'a timer refused during its claim stays stopped after restart and a reply',
+    'during',
+    true,
+    false,
+  ],
+  ['a timer refused during its claim stays stopped on a quiet chat', 'during', false, false],
+  ['a timer authorised before Pause can finish once after reactivation', 'after', false, false],
+  ['a timer authorised before Pause stops if the retry runs during Pause', 'after', false, true],
 ] as const) {
   test(title, async ({ marker, page, request }) => {
     const text = 'Closing this chat due to inactivity.'
@@ -287,7 +235,7 @@ for (const [title, pause, reply] of [
       const chat = await widgetStartConversation(page, marker)
       const run = await parked(chat, id)
       const [job] = await waitJobsOf(run.id)
-      const { jobId, firstCommit } = await crashAtClaim(run.id, id, job.dedupe_key, pause)
+      const { jobId, firstCommit } = await crashAtClaim(app, run.id, id, job.dedupe_key, pause)
       expect(await transcript(chat)).toEqual([marker])
       const refused = pause === 'during'
       expect.soft(firstCommit).toMatchObject({
@@ -303,7 +251,7 @@ for (const [title, pause, reply] of [
         await widgetSend(page, question)
         await expect.poll(() => transcript(chat)).toEqual([marker, question])
       }
-      setWorkflowStatus(id, 'live')
+      if (!retryPaused) setWorkflowStatus(id, 'live')
       const sql = supportDb()
       const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
       WHERE queue='workflow-wait' AND job_id=${jobId} AND status='running' AND attempts=1 RETURNING id`
@@ -311,7 +259,16 @@ for (const [title, pause, reply] of [
       await delivered(run.id)
       const [receipt] = await sql`SELECT attempts FROM job_queue WHERE job_id=${jobId}`
       expect(receipt.attempts).toBe(2)
-      if (refused) {
+      if (retryPaused) {
+        expect((await runsFor(chat, id))[0].state).toBe('interrupted')
+        setWorkflowStatus(id, 'live')
+        await app.crash()
+        await app.start(request)
+        await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(90) })
+        expect(await waitJobsOf(run.id)).toMatchObject([{ status: 'succeeded' }])
+      }
+      const stopped = refused || retryPaused
+      if (stopped) {
         expect.soft((await conversationRow(chat)).status).toBe('open')
         expect.soft(await transcript(chat)).toEqual(reply ? [marker, question] : [marker])
       }
@@ -321,12 +278,12 @@ for (const [title, pause, reply] of [
         await processed(chat, 1)
         expect.soft((await conversationRow(chat)).status).toBe('open')
       }
-      if (!refused) {
+      if (!stopped) {
         expect((await conversationRow(chat)).status).toBe('closed')
         expect(await transcript(chat)).toEqual([marker, text, 'Conversation ended'])
       }
       expect(await runsFor(chat, id)).toMatchObject([
-        { id: run.id, state: refused ? 'interrupted' : 'done' },
+        { id: run.id, state: stopped ? 'interrupted' : 'done' },
       ])
     })
   })
@@ -373,7 +330,7 @@ for (const outcome of ['no checkpoint', 'release', 'stop', 'customer reply'] as 
       const chat = await widgetStartConversation(page, marker)
       const run = await parked(chat, id)
       const [job] = await waitJobsOf(run.id)
-      const { jobId, firstCommit } = await crashAtClaim(run.id, id, job.dedupe_key, pause)
+      const { jobId, firstCommit } = await crashAtClaim(app, run.id, id, job.dedupe_key, pause)
       expect(firstCommit).toMatchObject({ state: 'running', recoverable: held || !previousWebRoot })
       const sql = supportDb()
       const before = new Date().toISOString()

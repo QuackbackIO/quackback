@@ -1,4 +1,5 @@
 /** A retry at the first assignment must keep the original meaning of that step. */
+import { setTimeout as delay } from 'node:timers/promises'
 import postgres from 'postgres'
 import { toUuid, type TeamId, type ConversationId, type WorkflowId } from '@quackback/ids'
 import {
@@ -15,7 +16,12 @@ import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { clearAllPresence, goOnline, conversationState } from '../../support/routing'
+import {
+  assignmentNotices,
+  clearAllPresence,
+  goOnline,
+  conversationState,
+} from '../../support/routing'
 import { fnOk } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
 
@@ -70,6 +76,7 @@ async function beforeAssignment(
   workflow: string,
   waiting: string | undefined,
   release: () => Promise<string>,
+  compete: (chat: string) => Promise<unknown> | undefined,
   inspect: (chat: string) => Promise<void>
 ) {
   const sql = supportDb()
@@ -80,14 +87,14 @@ async function beforeAssignment(
   })
   const blocked = (pid: number, statement: string) =>
     pollFor(
-      'blocked ' + statement,
+      'backend ' + pid + ' to block ' + statement,
       async () => {
         const [row] = await observer`SELECT pid FROM pg_stat_activity
      WHERE datname=current_database() AND ${pid}=ANY(pg_blocking_pids(pid))
      AND ltrim(query) ILIKE ${statement}`
         return row?.pid as number | undefined
       },
-      { timeoutMs: 20000 }
+      { timeoutMs: 5000, intervalMs: 50 }
     )
   const gate = await sql.reserve()
   let held = true
@@ -102,6 +109,7 @@ async function beforeAssignment(
   }
   try {
     await gate`BEGIN`
+    await gate`SET LOCAL lock_timeout='8s'`
     await gate`SET LOCAL idle_in_transaction_session_timeout='55s'`
     if (waiting) await gate`SELECT id FROM workflow_runs WHERE id=${waiting} FOR UPDATE`
     else await gate`LOCK TABLE workflow_run_events IN SHARE MODE`
@@ -111,19 +119,33 @@ async function beforeAssignment(
       first.pid,
       waiting ? 'update%workflow_runs%' : 'insert%workflow_run_events%'
     )
+    // Queue the teammate behind admission while it still owns the chat.
+    const write = compete(chat)
+    if (write) {
+      await Promise.race([
+        blocked(claim, 'select%from%conversations%for no key update%'),
+        write.then(() => {
+          throw new Error('Teammate write finished without waiting for workflow admission')
+        }),
+      ])
+    }
     return await sql.begin(async (tx) => {
-      await tx`SET LOCAL lock_timeout='30s'`
+      await tx`SET LOCAL lock_timeout='8s'`
       await tx`SET LOCAL idle_in_transaction_session_timeout='55s'`
       const [second] = await tx`SELECT pg_backend_pid() AS pid`
-      const pending = tx`LOCK TABLE workflow_runs IN SHARE MODE`.execute()
+      // Stop at the claim read. By the cursor update the worker owns the chat.
+      const pending = tx`LOCK TABLE workflow_runs IN ACCESS EXCLUSIVE MODE`.execute()
       try {
         await blocked(claim, 'LOCK TABLE workflow_runs%')
       } finally {
         await unlock()
         await pending
       }
-      const worker = await blocked(second.pid, 'update%workflow_runs%cursor%')
-      const [run] = await observer`SELECT id,state, cursor#>>'{checkpoint,next}' AS step,
+      const worker = await blocked(second.pid, 'select%id%from%workflow_runs%checkpoint,token%')
+      const locks = await observer`SELECT mode FROM pg_locks WHERE pid=${worker}
+        AND relation='conversations'::regclass AND granted AND mode='RowShareLock'`
+      expect(locks, 'The assignment gate must stop the worker before it locks the chat').toEqual([])
+      const [run] = await tx`SELECT id,state, cursor#>>'{checkpoint,next}' AS step,
        cursor#>>'{checkpoint,inFlight}' AS doing,cursor->>'resumeNodeId' AS next_node, cursor ? 'resumedAt' AS resumed,
        cursor#>>'{checkpoint,jobId}' AS job
        FROM workflow_runs WHERE workflow_id=${toUuid(workflow as WorkflowId)}
@@ -138,6 +160,14 @@ async function beforeAssignment(
       const [job] = await observer`SELECT job_id,attempts,status FROM job_queue
        WHERE id=${run.job} AND queue=${waiting ? 'workflow-wait' : 'workflow-dispatch'}`
       expect(job).toMatchObject({ status: 'running', attempts: 1 })
+      if (write) {
+        await Promise.race([
+          write,
+          delay(5000, undefined, { ref: false }).then(() => {
+            throw new Error('Teammate write blocked while the workflow was waiting to assign')
+          }),
+        ])
+      }
       await inspect(chat)
       return {
         chat,
@@ -205,28 +235,34 @@ for (const kind of ['background', 'customer_facing'] as const) {
                 id,
                 waiting?.id,
                 async () => {
-                  if (!waiting || !parked) return send()
-                  expect(await fireWaitJobsNow(waiting.id)).toBe(1)
-                  return parked
-                },
-                async (chat) => {
+                  const chat = parked ?? (await send())
                   expect(await conversationState(chat)).toMatchObject({
                     status: 'open',
                     assignedTeam: null,
                     assignedAgent: agent?.principalId ?? null,
                   })
+                  if (waiting) expect(await fireWaitJobsNow(waiting.id)).toBe(1)
+                  return chat
+                },
+                (chat) => {
                   if (scenario === 'agent') {
-                    await fnOk(admin, 'assignConversationFn', {
+                    return fnOk(admin, 'assignConversationFn', {
                       conversationId: chat,
                       assignTo: 'me',
                     })
-                    expect((await conversationState(chat)).assignedAgent).toBe(manager.principalId)
                   }
                   if (scenario === 'closed') {
-                    await fnOk(admin, 'setConversationStatusFn', {
+                    return fnOk(admin, 'setConversationStatusFn', {
                       conversationId: chat,
                       status: 'closed',
                     })
+                  }
+                },
+                async (chat) => {
+                  if (scenario === 'agent') {
+                    expect((await conversationState(chat)).assignedAgent).toBe(manager.principalId)
+                  }
+                  if (scenario === 'closed') {
                     expect((await conversationState(chat)).status).toBe('closed')
                   }
                   if (restart) await app.crash()
@@ -269,6 +305,11 @@ for (const kind of ['background', 'customer_facing'] as const) {
               const events = await runEventKinds(runId)
               expect(events.filter((e) => e === 'started')).toHaveLength(1)
               expect(events.filter((e) => e === 'completed')).toHaveLength(1)
+              if (!automatic) {
+                expect((await assignmentNotices(chat)).map((notice) => notice.kind)).toEqual(
+                  scenario === 'agent' ? ['assigned'] : []
+                )
+              }
               const final = await conversationState(chat)
               expect(final).toMatchObject({
                 status: scenario === 'closed' ? 'closed' : 'open',

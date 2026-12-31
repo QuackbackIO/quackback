@@ -33,7 +33,9 @@ import {
   assertChatStepsDeliverable,
   assertSubjectRules,
 } from '@/lib/server/domains/workflows/workflow-subject'
-import type { PermissionKey } from '@/lib/shared/permissions'
+import type { TemplateIssue } from './workflow-publication'
+import { missingAssignmentIds } from './workflow-assignment'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
 import { workflowWebhookSecret } from '@/lib/server/domains/webhooks/signing'
 import type { z } from 'zod'
@@ -69,6 +71,8 @@ export interface WorkflowDTO {
   triggerType: string
   triggerSettings: JsonObject
   graph: JsonObject
+  missingAssignmentIds?: string[]
+  resumeWarning?: TemplateIssue
   createdBy: string | null
   createdAt: string
   updatedAt: string
@@ -132,9 +136,17 @@ export async function listWorkflowsAction(): Promise<WorkflowDTO[]> {
   return (await listWorkflows()).map(serializeWorkflow)
 }
 
-export async function getWorkflowAction(data: { id: string }): Promise<WorkflowDTO | null> {
+export async function getWorkflowAction(
+  data: { id: string },
+  permissions?: readonly PermissionKey[]
+): Promise<WorkflowDTO | null> {
   const wf = await getWorkflow(data.id as WorkflowId)
-  return wf ? serializeWorkflow(wf) : null
+  if (!wf) return null
+  const result = serializeWorkflow(wf)
+  const nodes = (wf.graph as Partial<WorkflowGraph> | null)?.nodes
+  if (permissions?.includes(PERMISSIONS.MEMBER_VIEW) && Array.isArray(nodes))
+    result.missingAssignmentIds = await missingAssignmentIds(nodes)
+  return result
 }
 
 export async function createWorkflowAction(
@@ -240,9 +252,10 @@ export async function setWorkflowStatusAction(
     const stored = await getWorkflow(data.id as WorkflowId)
     if (stored) await assertWorkflowSubject(stored, ctx, { graphChanged: false })
   }
-  return serializeWorkflow(
-    await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision)
-  )
+  const row = await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision)
+  const result = serializeWorkflow(row)
+  if (row.resumeWarning) result.resumeWarning = row.resumeWarning
+  return result
 }
 
 export async function reorderWorkflowsAction(

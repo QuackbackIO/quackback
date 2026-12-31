@@ -309,7 +309,7 @@ test(
 )
 
 test(
-  'WFL-86 build and preview a chat workflow, then continue or stop after a failed ticket step',
+  'WFL-86 build and preview a chat workflow, then skip an unlinked ticket step with either policy',
   { tag: '@core' },
   async ({ asPerson, browser, marker }) => {
     test.setTimeout(120_000)
@@ -399,7 +399,7 @@ test(
         'Message received · Messenger',
         opening,
         'Message body contains delivery',
-        'Set ticket status to Resolved',
+        'Set ticket status to Resolved · Skipped: this conversation has no ticket',
         shipping,
       ])
       const preview = await steps.allTextContents()
@@ -416,12 +416,13 @@ test(
         const conversation = await widgetStartConversation(customer, text)
         await waitForDispatch(conversation, 'message.created', 'succeeded', text)
         const runs = await runsFor(conversation, id)
-        expect(runs.map((r) => r.state)).toEqual([outcome === 'stop' ? 'interrupted' : 'done'])
+        expect(runs.map((r) => r.state)).toEqual(['done'])
         expect(await runEventKinds(runs[0].id)).toEqual([
           'started',
           'block_sent',
-          ...(outcome === 'invoice' ? [] : ['action_failed:set_ticket_status']),
-          ...(outcome === 'stop' ? [] : ['block_sent', 'completed']),
+          ...(outcome === 'invoice' ? [] : ['ticket_skipped:no_ticket']),
+          'block_sent',
+          'completed',
         ])
         const transcript = [text, ...replies]
         expect(
@@ -462,7 +463,7 @@ test(
       await expect(policy).toHaveText('Continue')
       await choose('If an action fails', 'Stop')
       await publish('Publish changes')
-      await chat(`Another delivery ${marker}`, [opening], 'stop')
+      await chat(`Another delivery ${marker}`, [opening, shipping], 'stop')
       await chat(`My invoice ${marker}`, [opening, revised], 'invoice')
     } finally {
       deleteWorkflow(id)
@@ -984,9 +985,10 @@ test(
 )
 
 test(
-  "WFL-62 the run list shows runs newest first and a run's timeline lists its events",
-  { tag: '@nightly' },
+  'WFL-62 find a failed action in a completed run and open the right customer conversation',
+  { tag: '@core' },
   async ({ asPerson, request, marker }) => {
+    const { generateId } = await import('@quackback/ids')
     const name = `Runs ${marker}`
     await withWorkflows(
       [
@@ -994,9 +996,22 @@ test(
           name,
           class: 'background',
           triggerType: 'message.created',
+          triggerSettings: { onActionFailure: 'continue' },
           live: true,
           graph: markerChain(marker, [
             { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            // Only the first conversation tries a tag that no longer exists.
+            // The run completes, but the failed action still needs attention.
+            {
+              id: 'first',
+              type: 'condition',
+              condition: { field: 'message.body', op: 'contains', value: `First ${marker}` },
+            },
+            {
+              id: 'tag',
+              type: 'action',
+              action: { type: 'add_tag', tagId: generateId('conversation_tag') },
+            },
           ]),
         },
       ],
@@ -1006,7 +1021,8 @@ test(
           `${marker}-1@customers.example`,
           `First ${marker}`
         )
-        await waitForRun(first, id, 'done')
+        const run = await waitForRun(first, id, 'done')
+        await expect.poll(() => runEventKinds(run.id)).toContain('action_failed:add_tag')
         const second = await emailConversation(
           request,
           `${marker}-2@customers.example`,
@@ -1019,12 +1035,59 @@ test(
         await rowAction(admin, name, 'View runs')
         const sheet = admin.getByRole('dialog')
         await expect(sheet).toBeVisible()
-        const rows = sheet.getByRole('button').filter({ hasText: /Done|done|Completed|completed/ })
-        await expect(rows.first()).toBeVisible({ timeout: 15_000 })
-        expect(await rows.count()).toBeGreaterThanOrEqual(2)
-        await rows.first().click()
-        await expect(sheet.getByText(/started/i).first()).toBeVisible({ timeout: 10_000 })
-        await expect(sheet.getByText(/completed/i).first()).toBeVisible()
+        const runs = sheet.getByRole('tab')
+        const open = sheet.getByRole('link', { name: 'Open conversation' })
+        await expect(runs).toHaveCount(2)
+        await expect(runs.first()).toHaveAttribute('aria-selected', 'true')
+        await expect(open).toHaveAttribute('href', new RegExp(second))
+        await expect(sheet.getByRole('tabpanel')).toContainText('Completed')
+
+        const filter = sheet.getByRole('button', { name: /Issues/ })
+        await filter.click()
+        await expect(runs).toHaveCount(1)
+        await expect(runs.first()).toContainText('Action failed: Add tag')
+        const events = sheet.getByRole('tabpanel').getByRole('listitem')
+        await expect(events).toContainText(['Started', 'Action failed: Add tag', 'Completed'])
+        await expect(open).toHaveAttribute('href', new RegExp(first))
+
+        // Reading the final event in a short window should leave the thread in reach.
+        await admin.setViewportSize({ width: 844, height: 230 })
+        await sheet.getByRole('tabpanel').evaluate((panel) => {
+          panel.scrollTop = panel.scrollHeight
+        })
+        await expect(events.last()).toBeInViewport({ ratio: 0.95 })
+        await expect(open).toBeInViewport({ ratio: 0.95 })
+
+        // Resizing keeps the same run and filter. A single timeline expands
+        // inline so a long list cannot push the selected details off screen.
+        await admin.setViewportSize({ width: 390, height: 844 })
+        const failed = sheet.getByRole('button', { name: /Done.*Action failed: Add tag/ })
+        await expect(failed).toHaveAttribute('aria-expanded', 'true')
+        await failed.click()
+        await expect(open).toHaveCount(0)
+        await failed.click()
+
+        // Filtering starts at the newest matching run, even if the previous
+        // timeline was scrolled to its last event on a small phone.
+        await admin.setViewportSize({ width: 320, height: 375 })
+        await sheet.getByRole('listitem').last().scrollIntoViewIfNeeded()
+        await filter.click()
+        await expect(open).toHaveAttribute('href', new RegExp(second))
+        const newest = sheet.getByRole('button', { name: /Done/ }).first()
+        await expect(newest).toBeInViewport({ ratio: 0.95 })
+        await sheet.getByRole('listitem').last().scrollIntoViewIfNeeded()
+        await filter.click()
+        await expect(failed).toBeInViewport({ ratio: 0.95 })
+        await expect(open).toHaveAttribute('href', new RegExp(first))
+
+        await admin.setViewportSize({ width: 390, height: 844 })
+        await open.click()
+        await expect(admin).toHaveURL(
+          (url) => url.pathname === '/admin/inbox' && url.searchParams.get('i') === first
+        )
+        await expect(
+          admin.locator('[data-message-id]').filter({ hasText: `First ${marker}` })
+        ).toBeVisible({ timeout: 15_000 })
       }
     )
   }

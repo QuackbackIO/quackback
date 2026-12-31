@@ -8,6 +8,7 @@
  * post — never broadcast to the visitor.
  */
 import { and, db, conversations, conversationMessages, eq } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import type {
   ConversationId,
@@ -119,7 +120,7 @@ export async function suggestPost(
       .select()
       .from(conversations)
       .where(and(eq(conversations.id, input.conversationId), conversationFilter(ctx.agentActor)))
-      .limit(1)
+      .for('no key update')
     if (!existing) {
       throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
     }
@@ -134,6 +135,7 @@ export async function suggestPost(
     const [inserted] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         conversationId: input.conversationId,
         principalId: ctx.agent.principalId,
         senderType: 'agent',

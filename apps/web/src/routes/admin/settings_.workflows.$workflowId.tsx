@@ -29,7 +29,7 @@ export const Route = createFileRoute('/admin/settings_/workflows/$workflowId')({
     assertSettingsPageAccess(context.permissions, '/admin/settings/workflows/$workflowId'),
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.queryClient.ensureQueryData(workflowDetailQuery(params.workflowId)),
+      context.queryClient.fetchQuery({ ...workflowDetailQuery(params.workflowId), staleTime: 0 }),
       context.queryClient.ensureQueryData(settingsQueries.workflowAbandonedAutoClose()),
       // Include team names in the initial document. In-app navigation can
       // show the canvas immediately while useInboxTeams fills in the names.

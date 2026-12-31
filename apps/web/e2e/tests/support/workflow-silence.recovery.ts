@@ -20,8 +20,10 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { adminWrite } from '../../support/widget-portal'
+import { crashDuringReply } from '../../support/reply-commit'
 import { RecoveryApp } from '../../support/recovery-app'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { waitForHydration } from '../../utils/helpers'
 
 // Run the real sweep at explicit times. Hold only the dispatch worker
 // until the outbox and event workers have prepared this chat's reminder.
@@ -90,6 +92,7 @@ async function release(request: APIRequestContext, job: string) {
 for (const scenario of [
   'the customer replies',
   'another silence begins',
+  'the teammate asks another question',
   'the teammate replies',
 ] as const) {
   test(`a queued close is obsolete when ${scenario}`, async ({
@@ -121,7 +124,10 @@ for (const scenario of [
         await runSweep(request, 'workflow-sweep')
         const job = await queued(id, chat)
 
-        if (customer) {
+        if (scenario === 'the teammate asks another question') {
+          // A second public question starts a new wait for the customer.
+          await teammateReply(inbox, chat, 'Did you get the link?')
+        } else if (customer) {
           await widgetSend(page, `I still need help. ${marker}`)
           await expect.poll(async () => (await conversationRow(chat)).waiting_since).toBeTruthy()
         }
@@ -142,6 +148,37 @@ for (const scenario of [
     )
   })
 }
+
+test('a customer follow-up keeps the first unanswered message as the teammate deadline', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const minutes = 13000
+  const escalation = rule(marker, 'teammate', minutes)
+  escalation.graph = attrChain(key, marker, [
+    { id: 'escalate', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+  ])
+  await withWorkflows([escalation], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    await setScopeAttribute(chat, key, marker)
+    const [due] = await supportDb()`UPDATE conversations
+      SET waiting_since = ${minutesFromNow(-minutes - 1)}
+      WHERE id = ${toUuid(chat as ConversationId)} AND waiting_since IS NOT NULL
+      RETURNING waiting_since`
+    expect(due.waiting_since).toBeTruthy()
+    await runSweep(request, 'workflow-sweep')
+    const job = await queued(id, chat)
+
+    await widgetSend(page, 'Any news? ' + marker)
+    const waiting = await conversationRow(chat)
+    expect(waiting.waiting_since).toEqual(due.waiting_since)
+    expect(waiting.priority).not.toBe('high')
+    expect((await release(request, job)).skipped).toBeNull()
+    expect(await conversationRow(chat)).toMatchObject({ priority: 'high', status: 'open' })
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+  })
+})
 
 for (const late of [5, 20]) {
   test(`a dispatch backlog of ${late} minutes still closes a silent chat`, async ({
@@ -165,6 +202,33 @@ for (const late of [5, 20]) {
     })
   })
 }
+
+test('a customer silence can still close the chat after a 20-minute dispatch backlog', async ({
+  page,
+  request,
+  browser,
+  newTeammate,
+  marker,
+}) => {
+  const minutes = 12000
+  const late = 20
+  const inbox = await (await newTeammate({ roleKey: 'admin' })).newPage(browser)
+  await withWorkflows([rule(marker, 'customer', minutes)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    await setScopeAttribute(chat, key, marker)
+    await teammateReply(inbox, chat, 'Is it working now?')
+    const changed = await supportDb()`UPDATE conversations
+      SET last_message_at = ${minutesFromNow(-minutes - late - 1)}
+      WHERE id = ${toUuid(chat as ConversationId)} AND waiting_since IS NULL RETURNING id`
+    expect(changed).toHaveLength(1)
+    await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(-late) })
+    const job = await queued(id, chat)
+    const receipt = await release(request, job)
+    expect(receipt.skipped).toBeNull()
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+  })
+})
 
 test('two silence sweeps can reach the 201st chat without repeating the first 200', async ({
   page,
@@ -321,17 +385,17 @@ test('a restarted silence job rechecks a reply before its first reminder commits
       const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
         WHERE id = ${cid} FOR SHARE`
       await app.start(request)
-      await pollFor(
+      const writer = await pollFor(
         'reminder waiting to update this conversation',
         async () => {
           const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
           AND ${lock.pid} = ANY(pg_blocking_pids(pid))
-          AND query ILIKE '%update%conversations%last_message_preview%'`
+          AND query ILIKE '%select%last_message_preview%from%conversations%for no key update%'`
           return row
         },
         { timeoutMs: 20000 }
       )
-      await app.crash()
+      await crashDuringReply(app, gate, cid, writer.pid)
     } finally {
       await gate`ROLLBACK`
       gate.release()
@@ -409,7 +473,7 @@ async function raceReply(admin: APIRequestContext, chat: string, runId: string, 
       expect(await fireWaitJobsNow(runId)).toBe(1)
       await pollFor('the workflow write behind the teammate', async () => {
         const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-          AND pid <> ${writer.pid} AND query ILIKE ${notice ? '%update%conversations%set%' : '%select%conversations%'}
+          AND pid <> ${writer.pid} AND query ILIKE ${notice ? '%select%last_message_preview%from%conversations%for no key update%' : '%select%conversations%'}
           AND ${writer.pid}=ANY(pg_blocking_pids(pid))`
         return row
       })
@@ -430,12 +494,15 @@ for (const reply of [
   'customer',
   'teammate',
   'during notice',
+  'repaired after reply',
+  'repaired while quiet',
   'earlier timestamp',
   'note',
   'none',
 ] as const) {
   test(`after a silence reminder the timer rechecks the transcript (${reply})`, async ({
     page,
+    browser,
     request,
     newTeammate,
     playwright,
@@ -455,7 +522,8 @@ for (const reply of [
       { id: 'close', type: 'action', action: { type: 'close', lifecycle: 'auto_closed' } },
       { id: 'extra', type: 'action', action: { type: 'set_priority', priority: 'high' } },
     ])
-    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const teammate = await newTeammate({ roleKey: 'admin' })
+    const admin = await teammate.api(playwright)
     try {
       await withWorkflows([workflow], async ([id]) => {
         const chat = await widgetStartConversation(page, marker)
@@ -473,7 +541,11 @@ for (const reply of [
         expect((await messagesOf(chat)).filter((m) => m.content === reminder)).toHaveLength(1)
         await app.crash()
         await app.start(request, { pauseDispatch: true })
-        if (reply === 'customer' || reply === 'earlier timestamp') {
+        if (
+          reply === 'customer' ||
+          reply === 'earlier timestamp' ||
+          reply === 'repaired after reply'
+        ) {
           await widgetSend(page, 'I still need help. ' + marker)
           if (reply === 'earlier timestamp') {
             // PostgreSQL now() reflects transaction start. A later commit
@@ -489,11 +561,26 @@ for (const reply of [
         expect((await runsFor(chat, id))[0].state).toBe('waiting')
         if (reply === 'teammate' || reply === 'during notice') {
           await raceReply(admin, chat, run.id, reply === 'during notice')
+        } else if (reply === 'repaired after reply' || reply === 'repaired while quiet') {
+          // Force the real sweep to replace a missing, overdue timer after
+          // any reply has committed. Its dispatch is still on hold.
+          expect(run.cursor.silenceReplies).toBeGreaterThan(0)
+          const [job] = await waitJobsOf(run.id)
+          const lost = await sql`DELETE FROM job_queue WHERE queue='workflow-wait'
+            AND dedupe_key=${job.dedupe_key} AND status='pending' RETURNING id`
+          expect(lost).toHaveLength(1)
+          await sql`UPDATE workflow_runs
+            SET cursor=jsonb_set(cursor, '{waitStartedAt}', to_jsonb(now()-interval '3 days'))
+            WHERE id=${run.id}`
+          await runSweep(request, 'workflow-sweep')
+          expect(await runEventKinds(run.id)).toContain('swept_rescheduled')
+          const [repaired] = await runsFor(chat, id)
+          expect(repaired.cursor.silenceReplies).toBe(run.cursor.silenceReplies)
         } else expect(await fireWaitJobsNow(run.id)).toBe(1)
         await expect
           .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })
           .toBe('succeeded')
-        const quiet = reply === 'none' || reply === 'note'
+        const quiet = reply === 'none' || reply === 'note' || reply === 'repaired while quiet'
         const conversation = await conversationRow(chat)
         expect.soft(conversation.status).toBe(quiet ? 'closed' : 'open')
         expect
@@ -509,6 +596,20 @@ for (const reply of [
         expect(await runsFor(chat, id)).toMatchObject([
           { id: run.id, state: quiet ? 'done' : 'interrupted' },
         ])
+        if (reply === 'customer' || reply === 'teammate') {
+          const history = await teammate.newPage(browser)
+          try {
+            await history.goto('/admin/settings/workflows')
+            const trigger = history.getByRole('button', { name: `View runs · ${marker}` })
+            await waitForHydration(trigger)
+            await trigger.click()
+            await expect(
+              history.getByText('Reminder stopped · Inactivity ended', { exact: true })
+            ).toBeVisible()
+          } finally {
+            await history.close()
+          }
+        }
       })
     } finally {
       await admin.dispose()
