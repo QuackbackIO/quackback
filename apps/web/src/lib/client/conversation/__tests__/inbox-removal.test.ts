@@ -161,7 +161,7 @@ describe('createInboxRemovalHandler', () => {
     vi.useFakeTimers()
     try {
       const refreshCounts = vi.fn()
-      const handler = createInboxRemovalHandler(seeded(), refreshCounts)
+      const handler = createInboxRemovalHandler(seeded(), refreshCounts, vi.fn())
       handler.onRemoved({ itemKind: 'ticket', id: 'ticket_1' })
       handler.cancel()
       vi.advanceTimersByTime(REMOVAL_COUNTS_DELAY_MS)
