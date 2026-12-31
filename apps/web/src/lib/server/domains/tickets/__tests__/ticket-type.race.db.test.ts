@@ -60,6 +60,9 @@ beforeAll(async () => {
     on ticket_types (category) where is_default and deleted_at is null`
   await pool`create table ticket_statuses (like public.ticket_statuses including all)`
   await pool`create table tickets (like public.tickets including all)`
+  for (const table of ['events', 'job_queue', 'principal', 'user']) {
+    await pool`create table ${pool(table)} (like public.${pool(table)} including all)`
+  }
   for (const table of [
     'ticket_activity',
     'ticket_conversations',

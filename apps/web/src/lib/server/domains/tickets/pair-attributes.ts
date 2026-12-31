@@ -24,16 +24,16 @@ import type { JsonValue } from '@/lib/shared/json'
 
 type Values = Record<string, JsonValue>
 
-export const ticketIdentity = {
+export const ticketIdentity = () => ({
   id: tickets.id,
   number: tickets.number,
   type: tickets.type,
   ticketTypeId: tickets.ticketTypeId,
-}
+})
 
 export function pairedTicketIdentity(tx: Transaction, conversationId: ConversationId) {
   return tx
-    .select(ticketIdentity)
+    .select(ticketIdentity())
     .from(ticketConversations)
     .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
     .where(livePair(eq(ticketConversations.conversationId, conversationId)))

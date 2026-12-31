@@ -52,6 +52,19 @@ describe('removeInboxItemFromCaches', () => {
     ).toEqual({ x: 1 })
   })
 
+  it('drops a list that was already loading when the ticket went', async () => {
+    const qc = seeded()
+    const queryKey = [...inboxKeys.items(), 'mine']
+    let finish = (_page: unknown) => {}
+    const loading = qc
+      .fetchQuery({ queryKey, queryFn: () => new Promise((resolve) => (finish = resolve)) })
+      .catch(() => {})
+    removeInboxItemFromCaches(qc, { kind: 'ticket', id: 'ticket_1' as TicketId })
+    finish({ items: [ticket('ticket_1')] })
+    await loading
+    expect(JSON.stringify(qc.getQueryData(queryKey))).not.toContain('ticket_1')
+  })
+
   it('after a scope change, drops an open ticket the server now answers Not found for', async () => {
     const qc = seeded()
     const gone = Object.assign(new Error('Ticket not found'), { statusCode: 404 })

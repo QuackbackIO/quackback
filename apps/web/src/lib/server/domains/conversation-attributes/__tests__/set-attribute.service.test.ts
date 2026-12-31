@@ -26,6 +26,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 const { dispatchConversationAttributeChanged } = vi.hoisted(() => ({
   dispatchConversationAttributeChanged: vi.fn(),
 }))
+// The live update reads workspace settings this test does not create.
+vi.mock('../../tickets/ticket-intake.service', () => ({ publishTicketUpdated: vi.fn() }))
 vi.mock('@/lib/server/events/dispatch', () => ({ dispatchConversationAttributeChanged }))
 
 // attributeChangeActor resolves the AI actor's displayName from the same V2
