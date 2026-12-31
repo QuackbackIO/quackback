@@ -408,5 +408,6 @@ export async function dispatchWorkflowTrigger(
       }
     })
   )
-  if (progress && failures.size) throw failures.values().next().value
+  // A date start keeps its own receipt, so its sweep can also try again.
+  if ((progress || opts?.claimDate) && failures.size) throw failures.values().next().value
 }
