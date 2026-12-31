@@ -1,10 +1,11 @@
 import type { IntegrationId } from '@quackback/ids'
-import { db, eq, integrations } from '@/lib/server/db'
+import { db, eq, integrations, type Database, type Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { ConflictError } from '@/lib/shared/errors'
 import { jiraProjectRef } from '@/integrations/jira/server/webhook-registration'
 import type { IntegrationDefinition } from './types'
 import { installationRevision } from './sync/identity'
+import { withProviderLock } from './provider-lock'
 import { getIntegrationAuth } from './token-refresh'
 import {
   buildWebhookCallbackUrl,
@@ -30,6 +31,22 @@ function target(type: string, config: Config) {
   }
 }
 
+export async function movesGitHubInbox(
+  row: typeof integrations.$inferSelect,
+  channelId: string | undefined,
+  executor: Database | Transaction = db
+) {
+  if (
+    row.integrationType !== 'github' ||
+    channelId === undefined ||
+    target('github', row.config) === channelId.toLowerCase()
+  )
+    return false
+  const { getLiveGitHubConnectionAccount } =
+    await import('../domains/channel-accounts/github-connection')
+  return !!(await getLiveGitHubConnectionAccount(executor))
+}
+
 export async function retireWebhook(
   registration: Registration,
   accessToken: string,
@@ -48,32 +65,36 @@ export async function retireWebhook(
 
 // Refresh before locking, as in switchSync. Register only after the locked
 // permission checks, then retire the unused hook once the write settles.
-export async function prepareWebhookMove(id: IntegrationId, changes: Config, expected?: string) {
+export async function prepareWebhookMove(
+  id: IntegrationId,
+  changes: Config,
+  expected: string | undefined,
+  review: (row: typeof integrations.$inferSelect) => Promise<boolean>
+) {
   const row = await db.query.integrations.findFirst({ where: eq(integrations.id, id) })
   if (!row) return
   const { config, integrationType: type } = row
-  const revision = installationRevision(row)
-  if (expected !== undefined && expected !== revision) return
   const next = { ...config, ...changes }
   const destination = target(type, next)
   if (destination === undefined) return
+  const revision = installationRevision(row)
+  if (expected !== undefined && expected !== revision) return
   if (target(type, config) === destination) return { revision }
-  const inboxEnabled =
-    type === 'github' &&
-    !!(await (
-      await import('../domains/channel-accounts/github-connection')
-    ).getLiveGitHubConnectionAccount())
-  if (!config.externalWebhookId && !inboxEnabled && config.statusSyncEnabled !== true)
+  if (type !== 'github' && !config.externalWebhookId && config.statusSyncEnabled !== true)
     return { revision }
 
   const { getIntegration } = await import('./index')
-  const registration = getIntegration(type)?.webhookRegistration
+  const definition = getIntegration(type)
+  const registration = definition?.webhookRegistration
   if (!registration || registration === 'manual') return { revision }
+  // Refresh can itself contact the provider. Recheck under the lock before registering.
+  if (definition.refreshToken) await review(row)
   const { accessToken, refreshed } = await getIntegrationAuth(id)
   let replacement: Config | undefined
   return {
     revision: refreshed?.before === revision ? refreshed.after : revision,
-    async register(updated: Config) {
+    async register(updated: Config, inboxEnabled: boolean) {
+      if (!config.externalWebhookId && !inboxEnabled && config.statusSyncEnabled !== true) return
       if (!accessToken)
         throw new ConflictError(
           'INTEGRATION_RECONNECT_REQUIRED',
@@ -109,7 +130,15 @@ export async function prepareWebhookMove(id: IntegrationId, changes: Config, exp
     },
     async finish(saved: boolean) {
       if (!replacement || replacement.externalWebhookId === config.externalWebhookId) return
-      const removed = await retireWebhook(registration, accessToken, saved ? config : replacement)
+      const unused = saved ? config : replacement
+      if (!unused.externalWebhookId) return
+      const removed = await withProviderLock(type, async (tx) => {
+        const current = await tx.query.integrations.findFirst({
+          where: eq(integrations.integrationType, type),
+        })
+        if (current?.config.externalWebhookId === unused.externalWebhookId) return true
+        return retireWebhook(registration, accessToken, unused)
+      })
       if (!removed && saved)
         await recordIntegrationLastError(
           id,

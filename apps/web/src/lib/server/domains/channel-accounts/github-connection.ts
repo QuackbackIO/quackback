@@ -12,9 +12,12 @@ import {
   channelAccounts,
   integrations,
   type ChannelAccount,
+  type Database,
+  type Transaction,
 } from '@/lib/server/db'
 import type { IntegrationId, TeamId } from '@quackback/ids'
 import { defaultTeamId } from './channel-account.service'
+import { withProviderLock } from '@/lib/server/integrations/provider-lock'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'github-connection' })
@@ -38,8 +41,10 @@ export function githubInboxEnableDeniedReason(opts: {
   return null
 }
 
-export async function getLiveGitHubConnectionAccount(): Promise<ChannelAccount | null> {
-  const [row] = await db
+export async function getLiveGitHubConnectionAccount(
+  executor: Database | Transaction = db
+): Promise<ChannelAccount | null> {
+  const [row] = await executor
     .select()
     .from(channelAccounts)
     .where(
@@ -134,8 +139,8 @@ export function githubWebhookEvents(inboxEnabled: boolean): string[] {
   return inboxEnabled ? ['issues', 'issue_comment'] : ['issues']
 }
 
-export async function getActiveGitHubIntegration() {
-  return db.query.integrations.findFirst({
+export async function getActiveGitHubIntegration(executor: Database | Transaction = db) {
+  return executor.query.integrations.findFirst({
     where: and(eq(integrations.integrationType, 'github'), eq(integrations.status, 'active')),
   })
 }
@@ -151,7 +156,12 @@ function isDuplicateHookError(err: unknown): boolean {
  * caller can surface Attention without rolling back the account toggle.
  */
 export async function syncGitHubWebhookEvents(): Promise<void> {
-  const integration = await getActiveGitHubIntegration()
+  const failure = await withProviderLock('github', syncWebhookEvents)
+  if (failure) throw failure.error
+}
+
+async function syncWebhookEvents(tx: Transaction) {
+  const integration = await getActiveGitHubIntegration(tx)
   if (!integration) return
   const config = (integration.config ?? {}) as Record<string, unknown>
   const ownerRepo = config.channelId as string | undefined
@@ -173,7 +183,7 @@ export async function syncGitHubWebhookEvents(): Promise<void> {
   const { registerGitHubWebhook, patchGitHubWebhook, findGitHubWebhookByUrl } =
     await import('@/integrations/github/server/webhook-registration')
 
-  const inboxEnabled = !!(await getLiveGitHubConnectionAccount())
+  const inboxEnabled = !!(await getLiveGitHubConnectionAccount(tx))
   const events = githubWebhookEvents(inboxEnabled)
   const callbackUrl = buildWebhookCallbackUrl('github')
   const secret = (config.webhookSecret as string | undefined) ?? generateWebhookSecret()
@@ -200,13 +210,14 @@ export async function syncGitHubWebhookEvents(): Promise<void> {
     } else {
       await patchGitHubWebhook(accessToken, ownerRepo, hookId, events, callbackUrl, secret)
     }
-    await storeWebhookIds(integration.id, secret, hookId)
-    await clearIntegrationLastError(integration.id)
+    await storeWebhookIds(integration.id, secret, hookId, tx)
+    await clearIntegrationLastError(integration.id, tx)
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err)
-    await recordIntegrationLastError(integration.id, `Webhook update failed: ${raw}`).catch(
+    await recordIntegrationLastError(integration.id, `Webhook update failed: ${raw}`, tx).catch(
       () => {}
     )
-    throw err
+    // Commit the error before rethrowing to the caller.
+    return { error: err }
   }
 }

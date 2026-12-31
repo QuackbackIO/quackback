@@ -14,16 +14,20 @@ vi.mock('@tanstack/react-start', () => ({
     return builder
   },
 }))
-vi.mock('@/lib/server/functions/auth-helpers', () => ({
+vi.mock('@/lib/server/functions/auth-helpers', async (original) => ({
+  ...(await original<typeof import('@/lib/server/functions/auth-helpers')>()),
   requireAuth: vi.fn(async () => ({
     permissions: (await import('../sync-permissions')).syncPermissions,
   })),
 }))
 import { createHmac } from 'node:crypto'
-import { integrations, integrationSyncOperations, eq } from '@/lib/server/db'
-import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import { integrations, integrationSyncOperations, eq, sql } from '@/lib/server/db'
+import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
 import { isInsideDbTransaction } from '@/lib/server/workspaces/after-commit'
+import { personalContext } from '@/lib/server/domains/api/__tests__/personal-context'
+import { setDestination } from '@/lib/server/domains/api/integrations'
 import { updateInstallation, disconnectInstallation } from '../management'
+import { installationRevision } from '../sync/identity'
 import { encryptSecrets } from '../encryption'
 import { enableStatusSyncFn, disableStatusSyncFn } from '@/lib/server/functions/status-sync'
 import { handleInboundWebhook } from '../inbound-webhook-handler'
@@ -80,6 +84,125 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       role: 'connection',
     })
   }
+
+  it('requires channel management only when moving a live GitHub inbox', async () => {
+    await enableInbox()
+    const row = await seed('github', 'token', { ...repo, statusSyncEnabled: false })
+    const permissions = [PERMISSIONS.INTEGRATION_MANAGE]
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: 42 }))
+    const select = (channelId: string) =>
+      updateInstallation({ id: row.id, config: { channelId } }, undefined, permissions)
+    await select('Sample/Old')
+    await expect(select('sample/new')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      requiredPermission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect((await savedRow(row.id))?.config.channelId).toBe('Sample/Old')
+  })
+
+  it('returns the dashboard channel permission denial for a live inbox move', async () => {
+    const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
+    const { updateIntegrationFn } = await import('@/lib/server/functions/integrations')
+    await enableInbox()
+    const row = await seed('github', 'token', { ...repo, statusSyncEnabled: false })
+    vi.mocked(requireAuth).mockResolvedValueOnce({
+      scope: 'dashboard',
+      principal: { role: 'admin' },
+      permissions: [PERMISSIONS.INTEGRATION_MANAGE],
+    } as Awaited<ReturnType<typeof requireAuth>>)
+    vi.mocked(fetch).mockRejectedValue(new Error('unexpected provider call'))
+    await expect(
+      updateIntegrationFn({ data: { id: row.id, config: { channelId: 'sample/new' } } })
+    ).rejects.toThrow(
+      "Access denied: Requires permission 'channel_account.manage', role admin lacks it"
+    )
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('checks the API key scope before listing GitHub repositories for an inbox move', async () => {
+    await enableInbox()
+    const row = await seed('github', 'token', { ...repo, statusSyncEnabled: false })
+    const auth = personalContext(['write:settings', 'write:access'], ...ALL_PERMISSIONS)
+    vi.mocked(fetch).mockRejectedValue(new Error('unexpected provider call'))
+    await expect(
+      setDestination(
+        auth,
+        row.id,
+        {
+          revision: installationRevision(row),
+          kind: 'repo',
+          destinationId: 'sample/new',
+        },
+        new Headers()
+      )
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', requiredScope: 'write:chat' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('checks the live inbox again when the move takes the lock', async () => {
+    const row = await seed('github', 'token', repo)
+    const credentials = await import('../token-refresh')
+    const original = credentials.getIntegrationAuth
+    vi.spyOn(credentials, 'getIntegrationAuth').mockImplementationOnce(async (id) => {
+      const result = await original(id)
+      await enableInbox()
+      return result
+    })
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: 42 }))
+    await changeRepo(row.id)
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).events).toContain(
+      'issue_comment'
+    )
+  })
+
+  it('holds the destination lock while updating GitHub inbox events and records failures', async () => {
+    const { syncGitHubWebhookEvents } =
+      await import('@/lib/server/domains/channel-accounts/github-connection')
+    const row = await seed('github', 'token', repo)
+    await enableInbox()
+    let locked = false
+    vi.mocked(fetch).mockImplementation(async () => {
+      const locks = await testDb.execute(sql`SELECT 1 FROM pg_locks
+        WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+        AND objid = (hashtext('integration:github')::bigint & 4294967295)`)
+      locked = locks.length > 0
+      return new Response(null, { status: 403 })
+    })
+    await expect(syncGitHubWebhookEvents()).rejects.toThrow(/403/)
+    expect((await savedRow(row.id))?.lastError).toMatch(/Webhook update failed/)
+    expect(locked).toBe(true)
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 200 }))
+    await syncGitHubWebhookEvents()
+    expect((await savedRow(row.id))?.lastError).toBeNull()
+    expect((await savedRow(row.id))?.config).toEqual(repo)
+  })
+
+  it('keeps the original hook when a move back adopts it before cleanup', async () => {
+    const row = await seed('github', 'token', repo)
+    const commits = await import('@/lib/server/workspaces/after-commit')
+    let cleanup: (() => unknown) | undefined
+    vi.spyOn(commits, 'afterCommit').mockImplementationOnce(async (callback) => {
+      cleanup = callback
+    })
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ id: 42 }))
+      .mockResolvedValueOnce(Response.json({ id: 41 }))
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    await changeRepo(row.id)
+    await updateInstallation(
+      { id: row.id, config: { channelId: repo.channelId } },
+      undefined,
+      ALL_PERMISSIONS
+    )
+    await cleanup!()
+    expect((await savedRow(row.id))?.config.externalWebhookId).toBe('41')
+    expect(requests()).toEqual([
+      ['POST', '/repos/sample/new/hooks'],
+      ['POST', '/repos/sample/old/hooks'],
+      ['DELETE', '/repos/sample/new/hooks/42'],
+    ])
+  })
 
   it.each(['sync', 'inbox', 'first inbox repository'])(
     'registers the GitHub hook before retiring the old one (%s)',
@@ -239,15 +362,18 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       channelId: 'first',
       webhookCallbackUrl: original,
     })
-    vi.mocked(fetch).mockResolvedValue(
-      Response.json({ data: { webhookCreate: { success: true, webhook: { id: '42' } } } })
-    )
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({ data: { webhookCreate: { success: true, webhook: { id: '42' } } } })
+      )
+      .mockResolvedValueOnce(Response.json({ data: { webhookDelete: { success: true } } }))
     await updateInstallation(
       { id: row.id, config: { channelId: 'second' } },
       undefined,
       ALL_PERMISSIONS
     )
     expect((await savedRow(row.id))?.config).toMatchObject({ externalWebhookId: '42' })
+    expect((await savedRow(row.id))?.lastError).toBeNull()
     const input = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).variables.input
     expect(input.teamId).toBe('second')
     expect(input.url).not.toBe(original)
@@ -276,6 +402,95 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       'two'
     )
     expect(new URL(String(vi.mocked(fetch).mock.calls[1]![0])).pathname).toBe('/1/webhooks/41')
+  })
+
+  async function expiredAsana() {
+    const credentials =
+      await import('@/lib/server/domains/platform-credentials/platform-credential.service')
+    vi.spyOn(credentials, 'getPlatformCredentials').mockResolvedValue({
+      clientId: 'client',
+      clientSecret: 'secret',
+    })
+    const [row] = await testDb
+      .insert(integrations)
+      .values({
+        integrationType: 'asana',
+        status: 'active',
+        config: { ...hook, channelId: 'first', tokenExpiresAt: new Date(0).toISOString() },
+        secrets: encryptSecrets({ accessToken: 'old', refreshToken: 'rotate' }),
+      })
+      .returning()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ access_token: 'fresh', expires_in: 3600 }))
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    return row!
+  }
+
+  it('checks status authority before refreshing a destination token', async () => {
+    const row = await expiredAsana()
+    await expect(
+      updateInstallation({ id: row.id, config: { channelId: 'second' } }, undefined, [])
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('accepts only its own refresh on disconnect and deletes with fresh credentials', async () => {
+    const row = await expiredAsana()
+    await expect(disconnectInstallation({ id: row.id }, 'stale')).rejects.toMatchObject({
+      code: 'INTEGRATION_RECONNECTED',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    await disconnectInstallation({ id: row.id }, installationRevision(row))
+    expect(await savedRow(row.id)).toBeUndefined()
+    const deletion = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'DELETE')
+    expect(new Headers(deletion?.[1]?.headers).get('authorization')).toBe('Bearer fresh')
+  })
+
+  it('still disconnects if the stored credentials cannot be read for cleanup', async () => {
+    const row = await expiredAsana()
+    await testDb
+      .update(integrations)
+      .set({ secrets: 'unreadable' })
+      .where(eq(integrations.id, row.id))
+    await disconnectInstallation({ id: row.id })
+    expect(await savedRow(row.id)).toBeUndefined()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a disconnect if the reviewed installation changed after refresh', async () => {
+    const row = await expiredAsana()
+    const credentials = await import('../token-refresh')
+    const original = credentials.getIntegrationAuth
+    vi.spyOn(credentials, 'getIntegrationAuth').mockImplementationOnce(async (id) => {
+      const result = await original(id)
+      await testDb
+        .update(integrations)
+        .set({ updatedAt: new Date(Date.now() + 5000) })
+        .where(eq(integrations.id, id))
+      return result
+    })
+    await expect(
+      disconnectInstallation({ id: row.id }, installationRevision(row))
+    ).rejects.toMatchObject({ code: 'INTEGRATION_RECONNECTED' })
+    expect(await savedRow(row.id)).toBeDefined()
+    expect(requests().map(([method]) => method)).toEqual(['POST'])
+  })
+
+  it.each([
+    ['asana', 403, {}],
+    ['clickup', 403, {}],
+    ['linear', 403, { data: { webhookDelete: { success: true } } }],
+    [
+      'linear',
+      200,
+      { errors: [{ message: 'denied' }], data: { webhookDelete: { success: true } } },
+    ],
+    ['linear', 200, { data: { webhookDelete: { success: false } } }],
+  ] as const)('flags a rejected %s deletion (%s, %j)', async (provider, status, body) => {
+    const { switchSync } = await import('../status-sync')
+    const row = await seed(provider, 'token', hook)
+    vi.mocked(fetch).mockResolvedValue(Response.json(body, { status }))
+    expect(await switchSync(row.id, false, provider)).toMatchObject({ cleanupRequired: true })
   })
 
   it.each(['github', 'asana', 'clickup', 'jira', 'linear', 'trello'])(
@@ -338,7 +553,6 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     'accepts its own token refresh on the first %s toggle',
     async (caller) => {
       const { switchSync } = await import('../status-sync')
-      const { installationRevision } = await import('../sync/identity')
       const { getIntegration } = await import('../index')
       const refresh = vi
         .spyOn(getIntegration('linear')!, 'refreshToken')
@@ -372,7 +586,6 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     'preserves the %s revision check when a destination changed during refresh',
     async (caller) => {
       const { switchSync } = await import('../status-sync')
-      const { installationRevision } = await import('../sync/identity')
       const { getIntegration } = await import('../index')
       vi.spyOn(getIntegration('linear')!, 'refreshToken').mockResolvedValue({
         accessToken: 'fresh',

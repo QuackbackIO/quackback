@@ -1,11 +1,22 @@
-import type { PermissionKey } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { assertMayResumeSync } from './sync-permissions'
-import { ConflictError, NotFoundError } from '@/lib/shared/errors'
-import { db, integrations, integrationEventMappings, eq, and, sql } from '@/lib/server/db'
+import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
+import {
+  db,
+  integrations,
+  integrationEventMappings,
+  eq,
+  and,
+  sql,
+  type Transaction,
+  type Database,
+} from '@/lib/server/db'
 import type { IntegrationId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
-import { prepareWebhookMove, retireWebhook } from './destination-webhook'
+import { withProviderLock } from './provider-lock'
+import { getIntegrationAuth } from './token-refresh'
+import { movesGitHubInbox, prepareWebhookMove, retireWebhook } from './destination-webhook'
 import { installationRevision } from './sync/identity'
 import type {
   UpdateIntegrationInput,
@@ -19,7 +30,6 @@ const log = logger.child({ component: 'integration-management' })
 type Installation = typeof integrations.$inferSelect
 export const touched = (row: Installation) =>
   new Date(Math.max(Date.now(), (row.updatedAt?.getTime() ?? 0) + 1))
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 async function transaction(
   id: IntegrationId,
   expected: string | undefined,
@@ -28,10 +38,7 @@ async function transaction(
 ) {
   const row = await db.query.integrations.findFirst({ where: eq(integrations.id, id) })
   if (!row) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`integration:${row.integrationType}`}))`
-    )
+  return withProviderLock(row.integrationType, async (tx) => {
     await tx.execute(sql`SELECT id FROM integrations WHERE ${eq(integrations.id, id)} FOR UPDATE`)
     const current = await tx.query.integrations.findFirst({ where: eq(integrations.id, id) })
     if (!current) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
@@ -75,7 +82,7 @@ async function invalidate() {
 
 type Permissions = readonly PermissionKey[]
 async function reviewDeliveries(
-  tx: Transaction,
+  tx: Transaction | Database,
   id: IntegrationId,
   permissions: Permissions,
   enabled: string[],
@@ -105,31 +112,44 @@ async function reviewDeliveries(
 export async function updateInstallation(
   data: UpdateIntegrationInput,
   expected: string | undefined,
-  permissions: Permissions
+  permissions: Permissions,
+  requirePermission = (permission: PermissionKey) => {
+    if (!permissions.includes(permission))
+      throw new ForbiddenError('FORBIDDEN', `Requires the '${permission}' permission`).requiring({
+        permission,
+      })
+  }
 ) {
   const integrationId = data.id as IntegrationId
+
+  async function review(integration: Installation, tx: Transaction | Database = db) {
+    const move =
+      data.enabled ||
+      data.config?.channelId !== undefined ||
+      (integration.integrationType === 'trello' && data.config?.boardId !== undefined)
+    if (move) assertMayResumeSync(integration.config, permissions)
+    await reviewDeliveries(
+      tx,
+      integration.id,
+      permissions,
+      data.eventMappings?.filter((m) => m.enabled).map((m) => m.eventType) ?? [],
+      move ? {} : undefined
+    )
+    const inboxEnabled = await movesGitHubInbox(integration, data.config?.channelId, tx)
+    if (inboxEnabled) requirePermission(PERMISSIONS.CHANNEL_ACCOUNT_MANAGE)
+    return inboxEnabled
+  }
 
   const destination = data.config?.channelId !== undefined || data.config?.boardId !== undefined
   const webhook =
     destination && data.config
-      ? await prepareWebhookMove(integrationId, data.config, expected)
+      ? await prepareWebhookMove(integrationId, data.config, expected, review)
       : undefined
   const integration = await transaction(
     integrationId,
     webhook?.revision ?? expected,
     async (tx, integration) => {
-      const move =
-        data.enabled ||
-        data.config?.channelId !== undefined ||
-        (integration.integrationType === 'trello' && data.config?.boardId !== undefined)
-      if (move) assertMayResumeSync(integration.config, permissions)
-      await reviewDeliveries(
-        tx,
-        integration.id,
-        permissions,
-        data.eventMappings?.filter((m) => m.enabled).map((m) => m.eventType) ?? [],
-        move ? {} : undefined
-      )
+      const inboxEnabled = await review(integration, tx)
       const updates: Partial<typeof integrations.$inferInsert> = {
         updatedAt: touched(integration),
       }
@@ -142,7 +162,7 @@ export async function updateInstallation(
         const existingConfig = (integration.config as Record<string, unknown>) || {}
         updates.config = { ...existingConfig, ...data.config }
         if (webhook?.register) {
-          await webhook.register(updates.config)
+          await webhook.register(updates.config, inboxEnabled)
           const { finish } = webhook
           await afterCommit(() => finish?.(true))
         }
@@ -206,24 +226,40 @@ export async function disconnectInstallation(data: DeleteIntegrationInput, expec
   const credentials = definition?.onDisconnect
     ? ((await getPlatformCredentials(integration.integrationType)) ?? undefined)
     : undefined
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`integration:${integration.integrationType}`}))`
-    )
+  const registration = definition?.webhookRegistration
+  let revision = expected
+  let refreshed = false
+  if (
+    definition?.refreshToken &&
+    registration &&
+    registration !== 'manual' &&
+    integration.config.externalWebhookId
+  ) {
+    const reviewed = installationRevision(integration)
+    revision ??= reviewed
+    if (revision === reviewed) {
+      // Unreadable credentials must not prevent a local disconnect.
+      const auth = await getIntegrationAuth(integrationId).catch(() => undefined)
+      if (auth?.refreshed?.before === reviewed) {
+        revision = auth.refreshed.after
+        refreshed = true
+      }
+    }
+  }
+  await withProviderLock(integration.integrationType, async (tx) => {
     const current = await tx.query.integrations.findFirst({
       where: eq(integrations.id, integrationId),
     })
     if (!current) return
     if (
-      (expected !== undefined && installationRevision(current) !== expected) ||
-      current.secrets !== integration.secrets ||
+      (revision !== undefined && installationRevision(current) !== revision) ||
+      (!refreshed && current.secrets !== integration.secrets) ||
       current.connectedAt?.getTime() !== integration.connectedAt?.getTime()
     )
       throw new ConflictError(
         'INTEGRATION_RECONNECTED',
         'Integration was reconnected. Reload before disconnecting.'
       )
-    const registration = definition?.webhookRegistration
     const managed =
       registration !== 'manual' && current.config.externalWebhookId ? registration : undefined
     const secrets = current.secrets

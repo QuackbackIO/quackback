@@ -57,10 +57,12 @@ export async function registerClickUpWebhook(
  * Delete a webhook from ClickUp.
  */
 export async function deleteClickUpWebhook(accessToken: string, webhookId: string): Promise<void> {
-  await fetch(`${CLICKUP_API}/webhook/${webhookId}`, {
+  const response = await fetch(`${CLICKUP_API}/webhook/${webhookId}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
   })
+  if (!response.ok && response.status !== 404)
+    throw new Error(`ClickUp API error ${response.status}`)
 }
