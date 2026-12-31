@@ -2,11 +2,15 @@
 
 ## When do customers get email?
 
-**Workflow messages** is on by default. Steps posted together share one email. Email customers get it after a few seconds. Messenger customers get it after about a minute if they have left and the messages are still unread. The automatic receipt is off by default and can arrive alongside the workflow email.
+**Workflow messages** is on by default. Steps posted together share one email. Email customers usually get it after a few seconds. A new email conversation can wait up to 30 seconds for the spam check. The automatic receipt is off by default and can arrive separately.
 
-Use the conversation link to answer a question or fill in a form. Replying by email reaches the team and interrupts the wait. Rating requests keep their own rules.
+Messenger checks for unread messages after about a minute. If the customer is still connected, it checks again each minute and sends after about five minutes if the messages are still unread. Reading or answering stops the reminder. Added participants get their own copies regardless of the primary customer's Messenger activity.
 
-A crash during delivery can lose an email. We skip repeat attempts for that address to avoid duplicates.
+Use the conversation link to answer a question or fill in a form. Replying by email reaches the team and interrupts the wait. If a later step fails, messages already posted can still arrive. A batch ending in a question is skipped once the customer can no longer answer it. Rating requests keep their own rules.
+
+Verified account addresses and senders authenticated by email in the conversation can receive up to 20 workflow emails per hour. Other addresses get a generic subject and a separate limit of three per hour, shared across plus tags.
+
+A batch expires after an hour. If delivery is uncertain after a crash or timeout, we skip repeat attempts for that address to avoid duplicates.
 
 ## When does a step get skipped?
 

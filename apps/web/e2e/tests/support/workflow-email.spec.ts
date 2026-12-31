@@ -38,7 +38,7 @@ async function deliverNow(runUuid: string) {
 }
 
 test(
-  'workflow messages reach the mailbox only after the customer leaves Messenger',
+  'workflow mail skips messages read in Messenger and delivers unread messages offline',
   { tag: '@core' },
   async ({ browser, playwright, newTeammate, marker, customerEmail }) => {
     const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
@@ -92,8 +92,15 @@ test(
           await waitForVisitorPresence(visitor, false)
           connect()
           await waitForVisitorPresence(visitor, true)
-          await deliverNow(run.id)
           await expect(widget.getByText('Where to? ' + marker)).toBeVisible()
+          await pollFor('Messenger to mark the workflow messages read', async () => {
+            const [row] = await supportDb()`SELECT c.visitor_last_read_at >= m.created_at AS read
+              FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
+              WHERE m.metadata->'block'->>'runId' = ${fromUuid('workflow_run', run.id)}
+              ORDER BY m.created_at DESC LIMIT 1`
+            return row?.read ? true : null
+          })
+          await deliverNow(run.id)
           expect(await mailTo(customerEmail)).toHaveLength(0)
           await context.close()
           await waitForVisitorPresence(visitor, false)

@@ -35,14 +35,24 @@ import {
   user,
   conversations,
   conversationMessages,
+  INTERACTIVE_BLOCK_KINDS,
 } from '@/lib/server/db'
 import {
   senderFrom,
   resolveConversationSender,
 } from '@/lib/server/domains/channel-accounts/sender-resolver'
-import { incrementRateBucket, kvSetNx } from '@/lib/server/kv/pg-kv'
+import { extractEmailAddress } from '@/lib/shared/email-recipients'
+import { RateLimitError } from '@/lib/shared/errors'
+import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
+import { SesEmailError } from '@quackback/email/ses'
+import { incrementRateBucket, kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { createHash, randomUUID } from 'node:crypto'
-import { agentReplyDisplayName, assembleOutboundThreading } from '@quackback/email'
+import {
+  agentReplyDisplayName,
+  assembleOutboundThreading,
+  EmailConfigError,
+  ResendEmailError,
+} from '@quackback/email'
 import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import type { EmailAttachment } from '@quackback/email'
@@ -510,6 +520,65 @@ async function sendWithRetry<T>(
   }
 }
 
+async function authenticatedInThread(
+  conversationId: ConversationId,
+  principalId: PrincipalId,
+  address: string
+) {
+  const [message] = await db
+    .select({ id: conversationMessages.id })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.principalId, principalId),
+        eq(conversationMessages.senderType, 'visitor'),
+        isNull(conversationMessages.deletedAt),
+        sql`${conversationMessages.metadata}->>'authenticatedSender' = ${address}`
+      )
+    )
+    .limit(1)
+  return !!message
+}
+
+async function claimWorkflowEmail(batch: string, address: string, proven: boolean) {
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+  const claim = batch + ':' + digest(address)
+  const bucket = proven
+    ? 'workflow-email:proven:' + digest(address)
+    : 'workflow-email:unproven:' + digest(address.replace(/\+[^@]*(?=@)/, ''))
+
+  // The claim and allowance commit together. A denied send spends neither.
+  try {
+    return await db.transaction(async (executor) => {
+      if (!(await kvSetNx(claim, true, 86_400, { executor }))) return
+      const { count, retryAfterSeconds } = await incrementRateBucket(
+        { key: bucket, windowSeconds: 3600 },
+        { executor }
+      )
+      if (count > (proven ? 20 : 3)) throw new RateLimitError(retryAfterSeconds)
+      return { claim, bucket }
+    })
+  } catch (err) {
+    if (!(err instanceof RateLimitError)) throw err
+    log.info('workflow email rate capped')
+  }
+}
+
+async function releaseWorkflowEmail({ claim, bucket }: { claim: string; bucket: string }) {
+  // Only refund the window that admitted this claim, never a later hour.
+  const workspace = currentWorkspaceNamespace()
+  await db.execute(sql`
+    WITH released AS (
+      DELETE FROM kv_store WHERE workspace_key = ${workspace} AND key = ${claim}
+      RETURNING expires_at - interval '24 hours' AS claimed_at
+    )
+    UPDATE rate_bucket SET count = count - 1 FROM released
+    WHERE workspace_key = ${workspace} AND key = ${bucket}
+      AND window_expires_at - interval '1 hour' <= released.claimed_at
+  `)
+}
+
 /**
  * Send one visitor-facing conversation email (an agent reply or an agent-started
  * thread) and record its threading id + the recipient's channel identity, so a
@@ -545,8 +614,11 @@ export async function sendVisitorConversationEmail(opts: {
   )
     return
   let useConversationSubject = true
-  let key: string | undefined
+  let recipient = opts.recipient
   if (opts.workflowBatch) {
+    const address = extractEmailAddress(recipient)
+    if (!address || address !== recipient.trim().toLowerCase()) return
+    recipient = address
     const { getsAutomatedEmail } = await import('../principals/blocking')
     const { hasPausedAllEmail } = await import('../subscriptions/subscription.service')
     if (
@@ -554,23 +626,10 @@ export async function sendVisitorConversationEmail(opts: {
       (await hasPausedAllEmail(opts.visitorPrincipalId))
     )
       return
-    const address = opts.recipient.trim().toLowerCase()
     const { confirmedAccountEmail } = await import('./conversation.service')
-    useConversationSubject = (await confirmedAccountEmail(opts.visitorPrincipalId)) === address
-
-    // Claim before contacting the provider. Losing a send after this point
-    // is preferable to sending twice, even across overlapping leases.
-    key = opts.workflowBatch + ':' + address
-    const digest = createHash('sha256').update(address).digest('hex')
-    if (!(await kvSetNx(opts.workflowBatch + ':' + digest, true, 86_400))) return
-    const { count } = await incrementRateBucket({
-      key: 'workflow-email:' + digest,
-      windowSeconds: 3600,
-    })
-    if (count > (useConversationSubject ? 20 : 3)) {
-      log.info({ conversation_id: opts.conversationId }, 'workflow email rate capped')
-      return
-    }
+    useConversationSubject =
+      (await confirmedAccountEmail(opts.visitorPrincipalId)) === address ||
+      (await authenticatedInThread(opts.conversationId, opts.visitorPrincipalId, address))
   }
   // Only advertise a reply address we can actually receive on, so a visitor's
   // email reply threads back into this conversation (inbound email channel).
@@ -610,7 +669,7 @@ export async function sendVisitorConversationEmail(opts: {
   // second one.
   const send = () =>
     sendConversationMessageEmail({
-      to: opts.recipient,
+      to: recipient,
       i18n,
       direction: opts.direction,
       // The message itself, unless the caller marks it a cover for a customer
@@ -641,10 +700,30 @@ export async function sendVisitorConversationEmail(opts: {
       conversationId: opts.conversationId,
       ...threading,
     })
-  // A timed-out automatic send might already have reached the mailbox.
-  const result = await withEmailIdempotencyKey(key ?? `conversation-email:${randomUUID()}`, () =>
-    opts.workflowBatch ? send() : sendWithRetry(opts.conversationId, send)
-  )
+  const sendWorkflow = async (batch: string) => {
+    const claimed = await claimWorkflowEmail(batch, recipient, useConversationSubject)
+    if (!claimed) return
+    try {
+      const result = await withEmailIdempotencyKey(batch + ':' + recipient, send)
+      if (!result.sent) await releaseWorkflowEmail(claimed)
+      return result
+    } catch (err) {
+      // A timeout or lost response can still mean the provider accepted it.
+      if (
+        err instanceof EmailConfigError ||
+        ((err instanceof SesEmailError || err instanceof ResendEmailError) &&
+          (err.status === 400 || err.status === 429))
+      )
+        await releaseWorkflowEmail(claimed)
+      throw err
+    }
+  }
+  const result = opts.workflowBatch
+    ? await sendWorkflow(opts.workflowBatch)
+    : await withEmailIdempotencyKey(`conversation-email:${randomUUID()}`, () =>
+        sendWithRetry(opts.conversationId, send)
+      )
+  if (opts.workflowBatch && !result) return
   if (result?.reason === 'workspace_off') {
     // The workspace turned this email off: nothing went out, so there is no
     // id to record. The reply stays in the conversation.
@@ -659,6 +738,7 @@ export async function sendVisitorConversationEmail(opts: {
       { conversation_id: opts.conversationId, direction: opts.direction, reason: result.reason },
       'conversation email not sent'
     )
+    if (opts.workflowBatch) return
   }
   // Which Message-ID actually went out, which is not always the one we minted.
   // A transport that owns the header generates its own and reports it back, and
@@ -674,9 +754,7 @@ export async function sendVisitorConversationEmail(opts: {
     outboundMessageId
       ? recordOutboundEmail(outboundMessageId, opts.conversationId)
       : Promise.resolve(),
-    delivery.test
-      ? Promise.resolve()
-      : recordEmailIdentity(opts.recipient, opts.visitorPrincipalId),
+    delivery.test ? Promise.resolve() : recordEmailIdentity(recipient, opts.visitorPrincipalId),
   ])
 }
 
@@ -684,8 +762,10 @@ export async function sendVisitorConversationEmail(opts: {
 export async function notifyWorkflowMessages(
   conversationId: ConversationId,
   ids: ConversationMessageId[],
-  workflowBatch: string
+  workflowBatch: string,
+  waiting: boolean
 ) {
+  if (await kvGet('inbound-spam-check:' + conversationId)) return 3_000
   const [chat] = await db
     .select({
       channel: conversations.channel,
@@ -730,7 +810,8 @@ export async function notifyWorkflowMessages(
   const last = byId.get(ids.at(-1)!)
   if (!first || !last || rows.length !== ids.length) return
   if (chat.status === 'closed' && (!chat.closed || chat.closed >= first.createdAt)) return
-  if (chat.channel === 'messenger' && chat.read && chat.read >= last.createdAt) return
+  const block = last.metadata?.block
+  if (block && INTERACTIVE_BLOCK_KINDS.has(block.kind) && (!waiting || !block.waiting)) return
   const { humanReply } = await import('@/lib/server/messages/reply-rule')
   const [superseded] = await db
     .select({ id: conversationMessages.id })
@@ -739,17 +820,28 @@ export async function notifyWorkflowMessages(
       and(
         eq(conversationMessages.conversationId, conversationId),
         eq(conversationMessages.isInternal, false),
-        or(
-          sql`${conversationMessages.metadata}->>'automaticMail' = 'true'`,
-          and(
-            gt(conversationMessages.createdAt, first.createdAt),
-            or(humanReply, eq(conversationMessages.senderType, 'visitor'))
-          )
-        )
+        gt(conversationMessages.createdAt, first.createdAt),
+        or(humanReply, eq(conversationMessages.senderType, 'visitor'))
       )
     )
     .limit(1)
   if (superseded) return
+  const [trigger] = await db
+    .select({
+      automatic: sql<boolean>`${conversationMessages.metadata}->>'automaticMail' = 'true'`,
+    })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.senderType, 'visitor'),
+        eq(conversationMessages.isInternal, false),
+        sql`${conversationMessages.createdAt} <= ${first.createdAt.toISOString()}`
+      )
+    )
+    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
+    .limit(1)
+  if (trigger?.automatic) return
 
   const parts: JSONContent[] = []
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
@@ -768,8 +860,18 @@ export async function notifyWorkflowMessages(
     }
   }
   if (!parts.length) return
+  // A hidden Messenger can keep its stream open. Only the primary
+  // customer can read the thread there.
+  const read = chat.channel === 'messenger' && !!chat.read && chat.read >= last.createdAt
+  const remaining = last.createdAt.getTime() + 300_000 - Date.now()
+  const defer =
+    chat.channel === 'messenger' &&
+    !read &&
+    remaining > 0 &&
+    (await isPrincipalOnline(chat.visitorPrincipalId))
   const contentJson = { type: 'doc', content: parts }
   await notifyAgentReply({
+    skipPrimary: read || defer,
     conversationId,
     ...chat,
     visitorPrincipalId: chat.visitorPrincipalId,
@@ -779,6 +881,7 @@ export async function notifyWorkflowMessages(
     agentIsTeam: true,
     workflowBatch,
   })
+  if (defer) return Math.min(60_000, remaining)
 }
 
 /**
@@ -803,6 +906,7 @@ export async function notifyAgentReply(opts: {
    *  presence-suppression bug this parameter exists to fix. */
   channel: Conversation['channel']
   workflowBatch?: string
+  skipPrimary?: boolean
   /** The agent message being delivered; thread-addressed adapters stamp
    *  pending → sent/failed on this row. */
   messageId?: ConversationMessageId
@@ -817,6 +921,7 @@ export async function notifyAgentReply(opts: {
     // AND the mail, which is the right way round to be wrong: a duplicate beats
     // a silent drop.
     if (
+      !opts.workflowBatch &&
       getChannelDescriptor(opts.channel)?.surface === 'ours' &&
       (await isPrincipalOnline(opts.visitorPrincipalId))
     )
@@ -881,7 +986,7 @@ export async function notifyAgentReply(opts: {
     const agentName = opts.workflowBatch ? ctx.workspaceName : opts.agentName
     const adapter = requireChannelAdapter(opts.channel)
     const threadAddressed = getChannelDescriptor(opts.channel)?.addressing === 'thread'
-    if ((recipient && wanted) || threadAddressed) {
+    if ((!opts.skipPrimary && recipient && wanted) || threadAddressed) {
       await adapter.deliverAgentMessage({
         conversationId: opts.conversationId,
         messageId: opts.messageId,
@@ -916,6 +1021,7 @@ export async function notifyAgentReply(opts: {
         opts.visitorPrincipalId,
         recipient
       )
+      let failure: unknown
       for (const participant of participants) {
         try {
           await adapter.deliverAgentMessage({
@@ -935,13 +1041,16 @@ export async function notifyAgentReply(opts: {
             attachments: opts.attachments,
           })
         } catch (err) {
+          failure ??= err
           log.warn(
             { err, conversation_id: opts.conversationId, principal_id: participant.principalId },
             'participant reply email failed'
           )
         }
       }
+      if (opts.workflowBatch && failure) throw failure
     } catch (err) {
+      if (opts.workflowBatch) throw err
       log.warn({ err, conversation_id: opts.conversationId }, 'participant reply fan-out failed')
     }
   } catch (err) {

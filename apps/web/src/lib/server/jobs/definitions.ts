@@ -137,6 +137,14 @@ export interface JobDefinition {
   onFailure?: (job: ClaimedJob, error: unknown, permanent: boolean) => Promise<void>
 }
 
+// Waiting for a prerequisite is not a delivery attempt.
+export class RescheduleJobError extends Error {
+  constructor(readonly runAt: Date) {
+    super('Job deferred')
+    this.name = 'RescheduleJobError'
+  }
+}
+
 /** A confirmed provider rejection can impose a minimum delay before the next attempt. */
 export class RetryAfterError extends Error {
   constructor(
