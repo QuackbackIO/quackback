@@ -196,7 +196,7 @@ afterAll(fixture.close)
 
 describe('delivery on a paired ticket', () => {
   it.each(['inbox reply', 'ticket reply', 'tracker copy', 'shared card'] as const)(
-    'publishes the pending %s first and still delivers if publishing fails',
+    'still delivers the %s once if publishing it to the ticket fails',
     async (source) => {
       const { ticketId, conversationId } = await pairedTicket(customer, 'github')
       const actor = teammateActor(teammate)
@@ -229,7 +229,6 @@ describe('delivery on a paired ticket', () => {
       expect(notifyAgentReply).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ messageId: message.id })
       )
-      expect(publishTicketEvent).toHaveBeenCalledBefore(vi.mocked(notifyAgentReply))
     }
   )
 
