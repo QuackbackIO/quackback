@@ -74,15 +74,25 @@ vi.mock('../ticket.webhooks', () => ({
 }))
 
 import {
+  addAgentNote,
+  appendAssistantHandoffNote,
+  appendAssistantPendingActionNote,
+  appendAssistantReply,
   deleteConversationMessage,
+  emitSystemMessage,
   sendAgentMessage,
   sendVisitorMessage,
 } from '@/lib/server/domains/conversation/conversation.service'
 import {
   publishConversationEvent,
+  publishConversationMessage,
   publishTicketEvent,
 } from '@/lib/server/realtime/conversation-channels'
 import { emitMessageDeleted } from '@/lib/server/domains/conversation/conversation.webhooks'
+import { listPairThreadMessages } from '../pair-thread.service'
+import { finishPairAgentReply } from '../ticket-reply'
+import { emitPairTicketReplied } from '../ticket-message.service'
+import { shareTicket, suggestPost } from '../../conversation/conversation.cards'
 import { getTicketWatchStatus } from '../ticket-subscription.service'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 
@@ -97,6 +107,10 @@ let customer: PrincipalId
 
 function teammateActor(principalId: PrincipalId): Actor {
   return { principalId, principalType: 'user', role: 'admin', segmentIds: new Set() }
+}
+
+function visitorActor(): Actor {
+  return { principalId: customer, principalType: 'anonymous', role: 'user', segmentIds: new Set() }
 }
 
 async function pairedTicket(
@@ -215,17 +229,17 @@ describe('a visitor reply on a ticket conversation', () => {
     const { message } = await sendVisitorMessage(
       { conversationId, content: 'I tried again' },
       { principalId: customer },
-      { principalId: customer, principalType: 'anonymous', role: 'user', segmentIds: new Set() }
+      visitorActor()
     )
-    await vi.waitFor(() => expect(spies.emitTicketReplied).toHaveBeenCalledTimes(1))
     return message
   }
 
-  it('restores a missing requester watch', async () => {
+  it('restores a missing requester watch before the send returns', async () => {
     const { ticketId, conversationId } = await pairedTicket()
     expect(await watchReason(ticketId, customer)).toBeNull()
     await reply(conversationId)
     expect(await watchReason(ticketId, customer)).toBe('requester')
+    expect(spies.emitTicketReplied).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a manual watch and its mute', async () => {
@@ -263,7 +277,167 @@ describe('a visitor reply on a ticket conversation', () => {
   })
 })
 
+describe('other messages shown in a paired ticket', () => {
+  it('shows a message held in spam without sending reply alerts or restoring the watch', async () => {
+    const { ticketId, conversationId } = await pairedTicket()
+    await testDb
+      .update(conversations)
+      .set({ status: 'closed', endReason: 'spam', resolvedAt: new Date() })
+      .where(eq(conversations.id, conversationId))
+    const { message } = await sendVisitorMessage(
+      { conversationId, content: 'Still waiting' },
+      { principalId: customer },
+      visitorActor()
+    )
+    const { messages } = await listPairThreadMessages(ticketId, { includeInternal: true })
+    expect(messages.map((row) => row.id)).toEqual([message.id])
+    expect(spies.emitTicketReplied).not.toHaveBeenCalled()
+    expect(await watchReason(ticketId, customer)).toBeNull()
+    expect(publishTicketEvent).toHaveBeenCalledExactlyOnceWith(ticketId, {
+      kind: 'ticket_message',
+      ticketId,
+      message: expect.objectContaining({ id: message.id }),
+    })
+  })
+
+  it('pushes a rating and its internal notice without treating it as a reply', async () => {
+    const { ticketId, conversationId } = await pairedTicket()
+    await testDb
+      .update(conversations)
+      .set({ status: 'closed', resolvedAt: new Date() })
+      .where(eq(conversations.id, conversationId))
+    const [prompt] = await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId,
+        principalId: teammate,
+        senderType: 'agent',
+        content: 'Rate this',
+        metadata: {
+          block: {
+            v: 1,
+            kind: 'csat',
+            runId: 'run',
+            nodeId: 'ask',
+            waiting: true,
+            allowTypingInterrupt: true,
+            commentPrompt: 'Anything else?',
+          },
+        },
+      })
+      .returning()
+    const { message } = await sendVisitorMessage(
+      {
+        conversationId,
+        content: '',
+        blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 4 },
+      },
+      { principalId: customer },
+      visitorActor()
+    )
+    expect(spies.emitTicketReplied).not.toHaveBeenCalled()
+    expect(publishTicketEvent).toHaveBeenCalledWith(ticketId, {
+      kind: 'ticket_message',
+      ticketId,
+      message: expect.objectContaining({ id: message.id }),
+    })
+    expect(publishTicketEvent).toHaveBeenCalledWith(ticketId, {
+      kind: 'ticket_message',
+      ticketId,
+      message: expect.objectContaining({ senderType: 'system', isInternal: true }),
+    })
+  })
+
+  async function expectTicketMessages(ticketId: TicketId, count: number, isInternal: boolean) {
+    const { messages } = await listPairThreadMessages(ticketId, { includeInternal: true })
+    expect(messages).toHaveLength(count)
+    expect(spies.emitTicketReplied).not.toHaveBeenCalled()
+    expect(publishTicketEvent).toHaveBeenCalledTimes(count)
+    for (const { id, content } of messages) {
+      expect(publishTicketEvent).toHaveBeenCalledWith(ticketId, {
+        kind: 'ticket_message',
+        ticketId,
+        message: expect.objectContaining({ id, content, isInternal }),
+      })
+    }
+  }
+
+  it('pushes notes and internal notices only to teammates', async () => {
+    const { ticketId, conversationId } = await pairedTicket()
+    const agent = { principalId: teammate }
+    const agentActor = teammateActor(teammate)
+    await addAgentNote(conversationId, 'Check logs', agent, agentActor)
+    await emitSystemMessage(conversationId, 'Assigned', undefined, { internal: true })
+    const pending = { pendingActionId: 'pending', toolName: 'check', summary: 'Check logs' }
+    await appendAssistantPendingActionNote(conversationId, pending, agent)
+    const packet = {
+      reason: 'other',
+      customerNeed: 'Help',
+      attempted: [],
+      recommendedNextStep: 'Review',
+    }
+    const publish = await testDb.transaction((tx) =>
+      appendAssistantHandoffNote(conversationId, packet, agent, tx)
+    )
+    await publish()
+    await testDb
+      .update(conversations)
+      .set({ status: 'closed' })
+      .where(eq(conversations.id, conversationId))
+    await suggestPost(
+      { conversationId, boardId: createId('board'), title: 'Export', content: 'Add CSV' },
+      { agent, agentPrincipalId: teammate, agentActor }
+    )
+
+    await expectTicketMessages(ticketId, 5, true)
+    expect(publishConversationMessage).not.toHaveBeenCalled()
+    expect(publishConversationEvent).not.toHaveBeenCalled()
+    expect((await listPairThreadMessages(ticketId)).messages).toHaveLength(0)
+  })
+
+  it('pushes public notices, workflow messages and shared cards once each', async () => {
+    const { ticketId, conversationId } = await pairedTicket()
+    const agent = { principalId: teammate }
+    await emitSystemMessage(conversationId, 'Status changed')
+    await appendAssistantReply(conversationId, 'Thanks', agent, { waiting: true })
+    await shareTicket(
+      { conversationId, ticketId },
+      { agent, agentPrincipalId: teammate, agentActor: teammateActor(teammate) }
+    )
+    await expectTicketMessages(ticketId, 3, false)
+  })
+})
+
 describe('deleting a message on a ticket conversation', () => {
+  it.each(['agent', 'visitor'] as const)(
+    'does not republish a deleted %s reply when its follow-up runs late',
+    async (senderType) => {
+      const { ticketId, conversationId } = await pairedTicket()
+      const [ticket] = await testDb.select().from(tickets).where(eq(tickets.id, ticketId))
+      await testDb.insert(conversationMessages).values({
+        conversationId,
+        principalId: senderType === 'agent' ? teammate : customer,
+        senderType,
+        content: 'Trying again',
+      })
+      const {
+        messages: [message],
+      } = await listPairThreadMessages(ticketId)
+      await deleteConversationMessage(message.id, teammateActor(teammate))
+      expect(publishTicketEvent).toHaveBeenCalledWith(ticketId, {
+        kind: 'message_deleted',
+        ticketId,
+        messageId: message.id,
+      })
+      if (senderType === 'agent') {
+        await finishPairAgentReply(ticket, teammateActor(teammate), message)
+      } else {
+        await emitPairTicketReplied(conversationId, visitorActor(), message)
+      }
+      expect(publishTicketEvent).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('announces two competing deletes only once per audience, even when the preview stays put', async () => {
     const { ticketId, conversationId } = await pairedTicket()
     const [reply] = await testDb

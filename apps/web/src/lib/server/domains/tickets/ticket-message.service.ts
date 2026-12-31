@@ -491,7 +491,7 @@ export async function emitPairTicketReplied(
   if (actor.principalId && actor.principalId === ticket.requesterPrincipalId) {
     await safeSubscribeToTicket(actor.principalId, ticketId, 'requester')
   }
-  await afterReply(message.id, 'ticket publish', () => publishTicketMessage(ticket, message, false))
+  await publishTicketMessage(ticket, message, false)
   await emitTicketReplied(actor, ticket, message)
 }
 

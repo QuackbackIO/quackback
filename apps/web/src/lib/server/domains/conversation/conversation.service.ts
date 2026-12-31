@@ -9,6 +9,11 @@
  *   - sendAgentMessage:    a team member replies (senderType 'agent').
  */
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
+import {
+  publishInternalMessage,
+  publishPairMessage,
+  stageMessageRemoval,
+} from './conversation.pair'
 import { insertAssistantNote } from './assistant-note'
 import { settleConversationSnooze } from './conversation.sla'
 import { afterReply } from '@/lib/server/messages/after-reply'
@@ -118,7 +123,6 @@ import {
   publishConversationMessage,
   publishAgentConversationEvent,
   publishConversationUpdate,
-  publishTicketEvent,
   publishTyping,
 } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
@@ -748,6 +752,10 @@ export async function sendVisitorMessage(
     conversationScopeOf(txResult.conversation)
   )
 
+  // These messages appear in the thread but skip the ticket reply signal below.
+  if (!opts.fromTicketThread && (heldInSpam || matchedReply?.kind === 'csat')) {
+    await publishPairMessage(agentMessage)
+  }
   await publishSavedRating()
 
   // A brand-new conversation: try auto-routing it to an active agent. Best-
@@ -792,7 +800,7 @@ export async function sendVisitorMessage(
   // conversation (it cannot be paired yet), and for a rating, which answers a
   // close rather than replying.
   if (!created && !opts.fromTicketThread && matchedReply?.kind !== 'csat') {
-    void import('@/lib/server/domains/tickets/ticket-message.service')
+    await import('@/lib/server/domains/tickets/ticket-message.service')
       .then((m) => m.emitPairTicketReplied(txResult.conversation.id, actor, agentMessage))
       .catch((err) =>
         log.warn(
@@ -1339,6 +1347,7 @@ export async function sendAgentMessage(
     )
   }
 
+  if (opts?.card) await publishPairMessage(messageDTO)
   if (ticketService && pair) {
     await ticketService.finishPairAgentReply(pair, actor, messageDTO)
   }
@@ -1379,7 +1388,7 @@ export async function sendAgentMessage(
 
 /**
  * Add an agent-only internal note. Never reaches the visitor: stored with
- * isInternal=true, published only to the agent inbox channel, excluded from
+ * isInternal=true, published only to teammates, excluded from
  * visitor read paths + unread counts, and it does not bump the visitor-facing
  * last-message preview. @mentions notify teammates.
  *
@@ -1458,8 +1467,7 @@ export async function addAgentNote(
     return inserted
   })
 
-  // A note is always agent-only content (isInternal=true, inbox-channel-only
-  // broadcast below), so its DTO is shaped as an AgentConversationMessageDTO
+  // A note is always agent-only content, so its DTO is shaped as an AgentConversationMessageDTO
   // like sendAgentMessage's — a fresh note has no reactions/flags/suggestion/
   // translation yet, so those are known-empty rather than re-read from the DB.
   const noteAuthor = queued?.author ?? (await resolveAuthor(agent))
@@ -1488,8 +1496,7 @@ export async function addAgentNote(
     contentJson: safeContentJson,
   })
 
-  // Agent inbox only — the visitor's conversation channel never receives it.
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  await publishInternalMessage(conversationId, messageDTO)
 
   // Reload so the published DTO reflects current status/assignment rather
   // than the pre-write snapshot (the admin client replaces its cached
@@ -1605,8 +1612,8 @@ export async function setConversationStatus(
     return { previous, updated, notice }
   }
   const { previous, updated, notice } = opts?.tx ? await save(opts.tx) : await db.transaction(save)
-  const publish = () => {
-    if (notice) publishSystemMessage(conversationId, notice)
+  const publish = async () => {
+    if (notice) await publishSystemMessage(conversationId, notice)
     return publishStatusChange(updated, previous, actor, attribution, lifecycle)
   }
   if (opts?.tx) await afterCommit(publish)
@@ -1968,7 +1975,7 @@ export interface SystemNoticeAttribution {
  * no business hearing about (an internal task spun off their conversation, an
  * assignment, a priority change, a snooze):
  * the row is stored `isInternal`, which every visitor read path filters, and
- * the broadcast goes to the agent inbox channel ONLY — the same two-part rule
+ * only teammates get the broadcast. This is the same two-part rule
  * `addAgentNote` follows, since channel separation and the read filter each
  * cover a path the other does not.
  *
@@ -1984,7 +1991,7 @@ export async function emitSystemMessage(
 ): Promise<void> {
   try {
     const notice = await storeSystemMessage(db, conversationId, content, systemEvent, opts)
-    publishSystemMessage(conversationId, notice)
+    await publishSystemMessage(conversationId, notice)
   } catch (err) {
     log.warn({ err }, 'emit system message failed')
   }
@@ -2035,7 +2042,7 @@ async function storeSystemMessage(
   return { message, internal }
 }
 
-function publishSystemMessage(
+async function publishSystemMessage(
   conversationId: ConversationId,
   { message, internal }: StoredSystemNotice
 ) {
@@ -2043,6 +2050,7 @@ function publishSystemMessage(
     const event = { kind: 'message' as const, conversationId, message: toMessageDTO(message, null) }
     if (internal || message.isInternal) publishAgentConversationEvent(event)
     else publishConversationEvent(conversationId, event)
+    await publishPairMessage(event.message)
   } catch (err) {
     // These notices are already committed. A disconnected inbox can reload them.
     log.warn({ err }, 'publish system message failed')
@@ -2307,7 +2315,7 @@ async function assignRoutedConversation(
       return { assigned, notice }
     })
     if (!result) return null
-    publishSystemMessage(result.assigned.id, result.notice)
+    await publishSystemMessage(result.assigned.id, result.notice)
     await publishConversationUpdate(
       result.assigned.id,
       await conversationToDTO(result.assigned, 'agent'),
@@ -2802,32 +2810,26 @@ export async function deleteConversationMessage(
   // system lines never write it), so only its delete recomputes it.
   const removal = await db.transaction(async (tx) => {
     const locked = await lockForDelete(tx)
-    const deleted = await tx
-      .update(conversationMessages)
-      .set({
-        deletedAt: new Date(),
-        deletedByPrincipalId: actor.principalId,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(conversationMessages.id, messageId), isNull(conversationMessages.deletedAt)))
-      .returning({ id: conversationMessages.id })
-    if (deleted.length === 0) return null
-    const { resolvePairTicketIdForConversation } =
-      await import('@/lib/server/domains/tickets/pair-thread.service')
-    const ticketId = await resolvePairTicketIdForConversation(conversationId, tx)
-    if (message.isInternal || message.senderType === 'system') return { ticketId }
+    const publishRemoval = await stageMessageRemoval(
+      tx,
+      conversationId,
+      messageId,
+      actor.principalId
+    )
+    if (!publishRemoval) return null
+    if (message.isInternal || message.senderType === 'system') return { publishRemoval }
     const latest = await newestCustomerVisibleMessage(tx, conversationId)
     const nextPreview = latest ? previewOfStoredMessage(latest) : null
-    if (nextPreview === locked.lastMessagePreview) return { ticketId }
+    if (nextPreview === locked.lastMessagePreview) return { publishRemoval }
     const [updated] = await tx
       .update(conversations)
       .set({ lastMessagePreview: nextPreview, updatedAt: new Date() })
       .where(eq(conversations.id, conversationId))
       .returning()
-    return { ticketId, movedPreview: updated }
+    return { publishRemoval, movedPreview: updated }
   })
   if (!removal) return
-  const { ticketId, movedPreview } = removal
+  const { publishRemoval, movedPreview } = removal
   // Open inboxes get the new preview before the deletion event that makes
   // them refetch their lists.
   if (movedPreview) {
@@ -2853,9 +2855,7 @@ export async function deleteConversationMessage(
     void emitMessageDeleted(actor, message, conversation)
   }
 
-  // The ticket may have a different audience. Send its team-only copy
-  // through the ticket's own scope, without the conversation id.
-  if (ticketId) publishTicketEvent(ticketId, { kind: 'message_deleted', ticketId, messageId })
+  publishRemoval()
 }
 
 /**
@@ -3055,7 +3055,7 @@ async function publishRating(
   await publishConversationUpdate(conversationId, dto)
 
   // The inbox must never see a notice for a rolled-back rating.
-  for (const notice of timelineMessages) publishSystemMessage(conversationId, notice)
+  for (const notice of timelineMessages) await publishSystemMessage(conversationId, notice)
 
   const stored = updated.csatRating ?? 0
   if (previousRating !== null && previousRating !== stored && updated.csatSubmittedAt) {
@@ -3436,6 +3436,7 @@ export async function appendAssistantReply(
     { conversationUpdated },
     conversationScopeOf(txResult.conversation)
   )
+  await publishPairMessage(messageDTO)
   // A translated workflow message carries the original it was translated
   // from. Like a teammate's translated reply, an open inbox thread gets it on
   // an inbox-only message_updated event, so "Show original" appears live and
@@ -3457,7 +3458,7 @@ export async function appendAssistantReply(
 /**
  * Post an agent-only internal note (authored by Quackback AI) recording why it handed
  * off, so the teammate who picks the conversation up has context at a glance.
- * Inbox channel only — it never reaches the visitor, mirroring `addNote`.
+ * Only teammates see it, as with `addAgentNote`.
  */
 export async function appendAssistantHandoffNote(
   conversationId: ConversationId,
@@ -3493,13 +3494,12 @@ export async function appendAssistantHandoffNote(
     })
     .returning()
   const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-  return () =>
-    publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  return () => publishInternalMessage(conversationId, messageDTO)
 }
 
 /**
  * Post an agent-only internal note (authored by Quackback AI) announcing a write-tool
- * proposal awaiting a teammate's approval. Inbox channel only, mirroring
+ * proposal awaiting a teammate's approval. Team only, mirroring
  * `appendAssistantHandoffNote`; the note is a point-in-time snapshot, the
  * pending action row (not this message) drives the actual approve/reject.
  */
@@ -3515,7 +3515,7 @@ export async function appendAssistantPendingActionNote(
     { assistantPendingAction: pendingAction }
   )
   const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  await publishInternalMessage(conversationId, messageDTO)
 }
 
 /** "This request timed out…" customer-visible notice when a pending action expires unattended. */
@@ -3555,7 +3555,7 @@ export async function stageAssistantHandoff(
   return {
     team: updated.assignedTeamId,
     publish: async () => {
-      publishSystemMessage(conversationId, notice)
+      await publishSystemMessage(conversationId, notice)
       // Routing may already have completed on another worker.
       const current = await loadConversationOr404(conversationId)
       await publishConversationUpdate(conversationId, await conversationToDTO(current, 'agent'))

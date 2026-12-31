@@ -1,11 +1,13 @@
 import type { ConversationId } from '@quackback/ids'
 import {
   and,
+  conversationMessages,
   db,
   eq,
   isNull,
   ticketConversations,
   tickets,
+  type Database,
   type Ticket,
   type Transaction,
 } from '@/lib/server/db'
@@ -20,10 +22,12 @@ import {
 } from './ticket-first-response'
 import { safeSubscribeToTicket } from './ticket-subscription.service'
 
-/** Resolve the ticket for a reply typed in the conversation while the
- *  message and its events are still in the same transaction. */
-export async function pairedTicketForReply(tx: Transaction, conversationId: ConversationId) {
-  const [pair] = await tx
+/** Resolve a live customer ticket for a conversation write. */
+export async function pairedTicketForReply(
+  executor: Database | Transaction,
+  conversationId: ConversationId
+) {
+  const [pair] = await executor
     .select({ ticket: tickets })
     .from(ticketConversations)
     .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
@@ -68,8 +72,18 @@ export async function publishTicketMessage(
   firstResponseChanged = false
 ) {
   const ticketId = ticket.id
-  const publish = () => publishTicketEvent(ticketId, { kind: 'ticket_message', ticketId, message })
-  if (agentReply) {
+  const publish = async () => {
+    // A delete may have reached the ticket while the reply was being processed.
+    if (message.conversationId) {
+      const [current] = await db
+        .select({ id: conversationMessages.id })
+        .from(conversationMessages)
+        .where(and(eq(conversationMessages.id, message.id), isNull(conversationMessages.deletedAt)))
+      if (!current) return
+    }
+    publishTicketEvent(ticketId, { kind: 'ticket_message', ticketId, message })
+  }
+  if (agentReply || message.conversationId) {
     await afterReply(message.id, 'ticket publish', publish)
     if (firstResponseChanged) {
       await afterReply(message.id, 'first response publish', () =>
@@ -77,7 +91,7 @@ export async function publishTicketMessage(
       )
     }
   } else {
-    publish()
+    await publish()
     if (firstResponseChanged) publishFirstResponseChange(ticket)
   }
 }
