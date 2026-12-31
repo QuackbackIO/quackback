@@ -94,6 +94,9 @@ export function removeInboxItemFromCaches(queryClient: QueryClient, ref: InboxIt
     void queryClient.resetQueries({ queryKey: conversationKeys.agentThread(ref.id) })
     return
   }
+  // A list already on its way still carries the ticket's answers.
+  for (const queryKey of [inboxKeys.items(), conversationKeys.agentConversations()])
+    void queryClient.cancelQueries({ queryKey })
   // A conversation row sorted by a ticket field shows that ticket's answer. The
   // cached rows do not all say which ticket is theirs, so drop every one.
   queryClient.setQueriesData<ItemListPage>({ queryKey: inboxKeys.items() }, (prev) =>
