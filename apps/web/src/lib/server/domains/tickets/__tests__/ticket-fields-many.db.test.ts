@@ -236,6 +236,15 @@ describe('one field on many tickets', () => {
     expect(publishTicketEvent).not.toHaveBeenCalled()
   })
 
+  it('shows on the ticket a value its conversation held without a source', async () => {
+    const id = await seed(bug)
+    await pair(id, { deadline: '2027-02-01' })
+    await bulkUpdateTickets([id], setAttribute('deadline', '2027-02-01'), member)
+    expect((await getTicketForActor(id, member)).customAttributes).toMatchObject({
+      deadline: { v: '2027-02-01', src: 'teammate' },
+    })
+  })
+
   it('makes a value set by AI the teammate’s own when they choose the same one', async () => {
     const id = await seed(task, {
       deadline: { v: '2027-02-01', src: 'ai', at: '2026-01-01T00:00:00.000Z' },

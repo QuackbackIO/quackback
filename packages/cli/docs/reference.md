@@ -186,7 +186,7 @@ quackback tickets set-attribute "$TICKET_ID" --data '{"kind":"field","key":"seve
 quackback tickets bulk --ids "$TICKET_IDS" --action '{"type":"set_field","kind":"field","key":"severity","value":"Low"}' --dry-run
 ```
 
-`tickets attributes` lists the keys and the values each accepts. Use `"kind":"field"` for a field of the ticket's type and leave it out for a workspace attribute. A `null` value clears the field.
+`ticket-types list` shows the fields of each type and the options they accept. `conversation-attributes list` shows the workspace attributes. `tickets attributes` shows the values a ticket has now. Use `"kind":"field"` for a field of the ticket's type and leave it out for a workspace attribute. A `null` value clears the field.
 
 ### Publish an existing draft
 

@@ -274,12 +274,15 @@ async function writeConversationAttribute(
     }
     // Live and handoff classifications can agree after reading the same
     // snapshot. Only the first writer should get an event and a note.
+    const stored = readAttributeValue(current[key])
+    // A teammate also takes over a value AI set, or one from before sources
+    // were stored, which a linked ticket does not show.
+    const takesOver = stored?.src === 'ai' ? src !== 'ai' : !stored?.src && src === 'teammate'
     if (
       skipUnchanged &&
       (normalized === null
         ? !Object.hasOwn(current, key)
-        : (src === 'ai' || readAttributeValue(current[key])?.src !== 'ai') &&
-          sameAnswer(readAttributeValue(current[key])?.v, normalized))
+        : !takesOver && sameAnswer(stored?.v, normalized))
     ) {
       return { attributes: current, written: false }
     }
