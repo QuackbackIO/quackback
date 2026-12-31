@@ -39,4 +39,29 @@ describe('inbox route shape', () => {
     const id = generateId('conversation')
     expect(options.validateSearch?.({ c: id }).i).toBe(id)
   })
+
+  it('keeps date rules from the address and drops anything else', () => {
+    const due = (operator: string, value?: unknown) => ({
+      field: 'attribute',
+      key: 'due',
+      operator,
+      value,
+    })
+    const read = (dates: unknown) => options.validateSearch?.({ dates }).dates
+    const good = [due('before', 0), due('on', '2026-01-02'), due('is_empty')]
+    expect(read(good)).toEqual(good)
+    for (const bad of [
+      'due',
+      [],
+      [null],
+      [due('contains', 'x')],
+      [due('before', 1.5)],
+      [due('on', 'today')],
+      [due('on')],
+      [{ ...due('on', 0), field: 'priority' }],
+      [due('on', 0), due('nope', 0)],
+    ]) {
+      expect(read(bad)).toBeUndefined()
+    }
+  })
 })

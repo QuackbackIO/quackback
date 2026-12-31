@@ -95,23 +95,23 @@ const ATTRIBUTE_OPERATORS_BY_TYPE: Record<
 
 export const FIELD_OPERATOR_MESSAGES = {
   ...DATE_RULE_MESSAGES,
-  eq: { id: 'admin.automation.graph.operator.eq', defaultMessage: 'is' },
-  neq: { id: 'admin.automation.graph.operator.neq', defaultMessage: 'is not' },
-  contains: { id: 'admin.automation.graph.operator.contains', defaultMessage: 'contains' },
+  eq: { id: 'admin.inbox.fieldRule.eq', defaultMessage: 'is' },
+  neq: { id: 'admin.inbox.fieldRule.neq', defaultMessage: 'is not' },
+  contains: { id: 'admin.inbox.fieldRule.contains', defaultMessage: 'contains' },
   not_contains: {
-    id: 'admin.automation.graph.operator.notContains',
+    id: 'admin.inbox.fieldRule.notContains',
     defaultMessage: "doesn't contain",
   },
-  gt: { id: 'admin.automation.graph.operator.gt', defaultMessage: 'is more than' },
-  gte: { id: 'admin.automation.graph.operator.gte', defaultMessage: 'is at least' },
-  lt: { id: 'admin.automation.graph.operator.lt', defaultMessage: 'is less than' },
-  lte: { id: 'admin.automation.graph.operator.lte', defaultMessage: 'is at most' },
+  gt: { id: 'admin.inbox.fieldRule.gt', defaultMessage: 'is more than' },
+  gte: { id: 'admin.inbox.fieldRule.gte', defaultMessage: 'is at least' },
+  lt: { id: 'admin.inbox.fieldRule.lt', defaultMessage: 'is less than' },
+  lte: { id: 'admin.inbox.fieldRule.lte', defaultMessage: 'is at most' },
   includes_any: {
-    id: 'admin.automation.graph.operator.includesAny',
+    id: 'admin.inbox.fieldRule.includesAny',
     defaultMessage: 'includes any of',
   },
   excludes_all: {
-    id: 'admin.automation.graph.operator.excludesAll',
+    id: 'admin.inbox.fieldRule.excludesAll',
     defaultMessage: 'includes none of',
   },
 }

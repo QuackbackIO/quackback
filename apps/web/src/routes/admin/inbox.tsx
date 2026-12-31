@@ -16,11 +16,9 @@ import type {
   TicketId,
   TicketStatusId,
 } from '@quackback/ids'
-import { isDateOperator } from '@/lib/shared/conversation/date-rules'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { conversationIdOf, type ConversationPriority } from '@/lib/shared/conversation/types'
 import {
-  conversationViewFiltersSchema,
   viewFiltersToListParams,
   type ConversationViewAttributeRule,
   isConversationSort,
@@ -154,8 +152,31 @@ import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // URL is the source of truth for open item + filters (refresh-safe, shareable).
 // `?c=` is the legacy alias for `?i=`, accepted forever.
+// This runs in the script every page loads, so check the shape by hand. The
+// server validates each rule again before it reads the list.
+const URL_DATE_OPERATORS = ['before', 'after', 'on', 'in_next_days']
+const URL_FIELD_OPERATORS = ['eq', 'neq', 'contains', 'not_contains', 'gt', 'gte', 'lt', 'lte']
+function isUrlFieldRule(rule: unknown): rule is ConversationViewAttributeRule {
+  if (!rule || typeof rule !== 'object') return false
+  const { field, key, ticketTypeId, operator, value } = rule as Record<string, unknown>
+  const ofTicket =
+    field === 'ticket_field' &&
+    typeof ticketTypeId === 'string' &&
+    !!coerceTicketTypeId(ticketTypeId)
+  if ((!ofTicket && field !== 'attribute') || typeof key !== 'string') return false
+  if (operator === 'is_set' || operator === 'is_empty') return true
+  if (URL_DATE_OPERATORS.includes(operator as string)) {
+    return Number.isInteger(value) || /^\d{4}-\d\d-\d\d$/.test(String(value))
+  }
+  return (
+    ofTicket &&
+    URL_FIELD_OPERATORS.includes(operator as string) &&
+    ['string', 'number', 'boolean'].includes(typeof value) &&
+    value !== ''
+  )
+}
+
 function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
-  const dates = conversationViewFiltersSchema.safeParse({ rules: search.dates }).data?.rules
   const rawI = typeof search.i === 'string' ? search.i : undefined
   const rawC = typeof search.c === 'string' ? search.c : undefined
   const i =
@@ -219,16 +240,8 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
           : undefined,
     channel: normalizeInboxChannel(search.channel),
     dates:
-      dates?.length &&
-      dates.every(
-        (rule): rule is ConversationViewAttributeRule =>
-          rule.field === 'ticket_field' ||
-          (rule.field === 'attribute' &&
-            (isDateOperator(rule.operator) ||
-              rule.operator === 'is_set' ||
-              rule.operator === 'is_empty'))
-      )
-        ? dates
+      Array.isArray(search.dates) && search.dates.length && search.dates.every(isUrlFieldRule)
+        ? search.dates
         : undefined,
     // Carries the shared `?post=` modal target (the admin layout mounts the
     // modal) so clicking an embedded post in a conversation opens it without leaving the

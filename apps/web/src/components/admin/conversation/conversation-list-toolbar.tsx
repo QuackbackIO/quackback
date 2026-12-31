@@ -366,7 +366,7 @@ export function ConversationListToolbar({
                     }}
                   >
                     {intl.formatMessage({
-                      id: 'admin.inbox.dateRule.apply',
+                      id: 'admin.shell.dateRule.apply',
                       defaultMessage: 'Apply',
                     })}
                   </Button>
