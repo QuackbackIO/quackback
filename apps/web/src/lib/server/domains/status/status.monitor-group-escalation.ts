@@ -105,6 +105,7 @@ export async function autoPostGroupDraft(
 ): Promise<AutoPostOutcome> {
   const [seenDraft] = await db.select().from(statusGroupDrafts).where(eq(statusGroupDrafts.id, id))
   if (!seenDraft || !isDraftDue(seenDraft, now)) return 'skipped'
+  if (deps.retryPost && seenDraft.incidentId) return 'skipped'
   const seenPending = (await draftMembers(db, id)).filter(isPending)
   if (seenPending.length === 0) return 'skipped'
 
@@ -191,6 +192,15 @@ export async function autoPostGroupDraft(
     if (draft.postAt?.getTime() !== seenDraft.postAt?.getTime()) return 'skipped'
     const pending = members.filter(isPending)
     if (pending.length === 0) return 'skipped'
+    const retry = deps.retryPost
+    if (retry) {
+      const target = pending.find((m) => m.downtime.id === retry.id)
+      if (
+        draft.incidentId ||
+        target?.downtime.confirmedAt?.getTime() !== retry.confirmedAt.getTime()
+      )
+        return 'skipped'
+    }
 
     // Monitors whose fresh check is still owed stay Not posted: the draft stays due.
     const { verified, held, unsure } = await judgeMembers(tx, pending, checks, now)
@@ -302,6 +312,7 @@ export async function postGroupDraftUnattended(
       and(
         eq(statusGroupDrafts.id, id),
         isNull(statusGroupDrafts.closedAt),
+        deps.retryPost ? isNull(statusGroupDrafts.incidentId) : undefined,
         sql`${statusGroupDrafts.postAt} > ${earliest}`,
         or(
           isNull(statusGroupDrafts.snoozedBy),

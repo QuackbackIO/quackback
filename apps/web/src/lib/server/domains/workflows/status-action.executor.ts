@@ -22,7 +22,12 @@
  * it; who may put such a step in a workflow is checked at save
  * (workflow-subject.ts).
  */
-import type { PrincipalId, StatusMonitorDowntimeId, IntegrationId } from '@quackback/ids'
+import type {
+  PrincipalId,
+  StatusGroupDraftId,
+  StatusMonitorDowntimeId,
+  IntegrationId,
+} from '@quackback/ids'
 import {
   and,
   db,
@@ -121,6 +126,7 @@ export interface StatusActionContext {
   workflow: Pick<Workflow, 'id' | 'name'>
   run: WorkflowRun
   index: number
+  retryPost?: boolean
   previousUpdateId?: string
   progress?: DispatchProgress
   nodeId: string
@@ -150,8 +156,28 @@ export async function applyStatusAction(action: StatusRunAction, ctx: StatusActi
     case 'post_status_incident': {
       requirePublish(actor)
       const downtimeId = requireDowntime(ctx)
-      const { postDowntimeUnattended } =
+      const { postDowntimeUnattended, hasPostedIncident } =
         await import('@/lib/server/domains/status/status.monitor-requested-post')
+      if (ctx.retryPost) {
+        const { confirmedAt, groupDraftId } = ctx.trigger.event.data as {
+          confirmedAt?: string
+          groupDraftId?: StatusGroupDraftId
+        }
+        if (!confirmedAt || !Number.isFinite(Date.parse(confirmedAt)))
+          throw new Error('The incident is not waiting to be posted')
+        const retryPost = {
+          id: downtimeId,
+          componentId: ctx.trigger.componentIds[0]!,
+          confirmedAt: new Date(confirmedAt),
+          groupDraftId,
+        }
+        const outcome = await postDowntimeUnattended(downtimeId, { retryPost })
+        return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
+          if (!(await hasPostedIncident(tx, retryPost)))
+            throw new Error('The incident is not waiting to be posted')
+          return outcome === 'posted' ? {} : { skipped: 'already_posted' }
+        })
+      }
       const outcome = await postDowntimeUnattended(downtimeId)
       if (outcome === 'skipped') throw new Error('The incident is not waiting to be posted')
       return outcome

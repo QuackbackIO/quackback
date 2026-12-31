@@ -13,7 +13,7 @@ import { lockConversation } from './workflow-lock-order'
 import { olderTimer, silenceSkipReason, upgradeTimer } from './workflow-silence'
 import { readCursor, WORKFLOW_WAIT_QUEUE } from './workflow-wait-queue'
 import { statusEventToWorkflowTrigger } from './status-trigger'
-import { continueStatusRun, resolveStatusFacts } from './status-dispatcher'
+import { continueStatusRun, resolveStatusFacts, statusSteps } from './status-dispatcher'
 
 // A dispatch may have claimed a run just before a crash. If its first
 // effect has yet to commit, the reply's interrupt can still be behind it
@@ -64,9 +64,21 @@ export async function recoverJobRun(
 ) {
   let run = await reclaimCheckpoint(job, runId)
   if (!run) return false
-  const uncertain = checkpoint(run)?.inFlight
+  const saved = checkpoint(run)
+  const trigger = !run.conversationId && event ? statusEventToWorkflowTrigger(event) : null
+  // Post has always saved an in-flight marker. Only its original Down
+  // and the matching step of the pinned graph can reconcile it.
+  const retryPost =
+    saved?.inFlight === 'post_status_incident' &&
+    trigger?.triggerType === 'status.monitor_down' &&
+    statusSteps(run.graph)[saved.next]?.action.type === saved.inFlight
+  const uncertain = saved?.inFlight
   // A rating resume checks the stored score again before its first follow-up.
-  if (uncertain && !(uncertain === 'record_csat' && readCursor(run).ratingOnFile != null)) {
+  if (
+    uncertain &&
+    !retryPost &&
+    !(uncertain === 'record_csat' && readCursor(run).ratingOnFile != null)
+  ) {
     await interruptWithReason(run, `action_outcome_unknown:${uncertain}`)
     return true
   }
@@ -87,7 +99,6 @@ export async function recoverJobRun(
       await recoverConversationRun(run, workflow, progress)
       return true
     }
-    const trigger = event && statusEventToWorkflowTrigger(event)
     const facts = trigger && (await resolveStatusFacts(trigger))
     if (trigger && facts) {
       await continueStatusRun(run, workflow, trigger, facts, progress)

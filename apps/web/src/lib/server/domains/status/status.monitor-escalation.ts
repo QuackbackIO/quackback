@@ -326,6 +326,11 @@ export async function autoPostDowntime(
       const state = await lockMonitorState(tx, seen.componentId)
       const downtime = await lockDowntime(tx, id, seen.componentId)
       if (!downtime || !isDue(downtime, now)) return 'skipped'
+      if (
+        deps.retryPost &&
+        downtime.confirmedAt?.getTime() !== deps.retryPost.confirmedAt.getTime()
+      )
+        return 'skipped'
       // Snoozed or rescheduled since it was read: the new time decides.
       if (downtime.postAt?.getTime() !== seen.postAt?.getTime()) return 'skipped'
       const monitor = await readMonitor(tx, seen.componentId)

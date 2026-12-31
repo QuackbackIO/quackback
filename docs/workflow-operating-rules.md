@@ -6,7 +6,7 @@ In these three cases, the workflow continues even with **If an action fails** se
 
 - **Set ticket status** and a ticket SLA need a linked customer ticket. If the conversation has none, both steps are skipped. A linked internal task or tracker does not count.
 - If the selected teammate has left or the team was removed, the conversation keeps its current assignment. The editor warns you on that step.
-- After a restart, a run skips an incident update it already posted at that step. A run that started on an older version may continue without showing this reason.
+- After a restart, **Post the incident** skips a post if the same outage or its group already has an open incident, even if a teammate posted it. Otherwise it retries through the usual checks. A run also skips an incident update it already posted at that step. Older runs may continue without showing the reason for a skipped update.
 
 A blocked teammate, a paused seat or missing access still causes an assignment failure. These failures and errors saving changes follow **If an action fails**, which defaults to **Stop**. If the outcome is unknown after a crash, the run stops.
 
@@ -52,7 +52,7 @@ On the five-star path from **Ask for a rating**, an immediate plain thank-you ke
 
 ## How do I keep incident updates in order?
 
-Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail.
+Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail. If a restart interrupts **Post the incident** and the monitor recovers or someone dismisses, snoozes or resolves the incident, the step follows **If an action fails**.
 
 Separate workflows on the same monitor event can run in either order. An update before publication fails. After publication, a delayed update can be skipped if someone already posted a newer one, even with the same status. The run can still show as completed. Check the public timeline before posting again.
 
