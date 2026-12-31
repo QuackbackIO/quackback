@@ -107,17 +107,6 @@ describe('WORKFLOW_TEMPLATES', () => {
     }
   })
 
-  it.each(['route-by-issue-type', 'front-door-triage-bot', 'route-by-inbound-address'])(
-    'only treats template choices as warnings on resume for %s',
-    (id) => {
-      const { payload } = WORKFLOW_TEMPLATES.find((template) => template.id === id)!
-      const tree = graphToTree(payload.graph)
-      if (!tree.ok) throw new Error(tree.error)
-      const setup = countSetupIssues(tree.value, payload.class)
-      expect(setup.templateOnly).toBe(id !== 'route-by-inbound-address')
-    }
-  )
-
   it('dropped the keyword-tag template that used a bare tag id', () => {
     expect(WORKFLOW_TEMPLATES.find((t) => t.id === 'tag-billing-keywords')).toBeUndefined()
   })

@@ -5,19 +5,31 @@ import {
   type Database,
   type Workflow,
 } from '@/lib/server/db'
+import { HANDOFF_REASON_ATTRIBUTE } from '@/lib/shared/conversation/types'
 import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
-  missingActionChoice,
-  blankTemplateSelect,
+  NEEDS_SETUP_POLICY,
+  NEEDS_SETUP_TAG,
+  NEEDS_SETUP_TEAM,
 } from '@/lib/shared/workflows/template-references'
-import type { WorkflowCondition } from '@/lib/shared/workflows/condition.evaluator'
+import {
+  ATTRIBUTE_FIELD_PREFIX,
+  type WorkflowCondition,
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   possibleSuccessorIds,
   type WorkflowGraph,
   type WorkflowNode,
 } from '@/lib/shared/workflows/graph'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
+
+const templateSelects = new Map([
+  ['issue_type', 'Issue type'],
+  [HANDOFF_REASON_ATTRIBUTE.key, HANDOFF_REASON_ATTRIBUTE.label],
+  ['urgency', 'Urgency'],
+  ['sentiment', 'Sentiment'],
+])
 
 const choiceMessages = {
   assign_team: 'Choose a team for each assignment.',
@@ -61,8 +73,13 @@ export async function findTemplateIssue(
   // audiences and the {} default path in older graphs unchanged.
   const blank = new Map<string, string>()
   function checkChoice(condition: WorkflowCondition) {
-    const select = blankTemplateSelect(condition)
-    if (select) blank.set(select.key, select.label)
+    if (!condition || typeof condition !== 'object' || !('field' in condition)) return
+    if (condition.op !== 'eq' || condition.value !== '' || typeof condition.field !== 'string')
+      return
+    if (!condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return
+    const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+    const label = templateSelects.get(key)
+    if (label) blank.set(key, label)
   }
 
   let checkAttribute = false
@@ -72,8 +89,19 @@ export async function findTemplateIssue(
       for (const path of node.branches) if (path && !path.otherwise) checkChoice(path.condition)
     }
     if (node.type === 'action' && node.action) {
-      const choice = missingActionChoice(node.action)
-      if (choice) return missingChoice(choice)
+      const action = node.action
+      if (action.type === 'assign_team' && action.teamId === NEEDS_SETUP_TEAM) {
+        return missingChoice(action.type)
+      }
+      if (action.type === 'apply_sla' && action.policyId === NEEDS_SETUP_POLICY) {
+        return missingChoice(action.type)
+      }
+      if (
+        (action.type === 'add_tag' || action.type === 'remove_tag') &&
+        action.tagId === NEEDS_SETUP_TAG
+      ) {
+        return missingChoice(action.type)
+      }
     }
     if (
       (node.type === 'collect_data' || node.type === 'collect_reply') &&

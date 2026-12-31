@@ -3,17 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { toast, Toaster } from 'sonner'
 import { IntlProvider } from 'react-intl'
-import type { WorkflowDTO } from '@/lib/server/functions/workflows'
-import de from '@/locales/de.json'
 
-const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: unknown }) => (
     <a href={to}>{children as never}</a>
   ),
-  useNavigate: () => navigate,
+  useNavigate: () => vi.fn(),
   useRouteContext: (opts?: { select?: (context: never) => unknown }) => {
     const context = { settings: { featureFlags: {}, publicWidgetConfig: {} } }
     return opts?.select ? opts.select(context as never) : context
@@ -66,15 +62,14 @@ vi.mock('@/lib/server/functions/workflow-reporting', () => ({
   workflowRunTimelineFn: vi.fn(),
 }))
 
-const { listWorkflowsFn, setWorkflowStatusFn } = await import('@/lib/server/functions/workflows')
 const { WorkflowsManager } = await import('../workflows-manager')
 
 afterEach(cleanup)
 
-function renderManager(locale = 'en') {
+function renderManager() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <IntlProvider locale={locale} defaultLocale="en" messages={locale === 'de' ? de : {}}>
+    <IntlProvider locale="en" defaultLocale="en" messages={{}}>
       <QueryClientProvider client={queryClient}>
         <WorkflowsManager />
       </QueryClientProvider>
@@ -83,67 +78,6 @@ function renderManager(locale = 'en') {
 }
 
 describe('WorkflowsManager toolbar', () => {
-  it.each(['en', 'de'])(
-    'opens a resumed workflow from the missing choice warning in %s',
-    async (locale) => {
-      navigate.mockClear()
-      const german = locale === 'de'
-      const activate = german ? de['admin.automation.workflows.setLive'] : 'Set live'
-      const user = userEvent.setup()
-      const workflow: WorkflowDTO = {
-        ...base,
-        id: 'w4',
-        name: 'Route chats',
-        class: 'background',
-        status: 'paused',
-        graph: {
-          nodes: [
-            { id: 'start', type: 'trigger' },
-            {
-              id: 'step',
-              type: 'action',
-              action: { type: 'assign_team', teamId: 'needs-setup-team' },
-            },
-          ],
-          edges: [{ from: 'start', to: 'step' }],
-        },
-      }
-      vi.mocked(listWorkflowsFn).mockResolvedValueOnce([workflow])
-      vi.mocked(setWorkflowStatusFn).mockResolvedValueOnce({
-        ...workflow,
-        status: 'live',
-        resumeWarning: {
-          code: 'WORKFLOW_SETUP_REQUIRED',
-          choice: 'assign_team',
-          message: 'Choose a team for each assignment.',
-        },
-      })
-      render(<Toaster />)
-      renderManager(locale)
-      await user.click(
-        await screen.findByRole('button', { name: /for Route chats|für Route chats/ })
-      )
-      await user.click(await screen.findByRole('menuitem', { name: activate }))
-      await user.click(await screen.findByRole('button', { name: activate }))
-      const reason = await screen.findByText(
-        german
-          ? de['admin.automation.graph.issue.chooseTeam']
-          : 'Choose a team for each assignment.'
-      )
-      expect(reason.closest('[data-type="warning"]')).toHaveTextContent('Route chats · Live')
-      await user.click(
-        screen.getByRole('button', {
-          name: german ? de['admin.automation.workflows.editor.resolve'] : 'Finish setup',
-        })
-      )
-      expect(navigate).toHaveBeenCalledWith({
-        to: '/admin/settings/workflows/$workflowId',
-        params: { workflowId: 'w4' },
-      })
-      toast.dismiss()
-    }
-  )
-
   it('has a search box and one Filter button instead of status and type selects', async () => {
     renderManager()
     await screen.findByRole('button', { name: 'Welcome tour' })

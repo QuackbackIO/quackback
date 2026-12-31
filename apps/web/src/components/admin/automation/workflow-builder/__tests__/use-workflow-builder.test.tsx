@@ -12,7 +12,6 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
-import { Toaster } from 'sonner'
 import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -92,60 +91,6 @@ function renderBuilder(workflow: WorkflowDTO) {
   )
   return renderHook(() => useWorkflowBuilder(workflow), { wrapper })
 }
-
-it('allows a paused workflow with an unfinished team assignment to resume', () => {
-  const workflow = fixtureWorkflow({
-    status: 'paused',
-    graph: {
-      nodes: [
-        { id: 'start', type: 'trigger' },
-        { id: 'step', type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
-      ],
-      edges: [{ from: 'start', to: 'step' }],
-    },
-  })
-  const { result } = renderBuilder(workflow)
-  expect(result.current.issues.count).toBe(1)
-  expect(result.current.canGoLive).toBe(true)
-  const draft = renderBuilder({ ...workflow, status: 'draft' })
-  expect(draft.result.current.canGoLive).toBe(false)
-})
-
-it('shows the missing dropdown after a successful resume in the editor', async () => {
-  const workflow = fixtureWorkflow({
-    status: 'paused',
-    graph: {
-      nodes: [
-        { id: 'start', type: 'trigger' },
-        {
-          id: 'gate',
-          type: 'condition',
-          condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' },
-        },
-        { id: 'end', type: 'action', action: { type: 'close' } },
-      ],
-      edges: [
-        { from: 'start', to: 'gate' },
-        { from: 'gate', to: 'end' },
-      ],
-    },
-  })
-  const { result } = renderBuilder(workflow)
-  const view = render(<Toaster />)
-  const message = 'Choose an option for Urgency or use “is empty”.'
-  status.mockImplementationOnce((_input, callbacks) =>
-    callbacks.onSuccess({
-      ...workflow,
-      status: 'live',
-      resumeWarning: { code: 'WORKFLOW_OPTION_REQUIRED', message, values: { field: 'Urgency' } },
-    })
-  )
-  act(() => result.current.setLive())
-  expect(result.current.status).toBe('live')
-  expect(await view.findByText(message)).toBeInTheDocument()
-  fireEvent.click(view.getByRole('button', { name: 'Finish setup' }))
-  expect(result.current.selection).toMatchObject({ kind: 'node', id: 'gate' })
-})
 
 describe('save(): dirty-gates triggerType / triggerSettings', () => {
   it('omits both fields when neither was touched (only a rename happened)', () => {

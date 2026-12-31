@@ -71,7 +71,6 @@ import type { AuthorableTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { workflowMessages as M } from './workflow-messages'
 import { WorkflowStatusBadge, workflowStatusLabels } from './workflow-status-badge'
-import { showResumeWarning } from './workflow-resume-warning'
 import { WorkflowStatusDialog } from './workflow-status-dialog'
 import { TemplateShortcut } from './workflow-template-shortcut'
 import type { WorkflowTemplate } from './workflow-templates'
@@ -465,7 +464,6 @@ export function WorkflowsManager({
         revision: { status: workflow.status, updatedAt: workflow.updatedAt },
       },
       {
-        onSuccess: (row) => showResumeWarning(intl, row, () => goToBuilder(row.id)),
         onError: (error) =>
           toastError(
             error,
@@ -796,11 +794,11 @@ function GroupHeader({ label, count }: { label: string; count: number }) {
   )
 }
 
-function rowSetup(workflow: WorkflowDTO) {
+function rowSetup(workflow: WorkflowDTO): { branchOptions: number; other: number } {
   const checked = validateGraph(workflow.graph)
-  if (!checked.ok) return { branchOptions: 0, other: 1, templateOnly: false }
+  if (!checked.ok) return { branchOptions: 0, other: 1 }
   const tree = graphToTree(checked.value)
-  if (!tree.ok) return { branchOptions: 0, other: 1, templateOnly: false }
+  if (!tree.ok) return { branchOptions: 0, other: 1 }
   const audience = workflow.triggerSettings?.audience
   const counts = countSetupIssues(
     tree.value,
@@ -837,9 +835,7 @@ function WorkflowRow({
 }) {
   const intl = useIntl()
   const formatNumber = useFormatNumber()
-  const setup = rowSetup(workflow)
-  const needsSetup = needsSetupBadgeText(intl, setup)
-  const finishFirst = needsSetup && !(workflow.status === 'paused' && setup.templateOnly)
+  const needsSetup = needsSetupBadgeText(intl, rowSetup(workflow))
   const started = metrics?.started ?? 0
   const completed = metrics?.completed ?? 0
   const trigger = triggerText(intl, workflow.triggerType, workflow.triggerSettings)
@@ -1016,10 +1012,10 @@ function WorkflowRow({
               (s) => s !== workflow.status && (s !== 'paused' || workflow.status === 'live')
             ).map((s) => ({
               label: intl.formatMessage(
-                s === 'live' && finishFirst ? M.resolve : STATUS_ACTION_LABEL[s]
+                s === 'live' && needsSetup ? M.resolve : STATUS_ACTION_LABEL[s]
               ),
               onSelect: () =>
-                s === 'live' && finishFirst ? onNavigate(workflow.id) : onSetStatus(s),
+                s === 'live' && needsSetup ? onNavigate(workflow.id) : onSetStatus(s),
             })),
             // The confirm dialog opens one tick after the menu's teardown, not during it.
             {
