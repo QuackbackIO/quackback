@@ -106,8 +106,10 @@ export function openableBell(actor: Actor, sources: NotificationSources = sessio
     or(isNull(bell.postId), and(isNotNull(posts.id), isNotNull(boards.id), postViewFilter(actor))),
     or(isNull(bell.commentId), visibleComment(actor)),
     sql`CASE
-     WHEN ${bell.type}='workflow_notification' THEN ${sources.chat} AND ${visibleConversation(actor)}
+     WHEN ${bell.type}='workflow_notification' THEN ${sources.chat}
+       AND (${bell.metadata}->>'conversationId' IS NULL OR ${visibleConversation(actor)})
        AND (${bell.metadata}->>'ticketId' IS NULL OR ${visibleTicket(actor)})
+       AND coalesce(${bell.metadata}->>'conversationId', ${bell.metadata}->>'ticketId') IS NOT NULL
      WHEN ${bell.type} IN ('ticket_status_changed','ticket_assigned','ticket_replied','ticket_note_added','ticket_external_status_changed','ticket_created')
        OR (${bell.type} IN ('chat_mention','sla_warning','sla_breach') AND ${bell.metadata}->>'ticketId' IS NOT NULL)
        THEN ${sources.chat} AND ${visibleTicket(actor)}

@@ -227,6 +227,9 @@ describe('a paused queue', () => {
     expect(runnableQueues()).not.toContain('workflow-sla-warning')
     expect(runnableQueues()).not.toContain('workflow-email')
     expect(runnableQueues()).not.toContain('workflow-notification')
+    expect(runnableQueues()).not.toContain('workflow-ticket')
+    expect(runnableQueues()).not.toContain('workflow-ticket-notification')
+    expect(runnableQueues()).toContain('workflow-ticket-wait')
 
     pause('workflow-sla-warning')
     expect(runnableQueues()).toContain('workflow-dispatch')
@@ -245,6 +248,7 @@ describe('a paused queue', () => {
     expect(runnableQueues()).toContain('workflow-rating')
     pause('workflow-wait')
     expect(runnableQueues()).not.toContain('workflow-rating')
+    expect(runnableQueues()).not.toContain('workflow-ticket-wait')
 
     pause('workflow-dispatch', 'workflow-wait')
     expect(runnableQueues()).not.toContain('workflow-assistant-turn')

@@ -294,7 +294,7 @@ export async function applySlaToTicket(
   ticketId: TicketId,
   policyId: SlaPolicyId,
   at: Date = new Date(),
-  link?: { tx: Transaction }
+  link?: { tx: Transaction; explicit?: boolean }
 ): Promise<TicketSlaApplied | null> {
   // A workflow links the ticket while holding both parents. Use that
   // connection for every read and write, including schedule resolution.
@@ -302,7 +302,7 @@ export async function applySlaToTicket(
   const policy = await getSlaPolicy(policyId, executor)
   // An archived policy can still be on the chat. Only an active policy
   // can start a new clock when linking. Explicit SLA steps still fail.
-  if (!policy && link) return null
+  if (!policy && link && !link.explicit) return null
   if (!policy) throw new Error(`SLA policy ${policyId} not found`)
 
   const [ticket] = await executor

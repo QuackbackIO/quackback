@@ -26,6 +26,7 @@ export function toLegacyEvent(event: DomainEvent, target?: 'workflow'): EventDat
     timestamp: event.occurredAt.toISOString(),
     actor,
     ...(target === 'workflow' ? { workflowCause: inherit(event, 'workflow') } : {}),
+    ...(target === 'workflow' && event.context.ticketRuns ? { ticketRuns: true } : {}),
     ...(target === 'workflow' &&
     event.type === 'assistant.handed_off' &&
     event.context.handoffRunId !== undefined

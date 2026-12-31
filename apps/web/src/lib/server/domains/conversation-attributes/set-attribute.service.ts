@@ -20,7 +20,7 @@ import {
 import type { ConversationAttributeOption, Ticket, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { writtenDay } from '@/lib/shared/conversation/date-rules'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
 import {
   attributeHasValue,
@@ -393,43 +393,51 @@ async function writeConversationAttribute(
     const match = eq(tickets.id, target.ticketId)
     // Linkers lock the conversation first. If a link appeared while waiting
     // on an unpaired ticket, release the ticket and start in that order.
-    for (;;) {
-      const result = await db.transaction(async (tx) => {
-        const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
-        const [ticket] = await tx
-          .select({ ...ticketIdentity(), attributes: tickets.customAttributes })
-          .from(tickets)
-          .where(and(match, scope))
-          .for('no key update')
-        if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-        const type = ticket.ticketTypeId
-          ? await tx.query.ticketTypes.findFirst({
-              columns: { fields: true },
-              where: eq(ticketTypes.id, ticket.ticketTypeId),
-            })
-          : undefined
-        if (!pair) {
-          if ((await attributePairs(tx, match)).length) return null
-          if (type?.fields.some((field) => field.key === key)) {
-            throw new ValidationError(
-              'VALIDATION_ERROR',
-              `A ticket field already uses the key '${key}'.`
-            )
-          }
-          const saved = await save(tx, undefined, ticket)
-          return {
-            ...saved,
-            attributes: ticketAttributeValues(saved.attributes, undefined, type?.fields)
-              .customAttributes,
-          }
+    const attempt = async (tx: Transaction) => {
+      const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
+      const [ticket] = await tx
+        .select({ ...ticketIdentity(), attributes: tickets.customAttributes })
+        .from(tickets)
+        .where(and(match, scope))
+        .for('no key update')
+      if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+      const type = ticket.ticketTypeId
+        ? await tx.query.ticketTypes.findFirst({
+            columns: { fields: true },
+            where: eq(ticketTypes.id, ticket.ticketTypeId),
+          })
+        : undefined
+      if (!pair) {
+        if ((await attributePairs(tx, match)).length) return null
+        if (type?.fields.some((field) => field.key === key)) {
+          throw new ValidationError(
+            'VALIDATION_ERROR',
+            `A ticket field already uses the key '${key}'.`
+          )
         }
-        const saved = await save(tx, pair.conversationId, ticket)
-        if (saved.written && src !== 'workflow')
-          await emitChange(pair.conversationId, saved.normalized, tx)
-        const shared = sharedValues(saved.attributes, await attributeKeys(tx))
-        const { customAttributes } = ticketAttributeValues(ticket.attributes, shared, type?.fields)
-        return { ...saved, attributes: customAttributes }
-      })
+        const saved = await save(tx, undefined, ticket)
+        return {
+          ...saved,
+          attributes: ticketAttributeValues(saved.attributes, undefined, type?.fields)
+            .customAttributes,
+        }
+      }
+      const saved = await save(tx, pair.conversationId, ticket)
+      if (saved.written && src !== 'workflow')
+        await emitChange(pair.conversationId, saved.normalized, tx)
+      const shared = sharedValues(saved.attributes, await attributeKeys(tx))
+      const { customAttributes } = ticketAttributeValues(ticket.attributes, shared, type?.fields)
+      return { ...saved, attributes: customAttributes }
+    }
+    // A workflow holds the ticket and has checked that it has no conversation.
+    // It saves its receipt with this write, and tells open inboxes afterwards.
+    if (action?.tx) {
+      const result = await attempt(action.tx)
+      if (!result) throw new ConflictError('TICKET_LINKED', 'Ticket has a conversation')
+      return result
+    }
+    for (;;) {
+      const result = await db.transaction(attempt)
       if (!result) continue
       if (result.written) {
         // Other open inboxes only learn of a ticket's own values from this.

@@ -451,6 +451,27 @@ describe('WorkflowRunsSheet', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
+  it('links a run without a conversation to its ticket and says why it skipped or stopped', async () => {
+    hoisted.workflowRunsFn.mockResolvedValue([
+      { ...RUNS[0], state: 'interrupted', conversationId: null, ticketId: 'ticket_1' },
+    ])
+    hoisted.workflowRunTimelineFn.mockResolvedValue(
+      ['ticket_skipped:no_conversation', 'interrupted:conversation_linked'].map((kind) => ({
+        kind,
+        at: RUNS[0].startedAt,
+      }))
+    )
+    showHistory()
+    expect(await screen.findByText('Skipped: this ticket has no conversation')).toBeInTheDocument()
+    expect(
+      screen.getByText('Stopped because a conversation was linked to the ticket')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open ticket' })).toHaveAttribute(
+      'href',
+      '/admin/inbox?i=ticket_1'
+    )
+  })
+
   it('warns before another reply when a sent message precedes an uncertain stop', async () => {
     hoisted.workflowRunsFn.mockResolvedValue([
       { ...RUNS[1], state: 'interrupted', lastIssue: 'resume_failed_after_side_effects' },

@@ -84,7 +84,7 @@ export async function recoverJobRun(
   }
   const workflow = await getWorkflow(run.workflowId)
   if (workflow?.status === 'live' && !(await isFeaturePaused('workflows'))) {
-    if (run.conversationId) {
+    if (run.conversationId || run.ticketId) {
       // A crash on an older worker can leave a plan without a reply count.
       // Upgrade that exact claim before resuming at its saved position.
       const cursor = readCursor(run)

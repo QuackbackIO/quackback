@@ -318,14 +318,20 @@ pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
 Pausing `workflow-dispatch` also pauses `workflow-sla-warning`,
-`workflow-assistant-turn`, `workflow-email` and `workflow-notification`. The `assistant-handoff` queue can still route
+`workflow-assistant-turn`, `workflow-email`, `workflow-notification`,
+`workflow-ticket` and `workflow-ticket-notification`. The `assistant-handoff` queue can still route
 chats and publish events. Pause it separately to hold handoffs.
 
-Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
+Pausing `workflow-wait` also pauses `workflow-rating` and
+`workflow-ticket-wait`. If a customer answers
 while a workflow is saving its wait, the new rating job carries on from the
 saved score. Workers that predate this queue leave those jobs pending. New
 workers also read pending scores on `workflow-wait`. Pausing just
 `workflow-rating` leaves timers and older jobs on `workflow-wait` running.
+
+The three `workflow-ticket` queues hold work for tickets with no conversation.
+Workers that predate them leave those jobs pending, and so does a server that
+was rolled back. They run when a newer worker starts.
 
 Each worker start logs one `job paused` line per paused job, and a warning for
 a name that matches no job (which is ignored), so a forgotten pause shows up in
@@ -582,6 +588,9 @@ went stale the moment a queue moved.
 | `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
+| `workflow-ticket`                 | —              | 1           | 3        | 60s   |
+| `workflow-ticket-wait`            | —              | 4           | 3        | 60s   |
+| `workflow-ticket-notification`    | —              | 4           | 4        | 60s   |
 | `workflow-rating`                 | —              | 1           | 3        | 60s   |
 | `import`                          | —              | 2           | 1        | 60s   |
 | `export`                          | —              | 1           | 1        | 60s   |

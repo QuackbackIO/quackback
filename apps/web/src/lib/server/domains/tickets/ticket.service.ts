@@ -618,7 +618,7 @@ export async function setTicketStatus(
   id: TicketId,
   statusId: TicketStatusId,
   actor: Actor,
-  options: SystemCascadeOptions = {}
+  options: SystemCascadeOptions & { beforeWrite?: BeforeTicketWrite } = {}
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_SET_STATUS, 'change this ticket status')
   const existing = options.systemCascade
@@ -666,6 +666,7 @@ export async function setTicketStatus(
   // pair-ticket reopen reads it to leave a status set after the requester's
   // message standing (autoReopenOnRequesterReply).
   const updated = await db.transaction(async (tx) => {
+    await options.beforeWrite?.(tx)
     const [row] = await tx.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
     if (existing.statusId !== statusId) {
       await tx.insert(ticketActivity).values({
@@ -978,6 +979,20 @@ export async function autoReopenOnRequesterReply(
   return true
 }
 
+/** Runs in the write's own transaction, before it. A workflow locks its run and
+ *  the ticket here and saves its receipt; throwing leaves the ticket alone. */
+export type BeforeTicketWrite = (tx: Transaction) => Promise<void>
+
+async function writeTicket(id: TicketId, patch: Partial<Ticket>, beforeWrite?: BeforeTicketWrite) {
+  const write = async (executor: typeof db | Transaction) =>
+    (await executor.update(tickets).set(patch).where(eq(tickets.id, id)).returning())[0]!
+  if (!beforeWrite) return write(db)
+  return db.transaction(async (tx) => {
+    await beforeWrite(tx)
+    return write(tx)
+  })
+}
+
 /**
  * Assign a ticket to a teammate and/or a team. Polymorphic and independent: an
  * absent key leaves that side untouched (no clearing rule — mirrors the
@@ -986,7 +1001,8 @@ export async function autoReopenOnRequesterReply(
 export async function assignTicket(
   id: TicketId,
   input: AssignTicketInput,
-  actor: Actor
+  actor: Actor,
+  beforeWrite?: BeforeTicketWrite
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'assign this ticket')
   const existing = await assertTicketVisible(id, actor)
@@ -1009,7 +1025,7 @@ export async function assignTicket(
     patch.assigneeTeamId = input.assigneeTeamId
   }
 
-  const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
+  const updated = await writeTicket(id, patch, beforeWrite)
 
   // Realtime signal (unified inbox §3.2, M3): unconditional, unlike the
   // webhook below — an inbox row re-render on a no-op re-assign is harmless,
@@ -1107,13 +1123,14 @@ async function assignmentActivityMetadata(
 export async function setTicketPriority(
   id: TicketId,
   priority: ConversationPriority,
-  actor: Actor
+  actor: Actor,
+  beforeWrite?: BeforeTicketWrite
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_SET_STATUS, 'change this ticket priority')
   const existing = await assertTicketVisible(id, actor)
   const now = new Date()
   const patch: Partial<Ticket> = { priority, updatedAt: now }
-  const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
+  const updated = await writeTicket(id, patch, beforeWrite)
   // Durable timeline record (fire-and-forget); a no-op re-set records nothing.
   if (existing.priority !== priority) {
     recordTicketActivity({

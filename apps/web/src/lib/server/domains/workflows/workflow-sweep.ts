@@ -51,6 +51,7 @@ import { resolveReplyRecipient } from '@/lib/server/domains/conversation/convers
 import { getWorkflowAbandonedAutoCloseSettings } from '@/lib/server/domains/settings/settings.workflows'
 import {
   getWorkflowWaitJob,
+  TICKET_WAIT_QUEUE,
   removeWorkflowWaitJob,
   scheduleWorkflowResume,
   workflowWaitJobId,
@@ -198,7 +199,7 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
   // filter (rather than excluding each non-timer kind by name) so a future
   // non-timer waitKind is excluded automatically instead of silently falling
   // through this filter until someone remembers to add it here too.
-  const isTimerWait = sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = 'timer'`
+  const isTimerWait = sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') IN ('timer', 'ticket')`
   const candidates = await db
     .select()
     .from(workflowRuns)
@@ -210,13 +211,15 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
   for (const run of candidates) {
     const cursor = readCursor(run)
     const waitKey = workflowWaitJobId(run.id, cursor.waitSeq)
-    const job = await getWorkflowWaitJob(waitKey)
+    const onTicket = cursor.waitKind === 'ticket'
+    const queue: [string?] = onTicket ? [TICKET_WAIT_QUEUE] : []
+    const job = await getWorkflowWaitJob(waitKey, ...queue)
     if (job && !job.terminal) continue
 
     const remainingSeconds = Math.max(0, waitFireTimeMs(run, cursor) - now.getTime()) / 1000
     const waitSeq = cursor.waitSeq ?? 1
     const refreshed: WaitCursor = {
-      waitKind: 'timer',
+      waitKind: onTicket ? 'ticket' : 'timer',
       resumeNodeId: cursor.resumeNodeId ?? null,
       // The steps this run already finished, so the resume cannot repeat
       // them. A legacy cursor without a history stays without one.
@@ -248,8 +251,8 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       if (!parked) return false
 
       // A retained terminal row still occupies the dedupe key.
-      if (job) await removeWorkflowWaitJob(waitKey, tx)
-      await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq, tx)
+      if (job) await removeWorkflowWaitJob(waitKey, tx, ...queue)
+      await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq, tx, ...queue)
       await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_rescheduled', tx)
       return true
     })

@@ -70,6 +70,7 @@ import type {
   TeamId,
   ConversationTagId,
   SlaPolicyId,
+  TicketId,
   ConversationMessageId,
   TicketStatusId,
   TicketTypeId,
@@ -283,6 +284,13 @@ export interface WorkflowContext {
    *  item out of the actor's scope. A workflow run never sets it. */
   systemCascade?: boolean
 }
+
+/** What a step that also works on a ticket with no conversation runs against. */
+export type SubjectContext = Omit<WorkflowContext, 'conversationId'> &
+  (
+    | { conversationId: ConversationId; ticketId?: undefined }
+    | { conversationId: null; ticketId: TicketId }
+  )
 
 /** What `send_block` posts, per block kind — the unresolved template as
  *  authored (a raw `{token}` is resolved at apply time, never stored). */
