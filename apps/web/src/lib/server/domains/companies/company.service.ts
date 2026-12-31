@@ -503,6 +503,14 @@ export async function qualifyCompany(input: QualifyCompanyInput): Promise<Compan
     throw new ValidationError('VALIDATION_ERROR', 'Company name is required')
   }
 
+  // A stale person ID must not create a company or change a shared one.
+  const principalId = input.principalId as PrincipalId
+  const person = await db.query.principal.findFirst({
+    columns: { id: true },
+    where: eq(principal.id, principalId),
+  })
+  if (!person) throw new NotFoundError('PRINCIPAL_NOT_FOUND', 'Person not found.')
+
   const [match] = await db
     .select()
     .from(companies)
@@ -528,7 +536,7 @@ export async function qualifyCompany(input: QualifyCompanyInput): Promise<Compan
     })
   }
 
-  await attachPrincipal(company.id as CompanyId, input.principalId as PrincipalId)
+  await attachPrincipal(company.id as CompanyId, principalId)
   return company
 }
 
@@ -539,7 +547,14 @@ export async function attachPrincipal(
 ): Promise<void> {
   await getCompany(companyId)
   log.info({ company_id: companyId, principal_id: principalId }, 'attach principal to company')
-  await db.update(principal).set({ companyId }).where(eq(principal.id, principalId))
+  const [row] = await db
+    .update(principal)
+    .set({ companyId })
+    .where(eq(principal.id, principalId))
+    .returning({ id: principal.id })
+  if (!row) {
+    throw new NotFoundError('PRINCIPAL_NOT_FOUND', 'Person not found.')
+  }
   await reevaluateSegmentsForPerson({ principalId }, ['company'], 'company_link')
 }
 
