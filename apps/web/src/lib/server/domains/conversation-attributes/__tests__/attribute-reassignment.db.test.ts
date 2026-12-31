@@ -53,11 +53,14 @@ beforeAll(async () => {
   vi.doMock('@/lib/server/events/dispatch', () => ({
     dispatchConversationAttributeChanged: dispatch,
   }))
+  // These tables hold what the locks need, not what a broadcast reads.
+  vi.doMock('../../tickets/ticket-intake.service', () => ({ publishTicketUpdated: vi.fn() }))
   setAttribute = (await import('../set-attribute.service')).setConversationAttribute
 })
 afterAll(async () => {
   vi.doUnmock('@/lib/server/db')
   vi.doUnmock('@/lib/server/events/dispatch')
+  vi.doUnmock('../../tickets/ticket-intake.service')
   try {
     await pool`drop schema if exists ${pool(schema)} cascade`
   } finally {
