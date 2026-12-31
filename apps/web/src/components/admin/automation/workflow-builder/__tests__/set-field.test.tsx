@@ -226,3 +226,21 @@ it.each(['select', 'multi_select'])(
     ).toBe(true)
   }
 )
+
+it('keeps a copy working when the only shared option is renamed on the target', () => {
+  const select = { fieldType: 'select' as const, visibleToCustomer: true }
+  const source = { ...select, id: 'ticket_type.a.from', options: [{ id: 'Old' }] }
+  const form = {
+    key: 'to',
+    label: 'To',
+    type: 'select' as const,
+    required: false,
+    visibleToCustomer: true,
+    order: 0,
+    options: ['New'],
+    optionAliases: { Old: 'New' },
+  }
+  const target = { ...select, id: 'ticket_type.a.to', options: [{ id: 'New' }], form }
+  expect(canCopyField(source, target)).toBe(true)
+  expect(canCopyField(source, { ...target, form: { ...form, optionAliases: {} } })).toBe(false)
+})

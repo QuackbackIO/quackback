@@ -1,3 +1,4 @@
+import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import type { SetFieldAction } from '@/lib/server/domains/workflows/workflow.schemas'
 
 export function fieldTicketType(field: string) {
@@ -14,9 +15,12 @@ type Field = {
   fieldType: string
   options: readonly { id: string }[] | null
   visibleToCustomer?: boolean
+  form?: TicketFormField
 }
 
 export function canCopyField(source: Field, target: Field) {
+  // An answer copied under an option's old name lands on its new one.
+  const named = (id: string) => (target.form ? ticketOptionName(target.form, id) : id)
   const from = fieldTicketType(source.id)
   const to = fieldTicketType(target.id)
   return (
@@ -24,7 +28,7 @@ export function canCopyField(source: Field, target: Field) {
     source.fieldType === target.fieldType &&
     ((source.fieldType !== 'select' && source.fieldType !== 'multi_select') ||
       !!source.options?.some((option) =>
-        target.options?.some((other) => other.id === option.id)
+        target.options?.some((other) => other.id === named(option.id))
       )) &&
     (!from || !to || from === to) &&
     (!target.visibleToCustomer || !!source.visibleToCustomer)
