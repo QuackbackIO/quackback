@@ -31,12 +31,11 @@ import type {
   InboxPostListResult,
   InboxFilterCounts,
 } from './post.types'
+import { postRestoreCutoff } from './post.retention'
 import { postSearchCondition, postSearchOrder, postSearchRank } from './post.search'
 
 /** Facet whose own filter is skipped when counting that facet's options. */
 export type InboxFilterFacet = 'status' | 'board' | 'tags' | 'segments' | 'responded' | 'deleted'
-
-const RESTORABLE_DELETED_MS = 30 * 24 * 60 * 60 * 1000
 
 /**
  * What counts as a team response: a live, public, published team comment.
@@ -53,8 +52,10 @@ const TEAM_RESPONSE_COMMENT = sql`post_comments.is_team_member = true AND post_c
 const teamResponseExistsSql = sql`EXISTS (SELECT 1 FROM post_comments WHERE post_comments.post_id = ${posts.id} AND ${TEAM_RESPONSE_COMMENT})`
 
 function restorableDeletedConditions() {
-  const thirtyDaysAgo = new Date(Date.now() - RESTORABLE_DELETED_MS).toISOString()
-  return [isNotNull(posts.deletedAt), sql`${posts.deletedAt} >= ${thirtyDaysAgo}`]
+  return [
+    isNotNull(posts.deletedAt),
+    sql`${posts.deletedAt} >= ${postRestoreCutoff().toISOString()}`,
+  ]
 }
 
 function toCountMap(rows: Array<{ key: string | null; count: number }>): Record<string, number> {

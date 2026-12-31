@@ -19,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
   transaction: vi.fn(),
   execute: vi.fn(),
   deleteWhere: vi.fn(),
+  deletedPosts: vi.fn(),
 }))
 
 vi.mock('@/lib/server/db', async () => ({
@@ -52,6 +53,8 @@ vi.mock('@/lib/server/db', async () => ({
     delete: (_table: unknown) => ({
       where: hoisted.deleteWhere,
     }),
+    // Which matched posts are deleted: the only plain select in a batch.
+    select: () => ({ from: () => ({ where: hoisted.deletedPosts }) }),
   },
   posts: { id: 'posts.id' },
   principal: { id: 'principal.id' },
@@ -65,6 +68,7 @@ vi.mock('@/lib/server/db', async () => ({
   and: (...args: unknown[]) => ({ and: args }),
   inArray: (...args: unknown[]) => ({ inArray: args }),
   isNull: (...args: unknown[]) => ({ isNull: args }),
+  isNotNull: (...args: unknown[]) => ({ isNotNull: args }),
 }))
 
 import { processBatch } from '../import-service'
@@ -136,6 +140,7 @@ describe('processBatch', () => {
     hoisted.onConflictDoNothing.mockResolvedValue(undefined)
     hoisted.execute.mockResolvedValue(undefined)
     hoisted.deleteWhere.mockResolvedValue(undefined)
+    hoisted.deletedPosts.mockResolvedValue([])
   })
 
   describe('name-only authors', () => {

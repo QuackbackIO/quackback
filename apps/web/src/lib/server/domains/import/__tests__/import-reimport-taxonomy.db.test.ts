@@ -196,6 +196,33 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
       expect(tags).toEqual([{ name: `after-${tag}` }])
     })
 
+    it('refuses a row whose post was deleted, and still updates the others', async () => {
+      const gone = `gone-${tag}`
+      const live = `live-${tag}`
+      await run([
+        { title: `Gone ${tag}`, source_id: gone },
+        { title: `Live ${tag}`, source_id: live },
+      ])
+      const deletedAt = new Date(Date.now() - 40 * 86_400_000)
+      await testDb
+        .update(posts)
+        .set({ deletedAt })
+        .where(eq(posts.title, `Gone ${tag}`))
+
+      const result = await run([
+        { title: `Gone again ${tag}`, source_id: gone },
+        { title: `Live again ${tag}`, source_id: live },
+      ])
+
+      expect(result).toMatchObject({ imported: 0, updated: 1, skipped: 1 })
+      expect(result.errors).toEqual([
+        { row: 1, field: 'source_id', message: 'This post was deleted, so it was not updated' },
+      ])
+      expect(await postTitled(`Gone ${tag}`)).toMatchObject({ deletedAt })
+      expect(await postTitled(`Gone again ${tag}`)).toBeUndefined()
+      expect(await postTitled(`Live again ${tag}`)).toBeDefined()
+    })
+
     it('keeps native votes, rolls back a failed replacement, and leaves other posts alone', async () => {
       const a = `votes-a-${tag}`
       const b = `votes-b-${tag}`

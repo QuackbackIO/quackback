@@ -563,7 +563,7 @@ Examples:
     name: 'delete_post',
     title: 'Delete post',
     permissions: [PERMISSIONS.POST_DELETE],
-    description: `Soft-delete a feedback post. The post is hidden from public views but can be restored within 30 days.
+    description: `Soft-delete a feedback post. The post is hidden from public views and can be restored within 30 days. After that it is deleted for good.
 
 Examples:
 - Delete: delete_post({ postId: "post_01abc..." })`,
