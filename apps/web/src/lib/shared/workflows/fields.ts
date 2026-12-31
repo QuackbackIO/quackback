@@ -9,7 +9,12 @@ export function fieldTicketTypes(action: SetFieldAction) {
   return refs.map(fieldTicketType).filter((id): id is string => !!id)
 }
 
-type Field = { id: string; fieldType: string; visibleToCustomer?: boolean }
+type Field = {
+  id: string
+  fieldType: string
+  options: readonly { id: string }[] | null
+  visibleToCustomer?: boolean
+}
 
 export function canCopyField(source: Field, target: Field) {
   const from = fieldTicketType(source.id)
@@ -17,6 +22,10 @@ export function canCopyField(source: Field, target: Field) {
   return (
     source.id !== target.id &&
     source.fieldType === target.fieldType &&
+    ((source.fieldType !== 'select' && source.fieldType !== 'multi_select') ||
+      !!source.options?.some((option) =>
+        target.options?.some((other) => other.id === option.id)
+      )) &&
     (!from || !to || from === to) &&
     (!target.visibleToCustomer || !!source.visibleToCustomer)
   )

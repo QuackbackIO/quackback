@@ -29,6 +29,7 @@
 import type { ConversationId, WorkflowId } from '@quackback/ids'
 import type { WorkflowStatus } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
+import { resolveCategoryDefaultType } from '../tickets/ticket-type.service'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { missingAssignmentIds } from './workflow-assignment'
@@ -135,10 +136,10 @@ const MAX_PREVIEW_STEPS = 500
  *  fresh walk (preview never resumes), same visited-set + step cap
  *  contract graph.ts's walkWorkflow uses to keep a malformed/cyclic graph
  *  from looping forever. */
-function traceWalk(
+async function traceWalk(
   graph: WorkflowGraph,
   ctx: ConditionContext
-): Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'> {
+): Promise<Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'>> {
   let ticket = ctx.ticket
   const trace: WorkflowPreviewTraceEntry[] = []
   const visited = new Set<string>()
@@ -194,7 +195,11 @@ function traceWalk(
     const next = successorId(graph, node.id)
     const action = node.type === 'action' ? node.action : null
     const skip = action ? ticketSkip(action, ticket) : undefined
-    if (action?.type === 'convert_to_ticket') ticket ??= { typeId: action.ticketTypeId ?? null }
+    if (action?.type === 'convert_to_ticket') {
+      ticket ??= {
+        typeId: action.ticketTypeId || (await resolveCategoryDefaultType('customer'))?.id || null,
+      }
+    }
     trace.push({
       nodeId: node.id,
       kind: node.type,
@@ -243,7 +248,7 @@ export async function previewWorkflow(input: {
   const audienceMatched = audienceAllows(workflow, ctx)
 
   const graph = readGraph(workflow.graph)
-  const { trace, finalStatus } = traceWalk(graph, ctx)
+  const { trace, finalStatus } = await traceWalk(graph, ctx)
   const rows = new Map(trace.map((row) => [row.nodeId, row]))
   const path = graph.nodes.filter((node) => rows.has(node.id))
   const missing = new Set(await missingAssignmentIds(path))

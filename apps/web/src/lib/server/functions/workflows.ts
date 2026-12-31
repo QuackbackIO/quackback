@@ -168,6 +168,6 @@ export const runWorkflowManuallyFn = createServerFn({ method: 'POST' })
     const auth = await requireAuth({ permission: PERMISSIONS.CONVERSATION_REPLY })
     // The conversation first: a hidden one is NotFound before any lock or
     // condition read, and no run starts.
-    await requireVisibleConversation(auth, data.conversationId as ConversationId)
-    return workflows.runWorkflowManuallyAction(data)
+    const { actor } = await requireVisibleConversation(auth, data.conversationId as ConversationId)
+    return workflows.runWorkflowManuallyAction(data, actor)
   })

@@ -163,7 +163,7 @@ resource('/workflows/{workflowId}/run', 'Workflows', {
   post: {
     summary: 'Run a live workflow on a conversation, ignoring trigger filters',
     description:
-      'This can send messages and webhooks. Like the inbox action it skips trigger targeting, audience and frequency limits. Preview first.',
+      'This can send messages and webhooks. Like the inbox action it skips trigger targeting, audience and frequency limits. Preview first. Workflows with Set field require a personal key, write access to each target and workspace-wide read access to each copy source. Ticket fields also require access to the linked ticket.',
     body: workflowRun,
     data: z.object({ ok: z.literal(true), runId: id, state: z.string() }),
   },

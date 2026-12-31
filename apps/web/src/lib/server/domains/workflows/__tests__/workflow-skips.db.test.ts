@@ -36,6 +36,7 @@ import { runWorkflowWait } from '../workflow-wait-queue'
 import { recoverJobRun } from '../workflow-recovery'
 import { runWorkflow, recoverConversationRun } from '../workflow.engine'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { createConversationAttribute } from '../../conversation-attributes/conversation-attribute.service'
 import { getWorkflowAction, setWorkflowStatusAction } from '../workflow-management'
 import { previewWorkflow } from '../workflow-preview'
 import { claimedDispatch } from './dispatch-fixture'
@@ -795,4 +796,37 @@ it('checks both sides of a copy before publishing', async () => {
   await expect(
     publish([PERMISSIONS.TICKET_SET_STATUS, PERMISSIONS.CONVERSATION_VIEW_ALL])
   ).resolves.toMatchObject({ status: 'live' })
+})
+
+it('does not write a field or event if interrupted after the initial manual claim check', async () => {
+  const rule = await fields(set(form('day'), { kind: 'clear' }))
+  const begin = checkpoints.beginAction
+  vi.spyOn(checkpoints, 'beginAction').mockImplementationOnce(async (run, action, tx) => {
+    const owned = await begin(run, action, tx)
+    await checkpoints.settleRunning(run, { state: 'interrupted', endedAt: new Date() })
+    return owned
+  })
+  const run = await runWorkflow(rule.workflow, rule.ctx, {
+    conversationId: rule.conversationId,
+    manual: true,
+  })
+  expect(run?.state).toBe('interrupted')
+  expect(await rule.ticket()).toMatchObject({ day: '2025-01-01' })
+  expect(await rule.updates()).toEqual([])
+  expect(await rule.activity()).toEqual([])
+  expect(await rule.history()).toEqual(['started'])
+})
+
+it('rejects disjoint registry selects even before the source has an answer', async () => {
+  const rule = await setup(set('workspace.second', copy('workspace.first')))
+  for (const key of ['first', 'second']) {
+    await createConversationAttribute({
+      key,
+      label: key,
+      fieldType: 'select',
+      options: [{ label: 'Same' }],
+    })
+  }
+  expect((await rule.start())?.state).toBe('interrupted')
+  expect(await rule.history()).toContain('action_failed:set_field')
 })

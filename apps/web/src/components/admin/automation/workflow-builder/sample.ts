@@ -285,7 +285,7 @@ export function runSample(
         const skip = ticketSkip(step.action, ticket) ?? missingAssignment(step.action, labels)
         if (skip) visit.skipReason = skip
         if (step.action.type === 'convert_to_ticket')
-          ticket ??= { typeId: step.action.ticketTypeId ?? null }
+          ticket ??= { typeId: step.action.ticketTypeId || labels.defaultTicketTypeId || null }
       }
       continue
     }

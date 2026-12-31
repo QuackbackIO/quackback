@@ -95,10 +95,13 @@ describe('automation targets', () => {
       await expect(workflows.run(auth, id, { conversationId })).rejects.toMatchObject({
         code: 'WORKFLOW_' + reason.toUpperCase(),
       })
-      expect(service.runWorkflowManuallyAction).toHaveBeenCalledWith({
-        workflowId: id,
-        conversationId,
-      })
+      expect(service.runWorkflowManuallyAction).toHaveBeenCalledWith(
+        {
+          workflowId: id,
+          conversationId,
+        },
+        actor
+      )
     }
   )
   it('checks delegated actions on preview and only applies them on request, without sending a reply', async () => {

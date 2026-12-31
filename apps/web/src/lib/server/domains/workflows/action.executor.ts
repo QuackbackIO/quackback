@@ -271,6 +271,7 @@ export interface WorkflowContext {
   beforeClose?: (tx: Transaction) => Promise<void>
   beforeWrite?: (current: Conversation) => void
   onSlaDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
+  lockFieldRun?: (tx: Transaction) => Promise<void>
   onFieldDecision?: (tx: Transaction, skip?: 'no_ticket' | 'wrong_type' | 'empty') => Promise<void>
   onActionInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item

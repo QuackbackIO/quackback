@@ -142,9 +142,12 @@ export function WorkflowEntitiesProvider({
     // for the `ticket.type` condition: back-office and tracker tickets are
     // never conversation-linked, so one can never be the ticket a condition
     // resolves.
-    const ticketTypeOptions = (registryTicketTypes ?? [])
-      .filter((t) => t.category === 'customer')
-      .map((t) => ({ id: t.id, name: t.icon ? `${t.icon} ${t.name}` : t.name }))
+    const allCustomerTypes = (registryTicketTypes ?? []).filter((t) => t.category === 'customer')
+    const customerTypes = allCustomerTypes.filter((t) => !t.archived)
+    const ticketTypeOptions = allCustomerTypes.map((t) => ({
+      id: t.id,
+      name: t.icon ? `${t.icon} ${t.name}` : t.name,
+    }))
     const ticketFields = [
       ...attributes.map((a) => ({
         id: `workspace.${a.key}`,
@@ -152,17 +155,15 @@ export function WorkflowEntitiesProvider({
         fieldType: a.fieldType,
         options: a.options,
       })),
-      ...(registryTicketTypes ?? [])
-        .filter((t) => t.category === 'customer' && !t.archived)
-        .flatMap((t) =>
-          (t.fields ?? []).map((f) => ({
-            id: `ticket_type.${t.id}.${f.key}`,
-            name: `${t.name} / ${f.label}`,
-            ...ticketDefinition(f),
-            visibleToCustomer: f.visibleToCustomer,
-            form: f,
-          }))
-        ),
+      ...customerTypes.flatMap((t) =>
+        (t.fields ?? []).map((f) => ({
+          id: `ticket_type.${t.id}.${f.key}`,
+          name: `${t.name} / ${f.label}`,
+          ...ticketDefinition(f),
+          visibleToCustomer: f.visibleToCustomer,
+          form: f,
+        }))
+      ),
     ]
     return {
       members: memberOptions,
@@ -190,6 +191,7 @@ export function WorkflowEntitiesProvider({
         ticketFields: toMap(ticketFields),
         ticketStatuses: ticketStatuses && toMap(ticketStatusOptions),
         ticketTypes: registryTicketTypes && toMap(ticketTypeOptions),
+        defaultTicketTypeId: (customerTypes.find((t) => t.isDefault) ?? customerTypes[0])?.id,
       },
     }
   }, [

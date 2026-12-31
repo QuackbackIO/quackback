@@ -155,6 +155,8 @@ import {
   ticketConversations,
   tickets,
   ticketStatuses,
+  workflowRuns,
+  workflows,
 } from '@/lib/server/db'
 import {
   listConversationsFn,
@@ -733,6 +735,49 @@ describe('conversation server functions check visibility (real DB, rolled back)'
   })
 
   describe('workflows', () => {
+    it('checks copy access even on a path the manual run would not take', async () => {
+      const w = await seedWorld()
+      const { id: conversationId } = await w.conversation(w.teamX)
+      const action = {
+        type: 'set_field',
+        field: 'workspace.summary',
+        value: { kind: 'copy', field: `ticket_type.${createId('ticket_type')}.details` },
+      }
+      const [{ id: workflowId }] = await testDb
+        .insert(workflows)
+        .values({
+          name: 'Copy details',
+          class: 'background',
+          status: 'live',
+          triggerType: 'conversation.created',
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              {
+                id: 'gate',
+                type: 'condition',
+                condition: { field: 'conversation.channel', op: 'eq', value: 'email' },
+              },
+              { id: 'copy', type: 'action', action },
+            ],
+            edges: [
+              { from: 'start', to: 'gate' },
+              { from: 'gate', to: 'copy' },
+            ],
+          },
+        })
+        .returning()
+      await expect(
+        runWorkflowManuallyFn({ data: { workflowId, conversationId } })
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining(PERMISSIONS.TICKET_VIEW_ALL),
+      })
+      expect(
+        await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, workflowId))
+      ).toHaveLength(0)
+    })
+
     it('a manual run and a preview on a hidden conversation are NotFound', async () => {
       const w = await seedWorld()
       const hidden = await w.conversation(w.teamY)
