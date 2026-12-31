@@ -139,6 +139,9 @@ const LEDGER: Record<string, Entry> = {
   'lib/server/domains/settings/settings.assistant.ts': exempt(
     "the assistant's own service principal"
   ),
+  'lib/server/domains/tickets/pair-attributes.backfill.ts': exempt(
+    'fixture principals with no user row, in no audience'
+  ),
   'lib/server/domains/tickets/requester.service.ts': exempt(CONTACT_EMAIL),
   'lib/server/domains/tickets/ticket-first-response.backfill.ts': exempt(
     'fixture principals with no user row, in no audience'
