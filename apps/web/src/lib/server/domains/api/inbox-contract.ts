@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { TICKET_TYPES, TICKET_STAGES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
+import { TERMLESS_CONVERSATION_SORTS } from '@/lib/shared/conversation/views'
 import {
   conversationViewFiltersSchema,
   fieldSortSchema,
-  TERMLESS_CONVERSATION_SORTS,
-} from '@/lib/shared/conversation/views'
+} from '@/lib/shared/conversation/view-rules'
 import { postViewFiltersSchema } from '@/lib/shared/post/views'
 import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
 import { inboxChannelFilterSchema } from '@/lib/shared/channels/inbox-filter'

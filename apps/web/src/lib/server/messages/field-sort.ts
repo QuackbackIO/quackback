@@ -13,7 +13,8 @@ import {
 } from '@/lib/server/db'
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
-import { ATTRIBUTE_DAY_PATTERN, workspaceDay } from '@/lib/shared/conversation/date-rules'
+import { ATTRIBUTE_DAY_PATTERN } from '@/lib/shared/conversation/date-rules'
+import { workspaceDay } from '@/lib/shared/office-hours'
 import { parseFieldSort, type SortField } from '@/lib/shared/conversation/field-sort'
 import { ticketOptionName } from '@/lib/shared/tickets'
 

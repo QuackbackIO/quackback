@@ -24,12 +24,12 @@ import {
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import {
   ATTRIBUTE_DAY_PATTERN,
-  workspaceDay,
   dateTarget,
   isDateOperator,
   type DateOperator,
 } from '@/lib/shared/conversation/date-rules'
 import { escapeLike } from '@/lib/server/db/like'
+import { workspaceDay } from '@/lib/shared/office-hours'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 
 export interface ViewFilters {

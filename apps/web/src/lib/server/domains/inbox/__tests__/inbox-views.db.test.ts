@@ -42,7 +42,8 @@ import {
   ticketStatuses,
   ticketTypes,
 } from '@/lib/server/db'
-import { listInboxItemsFn, listInboxItemsSchema } from '@/lib/server/functions/inbox'
+import { listInboxItemsFn } from '@/lib/server/functions/inbox'
+import { listInboxItemsSchema } from '@/lib/shared/schemas/inbox-list'
 // Load both lazy list branches before the first rollback transaction starts.
 import { listConversationsForAgent } from '../../conversation/conversation.query'
 import '../../tickets/ticket.service'

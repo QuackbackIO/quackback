@@ -26,12 +26,12 @@ import {
   CONVERSATION_VIEW_RULE_FIELDS,
   TICKET_VIEW_RULE_FIELDS,
   MAX_VIEW_RULES,
-  conversationViewFiltersSchema,
   type TermlessConversationSort,
   type ConversationViewDTO,
   type ConversationViewRule,
   type ConversationViewRuleField,
 } from '@/lib/shared/conversation/views'
+import { conversationViewFiltersSchema } from '@/lib/shared/conversation/view-rules'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
 import { isFieldSort, type FieldSort } from '@/lib/shared/conversation/field-sort'
 import { fieldSortOptions } from './field-sort-options'
