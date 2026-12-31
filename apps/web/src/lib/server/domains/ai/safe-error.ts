@@ -114,7 +114,7 @@ export function safeAiError(error: unknown, provider?: string) {
       stack: stackFrames(error),
     }
   } catch {
-    return summary
+    return { ...summary, provider: undefined, stack: undefined }
   }
 }
 
