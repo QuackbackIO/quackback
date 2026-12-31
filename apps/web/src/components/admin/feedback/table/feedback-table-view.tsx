@@ -1,47 +1,146 @@
-import { useEffect } from 'react'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { Spinner } from '@/components/shared/spinner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
 import { InboxEmptyState } from '@/components/admin/feedback/inbox-empty-state'
-import { ActiveFiltersBar } from '@/components/admin/feedback/active-filters-bar'
+import { ActiveFiltersBar, AddFilterButton } from '@/components/admin/feedback/active-filters-bar'
 import { FeedbackRow } from './feedback-row'
-import type { PostListItem, PostStatusEntity, Board, Tag } from '@/lib/shared/db-types'
+import type { PostListItem, PostStatusEntity, Board, PostTag } from '@/lib/shared/db-types'
 import type { TeamMember } from '@/lib/shared/types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
 import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters'
+import type { WidenedSearch } from '@/lib/shared/types/filters'
 import type { PostId } from '@quackback/ids'
 
 interface FeedbackTableViewProps {
   posts: PostListItem[]
   statuses: PostStatusEntity[]
   boards: Board[]
-  tags: Tag[]
+  tags: PostTag[]
   members: TeamMember[]
   segments?: SegmentListItem[]
   filters: InboxFilters
   onFiltersChange: (updates: Partial<InboxFilters>) => void
   hasMore: boolean
   isLoading: boolean
+  loadError?: ReactNode
   isLoadingMore: boolean
+  /** Opens a post from its row; keep it stable, or every row renders again. */
   onNavigateToPost: (id: string) => void
   onLoadMore: () => void
   hasActiveFilters: boolean
   onClearFilters: () => void
+  /** Extra controls after the Filter control (e.g. saved views) */
+  headerFilters?: React.ReactNode
+  /** The primary action, on the right of the toolbar */
   headerAction?: React.ReactNode
   onToggleStatus: (slug: string) => void
   onToggleBoard: (id: string) => void
   onToggleSegment?: (id: string) => void
   /** Duplicate counts per post (for badges) */
   duplicateCountByPostId?: Map<PostId, number>
+  /** Set when no post matched every word of the search and it was widened. */
+  searchMode?: WidenedSearch
+}
+
+const SORT_OPTIONS: { value: string; label: MessageDescriptor }[] = [
+  { value: 'newest', label: { id: 'admin.feedback.list.sort.newest', defaultMessage: 'Newest' } },
+  { value: 'oldest', label: { id: 'admin.feedback.list.sort.oldest', defaultMessage: 'Oldest' } },
+  { value: 'votes', label: { id: 'admin.feedback.list.sort.votes', defaultMessage: 'Top votes' } },
+  {
+    value: 'priority',
+    label: { id: 'admin.feedback.list.sort.priority', defaultMessage: 'Priority' },
+  },
+]
+
+/** Best match leads the options while searching; it has nothing to rank otherwise. */
+const SEARCH_SORT_OPTIONS = [
+  {
+    value: 'relevance',
+    label: { id: 'admin.feedback.list.sort.relevance', defaultMessage: 'Best match' },
+  },
+  ...SORT_OPTIONS,
+]
+
+const WIDENED_SEARCH_NOTES: Record<WidenedSearch, MessageDescriptor> = {
+  most: {
+    id: 'admin.feedback.list.widened.most',
+    defaultMessage: 'No post has all your words. Showing posts with most of them.',
+  },
+  similar: {
+    id: 'admin.feedback.list.widened.similar',
+    defaultMessage: 'No exact matches. Showing posts with a similar spelling.',
+  },
+}
+
+interface FeedbackListHeaderProps {
+  search: string | undefined
+  sort: InboxFilters['sort']
+  onFiltersChange: (updates: Partial<InboxFilters>) => void
+  filters?: ReactNode
+  action?: ReactNode
+  children?: ReactNode
+}
+
+/**
+ * The search box's text lives here, so a keystroke renders the header and not
+ * the list below it; the debounced value reaches the URL through the filters.
+ */
+function FeedbackListHeader({
+  search,
+  sort,
+  onFiltersChange,
+  filters,
+  action,
+  children,
+}: FeedbackListHeaderProps) {
+  const intl = useIntl()
+  const handleSortChange = useCallback(
+    (value: string) => onFiltersChange({ sort: value as InboxFilters['sort'] }),
+    [onFiltersChange]
+  )
+  // One list per search state and language, so typing renders no sort menu.
+  const searching = !!search
+  const sortOptions = useMemo(
+    () =>
+      (searching ? SEARCH_SORT_OPTIONS : SORT_OPTIONS).map((option) => ({
+        value: option.value,
+        label: intl.formatMessage(option.label),
+      })),
+    [searching, intl]
+  )
+  const { value: searchValue, setValue: setSearchValue } = useDebouncedSearch({
+    externalValue: search,
+    onChange: (next) => onFiltersChange({ search: next }),
+  })
+
+  return (
+    <AdminListHeader
+      searchValue={searchValue}
+      onSearchChange={setSearchValue}
+      searchPlaceholder={intl.formatMessage({
+        id: 'admin.feedback.list.search',
+        defaultMessage: 'Search posts…',
+      })}
+      sortOptions={sortOptions}
+      activeSort={sort === 'relevance' && !search ? 'newest' : sort}
+      onSortChange={handleSortChange}
+      filters={filters}
+      action={action}
+    >
+      {children}
+    </AdminListHeader>
+  )
 }
 
 function TableSkeleton() {
   return (
     <div className="p-3">
-      <div className="rounded-xl overflow-hidden shadow-sm divide-y divide-border/50 bg-card border border-border/50">
+      <div className="divide-y divide-border/50 border-y border-t-transparent border-border/50">
         {Array.from({ length: 6 }).map((_, rowIdx) => (
           <div key={rowIdx} className="flex py-1 px-3">
             {/* Vote button */}
@@ -85,23 +184,20 @@ export function FeedbackTableView({
   onFiltersChange,
   hasMore,
   isLoading,
+  loadError,
   isLoadingMore,
   onNavigateToPost,
   onLoadMore,
   hasActiveFilters,
   onClearFilters,
+  headerFilters,
   headerAction,
   onToggleStatus,
   onToggleBoard,
   duplicateCountByPostId,
   onToggleSegment,
+  searchMode,
 }: FeedbackTableViewProps): React.ReactElement {
-  const sort = filters.sort
-  const { value: searchValue, setValue: setSearchValue } = useDebouncedSearch({
-    externalValue: filters.search,
-    onChange: (search) => onFiltersChange({ search }),
-  })
-
   const loadMoreRef = useInfiniteScroll({
     hasMore,
     isFetching: isLoading || isLoadingMore,
@@ -138,66 +234,72 @@ export function FeedbackTableView({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const sortOptions = [
-    { value: 'newest', label: 'Newest' },
-    { value: 'oldest', label: 'Oldest' },
-    { value: 'votes', label: 'Top Votes' },
-  ]
-
   const headerContent = (
-    <AdminListHeader
-      searchValue={searchValue}
-      onSearchChange={setSearchValue}
-      sortOptions={sortOptions}
-      activeSort={sort}
-      onSortChange={(value) => onFiltersChange({ sort: value as InboxFilters['sort'] })}
+    <FeedbackListHeader
+      search={filters.search}
+      sort={filters.sort}
+      onFiltersChange={onFiltersChange}
+      filters={
+        <>
+          <AddFilterButton
+            filters={filters}
+            boards={boards}
+            tags={tags}
+            statuses={statuses}
+            members={members}
+            segments={segments}
+            onToggleStatus={onToggleStatus}
+            onToggleBoard={onToggleBoard}
+            onToggleSegment={onToggleSegment}
+            onFiltersChange={onFiltersChange}
+          />
+          {headerFilters}
+        </>
+      }
       action={headerAction}
     >
-      {/* Active Filters Bar - Always visible */}
-      <div className="mt-2">
-        <ActiveFiltersBar
-          filters={filters}
-          onFiltersChange={onFiltersChange}
-          onClearAll={onClearFilters}
-          boards={boards}
-          tags={tags}
-          statuses={statuses}
-          members={members}
-          segments={segments}
-          onToggleStatus={onToggleStatus}
-          onToggleBoard={onToggleBoard}
-          onToggleSegment={onToggleSegment}
-        />
-      </div>
-    </AdminListHeader>
+      <ActiveFiltersBar
+        filters={filters}
+        onFiltersChange={onFiltersChange}
+        onClearAll={onClearFilters}
+        boards={boards}
+        tags={tags}
+        statuses={statuses}
+        members={members}
+        segments={segments}
+      />
+    </FeedbackListHeader>
   )
 
-  // Filter posts by duplicates if active
-  const filteredPosts =
-    filters.hasDuplicates && duplicateCountByPostId
-      ? posts.filter((p) => (duplicateCountByPostId.get(p.id) ?? 0) > 0)
-      : posts
+  // Filter posts by duplicates if active. No counts yet means they are still
+  // loading: list nothing until they arrive, never every post.
+  const duplicateCountsPending = !!filters.hasDuplicates && !duplicateCountByPostId
+  const filteredPosts = filters.hasDuplicates
+    ? posts.filter((p) => (duplicateCountByPostId?.get(p.id) ?? 0) > 0)
+    : posts
   const isSearchingForDuplicateMatches =
-    !!filters.hasDuplicates && filteredPosts.length === 0 && (hasMore || isLoadingMore)
+    !!filters.hasDuplicates &&
+    filteredPosts.length === 0 &&
+    (duplicateCountsPending || hasMore || isLoadingMore)
 
   useEffect(() => {
-    if (isSearchingForDuplicateMatches && !isLoading && !isLoadingMore) {
+    if (isSearchingForDuplicateMatches && !duplicateCountsPending && !isLoading && !isLoadingMore) {
       onLoadMore()
     }
-  }, [isSearchingForDuplicateMatches, isLoading, isLoadingMore, onLoadMore])
+  }, [isSearchingForDuplicateMatches, duplicateCountsPending, isLoading, isLoadingMore, onLoadMore])
 
-  if (isLoading) {
+  if (isLoading || loadError) {
     return (
-      <div className="max-w-5xl mx-auto w-full">
+      <div className="max-w-5xl w-full">
         {headerContent}
-        <TableSkeleton />
+        {isLoading ? <TableSkeleton /> : loadError}
       </div>
     )
   }
 
   if (filteredPosts.length === 0 && !isSearchingForDuplicateMatches) {
     return (
-      <div className="max-w-5xl mx-auto w-full">
+      <div className="max-w-5xl w-full">
         {headerContent}
         <InboxEmptyState
           type={hasActiveFilters ? 'no-results' : 'no-posts'}
@@ -209,23 +311,34 @@ export function FeedbackTableView({
 
   if (isSearchingForDuplicateMatches) {
     return (
-      <div className="max-w-5xl mx-auto w-full">
+      <div className="max-w-5xl w-full">
         {headerContent}
         <div className="px-3 py-12 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
           <Spinner />
-          <p>Searching for posts with duplicate suggestions…</p>
+          <p>
+            <FormattedMessage
+              id="admin.feedback.list.searchingForPostsWith"
+              defaultMessage="Searching for posts with duplicate suggestions…"
+            />
+          </p>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="max-w-5xl mx-auto w-full">
+    <div className="max-w-5xl w-full">
       {headerContent}
+
+      {searchMode && (
+        <p className="px-6 pt-3 text-sm text-muted-foreground">
+          <FormattedMessage {...WIDENED_SEARCH_NOTES[searchMode]} />
+        </p>
+      )}
 
       {/* Post List */}
       <div className="p-3">
-        <div className="rounded-xl overflow-hidden shadow-sm divide-y divide-border/50 bg-card border border-border/50">
+        <div className="divide-y divide-border/50 border-y border-t-transparent border-border/50">
           {filteredPosts.map((post, index) => (
             <div
               key={post.id}
@@ -236,7 +349,7 @@ export function FeedbackTableView({
                 post={post}
                 statuses={statuses}
                 duplicateCount={duplicateCountByPostId?.get(post.id)}
-                onClick={() => onNavigateToPost(post.id)}
+                onOpen={onNavigateToPost}
               />
             </div>
           ))}
@@ -255,7 +368,7 @@ export function FeedbackTableView({
               onClick={onLoadMore}
               className="text-muted-foreground"
             >
-              Load more
+              <FormattedMessage id="admin.feedback.list.loadMore" defaultMessage="Load more" />
             </Button>
           )}
         </div>

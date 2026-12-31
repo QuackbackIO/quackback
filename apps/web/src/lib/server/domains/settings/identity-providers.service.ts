@@ -14,15 +14,39 @@
  * the pattern in `settings.service.ts` (verified-domain CRUD).
  */
 
+import { DEFAULT_PROVISION_ROLE } from '@/lib/shared/sso-mapping-preview'
+import type { Role } from '@/lib/shared/roles'
 import {
   db,
+  account,
+  and,
+  count,
   eq,
   identityProvider,
+  isNull,
+  settings,
   ssoVerifiedDomain,
-  type IdentityProviderAttributeMapping,
+  type IdentityProviderClaimMapping,
 } from '@/lib/server/db'
-import type { IdentityProviderId } from '@quackback/ids'
+import type { Database, Transaction } from '@/lib/server/db'
+import { oidcRedirectStyleFrom, type OidcRedirectStyle } from '@/lib/shared/oidc-redirect'
+import type { IdentityProviderId, UserId } from '@quackback/ids'
+import { parseSsoTestCapture, type SsoTestCapture } from '@/lib/shared/sso-test-capture'
+import {
+  applyClaimMappingEdits,
+  effectiveProfileSignature,
+  mappingSaveRisks,
+  mappingWouldStripUnsupported,
+  roleRuleGrantsToCheck,
+  roleRulePresetsToCheck,
+  roleSectionChanged,
+  storedJsonEqual,
+  type ClaimMappingOperation,
+  type RoleRuleGrantCheck,
+} from '@/lib/shared/sso-claim-mapping-edit'
 import { logger } from '@/lib/server/logger'
+import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
+import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import {
   getPlatformCredentials,
   deletePlatformCredentials,
@@ -33,6 +57,12 @@ import { AUTH_CREDENTIAL_PREFIX } from '@/lib/server/auth/auth-providers'
 import { verifiedDomainCount, shouldRenderPublicButton } from '@/lib/server/auth/provider-ids'
 import type { VerifiedDomain } from './settings.types'
 import { invalidateSettingsCache, wrapDbError } from './settings.helpers'
+import {
+  ConflictError,
+  DomainException,
+  ForbiddenError,
+  ValidationError,
+} from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'identity-providers' })
 
@@ -67,19 +97,32 @@ export interface IdentityProvider {
   issuer: string | null
   clientId: string
   scopes: string | null
+  prompt: string | null
+  tokenEndpointAuthMethod: string | null
+  idTokenNonce: string | null
   enabled: boolean
   /** True when a client secret is saved at `auth_<registrationId>`. An enabled
    *  provider without one registers nothing, so it is not a usable sign-in
    *  method — the "keep one method enabled" guard treats it as not counting. */
   configured: boolean
   autoCreateUsers: boolean
-  autoProvisionRole: 'admin' | 'member' | 'user' | null
-  attributeMapping: IdentityProviderAttributeMapping | null
+  autoProvisionRole: Role | null
+  claimMapping: IdentityProviderClaimMapping | null
+  /** Which callback URL sign-in sends as the redirect URI. `current` unless
+   *  the provider was recorded as `legacy`; see `oidc-redirect.ts`. */
+  redirectStyle: OidcRedirectStyle
   showButton: boolean
+  /** S3 storage key for the uploaded provider logo, or null. */
+  logoKey: string | null
+  /** Public URL for {@link logoKey}, absolutised for off-host rendering. Null
+   *  when no logo is set — the UI then falls back to the brand glyph. */
+  logoUrl: string | null
   /** ISO-8601 UTC; null until a redirect-affecting detail changes. */
   detailsChangedAt: string | null
   /** ISO-8601 UTC; null until a test sign-in succeeds. */
   lastSuccessfulTestAt: string | null
+  /** Last usable Test fixture, including mapping failures. Null until a test. */
+  lastTestCapture: SsoTestCapture | null
   createdAt: string
   domains: VerifiedDomain[]
   /** `routed` iff ≥1 linked domain is verified; otherwise `button`. */
@@ -107,12 +150,39 @@ export interface UpsertIdentityProviderInput {
   jwksUri?: string | null
   issuer?: string | null
   scopes?: string | null
+  prompt?: string | null
+  tokenEndpointAuthMethod?: string | null
+  idTokenNonce?: string | null
   enabled?: boolean
   autoCreateUsers?: boolean
-  autoProvisionRole?: 'admin' | 'member' | 'user' | null
-  attributeMapping?: IdentityProviderAttributeMapping | null
+  autoProvisionRole?: Role | null
+  claimMapping?: IdentityProviderClaimMapping | null
   showButton?: boolean
+  acknowledgeIdentifierChange?: boolean
+  acknowledgeAdminRules?: boolean
+  /**
+   * The grant check for the saving admin (`roleRuleGrantCheck` in the roles
+   * domain). Saving a rule that grants a workspace role is a grant, so such a
+   * save without one is refused.
+   */
+  checkRoleGrants?: RoleRuleGrantCheck
+  /**
+   * Runs inside the save's transaction when it takes an enabled provider out
+   * of service, after the settings row is locked, with the provider as it
+   * stood before. Throw to refuse; the save rolls back.
+   */
+  assertCanTakeOutOfService?: RemovalCheck
 }
+
+/**
+ * A check on taking a provider out of service (the auth layer's
+ * `identityProviderRemovalGuard`), run inside the write's transaction once the
+ * settings row is locked, with the provider as it stood before the write.
+ */
+export type RemovalCheck = (
+  tx: Transaction,
+  before: { id: IdentityProviderId; registrationId: string; enabled: boolean }
+) => Promise<void>
 
 // ============================================================================
 // Pure predicates (no DB) — THE canonical visibility logic.
@@ -136,9 +206,66 @@ export function deriveVisibility(p: {
   return verifiedDomainCount(p) > 0 ? 'routed' : 'button'
 }
 
+/** Fields whose change invalidates a prior successful connection test. */
+const CONNECTION_FIELDS = [
+  'clientId',
+  'discoveryUrl',
+  'authorizationUrl',
+  'tokenUrl',
+  'userInfoUrl',
+  'jwksUri',
+  'issuer',
+  // Scopes decide which claims the IdP releases, which is precisely what the
+  // test validates. Omitting them let a stale pass keep vouching for a scope
+  // set the test never exercised. Prompt and the token-endpoint auth method are
+  // here for the same reason: both can make a request the IdP refuses. The
+  // nonce setting decides whether the test checks the echo at all.
+  'scopes',
+  'prompt',
+  'tokenEndpointAuthMethod',
+  'idTokenNonce',
+] as const
+
+type ConnectionField = (typeof CONNECTION_FIELDS)[number]
+
+/**
+ * True when an upsert changes anything the connection test depends on, so
+ * `detailsChangedAt` must be restamped and a prior `lastSuccessfulTestAt`
+ * stops counting (`isSsoTestValid` compares the two).
+ *
+ * Honours patch semantics: a field the caller did not supply is not a change,
+ * so editing an unrelated field (a label, say) never invalidates a good test.
+ * Pure and exported so the rule is unit-testable without a transaction.
+ */
+export function connectionAffectingChange(
+  input: Partial<Pick<UpsertIdentityProviderInput, ConnectionField | 'claimMapping'>>,
+  existing: Pick<IdentityProvider, ConnectionField> & {
+    claimMapping?: IdentityProvider['claimMapping']
+  }
+): boolean {
+  if (CONNECTION_FIELDS.some((f) => input[f] !== undefined && input[f] !== existing[f])) {
+    return true
+  }
+  // Role and attribute mapping edits must not invalidate a passing test — they
+  // do not change the request the IdP sees. Profile (sources, claim paths,
+  // missing-email) does, so a prior stamp cannot vouch for it.
+  if (input.claimMapping === undefined) return false
+  return (
+    effectiveProfileSignature(input.claimMapping) !==
+    effectiveProfileSignature(existing.claimMapping)
+  )
+}
+
 // ============================================================================
 // Row mappers
 // ============================================================================
+
+/** S3 key → public URL, absolutised so an off-host portal can render it. Mirrors
+ *  the helper of the same name in `settings.service.ts`. */
+function offHostPublicUrl(key: string | null | undefined): string | null {
+  const stored = getPublicUrlOrNull(key)
+  return stored ? absolutizeOffHostAssetUrl(stored) : stored
+}
 
 function rowToVerifiedDomain(row: typeof ssoVerifiedDomain.$inferSelect): VerifiedDomain {
   return {
@@ -152,10 +279,101 @@ function rowToVerifiedDomain(row: typeof ssoVerifiedDomain.$inferSelect): Verifi
   }
 }
 
+/**
+ * The recorded redirect styles, keyed by registrationId, from the raw
+ * `settings.auth_config` JSON. Read directly rather than through the settings
+ * cache so a write in the same request is seen.
+ */
+async function readRedirectStyles(
+  exec: Database | Transaction
+): Promise<Record<string, OidcRedirectStyle>> {
+  const [row] = await exec.select({ authConfig: settings.authConfig }).from(settings).limit(1)
+  return parseRedirectStyles(parseAuthConfigJson(row?.authConfig ?? null))
+}
+
+/**
+ * The same styles from the workspace settings row every request already reads
+ * (memoized per request and cached across them), so listing providers costs no
+ * extra query. A caller that already holds the row passes its `auth_config`,
+ * which the workspace-settings loader must do: it lists providers while that
+ * very memo is being filled, and waiting on it from inside would never return.
+ * Writes read through {@link readRedirectStyles} instead, after their commit.
+ */
+async function readCachedRedirectStyles(opts: {
+  authConfig?: string | null
+}): Promise<Record<string, OidcRedirectStyle>> {
+  let authConfig = opts.authConfig ?? null
+  if (!('authConfig' in opts)) {
+    const { getWorkspaceSettingsRow } = await import('./settings.service')
+    authConfig = (await getWorkspaceSettingsRow())?.authConfig ?? null
+  }
+  return parseRedirectStyles(parseAuthConfigJson(authConfig))
+}
+
+function parseAuthConfigJson(json: string | null): Record<string, unknown> {
+  if (!json) return {}
+  try {
+    const parsed: unknown = JSON.parse(json)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function parseRedirectStyles(
+  authConfig: Record<string, unknown>
+): Record<string, OidcRedirectStyle> {
+  const raw = authConfig.oidcRedirectStyles
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const styles: Record<string, OidcRedirectStyle> = {}
+  for (const [registrationId, value] of Object.entries(raw)) {
+    styles[registrationId] = oidcRedirectStyleFrom(value)
+  }
+  return styles
+}
+
+/**
+ * Record (or with `null`, forget) a provider's redirect style, inside the
+ * caller's transaction when it passes one. Rewrites only the
+ * `oidcRedirectStyles` key of the stored JSON and leaves every other key
+ * exactly as stored, reading under `FOR UPDATE`. The other `auth_config`
+ * writers (`updateAuthConfig`, `patchSsoOidc`) take the same row lock and keep
+ * `oidcRedirectStyles` as the locked row has it, so neither side can write a
+ * stale copy of the other's keys back. A caller holding a provider row must
+ * have locked it before calling this. A workspace with no settings row has
+ * nothing to record against and is left alone.
+ */
+export async function writeRedirectStyle(
+  tx: Database | Transaction,
+  registrationId: string,
+  style: OidcRedirectStyle | null
+): Promise<void> {
+  const [row] = await tx
+    .select({ id: settings.id, authConfig: settings.authConfig })
+    .from(settings)
+    .limit(1)
+    .for('update')
+  if (!row) return
+  const stored = parseAuthConfigJson(row.authConfig)
+  const styles = parseRedirectStyles(stored)
+  if (style) {
+    styles[registrationId] = style
+  } else {
+    delete styles[registrationId]
+  }
+  await tx
+    .update(settings)
+    .set({ authConfig: JSON.stringify({ ...stored, oidcRedirectStyles: styles }) })
+    .where(eq(settings.id, row.id))
+}
+
 function rowToIdentityProvider(
   row: typeof identityProvider.$inferSelect,
   domains: VerifiedDomain[],
-  configured: boolean
+  configured: boolean,
+  redirectStyles: Record<string, OidcRedirectStyle>
 ): IdentityProvider {
   return {
     id: row.id,
@@ -170,14 +388,21 @@ function rowToIdentityProvider(
     issuer: row.issuer,
     clientId: row.clientId,
     scopes: row.scopes,
+    prompt: row.prompt,
+    tokenEndpointAuthMethod: row.tokenEndpointAuthMethod,
+    idTokenNonce: row.idTokenNonce,
     enabled: row.enabled,
     configured,
     autoCreateUsers: row.autoCreateUsers,
     autoProvisionRole: row.autoProvisionRole,
-    attributeMapping: row.attributeMapping ?? null,
+    claimMapping: row.claimMapping ?? null,
+    redirectStyle: oidcRedirectStyleFrom(redirectStyles[row.registrationId]),
     showButton: row.showButton,
+    logoKey: row.logoKey,
+    logoUrl: offHostPublicUrl(row.logoKey),
     detailsChangedAt: row.detailsChangedAt ? row.detailsChangedAt.toISOString() : null,
     lastSuccessfulTestAt: row.lastSuccessfulTestAt ? row.lastSuccessfulTestAt.toISOString() : null,
+    lastTestCapture: parseSsoTestCapture(row.lastTestCapture),
     createdAt: row.createdAt.toISOString(),
     domains,
     visibility: deriveVisibility({ domains }),
@@ -192,13 +417,19 @@ function rowToIdentityProvider(
  * List every identity provider with its linked verified domains and the
  * derived visibility. Domains are grouped from `sso_verified_domain` by
  * `provider_id`; unlinked domains (null `provider_id`) are excluded.
+ *
+ * `opts.authConfig` is the raw `settings.auth_config` the caller already holds
+ * (null for none); omitted, it comes from the request's cached settings row.
  */
-export async function listIdentityProviders(): Promise<IdentityProvider[]> {
+export async function listIdentityProviders(
+  opts: { authConfig?: string | null } = {}
+): Promise<IdentityProvider[]> {
   try {
-    const [providers, domains, configuredTypes] = await Promise.all([
+    const [providers, domains, configuredTypes, redirectStyles] = await Promise.all([
       db.select().from(identityProvider).orderBy(identityProvider.createdAt),
       db.select().from(ssoVerifiedDomain).orderBy(ssoVerifiedDomain.createdAt),
       getConfiguredIntegrationTypes(),
+      readCachedRedirectStyles(opts),
     ])
 
     const byProvider = new Map<string, VerifiedDomain[]>()
@@ -216,7 +447,8 @@ export async function listIdentityProviders(): Promise<IdentityProvider[]> {
       rowToIdentityProvider(
         p,
         byProvider.get(p.id) ?? [],
-        configuredTypes.has(`${AUTH_CREDENTIAL_PREFIX}${p.registrationId}`)
+        configuredTypes.has(`${AUTH_CREDENTIAL_PREFIX}${p.registrationId}`),
+        redirectStyles
       )
     )
   } catch (error) {
@@ -295,7 +527,7 @@ export async function upsertIdentityProvider(
       const { checkUrlSafety } = await import('@/lib/server/content/ssrf-guard')
       for (const [label, value] of guardedUrls) {
         if (!value) continue
-        const safety = await checkUrlSafety(value)
+        const safety = await checkUrlSafety(value, { allowE2eOidcFake: true })
         if (!safety.safe) {
           throw new ValidationError(
             'INVALID_IDP_CONFIG',
@@ -311,12 +543,21 @@ export async function upsertIdentityProvider(
     const { resetAuth } = await import('@/lib/server/auth')
 
     const saved = await db.transaction(async (tx) => {
+      // Locked, so whether this save takes the provider out of service is
+      // decided on the row as it stands, not on a copy another save is about
+      // to change. The provider row comes before the settings row, the order
+      // every provider write takes them in.
       const [existing] = input.id
-        ? await tx.select().from(identityProvider).where(eq(identityProvider.id, input.id))
+        ? await tx
+            .select()
+            .from(identityProvider)
+            .where(eq(identityProvider.id, input.id))
+            .for('no key update')
         : await tx
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.registrationId, input.registrationId))
+            .for('no key update')
 
       // An enabled provider must have a usable OAuth endpoint source, or
       // buildGenericOAuthConfigs registers a config with nowhere to send users
@@ -364,10 +605,76 @@ export async function upsertIdentityProvider(
         if (input.jwksUri !== undefined) patch.jwksUri = input.jwksUri
         if (input.issuer !== undefined) patch.issuer = input.issuer
         if (input.scopes !== undefined) patch.scopes = input.scopes
+        if (input.prompt !== undefined) patch.prompt = input.prompt
+        if (input.tokenEndpointAuthMethod !== undefined)
+          patch.tokenEndpointAuthMethod = input.tokenEndpointAuthMethod
+        if (input.idTokenNonce !== undefined) patch.idTokenNonce = input.idTokenNonce
         if (input.enabled !== undefined) patch.enabled = input.enabled
         if (input.autoCreateUsers !== undefined) patch.autoCreateUsers = input.autoCreateUsers
         if (input.autoProvisionRole !== undefined) patch.autoProvisionRole = input.autoProvisionRole
-        if (input.attributeMapping !== undefined) patch.attributeMapping = input.attributeMapping
+        if (input.claimMapping !== undefined) {
+          if (mappingWouldStripUnsupported(existing.claimMapping, input.claimMapping)) {
+            throw new ValidationError(
+              'MAPPING_UNSUPPORTED_STRIPPED',
+              'This save would drop unsupported mapping data. Reload and use the mapping editor.'
+            )
+          }
+          if (!storedJsonEqual(existing.claimMapping, input.claimMapping)) {
+            const grants = await runRoleGrantCheck(
+              existing.claimMapping,
+              input.claimMapping,
+              input.checkRoleGrants,
+              tx
+            )
+            const risks = mappingSaveRisks(existing.claimMapping, input.claimMapping, grants)
+            if (risks.identifierChanged && !input.acknowledgeIdentifierChange) {
+              throw new ValidationError(
+                'MAPPING_IDENTIFIER_ACK_REQUIRED',
+                'Changing the identifier requires explicit acknowledgement.'
+              )
+            }
+            if (risks.hasAdminRules && !input.acknowledgeAdminRules) {
+              throw new ValidationError(
+                'MAPPING_ADMIN_ACK_REQUIRED',
+                'Saving admin role rules requires explicit acknowledgement.'
+              )
+            }
+          }
+          patch.claimMapping = input.claimMapping
+        }
+        // A new default role or a new mapping can each turn sync into a lockout.
+        const nextMapping =
+          input.claimMapping !== undefined ? input.claimMapping : existing.claimMapping
+        const nextDefault =
+          input.autoProvisionRole !== undefined
+            ? input.autoProvisionRole
+            : existing.autoProvisionRole
+        // Switching issuers or enabling a provider can put a new population
+        // in reach of every rule. A role edit can expose the fallback too.
+        const freshBinding =
+          connectionAffectingChange(input, existing) ||
+          (!existing.enabled && willBeEnabled) ||
+          (!existing.autoCreateUsers && input.autoCreateUsers === true)
+        const defaultChanges = existing.autoProvisionRole !== nextDefault
+        if (
+          freshBinding ||
+          defaultChanges ||
+          roleSectionChanged(existing.claimMapping, nextMapping)
+        ) {
+          await runRoleGrantCheck(
+            freshBinding ? null : nextMapping,
+            nextMapping,
+            input.checkRoleGrants,
+            tx,
+            nextDefault ?? DEFAULT_PROVISION_ROLE
+          )
+        }
+        if (
+          !storedJsonEqual(existing.claimMapping, nextMapping) ||
+          existing.autoProvisionRole !== nextDefault
+        ) {
+          await refuseSyncLockout(existing.id, nextMapping, nextDefault, tx)
+        }
         if (input.showButton !== undefined) patch.showButton = input.showButton
 
         // Restamp the freshness baseline when a connection-affecting field
@@ -375,16 +682,7 @@ export async function upsertIdentityProvider(
         // authorization/token/userinfo URLs). The gate `isSsoTestValid`
         // compares `lastSuccessfulTestAt` vs `detailsChangedAt`; without this
         // stamp a pre-edit test could vouch for a swapped token endpoint.
-        const connectionChanged =
-          input.clientId !== existing.clientId ||
-          (input.discoveryUrl !== undefined && input.discoveryUrl !== existing.discoveryUrl) ||
-          (input.authorizationUrl !== undefined &&
-            input.authorizationUrl !== existing.authorizationUrl) ||
-          (input.tokenUrl !== undefined && input.tokenUrl !== existing.tokenUrl) ||
-          (input.userInfoUrl !== undefined && input.userInfoUrl !== existing.userInfoUrl) ||
-          (input.jwksUri !== undefined && input.jwksUri !== existing.jwksUri) ||
-          (input.issuer !== undefined && input.issuer !== existing.issuer)
-        if (connectionChanged) {
+        if (connectionAffectingChange(input, existing)) {
           patch.detailsChangedAt = new Date()
         }
 
@@ -394,6 +692,22 @@ export async function upsertIdentityProvider(
           .where(eq(identityProvider.id, existing.id))
           .returning()
       } else {
+        const grants = await runRoleGrantCheck(
+          null,
+          input.claimMapping,
+          input.checkRoleGrants,
+          tx,
+          input.autoProvisionRole ?? DEFAULT_PROVISION_ROLE
+        )
+        if (
+          mappingSaveRisks(null, input.claimMapping, grants).hasAdminRules &&
+          !input.acknowledgeAdminRules
+        ) {
+          throw new ValidationError(
+            'MAPPING_ADMIN_ACK_REQUIRED',
+            'Saving admin role rules requires explicit acknowledgement.'
+          )
+        }
         // Insert: omit `id` so the typeIdWithDefault column generates it.
         ;[row] = await tx
           .insert(identityProvider)
@@ -409,27 +723,36 @@ export async function upsertIdentityProvider(
             jwksUri: input.jwksUri ?? null,
             issuer: input.issuer ?? null,
             scopes: input.scopes ?? null,
+            prompt: input.prompt ?? null,
+            tokenEndpointAuthMethod: input.tokenEndpointAuthMethod ?? null,
+            idTokenNonce: input.idTokenNonce ?? null,
             enabled: input.enabled ?? false,
             autoCreateUsers: input.autoCreateUsers ?? true,
             autoProvisionRole: input.autoProvisionRole ?? null,
-            attributeMapping: input.attributeMapping ?? null,
+            claimMapping: input.claimMapping ?? null,
             showButton: input.showButton ?? false,
           })
           .returning()
       }
       await bumpAuthConfigVersionInTx(tx)
+      if (existing?.enabled && !row.enabled) {
+        await input.assertCanTakeOutOfService?.(tx, existing)
+      }
       return row
     })
 
     resetAuth()
     await invalidateSettingsCache()
 
-    const [domains, configured] = await Promise.all([
+    const [domains, configured, redirectStyles] = await Promise.all([
       listDomainsForProvider(saved.id),
       hasPlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${saved.registrationId}`),
+      readRedirectStyles(db),
     ])
-    return rowToIdentityProvider(saved, domains, configured)
+    return rowToIdentityProvider(saved, domains, configured, redirectStyles)
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'upsert identity provider failed')
     wrapDbError('upsert identity provider', error)
   }
@@ -442,18 +765,49 @@ export async function upsertIdentityProvider(
  * version + resets auth + drops the configured-types cache). No-op when
  * the provider doesn't exist.
  */
-export async function deleteIdentityProvider(id: IdentityProviderId): Promise<void> {
+export async function deleteIdentityProvider(
+  id: IdentityProviderId,
+  options: { assertCanRemove?: RemovalCheck } = {}
+): Promise<void> {
   log.info({ id }, 'delete identity provider')
   try {
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
 
     const deleted = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .delete(identityProvider)
+      const [existing] = await tx
+        .select({ registrationId: identityProvider.registrationId })
+        .from(identityProvider)
         .where(eq(identityProvider.id, id))
-        .returning({ registrationId: identityProvider.registrationId })
+      if (!existing) return null
+
+      // Refuse while identities still reference it. Deletion removes the row
+      // and its credential but leaves `account` rows carrying the old
+      // registrationId, and registrationId is immutable on update — so
+      // delete-and-recreate is the natural admin move for changing one, and it
+      // silently orphans every identity. A real-email provider papers over it
+      // by re-linking on address match; a placeholder-address provider has no
+      // shared key at all, so its people come back as brand-new accounts and
+      // lose their votes, roles and conversations with no way back.
+      const [{ n }] = await tx
+        .select({ n: count() })
+        .from(account)
+        .where(eq(account.providerId, existing.registrationId))
+      if (n > 0) {
+        throw new ValidationError(
+          'PROVIDER_HAS_ACCOUNTS',
+          `${n} ${n === 1 ? 'person signs' : 'people sign'} in through this provider. Removing it would orphan ${n === 1 ? 'their account' : 'their accounts'}. Disable it instead, or remove those accounts first.`
+        )
+      }
+
+      const [row] = await tx.delete(identityProvider).where(eq(identityProvider.id, id)).returning({
+        id: identityProvider.id,
+        registrationId: identityProvider.registrationId,
+        enabled: identityProvider.enabled,
+      })
       if (!row) return null
+      await writeRedirectStyle(tx, row.registrationId, null)
       await bumpAuthConfigVersionInTx(tx)
+      await options.assertCanRemove?.(tx, row)
       return row
     })
 
@@ -463,8 +817,69 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
     // the trailing resetAuth() + cache invalidation for the whole delete.
     await deletePlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${deleted.registrationId}`)
   } catch (error) {
+    // A refusal is a decision, not a database fault: let it through intact, and
+    // without an error log, so the admin sees why rather than a generic write error.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'delete identity provider failed')
     wrapDbError('delete identity provider', error)
+  }
+}
+
+/**
+ * Switch which callback URL a provider sends as its redirect URI. Sign-in
+ * reads it at registration, so the write bumps the auth config version. It
+ * also restamps `detailsChangedAt`: a test made through the old URL says
+ * nothing about whether the IdP accepts the new one. Returns the updated
+ * provider, or null when it does not exist.
+ */
+export async function setIdentityProviderRedirectStyle(
+  id: IdentityProviderId,
+  style: OidcRedirectStyle
+): Promise<IdentityProvider | null> {
+  log.info({ id, style }, 'set identity provider redirect style')
+  try {
+    const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
+    const { resetAuth } = await import('@/lib/server/auth')
+
+    const saved = await db.transaction(async (tx) => {
+      // Lock the provider row FIRST, then settings (inside writeRedirectStyle):
+      // the order upsert and delete take them in, which write the provider row
+      // and then bump the version on settings. The opposite order would let a
+      // switch and a save of the same provider each hold the lock the other
+      // waits for.
+      const [existing] = await tx
+        .select({ registrationId: identityProvider.registrationId })
+        .from(identityProvider)
+        .where(eq(identityProvider.id, id))
+        .for('update')
+      if (!existing) return null
+      const current = oidcRedirectStyleFrom((await readRedirectStyles(tx))[existing.registrationId])
+      if (current === style) {
+        const [row] = await tx.select().from(identityProvider).where(eq(identityProvider.id, id))
+        return row ?? null
+      }
+      await writeRedirectStyle(tx, existing.registrationId, style)
+      const [row] = await tx
+        .update(identityProvider)
+        .set({ detailsChangedAt: new Date() })
+        .where(eq(identityProvider.id, id))
+        .returning()
+      await bumpAuthConfigVersionInTx(tx)
+      return row ?? null
+    })
+    if (!saved) return null
+
+    resetAuth()
+    await invalidateSettingsCache()
+    const [domains, configured, redirectStyles] = await Promise.all([
+      listDomainsForProvider(saved.id),
+      hasPlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${saved.registrationId}`),
+      readRedirectStyles(db),
+    ])
+    return rowToIdentityProvider(saved, domains, configured, redirectStyles)
+  } catch (error) {
+    log.error({ err: error }, 'set identity provider redirect style failed')
+    wrapDbError('set identity provider redirect style', error)
   }
 }
 
@@ -478,7 +893,7 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
  */
 async function stampTimestamp(
   id: IdentityProviderId,
-  set: { detailsChangedAt: Date } | { lastSuccessfulTestAt: Date }
+  set: { detailsChangedAt: Date } | { lastSuccessfulTestAt: Date; lastTestCapture?: SsoTestCapture }
 ): Promise<void> {
   const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
   const { resetAuth } = await import('@/lib/server/auth')
@@ -511,13 +926,221 @@ export async function stampDetailsChanged(id: IdentityProviderId): Promise<void>
   }
 }
 
-/** Stamp `last_successful_test_at = now()` after a successful test sign-in. */
-export async function markTestSucceeded(id: IdentityProviderId): Promise<void> {
-  log.info({ id }, 'mark identity provider test succeeded')
+/**
+ * Persist a test capture against the configuration the test started with.
+ * Success stamps `lastSuccessfulTestAt`; mapping failure replaces diagnostic
+ * capture only. A zero-row conditional update is stale, not success.
+ */
+export async function persistTestResult(
+  id: IdentityProviderId,
+  args: {
+    expectedDetailsChangedAt: string | null
+    outcome: 'success' | 'mapping_failed'
+    capture: SsoTestCapture
+    /** What the test saw of the nonce. Written only with a passing result, and
+     *  without restamping `detailsChangedAt`, which would void this very pass. */
+    idTokenNonce?: 'check' | 'off'
+    /** The admin who ran the test; a nonce change it makes is audited as theirs. */
+    auditActorUserId?: UserId
+  }
+): Promise<'stamped' | 'stale'> {
+  const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
+  const { resetAuth } = await import('@/lib/server/auth')
+
+  log.info({ id, outcome: args.outcome }, 'persist identity provider test result')
   try {
-    await stampTimestamp(id, { lastSuccessfulTestAt: new Date() })
+    const detailsMatch =
+      args.expectedDetailsChangedAt === null
+        ? isNull(identityProvider.detailsChangedAt)
+        : eq(identityProvider.detailsChangedAt, new Date(args.expectedDetailsChangedAt))
+
+    const writesNonce = args.outcome === 'success' && args.idTokenNonce !== undefined
+    const nextNonce = args.idTokenNonce === 'off' ? 'off' : null
+
+    const result = await db.transaction(async (tx) => {
+      // Read under the row lock the update takes anyway, so the audited
+      // "before" is the value this write replaces even when tests overlap.
+      const [prior] = writesNonce
+        ? await tx
+            .select({ idTokenNonce: identityProvider.idTokenNonce })
+            .from(identityProvider)
+            .where(eq(identityProvider.id, id))
+            .for('update')
+        : []
+      const [row] = await tx
+        .update(identityProvider)
+        .set({
+          lastTestCapture: args.capture,
+          ...(args.outcome === 'success' ? { lastSuccessfulTestAt: new Date() } : {}),
+          ...(writesNonce ? { idTokenNonce: nextNonce } : {}),
+        })
+        .where(and(eq(identityProvider.id, id), detailsMatch))
+        .returning({ id: identityProvider.id })
+      if (!row) return 'stale' as const
+      if (args.outcome === 'success') {
+        await bumpAuthConfigVersionInTx(tx)
+      }
+      if (writesNonce && prior && (prior.idTokenNonce ?? null) !== nextNonce) {
+        const { recordAuditEventInTransaction } = await import('@/lib/server/audit/log')
+        await recordAuditEventInTransaction(tx, {
+          event: 'idp.updated',
+          actor: { userId: args.auditActorUserId ?? null },
+          target: { type: 'identity_provider', id },
+          before: { idTokenNonce: prior.idTokenNonce ?? null },
+          after: { idTokenNonce: nextNonce },
+          metadata: { source: 'connection_test' },
+        })
+      }
+      return 'stamped' as const
+    })
+
+    if (result === 'stamped') {
+      if (args.outcome === 'success') resetAuth()
+      await invalidateSettingsCache()
+    }
+    return result
   } catch (error) {
-    log.error({ err: error }, 'mark identity provider test succeeded failed')
-    wrapDbError('mark identity provider test succeeded', error)
+    log.error({ err: error }, 'persist identity provider test result failed')
+    wrapDbError('persist identity provider test result', error)
+    throw error
   }
 }
+
+/**
+ * Refuse a save that would, with sync on, demote every person able to fix it.
+ * See `syncLockoutCount`.
+ */
+async function refuseSyncLockout(
+  id: IdentityProviderId,
+  mapping: unknown,
+  defaultRole: Role | null,
+  tx: Transaction
+): Promise<void> {
+  const { syncLockoutCount } = await import('./identity-provider-accounts')
+  const n = await syncLockoutCount(id, mapping, defaultRole, tx)
+  if (n === 0) return
+  throw new ValidationError(
+    'SYNC_LOCKOUT',
+    `Saving would stop ${n} ${n === 1 ? 'person' : 'people'} from managing SSO the next time they sign in. Add a rule that gives them a role that can manage SSO, make the default role Admin, or keep sync off.`
+  )
+}
+
+/**
+ * Run the caller's grant check over a mapping save. Without one, a save that
+ * grants a workspace role is refused (fail closed) and no role counts as
+ * admin-tier, which only matters for rules that were already stored.
+ */
+async function runRoleGrantCheck(
+  before: unknown,
+  after: unknown,
+  check: RoleRuleGrantCheck | undefined,
+  tx: Transaction,
+  defaultGrant?: Role
+): Promise<{ adminTierRoleIds: ReadonlySet<string> }> {
+  if (check) return check(before, after, tx, defaultGrant)
+  if (
+    (defaultGrant && defaultGrant !== 'user') ||
+    roleRulePresetsToCheck(before, after).length > 0 ||
+    roleRuleGrantsToCheck(before, after).length > 0
+  ) {
+    throw new ForbiddenError('GRANT_CEILING', 'Assigner permission set is required')
+  }
+  return { adminTierRoleIds: new Set() }
+}
+
+export async function saveIdentityProviderClaimMapping(
+  id: IdentityProviderId,
+  args: {
+    expectedClaimMapping: unknown
+    operations: ClaimMappingOperation[]
+    acknowledgeIdentifierChange?: boolean
+    acknowledgeAdminRules?: boolean
+    /** The saving admin's grant check; see `UpsertIdentityProviderInput`. */
+    checkRoleGrants?: RoleRuleGrantCheck
+  }
+): Promise<IdentityProvider> {
+  const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
+  const { resetAuth } = await import('@/lib/server/auth')
+
+  log.info({ id }, 'save identity provider claim mapping')
+  try {
+    const saved = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(identityProvider)
+        .where(eq(identityProvider.id, id))
+        .for('update')
+      if (!existing) {
+        throw new ValidationError('IDP_NOT_FOUND', 'Identity provider not found.')
+      }
+      if (!storedJsonEqual(existing.claimMapping ?? null, args.expectedClaimMapping ?? null)) {
+        throw new ConflictError(
+          'MAPPING_CONFLICT',
+          'This mapping was updated elsewhere. Reload and try again.'
+        )
+      }
+      const next = applyClaimMappingEdits(existing.claimMapping, args.operations)
+      const changedRoles = roleSectionChanged(existing.claimMapping, next)
+      const grants = await runRoleGrantCheck(
+        existing.claimMapping,
+        next,
+        args.checkRoleGrants,
+        tx,
+        changedRoles ? (existing.autoProvisionRole ?? DEFAULT_PROVISION_ROLE) : undefined
+      )
+      const risks = mappingSaveRisks(existing.claimMapping, next, grants)
+      if (risks.identifierChanged && !args.acknowledgeIdentifierChange) {
+        throw new ValidationError(
+          'MAPPING_IDENTIFIER_ACK_REQUIRED',
+          'Changing the identifier requires explicit acknowledgement.'
+        )
+      }
+      if (risks.hasAdminRules && args.operations.length > 0 && !args.acknowledgeAdminRules) {
+        throw new ValidationError(
+          'MAPPING_ADMIN_ACK_REQUIRED',
+          'Saving admin role rules requires explicit acknowledgement.'
+        )
+      }
+      if (changedRoles) {
+        await refuseSyncLockout(id, next, existing.autoProvisionRole, tx)
+      }
+      const restamp =
+        effectiveProfileSignature(existing.claimMapping) !== effectiveProfileSignature(next)
+      const [row] = await tx
+        .update(identityProvider)
+        .set({
+          claimMapping: next as IdentityProviderClaimMapping | null,
+          ...(restamp ? { detailsChangedAt: new Date() } : {}),
+        })
+        .where(eq(identityProvider.id, id))
+        .returning()
+      await bumpAuthConfigVersionInTx(tx)
+      return row
+    })
+
+    resetAuth()
+    await invalidateSettingsCache()
+    const [domains, configured, redirectStyles] = await Promise.all([
+      listDomainsForProvider(saved.id),
+      hasPlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${saved.registrationId}`),
+      readRedirectStyles(db),
+    ])
+    return rowToIdentityProvider(saved, domains, configured, redirectStyles)
+  } catch (error) {
+    if (
+      error instanceof ValidationError ||
+      error instanceof ConflictError ||
+      error instanceof ForbiddenError
+    ) {
+      throw error
+    }
+    log.error({ err: error }, 'save identity provider claim mapping failed')
+    wrapDbError('save identity provider claim mapping', error)
+    throw error
+  }
+}
+
+// The provider-logo write path lives in `identity-provider-logo.service.ts`,
+// mirroring how `settings.media.ts` sits beside `settings.service.ts` — the
+// logo only feeds the rendered sign-in button and is managed on its own so an
+// image upload never rides along with a connection edit.

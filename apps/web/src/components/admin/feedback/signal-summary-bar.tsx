@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
 import { mergeSuggestionQueries } from '@/lib/client/queries/signals'
@@ -27,19 +28,23 @@ export function DuplicateSummaryBar({ active, onToggle }: DuplicateSummaryBarPro
         className={cn(
           'px-2 py-0.5 rounded-full transition-colors cursor-pointer',
           active
-            ? 'bg-amber-400/20 text-amber-300 font-medium'
+            ? 'bg-warning/15 text-warning font-medium'
             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
         )}
       >
-        {count} {count === 1 ? 'duplicate' : 'duplicates'}
+        <FormattedMessage
+          id="admin.feedback.duplicateSummary.count"
+          defaultMessage={'{count, plural, one {# duplicate} other {# duplicates}}'}
+          values={{ count }}
+        />
       </button>
       {active && (
         <button
           type="button"
           onClick={onToggle}
-          className="text-muted-foreground/60 hover:text-foreground transition-colors cursor-pointer ml-1"
+          className="text-muted-foreground/60 hover:text-foreground transition-colors cursor-pointer ms-1"
         >
-          Clear
+          <FormattedMessage id="admin.feedback.duplicateSummary.clear" defaultMessage="Clear" />
         </button>
       )}
     </div>

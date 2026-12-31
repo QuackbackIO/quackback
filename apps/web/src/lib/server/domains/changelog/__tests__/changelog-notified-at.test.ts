@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import type { EventActor } from '@/lib/server/events/dispatch'
+import { ValidationError } from '@/lib/shared/errors'
+import type { TiptapContent } from '@/lib/shared/db-types'
 
 const ENTRY_ID = 'changelog_01test' as ChangelogId
 const AUTHOR = { principalId: 'principal_01author' as PrincipalId, name: 'Author' }
@@ -16,13 +18,20 @@ const mockChangelogEntryPostsFindMany = vi.fn()
 let mockClaimResult: unknown[] = []
 let mockDueRows: unknown[] = []
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
+    // Runs the callback on the same mock, as a transaction would on its client.
+    async transaction(fn: (tx: unknown) => unknown) {
+      return fn(this)
+    },
     query: {
       changelogEntries: { findFirst: (...args: unknown[]) => mockEntryFindFirst(...args) },
       changelogEntryPosts: {
         findMany: (...args: unknown[]) => mockChangelogEntryPostsFindMany(...args),
       },
+      changelogEntryCategories: { findMany: vi.fn().mockResolvedValue([]) },
       principal: { findFirst: vi.fn().mockResolvedValue(null) },
       postStatuses: { findFirst: vi.fn().mockResolvedValue(null) },
     },
@@ -53,17 +62,6 @@ vi.mock('@/lib/server/db', () => ({
     }),
     delete: () => ({ where: vi.fn().mockResolvedValue(undefined) }),
   },
-  changelogEntries: {
-    id: 'id',
-    publishedAt: 'published_at',
-    notifiedAt: 'notified_at',
-    deletedAt: 'deleted_at',
-    principalId: 'principal_id',
-  },
-  changelogEntryPosts: { changelogEntryId: 'changelog_entry_id', postId: 'post_id' },
-  posts: { id: 'posts.id' },
-  principal: { id: 'principal.id' },
-  postStatuses: { id: 'postStatuses.id' },
   eq: vi.fn(),
   and: vi.fn(),
   asc: vi.fn(),
@@ -84,6 +82,10 @@ vi.mock('@/lib/server/events/scheduler', () => ({
   scheduleDispatch: vi.fn().mockResolvedValue(undefined),
   cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
 }))
+vi.mock('@/lib/server/config', () => ({
+  config: { s3PublicUrl: undefined, baseUrl: 'http://localhost:3000' },
+  getBaseUrl: () => 'http://localhost:3000',
+}))
 
 function baseEntry(overrides: Record<string, unknown> = {}) {
   return {
@@ -94,6 +96,7 @@ function baseEntry(overrides: Record<string, unknown> = {}) {
     principalId: null,
     publishedAt: new Date('2025-06-01T12:00:00Z'),
     displayDate: null,
+    notifyOnPublish: true,
     notifiedAt: null,
     createdAt: new Date('2025-06-01T10:00:00Z'),
     updatedAt: new Date('2025-06-01T10:00:00Z'),
@@ -115,17 +118,16 @@ beforeEach(() => {
 })
 
 describe('notifyChangelogPublished (atomic claim)', () => {
-  it('dispatches and returns true when the claim wins', async () => {
+  it('reports an announcement when the claim wins and dispatch succeeds', async () => {
     mockClaimResult = [baseEntry()]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(true)
+    expect(result).toBe('announced')
     expect(dispatchChangelogPublished).toHaveBeenCalledTimes(1)
-    // The payload is built from the claimed row, and rethrow is opted in so an
-    // enqueue failure reaches the release path.
+    // Dispatch uses the transaction that holds the first-publication claim.
     expect(dispatchChangelogPublished).toHaveBeenCalledWith(
       ACTOR,
       expect.objectContaining({
@@ -135,22 +137,96 @@ describe('notifyChangelogPublished (atomic claim)', () => {
         publishedAt: expect.any(Date),
         linkedPostCount: 0,
       }),
-      { rethrow: true }
+      (await import('@/lib/server/db')).db
     )
   })
 
-  it('does not dispatch and returns false when the claim matches nothing', async () => {
+  it('dispatches the full body as rendered HTML with the image email-proxy hint', async () => {
+    mockClaimResult = [
+      baseEntry({
+        content: 'See ![Shot](/api/storage/changelog-images/a.png)',
+        contentJson: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'See ' },
+                { type: 'text', text: 'bold', marks: [{ type: 'bold' }] },
+              ],
+            },
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'image',
+                  attrs: { src: '/api/storage/changelog-images/a.png', alt: 'Shot' },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ]
+    const { notifyChangelogPublished } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    await notifyChangelogPublished(ENTRY_ID, ACTOR)
+
+    const payload = vi.mocked(dispatchChangelogPublished).mock.calls[0][1] as {
+      contentHtml: string
+    }
+    expect(payload.contentHtml).toContain('<strong>bold</strong>')
+    expect(payload.contentHtml).toContain(
+      'http://localhost:3000/api/storage/changelog-images/a.png?email=1'
+    )
+  })
+
+  it('renders the markdown content column when no contentJson is stored', async () => {
+    mockClaimResult = [
+      baseEntry({
+        content: 'Intro\n\n![Shot](https://cdn.example.com/b.png)',
+        contentJson: null,
+      }),
+    ]
+    const { notifyChangelogPublished } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    await notifyChangelogPublished(ENTRY_ID, ACTOR)
+
+    const payload = vi.mocked(dispatchChangelogPublished).mock.calls[0][1] as {
+      contentHtml: string
+    }
+    expect(payload.contentHtml).toContain('<p>Intro</p>')
+    expect(payload.contentHtml).toContain('https://cdn.example.com/b.png')
+  })
+
+  it('does not dispatch when the claim matches nothing', async () => {
     mockClaimResult = [] // already notified / not live
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(false)
+    expect(result).toBeNull()
     expect(dispatchChangelogPublished).not.toHaveBeenCalled()
   })
 
-  it('releases the claim (notifiedAt back to null) when dispatch fails', async () => {
+  it('uses the saved quiet choice even when recovery claims the entry first', async () => {
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
+    const { notifyChangelogPublished } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
+
+    expect(result).toBe('quiet')
+    expect(dispatchChangelogPublished).not.toHaveBeenCalled()
+    // Exactly one write: the claim. No release/no second write.
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
+  })
+
+  it('relies on rollback instead of separately clearing a failed claim', async () => {
     mockClaimResult = [baseEntry()]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
@@ -158,16 +234,24 @@ describe('notifyChangelogPublished (atomic claim)', () => {
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(false)
-    // Exactly two writes: the claim (a Date) then the release (null), in order,
-    // so the reconciler can retry the entry.
-    expect(mockUpdateSet).toHaveBeenCalledTimes(2)
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(1, { notifiedAt: expect.any(Date) })
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(2, { notifiedAt: null })
+    expect(result).toBeNull()
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
   })
 })
 
 describe('reconcileChangelogNotifications', () => {
+  it('claims a quiet release without counting it as announced', async () => {
+    mockDueRows = [{ id: ENTRY_ID, principalId: null }]
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
+    const { reconcileChangelogNotifications } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    expect(await reconcileChangelogNotifications()).toBe(0)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
+    expect(dispatchChangelogPublished).not.toHaveBeenCalled()
+  })
+
   it('notifies each due entry and returns the count', async () => {
     mockDueRows = [{ id: ENTRY_ID, principalId: null }]
     mockClaimResult = [baseEntry()]
@@ -254,6 +338,152 @@ describe('createChangelog wiring', () => {
       })
     )
   })
+
+  it('rejects a missing title', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog({ title: '   ', content: 'Body', publishState: { type: 'draft' } }, AUTHOR)
+    ).rejects.toMatchObject({ message: 'Title is required' })
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects a title over 200 characters', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog(
+        { title: 'X'.repeat(201), content: 'Body', publishState: { type: 'draft' } },
+        AUTHOR
+      )
+    ).rejects.toMatchObject({ message: 'Title must not exceed 200 characters' })
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects empty markdown without contentJson', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog({ title: 'X', content: '', publishState: { type: 'draft' } }, AUTHOR)
+    ).rejects.toMatchObject({ message: 'Content is required' })
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects whitespace-only markdown without contentJson', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog({ title: 'X', content: '   ', publishState: { type: 'draft' } }, AUTHOR)
+    ).rejects.toBeInstanceOf(ValidationError)
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects an empty contentJson document with empty markdown', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog(
+        {
+          title: 'X',
+          content: '',
+          contentJson: { type: 'doc', content: [{ type: 'paragraph' }] },
+          publishState: { type: 'draft' },
+        },
+        AUTHOR
+      )
+    ).rejects.toMatchObject({ message: 'Content is required' })
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects an empty bullet-list shell with empty markdown', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await expect(
+      createChangelog(
+        {
+          title: 'X',
+          content: '',
+          contentJson: {
+            type: 'doc',
+            content: [
+              {
+                type: 'bulletList',
+                content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }],
+              },
+            ],
+          },
+          publishState: { type: 'draft' },
+        },
+        AUTHOR
+      )
+    ).rejects.toMatchObject({ message: 'Content is required' })
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('accepts empty markdown when contentJson has a list body', async () => {
+    const { createChangelog } = await import('../changelog.service')
+    const contentJson: TiptapContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'GIF per link — paste a Giphy page link' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    await createChangelog(
+      { title: 'X', content: '', contentJson, publishState: { type: 'draft' } },
+      AUTHOR
+    )
+
+    expect(mockInsertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contentJson,
+        content: expect.stringContaining('GIF per link'),
+      })
+    )
+  })
+
+  it('accepts markdown-only content when contentJson is omitted', async () => {
+    const { createChangelog } = await import('../changelog.service')
+
+    await createChangelog(
+      { title: 'X', content: 'Hello from markdown', publishState: { type: 'draft' } },
+      AUTHOR
+    )
+
+    expect(mockInsertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Hello from markdown'),
+      })
+    )
+  })
+
+  it('accepts an image-only contentJson with empty markdown', async () => {
+    const { createChangelog } = await import('../changelog.service')
+    const contentJson: TiptapContent = {
+      type: 'doc',
+      content: [{ type: 'image', attrs: { src: 'https://cdn.example.com/shot.png' } }],
+    }
+
+    await createChangelog(
+      { title: 'X', content: '', contentJson, publishState: { type: 'draft' } },
+      AUTHOR
+    )
+
+    expect(mockInsertValues).toHaveBeenCalled()
+  })
 })
 
 describe('updateChangelog wiring', () => {
@@ -278,6 +508,18 @@ describe('updateChangelog wiring', () => {
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
     await updateChangelog(ENTRY_ID, { publishState: { type: 'published' } })
+    await flush()
+
+    expect(dispatchChangelogPublished).not.toHaveBeenCalled()
+  })
+
+  it('claims without dispatching when notify=false (publish checkbox unchecked)', async () => {
+    mockEntryFindFirst.mockResolvedValue(baseEntry({ publishedAt: null, notifiedAt: null }))
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
+    const { updateChangelog } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    await updateChangelog(ENTRY_ID, { publishState: { type: 'published' }, notify: false })
     await flush()
 
     expect(dispatchChangelogPublished).not.toHaveBeenCalled()

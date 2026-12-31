@@ -51,7 +51,50 @@ export function createWidgetIdentityToken(
   )
 }
 
-export function verifyHS256JWT(token: string, secret: string): Record<string, unknown> | null {
+/** The longest an identity token should stay valid after it is signed. */
+export const MAX_WIDGET_TOKEN_LIFETIME_SECONDS = 24 * 60 * 60
+
+/**
+ * What a verified token says about when it stops being valid.
+ *
+ * - `ok`: it carries an `exp` no more than a day ahead.
+ * - `missing`: it carries no usable `exp`, so it stays valid until the signing
+ *   secret is regenerated.
+ * - `too_long`: its `exp` is more than a day ahead. A backend that writes `exp`
+ *   in milliseconds lands here.
+ */
+export type WidgetTokenExpiry = 'ok' | 'missing' | 'too_long'
+
+export interface VerifiedWidgetIdentityToken {
+  payload: Record<string, unknown>
+  expiry: WidgetTokenExpiry
+}
+
+/**
+ * `exp` as seconds since the epoch: a positive number, or a string holding
+ * one. Anything else is no expiry at all.
+ */
+function parseExpiry(exp: unknown): number | null {
+  const seconds =
+    typeof exp === 'number'
+      ? exp
+      : typeof exp === 'string' && /^\d+(\.\d+)?$/.test(exp.trim())
+        ? Number(exp)
+        : NaN
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
+}
+
+/**
+ * Verify an HS256 identity token against the signing secret. Returns null for
+ * a token that is malformed, signed with another secret, or past its `exp`.
+ * A token without a usable `exp` still verifies: the caller decides what to do
+ * with it from `expiry`.
+ */
+export function verifyWidgetIdentityToken(
+  token: string,
+  secret: string,
+  nowSeconds = Math.floor(Date.now() / 1000)
+): VerifiedWidgetIdentityToken | null {
   const parts = token.split('.')
   if (parts.length !== 3) return null
 
@@ -74,13 +117,26 @@ export function verifyHS256JWT(token: string, secret: string): Record<string, un
     return null
   }
 
+  let payload: unknown
   try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString())
-    if (payload.exp && typeof payload.exp === 'number') {
-      if (Math.floor(Date.now() / 1000) > payload.exp) return null
-    }
-    return payload
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString())
   } catch {
     return null
   }
+  // Signed JSON that is not an object carries no claims to read.
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const claims = payload as Record<string, unknown>
+
+  const exp = parseExpiry(claims.exp)
+  if (exp === null) return { payload: claims, expiry: 'missing' }
+  if (nowSeconds > exp) return null
+  return {
+    payload: claims,
+    expiry: exp - nowSeconds > MAX_WIDGET_TOKEN_LIFETIME_SECONDS ? 'too_long' : 'ok',
+  }
+}
+
+/** The claims of a token that verifies, or null. See {@link verifyWidgetIdentityToken}. */
+export function verifyHS256JWT(token: string, secret: string): Record<string, unknown> | null {
+  return verifyWidgetIdentityToken(token, secret)?.payload ?? null
 }

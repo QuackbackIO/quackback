@@ -5,17 +5,31 @@
  * Server-only code (handler with crypto/dns) is in handler.ts.
  */
 import type { WebhookId } from '@quackback/ids'
-import { EVENT_TYPES, type EventType } from '../../types'
+import {
+  EVENT_TYPES,
+  NOTIFICATION_ONLY_EVENT_TYPES,
+  isNotificationOnlyEvent,
+  type EventType,
+} from '../../types'
 
 // ============================================
 // Event Types
 // ============================================
 
+export type WebhookEventType = Exclude<EventType, (typeof NOTIFICATION_ONLY_EVENT_TYPES)[number]>
+
+function isWebhookEvent(type: EventType): type is WebhookEventType {
+  return !isNotificationOnlyEvent(type)
+}
+
 /**
- * Supported webhook event types -- derived from the shared EVENT_TYPES source.
+ * Supported webhook event types -- derived from the shared EVENT_TYPES source,
+ * less the notification-only events.
  */
-export const WEBHOOK_EVENTS = EVENT_TYPES
-export type WebhookEventType = EventType
+export const WEBHOOK_EVENTS = EVENT_TYPES.filter(isWebhookEvent) as unknown as readonly [
+  WebhookEventType,
+  ...WebhookEventType[],
+]
 
 /**
  * Human-readable labels and descriptions for webhook events.
@@ -58,6 +72,21 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a merged post is separated back out',
   },
   {
+    id: 'post.voted',
+    label: 'Post Voted',
+    description: 'When a user votes on a post',
+  },
+  {
+    id: 'post.mentioned',
+    label: 'Post Mention',
+    description: 'When a post @-mentions a teammate or user',
+  },
+  {
+    id: 'post.owner_assigned',
+    label: 'Post Owner Assigned',
+    description: 'When a post is assigned to a new owner',
+  },
+  {
     id: 'comment.created',
     label: 'New Comment',
     description: 'When a comment is posted',
@@ -78,6 +107,52 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a changelog entry is published',
   },
   {
+    id: 'status.incident_created',
+    label: 'Incident Created',
+    description: 'When an incident is published on the status page',
+  },
+  {
+    id: 'status.incident_updated',
+    label: 'Incident Updated',
+    description: 'When an update is posted to a status page incident',
+  },
+  {
+    id: 'status.maintenance_scheduled',
+    label: 'Maintenance Scheduled',
+    description: 'When a maintenance window is scheduled on the status page',
+  },
+  {
+    id: 'status.maintenance_started',
+    label: 'Maintenance Started',
+    description: 'When a scheduled maintenance window begins',
+  },
+  {
+    id: 'status.maintenance_completed',
+    label: 'Maintenance Completed',
+    description: 'When a maintenance window ends',
+  },
+  {
+    id: 'status.component_changed',
+    label: 'Component Status Changed',
+    description: 'When a status page component changes status',
+  },
+  {
+    id: 'status.monitor_down',
+    label: 'Monitor Down',
+    description:
+      'When a monitor is confirmed down, before or without its incident being posted. Includes hidden monitors',
+  },
+  {
+    id: 'status.monitor_up',
+    label: 'Monitor Up',
+    description: 'When a monitor comes back up, or is up for the first time',
+  },
+  {
+    id: 'status.monitor_cert_expiring',
+    label: 'Monitor Certificate Expiring',
+    description: "When a monitor's certificate crosses one of its expiry warnings",
+  },
+  {
     id: 'conversation.created',
     label: 'Conversation Created',
     description: 'When a visitor starts a new conversation',
@@ -85,7 +160,7 @@ export const WEBHOOK_EVENT_CONFIG = [
   {
     id: 'conversation.status_changed',
     label: 'Conversation Status Changed',
-    description: 'When a conversation moves between open, pending, and closed',
+    description: 'When a conversation moves between open, snoozed, and closed',
   },
   {
     id: 'conversation.assigned',
@@ -98,6 +173,11 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a conversation priority is changed',
   },
   {
+    id: 'conversation.attribute_changed',
+    label: 'Conversation Attribute Changed',
+    description: 'When a conversation attribute is set or cleared by AI, a teammate, or a customer',
+  },
+  {
     id: 'conversation.csat_submitted',
     label: 'CSAT Submitted',
     description: 'When a visitor submits a satisfaction rating',
@@ -106,6 +186,68 @@ export const WEBHOOK_EVENT_CONFIG = [
     id: 'conversation.csat_comment_added',
     label: 'CSAT Comment Added',
     description: 'When a visitor adds the optional comment to a satisfaction rating',
+  },
+  {
+    id: 'conversation.csat_changed',
+    label: 'CSAT Changed',
+    description: 'When a visitor changes a satisfaction rating they already gave',
+  },
+  {
+    id: 'assistant.handed_off',
+    label: 'Assistant Handed Off',
+    description: 'When the AI assistant hands a conversation to the team',
+  },
+  {
+    id: 'assistant.resolved',
+    label: 'Assistant Resolved',
+    description: 'When the AI assistant settles a conversation without handing off',
+  },
+  {
+    id: 'article.translation_published',
+    label: 'Article Translation Published',
+    description: 'When a help center article is published in one of its other languages',
+  },
+  {
+    id: 'article.translation_updated',
+    label: 'Article Translation Updated',
+    description: 'When the text of one language of a help center article is saved or replaced',
+  },
+  {
+    id: 'article.translation_needs_update',
+    label: 'Article Translation Needs Update',
+    description: 'When a help center article changes after one of its translations was made',
+  },
+  {
+    id: 'article.translation_update_ready',
+    label: 'Article Translation Update Ready',
+    description: 'When an AI update of one language of an article is waiting for review',
+  },
+  {
+    id: 'conversation.note_mentioned',
+    label: 'Note Mention',
+    description: 'When an internal note @-mentions a teammate (private content — opt-in)',
+  },
+  {
+    id: 'conversation.customer_unresponsive',
+    label: 'Customer Unresponsive',
+    description:
+      'When the customer has been silent for a workflow-configured time after the last teammate or AI reply',
+  },
+  {
+    id: 'conversation.teammate_unresponsive',
+    label: 'Teammate Unresponsive',
+    description:
+      "When no teammate has replied for a workflow-configured time after the customer's last message",
+  },
+  {
+    id: 'sla.approaching_breach',
+    label: 'SLA Approaching Breach',
+    description: 'When an applied SLA clock enters its lead-time warning window',
+  },
+  {
+    id: 'sla.breached',
+    label: 'SLA Breached',
+    description: 'When an applied SLA clock passes its due date unsettled',
   },
   {
     id: 'message.created',
@@ -121,6 +263,41 @@ export const WEBHOOK_EVENT_CONFIG = [
     id: 'message.deleted',
     label: 'Message Deleted',
     description: 'When a public message is deleted',
+  },
+  {
+    id: 'message.updated',
+    label: 'Message Edited',
+    description: 'When the author edits a public message',
+  },
+  {
+    id: 'ticket.created',
+    label: 'Ticket Created',
+    description: 'When a ticket is opened',
+  },
+  {
+    id: 'ticket.status_changed',
+    label: 'Ticket Status Changed',
+    description: 'When a ticket moves between open, pending, and closed',
+  },
+  {
+    id: 'ticket.assigned',
+    label: 'Ticket Assigned',
+    description: 'When a ticket is assigned to (or unassigned from) an agent or team',
+  },
+  {
+    id: 'ticket.replied',
+    label: 'Ticket Reply',
+    description: 'When an agent or the requester replies on a ticket thread',
+  },
+  {
+    id: 'ticket.note_added',
+    label: 'Ticket Internal Note',
+    description: 'When an agent adds an internal note to a ticket (private content — opt-in)',
+  },
+  {
+    id: 'ticket.external_status_changed',
+    label: 'Linked Issue Status Changed',
+    description: 'When a tracker issue linked to a ticket changes status on the external platform',
   },
 ] as const satisfies ReadonlyArray<{ id: WebhookEventType; label: string; description: string }>
 
@@ -211,6 +388,7 @@ export interface WebhookTarget {
 }
 
 export interface WebhookConfig {
-  secret: string
+  // The signing secret is not carried in the enqueued job payload; it is loaded
+  // and decrypted by webhook id at delivery time so it never rests in the queue.
   webhookId: WebhookId
 }

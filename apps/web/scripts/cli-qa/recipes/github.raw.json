@@ -1,0 +1,58 @@
+[
+  {
+    "author": {
+      "id": "U_example",
+      "is_bot": false,
+      "login": "sam",
+      "name": "Sam"
+    },
+    "body": "Save the date range.\nReuse each Monday.",
+    "createdAt": "2024-03-04T00:00:00Z",
+    "id": "I_synthetic4",
+    "number": 4,
+    "state": "OPEN",
+    "title": "Remember filters",
+    "url": "https://example.invalid/synthetic/validation/issues/4"
+  },
+  {
+    "author": {
+      "is_bot": true,
+      "login": "app/checks"
+    },
+    "body": "Automation",
+    "createdAt": "2024-03-03T00:00:00Z",
+    "id": "I_synthetic3",
+    "number": 3,
+    "state": "OPEN",
+    "title": "Generated",
+    "url": "https://example.invalid/synthetic/validation/issues/3"
+  },
+  {
+    "author": {
+      "is_bot": true,
+      "login": "app/"
+    },
+    "body": "Unknown attribution",
+    "createdAt": "2024-03-02T00:00:00Z",
+    "id": "I_synthetic2",
+    "number": 2,
+    "state": "OPEN",
+    "title": "Deleted author",
+    "url": "https://example.invalid/synthetic/validation/issues/2"
+  },
+  {
+    "author": {
+      "id": "U_example",
+      "is_bot": false,
+      "login": "sam",
+      "name": "Sam"
+    },
+    "body": "Press ⏎ to submit",
+    "createdAt": "2024-03-01T00:00:00Z",
+    "id": "I_synthetic1",
+    "number": 1,
+    "state": "OPEN",
+    "title": "Keyboard navigation",
+    "url": "https://example.invalid/synthetic/validation/issues/1"
+  }
+]

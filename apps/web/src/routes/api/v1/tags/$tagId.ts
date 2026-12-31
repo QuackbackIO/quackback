@@ -8,16 +8,17 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
-import type { TagId } from '@quackback/ids'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { HexColorSchema, TaxonomyNameSchema } from '@/lib/shared/schemas/taxonomy'
+import type { PostTagId } from '@quackback/ids'
+import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
 const updateTagSchema = z.object({
-  name: z.string().min(1).max(50).optional(),
-  color: z
-    .string()
-    .regex(/^#[0-9A-Fa-f]{6}$/, 'Color must be a valid hex color')
-    .optional(),
+  name: TaxonomyNameSchema.optional(),
+  color: HexColorSchema.optional(),
   description: z.string().max(200).optional().nullable(),
+  isPublic: z.boolean().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/tags/$tagId')({
@@ -29,11 +30,11 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.TAG_VIEW })
 
-          const tagId = parseTypeId<TagId>(params.tagId, 'tag', 'tag ID')
+          const tagId = parseTypeId<PostTagId>(params.tagId, 'post_tag', 'tag ID')
 
-          const { getTagById } = await import('@/lib/server/domains/tags/tag.service')
+          const { getTagById } = await import('@/lib/server/domains/post-tags/post-tag.service')
 
           const tag = await getTagById(tagId)
 
@@ -42,6 +43,7 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
             name: tag.name,
             color: tag.color,
             description: tag.description,
+            isPublic: tag.isPublic,
             createdAt: tag.createdAt.toISOString(),
           })
         } catch (error) {
@@ -55,11 +57,11 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
        */
       PATCH: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.TAG_MANAGE })
 
-          const tagId = parseTypeId<TagId>(params.tagId, 'tag', 'tag ID')
+          const tagId = parseTypeId<PostTagId>(params.tagId, 'post_tag', 'tag ID')
 
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = updateTagSchema.safeParse(body)
 
           if (!parsed.success) {
@@ -68,12 +70,13 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
             })
           }
 
-          const { updateTag } = await import('@/lib/server/domains/tags/tag.service')
+          const { updatePostTag } = await import('@/lib/server/domains/post-tags/post-tag.service')
 
-          const tag = await updateTag(tagId, {
+          const tag = await updatePostTag(tagId, {
             name: parsed.data.name,
             color: parsed.data.color,
             description: parsed.data.description,
+            isPublic: parsed.data.isPublic,
           })
 
           return successResponse({
@@ -81,6 +84,7 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
             name: tag.name,
             color: tag.color,
             description: tag.description,
+            isPublic: tag.isPublic,
             createdAt: tag.createdAt.toISOString(),
           })
         } catch (error) {
@@ -94,13 +98,13 @@ export const Route = createFileRoute('/api/v1/tags/$tagId')({
        */
       DELETE: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.TAG_MANAGE })
 
-          const tagId = parseTypeId<TagId>(params.tagId, 'tag', 'tag ID')
+          const tagId = parseTypeId<PostTagId>(params.tagId, 'post_tag', 'tag ID')
 
-          const { deleteTag } = await import('@/lib/server/domains/tags/tag.service')
+          const { deletePostTag } = await import('@/lib/server/domains/post-tags/post-tag.service')
 
-          await deleteTag(tagId)
+          await deletePostTag(tagId)
 
           return noContentResponse()
         } catch (error) {

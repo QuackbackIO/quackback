@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "ru": "Предложения",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "ru": "Категория",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "ru": "Дорожная карта"
+  },
+  {
+    "en": "changelog",
+    "ru": "Журнал изменений",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "ru": "Обратная связь"
+  },
+  {
+    "en": "vote (action)",
+    "ru": "Голосование",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "ru": "Голоса"
+  },
+  {
+    "en": "comments",
+    "ru": "Комментарии"
+  },
+  {
+    "en": "help center",
+    "ru": "Справочный центр",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "ru": "Статья",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "ru": "Переписка",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "ru": "Тикет",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "ru": "Пространство"
+  },
+  {
+    "en": "teammate",
+    "ru": "Коллега",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "ru": "Портал",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "ru": "Статус",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "ru": "Подписаться"
+  },
+  {
+    "en": "merge",
+    "ru": "Объединить",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "ru": "Настройки"
+  },
+  {
+    "en": "customer",
+    "ru": "Клиентские"
+  }
+]

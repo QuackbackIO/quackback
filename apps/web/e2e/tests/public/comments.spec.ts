@@ -1,16 +1,26 @@
 import { test, expect, type Page, type BrowserContext, type Locator } from '@playwright/test'
-import { getOtpCode } from '../../utils/db-helpers'
+import { clearSigninRateLimit, enableMagicLinkMethod, getOtpCode } from '../../utils/db-helpers'
+import { setWorkspaceAnon } from '../../utils/access-helpers'
 
 const TEST_EMAIL = 'demo@example.com'
-const TEST_HOST = 'acme.localhost:3000'
 
 // Run serially to avoid OTP rate-limiting conflicts with other spec files
 test.describe.configure({ mode: 'serial' })
+
+// Email OTP sign-in rides on the magic-link method (src/lib/server/auth/hooks.ts),
+// which a fresh seed leaves off. global-setup turns it on, but only in a shard
+// that runs the setup project, so turn it on here too.
+test.beforeAll(() => {
+  enableMagicLinkMethod()
+})
 
 // ---------------------------------------------------------------------------
 // Auth helper (mirrors voting.spec.ts pattern with exponential backoff)
 // ---------------------------------------------------------------------------
 async function authenticateViaOTP(page: Page, maxRetries = 8) {
+  // Every spec signs in demo@example.com, and the sign-in limiter allows 3 a
+  // quarter hour per address. Clear its buckets so specs do not starve each other.
+  clearSigninRateLimit()
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
       const sendResponse = await page.request.post('/api/auth/email-otp/send-verification-otp', {
@@ -29,7 +39,7 @@ async function authenticateViaOTP(page: Page, maxRetries = 8) {
         throw new Error(`OTP send failed: ${await sendResponse.text()}`)
       }
 
-      const otpCode = getOtpCode(TEST_EMAIL, TEST_HOST)
+      const otpCode = getOtpCode(TEST_EMAIL)
 
       const verifyResponse = await page.request.post('/api/auth/sign-in/email-otp', {
         headers: { 'Content-Type': 'application/json' },
@@ -46,10 +56,13 @@ async function authenticateViaOTP(page: Page, maxRetries = 8) {
       return
     } catch (err) {
       if (attempt === maxRetries - 1) throw err
-      console.log(`[comments] Auth attempt ${attempt + 1} failed, retrying...`)
+      console.log(`[comments] Auth attempt ${attempt + 1} failed (${String(err)}), retrying...`)
       await page.waitForTimeout(3000)
     }
   }
+  // Every attempt was rate limited. Fail here: returning would let the tests
+  // run signed out and fail later with a misleading error.
+  throw new Error(`OTP sign-in still rate limited after ${maxRetries} attempts`)
 }
 
 // ---------------------------------------------------------------------------
@@ -68,6 +81,30 @@ async function goToFirstPost(page: Page) {
   await expect(page.getByRole('heading', { name: /\d+ comments?/i })).toBeVisible({
     timeout: 10000,
   })
+  await engageComposer(page)
+}
+
+/**
+ * The composer draws an empty editor and mounts the real one once the pointer
+ * arrives (or on focus), so point at it before driving the editor. A no-op
+ * where there is no composer (signed out, locked board).
+ *
+ * Scrolling the empty editor into view can slide it under a pointer that is
+ * already there, which mounts the real editor and removes the empty one
+ * before the hover lands. The hover then has nothing left to reach, so it
+ * counts as done once the empty editor is gone, and the real editor must show.
+ */
+async function engageComposer(scope: Page | Locator) {
+  const standIn = scope.getByRole('textbox', { name: /write a comment/i }).first()
+  if (!(await standIn.isVisible())) return
+  await standIn.hover({ timeout: 5000 }).catch(async (error: unknown) => {
+    if (await standIn.isVisible()) throw error
+  })
+  await expect(
+    scope
+      .locator('[data-testid="comment-form-editor"] .ProseMirror[contenteditable="true"]')
+      .first()
+  ).toBeVisible({ timeout: 10000 })
 }
 
 // ---------------------------------------------------------------------------
@@ -111,6 +148,14 @@ async function expectEditorEmpty(editor: ReturnType<typeof commentEditor>) {
 test.describe('Unauthenticated user — comments section', () => {
   test.setTimeout(60000)
 
+  // Seeded boards let anyone comment; only the workspace anonymous switch
+  // (e13656b788) keeps signed-out visitors to the sign-in prompt. The seed
+  // leaves it unset, which denies, but board-access-matrix turns it on, so
+  // set it here rather than depend on which spec ran first.
+  test.beforeAll(() => {
+    setWorkspaceAnon(false)
+  })
+
   test.beforeEach(async ({ page }) => {
     await goToFirstPost(page)
   })
@@ -125,6 +170,12 @@ test.describe('Unauthenticated user — comments section', () => {
   })
 
   // -------------------------------------------------------------------------
+  test('unauthenticated visitors do not see an image insert control', async ({ page }) => {
+    await expect(page.getByText(/sign in to comment/i)).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('option', { name: /^image$/i })).toHaveCount(0)
+    await expect(page.getByText('Upload an image', { exact: false })).toHaveCount(0)
+  })
+
   test('comment composer is NOT visible to unauthenticated users', async ({ page }) => {
     // CommentThread renders the "Sign in" prompt instead of a comment form for
     // unauthenticated users. Hidden reply-form textareas inside comments may report
@@ -276,6 +327,9 @@ test.describe('Authenticated user — comment form and submission', () => {
   let sharedContext: BrowserContext
 
   test.beforeAll(async ({ browser }) => {
+    // The email-OTP send limit (3 a minute per address) can make this sign-in
+    // wait out a full window; give the hook time for the retry backoff.
+    test.setTimeout(120_000)
     sharedContext = await browser.newContext()
     const page = await sharedContext.newPage()
     await authenticateViaOTP(page)
@@ -479,13 +533,16 @@ test.describe('Authenticated user — comment form and submission', () => {
   })
 
   // -------------------------------------------------------------------------
-  test('shows "Posting as Demo User" attribution text in comment form', async () => {
+  test('shows the signed-in author (Demo User) in the comment form', async () => {
     const page = await sharedContext.newPage()
     try {
       await goToFirstPost(page)
-      // CommentForm renders "Posting as {name}" for authenticated non-anonymous users
-      await expect(page.getByText(/posting as/i).first()).toBeVisible({ timeout: 10000 })
-      await expect(page.getByText(/demo/i).first()).toBeVisible({ timeout: 10000 })
+      // demo@example.com is on the team, so CommentForm renders the team
+      // composer (f735758064), whose footer names the author without the
+      // "Posting as" prefix that portal users see.
+      await expect(page.locator('form').getByText('Demo User', { exact: true })).toBeVisible({
+        timeout: 10000,
+      })
     } finally {
       await page.close()
     }
@@ -501,6 +558,9 @@ test.describe('Edge cases — comment content', () => {
   let sharedContext: BrowserContext
 
   test.beforeAll(async ({ browser }) => {
+    // The email-OTP send limit (3 a minute per address) can make this sign-in
+    // wait out a full window; give the hook time for the retry backoff.
+    test.setTimeout(120_000)
     sharedContext = await browser.newContext()
     const page = await sharedContext.newPage()
     await authenticateViaOTP(page)
@@ -651,6 +711,10 @@ test.describe('Edge cases — comment content', () => {
 
       const replyBtn = commentItems.first().getByTestId('reply-button')
       await replyBtn.click()
+      await expect(
+        commentItems.first().getByRole('textbox', { name: /write a comment/i })
+      ).toBeVisible({ timeout: 5000 })
+      await engageComposer(commentItems.first())
 
       // The reply form is a nested CommentForm with the same editor data-testid
       const replyEditor = commentItems
@@ -672,6 +736,9 @@ test.describe('Comment editing', () => {
   let sharedContext: BrowserContext
 
   test.beforeAll(async ({ browser }) => {
+    // The email-OTP send limit (3 a minute per address) can make this sign-in
+    // wait out a full window; give the hook time for the retry backoff.
+    test.setTimeout(120_000)
     sharedContext = await browser.newContext()
     const page = await sharedContext.newPage()
     await authenticateViaOTP(page)
@@ -873,6 +940,9 @@ test.describe('Markdown comment rendering', () => {
   let sharedContext: BrowserContext
 
   test.beforeAll(async ({ browser }) => {
+    // The email-OTP send limit (3 a minute per address) can make this sign-in
+    // wait out a full window; give the hook time for the retry backoff.
+    test.setTimeout(120_000)
     sharedContext = await browser.newContext()
     const page = await sharedContext.newPage()
     await authenticateViaOTP(page)
@@ -920,6 +990,48 @@ test.describe('Markdown comment rendering', () => {
 
       // Bold marker rendered as <strong>
       await expect(newComment.locator('strong', { hasText: `bold ${marker}` })).toBeVisible()
+    } finally {
+      await page.close()
+    }
+  })
+
+  test('uploading an image into a comment renders it in the thread', async () => {
+    const page = await sharedContext.newPage()
+    try {
+      await goToFirstPost(page)
+      await page.route('**/api/portal/upload', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            publicUrl: 'https://cdn.example.com/portal-images/e2e-comment.png',
+          }),
+        })
+      })
+
+      const editor = commentEditor(page)
+      await editor.click()
+      await clearEditor(editor)
+      await editor.pressSequentially('/image')
+      // The slash menu lists each command as a button named by its title
+      // (the toolbar's own button is "Insert Image").
+      const imageItem = page.getByRole('button', { name: 'Image', exact: true })
+      await expect(imageItem).toBeVisible({ timeout: 5000 })
+      const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), imageItem.click()])
+      await fileChooser.setFiles({
+        name: 'shot.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64'
+        ),
+      })
+
+      const submitBtn = page.getByRole('button', { name: /^comment$/i }).first()
+      await submitBtn.click()
+      await expect(page.locator('img[src*="e2e-comment.png"]').first()).toBeVisible({
+        timeout: 15000,
+      })
     } finally {
       await page.close()
     }

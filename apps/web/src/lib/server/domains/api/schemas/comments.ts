@@ -15,8 +15,13 @@ import {
   NullableTimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
-  ValidationErrorSchema,
 } from './common'
+import { ForbiddenErrorSchema, validationErrors } from './errors'
+import { AttachmentSchema, AttachmentRefsSchema } from './files'
+
+const AttachmentsSchema = z
+  .array(AttachmentSchema)
+  .meta({ description: 'Files attached to the comment, empty if none' })
 
 // Reaction count schema
 const ReactionCountSchema = z.object({
@@ -25,15 +30,24 @@ const ReactionCountSchema = z.object({
   hasReacted: z
     .boolean()
     .meta({ description: 'Whether the authenticated user has reacted with this emoji' }),
+  reactors: z.array(z.string()).optional().meta({
+    description:
+      'A limited list of display labels, which can be anonymous. Use count for the total.',
+  }),
 })
 
 // Comment list item schema (GET /posts/:id/comments) - threaded with replies
 const CommentListItemSchema: z.ZodType = z.lazy(() =>
   z.object({
-    id: TypeIdSchema.meta({ example: 'comment_01h455vb4pex5vsknk084sn02q' }),
+    id: TypeIdSchema.meta({ example: 'post_comment_01h455vb4pex5vsknk084sn02q' }),
     postId: TypeIdSchema,
     parentId: TypeIdSchema.nullable().meta({ description: 'Parent comment ID for replies' }),
     content: z.string().meta({ example: 'Great idea! This would be very useful.' }),
+    contentJson: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .optional()
+      .meta({ description: 'Rich text content as TipTap JSON' }),
     authorName: z.string().nullable().meta({ example: 'Jane Doe' }),
     principalId: TypeIdSchema.nullable().meta({
       description: 'Principal ID of the comment author',
@@ -45,6 +59,14 @@ const CommentListItemSchema: z.ZodType = z.lazy(() =>
       .boolean()
       .meta({ description: 'Whether the comment is only visible to team members', example: false }),
     createdAt: TimestampSchema,
+    deletedAt: NullableTimestampSchema.meta({
+      description: 'When the comment was deleted, null if it is live',
+    }),
+    isRemovedByTeam: z.boolean().meta({
+      description: 'Whether a team member, not the author, deleted the comment',
+      example: false,
+    }),
+    attachments: AttachmentsSchema,
     reactions: z.array(ReactionCountSchema).meta({ description: 'Aggregated reaction counts' }),
     replies: z.array(CommentListItemSchema).meta({ description: 'Nested reply comments' }),
   })
@@ -52,10 +74,15 @@ const CommentListItemSchema: z.ZodType = z.lazy(() =>
 
 // Comment detail schema (GET /comments/:id)
 const CommentDetailSchema = z.object({
-  id: TypeIdSchema.meta({ example: 'comment_01h455vb4pex5vsknk084sn02q' }),
+  id: TypeIdSchema.meta({ example: 'post_comment_01h455vb4pex5vsknk084sn02q' }),
   postId: TypeIdSchema,
   parentId: TypeIdSchema.nullable().meta({ description: 'Parent comment ID for replies' }),
   content: z.string().meta({ example: 'Great idea! This would be very useful.' }),
+  contentJson: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .optional()
+    .meta({ description: 'Rich text content as TipTap JSON' }),
   authorName: z.string().nullable().meta({ example: 'Jane Doe' }),
   authorEmail: z.string().nullable().meta({ example: 'user@example.com' }),
   principalId: TypeIdSchema.nullable().meta({ description: 'Principal ID of the comment author' }),
@@ -65,6 +92,7 @@ const CommentDetailSchema = z.object({
   isPrivate: z
     .boolean()
     .meta({ description: 'Whether the comment is only visible to team members', example: false }),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
     description: 'When the comment was deleted, null if active',
@@ -73,14 +101,20 @@ const CommentDetailSchema = z.object({
 
 // Comment create/update response schema
 const CommentResponseSchema = z.object({
-  id: TypeIdSchema.meta({ example: 'comment_01h455vb4pex5vsknk084sn02q' }),
+  id: TypeIdSchema.meta({ example: 'post_comment_01h455vb4pex5vsknk084sn02q' }),
   postId: TypeIdSchema,
   parentId: TypeIdSchema.nullable(),
   content: z.string(),
+  contentJson: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .optional()
+    .meta({ description: 'Rich text content as TipTap JSON' }),
   authorName: z.string().nullable(),
   principalId: TypeIdSchema.nullable(),
   isTeamMember: z.boolean(),
   isPrivate: z.boolean(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
 })
 
@@ -88,6 +122,14 @@ const CommentResponseSchema = z.object({
 const CreateCommentSchema = z
   .object({
     content: z.string().min(1).max(5000).meta({ description: 'Comment content' }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description:
+        "Original author. Requires an admin key with post.set_author. Defaults to the API key's own principal and cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
+    }),
+    createdAt: z.string().datetime().optional().meta({
+      description:
+        'Original timestamp: ISO 8601 in UTC, between the years 0100 and 9999. Requires an admin key with post.set_author. Defaults to now.',
+    }),
     parentId: TypeIdSchema.optional()
       .nullable()
       .meta({ description: 'Parent comment ID for replies' }),
@@ -95,12 +137,22 @@ const CreateCommentSchema = z
       .boolean()
       .optional()
       .meta({ description: 'Mark comment as private (team-only). Defaults to false.' }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description: 'Files to attach, uploaded with POST /files. At most 10',
+    }),
   })
   .meta({ description: 'Create comment request body' })
 
 const UpdateCommentSchema = z
   .object({
-    content: z.string().min(1).max(5000).meta({ description: 'Updated content' }),
+    content: z.string().min(1).max(5000).meta({
+      description:
+        'Updated content. Required on every update, including one that only changes the files',
+    }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description:
+        'The whole set of files the comment carries. Omit it to leave them unchanged; send [] to remove them all. A file the comment already carries stays; a new one must come from POST /files. At most 10',
+    }),
   })
   .meta({ description: 'Update comment request body' })
 
@@ -146,7 +198,7 @@ registerPath('/posts/{postId}/comments', {
     tags: ['Comments'],
     summary: 'Add a comment to a post',
     description:
-      'Create a new comment on a post. The comment is attributed to the authenticated API key holder.',
+      "Create a new comment on a post. Requires the comment.moderate permission. The comment is attributed to the API key's own principal, unless an admin key names another author with authorPrincipalId.",
     parameters: [
       {
         name: 'postId',
@@ -173,16 +225,18 @@ registerPath('/posts/{postId}/comments', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
+      403: {
+        description:
+          'The key lacks comment.moderate, an author or date override comes without an admin key with post.set_author, the post does not accept the comment, or a private comment names an author who is not a team member',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
+      },
       404: {
-        description: 'Post not found',
+        description: 'Post not found, or authorPrincipalId names no principal',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },
@@ -257,10 +311,7 @@ registerPath('/comments/{commentId}', {
           },
         },
       },
-      400: {
-        description: 'Validation error',
-        content: { 'application/json': { schema: ValidationErrorSchema } },
-      },
+      ...validationErrors('FILE_EXPIRED'),
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },

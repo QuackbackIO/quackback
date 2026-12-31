@@ -13,6 +13,16 @@ import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'ai-config' })
 
+/**
+ * Deliberately process-wide, not per-workspace.
+ *
+ * The client is constructed from the API key and base URL alone, both of which
+ * come from the environment; no workspace value reaches it, and no request
+ * attaches per-caller headers to it. Partitioning it would open one upstream
+ * connection pool per workspace for a client every workspace would configure
+ * identically. Whether a workspace may use AI at all is a separate decision
+ * belonging to the caller, not to whether a client object exists.
+ */
 let openai: OpenAI | null = null
 
 /**
@@ -88,4 +98,65 @@ export function validateAiConfig(): void {
 /** Strip markdown code fences that some models wrap around JSON responses. */
 export function stripCodeFences(text: string): string {
   return text.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '')
+}
+
+/**
+ * Extra request-body options that keep a strict structured-output request
+ * (`response_format: json_schema`) reliable when the endpoint is OpenRouter.
+ * OpenRouter fans a single model out across many upstream providers, only some
+ * of which enforce the schema; the rest accept the parameter but may answer in
+ * free-form prose, so the structured request silently degrades and fails to
+ * parse. `require_parameters` restricts routing to providers that support every
+ * parameter in the request, the schema included. Returns nothing for any other
+ * endpoint, where a direct provider, gateway, or local server would reject or
+ * ignore an unknown `provider` field.
+ *
+ * Caveat: `require_parameters` gates on EVERY request parameter, so each must be
+ * one the upstream providers advertise. Cap output with `max_tokens`, not
+ * `max_completion_tokens`: no OpenRouter provider lists the latter, so pairing
+ * it with this option routes to zero endpoints (a 404 "no endpoints found").
+ * `outputBudgetOptions` (./output-budget) picks the right field per endpoint.
+ *
+ * `AI_REQUIRE_PARAMETERS=false` disables the gate. Escape hatch for models
+ * whose providers don't advertise `response_format` at all — with the gate on,
+ * every structured request to such a model 404s; with it off, the request goes
+ * through unconstrained and output quality rests on prompt hardening and the
+ * salvage parsers. Leave unset unless a model has no schema-capable provider.
+ */
+export function structuredOutputProviderOptions(): {
+  provider?: { require_parameters: true }
+} {
+  return config.openaiBaseUrl?.includes('openrouter.ai') && config.aiRequireParameters !== false
+    ? { provider: { require_parameters: true } }
+    : {}
+}
+
+/**
+ * Hide reasoning tokens on the OpenRouter wire.
+ *
+ * Same shape as {@link structuredOutputProviderOptions}: an explicit boolean
+ * on an OpenRouter-only extra. Unset is off — `require_parameters` 404s
+ * models whose providers do not advertise `reasoning` (GLM 5.3 Flash). Set
+ * `AI_REASONING_EXCLUDE=true` for reasoning models such as DeepSeek v4 Flash,
+ * whose json_schema streams otherwise prefix thinking as whitespace and kill
+ * Ask AI. Callers that must round-trip `reasoning_details` (Quackback AI's tool loop)
+ * should skip this helper.
+ */
+export function reasoningExcludeProviderOptions(): { reasoning?: { exclude: true } } {
+  return config.openaiBaseUrl?.includes('openrouter.ai') && config.aiReasoningExclude === true
+    ? { reasoning: { exclude: true } }
+    : {}
+}
+
+const REASONING_EFFORTS = new Set(['low', 'high', 'max', 'medium', 'minimal'])
+
+/**
+ * OpenRouter `reasoning.effort` for models that cannot disable thinking.
+ * Unset leaves the provider default.
+ */
+export function reasoningEffortProviderOptions(): { reasoning?: { effort: string } } {
+  const effort = config.aiReasoningEffort?.trim().toLowerCase()
+  if (!effort || !REASONING_EFFORTS.has(effort) || !config.openaiBaseUrl?.includes('openrouter.ai'))
+    return {}
+  return { reasoning: { effort } }
 }

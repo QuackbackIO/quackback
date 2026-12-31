@@ -1,7 +1,7 @@
 import { memo } from 'react'
-import { RichTextContent } from '@/components/ui/rich-text-editor'
+import { RichTextContent } from '@/components/ui/rich-text-content'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
-import { cn } from '@/lib/shared/utils'
+import { usePreviewEditMode } from '@/components/public/preview-draft-context'
 import type { PortalWelcomeCard as PortalWelcomeCardData } from '@/lib/shared/types/settings'
 
 interface PortalWelcomeCardProps {
@@ -9,33 +9,32 @@ interface PortalWelcomeCardProps {
 }
 
 function PortalWelcomeCardImpl({ welcomeCard }: PortalWelcomeCardProps) {
-  if (!welcomeCard?.enabled) return null
-  const trimmedTitle = welcomeCard.title.trim()
-  const hasTitle = trimmedTitle.length > 0
-  const hasBody = !isEmptyTiptapDoc(welcomeCard.body)
-  if (!hasTitle && !hasBody) return null
+  // Set only in the Customise page's preview, where an empty message still
+  // needs somewhere to click.
+  const editLabels = usePreviewEditMode()
+  if (!welcomeCard || isEmptyTiptapDoc(welcomeCard.body)) {
+    if (!editLabels) return null
+    return (
+      <section
+        data-qb-edit="welcome"
+        className="mb-6 flex min-h-14 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground"
+      >
+        {editLabels.welcome}
+      </section>
+    )
+  }
 
   return (
     <section
-      aria-labelledby={hasTitle ? 'portal-welcome-title' : undefined}
-      className="mb-6 rounded-xl border border-border/60 bg-card/60 p-5 sm:p-6"
+      data-qb-edit="welcome"
+      className="portal-card portal-welcome [--portal-card-edge:60%] [--portal-card-fill:60%] [--portal-card-rest-shadow:none] mb-6 rounded-xl border p-5 sm:p-6"
     >
-      {hasTitle && (
-        <h2 id="portal-welcome-title" className="text-xl sm:text-2xl font-semibold tracking-tight">
-          {trimmedTitle}
-        </h2>
-      )}
-      {hasBody && (
-        <RichTextContent
-          content={welcomeCard.body}
-          className={cn(hasTitle && 'mt-2 text-muted-foreground')}
-        />
-      )}
+      <RichTextContent content={welcomeCard.body} className="written" />
     </section>
   )
 }
 
 // Body rendering goes through DOMPurify.sanitize and TipTap's
 // generateContentHTML, so memoize on the welcomeCard reference to keep
-// the admin live-preview cheap on title-only keystrokes.
+// the admin live-preview cheap on keystrokes.
 export const PortalWelcomeCard = memo(PortalWelcomeCardImpl)

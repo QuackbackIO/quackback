@@ -6,25 +6,31 @@
  * - getHelpCenterConfig() parses and merges stored config
  * - updateHelpCenterConfig() partial merges and persists
  * - updateHelpCenterConfig() invalidates cache
- * - getTenantSettings() includes helpCenterConfig
+ * - getWorkspaceSettings() includes helpCenterConfig
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// --- Redis cache mocks ---
+// --- Cache mocks ---
 const mockCacheGet = vi.fn()
 const mockCacheSet = vi.fn()
 const mockCacheDel = vi.fn()
 
-vi.mock('@/lib/server/redis', () => ({
+const localeLimit = vi.hoisted(() => ({ cap: null as number | null }))
+vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
+  getTierLimits: async () => ({ maxHelpCenterLocales: localeLimit.cap }),
+}))
+vi.mock('@/lib/server/cache', () => ({
   cacheGet: (...args: unknown[]) => mockCacheGet(...args),
   cacheSet: (...args: unknown[]) => mockCacheSet(...args),
   cacheDel: (...args: unknown[]) => mockCacheDel(...args),
   CACHE_KEYS: {
-    TENANT_SETTINGS: 'settings:tenant',
+    WORKSPACE_SETTINGS: 'settings:workspace',
     INTEGRATION_MAPPINGS: 'hooks:integration-mappings',
     ACTIVE_WEBHOOKS: 'hooks:webhooks-active',
     SLACK_CHANNELS: 'slack:channels',
+    REGISTERED_AUTH_PROVIDERS: 'auth:registered-providers',
+    PLAN_LIMITS_INPUTS: 'plan-limits:inputs',
   },
 }))
 
@@ -35,26 +41,40 @@ const mockSet = vi.fn()
 const mockWhere = vi.fn()
 const mockReturning = vi.fn()
 
-vi.mock('@/lib/server/db', () => ({
-  db: {
+const mockExecute = vi.fn(async (..._args: unknown[]) => [])
+
+vi.mock('@/lib/server/db', async (importOriginal) => {
+  const mockDb = {
     query: {
       settings: {
         findFirst: (...args: unknown[]) => mockFindFirst(...args),
       },
     },
     update: (...args: unknown[]) => mockUpdate(...args),
+    execute: (...args: unknown[]) => mockExecute(...args),
     select: () => ({
       from: () => ({
-        limit: () => Promise.resolve([]),
+        where: () => Promise.resolve([]),
+        // A locked read (`.limit(1).for('update')`) sees the row findFirst returns.
+        limit: () =>
+          Object.assign(Promise.resolve([]), {
+            for: async () => {
+              const row = await mockFindFirst()
+              return row ? [row] : []
+            },
+          }),
         orderBy: () => Promise.resolve([]),
       }),
     }),
-  },
-  eq: vi.fn(),
-  settings: { id: 'id' },
-  ssoVerifiedDomain: { id: 'id', createdAt: 'created_at' },
-  identityProvider: { id: 'id', createdAt: 'created_at' },
-}))
+  }
+  return {
+    // Spread the real db module so tables/operators stay current; override only what this suite drives.
+    ...(await importOriginal<typeof import('@/lib/server/db')>()),
+    // The transaction runs on the same mock, so reads and writes share its recorders.
+    db: Object.assign(mockDb, { transaction: (fn: (tx: unknown) => unknown) => fn(mockDb) }),
+    eq: vi.fn(),
+  }
+})
 
 // --- S3 mock ---
 vi.mock('@/lib/server/storage/s3', () => ({
@@ -105,8 +125,13 @@ function makeSettingsRow(overrides: Record<string, unknown> = {}) {
 }
 
 // Import after mocks
-const { getHelpCenterConfig, updateHelpCenterConfig, getTenantSettings } =
-  await import('../settings.service')
+const {
+  getHelpCenterConfig,
+  getHelpCenterMainLanguage,
+  updateHelpCenterConfig,
+  getWorkspaceSettings,
+  updateHelpCenterLocaleChrome,
+} = await import('../settings.service')
 const { DEFAULT_HELP_CENTER_CONFIG, DEFAULT_HELP_CENTER_SEO_CONFIG } =
   await import('../settings.types')
 
@@ -178,6 +203,24 @@ describe('getHelpCenterConfig', () => {
   })
 })
 
+describe('getHelpCenterMainLanguage', () => {
+  it('reads the stored main language', async () => {
+    mockFindFirst.mockResolvedValue(
+      makeSettingsRow({
+        helpCenterConfig: JSON.stringify({ locales: { default: 'de', additional: ['fr'] } }),
+      })
+    )
+
+    expect(await getHelpCenterMainLanguage()).toBe('de')
+  })
+
+  it('gives English when the settings cannot be read', async () => {
+    mockFindFirst.mockRejectedValue(new Error('db down'))
+
+    expect(await getHelpCenterMainLanguage()).toBe('en')
+  })
+})
+
 // ============================================================================
 // updateHelpCenterConfig
 // ============================================================================
@@ -219,7 +262,11 @@ describe('updateHelpCenterConfig', () => {
 
     await updateHelpCenterConfig({ enabled: true })
 
-    expect(mockCacheDel).toHaveBeenCalledWith('settings:tenant')
+    expect(mockCacheDel).toHaveBeenCalledWith(
+      'settings:workspace',
+      'auth:registered-providers',
+      'plan-limits:inputs'
+    )
   })
 
   it('can update nested seo config', async () => {
@@ -231,6 +278,7 @@ describe('updateHelpCenterConfig', () => {
         sitemapEnabled: false,
         structuredDataEnabled: true,
         ogImageKey: null,
+        indexable: true,
       },
     })
 
@@ -240,15 +288,15 @@ describe('updateHelpCenterConfig', () => {
 })
 
 // ============================================================================
-// getTenantSettings includes helpCenterConfig
+// getWorkspaceSettings includes helpCenterConfig
 // ============================================================================
 
-describe('getTenantSettings includes helpCenterConfig', () => {
+describe('getWorkspaceSettings includes helpCenterConfig', () => {
   it('includes default helpCenterConfig when DB column is null', async () => {
     mockCacheGet.mockResolvedValue(null)
     mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
 
-    const result = await getTenantSettings()
+    const result = await getWorkspaceSettings()
 
     expect(result).not.toBeNull()
     expect(result!.helpCenterConfig).toEqual(DEFAULT_HELP_CENTER_CONFIG)
@@ -262,12 +310,47 @@ describe('getTenantSettings includes helpCenterConfig', () => {
     mockCacheGet.mockResolvedValue(null)
     mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: stored }))
 
-    const result = await getTenantSettings()
+    const result = await getWorkspaceSettings()
 
     expect(result).not.toBeNull()
     expect(result!.helpCenterConfig.enabled).toBe(true)
     expect(result!.helpCenterConfig.homepageTitle).toBe('Help')
     // Defaults merged
     expect(result!.helpCenterConfig.seo).toEqual(DEFAULT_HELP_CENTER_SEO_CONFIG)
+  })
+})
+
+// ============================================================================
+// Locales (domains/languages §2)
+// ============================================================================
+
+describe('updateHelpCenterLocaleChrome', () => {
+  it('rejects a locale that is not enabled', async () => {
+    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
+
+    await expect(
+      updateHelpCenterLocaleChrome({ locale: 'de', chrome: { homepageTitle: 'Hallo' } })
+    ).rejects.toThrow(/not enabled/i)
+  })
+
+  it('merges partial chrome updates for an enabled locale', async () => {
+    const stored = JSON.stringify({
+      locales: {
+        default: 'en',
+        additional: ['de'],
+        chrome: {
+          de: { homepageTitle: 'Hallo', homepageDescription: 'x', searchPlaceholder: 'y' },
+        },
+      },
+    })
+    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: stored }))
+
+    const result = await updateHelpCenterLocaleChrome({
+      locale: 'de',
+      chrome: { searchPlaceholder: 'Suchen...' },
+    })
+
+    expect(result.chrome.de.searchPlaceholder).toBe('Suchen...')
+    expect(result.chrome.de.homepageTitle).toBe('Hallo')
   })
 })

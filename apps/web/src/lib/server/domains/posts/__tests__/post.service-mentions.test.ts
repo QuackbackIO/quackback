@@ -8,9 +8,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JSONContent } from '@tiptap/core'
-import type { BoardId, PrincipalId, StatusId } from '@quackback/ids'
+import type { BoardId, PrincipalId, PostStatusId } from '@quackback/ids'
 
-const insertedRows: Record<string, unknown[]> = { posts: [], votes: [], postTags: [] }
+const insertedRows: Record<string, unknown[]> = { posts: [], votes: [], postTagAssignments: [] }
 const subscribeToPost = vi.fn()
 const syncPostMentions = vi.fn().mockResolvedValue(undefined)
 
@@ -29,8 +29,9 @@ let updatePostsFindFirstResult: {
 let updateReturningContentJson: JSONContent | null = null
 let updateReturningTitle = 'Updated title'
 
-vi.mock('@/lib/server/db', async () => {
+vi.mock('@/lib/server/db', async (importOriginal) => {
   const { sql: realSql } = await vi.importActual<typeof import('drizzle-orm')>('drizzle-orm')
+  const { notTestPrincipal } = await importOriginal<typeof import('@/lib/server/db')>()
 
   function chain(label: string) {
     const c: Record<string, unknown> = {}
@@ -49,7 +50,7 @@ vi.mock('@/lib/server/db', async () => {
           {
             id: 'post_new' as unknown,
             boardId: 'board_b' as unknown,
-            statusId: 'status_open' as unknown,
+            statusId: 'post_status_open' as unknown,
             title: inserted.title,
             content: 'Body',
             contentJson: inserted.contentJson,
@@ -65,6 +66,31 @@ vi.mock('@/lib/server/db', async () => {
     })
     return c
   }
+
+  // Used by updatePost inside its transaction. Echoes back a fake "updated post" using the contentJson
+  // captured from the call site via updateReturningContentJson.
+  const update = vi.fn(() => ({
+    set: vi.fn(() => ({
+      where: vi.fn(() => ({
+        returning: vi.fn(async () => [
+          {
+            id: 'post_update' as unknown,
+            boardId: 'board_b' as unknown,
+            statusId: 'post_status_open' as unknown,
+            title: updateReturningTitle,
+            content: 'Body',
+            contentJson: updateReturningContentJson,
+            principalId: 'principal_author' as unknown,
+            ownerPrincipalId: null,
+            voteCount: 1,
+            commentCount: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ]),
+      })),
+    })),
+  }))
 
   return {
     db: {
@@ -85,7 +111,7 @@ vi.mock('@/lib/server/db', async () => {
           }),
         },
         postStatuses: {
-          findFirst: vi.fn().mockResolvedValue({ id: 'status_open', name: 'Open' }),
+          findFirst: vi.fn().mockResolvedValue({ id: 'post_status_open', name: 'Open' }),
         },
         posts: {
           findFirst: vi.fn(async () => updatePostsFindFirstResult),
@@ -96,6 +122,7 @@ vi.mock('@/lib/server/db', async () => {
       },
       transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
         const tx = {
+          update,
           insert: vi.fn((table: { __name?: string }) => {
             const label =
               table === undefined
@@ -133,45 +160,22 @@ vi.mock('@/lib/server/db', async () => {
         return fn(tx)
       }),
       select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn().mockResolvedValue([]) })) })),
-      // Used by updatePost. Echoes back a fake "updated post" using the contentJson
-      // captured from the call site via updateReturningContentJson.
-      update: vi.fn(() => ({
-        set: vi.fn(() => ({
-          where: vi.fn(() => ({
-            returning: vi.fn(async () => [
-              {
-                id: 'post_update' as unknown,
-                boardId: 'board_b' as unknown,
-                statusId: 'status_open' as unknown,
-                title: updateReturningTitle,
-                content: 'Body',
-                contentJson: updateReturningContentJson,
-                principalId: 'principal_author' as unknown,
-                ownerPrincipalId: null,
-                voteCount: 1,
-                commentCount: 0,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-              },
-            ]),
-          })),
-        })),
-      })),
       delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       insert: vi.fn(() => ({ values: vi.fn().mockResolvedValue(undefined) })),
     },
     boards: { id: 'board_id' },
     posts: { __name: 'posts', id: 'post_id' },
     postStatuses: { id: 'status_id' },
-    postTags: { __name: 'postTags' },
+    postTagAssignments: { __name: 'postTagAssignments' },
     tags: { __name: 'tags', id: 'tag_id' },
-    votes: { __name: 'votes' },
+    postVotes: { __name: 'post_votes' },
     principal: { id: 'principal_id' },
     eq: vi.fn(),
     and: vi.fn(),
     inArray: vi.fn(),
     isNull: vi.fn(),
     sql: realSql,
+    notTestPrincipal,
   }
 })
 
@@ -179,6 +183,10 @@ vi.mock('@/lib/server/domains/subscriptions/subscription.service', () => ({
   subscribeToPost: (...args: unknown[]) => subscribeToPost(...args),
 }))
 
+vi.mock('@/lib/server/domains/settings/section-links', async () => {
+  const { allOnPrimary } = await import('@/lib/shared/section-links')
+  return { getSectionOrigins: async () => allOnPrimary('http://localhost:3000') }
+})
 vi.mock('@/lib/server/events/dispatch', () => ({
   dispatchPostCreated: vi.fn(),
   dispatchPostUpdated: vi.fn(),
@@ -196,6 +204,7 @@ vi.mock('@/lib/server/domains/activity/activity.service', () => ({
 vi.mock('@/lib/server/markdown-tiptap', () => ({
   markdownToTiptapJson: vi.fn(() => ({ type: 'doc', content: [] })),
   contentJsonToMarkdown: (_json: unknown, fallback: string) => fallback,
+  projectContentJsonToMarkdown: (_json: unknown, fallback: string) => fallback,
 }))
 
 vi.mock('@/lib/server/content/rehost-images', () => ({
@@ -249,7 +258,7 @@ describe('createPost mention dispatch', () => {
   beforeEach(() => {
     insertedRows.posts.length = 0
     insertedRows.votes.length = 0
-    insertedRows.postTags.length = 0
+    insertedRows.postTagAssignments.length = 0
     subscribeToPost.mockClear()
     syncPostMentions.mockClear()
   })
@@ -264,7 +273,7 @@ describe('createPost mention dispatch', () => {
         title: 'New post',
         content: 'Body',
         contentJson: docWithMention() as unknown as import('@/lib/server/db').TiptapContent,
-        statusId: 'status_open' as unknown as StatusId,
+        statusId: 'post_status_open' as unknown as PostStatusId,
       },
       { principalId: authorPrincipal, email: 'author@example.com', displayName: 'Author' }
     )
@@ -285,6 +294,37 @@ describe('createPost mention dispatch', () => {
     expect(call.actor).toMatchObject({ principalId: authorPrincipal })
   })
 
+  it("names the teammate who wrote a post on a customer's behalf as the mentioner", async () => {
+    const { createPost } = await import('../post.service')
+    const customer = 'principal_customer' as unknown as PrincipalId
+    const teammate = 'principal_teammate' as unknown as PrincipalId
+    await createPost(
+      {
+        boardId: 'board_b' as unknown as BoardId,
+        title: 'Filed for a customer',
+        content: 'Body',
+        contentJson: docWithMention() as unknown as import('@/lib/server/db').TiptapContent,
+        statusId: 'post_status_open' as unknown as PostStatusId,
+      },
+      {
+        principalId: customer,
+        displayName: 'Cass',
+        actor: {
+          principalId: teammate,
+          role: 'admin',
+          principalType: 'user',
+          segmentIds: new Set(),
+        },
+      }
+    )
+
+    expect(syncPostMentions).toHaveBeenCalledTimes(1)
+    const call = syncPostMentions.mock.calls[0][0]
+    // The post (and its event) is the customer's; the text is the teammate's.
+    expect(call.actor).toMatchObject({ principalId: customer })
+    expect(call.mentionerPrincipalId).toBe(teammate)
+  })
+
   it('does NOT call syncPostMentions when contentJson has no mentions', async () => {
     const { createPost } = await import('../post.service')
 
@@ -295,12 +335,30 @@ describe('createPost mention dispatch', () => {
         title: 'No mentions',
         content: 'Body',
         contentJson: docWithoutMention() as unknown as import('@/lib/server/db').TiptapContent,
-        statusId: 'status_open' as unknown as StatusId,
+        statusId: 'post_status_open' as unknown as PostStatusId,
       },
       { principalId: authorPrincipal }
     )
 
     expect(syncPostMentions).not.toHaveBeenCalled()
+  })
+
+  it('a failure telling the people a post mentions never fails the saved post', async () => {
+    syncPostMentions.mockRejectedValueOnce(new Error('settings unavailable'))
+    const { createPost } = await import('../post.service')
+
+    await expect(
+      createPost(
+        {
+          boardId: 'board_b' as unknown as BoardId,
+          title: 'New post',
+          content: 'Body',
+          contentJson: docWithMention() as unknown as import('@/lib/server/db').TiptapContent,
+          statusId: 'post_status_open' as unknown as PostStatusId,
+        },
+        { principalId: 'principal_author' as unknown as PrincipalId }
+      )
+    ).resolves.toMatchObject({ id: 'post_new' })
   })
 })
 
@@ -313,7 +371,7 @@ describe('updatePost mention dispatch', () => {
       content: 'Original body',
       contentJson: null,
       boardId: 'board_b',
-      statusId: 'status_open',
+      statusId: 'post_status_open',
       principalId: 'principal_author',
       ownerPrincipalId: null,
     }
@@ -388,5 +446,19 @@ describe('updatePost mention dispatch', () => {
     )
 
     expect(syncPostMentions).not.toHaveBeenCalled()
+  })
+
+  it('a failure reconciling mentions never fails the saved edit', async () => {
+    updateReturningContentJson = docWithMention()
+    syncPostMentions.mockRejectedValueOnce(new Error('settings unavailable'))
+    const { updatePost } = await import('../post.service')
+
+    await expect(
+      updatePost(
+        'post_update' as unknown as import('@quackback/ids').PostId,
+        { contentJson: docWithMention() as unknown as import('@/lib/server/db').TiptapContent },
+        { principalId: 'principal_actor' as unknown as PrincipalId }
+      )
+    ).resolves.toMatchObject({ id: 'post_update' })
   })
 })

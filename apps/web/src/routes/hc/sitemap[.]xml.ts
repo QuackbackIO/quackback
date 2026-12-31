@@ -1,56 +1,155 @@
 import { createFileRoute } from '@tanstack/react-router'
-import type { SitemapArticle } from '@/lib/shared/help-center-sitemap'
+import { privateWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
+import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
+import type { SitemapArticle, LocaleSitemapEntry } from '@/lib/shared/help-center-sitemap'
 
 export const Route = createFileRoute('/hc/sitemap.xml')({
   server: {
     handlers: {
       GET: async ({ request }) => {
         const [
-          { isFeatureEnabled },
+          { isFeatureEnabled, getHelpCenterConfig },
           { listPublicCategories, listPublicArticles },
-          { buildHelpCenterSitemapUrls },
+          { listPublicCategoriesWithVersionIn, articlesWithVersionIn },
+          { buildHelpCenterSitemapUrls, buildHelpCenterSitemapUrlsMultiLocale },
           { renderSitemap },
+          { getSectionOrigins },
+          { sectionUrl },
         ] = await Promise.all([
           import('@/lib/server/domains/settings/settings.service'),
           import('@/lib/server/domains/help-center/help-center.service'),
+          import('@/lib/server/domains/help-center/help-center-locale.query'),
           import('@/lib/shared/help-center-sitemap'),
           import('@/lib/server/sitemap'),
+          import('@/lib/server/domains/settings/section-links'),
+          import('@/lib/shared/section-links'),
         ])
 
         if (!(await isFeatureEnabled('helpCenter'))) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
+        }
+
+        // A private portal advertises nothing to crawlers, as /sitemap.xml.
+        // No settings row yet (a fresh install): nothing to advertise either.
+        const [{ getPortalConfig }, { NotFoundError }] = await Promise.all([
+          import('@/lib/server/domains/settings/settings.service'),
+          import('@/lib/shared/errors'),
+        ])
+        const portalConfig = await getPortalConfig().catch((err: unknown) => {
+          if (err instanceof NotFoundError) return null
+          throw err
+        })
+        if (!portalConfig || portalConfig.access?.visibility === 'private') {
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
+        }
+
+        const helpCenterConfig = await getHelpCenterConfig()
+
+        // Indexing toggle (domains/languages §1): an operator that turned off
+        // "allow search engines to index" doesn't want a sitemap advertised either.
+        if (helpCenterConfig.seo?.indexable === false) {
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         const url = new URL(request.url)
-        const baseUrl = url.origin
+
+        // The request reaches the app over http behind the TLS proxy, so its
+        // origin is not the public one. Every URL is on the help center's own
+        // host once it has one (the primary domain's sitemap is sent there by
+        // the section host middleware), else on the configured base URL.
+        const origins = await getSectionOrigins()
+        const baseUrl = origins.help
+        const helpUrl = (path: string) => sectionUrl('help', path, origins)
         const pageParam = url.searchParams.get('page')
         const page = pageParam ? parseInt(pageParam, 10) : null
 
-        // Fetch all public categories and published articles
-        const [categories, articleResult] = await Promise.all([
-          listPublicCategories(),
-          listPublicArticles({ limit: 50000 }),
-        ])
+        const additionalLocales = openHelpCenterLocales(helpCenterConfig.locales)
+        const defaultLocale = helpCenterConfig.locales?.default ?? 'en'
 
-        // Map articles to the shape expected by the URL builder.
-        // Service returns Date objects; the builder expects ISO strings.
-        const articles: SitemapArticle[] = articleResult.items.map((a) => ({
-          slug: a.slug,
-          updatedAt: a.updatedAt instanceof Date ? a.updatedAt.toISOString() : String(a.updatedAt),
-          category: { slug: a.category.slug },
-        }))
+        // The sitemap is viewer-less by design: every listPublic* call below
+        // runs with its default ANONYMOUS_ACTOR viewer, so segment-gated
+        // categories and their articles simply never appear (only
+        // segmentIds=[] content is advertised to crawlers).
+        let allUrls
+        if (additionalLocales.length === 0) {
+          // Fetch all public categories and published articles
+          const [categories, articleResult] = await Promise.all([
+            listPublicCategories(),
+            listPublicArticles({ limit: 50000 }),
+          ])
 
-        const allUrls = buildHelpCenterSitemapUrls(baseUrl, categories, articles)
-        const xml = renderSitemap(allUrls, baseUrl, isNaN(page as number) ? null : page)
+          // Map articles to the shape expected by the URL builder.
+          // Service returns Date objects; the builder expects ISO strings.
+          const articles: SitemapArticle[] = articleResult.items.map((a) => ({
+            id: a.id,
+            urlId: a.urlId,
+            slug: a.slug,
+            updatedAt:
+              a.updatedAt instanceof Date ? a.updatedAt.toISOString() : String(a.updatedAt),
+            category: { slug: a.category.slug },
+          }))
+
+          allUrls = buildHelpCenterSitemapUrls(
+            helpUrl,
+            categories.map((c) => ({ id: c.id, urlId: c.urlId, slug: c.slug })),
+            articles,
+            defaultLocale
+          )
+        } else {
+          // Per-locale gating (domains/languages §1/§2): each additional
+          // locale only includes categories/articles that are actually
+          // translated there; the builder cross-links matching entities by id.
+          const perLocale: LocaleSitemapEntry[] = []
+          const languages = { main: defaultLocale, additional: additionalLocales }
+          // An article is listed wherever its own page is canonical, even when
+          // its collection's page is canonical in another language. The
+          // articles load once; each language adds one translations query.
+          const { items: allArticles } = await listPublicArticles({ limit: 50000 })
+          for (const locale of [defaultLocale, ...additionalLocales]) {
+            const [categories, articles] = await Promise.all([
+              listPublicCategoriesWithVersionIn(locale, languages),
+              articlesWithVersionIn(allArticles, locale, languages),
+            ])
+            perLocale.push({
+              locale,
+              categories: categories.map((c) => ({ id: c.id, urlId: c.urlId, slug: c.slug })),
+              articles: articles.map((a) => ({
+                id: a.id,
+                urlId: a.urlId,
+                slug: a.slug,
+                updatedAt:
+                  a.updatedAt instanceof Date ? a.updatedAt.toISOString() : String(a.updatedAt),
+                category: { slug: a.category.slug },
+              })),
+            })
+          }
+          allUrls = buildHelpCenterSitemapUrlsMultiLocale(helpUrl, defaultLocale, perLocale)
+        }
+
+        // A sitemap index points at this sitemap's own pages, under /hc.
+        const xml = renderSitemap(allUrls, `${baseUrl}/hc`, isNaN(page as number) ? null : page)
 
         if (!xml) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         return new Response(xml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
+            // Per-workspace content on a path every workspace shares.
+            ...privateWorkspaceCacheHeaders(3600),
           },
         })
       },

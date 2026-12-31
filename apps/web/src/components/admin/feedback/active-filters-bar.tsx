@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useMemo, useState } from 'react'
 import { toggleItem } from '@/components/shared/filter-utils'
 import {
@@ -11,20 +12,23 @@ import {
   ChatBubbleOvalLeftIcon,
   Square2StackIcon,
   TrashIcon,
-  PlusIcon,
   ChevronRightIcon,
 } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
+import { formatCalendarDate } from '@/lib/shared/utils/date'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { FilterChip, type FilterOption } from '@/components/shared/filter-chip'
+import { FilterAddButton, FilterChip, type FilterOption } from '@/components/shared/filter-chip'
 import {
   VOTE_THRESHOLDS,
   DATE_PRESETS,
   getDateFromDaysAgo,
+  DATE_PRESET_LABELS,
+  MIN_COMMENTS_LABEL,
+  MIN_VOTES_LABEL,
 } from '@/components/shared/filter-presets'
 import { CircleIcon, MenuButton } from '@/components/shared/filter-menu'
 import type { InboxFilters } from './use-inbox-filters'
-import type { Board, Tag as TagType, PostStatusEntity } from '@/lib/shared/db-types'
+import type { Board, PostTag as TagType, PostStatusEntity } from '@/lib/shared/db-types'
 import type { TeamMember } from '@/lib/shared/types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
 
@@ -60,9 +64,6 @@ interface ActiveFiltersBarProps {
   statuses: PostStatusEntity[]
   members: TeamMember[]
   segments?: SegmentListItem[]
-  onToggleStatus: (slug: string) => void
-  onToggleBoard: (id: string) => void
-  onToggleSegment?: (id: string) => void
 }
 
 type FilterCategory =
@@ -79,28 +80,73 @@ type FilterCategory =
 
 type IconComponent = React.ComponentType<{ className?: string }>
 
-const FILTER_CATEGORIES: { key: FilterCategory; label: string; icon: IconComponent }[] = [
-  { key: 'status', label: 'Status', icon: CircleIcon },
-  { key: 'board', label: 'Board', icon: Squares2X2Icon },
-  { key: 'tags', label: 'Tag', icon: TagIcon },
-  { key: 'segment', label: 'Segment', icon: UserGroupIcon },
-  { key: 'owner', label: 'Assigned to', icon: UserIcon },
-  { key: 'date', label: 'Created date', icon: CalendarIcon },
-  { key: 'votes', label: 'Vote count', icon: ArrowTrendingUpIcon },
-  { key: 'comments', label: 'Comment count', icon: ChatBubbleOvalLeftIcon },
-  { key: 'response', label: 'Team response', icon: ChatBubbleLeftRightIcon },
-  { key: 'duplicates', label: 'Has duplicates', icon: Square2StackIcon },
-]
+const FILTER_CATEGORIES: { key: FilterCategory; label: MessageDescriptor; icon: IconComponent }[] =
+  [
+    {
+      key: 'status',
+      label: { id: 'admin.feedback.activeFilters.category.status', defaultMessage: 'Status' },
+      icon: CircleIcon,
+    },
+    {
+      key: 'board',
+      label: { id: 'admin.feedback.activeFilters.category.board', defaultMessage: 'Board' },
+      icon: Squares2X2Icon,
+    },
+    {
+      key: 'tags',
+      label: { id: 'admin.feedback.activeFilters.category.tags', defaultMessage: 'Tag' },
+      icon: TagIcon,
+    },
+    {
+      key: 'segment',
+      label: { id: 'admin.feedback.activeFilters.category.segment', defaultMessage: 'Segment' },
+      icon: UserGroupIcon,
+    },
+    {
+      key: 'owner',
+      label: { id: 'admin.feedback.activeFilters.category.owner', defaultMessage: 'Assigned to' },
+      icon: UserIcon,
+    },
+    {
+      key: 'date',
+      label: { id: 'admin.feedback.activeFilters.category.date', defaultMessage: 'Created date' },
+      icon: CalendarIcon,
+    },
+    {
+      key: 'votes',
+      label: { id: 'admin.feedback.activeFilters.category.votes', defaultMessage: 'Vote count' },
+      icon: ArrowTrendingUpIcon,
+    },
+    {
+      key: 'comments',
+      label: {
+        id: 'admin.feedback.activeFilters.category.comments',
+        defaultMessage: 'Comment count',
+      },
+      icon: ChatBubbleOvalLeftIcon,
+    },
+    {
+      key: 'response',
+      label: {
+        id: 'admin.feedback.activeFilters.category.response',
+        defaultMessage: 'Team response',
+      },
+      icon: ChatBubbleLeftRightIcon,
+    },
+    {
+      key: 'duplicates',
+      label: {
+        id: 'admin.feedback.activeFilters.category.duplicates',
+        defaultMessage: 'Has duplicates',
+      },
+      icon: Square2StackIcon,
+    },
+  ]
 
-const COMMENT_THRESHOLDS = [
-  { value: 1, label: '1+ comments' },
-  { value: 5, label: '5+ comments' },
-  { value: 10, label: '10+ comments' },
-  { value: 25, label: '25+ comments' },
-  { value: 50, label: '50+ comments' },
-]
+const COMMENT_THRESHOLDS = [1, 5, 10, 25, 50].map((value) => ({ value }))
 
-function AddFilterButton({
+/** The Filter control that opens the category menu; lives in the list toolbar. */
+export function AddFilterButton({
   filters,
   boards,
   tags,
@@ -123,6 +169,7 @@ function AddFilterButton({
   onToggleSegment?: (id: string) => void
   onFiltersChange: (updates: Partial<InboxFilters>) => void
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState<FilterCategory | null>(null)
 
@@ -188,20 +235,7 @@ function AddFilterButton({
       }}
     >
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            'inline-flex items-center gap-1 px-2 py-0.5',
-            'rounded-full text-xs',
-            'border border-dashed border-border/50',
-            'text-muted-foreground hover:text-foreground',
-            'hover:border-border hover:bg-muted/30',
-            'transition-colors'
-          )}
-        >
-          <PlusIcon className="h-3 w-3" />
-          Add filter
-        </button>
+        <FilterAddButton />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-48 p-0">
         {activeCategory === null ? (
@@ -226,15 +260,17 @@ function AddFilterButton({
                   }}
                   className={cn(
                     'w-full flex items-center justify-between gap-2 px-2.5 py-1.5',
-                    'text-xs text-left',
+                    'text-[13px] text-start',
                     'hover:bg-muted/50 transition-colors'
                   )}
                 >
                   <span className="flex items-center gap-2">
-                    <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-                    {category.label}
+                    <Icon className="size-4 text-muted-foreground" />
+                    {intl.formatMessage(category.label)}
                   </span>
-                  {!isDirect && <ChevronRightIcon className="h-3 w-3 text-muted-foreground" />}
+                  {!isDirect && (
+                    <ChevronRightIcon className="rtl:-scale-x-100 h-3 w-3 text-muted-foreground" />
+                  )}
                 </button>
               )
             })}
@@ -244,10 +280,10 @@ function AddFilterButton({
             <button
               type="button"
               onClick={() => setActiveCategory(null)}
-              className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] text-muted-foreground hover:text-foreground border-b border-border/50"
+              className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
-              Back
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
+              <FormattedMessage id="admin.feedback.activeFilters.back" defaultMessage="Back" />
             </button>
             <div className="max-h-[250px] overflow-y-auto py-1">
               {activeCategory === 'status' &&
@@ -292,7 +328,10 @@ function AddFilterButton({
                     onClick={() => handleSelectOwner('unassigned')}
                     className="text-muted-foreground"
                   >
-                    Unassigned
+                    <FormattedMessage
+                      id="admin.feedback.activeFilters.unassigned"
+                      defaultMessage="Unassigned"
+                    />
                   </MenuButton>
                   {members.map((member) => (
                     <MenuButton key={member.id} onClick={() => handleSelectOwner(member.id)}>
@@ -305,7 +344,7 @@ function AddFilterButton({
               {activeCategory === 'date' &&
                 DATE_PRESETS.map((preset) => (
                   <MenuButton key={preset.value} onClick={() => handleSelectDate(preset.daysAgo)}>
-                    {preset.label}
+                    {intl.formatMessage(DATE_PRESET_LABELS[preset.value])}
                   </MenuButton>
                 ))}
 
@@ -315,7 +354,7 @@ function AddFilterButton({
                     key={threshold.value}
                     onClick={() => handleSelectThreshold('minVotes', threshold.value)}
                   >
-                    {threshold.label}
+                    {intl.formatMessage(MIN_VOTES_LABEL, { count: threshold.value })}
                   </MenuButton>
                 ))}
 
@@ -325,17 +364,23 @@ function AddFilterButton({
                     key={threshold.value}
                     onClick={() => handleSelectThreshold('minComments', threshold.value)}
                   >
-                    {threshold.label}
+                    {intl.formatMessage(MIN_COMMENTS_LABEL, { count: threshold.value })}
                   </MenuButton>
                 ))}
 
               {activeCategory === 'response' && (
                 <>
                   <MenuButton onClick={() => handleSelectResponse('responded')}>
-                    Responded
+                    <FormattedMessage
+                      id="admin.feedback.activeFilters.responded"
+                      defaultMessage="Responded"
+                    />
                   </MenuButton>
                   <MenuButton onClick={() => handleSelectResponse('unresponded')}>
-                    Unresponded
+                    <FormattedMessage
+                      id="admin.feedback.activeFilters.unresponded"
+                      defaultMessage="Unresponded"
+                    />
                   </MenuButton>
                 </>
               )}
@@ -364,13 +409,9 @@ function getFilterIcon(type: ActiveFilter['type']): IconComponent {
   return icons[type]
 }
 
+/** A date filter ("2026-10-01") as the calendar day it names, for every viewer. */
 function formatDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr)
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  } catch {
-    return dateStr
-  }
+  return formatCalendarDate(dateStr) ?? dateStr
 }
 
 function computeActiveFilters(
@@ -380,7 +421,8 @@ function computeActiveFilters(
   statuses: PostStatusEntity[],
   members: TeamMember[],
   segments: SegmentListItem[] | undefined,
-  onFiltersChange: (updates: Partial<InboxFilters>) => void
+  onFiltersChange: (updates: Partial<InboxFilters>) => void,
+  intl: IntlShape
 ): ActiveFilter[] {
   const result: ActiveFilter[] = []
 
@@ -399,8 +441,23 @@ function computeActiveFilters(
     label: t.name,
   }))
   const ownerOptions: FilterOption[] = [
-    { id: 'unassigned', label: 'Unassigned' },
-    ...members.map((m) => ({ id: m.id, label: m.name || m.email || 'Unnamed' })),
+    {
+      id: 'unassigned',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.unassigned',
+        defaultMessage: 'Unassigned',
+      }),
+    },
+    ...members.map((m) => ({
+      id: m.id,
+      label:
+        m.name ||
+        m.email ||
+        intl.formatMessage({
+          id: 'admin.feedback.activeFilters.unnamed',
+          defaultMessage: 'Unnamed',
+        }),
+    })),
   ]
 
   // Status filters
@@ -411,7 +468,10 @@ function computeActiveFilters(
         result.push({
           key: `status-${slug}`,
           type: 'status',
-          label: 'Status:',
+          label: intl.formatMessage({
+            id: 'admin.feedback.activeFilters.chip.status',
+            defaultMessage: 'Status:',
+          }),
           value: status.name,
           valueId: slug,
           color: status.color,
@@ -441,7 +501,10 @@ function computeActiveFilters(
         result.push({
           key: `board-${id}`,
           type: 'board',
-          label: 'Board:',
+          label: intl.formatMessage({
+            id: 'admin.feedback.activeFilters.chip.board',
+            defaultMessage: 'Board:',
+          }),
           value: board.name,
           valueId: id,
           options: boardOptions,
@@ -476,7 +539,10 @@ function computeActiveFilters(
           result.push({
             key: `tag-${id}`,
             type: 'tags',
-            label: 'Tag:',
+            label: intl.formatMessage({
+              id: 'admin.feedback.activeFilters.chip.tag',
+              defaultMessage: 'Tag:',
+            }),
             value: tag.name,
             valueId: id,
             options: tagOptions,
@@ -496,7 +562,10 @@ function computeActiveFilters(
       result.push({
         key: 'tags-combined',
         type: 'tags',
-        label: 'Tags:',
+        label: intl.formatMessage({
+          id: 'admin.feedback.activeFilters.chip.tags',
+          defaultMessage: 'Tags:',
+        }),
         value: `${tagNames.slice(0, 2).join(', ')} +${tagNames.length - 2}`,
         valueId: 'combined',
         onRemove: () => onFiltersChange({ tags: undefined }),
@@ -518,7 +587,10 @@ function computeActiveFilters(
         result.push({
           key: `segment-${id}`,
           type: 'segment',
-          label: 'Segment:',
+          label: intl.formatMessage({
+            id: 'admin.feedback.activeFilters.chip.segment',
+            defaultMessage: 'Segment:',
+          }),
           value: segment.name,
           valueId: id,
           color: segment.color,
@@ -540,13 +612,23 @@ function computeActiveFilters(
   if (filters.owner) {
     const ownerName =
       filters.owner === 'unassigned'
-        ? 'Unassigned'
-        : members.find((m) => m.id === filters.owner)?.name || 'Unknown'
+        ? intl.formatMessage({
+            id: 'admin.feedback.activeFilters.unassigned',
+            defaultMessage: 'Unassigned',
+          })
+        : members.find((m) => m.id === filters.owner)?.name ||
+          intl.formatMessage({
+            id: 'admin.feedback.activeFilters.unknown',
+            defaultMessage: 'Unknown',
+          })
 
     result.push({
       key: 'owner',
       type: 'owner',
-      label: 'Assigned:',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.chip.assigned',
+        defaultMessage: 'Assigned:',
+      }),
       value: ownerName,
       valueId: filters.owner,
       options: ownerOptions,
@@ -558,7 +640,7 @@ function computeActiveFilters(
   // Date range - dropdown with presets
   const dateOptions: FilterOption[] = DATE_PRESETS.map((p) => ({
     id: p.value,
-    label: p.label,
+    label: intl.formatMessage(DATE_PRESET_LABELS[p.value]),
   }))
 
   if (filters.dateFrom) {
@@ -570,8 +652,13 @@ function computeActiveFilters(
     result.push({
       key: 'date',
       type: 'date',
-      label: 'Date:',
-      value: matchedPreset ? matchedPreset.label : formatDate(filters.dateFrom),
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.chip.date',
+        defaultMessage: 'Date:',
+      }),
+      value: matchedPreset
+        ? intl.formatMessage(DATE_PRESET_LABELS[matchedPreset.value])
+        : formatDate(filters.dateFrom),
       valueId: matchedPreset?.value || filters.dateFrom,
       options: dateOptions,
       onChange: (presetId) => {
@@ -588,19 +675,36 @@ function computeActiveFilters(
   const thresholdFilters: Array<{
     key: 'minVotes' | 'minComments'
     label: string
-    thresholds: ReadonlyArray<{ value: number; label: string }>
+    thresholds: ReadonlyArray<{ value: number }>
+    words: MessageDescriptor
   }> = [
-    { key: 'minVotes', label: 'Min votes:', thresholds: VOTE_THRESHOLDS },
-    { key: 'minComments', label: 'Min comments:', thresholds: COMMENT_THRESHOLDS },
+    {
+      key: 'minVotes',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.chip.minVotes',
+        defaultMessage: 'Min votes:',
+      }),
+      thresholds: VOTE_THRESHOLDS,
+      words: MIN_VOTES_LABEL,
+    },
+    {
+      key: 'minComments',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.chip.minComments',
+        defaultMessage: 'Min comments:',
+      }),
+      thresholds: COMMENT_THRESHOLDS,
+      words: MIN_COMMENTS_LABEL,
+    },
   ]
 
-  for (const { key, label, thresholds } of thresholdFilters) {
+  for (const { key, label, thresholds, words } of thresholdFilters) {
     const current = filters[key]
     if (!current) continue
 
     const options: FilterOption[] = thresholds.map((t) => ({
       id: t.value.toString(),
-      label: t.label,
+      label: intl.formatMessage(words, { count: t.value }),
     }))
     const matched = thresholds.find((t) => t.value === current)
 
@@ -608,7 +712,7 @@ function computeActiveFilters(
       key,
       type: key,
       label,
-      value: matched ? matched.label : `${current}+`,
+      value: matched ? intl.formatMessage(words, { count: matched.value }) : `${current}+`,
       valueId: current.toString(),
       options,
       onChange: (newValue) => onFiltersChange({ [key]: parseInt(newValue, 10) }),
@@ -618,16 +722,31 @@ function computeActiveFilters(
 
   // Response filter
   const respondedOptions: FilterOption[] = [
-    { id: 'responded', label: 'Responded' },
-    { id: 'unresponded', label: 'Unresponded' },
+    {
+      id: 'responded',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.responded',
+        defaultMessage: 'Responded',
+      }),
+    },
+    {
+      id: 'unresponded',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.unresponded',
+        defaultMessage: 'Unresponded',
+      }),
+    },
   ]
 
   if (filters.responded && filters.responded !== 'all') {
     result.push({
       key: 'responded',
       type: 'responded',
-      label: 'Team response:',
-      value: filters.responded === 'responded' ? 'Responded' : 'Unresponded',
+      label: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.chip.response',
+        defaultMessage: 'Team response:',
+      }),
+      value: (filters.responded === 'responded' ? respondedOptions[0] : respondedOptions[1]).label,
       valueId: filters.responded,
       options: respondedOptions,
       onChange: (newValue) =>
@@ -642,7 +761,10 @@ function computeActiveFilters(
       key: 'hasDuplicates',
       type: 'hasDuplicates',
       label: '',
-      value: 'Has duplicates',
+      value: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.hasDuplicates',
+        defaultMessage: 'Has duplicates',
+      }),
       valueId: 'hasDuplicates',
       onRemove: () => onFiltersChange({ hasDuplicates: undefined }),
     })
@@ -654,7 +776,10 @@ function computeActiveFilters(
       key: 'deleted',
       type: 'deleted',
       label: '',
-      value: 'Deleted posts',
+      value: intl.formatMessage({
+        id: 'admin.feedback.activeFilters.deletedPosts',
+        defaultMessage: 'Deleted posts',
+      }),
       valueId: 'deleted',
       onRemove: () => onFiltersChange({ showDeleted: undefined }),
     })
@@ -672,47 +797,54 @@ export function ActiveFiltersBar({
   statuses,
   members,
   segments,
-  onToggleStatus,
-  onToggleBoard,
-  onToggleSegment,
 }: ActiveFiltersBarProps) {
+  const intl = useIntl()
   const activeFilters = useMemo(
-    () => computeActiveFilters(filters, boards, tags, statuses, members, segments, onFiltersChange),
-    [filters, boards, tags, statuses, members, segments, onFiltersChange]
+    () =>
+      computeActiveFilters(
+        filters,
+        boards,
+        tags,
+        statuses,
+        members,
+        segments,
+        onFiltersChange,
+        intl
+      ),
+    [filters, boards, tags, statuses, members, segments, onFiltersChange, intl]
   )
 
+  if (activeFilters.length === 0) return null
+
   return (
-    <div className="bg-card/50" role="region" aria-label="Active filters">
+    <div
+      className="mt-2 bg-card/50"
+      role="region"
+      aria-label={intl.formatMessage({
+        id: 'admin.feedback.activeFilters.activeFilters',
+        defaultMessage: 'Active filters',
+      })}
+    >
       <div className="flex flex-wrap gap-1 items-center">
         {activeFilters.map(({ key, type, ...filterProps }) => (
           <FilterChip key={key} icon={getFilterIcon(type)} {...filterProps} />
         ))}
-
-        <AddFilterButton
-          filters={filters}
-          boards={boards}
-          tags={tags}
-          statuses={statuses}
-          members={members}
-          segments={segments}
-          onToggleStatus={onToggleStatus}
-          onToggleBoard={onToggleBoard}
-          onToggleSegment={onToggleSegment}
-          onFiltersChange={onFiltersChange}
-        />
 
         {activeFilters.length > 1 && (
           <button
             type="button"
             onClick={onClearAll}
             className={cn(
-              'text-[11px] text-muted-foreground hover:text-foreground',
+              'text-[13px] text-muted-foreground hover:text-foreground',
               'px-1.5 py-0.5 rounded',
               'hover:bg-muted/50',
               'transition-colors'
             )}
           >
-            Clear all
+            <FormattedMessage
+              id="admin.feedback.activeFilters.clearAll"
+              defaultMessage="Clear all"
+            />
           </button>
         )}
       </div>

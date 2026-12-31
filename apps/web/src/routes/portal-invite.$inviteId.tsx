@@ -14,7 +14,8 @@
  *   4. Accepted → redirect to / (portal gate now sees the accepted invite).
  *   5. Any other status → return it so the component renders a message.
  */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { WorkspacePageMark } from '@/components/auth/quackback-page-mark'
+import { createFileRoute, isRedirect, redirect } from '@tanstack/react-router'
 import {
   acceptPortalInviteFn,
   type AcceptPortalInviteResult,
@@ -49,10 +50,9 @@ export const Route = createFileRoute('/portal-invite/$inviteId')({
 
       return result
     } catch (err) {
-      // Re-throw redirects so TanStack Router handles them.
-      if (err && typeof err === 'object' && 'isRedirect' in err) {
-        throw err
-      }
+      // Re-throw redirects so TanStack Router handles them. A redirect is a
+      // `Response` carrying `options`, so only the router's own check knows one.
+      if (isRedirect(err)) throw err
 
       const message = err instanceof Error ? err.message : ''
 
@@ -161,10 +161,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/logo.png" alt="" className="h-6 w-6 rounded" />
-          <span className="text-sm font-medium text-muted-foreground">Quackback</span>
-        </div>
+        <WorkspacePageMark />
         {children}
       </div>
     </div>

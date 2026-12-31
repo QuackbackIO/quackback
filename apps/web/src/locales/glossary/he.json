@@ -1,0 +1,967 @@
+[
+  {
+    "en": "Feedback",
+    "he": "משוב",
+    "note": "Product area and tab name. A single piece is 'פריט משוב'. Never 'הערה' (that is Note). (plural: פריטי משוב; g: m)"
+  },
+  {
+    "en": "Post",
+    "he": "פוסט",
+    "note": "A feedback post (noun). To post = לפרסם; the button is 'פרסום'. (plural: פוסטים; g: m)"
+  },
+  {
+    "en": "Board",
+    "he": "לוח",
+    "note": "Feedback board. Distinct from Category (קטגוריה) and Collection (אוסף). (plural: לוחות; g: m)"
+  },
+  {
+    "en": "Category",
+    "he": "קטגוריה",
+    "note": "Generic category, integration catalogue categories. (plural: קטגוריות; g: f)"
+  },
+  {
+    "en": "Roadmap",
+    "he": "מפת דרכים",
+    "note": "With article: מפת הדרכים. (plural: מפות דרכים; g: f)"
+  },
+  {
+    "en": "Changelog",
+    "he": "יומן שינויים",
+    "note": "Same in admin and portal (test enforced). With article: יומן השינויים. Must differ from What's new. (plural: יומני שינויים; g: m)"
+  },
+  {
+    "en": "What's new",
+    "he": "מה חדש",
+    "note": "Help menu item only. Never use it for the changelog."
+  },
+  {
+    "en": "Changelog entry",
+    "he": "עדכון",
+    "note": "An entry in the changelog. 'New entry' = עדכון חדש. (plural: עדכונים; g: m)"
+  },
+  {
+    "en": "Vote / Upvote",
+    "he": "הצבעה",
+    "note": "Both Vote and Upvote. Verb: להצביע. 'Upvoted' (tab) = הצבעתי / הצבעות שלי by context. (plural: הצבעות; g: f)"
+  },
+  {
+    "en": "Voter",
+    "he": "מצביע",
+    "note": "(plural: מצביעים; g: m)"
+  },
+  {
+    "en": "Comment",
+    "he": "תגובה",
+    "note": "On posts and changelog. Distinct from Reply (תשובה). (plural: תגובות; g: f)"
+  },
+  {
+    "en": "Reply",
+    "he": "תשובה",
+    "note": "In conversations and tickets. Verb: להשיב. Button: השבה. (plural: תשובות; g: f)"
+  },
+  {
+    "en": "Note / Internal note",
+    "he": "הערה",
+    "note": "Internal note = הערה פנימית. (plural: הערות; g: f)"
+  },
+  {
+    "en": "Mention",
+    "he": "אזכור",
+    "note": "Verb: להזכיר. 'mentioned you' = הזכיר אתכם, or a noun phrase: אזכור חדש מאת {name}. (plural: אזכורים; g: m)"
+  },
+  {
+    "en": "Merge",
+    "he": "מיזוג",
+    "note": "Verb: למזג. Merged = מוזג / מוזגה (agree). (plural: מיזוגים; g: m)"
+  },
+  {
+    "en": "Duplicate",
+    "he": "כפילות",
+    "note": "Noun. Adjective: כפול. Action 'Duplicate' (copy an item) = שכפול. (plural: כפילויות; g: f)"
+  },
+  {
+    "en": "Moderation",
+    "he": "בקרת תוכן",
+    "note": "Pending moderation = ממתין לבקרה. (g: f)"
+  },
+  {
+    "en": "Approve",
+    "he": "אישור",
+    "note": "Button. Approved = אושר / אושרה. (g: m)"
+  },
+  {
+    "en": "Reject",
+    "he": "פסילה",
+    "note": "Moderation. Rejected = נפסל / נפסלה. Not דחייה (that is Snooze). (g: f)"
+  },
+  {
+    "en": "Dismiss",
+    "he": "התעלמות",
+    "note": "Dismiss a suggestion. Dismiss a banner or notice = סגירה. (g: f)"
+  },
+  {
+    "en": "Decline",
+    "he": "סירוב",
+    "note": "Declining an invitation or request. (g: m)"
+  },
+  {
+    "en": "Pin",
+    "he": "הצמדה",
+    "note": "Pinned = מוצמד. (g: f)"
+  },
+  {
+    "en": "Archive",
+    "he": "העברה לארכיון",
+    "note": "Button. The place: ארכיון. Archived = בארכיון. (g: f)"
+  },
+  {
+    "en": "Draft",
+    "he": "טיוטה",
+    "note": "(plural: טיוטות; g: f)"
+  },
+  {
+    "en": "Publish",
+    "he": "פרסום",
+    "note": "Button. Verb: לפרסם. State label Published = פורסם / פורסמה (agree), never מפורסם. Unpublish = ביטול פרסום. (g: m)"
+  },
+  {
+    "en": "Schedule",
+    "he": "תזמון",
+    "note": "Scheduled = מתוזמן / מתוזמנת. (g: m)"
+  },
+  {
+    "en": "Idea",
+    "he": "רעיון",
+    "note": "(plural: רעיונות; g: m)"
+  },
+  {
+    "en": "Feature request",
+    "he": "בקשת פיצ׳ר",
+    "note": "Feature alone = פיצ׳ר; in plan copy 'feature' = תכונה is also fine. (plural: בקשות פיצ׳רים; g: f)"
+  },
+  {
+    "en": "Bug",
+    "he": "באג",
+    "note": "(plural: באגים; g: m)"
+  },
+  {
+    "en": "Help center",
+    "he": "מרכז העזרה",
+    "note": "Always with the article. (g: m)"
+  },
+  {
+    "en": "Knowledge base",
+    "he": "מאגר הידע",
+    "note": "(g: m)"
+  },
+  {
+    "en": "Knowledge",
+    "he": "ידע",
+    "note": "AI agent tab and knowledge sources (מקורות ידע). (g: m)"
+  },
+  {
+    "en": "Article",
+    "he": "מאמר",
+    "note": "(plural: מאמרים; g: m)"
+  },
+  {
+    "en": "Collection",
+    "he": "אוסף",
+    "note": "Help center collection. (plural: אוספים; g: m)"
+  },
+  {
+    "en": "Group",
+    "he": "קבוצה",
+    "note": "Component and monitor groups, generic grouping. (plural: קבוצות; g: f)"
+  },
+  {
+    "en": "Support",
+    "he": "תמיכה",
+    "note": "Also the Support module name. (g: f)"
+  },
+  {
+    "en": "Inbox",
+    "he": "דואר נכנס",
+    "note": "Label and nav. In running text 'תיבת הדואר הנכנס' (f) is fine. (g: m)"
+  },
+  {
+    "en": "Conversation",
+    "he": "שיחה",
+    "note": "(plural: שיחות; g: f)"
+  },
+  {
+    "en": "Ticket",
+    "he": "פנייה",
+    "note": "Not כרטיס (that is a UI card). (plural: פניות; g: f)"
+  },
+  {
+    "en": "Request",
+    "he": "בקשה",
+    "note": "A customer's request in general. (plural: בקשות; g: f)"
+  },
+  {
+    "en": "Teammate",
+    "he": "חבר צוות",
+    "note": "A person on the workspace's team. Not the AI agent. (plural: חברי צוות; g: m)"
+  },
+  {
+    "en": "Team",
+    "he": "צוות",
+    "note": "(plural: צוותים; g: m)"
+  },
+  {
+    "en": "Member",
+    "he": "חבר",
+    "note": "Member of a team or workspace. Member role = חבר. (plural: חברים; g: m)"
+  },
+  {
+    "en": "Human agent",
+    "he": "נציג",
+    "note": "A person answering support (talk to a human, hand off to a person). Never סוכן. (plural: נציגים; g: m)"
+  },
+  {
+    "en": "Workspace",
+    "he": "סביבת עבודה",
+    "note": "With article: סביבת העבודה. (plural: סביבות עבודה; g: f)"
+  },
+  {
+    "en": "Customer",
+    "he": "לקוח",
+    "note": "(plural: לקוחות; g: m)"
+  },
+  {
+    "en": "Visitor",
+    "he": "מבקר",
+    "note": "Anonymous person on the site, portal or Messenger. (plural: מבקרים; g: m)"
+  },
+  {
+    "en": "Lead",
+    "he": "ליד",
+    "note": "(plural: לידים; g: m)"
+  },
+  {
+    "en": "User",
+    "he": "משתמש",
+    "note": "(plural: משתמשים; g: m)"
+  },
+  {
+    "en": "Contact",
+    "he": "איש קשר",
+    "note": "Noun. 'Contact us' as a menu item or button = יצירת קשר; in a sentence = צרו קשר. 'Contact support' label = פנייה לתמיכה. (plural: אנשי קשר; g: m)"
+  },
+  {
+    "en": "People",
+    "he": "אנשים",
+    "note": "Admin area name. (g: m)"
+  },
+  {
+    "en": "Person",
+    "he": "אדם",
+    "note": "(plural: אנשים; g: m)"
+  },
+  {
+    "en": "Company",
+    "he": "חברה",
+    "note": "Customer company. (plural: חברות; g: f)"
+  },
+  {
+    "en": "Segment",
+    "he": "פלח",
+    "note": "(plural: פלחים; g: m)"
+  },
+  {
+    "en": "Audience",
+    "he": "קהל",
+    "note": "(plural: קהלים; g: m)"
+  },
+  {
+    "en": "Tag",
+    "he": "תגית",
+    "note": "Distinct from Label (תווית). (plural: תגיות; g: f)"
+  },
+  {
+    "en": "Label",
+    "he": "תווית",
+    "note": "(plural: תוויות; g: f)"
+  },
+  {
+    "en": "Attribute",
+    "he": "מאפיין",
+    "note": "Conversation, person and company attributes. (plural: מאפיינים; g: m)"
+  },
+  {
+    "en": "Property",
+    "he": "תכונה",
+    "note": "(plural: תכונות; g: f)"
+  },
+  {
+    "en": "Field",
+    "he": "שדה",
+    "note": "Custom field = שדה מותאם אישית. (plural: שדות; g: m)"
+  },
+  {
+    "en": "Status",
+    "he": "סטטוס",
+    "note": "Post, conversation and service status. (plural: סטטוסים; g: m)"
+  },
+  {
+    "en": "Status page",
+    "he": "דף סטטוס",
+    "note": "With article: דף הסטטוס. (plural: דפי סטטוס; g: m)"
+  },
+  {
+    "en": "Open (state)",
+    "he": "פתוח",
+    "note": "Agree with the noun: conversation/ticket פתוחה, post פתוח, plural פתוחות / פתוחים."
+  },
+  {
+    "en": "Closed",
+    "he": "סגור",
+    "note": "Agree: סגורה / סגור. Distinct from Resolved."
+  },
+  {
+    "en": "Resolved",
+    "he": "נפתר",
+    "note": "Agree: conversation נפתרה, incident נפתרה."
+  },
+  {
+    "en": "Pending",
+    "he": "ממתין",
+    "note": "Agree: ממתינה / ממתין. Pending invite = הזמנה ממתינה."
+  },
+  {
+    "en": "Snooze",
+    "he": "דחייה",
+    "note": "Button. Snooze until = דחייה עד. Snoozed = נדחתה / נדחו. Only for snooze. (g: f)"
+  },
+  {
+    "en": "Pause",
+    "he": "השהיה",
+    "note": "Paused = מושהה. Resume = חידוש. (g: f)"
+  },
+  {
+    "en": "Live (running)",
+    "he": "פעיל",
+    "note": "Agree: פעיל / פעילה. Live status = סטטוס בזמן אמת."
+  },
+  {
+    "en": "Spam",
+    "he": "ספאם",
+    "note": "(g: m)"
+  },
+  {
+    "en": "Unread",
+    "he": "לא נקרא",
+    "note": "Agree: לא נקראה / לא נקראו."
+  },
+  {
+    "en": "Priority",
+    "he": "עדיפות",
+    "note": "Low / Medium / High / Urgent = נמוכה / בינונית / גבוהה / דחופה. (plural: עדיפויות; g: f)"
+  },
+  {
+    "en": "Assign",
+    "he": "הקצאה",
+    "note": "Verb: להקצות. Assigned to me = מוקצות אליי. (g: f)"
+  },
+  {
+    "en": "Assignee",
+    "he": "אחראי",
+    "note": "The person a conversation or ticket is assigned to. (plural: אחראים; g: m)"
+  },
+  {
+    "en": "Unassigned",
+    "he": "לא מוקצה",
+    "note": "Agree: לא מוקצית / לא מוקצה."
+  },
+  {
+    "en": "Owner",
+    "he": "בעלים",
+    "note": "Workspace owner role and post owner. Never אחראי. (plural: בעלים; g: m)"
+  },
+  {
+    "en": "Admin",
+    "he": "מנהל",
+    "note": "Role. The admin app as a place = ממשק הניהול. (plural: מנהלים; g: m)"
+  },
+  {
+    "en": "Role",
+    "he": "תפקיד",
+    "note": "Custom role = תפקיד מותאם אישית. (plural: תפקידים; g: m)"
+  },
+  {
+    "en": "Permission",
+    "he": "הרשאה",
+    "note": "(plural: הרשאות; g: f)"
+  },
+  {
+    "en": "Queue",
+    "he": "תור",
+    "note": "(plural: תורים; g: m)"
+  },
+  {
+    "en": "View",
+    "he": "תצוגה",
+    "note": "Saved inbox view. Page views in analytics = צפיות. (plural: תצוגות; g: f)"
+  },
+  {
+    "en": "Channel",
+    "he": "ערוץ",
+    "note": "(plural: ערוצים; g: m)"
+  },
+  {
+    "en": "Macro",
+    "he": "תשובה מוכנה",
+    "note": "Inbox macros. Office file macros (files.macros) = פקודות מאקרו. (plural: תשובות מוכנות; g: f)"
+  },
+  {
+    "en": "Snippet (knowledge)",
+    "he": "קטע תוכן",
+    "note": "Reusable text Copilot draws on. (plural: קטעי תוכן; g: m)"
+  },
+  {
+    "en": "Snippet (code)",
+    "he": "קטע קוד",
+    "note": "Install snippet for the Messenger. (plural: קטעי קוד; g: m)"
+  },
+  {
+    "en": "SLA",
+    "he": "SLA",
+    "note": "Stays SLA everywhere. SLA policy = מדיניות SLA. Breached = הופר. (g: m)"
+  },
+  {
+    "en": "Handoff",
+    "he": "העברה לנציג",
+    "note": "AI hands the conversation to a person. Verb: להעביר לנציג. (g: f)"
+  },
+  {
+    "en": "CSAT / Rating",
+    "he": "דירוג",
+    "note": "Keep the acronym CSAT where the source has it. Satisfaction = שביעות רצון. (plural: דירוגים; g: m)"
+  },
+  {
+    "en": "Office hours",
+    "he": "שעות פעילות",
+    "note": "(g: f)"
+  },
+  {
+    "en": "Messenger",
+    "he": "Messenger",
+    "note": "Product surface name, stays in English: ב-Messenger, ה-Messenger. (g: m)"
+  },
+  {
+    "en": "Widget",
+    "he": "וידג׳ט",
+    "note": "(plural: וידג׳טים; g: m)"
+  },
+  {
+    "en": "Launcher",
+    "he": "כפתור הפתיחה",
+    "note": "The Messenger's launcher button. (g: m)"
+  },
+  {
+    "en": "Portal",
+    "he": "פורטל",
+    "note": "Feedback portal = פורטל המשוב. (plural: פורטלים; g: m)"
+  },
+  {
+    "en": "Incident",
+    "he": "תקלה",
+    "note": "Status page incident. Incident history = היסטוריית תקלות. (plural: תקלות; g: f)"
+  },
+  {
+    "en": "Maintenance",
+    "he": "תחזוקה",
+    "note": "Maintenance window = חלון תחזוקה. Under maintenance = בתחזוקה. (g: f)"
+  },
+  {
+    "en": "Component",
+    "he": "רכיב",
+    "note": "Status page component. (plural: רכיבים; g: m)"
+  },
+  {
+    "en": "Service",
+    "he": "שירות",
+    "note": "(plural: שירותים; g: m)"
+  },
+  {
+    "en": "Monitor",
+    "he": "מוניטור",
+    "note": "A checked monitor object. Checked monitor = מוניטור עם בדיקות. The activity 'monitoring' = ניטור. (plural: מוניטורים; g: m)"
+  },
+  {
+    "en": "Monitoring (incident stage)",
+    "he": "במעקב",
+    "note": "Incident lifecycle label."
+  },
+  {
+    "en": "Investigating",
+    "he": "בחקירה",
+    "note": "Incident lifecycle. Identified = הבעיה זוהתה."
+  },
+  {
+    "en": "Uptime",
+    "he": "זמינות",
+    "note": "{pct}% uptime = זמינות של {pct}%. (g: f)"
+  },
+  {
+    "en": "Operational",
+    "he": "תקין",
+    "note": "Component status. Agree if a feminine noun is named."
+  },
+  {
+    "en": "Degraded performance",
+    "he": "ביצועים ירודים",
+    "note": "(g: m)"
+  },
+  {
+    "en": "Outage",
+    "he": "השבתה",
+    "note": "Partial outage = השבתה חלקית. Major outage = השבתה נרחבת. (plural: השבתות; g: f)"
+  },
+  {
+    "en": "Subscriber",
+    "he": "מנוי",
+    "note": "Status page, changelog and post subscribers. (plural: מנויים; g: m)"
+  },
+  {
+    "en": "Subscribe",
+    "he": "הרשמה לעדכונים",
+    "note": "Button. Subscribed = רשום לעדכונים. Unsubscribe = ביטול ההרשמה; in email footers 'הסרה מרשימת התפוצה'. (g: f)"
+  },
+  {
+    "en": "Update (status update)",
+    "he": "עדכון",
+    "note": "Same word as a changelog entry, intended. (plural: עדכונים; g: m)"
+  },
+  {
+    "en": "Notification",
+    "he": "התראה",
+    "note": "(plural: התראות; g: f)"
+  },
+  {
+    "en": "Workflow",
+    "he": "תהליך עבודה",
+    "note": "Automation workflow. (plural: תהליכי עבודה; g: m)"
+  },
+  {
+    "en": "Automation",
+    "he": "אוטומציה",
+    "note": "(plural: אוטומציות; g: f)"
+  },
+  {
+    "en": "Trigger",
+    "he": "טריגר",
+    "note": "Verb 'fires' = מופעל. (plural: טריגרים; g: m)"
+  },
+  {
+    "en": "Condition",
+    "he": "תנאי",
+    "note": "(plural: תנאים; g: m)"
+  },
+  {
+    "en": "Action",
+    "he": "פעולה",
+    "note": "(plural: פעולות; g: f)"
+  },
+  {
+    "en": "Rule",
+    "he": "כלל",
+    "note": "(plural: כללים; g: m)"
+  },
+  {
+    "en": "Step",
+    "he": "שלב",
+    "note": "(plural: שלבים; g: m)"
+  },
+  {
+    "en": "Template",
+    "he": "תבנית",
+    "note": "(plural: תבניות; g: f)"
+  },
+  {
+    "en": "Version",
+    "he": "גרסה",
+    "note": "(plural: גרסאות; g: f)"
+  },
+  {
+    "en": "AI",
+    "he": "AI",
+    "note": "Stays AI: ה-AI, סוכן ה-AI, מודל AI. Do not write בינה מלאכותית in labels. (g: m)"
+  },
+  {
+    "en": "Quackback AI",
+    "he": "Quackback AI",
+    "note": "Name of the AI, never translated: ל-Quackback AI. (g: m)"
+  },
+  {
+    "en": "Agent (AI)",
+    "he": "סוכן",
+    "note": "The AI agent that answers customers ('the Agent' = הסוכן), in automation.* and AI settings keys. A bare 'Agent' beside Customer/Visitor/Assistant (files.sender.agent, admin.settings.dataFields.conversation.sourceAgent, admin.people.detail.agent) is a human teammate: נציג. Check sibling keys. (plural: סוכנים; g: m)"
+  },
+  {
+    "en": "Assistant",
+    "he": "עוזר",
+    "note": "AI assistant = עוזר AI. (plural: עוזרים; g: m)"
+  },
+  {
+    "en": "Copilot",
+    "he": "Copilot",
+    "note": "Name, stays in English: ב-Copilot. (g: m)"
+  },
+  {
+    "en": "Skill",
+    "he": "מיומנות",
+    "note": "AI agent skills (procedures it follows). (plural: מיומנויות; g: f)"
+  },
+  {
+    "en": "Procedure",
+    "he": "נוהל",
+    "note": "(plural: נהלים; g: m)"
+  },
+  {
+    "en": "Guidance",
+    "he": "הנחיות",
+    "note": "Plural noun in Hebrew. (g: f)"
+  },
+  {
+    "en": "Connector",
+    "he": "מחבר",
+    "note": "MCP connector. (plural: מחברים; g: m)"
+  },
+  {
+    "en": "Tool",
+    "he": "כלי",
+    "note": "(plural: כלים; g: m)"
+  },
+  {
+    "en": "Source",
+    "he": "מקור",
+    "note": "Knowledge source = מקור ידע. (plural: מקורות; g: m)"
+  },
+  {
+    "en": "Suggestion",
+    "he": "הצעה",
+    "note": "(plural: הצעות; g: f)"
+  },
+  {
+    "en": "Summary",
+    "he": "סיכום",
+    "note": "(plural: סיכומים; g: m)"
+  },
+  {
+    "en": "AI model",
+    "he": "מודל AI",
+    "note": "(plural: מודלי AI; g: m)"
+  },
+  {
+    "en": "Settings",
+    "he": "הגדרות",
+    "note": "Always plural. (g: f)"
+  },
+  {
+    "en": "General (settings page)",
+    "he": "כללי",
+    "note": "Menu path: הגדרות ← כללי."
+  },
+  {
+    "en": "Settings > Conversations",
+    "he": "הגדרות ← שיחות",
+    "note": "Menu path in prose. All paths use ← between labels."
+  },
+  {
+    "en": "Settings > Email",
+    "he": "הגדרות ← אימייל"
+  },
+  {
+    "en": "Settings > Domains",
+    "he": "הגדרות ← דומיינים"
+  },
+  {
+    "en": "Settings > Changelog",
+    "he": "הגדרות ← יומן שינויים"
+  },
+  {
+    "en": "Settings > Integrations",
+    "he": "הגדרות ← אינטגרציות"
+  },
+  {
+    "en": "Access & Security",
+    "he": "גישה ואבטחה",
+    "note": "Settings page. Path: גישה ואבטחה ← גישה לפורטל."
+  },
+  {
+    "en": "Portal access",
+    "he": "גישה לפורטל"
+  },
+  {
+    "en": "Custom domains",
+    "he": "דומיינים מותאמים אישית",
+    "note": "(g: m)"
+  },
+  {
+    "en": "Preferences > Appearance",
+    "he": "העדפות ← מראה"
+  },
+  {
+    "en": "Preferences",
+    "he": "העדפות",
+    "note": "(g: f)"
+  },
+  {
+    "en": "Appearance",
+    "he": "מראה",
+    "note": "Distinct from Theme. (g: m)"
+  },
+  {
+    "en": "Theme",
+    "he": "ערכת נושא",
+    "note": "(plural: ערכות נושא; g: f)"
+  },
+  {
+    "en": "Branding",
+    "he": "מיתוג",
+    "note": "Brand = מותג. (g: m)"
+  },
+  {
+    "en": "Language",
+    "he": "שפה",
+    "note": "Main language = שפה ראשית. (plural: שפות; g: f)"
+  },
+  {
+    "en": "Module",
+    "he": "מודול",
+    "note": "(plural: מודולים; g: m)"
+  },
+  {
+    "en": "Section",
+    "he": "אזור",
+    "note": "(plural: אזורים; g: m)"
+  },
+  {
+    "en": "Integration",
+    "he": "אינטגרציה",
+    "note": "(plural: אינטגרציות; g: f)"
+  },
+  {
+    "en": "Webhook",
+    "he": "Webhook",
+    "note": "Stays in English: ה-Webhook. (plural: Webhooks; g: m)"
+  },
+  {
+    "en": "API key",
+    "he": "מפתח API",
+    "note": "(plural: מפתחות API; g: m)"
+  },
+  {
+    "en": "Token",
+    "he": "טוקן",
+    "note": "(plural: טוקנים; g: m)"
+  },
+  {
+    "en": "Domain",
+    "he": "דומיין",
+    "note": "Custom domain = דומיין מותאם אישית. Sending domain = דומיין שליחה. (plural: דומיינים; g: m)"
+  },
+  {
+    "en": "Email",
+    "he": "אימייל",
+    "note": "Message and channel. Email address = כתובת אימייל. Not דוא״ל. (plural: אימיילים; g: m)"
+  },
+  {
+    "en": "Sender",
+    "he": "שולח",
+    "note": "Sending address = כתובת שליחה. (plural: שולחים; g: m)"
+  },
+  {
+    "en": "Account",
+    "he": "חשבון",
+    "note": "(plural: חשבונות; g: m)"
+  },
+  {
+    "en": "Profile",
+    "he": "פרופיל",
+    "note": "(plural: פרופילים; g: m)"
+  },
+  {
+    "en": "Password",
+    "he": "סיסמה",
+    "note": "(plural: סיסמאות; g: f)"
+  },
+  {
+    "en": "Sign in",
+    "he": "התחברות",
+    "note": "Button and page. Verb: להתחבר. Sign-in method = שיטת התחברות. (g: f)"
+  },
+  {
+    "en": "Sign out",
+    "he": "התנתקות",
+    "note": "Verb: להתנתק. (g: f)"
+  },
+  {
+    "en": "Sign up",
+    "he": "הרשמה",
+    "note": "Create account = יצירת חשבון. (g: f)"
+  },
+  {
+    "en": "Invite / Invitation",
+    "he": "הזמנה",
+    "note": "Verb: להזמין. (plural: הזמנות; g: f)"
+  },
+  {
+    "en": "Billing",
+    "he": "חיוב",
+    "note": "(g: m)"
+  },
+  {
+    "en": "Plan",
+    "he": "תוכנית",
+    "note": "Subscription plan. Plan names (Free, Pro, Business...) stay in English: תוכנית Free. (plural: תוכניות; g: f)"
+  },
+  {
+    "en": "Subscription (billing)",
+    "he": "מינוי",
+    "note": "(plural: מינויים; g: m)"
+  },
+  {
+    "en": "Trial",
+    "he": "תקופת ניסיון",
+    "note": "(g: f)"
+  },
+  {
+    "en": "Seat",
+    "he": "מושב",
+    "note": "Paid team seat. (plural: מושבים; g: m)"
+  },
+  {
+    "en": "Analytics",
+    "he": "אנליטיקה",
+    "note": "(g: f)"
+  },
+  {
+    "en": "Report",
+    "he": "דוח",
+    "note": "(plural: דוחות; g: m)"
+  },
+  {
+    "en": "Overview",
+    "he": "סקירה כללית",
+    "note": "(g: f)"
+  },
+  {
+    "en": "Search",
+    "he": "חיפוש",
+    "note": "Placeholder 'Search X…' = חיפוש X… (g: m)"
+  },
+  {
+    "en": "Filter",
+    "he": "סינון",
+    "note": "Button/action = סינון. A filter object = מסנן, plural מסננים. (plural: מסננים; g: m)"
+  },
+  {
+    "en": "Attachment",
+    "he": "קובץ מצורף",
+    "note": "(plural: קבצים מצורפים; g: m)"
+  },
+  {
+    "en": "Keyboard shortcut",
+    "he": "קיצור מקשים",
+    "note": "(plural: קיצורי מקשים; g: m)"
+  },
+  {
+    "en": "Card (UI)",
+    "he": "כרטיס",
+    "note": "A UI card. Tab = לשונית. (plural: כרטיסים; g: m)"
+  },
+  {
+    "en": "Private / Public",
+    "he": "פרטי / ציבורי",
+    "note": "Agree with the noun: פורטל פרטי, פוסט ציבורי, הערה פרטית."
+  },
+  {
+    "en": "Anonymous",
+    "he": "אנונימי",
+    "note": "Agree."
+  },
+  {
+    "en": "Save",
+    "he": "שמירה",
+    "note": "Button. Saving… = שומר…; Saved = נשמר."
+  },
+  {
+    "en": "Cancel",
+    "he": "ביטול",
+    "note": "Button."
+  },
+  {
+    "en": "Delete",
+    "he": "מחיקה",
+    "note": "Button. Remove = הסרה."
+  },
+  {
+    "en": "Edit",
+    "he": "עריכה",
+    "note": "Button."
+  },
+  {
+    "en": "Create / Add",
+    "he": "יצירה / הוספה",
+    "note": "Buttons. 'New X' = X חדש / חדשה."
+  },
+  {
+    "en": "Close",
+    "he": "סגירה",
+    "note": "Button."
+  },
+  {
+    "en": "Back / Next / Continue / Done",
+    "he": "חזרה / הבא / המשך / סיום",
+    "note": "Buttons."
+  },
+  {
+    "en": "Confirm / Apply / Reset",
+    "he": "אישור / החלה / איפוס",
+    "note": "Buttons."
+  },
+  {
+    "en": "Copy / Upload / Download",
+    "he": "העתקה / העלאה / הורדה",
+    "note": "Buttons. Copied = הועתק."
+  },
+  {
+    "en": "Import / Export",
+    "he": "ייבוא / ייצוא",
+    "note": "Buttons."
+  },
+  {
+    "en": "Try again",
+    "he": "ניסיון נוסף",
+    "note": "Button. In a sentence: נסו שוב."
+  },
+  {
+    "en": "Learn more",
+    "he": "מידע נוסף"
+  },
+  {
+    "en": "Loading…",
+    "he": "טוען…"
+  },
+  {
+    "en": "Untitled",
+    "he": "ללא כותרת"
+  },
+  {
+    "en": "Required / Optional",
+    "he": "חובה / אופציונלי"
+  },
+  {
+    "en": "Planned / In progress / Complete / Under review",
+    "he": "מתוכנן / בתהליך / הושלם / בבחינה",
+    "note": "Default roadmap and post status groups (agree with פוסט). Maintenance in progress = בביצוע; completed = הסתיימה. (g: m)"
+  },
+  {
+    "en": "Error",
+    "he": "שגיאה",
+    "note": "(plural: שגיאות; g: f)"
+  }
+]

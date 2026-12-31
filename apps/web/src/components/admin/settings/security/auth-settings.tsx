@@ -1,30 +1,41 @@
+import { useIntl } from 'react-intl'
+import { FORM_WIDTH_CLASS } from '@/components/admin/settings/settings-page'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRightOnRectangleIcon, GlobeAltIcon } from '@heroicons/react/24/solid'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PortalAuthTab } from './portal-auth-tab'
 import { SignInProvidersTab } from './sign-in-providers-tab'
+import { AuditLogPage } from './audit-log-page'
+import { UpgradeScreen } from '@/components/admin/upgrade'
 import type { AuthConfig, PortalConfig } from '@/lib/shared/types/settings'
+import { AUTH_TABS, type AuthTab } from '@/lib/shared/authentication-tabs'
 
 /**
- * The Security/authentication page tabs split by concern, not by surface:
+ * The Access & Security page tabs split by concern, not by surface:
  *  - `portal-access` — who can view the portal (visibility, domains, invites, segments, widget)
  *  - `sign-in`       — authentication providers for both surfaces in one place
  *                       (password + 2FA enforcement, magic link, social, custom OIDC)
  *                       with per-surface toggles inline.
+ *  - `audit-log`     — what admins changed (compliance review + CSV export).
  */
-export type AuthTab = 'portal-access' | 'sign-in'
+export type { AuthTab }
 
 interface AuthSettingsProps {
   /** Current selected tab. URL-driven via `?tab=` so the choice is
    *  bookmarkable and the back button switches back. */
   tab: AuthTab
+  /** The tabs this viewer has (authTabsFor); a tab they lack is not shown. */
+  tabs?: readonly AuthTab[]
   /** Team-side auth config from settings.authConfig. */
   teamAuthConfig: AuthConfig
-  /** Full portal config — needed for the visibility card inside PortalAuthTab. */
-  portalConfig: PortalConfig
+  /** Full portal config; the Portal access tab shows only once it has loaded. */
+  portalConfig?: PortalConfig
   credentialStatus: Record<string, boolean> & { _emailConfigured?: boolean }
   /** Tier flag for portal custom OIDC — passed through to <SignInProvidersTab>. */
   customOidcProviderTier: boolean
+  /** Single sign-on works right now (see `getSsoLiveFn`). Defaults to the tier flag. */
+  ssoLive?: boolean
+  /** When false the audit tab stays mounted as an upgrade notice, not a throwing list. */
+  auditEntitled: boolean
 }
 
 /**
@@ -37,16 +48,20 @@ interface AuthSettingsProps {
  */
 export function AuthSettings({
   tab,
+  tabs = AUTH_TABS,
   teamAuthConfig,
   portalConfig,
   credentialStatus,
   customOidcProviderTier,
+  ssoLive,
+  auditEntitled,
 }: AuthSettingsProps) {
   // No `from` — passes an absolute `to`, so binding the navigate hook
   // to a route would just append paths under TanStack Router's
   // relative-resolution rules. Same goes for useSearch.
   const navigate = useNavigate()
 
+  const intl = useIntl()
   return (
     <Tabs
       value={tab}
@@ -63,30 +78,53 @@ export function AuthSettings({
           replace: true,
         })
       }}
+      variant="line"
       className="space-y-6"
     >
-      <TabsList>
-        <TabsTrigger value="portal-access">
-          <GlobeAltIcon />
-          Portal access
-        </TabsTrigger>
+      <TabsList className={FORM_WIDTH_CLASS}>
+        {tabs.includes('portal-access') && (
+          <TabsTrigger value="portal-access">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.authSettings.portalAccess',
+              defaultMessage: 'Portal access',
+            })}
+          </TabsTrigger>
+        )}
         <TabsTrigger value="sign-in">
-          <ArrowRightOnRectangleIcon />
-          Sign-in
+          {intl.formatMessage({
+            id: 'admin.settings.workspace.authSettings.signIn',
+            defaultMessage: 'Sign-in',
+          })}
         </TabsTrigger>
+        {tabs.includes('audit-log') && (
+          <TabsTrigger value="audit-log">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.authSettings.auditLog',
+              defaultMessage: 'Audit log',
+            })}
+          </TabsTrigger>
+        )}
       </TabsList>
 
-      <TabsContent value="portal-access">
-        <PortalAuthTab portalConfig={portalConfig} />
-      </TabsContent>
+      {tabs.includes('portal-access') && portalConfig && (
+        <TabsContent value="portal-access">
+          <PortalAuthTab teamOpenSignup={teamAuthConfig.openSignup} />
+        </TabsContent>
+      )}
 
       <TabsContent value="sign-in">
         <SignInProvidersTab
-          initialTeamAuthConfig={teamAuthConfig}
           credentialStatus={credentialStatus}
           customOidcProviderTier={customOidcProviderTier}
+          ssoLive={ssoLive}
         />
       </TabsContent>
+
+      {tabs.includes('audit-log') && (
+        <TabsContent value="audit-log">
+          {auditEntitled ? <AuditLogPage /> : <UpgradeScreen entitlement="auditLog" />}
+        </TabsContent>
+      )}
     </Tabs>
   )
 }

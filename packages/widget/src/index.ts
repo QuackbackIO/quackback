@@ -10,6 +10,9 @@ import type {
   Unsubscribe,
 } from './types'
 
+import { SDK_VERSION } from './version'
+
+export { SDK_VERSION }
 export type {
   InitOptions,
   Identity,
@@ -24,6 +27,7 @@ export type {
 const sdk = createSDK()
 
 export const Quackback = {
+  version: SDK_VERSION,
   init(options: InitOptions): void {
     sdk.dispatch('init', options)
   },
@@ -63,6 +67,15 @@ export const Quackback = {
   },
   metadata(patch: Record<string, string | null>): void {
     sdk.dispatch('metadata', patch)
+  },
+  /** Show or hide the "What's new" card above the launcher on this page. The
+   *  unread badge is unchanged either way. */
+  whatsNew(enabled: boolean): void {
+    sdk.dispatch('whatsNew', enabled)
+  },
+  /** Allow or stop host-page visitor analytics; `false` also removes the stored device id. */
+  tracking(enabled: boolean): void {
+    sdk.dispatch('tracking', enabled)
   },
   destroy(): void {
     sdk.dispatch('destroy')

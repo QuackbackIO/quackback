@@ -1,18 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
-  successResponse,
-  createdResponse,
   badRequestResponse,
+  successResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
-import type { RoadmapId, PostId, StatusId } from '@quackback/ids'
+import type { RoadmapId, PostStatusId } from '@quackback/ids'
+import { toIsoStringOrNull } from '@/lib/shared/utils'
 
-// Input validation schema
-const addPostSchema = z.object({
-  postId: z.string().min(1, 'Post ID is required'),
+const pagingSchema = z.object({
+  limit: z.coerce.number().int().min(1).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
 })
 
 export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId/posts')({
@@ -24,19 +25,33 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId/posts')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
 
           const roadmapId = parseTypeId<RoadmapId>(params.roadmapId, 'roadmap', 'roadmap ID')
 
           const url = new URL(request.url)
-          const statusId = url.searchParams.get('statusId') as StatusId | null
-          const limit = Math.min(parseInt(url.searchParams.get('limit') || '20', 10), 100)
-          const offset = parseInt(url.searchParams.get('offset') || '0', 10)
+          const rawStatusId = url.searchParams.get('statusId')
+          const statusId = rawStatusId
+            ? parseTypeId<PostStatusId>(rawStatusId, 'post_status', 'status ID')
+            : undefined
+          const bucketId = url.searchParams.get('bucketId') ?? undefined
+          const paging = pagingSchema.safeParse({
+            limit: url.searchParams.get('limit') || undefined,
+            offset: url.searchParams.get('offset') || undefined,
+          })
+          if (!paging.success) {
+            return badRequestResponse('Invalid paging', {
+              errors: paging.error.flatten().fieldErrors,
+            })
+          }
+          const limit = Math.min(paging.data.limit, 100)
+          const { offset } = paging.data
 
           const { getRoadmapPosts } = await import('@/lib/server/domains/roadmaps/roadmap.query')
 
           const result = await getRoadmapPosts(roadmapId, {
-            statusId: statusId || undefined,
+            statusId,
+            bucketId,
             limit,
             offset,
           })
@@ -47,50 +62,15 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId/posts')({
               title: item.title,
               voteCount: item.voteCount,
               statusId: item.statusId,
+              eta: toIsoStringOrNull(item.eta),
               board: {
                 id: item.board.id,
                 name: item.board.name,
                 slug: item.board.slug,
               },
-              position: item.roadmapEntry.position,
             })),
             total: result.total,
             hasMore: result.hasMore,
-          })
-        } catch (error) {
-          return handleDomainError(error)
-        }
-      },
-
-      /**
-       * POST /api/v1/roadmaps/:roadmapId/posts
-       * Add a post to a roadmap
-       */
-      POST: async ({ request, params }) => {
-        try {
-          await withApiKeyAuth(request, { role: 'team' })
-
-          const roadmapId = parseTypeId<RoadmapId>(params.roadmapId, 'roadmap', 'roadmap ID')
-
-          const body = await request.json()
-          const parsed = addPostSchema.safeParse(body)
-
-          if (!parsed.success) {
-            return badRequestResponse('Invalid request body', {
-              errors: parsed.error.flatten().fieldErrors,
-            })
-          }
-
-          const postId = parseTypeId<PostId>(parsed.data.postId, 'post', 'post ID')
-
-          const { addPostToRoadmap } = await import('@/lib/server/domains/roadmaps/roadmap.service')
-
-          await addPostToRoadmap({ roadmapId, postId })
-
-          return createdResponse({
-            message: 'Post added to roadmap',
-            roadmapId,
-            postId,
           })
         } catch (error) {
           return handleDomainError(error)

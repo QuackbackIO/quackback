@@ -4,13 +4,22 @@ import { render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
 // The public changelog list renders an empty state when there are no entries.
-// We mock the infinite query so the component takes the empty branch without a
-// live data layer.
+// We mock the infinite query (entries) and the plain query (category filter
+// chips) so the component takes the empty branch without a live data layer
+// or a QueryClientProvider.
 const mockUseInfiniteQuery = vi.fn()
+const mockUseQuery = vi.fn(() => ({ data: [] }))
 vi.mock('@tanstack/react-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>()
-  return { ...actual, useInfiniteQuery: () => mockUseInfiniteQuery() }
+  return {
+    ...actual,
+    useInfiniteQuery: () => mockUseInfiniteQuery(),
+    useQuery: () => mockUseQuery(),
+  }
 })
+
+// The reader's language comes from the router context, which this render has none of.
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ useVisitorLocale: () => 'fr' }))
 
 import { ChangelogListPublic } from '../changelog-list-public'
 

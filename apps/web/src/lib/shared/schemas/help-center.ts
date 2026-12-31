@@ -5,7 +5,11 @@
  */
 
 import { z } from 'zod'
+import { isValidTypeId } from '@quackback/ids'
+import { Int4Schema, PageLimitSchema, PositionSchema } from './taxonomy'
 import { tiptapContentSchema } from './posts'
+import { SUPPORTED_LOCALES } from '../i18n'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../markdown-length'
 
 // ============================================================================
 // Category Schemas
@@ -20,18 +24,20 @@ export const createCategorySchema = z.object({
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  segmentIds: z.array(z.string()).max(100).optional(),
+  position: PositionSchema.optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
 
 export const updateCategorySchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1).max(200).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  segmentIds: z.array(z.string()).max(100).optional(),
+  position: PositionSchema.optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -49,24 +55,27 @@ export const deleteCategorySchema = z.object({
 // ============================================================================
 
 export const createArticleSchema = z.object({
-  categoryId: z.string().min(1),
+  /** Optional: an article saved without one is filed under General. */
+  categoryId: z.string().optional(),
   title: z.string().min(1, 'Title is required').max(200),
-  content: z.string().min(1, 'Content is required'),
+  content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
-  position: z.number().int().optional(),
+  position: Int4Schema.optional(),
   description: z.string().max(300).optional(),
+  segmentIds: z.array(z.string()).max(100).optional(),
 })
 
 export const updateArticleSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().optional(),
-  title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
-  position: z.number().int().optional(),
+  position: Int4Schema.optional(),
   description: z.string().max(300).optional(),
+  segmentIds: z.array(z.string()).max(100).optional(),
 })
 
 export const getArticleSchema = z.object({
@@ -77,21 +86,37 @@ export const deleteArticleSchema = z.object({
   id: z.string().min(1),
 })
 
+/** The article list's "Languages" filter: a language to review, or one missing. */
+export const ARTICLE_LANGUAGE_FILTERS = ['to_review', 'missing'] as const
+export type ArticleLanguageFilter = (typeof ARTICLE_LANGUAGE_FILTERS)[number]
+
 export const listArticlesSchema = z.object({
   categoryId: z.string().optional(),
   status: z.enum(['draft', 'published', 'all']).optional(),
   search: z.string().optional(),
   cursor: z.string().optional(),
-  limit: z.number().int().positive().max(100).optional(),
+  limit: PageLimitSchema,
   showDeleted: z.boolean().optional(),
   sort: z.enum(['newest', 'oldest']).optional(),
+  languages: z.enum(ARTICLE_LANGUAGE_FILTERS).optional(),
+  /** The one language `languages` is about; every language without it. */
+  language: z.string().optional(),
 })
 
 export const listPublicArticlesSchema = z.object({
   categoryId: z.string().optional(),
   search: z.string().optional(),
   cursor: z.string().optional(),
-  limit: z.number().int().positive().max(100).optional(),
+  limit: PageLimitSchema,
+})
+
+export const listArticlePerformanceSchema = z.object({
+  limit: z.number().int().positive().max(200).optional(),
+})
+
+export const listSearchTermsSchema = z.object({
+  days: z.number().int().positive().max(365).optional(),
+  limit: z.number().int().positive().max(200).optional(),
 })
 
 export const publishArticleSchema = z.object({
@@ -101,14 +126,43 @@ export const publishArticleSchema = z.object({
 export const articleFeedbackSchema = z.object({
   articleId: z.string().min(1),
   helpful: z.boolean(),
+  /**
+   * The vote this visitor cast earlier on the page, so a changed mind replaces
+   * it. A signed-out visitor has no other handle on their own vote.
+   */
+  replacesFeedbackId: z
+    .string()
+    .refine((v) => isValidTypeId(v, 'kb_article_feedback'), 'Invalid feedback ID')
+    .optional(),
+})
+
+/** Longest reason accepted from a visitor, in characters. */
+export const ARTICLE_FEEDBACK_REASON_MAX_LENGTH = 1000
+
+/**
+ * A visitor explaining the unhelpful vote identified by `feedbackId`. The id is
+ * the handle on their own vote: an anonymous visitor has no principal the
+ * server could look the row back up by.
+ */
+export const articleFeedbackReasonSchema = z.object({
+  feedbackId: z.string().min(1),
+  reason: z.string().trim().min(1).max(ARTICLE_FEEDBACK_REASON_MAX_LENGTH),
+})
+
+export const listArticleFeedbackReasonsSchema = z.object({
+  articleId: z.string().min(1),
+  limit: PageLimitSchema,
 })
 
 export const getCategoryBySlugSchema = z.object({
   slug: z.string().min(1),
+  /** Omitted/undefined = the default locale (domains/languages §2). */
+  locale: z.string().optional(),
 })
 
 export const getArticleBySlugSchema = z.object({
   slug: z.string().min(1),
+  locale: z.string().optional(),
 })
 
 export const unpublishArticleSchema = z.object({
@@ -124,19 +178,83 @@ export const restoreArticleSchema = z.object({
 })
 
 // ============================================================================
-// Help Center Config Schemas
+// Locale Schemas (domains/languages §2)
 // ============================================================================
 
-export const updateHelpCenterConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  homepageTitle: z.string().min(1).max(200).optional(),
-  homepageDescription: z.string().max(500).optional(),
+const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES)
+
+// ============================================================================
+// Translation Schemas (domains/languages §2)
+// ============================================================================
+
+export const getArticleTranslationSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
 })
 
-export const updateHelpCenterSeoSchema = z.object({
-  metaDescription: z.string().max(500).optional(),
-  sitemapEnabled: z.boolean().optional(),
-  structuredDataEnabled: z.boolean().optional(),
+export const upsertArticleTranslationSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
+  title: z.string().max(200),
+  description: z.string().max(300).optional(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
+  contentJson: tiptapContentSchema.nullable().optional(),
+  status: z.enum(['draft', 'published']).optional(),
+})
+
+/** One language of one article, for the editor's translation actions. */
+export const articleTranslationLocaleSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
+})
+
+export const setArticleTranslationStatusSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
+  status: z.enum(['draft', 'published']),
+})
+
+export const deleteArticleTranslationSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
+})
+
+export const getCategoryTranslationSchema = z.object({
+  categoryId: z.string().min(1),
+  locale: supportedLocaleSchema,
+})
+
+export const upsertCategoryTranslationSchema = z.object({
+  categoryId: z.string().min(1),
+  locale: supportedLocaleSchema,
+  name: z.string().max(200),
+  description: z.string().max(2000).optional(),
+})
+
+export const deleteCategoryTranslationSchema = z.object({
+  categoryId: z.string().min(1),
+  locale: supportedLocaleSchema,
+})
+
+// ============================================================================
+// Redirect Rule Schemas (domains/languages §2)
+// @deprecated Redirect rules are hidden from the admin UI and will be removed.
+// ============================================================================
+
+const redirectRulePath = z
+  .string()
+  .min(1, 'Path is required')
+  .max(500)
+  .refine((v) => v.startsWith('/'), 'Path must start with /')
+
+export const createRedirectRuleSchema = z.object({
+  path: redirectRulePath,
+  targetType: z.enum(['article', 'category']),
+  targetId: z.string().min(1),
+})
+
+export const deleteRedirectRuleSchema = z.object({
+  id: z.string().min(1),
 })
 
 // ============================================================================

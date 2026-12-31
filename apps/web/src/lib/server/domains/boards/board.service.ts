@@ -8,6 +8,7 @@
  * - Validation
  */
 
+import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import {
   db,
   type Board,
@@ -15,17 +16,21 @@ import {
   eq,
   and,
   isNull,
+  isNotNull,
   posts,
   boards,
   webhooks,
   sql,
   inArray,
   asc,
+  type Transaction,
 } from '@/lib/server/db'
-import type { BoardId, PostId } from '@quackback/ids'
+import type { BoardId, PostId, SegmentId } from '@quackback/ids'
+import { emitBestEffort } from '@/lib/server/events/emit'
+import { boardCreated, boardDeleted } from '@/lib/server/events/catalogue'
 import { NotFoundError, ValidationError, ConflictError } from '@/lib/shared/errors'
 import type { CreateBoardInput, UpdateBoardInput, BoardWithDetails } from './board.types'
-import { slugify } from '@/lib/shared/utils'
+import { slugify } from '@/lib/shared/utils/slugify'
 import { type BoardAccess } from '@/lib/server/db'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
 
@@ -65,6 +70,7 @@ export function accessToAudience(access: BoardAccess): LegacyBoardAudience {
   }
 }
 import { enforceCountLimit } from '@/lib/server/domains/settings/tier-enforce'
+import { notTestPrincipal } from '@/lib/server/test-data'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'boards' })
@@ -126,7 +132,7 @@ export async function createBoard(input: CreateBoardInput): Promise<Board> {
 
   while (true) {
     const existingBoard = await db.query.boards.findFirst({
-      where: eq(boards.slug, slug),
+      where: and(eq(boards.slug, slug), isNull(boards.deletedAt)),
     })
     if (!existingBoard) {
       break
@@ -144,12 +150,14 @@ export async function createBoard(input: CreateBoardInput): Promise<Board> {
     slug: string
     description: string | null
     settings: BoardSettings
+    readOnly: boolean
     access?: BoardAccess
   } = {
     name: input.name.trim(),
     slug,
     description: input.description?.trim() || null,
     settings: input.settings || {},
+    readOnly: input.readOnly ?? false,
   }
   if (input.access) {
     insertValues.access = input.access
@@ -157,6 +165,15 @@ export async function createBoard(input: CreateBoardInput): Promise<Board> {
 
   const [board] = await db.insert(boards).values(insertValues).returning()
 
+  // WO-6b: audit-relevant board creation event (best-effort, post-mutation).
+  void emitBestEffort(boardCreated, {
+    payload: { boardId: board.id, name: board.name, slug: board.slug },
+    actor: { type: 'service' },
+    entityId: board.id,
+    context: { source: 'admin' },
+  })
+
+  await invalidatePlanLimits()
   return board
 }
 
@@ -166,7 +183,7 @@ export async function createBoard(input: CreateBoardInput): Promise<Board> {
 export async function updateBoard(id: BoardId, input: UpdateBoardInput): Promise<Board> {
   // Get existing board
   const existingBoard = await db.query.boards.findFirst({
-    where: eq(boards.id, id),
+    where: and(eq(boards.id, id), isNull(boards.deletedAt)),
   })
   if (!existingBoard) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${id} not found`)
@@ -199,7 +216,7 @@ export async function updateBoard(id: BoardId, input: UpdateBoardInput): Promise
     // Check uniqueness if slug is changing
     if (slug !== existingBoard.slug) {
       const existingWithSlug = await db.query.boards.findFirst({
-        where: eq(boards.slug, slug),
+        where: and(eq(boards.slug, slug), isNull(boards.deletedAt)),
       })
       if (existingWithSlug && existingWithSlug.id !== id) {
         throw new ConflictError('DUPLICATE_SLUG', `A board with slug "${slug}" already exists`)
@@ -210,7 +227,7 @@ export async function updateBoard(id: BoardId, input: UpdateBoardInput): Promise
     const newSlug = slugify(input.name) || FALLBACK_BOARD_SLUG
     if (newSlug !== existingBoard.slug) {
       const existingWithSlug = await db.query.boards.findFirst({
-        where: eq(boards.slug, newSlug),
+        where: and(eq(boards.slug, newSlug), isNull(boards.deletedAt)),
       })
       if (!existingWithSlug || existingWithSlug.id === id) {
         slug = newSlug
@@ -224,6 +241,7 @@ export async function updateBoard(id: BoardId, input: UpdateBoardInput): Promise
   if (input.description !== undefined) updateData.description = input.description?.trim() || null
   if (slug !== existingBoard.slug) updateData.slug = slug
   if (input.settings !== undefined) updateData.settings = input.settings
+  if (input.readOnly !== undefined) updateData.readOnly = input.readOnly
 
   // Update the board
   const [updatedBoard] = await db
@@ -235,6 +253,9 @@ export async function updateBoard(id: BoardId, input: UpdateBoardInput): Promise
   if (!updatedBoard) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${id} not found`)
   }
+
+  // Which board the plan keeps open depends on which boards are read-only.
+  if (updatedBoard.readOnly !== existingBoard.readOnly) await invalidatePlanLimits()
 
   return updatedBoard
 }
@@ -256,6 +277,15 @@ export async function deleteBoard(id: BoardId): Promise<void> {
   if (result.length === 0) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${id} not found`)
   }
+  await invalidatePlanLimits()
+
+  // WO-6b: audit-relevant board deletion event.
+  void emitBestEffort(boardDeleted, {
+    payload: { boardId: id },
+    actor: { type: 'service' },
+    entityId: id,
+    context: { source: 'admin' },
+  })
 
   // Clean up webhook board_ids references (fire-and-forget)
   // Removes deleted board ID from any webhook filters
@@ -269,6 +299,21 @@ export async function deleteBoard(id: BoardId): Promise<void> {
     .catch((error) => {
       log.error({ err: error }, 'failed to clean up webhook board_ids')
     })
+
+  // Merged sources on this board drop out of the canonical thread once the
+  // board is gone. Recount those canonicals so stored comment/vote totals
+  // match what listViewableMergedSourceIds will render.
+  const mergedSources = await db
+    .selectDistinct({ canonicalPostId: posts.canonicalPostId })
+    .from(posts)
+    .where(and(eq(posts.boardId, id), isNotNull(posts.canonicalPostId)))
+  const { recalculateCanonicalVoteCount } =
+    await import('@/lib/server/domains/posts/post.merge-ids')
+  for (const row of mergedSources) {
+    if (row.canonicalPostId) {
+      await recalculateCanonicalVoteCount(row.canonicalPostId as PostId)
+    }
+  }
 }
 
 /**
@@ -276,7 +321,7 @@ export async function deleteBoard(id: BoardId): Promise<void> {
  */
 export async function getBoardById(id: BoardId): Promise<Board> {
   const board = await db.query.boards.findFirst({
-    where: eq(boards.id, id),
+    where: and(eq(boards.id, id), isNull(boards.deletedAt)),
   })
   if (!board) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${id} not found`)
@@ -290,7 +335,7 @@ export async function getBoardById(id: BoardId): Promise<Board> {
  */
 export async function getBoardBySlug(slug: string): Promise<Board> {
   const board = await db.query.boards.findFirst({
-    where: eq(boards.slug, slug),
+    where: and(eq(boards.slug, slug), isNull(boards.deletedAt)),
   })
   if (!board) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with slug "${slug}" not found`)
@@ -311,7 +356,38 @@ export async function listBoards(): Promise<Board[]> {
 }
 
 /**
- * List all boards with post counts (excludes soft-deleted)
+ * The live boards whose access lets a segment in: some action's tier is
+ * `segments` and that action's list holds the segment. A list behind any
+ * other tier grants nothing, so it does not count. An action missing from
+ * the stored matrix takes the tier `normalizeBoardAccess` gives it.
+ */
+export async function findBoardsReferencingSegment(
+  executor: typeof db | Transaction,
+  segmentId: SegmentId
+): Promise<Array<{ id: BoardId; name: string }>> {
+  const access = boards.access
+  const view = sql`coalesce(${access}->>'view', 'team')`
+  const submit = sql`coalesce(${access}->>'submit', ${view})`
+  const tiers = {
+    view,
+    submit,
+    vote: sql`coalesce(${access}->>'vote', ${submit})`,
+    comment: sql`coalesce(${access}->>'comment', ${submit})`,
+  }
+  const holds = Object.entries(tiers).map(
+    ([action, tier]) =>
+      sql`(${tier} = 'segments' AND coalesce(${access}->'segments'->${action}, '[]'::jsonb) @> jsonb_build_array(${segmentId}::text))`
+  )
+  const rows = await executor
+    .select({ id: boards.id, name: boards.name })
+    .from(boards)
+    .where(and(isNull(boards.deletedAt), sql`(${sql.join(holds, sql` OR `)})`))
+    .orderBy(asc(boards.name))
+  return rows.map((row) => ({ id: row.id as BoardId, name: row.name }))
+}
+
+/**
+ * List all boards with post counts (excludes soft-deleted and merged duplicates)
  */
 export async function listBoardsWithDetails(): Promise<BoardWithDetails[]> {
   // Get all active boards ordered by name
@@ -332,7 +408,14 @@ export async function listBoardsWithDetails(): Promise<BoardWithDetails[]> {
       count: sql<number>`count(*)`.as('count'),
     })
     .from(posts)
-    .where(and(inArray(posts.boardId, boardIds), sql`${posts.deletedAt} IS NULL`))
+    .where(
+      and(
+        inArray(posts.boardId, boardIds),
+        isNull(posts.deletedAt),
+        isNull(posts.canonicalPostId),
+        notTestPrincipal(posts.principalId)
+      )
+    )
     .groupBy(posts.boardId)
 
   // Create a map of board ID -> post count

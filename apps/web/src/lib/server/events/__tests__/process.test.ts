@@ -1,58 +1,43 @@
 /**
- * BullMQ Event Processing Tests
+ * Event hook delivery on the Postgres queue.
  *
- * Tests for the event queue: job enqueuing, worker processing,
- * failure handling, and graceful shutdown.
+ * Covers the producer side (`process.ts`) and the handler (`hook-job.ts`). The
+ * four properties this queue is easiest to lose in a move each get a case:
+ * the retry curve, the retryable/terminal classification, the delayed-job
+ * lifecycle, and the webhook auto-disable side effect's dependence on a
+ * failure being *permanent*.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PostCreatedEvent } from '../types'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
 // --- Mocks ---
 
-const mockQueueAddBulk = vi.fn().mockResolvedValue(undefined)
-const mockQueueClose = vi.fn().mockResolvedValue(undefined)
-const mockWorkerClose = vi.fn().mockResolvedValue(undefined)
+const enqueued: Array<{ queue: string; dedupeKey?: string | null; runAt?: Date }> = []
+const bulkEnqueued: Array<Array<{ queue: string; dedupeKey?: string | null }>> = []
+const cancelled: Array<{ queue: string; dedupeKey: string }> = []
 
-// Captured once when the Worker is constructed (module-level singleton)
-let capturedProcessor: ((job: unknown) => Promise<void>) | null = null
-let capturedFailedHandler: ((job: unknown, error: Error) => void) | null = null
-
-vi.mock('bullmq', () => {
-  class MockQueue {
-    addBulk = mockQueueAddBulk
-    close = mockQueueClose
-    waitUntilReady = vi.fn().mockResolvedValue(undefined)
-    constructor() {}
-  }
-  class MockWorker {
-    close = mockWorkerClose
-    constructor(_name: string, processor: unknown) {
-      capturedProcessor = processor as (job: unknown) => Promise<void>
-    }
-    on(event: string, handler: unknown) {
-      if (event === 'failed') {
-        capturedFailedHandler = handler as (job: unknown, error: Error) => void
-      }
-      return this
-    }
-  }
-  class UnrecoverableError extends Error {
-    constructor(message: string) {
-      super(message)
-      this.name = 'UnrecoverableError'
-    }
-  }
-  return { Queue: MockQueue, Worker: MockWorker, UnrecoverableError }
-})
-
-vi.mock('@/lib/server/config', () => ({
-  config: { redisUrl: 'redis://localhost:6379' },
+vi.mock('@/lib/server/jobs/job-queue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/jobs/job-queue')>()),
+  enqueueJob: async (input: { queue: string; dedupeKey?: string | null; runAt?: Date }) => {
+    enqueued.push(input)
+    return { jobId: 'job_test', inserted: true }
+  },
+  enqueueJobs: async (inputs: Array<{ queue: string; dedupeKey?: string | null }>) => {
+    bulkEnqueued.push(inputs)
+    return { inserted: inputs.length, insertedDedupeKeys: [] }
+  },
+  cancelJob: async (queue: string, dedupeKey: string) => {
+    cancelled.push({ queue, dedupeKey })
+    return 1
+  },
 }))
 
-const mockGetHookTargets = vi.fn()
-vi.mock('../targets', () => ({
-  getHookTargets: (...args: unknown[]) => mockGetHookTargets(...args),
+// EVENTING-V2: processEvent now writes to the outbox (event-dispatch enqueues).
+const mockWriteEventToOutbox = vi.fn().mockResolvedValue(true)
+vi.mock('../outbox-dispatch', () => ({
+  writeEventToOutbox: (...args: unknown[]) => mockWriteEventToOutbox(...args),
 }))
 
 const mockGetHook = vi.fn()
@@ -60,24 +45,56 @@ vi.mock('../registry', () => ({
   getHook: (...args: unknown[]) => mockGetHook(...args),
 }))
 
-// db mock: inline to avoid hoisting issues. Access via import for assertions.
-vi.mock('@/lib/server/db', () => ({
+const statsTx = vi.hoisted(() => ({
+  update: vi.fn(() => ({ set: () => ({ where: async () => undefined }) })),
+}))
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn().mockResolvedValue(undefined),
-      })),
-    })),
-  },
-  webhooks: {
-    id: 'id',
-    failureCount: 'failureCount',
-    status: 'status',
-    lastTriggeredAt: 'lastTriggeredAt',
-    lastError: 'lastError',
+    transaction: (write: (tx: typeof statsTx) => unknown) => write(statsTx),
   },
   eq: vi.fn(),
   sql: vi.fn(),
+}))
+
+/**
+ * The `event-hook-job` child logger, observed. The real logger is kept; only
+ * the child this handler logs through has its warn and error spied, so the
+ * level a failure is reported at is what the assertions read.
+ */
+const hookLog = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn() }))
+vi.mock('@/lib/server/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/logger')>()
+  const realChild = actual.logger.child.bind(actual.logger)
+  const logger = Object.create(actual.logger)
+  logger.child = (bindings: Record<string, unknown>) => {
+    const child = realChild(bindings)
+    if (bindings.component !== 'event-hook-job') return child
+    return Object.assign(Object.create(child), { warn: hookLog.warn, error: hookLog.error })
+  }
+  return { ...actual, logger }
+})
+
+const syncProducer = vi.hoisted(() => vi.fn().mockResolvedValue({ id: 'op-1', state: 'uncertain' }))
+vi.mock('@/lib/server/integrations/sync/hooks', () => ({ queueHookSync: syncProducer }))
+
+// The scheduler's sentinel handlers, observed.
+const sentinels = vi.hoisted(() => ({
+  notifyChangelogPublished: vi.fn().mockResolvedValue(undefined),
+  handleMaintenanceStart: vi.fn().mockResolvedValue(undefined),
+  handleMaintenanceComplete: vi.fn().mockResolvedValue(undefined),
+  checkPostForMergeCandidates: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('@/lib/server/domains/changelog/changelog.service', () => ({
+  notifyChangelogPublished: sentinels.notifyChangelogPublished,
+}))
+vi.mock('@/lib/server/domains/status/status.maintenance', () => ({
+  handleMaintenanceStart: sentinels.handleMaintenanceStart,
+  handleMaintenanceComplete: sentinels.handleMaintenanceComplete,
+}))
+vi.mock('@/lib/server/domains/merge-suggestions/merge-check.service', () => ({
+  checkPostForMergeCandidates: sentinels.checkPostForMergeCandidates,
 }))
 
 // --- Helpers ---
@@ -101,240 +118,323 @@ function makeEvent(): PostCreatedEvent {
   }
 }
 
-function makeJob(overrides: Record<string, unknown> = {}) {
+function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
   return {
-    data: {
+    id: '1',
+    jobId: 'job_1',
+    queue: 'events',
+    dedupeKey: 'evt-123:webhook:abc',
+    payload: {
       hookType: 'webhook',
       event: makeEvent(),
       target: { url: 'https://example.com/hook' },
       config: { secret: 'secret', webhookId: 'wh_1' },
     },
-    attemptsMade: 1,
-    opts: { attempts: 3 },
+    workspaceKey: null,
+    attempts: 1,
+    maxAttempts: 6,
+    leaseToken: '00000000-0000-0000-0000-000000000000',
+    lockedUntil: new Date(),
+    runAt: new Date(),
     ...overrides,
   }
 }
 
-// --- Bootstrap ---
-// Import once to initialize the module. The first processEvent call with targets
-// triggers ensureQueue() which creates the Queue and Worker singletons.
-
-import { processEvent, closeQueue } from '../process'
-import { db } from '@/lib/server/db'
+import {
+  EVENTS_QUEUE,
+  addDelayedJob,
+  enqueueHookJobsWithIds,
+  processEvent,
+  removeDelayedJob,
+} from '../process'
+import { onHookJobFailure, runHookJob, type HookJobData } from '../hook-job'
+import {
+  findJobDefinition,
+  isTerminalJobError,
+  maxAttemptsFor,
+} from '@/lib/server/jobs/definitions'
+import { retryBackoffMs } from '@/lib/server/jobs/definitions'
 
 // --- Tests ---
 
-describe('Event Processing (BullMQ)', () => {
+describe('Event processing', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    enqueued.length = 0
+    bulkEnqueued.length = 0
+    cancelled.length = 0
   })
 
   describe('processEvent', () => {
-    it('does nothing when there are no targets', async () => {
-      mockGetHookTargets.mockResolvedValue([])
-
-      await processEvent(makeEvent())
-
-      expect(mockQueueAddBulk).not.toHaveBeenCalled()
-    })
-
-    it('enqueues all targets in a single addBulk call', async () => {
+    // EVENTING-V2 (WO-18): processEvent writes to the durable outbox;
+    // event-dispatch is the sole hook enqueuer, so processEvent never
+    // touches the queue directly. The drain is covered by
+    // event-dispatch-queue.test.ts.
+    it('writes the event to the outbox and does not enqueue directly', async () => {
       const event = makeEvent()
-      mockGetHookTargets.mockResolvedValue([
-        { type: 'slack', target: { channelId: 'C1' }, config: { accessToken: 'tok' } },
-        { type: 'webhook', target: { url: 'https://a.com' }, config: { secret: 's' } },
-      ])
-
       await processEvent(event)
 
-      expect(mockQueueAddBulk).toHaveBeenCalledTimes(1)
-      expect(mockQueueAddBulk).toHaveBeenCalledWith([
-        {
-          name: 'post.created:slack',
-          data: {
-            hookType: 'slack',
-            event,
-            target: { channelId: 'C1' },
-            config: { accessToken: 'tok' },
-          },
-        },
-        {
-          name: 'post.created:webhook',
-          data: {
-            hookType: 'webhook',
-            event,
-            target: { url: 'https://a.com' },
-            config: { secret: 's' },
-          },
-        },
-      ])
+      expect(mockWriteEventToOutbox).toHaveBeenCalledWith(event)
+      expect(bulkEnqueued).toHaveLength(0)
     })
   })
 
-  describe('Worker processor', () => {
-    // The processor is captured when initializeQueue runs (first processEvent with targets).
-    // We need to ensure it's initialized before these tests run.
-    async function ensureInitialized() {
-      if (!capturedProcessor) {
-        mockGetHookTargets.mockResolvedValue([{ type: 'test', target: {}, config: {} }])
-        await processEvent(makeEvent())
+  describe('the retry curve', () => {
+    it('keeps retrying a failed delivery roughly six hours after the first failure', () => {
+      const def = findJobDefinition(EVENTS_QUEUE)
+      expect(def).toBeDefined()
+      // Six total attempts: first try + two fast retries + three slow ones.
+      expect(maxAttemptsFor(def!)).toBe(6)
+      // Fast retries clear transient blips in seconds…
+      expect(retryBackoffMs(def!, 1)).toBeLessThan(60_000)
+      expect(retryBackoffMs(def!, 2)).toBeLessThan(60_000)
+      // …and the jittered slow tail (1h/2h/4h base) keeps a retry pending
+      // past the six-hour mark even at the jitter floor.
+      const span = [1, 2, 3, 4, 5].reduce((sum, n) => sum + retryBackoffMs(def!, n), 0)
+      expect(span).toBeGreaterThanOrEqual(6 * 3_600_000)
+    })
+
+    it('is not the geometric default — the curve is the queue’s own', () => {
+      // The control: were `events` left on the default doubling curve from 5s,
+      // its fifth delay would be 80 seconds rather than hours, and the case
+      // above would still pass on `attempts` alone.
+      const def = findJobDefinition(EVENTS_QUEUE)
+      const geometric = 5_000 * 2 ** 4
+      expect(retryBackoffMs(def!, 5)).toBeGreaterThan(geometric * 100)
+    })
+  })
+
+  describe('the enqueue shapes', () => {
+    it('bulk-enqueues one row per target, keyed for dedupe', async () => {
+      const data = makeJob().payload as unknown as HookJobData
+      await enqueueHookJobsWithIds([
+        { name: 'post.created:webhook', data, jobId: 'evt-1:webhook:aaa' },
+        { name: 'post.created:slack', data, jobId: 'evt-1:slack:bbb' },
+      ])
+      expect(bulkEnqueued).toHaveLength(1)
+      expect(bulkEnqueued[0].map((j) => j.dedupeKey)).toEqual([
+        'evt-1:webhook:aaa',
+        'evt-1:slack:bbb',
+      ])
+      expect(bulkEnqueued[0].every((j) => j.queue === EVENTS_QUEUE)).toBe(true)
+    })
+
+    it('does nothing for an empty fan-out', async () => {
+      await enqueueHookJobsWithIds([])
+      expect(bulkEnqueued).toHaveLength(0)
+    })
+
+    it('schedules a delayed job into the future under a cancelable key', async () => {
+      const before = Date.now()
+      await addDelayedJob(
+        '__changelog_publish__',
+        { hookType: '__changelog_publish__' } as unknown as HookJobData,
+        { delay: 60_000, jobId: 'changelog:cl_1' }
+      )
+      expect(enqueued).toHaveLength(1)
+      expect(enqueued[0].dedupeKey).toBe('changelog:cl_1')
+      expect(enqueued[0].runAt!.getTime()).toBeGreaterThanOrEqual(before + 60_000)
+    })
+
+    it('cancels a delayed job by its key', async () => {
+      await removeDelayedJob('changelog:cl_1')
+      expect(cancelled).toEqual([{ queue: EVENTS_QUEUE, dedupeKey: 'changelog:cl_1' }])
+    })
+  })
+
+  describe('runHookJob', () => {
+    it.each([true, false])(
+      'rejects integration delivery on the ordinary event queue with integration ID = %s without a remote call',
+      async (hasId) => {
+        const run = vi.fn()
+        mockGetHook.mockReturnValue({ run })
+        const job = makeJob({
+          payload: {
+            hookType: 'slack',
+            event: makeEvent(),
+            target: { channelId: 'channel' },
+            config: hasId ? { integrationId: 'integration_1' } : {},
+          },
+        })
+        await expect(runHookJob(job)).rejects.toThrow(
+          'Integration delivery requires the integration-sync queue'
+        )
+        expect(syncProducer).not.toHaveBeenCalled()
+        expect(run).not.toHaveBeenCalled()
       }
-    }
+    )
+
+    // `scheduleDispatch` queues these with `event: null`: each reads its
+    // payload from config, so none may touch the event.
+    it.each([
+      ['__changelog_publish__', { changelogId: 'changelog_1' }, 'notifyChangelogPublished'],
+      ['__post_merge_recheck__', { postId: 'post_1' }, 'checkPostForMergeCandidates'],
+      [
+        '__status_maintenance_start__',
+        { incidentId: 'status_incident_1' },
+        'handleMaintenanceStart',
+      ],
+      [
+        '__status_maintenance_complete__',
+        { incidentId: 'status_incident_1' },
+        'handleMaintenanceComplete',
+      ],
+    ] as const)(
+      'runs the scheduled %s job, which carries no event',
+      async (hookType, config, handler) => {
+        const job = makeJob({
+          payload: { hookType, event: null, target: null, config: { ...config, actor: undefined } },
+        })
+        await expect(runHookJob(job)).resolves.toBeUndefined()
+        expect(sentinels[handler]).toHaveBeenCalledTimes(1)
+        expect(mockGetHook).not.toHaveBeenCalled()
+      }
+    )
 
     it('succeeds silently when hook returns success', async () => {
-      await ensureInitialized()
       const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
       mockGetHook.mockReturnValue(mockHook)
 
-      await expect(capturedProcessor!(makeJob())).resolves.toBeUndefined()
+      await expect(runHookJob(makeJob())).resolves.toBeUndefined()
       expect(mockHook.run).toHaveBeenCalled()
     })
 
-    it('throws UnrecoverableError for unknown hook type', async () => {
-      await ensureInitialized()
-      mockGetHook.mockReturnValue(undefined)
-
-      await expect(capturedProcessor!(makeJob())).rejects.toThrow('Unknown hook: webhook')
-    })
-
-    it('throws regular Error when hook returns shouldRetry: true', async () => {
-      await ensureInitialized()
-      const mockHook = {
-        run: vi.fn().mockResolvedValue({
-          success: false,
-          shouldRetry: true,
-          error: 'Rate limited',
-        }),
-      }
+    it('passes the dedupe key as the idempotency handle, so a retry dedupes', async () => {
+      const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
       mockGetHook.mockReturnValue(mockHook)
 
-      const err = (await capturedProcessor!(makeJob()).catch((e: unknown) => e)) as Error
+      await runHookJob(makeJob())
+      expect(mockHook.run.mock.calls[0][3]).toEqual({
+        jobId: 'evt-123:webhook:abc',
+        finalAttempt: false,
+      })
+    })
+
+    it('tells the hook when this attempt is the last one the queue will make', async () => {
+      const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
+      mockGetHook.mockReturnValue(mockHook)
+
+      await runHookJob(makeJob({ attempts: 5, maxAttempts: 6 }))
+      await runHookJob(makeJob({ attempts: 6, maxAttempts: 6 }))
+      expect(mockHook.run.mock.calls.map((call) => call[3].finalAttempt)).toEqual([false, true])
+    })
+
+    it('falls back to the branded job id when a row carries no dedupe key', async () => {
+      const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
+      mockGetHook.mockReturnValue(mockHook)
+
+      await runHookJob(makeJob({ dedupeKey: null, jobId: 'job_fallback' }))
+      expect(mockHook.run.mock.calls[0][3]).toMatchObject({ jobId: 'job_fallback' })
+    })
+
+    it('throws a terminal error for an unknown hook type', async () => {
+      mockGetHook.mockReturnValue(undefined)
+
+      const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
+      expect(err.message).toBe('Unknown hook: webhook')
+      expect(isTerminalJobError(err)).toBe(true)
+    })
+
+    it('throws a RETRYABLE error when hook returns shouldRetry: true', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi
+          .fn()
+          .mockResolvedValue({ success: false, shouldRetry: true, error: 'Rate limited' }),
+      })
+
+      const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
       expect(err).toBeInstanceOf(Error)
-      expect(err.name).not.toBe('UnrecoverableError')
+      expect(isTerminalJobError(err)).toBe(false)
       expect(err.message).toBe('Rate limited')
     })
 
-    it('throws UnrecoverableError when hook returns shouldRetry: false', async () => {
-      await ensureInitialized()
-      const mockHook = {
-        run: vi.fn().mockResolvedValue({
-          success: false,
-          shouldRetry: false,
-          error: 'Bad request',
-        }),
-      }
-      mockGetHook.mockReturnValue(mockHook)
+    it('throws a terminal error when hook returns shouldRetry: false', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi
+          .fn()
+          .mockResolvedValue({ success: false, shouldRetry: false, error: 'Bad request' }),
+      })
 
-      const err = (await capturedProcessor!(makeJob()).catch((e: unknown) => e)) as Error
-      expect(err.name).toBe('UnrecoverableError')
+      const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
+      expect(isTerminalJobError(err)).toBe(true)
       expect(err.message).toBe('Bad request')
     })
 
     it('rethrows retryable errors from hook.run', async () => {
-      await ensureInitialized()
-      const networkError = Object.assign(new Error('connection reset'), {
-        code: 'ECONNRESET',
-      })
-      const mockHook = { run: vi.fn().mockRejectedValue(networkError) }
-      mockGetHook.mockReturnValue(mockHook)
+      const networkError = Object.assign(new Error('connection reset'), { code: 'ECONNRESET' })
+      mockGetHook.mockReturnValue({ run: vi.fn().mockRejectedValue(networkError) })
 
-      const err = (await capturedProcessor!(makeJob()).catch((e: unknown) => e)) as Error
+      const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
       expect(err.message).toBe('connection reset')
-      expect(err.name).not.toBe('UnrecoverableError')
+      expect(isTerminalJobError(err)).toBe(false)
     })
 
-    it('wraps non-retryable errors from hook.run as UnrecoverableError', async () => {
-      await ensureInitialized()
-      const typeError = new TypeError('Cannot read property')
-      const mockHook = { run: vi.fn().mockRejectedValue(typeError) }
-      mockGetHook.mockReturnValue(mockHook)
+    it('wraps non-retryable errors from hook.run as terminal', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi.fn().mockRejectedValue(new TypeError('Cannot read property')),
+      })
 
-      const err = (await capturedProcessor!(makeJob()).catch((e: unknown) => e)) as Error
-      expect(err.name).toBe('UnrecoverableError')
+      const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
+      expect(isTerminalJobError(err)).toBe(true)
       expect(err.message).toBe('Cannot read property')
     })
   })
 
-  describe('worker.on("failed")', () => {
-    async function ensureInitialized() {
-      if (!capturedFailedHandler) {
-        mockGetHookTargets.mockResolvedValue([{ type: 'test', target: {}, config: {} }])
-        await processEvent(makeEvent())
+  /**
+   * A failure with attempts left is expected (a throttled send, a blip) and the
+   * queue will try again; only the one that ends the job is worth an error.
+   */
+  describe('onHookJobFailure — log level', () => {
+    const throttled = Object.assign(
+      new Error('SES email send failed: Maximum sending rate exceeded.'),
+      {
+        status: 429,
+        code: 'TooManyRequestsException',
       }
-    }
+    )
 
-    it('does nothing when job is null', async () => {
-      await ensureInitialized()
-      capturedFailedHandler!(null, new Error('test'))
-      expect(db.update).not.toHaveBeenCalled()
+    it('warns about a failure another attempt will follow', async () => {
+      await onHookJobFailure(makeJob({ attempts: 1 }), throttled, false)
+      expect(hookLog.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ permanent: false, attempt: 1 }),
+        'hook failed'
+      )
+      expect(hookLog.error).not.toHaveBeenCalled()
     })
 
-    it('does not update webhook failure count on non-permanent failure', async () => {
-      await ensureInitialized()
-      const job = makeJob({ attemptsMade: 1, opts: { attempts: 3 } })
-
-      capturedFailedHandler!(job, new Error('timeout'))
-
-      await new Promise((r) => setTimeout(r, 10))
-      expect(db.update).not.toHaveBeenCalled()
-    })
-
-    it('updates webhook failure count on permanent failure (retries exhausted)', async () => {
-      await ensureInitialized()
-      const job = makeJob({ attemptsMade: 3, opts: { attempts: 3 } })
-
-      capturedFailedHandler!(job, new Error('permanent'))
-
-      await new Promise((r) => setTimeout(r, 10))
-      expect(db.update).toHaveBeenCalled()
-    })
-
-    it('updates webhook failure count on UnrecoverableError (even if attemptsMade < attempts)', async () => {
-      await ensureInitialized()
-      // UnrecoverableError skips retries, so attemptsMade is only 1
-      const job = makeJob({ attemptsMade: 1, opts: { attempts: 3 } })
-      const error = new Error('SSRF blocked')
-      error.name = 'UnrecoverableError'
-
-      capturedFailedHandler!(job, error)
-
-      await new Promise((r) => setTimeout(r, 10))
-      expect(db.update).toHaveBeenCalled()
-    })
-
-    it('skips failure count update for non-webhook hooks', async () => {
-      await ensureInitialized()
-      const job = makeJob({ attemptsMade: 3, opts: { attempts: 3 } })
-      ;(job.data as { hookType: string }).hookType = 'slack'
-
-      capturedFailedHandler!(job, new Error('permanent'))
-
-      await new Promise((r) => setTimeout(r, 10))
-      expect(db.update).not.toHaveBeenCalled()
-    })
-
-    it('skips failure count update when webhookId is missing', async () => {
-      await ensureInitialized()
-      const job = makeJob({ attemptsMade: 3, opts: { attempts: 3 } })
-      ;(job.data as { config: Record<string, unknown> }).config = { secret: 's' }
-
-      capturedFailedHandler!(job, new Error('permanent'))
-
-      await new Promise((r) => setTimeout(r, 10))
-      expect(db.update).not.toHaveBeenCalled()
+    it('reports the failure that ends the job at error', async () => {
+      await onHookJobFailure(makeJob({ attempts: 6 }), throttled, true)
+      expect(hookLog.error).toHaveBeenCalledWith(
+        expect.objectContaining({ permanent: true, attempt: 6 }),
+        'hook failed'
+      )
+      expect(hookLog.warn).not.toHaveBeenCalled()
     })
   })
 
-  describe('closeQueue', () => {
-    it('closes worker and queue gracefully', async () => {
-      // Ensure queue is initialized first
-      mockGetHookTargets.mockResolvedValue([{ type: 'test', target: {}, config: {} }])
-      await processEvent(makeEvent())
+  describe('onHookJobFailure — the webhook auto-disable side effect', () => {
+    it('does not touch the failure count while attempts remain', async () => {
+      await onHookJobFailure(makeJob(), new Error('timeout'), false)
+      expect(statsTx.update).not.toHaveBeenCalled()
+    })
 
-      await closeQueue()
+    it('increments the failure count once the failure is permanent', async () => {
+      await onHookJobFailure(makeJob(), new Error('permanent'), true)
+      expect(statsTx.update).toHaveBeenCalled()
+    })
 
-      expect(mockWorkerClose).toHaveBeenCalled()
-      expect(mockQueueClose).toHaveBeenCalled()
+    it('skips the failure count for non-webhook hooks', async () => {
+      const job = makeJob()
+      ;(job.payload as { hookType: string }).hookType = 'slack'
+      await onHookJobFailure(job, new Error('permanent'), true)
+      expect(statsTx.update).not.toHaveBeenCalled()
+    })
+
+    it('skips the failure count when webhookId is missing', async () => {
+      const job = makeJob()
+      ;(job.payload as { config: Record<string, unknown> }).config = { secret: 's' }
+      await onHookJobFailure(job, new Error('permanent'), true)
+      expect(statsTx.update).not.toHaveBeenCalled()
     })
   })
 })

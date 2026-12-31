@@ -1,6 +1,6 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import {
-  PlusIcon,
   MapIcon,
   EllipsisVerticalIcon,
   PencilIcon,
@@ -9,19 +9,17 @@ import {
   LockClosedIcon,
 } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { PaneAddButton } from '@/components/shared/pane-add-button'
 import { PageHeader } from '@/components/shared/page-header'
 import { FilterSection } from '@/components/shared/filter-section'
+import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -31,72 +29,93 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import { EmptyState } from '@/components/shared/empty-state'
-import { cn, slugify } from '@/lib/shared/utils'
+import { cn } from '@/lib/shared/utils'
 import { useRoadmaps } from '@/lib/client/hooks/use-roadmaps-query'
 import { useCreateRoadmap, useUpdateRoadmap, useDeleteRoadmap } from '@/lib/client/mutations'
-import type { Roadmap } from '@/lib/shared/db-types'
+import type { RoadmapView } from '@/lib/client/hooks/use-roadmaps-query'
+import { roadmapToSelect } from '@/lib/shared/roadmap-config'
+import {
+  useAdminBoards,
+  useAdminStatuses,
+  useAdminTags,
+} from '@/lib/client/hooks/use-admin-catalogues'
+import { useAdminSegments } from '@/lib/client/hooks/use-segments-queries'
+import { RoadmapBuilderForm, type RoadmapBuilderValue } from './roadmap-builder-form'
+import { toastError } from '@/lib/client/error-notice'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 interface RoadmapSidebarProps {
   selectedRoadmapId: string | null
   onSelectRoadmap: (roadmapId: string | null) => void
+  /** The create dialog, when the page also opens it (from its empty state). */
+  createOpen?: boolean
+  onCreateOpenChange?: (open: boolean) => void
 }
 
-export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSidebarProps) {
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+export function RoadmapSidebar({
+  selectedRoadmapId,
+  onSelectRoadmap,
+  createOpen,
+  onCreateOpenChange,
+}: RoadmapSidebarProps) {
+  const intl = useIntl()
+  const [ownCreateOpen, setOwnCreateOpen] = useState(false)
+  const isCreateDialogOpen = createOpen ?? ownCreateOpen
+  const setIsCreateDialogOpen = onCreateOpenChange ?? setOwnCreateOpen
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
-  const [editingRoadmap, setEditingRoadmap] = useState<Roadmap | null>(null)
-  const [deletingRoadmap, setDeletingRoadmap] = useState<Roadmap | null>(null)
+  const [editingRoadmap, setEditingRoadmap] = useState<RoadmapView | null>(null)
+  const [deletingRoadmap, setDeletingRoadmap] = useState<RoadmapView | null>(null)
 
   const { data: roadmaps, isLoading } = useRoadmaps()
+  const { data: statuses = [] } = useAdminStatuses()
+  const { data: boards = [] } = useAdminBoards()
+  const { data: tags = [] } = useAdminTags()
+  const { data: segments = [] } = useAdminSegments()
   const createRoadmap = useCreateRoadmap()
   const updateRoadmap = useUpdateRoadmap()
   const deleteRoadmap = useDeleteRoadmap()
 
-  const handleCreateSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formData = new FormData(e.currentTarget)
-    const name = formData.get('name') as string
-    const description = formData.get('description') as string
-    const isPublic = formData.get('isPublic') === 'on'
-
+  const handleCreateSubmit = async (value: RoadmapBuilderValue) => {
     try {
+      // Loaded on demand: slugify carries large transliteration tables that
+      // the roadmap page otherwise never needs.
+      const { slugify } = await import('@/lib/shared/utils/slugify')
       const newRoadmap = await createRoadmap.mutateAsync({
-        name,
-        slug: slugify(name),
-        description: description || undefined,
-        isPublic,
+        ...value,
+        slug: slugify(value.name),
       })
       setIsCreateDialogOpen(false)
       onSelectRoadmap(newRoadmap.id)
     } catch (error) {
-      console.error('Failed to create roadmap:', error)
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.roadmap.sidebar.createFailed',
+          defaultMessage: "Couldn't create roadmap. Try again.",
+        })
+      )
     }
   }
 
-  const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  const handleEditSubmit = async (value: RoadmapBuilderValue) => {
     if (!editingRoadmap) return
-
-    const formData = new FormData(e.currentTarget)
-    const name = formData.get('name') as string
-    const description = formData.get('description') as string
-    const isPublic = formData.get('isPublic') === 'on'
 
     try {
       await updateRoadmap.mutateAsync({
         roadmapId: editingRoadmap.id,
-        input: {
-          name,
-          description,
-          isPublic,
-        },
+        input: value,
       })
       setIsEditDialogOpen(false)
       setEditingRoadmap(null)
     } catch (error) {
-      console.error('Failed to update roadmap:', error)
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.roadmap.sidebar.updateFailed',
+          defaultMessage: "Couldn't update roadmap. Try again.",
+        })
+      )
     }
   }
 
@@ -108,123 +127,95 @@ export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSi
       setIsDeleteDialogOpen(false)
       setDeletingRoadmap(null)
       if (selectedRoadmapId === deletingRoadmap.id) {
-        onSelectRoadmap(roadmaps?.[0]?.id ?? null)
+        onSelectRoadmap(
+          roadmapToSelect(roadmaps ?? [], null, { excluding: deletingRoadmap.id })?.id ?? null
+        )
       }
     } catch (error) {
-      console.error('Failed to delete roadmap:', error)
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.roadmap.sidebar.deleteFailed',
+          defaultMessage: "Couldn't delete roadmap. Try again.",
+        })
+      )
     }
   }
 
-  const openEditDialog = (roadmap: Roadmap) => {
+  const openEditDialog = (roadmap: RoadmapView) => {
     setEditingRoadmap(roadmap)
     setIsEditDialogOpen(true)
   }
 
-  const openDeleteDialog = (roadmap: Roadmap) => {
+  const openDeleteDialog = (roadmap: RoadmapView) => {
     setDeletingRoadmap(roadmap)
     setIsDeleteDialogOpen(true)
   }
 
   return (
-    <aside className="w-64 xl:w-72 shrink-0 flex flex-col border-r border-border/50 bg-card/30 overflow-hidden">
-      <div className="shrink-0 px-4 py-3.5">
-        <PageHeader icon={MapIcon} title="Roadmap" />
+    <aside
+      data-side-pane=""
+      className="w-64 xl:w-72 shrink-0 flex flex-col border-e border-chrome-hairline bg-background overflow-hidden"
+    >
+      <div className="shrink-0 px-5 py-3.5">
+        <PageHeader
+          as="h2"
+          title={intl.formatMessage({
+            id: 'admin.roadmap.sidebar.roadmap',
+            defaultMessage: 'Roadmap',
+          })}
+        />
       </div>
 
       {/* Selector + list — the "Roadmaps" subheading routes through the shared
           FilterSection (static label + create button in the action slot) so it
           matches every other admin left pane. */}
       <ScrollArea className="flex-1">
-        <div className="px-5 pb-5">
+        <div className="px-2.5 pb-5">
           <FilterSection
-            title="Roadmaps"
-            collapsible={false}
+            title={intl.formatMessage({
+              id: 'admin.roadmap.sidebar.roadmaps',
+              defaultMessage: 'Roadmaps',
+            })}
             action={
-              <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-                <DialogTrigger asChild>
-                  <button
-                    type="button"
-                    className="h-5 w-5 flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                  >
-                    <PlusIcon className="h-3 w-3" />
-                  </button>
-                </DialogTrigger>
-                <DialogContent className="sm:max-w-lg">
-                  <DialogHeader>
-                    <DialogTitle>Create Roadmap</DialogTitle>
-                    <DialogDescription>
-                      Create a new roadmap to organize your posts into a public timeline.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <form onSubmit={handleCreateSubmit} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="name">Name</Label>
-                      <Input id="name" name="name" placeholder="Product Roadmap" required />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="description">Description (optional)</Label>
-                      <Input
-                        id="description"
-                        name="description"
-                        placeholder="Our upcoming features and improvements"
-                      />
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Switch id="isPublic" name="isPublic" defaultChecked />
-                      <Label htmlFor="isPublic">Public</Label>
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setIsCreateDialogOpen(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button type="submit" disabled={createRoadmap.isPending}>
-                        {createRoadmap.isPending && (
-                          <ArrowPathIcon className="h-4 w-4 mr-2 animate-spin" />
-                        )}
-                        Create
-                      </Button>
-                    </div>
-                  </form>
-                </DialogContent>
-              </Dialog>
+              <PaneAddButton
+                label={intl.formatMessage({
+                  id: 'admin.roadmap.sidebar.newRoadmap',
+                  defaultMessage: 'New roadmap',
+                })}
+                onClick={() => setIsCreateDialogOpen(true)}
+              />
             }
           >
             {isLoading ? (
               <div className="flex items-center justify-center py-8">
                 <ArrowPathIcon className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
-            ) : roadmaps?.length === 0 ? (
-              <EmptyState
-                icon={MapIcon}
-                title="No roadmaps yet"
-                description="Create your first roadmap to get started"
-                className="py-12"
-              />
-            ) : (
+            ) : roadmaps?.length === 0 ? null : (
               <div className="space-y-1">
                 {roadmaps?.map((roadmap) => (
                   <div
                     key={roadmap.id}
+                    data-active={selectedRoadmapId === roadmap.id || undefined}
                     className={cn(
-                      'group flex items-center gap-2 px-2.5 py-1.5 rounded-md cursor-pointer font-medium transition-colors',
+                      MENU_ROW,
+                      'group w-full cursor-pointer',
                       selectedRoadmapId === roadmap.id
-                        ? 'bg-muted text-foreground'
+                        ? 'bg-muted text-foreground font-medium'
                         : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                     )}
                     onClick={() => onSelectRoadmap(roadmap.id)}
                   >
                     <MapIcon
                       className={cn(
-                        'h-3.5 w-3.5 shrink-0',
+                        MENU_ICON,
                         selectedRoadmapId === roadmap.id ? 'text-primary' : ''
                       )}
                     />
-                    <span className="flex-1 text-xs truncate">{roadmap.name}</span>
-                    {!roadmap.isPublic && (
+                    <span className="min-w-0 flex-1 truncate">
+                      <OwnDirection>{roadmap.name}</OwnDirection>
+                    </span>
+                    {roadmap.visibility !== 'public' && (
                       <LockClosedIcon className="h-3 w-3 text-muted-foreground/60 shrink-0" />
                     )}
                     <DropdownMenu>
@@ -232,7 +223,7 @@ export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSi
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-6 w-6 opacity-0 group-hover:opacity-100 -mr-1"
+                          className="size-5 opacity-0 group-hover:opacity-100 -me-1"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <EllipsisVerticalIcon className="h-4 w-4" />
@@ -240,16 +231,19 @@ export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSi
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => openEditDialog(roadmap)}>
-                          <PencilIcon className="h-4 w-4 mr-2" />
-                          Edit
+                          <PencilIcon className="h-4 w-4 me-2" />
+                          <FormattedMessage id="admin.roadmap.sidebar.edit" defaultMessage="Edit" />
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           className="text-destructive focus:text-destructive"
                           onClick={() => openDeleteDialog(roadmap)}
                         >
-                          <TrashIcon className="h-4 w-4 mr-2" />
-                          Delete
+                          <TrashIcon className="h-4 w-4 me-2" />
+                          <FormattedMessage
+                            id="admin.roadmap.sidebar.delete"
+                            defaultMessage="Delete"
+                          />
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -261,47 +255,72 @@ export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSi
         </div>
       </ScrollArea>
 
+      {/* Create Dialog */}
+      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.roadmap.sidebar.createRoadmap"
+                defaultMessage="Create roadmap"
+              />
+            </DialogTitle>
+            <DialogDescription>
+              <FormattedMessage
+                id="admin.roadmap.sidebar.defineASavedView"
+                defaultMessage="Define a saved view over posts using statuses or ETA periods."
+              />
+            </DialogDescription>
+          </DialogHeader>
+          <RoadmapBuilderForm
+            statuses={statuses}
+            boards={boards}
+            tags={tags}
+            segments={segments}
+            isPending={createRoadmap.isPending}
+            submitLabel={intl.formatMessage({
+              id: 'admin.roadmap.sidebar.createRoadmap',
+              defaultMessage: 'Create roadmap',
+            })}
+            onCancel={() => setIsCreateDialogOpen(false)}
+            onSubmit={handleCreateSubmit}
+          />
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Edit Roadmap</DialogTitle>
-            <DialogDescription>Update your roadmap settings.</DialogDescription>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.roadmap.sidebar.editRoadmap"
+                defaultMessage="Edit roadmap"
+              />
+            </DialogTitle>
+            <DialogDescription>
+              <FormattedMessage
+                id="admin.roadmap.sidebar.updateYourRoadmapSettings"
+                defaultMessage="Update your roadmap settings."
+              />
+            </DialogDescription>
           </DialogHeader>
           {editingRoadmap && (
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-name">Name</Label>
-                <Input id="edit-name" name="name" defaultValue={editingRoadmap.name} required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-description">Description (optional)</Label>
-                <Input
-                  id="edit-description"
-                  name="description"
-                  defaultValue={editingRoadmap.description || ''}
-                />
-              </div>
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="edit-isPublic"
-                  name="isPublic"
-                  defaultChecked={editingRoadmap.isPublic}
-                />
-                <Label htmlFor="edit-isPublic">Public</Label>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={updateRoadmap.isPending}>
-                  {updateRoadmap.isPending && (
-                    <ArrowPathIcon className="h-4 w-4 mr-2 animate-spin" />
-                  )}
-                  Save
-                </Button>
-              </div>
-            </form>
+            <RoadmapBuilderForm
+              key={editingRoadmap.id}
+              roadmap={editingRoadmap}
+              statuses={statuses}
+              boards={boards}
+              tags={tags}
+              segments={segments}
+              isPending={updateRoadmap.isPending}
+              submitLabel={intl.formatMessage({
+                id: 'admin.roadmap.sidebar.saveChanges',
+                defaultMessage: 'Save changes',
+              })}
+              onCancel={() => setIsEditDialogOpen(false)}
+              onSubmit={handleEditSubmit}
+            />
           )}
         </DialogContent>
       </Dialog>
@@ -310,9 +329,24 @@ export function RoadmapSidebar({ selectedRoadmapId, onSelectRoadmap }: RoadmapSi
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
-        title="Delete Roadmap"
-        description={`Are you sure you want to delete "${deletingRoadmap?.name}"? This will remove all posts from this roadmap. The posts themselves will not be deleted.`}
-        confirmLabel="Delete"
+        title={intl.formatMessage({
+          id: 'admin.roadmap.sidebar.deleteRoadmap',
+          defaultMessage: 'Delete roadmap?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'admin.roadmap.sidebar.deleteDescription',
+            defaultMessage:
+              'Are you sure you want to delete "{name}"? Posts are not changed because roadmap placement is derived from their fields.',
+          },
+          {
+            name: deletingRoadmap?.name ?? '',
+          }
+        )}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.roadmap.sidebar.deleteRoadmapConfirm',
+          defaultMessage: 'Delete roadmap',
+        })}
         variant="destructive"
         isPending={deleteRoadmap.isPending}
         onConfirm={handleDelete}

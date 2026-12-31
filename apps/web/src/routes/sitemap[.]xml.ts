@@ -1,45 +1,70 @@
 import { createFileRoute } from '@tanstack/react-router'
-import type { SitemapUrl } from '@/lib/server/sitemap'
+import { notTestPrincipal } from '@/lib/server/test-data'
+import { privateWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
 
 export const Route = createFileRoute('/sitemap.xml')({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const [{ config }, { renderSitemap }] = await Promise.all([
-          import('@/lib/server/config'),
+        const [
+          { renderSitemap },
+          { getSectionOrigins },
+          { portalSitemapSections, buildPortalSitemapUrls },
+          { sectionServedAt },
+          { requestWorkspaceHost },
+        ] = await Promise.all([
           import('@/lib/server/sitemap'),
+          import('@/lib/server/domains/settings/section-links'),
+          import('@/lib/shared/portal-sitemap'),
+          import('@/lib/shared/section-links'),
+          import('@/lib/server/workspaces/saas-edge-host'),
         ])
 
         const url = new URL(request.url)
         const pageParam = url.searchParams.get('page')
         const page = pageParam ? parseInt(pageParam, 10) : null
 
-        const baseUrl = config.baseUrl
+        // Each host lists its own pages: a section on its own host
+        // (news.acme.com for the changelog) only that section, the primary
+        // domain the sections it serves itself.
+        const origins = await getSectionOrigins()
+        const host = requestWorkspaceHost(request)
+        const hostSection = sectionServedAt(host, origins)
+        const baseUrl = hostSection ? origins[hostSection] : origins.primary
 
         // Private portals must not expose URLs to search engines.
-        const { getTenantSettings } = await import('@/lib/server/domains/settings/settings.service')
-        const tenant = await getTenantSettings()
-        if (tenant?.portalConfig?.access?.visibility === 'private') {
+        const { getWorkspaceSettings } =
+          await import('@/lib/server/domains/settings/settings.service')
+        const workspace = await getWorkspaceSettings()
+        if (workspace?.portalConfig?.access?.visibility === 'private') {
           return new Response(renderSitemap([], baseUrl, null) ?? '', {
             headers: {
               'Content-Type': 'application/xml; charset=utf-8',
-              'Cache-Control': 'public, max-age=3600',
+              ...privateWorkspaceCacheHeaders(3600),
             },
           })
         }
 
-        const allUrls = await collectUrls(baseUrl)
+        const allUrls = buildPortalSitemapUrls({
+          origins,
+          sections: portalSitemapSections(host, origins),
+          ...(await collectContent()),
+        })
 
         const xml = renderSitemap(allUrls, baseUrl, isNaN(page as number) ? null : page)
 
         if (!xml) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         return new Response(xml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
+            // The sitemap is per-workspace content on a path every workspace shares.
+            ...privateWorkspaceCacheHeaders(3600),
           },
         })
       },
@@ -47,66 +72,62 @@ export const Route = createFileRoute('/sitemap.xml')({
   },
 })
 
-async function collectUrls(baseUrl: string): Promise<SitemapUrl[]> {
+/** The public changelog entries and posts the sitemap may list. */
+async function collectContent() {
   const [
     { db, changelogEntries, and, desc, eq, sql },
-    { publicChangelogConditions },
-    { toIsoDateOnly },
+    { anonymousChangelogConditions },
+    { isChangelogOpenToAnonymous },
+    { getFeatureFlags },
   ] = await Promise.all([
     import('@/lib/server/db'),
     import('@/lib/server/domains/changelog/changelog.public'),
-    import('@/lib/shared/utils/date'),
+    import('@/lib/server/domains/changelog/changelog.audience'),
+    import('@/lib/server/domains/settings/settings.service'),
   ])
 
   const effectiveDisplayDate = sql<Date>`coalesce(${changelogEntries.displayDate}, ${changelogEntries.publishedAt})`
+  const flags = await getFeatureFlags()
 
-  const urls: SitemapUrl[] = []
-
-  // Static pages
-  urls.push({ loc: baseUrl })
-  urls.push({ loc: `${baseUrl}/roadmap` })
-  urls.push({ loc: `${baseUrl}/changelog` })
-
-  const entries = await db
-    .select({ id: changelogEntries.id, updatedAt: changelogEntries.updatedAt })
-    .from(changelogEntries)
-    .where(and(...publicChangelogConditions(new Date())))
-    .orderBy(desc(effectiveDisplayDate))
-
-  for (const entry of entries) {
-    urls.push({
-      loc: `${baseUrl}/changelog/${entry.id}`,
-      lastmod: toIsoDateOnly(entry.updatedAt),
-    })
-  }
+  // A crawler has no session: it is listed only the entries an anonymous
+  // visitor can open (the changelog audience and each entry's label gate).
+  const entries = (await isChangelogOpenToAnonymous())
+    ? await db
+        .select({ id: changelogEntries.id, updatedAt: changelogEntries.updatedAt })
+        .from(changelogEntries)
+        .where(and(...anonymousChangelogConditions(new Date())))
+        .orderBy(desc(effectiveDisplayDate))
+    : []
 
   // Published, non-merged posts on public, non-deleted boards.
   // Sitemap is anonymous-public by definition — only boards whose view
   // tier is 'anonymous' belong here. Stricter tiers require auth and
   // should not be discoverable via Google.
-  const publicPosts = await db.query.posts.findMany({
-    where: (table, { and, isNull }) =>
-      and(
-        isNull(table.deletedAt),
-        eq(table.moderationState, 'published'),
-        isNull(table.canonicalPostId)
-      ),
-    columns: { id: true, updatedAt: true },
-    with: {
-      board: {
-        columns: { slug: true, access: true, deletedAt: true },
-      },
-    },
-  })
-
-  for (const post of publicPosts) {
-    if (post.board?.slug && post.board.access?.view === 'anonymous' && !post.board.deletedAt) {
-      urls.push({
-        loc: `${baseUrl}/b/${post.board.slug}/posts/${post.id}`,
-        lastmod: toIsoDateOnly(post.updatedAt),
+  const publicPosts = flags.feedback
+    ? await db.query.posts.findMany({
+        where: (table, { and, isNull }) =>
+          and(
+            isNull(table.deletedAt),
+            eq(table.moderationState, 'published'),
+            isNull(table.canonicalPostId),
+            notTestPrincipal(table.principalId)
+          ),
+        columns: { id: true, updatedAt: true },
+        with: {
+          board: {
+            columns: { slug: true, access: true, deletedAt: true },
+          },
+        },
       })
-    }
-  }
+    : []
 
-  return urls
+  return {
+    flags: { feedback: flags.feedback, changelog: flags.changelog },
+    changelogEntries: entries,
+    posts: publicPosts.flatMap((post) =>
+      post.board?.slug && post.board.access?.view === 'anonymous' && !post.board.deletedAt
+        ? [{ id: post.id, boardSlug: post.board.slug, updatedAt: post.updatedAt }]
+        : []
+    ),
+  }
 }

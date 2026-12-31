@@ -1,0 +1,886 @@
+[
+  {
+    "en": "post",
+    "ur": "پوسٹ",
+    "note": "f., pl. پوسٹیں (oblique پوسٹوں). Verb \"to post\" = شائع کرنا / پوسٹ کرنا"
+  },
+  {
+    "en": "posts",
+    "ur": "پوسٹیں"
+  },
+  {
+    "en": "feedback",
+    "ur": "فیڈبیک",
+    "note": "m., invariable. The product area and the idea of feedback; never رائے as a label"
+  },
+  {
+    "en": "board",
+    "ur": "بورڈ",
+    "note": "m., pl. بورڈز. A feedback board. Never زمرہ"
+  },
+  {
+    "en": "boards",
+    "ur": "بورڈز",
+    "note": "also with numbers: \"# بورڈز\""
+  },
+  {
+    "en": "roadmap",
+    "ur": "روڈ میپ",
+    "note": "m., invariable"
+  },
+  {
+    "en": "changelog",
+    "ur": "اپ ڈیٹس",
+    "note": "section name. Never \"چینج لاگ\""
+  },
+  {
+    "en": "changelog entry",
+    "ur": "اعلان",
+    "note": "one item in اپ ڈیٹس: \"نیا اعلان\", pl. اعلانات"
+  },
+  {
+    "en": "help center",
+    "ur": "ہیلپ سینٹر",
+    "note": "m."
+  },
+  {
+    "en": "article",
+    "ur": "مضمون",
+    "note": "m., pl. مضامین"
+  },
+  {
+    "en": "collection",
+    "ur": "مجموعہ",
+    "note": "m., pl. مجموعے. Help center grouping (same thing as category there)"
+  },
+  {
+    "en": "category",
+    "ur": "زمرہ",
+    "note": "m., pl. زمرے"
+  },
+  {
+    "en": "section",
+    "ur": "حصہ",
+    "note": "m., pl. حصے"
+  },
+  {
+    "en": "inbox",
+    "ur": "ان باکس",
+    "note": "m., invariable"
+  },
+  {
+    "en": "conversation",
+    "ur": "گفتگو",
+    "note": "f., pl. گفتگوئیں"
+  },
+  {
+    "en": "ticket",
+    "ur": "ٹکٹ",
+    "note": "m., pl. ٹکٹ (oblique ٹکٹوں)"
+  },
+  {
+    "en": "requester",
+    "ur": "درخواست گزار"
+  },
+  {
+    "en": "teammate",
+    "ur": "ساتھی",
+    "note": "m./f., invariable, oblique pl. ساتھیوں. Never \"ٹیم میٹ\""
+  },
+  {
+    "en": "team",
+    "ur": "ٹیم",
+    "note": "f., pl. ٹیمیں"
+  },
+  {
+    "en": "member",
+    "ur": "رکن",
+    "note": "pl. اراکین"
+  },
+  {
+    "en": "role",
+    "ur": "کردار",
+    "note": "m., invariable"
+  },
+  {
+    "en": "owner",
+    "ur": "مالک",
+    "note": "workspace owner"
+  },
+  {
+    "en": "admin",
+    "ur": "منتظم",
+    "note": "role name; short nav label \"ایڈمن\" only where the English is the short tag"
+  },
+  {
+    "en": "workspace",
+    "ur": "ورک اسپیس",
+    "note": "f., pl. ورک اسپیسز"
+  },
+  {
+    "en": "contact",
+    "ur": "رابطہ",
+    "note": "m., pl. رابطے. A person record in People. Verb \"contact us\" = ہم سے رابطہ کریں"
+  },
+  {
+    "en": "company",
+    "ur": "کمپنی",
+    "note": "f., pl. کمپنیاں"
+  },
+  {
+    "en": "customer",
+    "ur": "کسٹمر",
+    "note": "m./f., pl. کسٹمرز"
+  },
+  {
+    "en": "user",
+    "ur": "صارف",
+    "note": "pl. صارفین"
+  },
+  {
+    "en": "visitor",
+    "ur": "وزیٹر",
+    "note": "pl. وزیٹرز"
+  },
+  {
+    "en": "lead",
+    "ur": "لیڈ",
+    "note": "f., pl. لیڈز. Sales lead"
+  },
+  {
+    "en": "anonymous",
+    "ur": "گمنام"
+  },
+  {
+    "en": "segment",
+    "ur": "سیگمنٹ",
+    "note": "m., pl. سیگمنٹس"
+  },
+  {
+    "en": "tag",
+    "ur": "ٹیگ",
+    "note": "m., pl. ٹیگز. Verb: ٹیگ لگائیں"
+  },
+  {
+    "en": "label",
+    "ur": "لیبل",
+    "note": "m., pl. لیبلز; keep distinct from tag"
+  },
+  {
+    "en": "attribute",
+    "ur": "وصف",
+    "note": "m., pl. اوصاف"
+  },
+  {
+    "en": "property",
+    "ur": "خصوصیت",
+    "note": "f., pl. خصوصیات"
+  },
+  {
+    "en": "status",
+    "ur": "اسٹیٹس",
+    "note": "m., invariable. Field label and the Status (status page) nav item"
+  },
+  {
+    "en": "status page",
+    "ur": "اسٹیٹس پیج",
+    "note": "m."
+  },
+  {
+    "en": "workflow",
+    "ur": "ورک فلو",
+    "note": "m., pl. ورک فلوز"
+  },
+  {
+    "en": "macro",
+    "ur": "میکرو",
+    "note": "m., pl. میکروز. Saved reply"
+  },
+  {
+    "en": "rule",
+    "ur": "قاعدہ",
+    "note": "m., pl. قواعد"
+  },
+  {
+    "en": "trigger",
+    "ur": "ٹرگر",
+    "note": "m., pl. ٹرگرز"
+  },
+  {
+    "en": "action",
+    "ur": "کارروائی",
+    "note": "f., pl. کارروائیاں"
+  },
+  {
+    "en": "condition",
+    "ur": "شرط",
+    "note": "f., pl. شرائط"
+  },
+  {
+    "en": "audience",
+    "ur": "ناظرین",
+    "note": "who sees a message or tour"
+  },
+  {
+    "en": "routing",
+    "ur": "روٹنگ"
+  },
+  {
+    "en": "assignment",
+    "ur": "تفویض",
+    "note": "f."
+  },
+  {
+    "en": "assign",
+    "ur": "تفویض کریں",
+    "note": "\"Assign to me\" = مجھے تفویض کریں"
+  },
+  {
+    "en": "assignee",
+    "ur": "ذمہ دار",
+    "note": "the teammate assigned"
+  },
+  {
+    "en": "unassigned",
+    "ur": "غیر تفویض شدہ",
+    "note": "invariable"
+  },
+  {
+    "en": "Quackback AI",
+    "ur": "Quackback AI",
+    "note": "name, never translated"
+  },
+  {
+    "en": "AI",
+    "ur": "AI",
+    "note": "Latin letters, invariable: \"AI جواب\", \"AI ایجنٹ\". Not مصنوعی ذہانت"
+  },
+  {
+    "en": "AI agent",
+    "ur": "AI ایجنٹ",
+    "note": "m."
+  },
+  {
+    "en": "agent",
+    "ur": "ایجنٹ",
+    "note": "a human support agent or the AI agent by context; pl. ایجنٹس"
+  },
+  {
+    "en": "Copilot",
+    "ur": "Copilot",
+    "note": "name, Latin letters"
+  },
+  {
+    "en": "assistant",
+    "ur": "معاون",
+    "note": "m."
+  },
+  {
+    "en": "knowledge",
+    "ur": "معلومات",
+    "note": "f. pl. form, the agent's knowledge tab"
+  },
+  {
+    "en": "knowledge base",
+    "ur": "نالج بیس",
+    "note": "m."
+  },
+  {
+    "en": "knowledge source",
+    "ur": "معلومات کا ذریعہ",
+    "note": "pl. معلومات کے ذرائع"
+  },
+  {
+    "en": "guidance",
+    "ur": "ہدایات",
+    "note": "f. pl."
+  },
+  {
+    "en": "skill",
+    "ur": "مہارت",
+    "note": "f., pl. مہارتیں"
+  },
+  {
+    "en": "connector",
+    "ur": "کنیکٹر",
+    "note": "m., pl. کنیکٹرز"
+  },
+  {
+    "en": "snippet",
+    "ur": "اقتباس",
+    "note": "m., pl. اقتباسات. Reusable knowledge text"
+  },
+  {
+    "en": "handoff",
+    "ur": "منتقلی",
+    "note": "f. Handoff to a human: \"ساتھی کو منتقلی\""
+  },
+  {
+    "en": "escalate",
+    "ur": "آگے بھیجیں",
+    "note": "to a human or higher tier"
+  },
+  {
+    "en": "vote",
+    "ur": "ووٹ",
+    "note": "m., pl. ووٹ. Verb: ووٹ دیں"
+  },
+  {
+    "en": "upvote",
+    "ur": "ووٹ",
+    "note": "same word as vote; verb ووٹ دیں; \"Upvotes\" label = ووٹ"
+  },
+  {
+    "en": "proxy vote",
+    "ur": "کسی کی جانب سے ووٹ",
+    "note": "a teammate votes on behalf of a customer"
+  },
+  {
+    "en": "comment",
+    "ur": "تبصرہ",
+    "note": "m., pl. تبصرے"
+  },
+  {
+    "en": "reply",
+    "ur": "جواب",
+    "note": "m., pl. جوابات. Verb: جواب دیں"
+  },
+  {
+    "en": "note",
+    "ur": "نوٹ",
+    "note": "m., pl. نوٹس. Internal note"
+  },
+  {
+    "en": "mention",
+    "ur": "ذکر",
+    "note": "verb: ذکر کریں; \"mentioned you\" = نے آپ کا ذکر کیا"
+  },
+  {
+    "en": "follower",
+    "ur": "فالوور",
+    "note": "pl. فالوورز"
+  },
+  {
+    "en": "subscriber",
+    "ur": "سبسکرائبر",
+    "note": "pl. سبسکرائبرز"
+  },
+  {
+    "en": "subscribe",
+    "ur": "سبسکرائب کریں"
+  },
+  {
+    "en": "unsubscribe",
+    "ur": "ان سبسکرائب کریں"
+  },
+  {
+    "en": "notification",
+    "ur": "اطلاع",
+    "note": "f., pl. اطلاعات"
+  },
+  {
+    "en": "incident",
+    "ur": "واقعہ",
+    "note": "m., pl. واقعات. Status page incident"
+  },
+  {
+    "en": "monitor",
+    "ur": "مانیٹر",
+    "note": "m., pl. مانیٹرز. Verb \"monitoring\" (incident phase) = نگرانی"
+  },
+  {
+    "en": "maintenance",
+    "ur": "دیکھ بھال",
+    "note": "f. Scheduled maintenance = طے شدہ دیکھ بھال"
+  },
+  {
+    "en": "uptime",
+    "ur": "اپ ٹائم"
+  },
+  {
+    "en": "outage",
+    "ur": "بندش",
+    "note": "f."
+  },
+  {
+    "en": "degraded performance",
+    "ur": "کارکردگی میں کمی"
+  },
+  {
+    "en": "operational",
+    "ur": "فعال",
+    "note": "component state; long form: معمول کے مطابق کام کر رہا ہے"
+  },
+  {
+    "en": "component",
+    "ur": "جزو",
+    "note": "m., pl. اجزاء. Status page component"
+  },
+  {
+    "en": "service",
+    "ur": "سروس",
+    "note": "f., pl. سروسز"
+  },
+  {
+    "en": "settings",
+    "ur": "ترتیبات",
+    "note": "f. pl."
+  },
+  {
+    "en": "sign in",
+    "ur": "سائن ان کریں",
+    "note": "button; label/heading: سائن ان"
+  },
+  {
+    "en": "sign out",
+    "ur": "سائن آؤٹ کریں",
+    "note": "button; label: سائن آؤٹ"
+  },
+  {
+    "en": "sign up",
+    "ur": "سائن اپ کریں",
+    "note": "button; label: سائن اپ"
+  },
+  {
+    "en": "single sign-on",
+    "ur": "سنگل سائن آن",
+    "note": "usually just SSO"
+  },
+  {
+    "en": "two-factor authentication",
+    "ur": "دو مرحلہ تصدیق",
+    "note": "short: 2FA"
+  },
+  {
+    "en": "verify / verification",
+    "ur": "تصدیق کریں / تصدیق"
+  },
+  {
+    "en": "magic link",
+    "ur": "میجک لنک",
+    "note": "sign-in link by email"
+  },
+  {
+    "en": "password",
+    "ur": "پاس ورڈ",
+    "note": "m."
+  },
+  {
+    "en": "account",
+    "ur": "اکاؤنٹ",
+    "note": "m."
+  },
+  {
+    "en": "claim",
+    "ur": "دعویٰ کریں",
+    "note": "claim a conversation or workspace"
+  },
+  {
+    "en": "portal",
+    "ur": "پورٹل",
+    "note": "m. The public feedback portal"
+  },
+  {
+    "en": "widget",
+    "ur": "ویجیٹ",
+    "note": "m."
+  },
+  {
+    "en": "Messenger",
+    "ur": "Messenger",
+    "note": "name, Latin letters"
+  },
+  {
+    "en": "launcher",
+    "ur": "لانچر",
+    "note": "the button that opens Messenger"
+  },
+  {
+    "en": "home",
+    "ur": "ہوم",
+    "note": "Messenger and portal home tab"
+  },
+  {
+    "en": "header / footer",
+    "ur": "ہیڈر / فوٹر"
+  },
+  {
+    "en": "channel",
+    "ur": "چینل",
+    "note": "m., pl. چینلز"
+  },
+  {
+    "en": "email",
+    "ur": "ای میل",
+    "note": "f., pl. ای میلز"
+  },
+  {
+    "en": "chat",
+    "ur": "چیٹ",
+    "note": "f."
+  },
+  {
+    "en": "survey",
+    "ur": "سروے",
+    "note": "m., pl. سروے"
+  },
+  {
+    "en": "rating",
+    "ur": "ریٹنگ",
+    "note": "f."
+  },
+  {
+    "en": "CSAT",
+    "ur": "CSAT"
+  },
+  {
+    "en": "SLA",
+    "ur": "SLA"
+  },
+  {
+    "en": "first response",
+    "ur": "پہلا جواب"
+  },
+  {
+    "en": "due",
+    "ur": "آخری تاریخ",
+    "note": "\"Due {date}\" = آخری تاریخ {date}"
+  },
+  {
+    "en": "priority",
+    "ur": "ترجیح",
+    "note": "f."
+  },
+  {
+    "en": "draft",
+    "ur": "مسودہ",
+    "note": "m., pl. مسودے"
+  },
+  {
+    "en": "publish",
+    "ur": "شائع کریں"
+  },
+  {
+    "en": "published",
+    "ur": "شائع شدہ",
+    "note": "invariable"
+  },
+  {
+    "en": "unpublish",
+    "ur": "اشاعت ختم کریں"
+  },
+  {
+    "en": "archive",
+    "ur": "آرکائیو کریں",
+    "note": "state: آرکائیو شدہ"
+  },
+  {
+    "en": "merge",
+    "ur": "ضم کریں",
+    "note": "state: ضم شدہ"
+  },
+  {
+    "en": "snooze",
+    "ur": "مؤخر کریں",
+    "note": "state: مؤخر"
+  },
+  {
+    "en": "open (state)",
+    "ur": "کھلی",
+    "note": "agrees with the noun: گفتگو کھلی، ٹکٹ کھلا. Bare filter label: کھلی"
+  },
+  {
+    "en": "closed",
+    "ur": "بند",
+    "note": "invariable"
+  },
+  {
+    "en": "resolved",
+    "ur": "حل شدہ",
+    "note": "invariable"
+  },
+  {
+    "en": "pending",
+    "ur": "زیرِ التوا",
+    "note": "invariable"
+  },
+  {
+    "en": "reopen",
+    "ur": "دوبارہ کھولیں"
+  },
+  {
+    "en": "resolve",
+    "ur": "حل کریں"
+  },
+  {
+    "en": "spam",
+    "ur": "اسپیم"
+  },
+  {
+    "en": "trash",
+    "ur": "ردی کی ٹوکری",
+    "note": "\"Move to trash\" = ردی کی ٹوکری میں ڈالیں"
+  },
+  {
+    "en": "pinned",
+    "ur": "پن شدہ",
+    "note": "verb: پن کریں"
+  },
+  {
+    "en": "moderation",
+    "ur": "ماڈریشن"
+  },
+  {
+    "en": "integration",
+    "ur": "انٹیگریشن",
+    "note": "m., pl. انٹیگریشنز"
+  },
+  {
+    "en": "webhook",
+    "ur": "ویب ہک",
+    "note": "m., pl. ویب ہکس"
+  },
+  {
+    "en": "API key",
+    "ur": "API کلید",
+    "note": "f., pl. API کلیدیں"
+  },
+  {
+    "en": "domain",
+    "ur": "ڈومین",
+    "note": "m., pl. ڈومینز"
+  },
+  {
+    "en": "custom domain",
+    "ur": "کسٹم ڈومین"
+  },
+  {
+    "en": "sending domain",
+    "ur": "بھیجنے والا ڈومین",
+    "note": "email sending domain"
+  },
+  {
+    "en": "branding",
+    "ur": "برانڈنگ"
+  },
+  {
+    "en": "theme",
+    "ur": "تھیم",
+    "note": "f."
+  },
+  {
+    "en": "billing",
+    "ur": "بلنگ"
+  },
+  {
+    "en": "invoice",
+    "ur": "انوائس",
+    "note": "f., pl. انوائسز"
+  },
+  {
+    "en": "plan",
+    "ur": "پلان",
+    "note": "m., pl. پلانز"
+  },
+  {
+    "en": "seat",
+    "ur": "سیٹ",
+    "note": "f., pl. سیٹیں"
+  },
+  {
+    "en": "trial",
+    "ur": "آزمائشی مدت",
+    "note": "f."
+  },
+  {
+    "en": "upgrade",
+    "ur": "اپ گریڈ کریں"
+  },
+  {
+    "en": "search",
+    "ur": "تلاش",
+    "note": "verb: تلاش کریں; placeholder \"Search…\" = تلاش کریں…"
+  },
+  {
+    "en": "filter",
+    "ur": "فلٹر",
+    "note": "verb: فلٹر کریں"
+  },
+  {
+    "en": "view (saved view)",
+    "ur": "ویو",
+    "note": "m., pl. ویوز. A saved list view. Verb \"View\" button = دیکھیں; a count of views = ملاحظات"
+  },
+  {
+    "en": "analytics",
+    "ur": "تجزیات",
+    "note": "f. pl."
+  },
+  {
+    "en": "report",
+    "ur": "رپورٹ",
+    "note": "f., pl. رپورٹس"
+  },
+  {
+    "en": "dashboard",
+    "ur": "ڈیش بورڈ",
+    "note": "m."
+  },
+  {
+    "en": "language",
+    "ur": "زبان",
+    "note": "f., pl. زبانیں"
+  },
+  {
+    "en": "translation",
+    "ur": "ترجمہ",
+    "note": "m., pl. تراجم"
+  },
+  {
+    "en": "source",
+    "ur": "ذریعہ",
+    "note": "m., pl. ذرائع"
+  },
+  {
+    "en": "suggestion",
+    "ur": "تجویز",
+    "note": "f., pl. تجاویز"
+  },
+  {
+    "en": "idea",
+    "ur": "آئیڈیا",
+    "note": "m., pl. آئیڈیاز"
+  },
+  {
+    "en": "upload",
+    "ur": "اپ لوڈ کریں"
+  },
+  {
+    "en": "attachment",
+    "ur": "منسلکہ",
+    "note": "m., pl. منسلکات"
+  },
+  {
+    "en": "file",
+    "ur": "فائل",
+    "note": "f., pl. فائلیں"
+  },
+  {
+    "en": "template",
+    "ur": "ٹیمپلیٹ",
+    "note": "m., pl. ٹیمپلیٹس"
+  },
+  {
+    "en": "embed",
+    "ur": "ایمبیڈ کریں"
+  },
+  {
+    "en": "link",
+    "ur": "لنک",
+    "note": "m., pl. لنکس"
+  },
+  {
+    "en": "preview",
+    "ur": "پیش منظر",
+    "note": "m."
+  },
+  {
+    "en": "save",
+    "ur": "محفوظ کریں",
+    "note": "state: محفوظ ہو گیا"
+  },
+  {
+    "en": "cancel",
+    "ur": "منسوخ کریں"
+  },
+  {
+    "en": "delete",
+    "ur": "حذف کریں"
+  },
+  {
+    "en": "remove",
+    "ur": "ہٹائیں"
+  },
+  {
+    "en": "edit",
+    "ur": "ترمیم کریں",
+    "note": "tab/label: ترمیم"
+  },
+  {
+    "en": "done",
+    "ur": "ہو گیا"
+  },
+  {
+    "en": "close",
+    "ur": "بند کریں"
+  },
+  {
+    "en": "learn more",
+    "ur": "مزید جانیں"
+  },
+  {
+    "en": "try again",
+    "ur": "دوبارہ کوشش کریں"
+  },
+  {
+    "en": "invite",
+    "ur": "مدعو کریں",
+    "note": "noun: دعوت نامہ"
+  },
+  {
+    "en": "mute",
+    "ur": "خاموش کریں"
+  },
+  {
+    "en": "office hours",
+    "ur": "دفتری اوقات",
+    "note": "m. pl."
+  },
+  {
+    "en": "away",
+    "ur": "غیر حاضر",
+    "note": "presence"
+  },
+  {
+    "en": "online",
+    "ur": "آن لائن"
+  },
+  {
+    "en": "tour",
+    "ur": "ٹور",
+    "note": "m., pl. ٹورز. Product tour"
+  },
+  {
+    "en": "onboarding",
+    "ur": "آن بورڈنگ"
+  },
+  {
+    "en": "audit log",
+    "ur": "آڈٹ لاگ"
+  },
+  {
+    "en": "activity",
+    "ur": "سرگرمی",
+    "note": "f."
+  },
+  {
+    "en": "history",
+    "ur": "تاریخچہ",
+    "note": "m."
+  },
+  {
+    "en": "profile",
+    "ur": "پروفائل",
+    "note": "m."
+  },
+  {
+    "en": "avatar",
+    "ur": "پروفائل تصویر",
+    "note": "f."
+  },
+  {
+    "en": "Powered by {brand}",
+    "ur": "{brand} کی مدد سے",
+    "note": "keep the placeholder"
+  }
+]

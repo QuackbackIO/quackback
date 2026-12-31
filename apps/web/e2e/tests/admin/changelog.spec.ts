@@ -1,11 +1,11 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 /**
- * Open the "New Entry" dialog and return the dialog locator.
+ * Open the "New entry" dialog and return the dialog locator.
  * Returns null if the button is not present.
  */
 async function openCreateDialog(page: import('@playwright/test').Page) {
@@ -43,6 +43,11 @@ async function createEntry(
   return title
 }
 
+/** The entry title headings, without the "Most viewed" card heading above the list. */
+function entryTitles(page: import('@playwright/test').Page) {
+  return page.locator('h3').filter({ hasNotText: /^Most viewed$/ })
+}
+
 /**
  * Find the first list item card containing `title` text.
  * Uses h3 elements as they render entry titles.
@@ -67,12 +72,12 @@ test.describe('Changelog admin navigation', () => {
 
   test('page shows entry list or empty state', async ({ page }) => {
     // Either an h3 (entry title) or an empty-state message should be visible
-    const content = page.getByText('No changelog entries yet').or(page.locator('h3').first())
+    const content = page.getByText('No changelog entries yet').or(entryTitles(page).first())
 
     await expect(content.first()).toBeVisible({ timeout: 10000 })
   })
 
-  test('page has a "New Entry" button', async ({ page }) => {
+  test('page has a "New entry" button', async ({ page }) => {
     const newEntryBtn = page.getByRole('button', { name: /new entry/i })
     await expect(newEntryBtn.first()).toBeVisible({ timeout: 10000 })
   })
@@ -95,7 +100,7 @@ test.describe('Changelog create entry', () => {
     await page.waitForLoadState('networkidle')
   })
 
-  test('can open create dialog via "New Entry" button', async ({ page }) => {
+  test('can open create dialog via "New entry" button', async ({ page }) => {
     const dialog = await openCreateDialog(page)
     if (!dialog) return
 
@@ -113,7 +118,7 @@ test.describe('Changelog create entry', () => {
     await page.keyboard.press('Escape')
   })
 
-  test('create dialog has Save Draft, Schedule, and Publish Now status options in sidebar', async ({
+  test('create dialog has Save draft, Schedule, and Publish now status options in sidebar', async ({
     page,
   }) => {
     const dialog = await openCreateDialog(page)
@@ -125,7 +130,7 @@ test.describe('Changelog create entry', () => {
       await expect(statusSelect).toBeVisible()
     }
 
-    // Footer always has a submit button labeled "Save Draft" by default
+    // Footer always has a submit button labeled "Save draft" by default
     await expect(dialog.getByRole('button', { name: /save draft/i })).toBeVisible()
 
     await page.keyboard.press('Escape')
@@ -180,6 +185,10 @@ test.describe('Changelog create entry', () => {
     if (!dialog) return
 
     await dialog.getByPlaceholder("What's new?").fill(`Close Test ${Date.now()}`)
+    // An entry needs a body to save (changelog.service rejects an empty one
+    // with "Content is required"), so give it one.
+    await dialog.locator('.ProseMirror[contenteditable="true"]').click()
+    await page.keyboard.type('Close test content.')
     await dialog.getByRole('button', { name: /save draft/i }).click()
 
     await expect(dialog).toBeHidden({ timeout: 15000 })
@@ -206,7 +215,7 @@ test.describe('Changelog edit entry', () => {
 
   test('clicking an entry row opens the edit modal', async ({ page }) => {
     // Ensure there is at least one entry to click
-    const firstCard = page.locator('h3').first()
+    const firstCard = entryTitles(page).first()
     if ((await firstCard.count()) === 0) {
       test.skip()
       return
@@ -222,7 +231,7 @@ test.describe('Changelog edit entry', () => {
   })
 
   test('edit modal shows title input pre-populated', async ({ page }) => {
-    const firstCard = page.locator('h3').first()
+    const firstCard = entryTitles(page).first()
     if ((await firstCard.count()) === 0) {
       test.skip()
       return
@@ -272,7 +281,7 @@ test.describe('Changelog edit entry', () => {
   })
 
   test('edit modal can be dismissed with Escape', async ({ page }) => {
-    const firstCard = page.locator('h3').first()
+    const firstCard = entryTitles(page).first()
     if ((await firstCard.count()) === 0) {
       test.skip()
       return
@@ -287,7 +296,7 @@ test.describe('Changelog edit entry', () => {
   })
 
   test('closing edit modal removes entry param from URL', async ({ page }) => {
-    const firstCard = page.locator('h3').first()
+    const firstCard = entryTitles(page).first()
     if ((await firstCard.count()) === 0) {
       test.skip()
       return
@@ -341,7 +350,7 @@ test.describe('Changelog publish and unpublish', () => {
     }
     await publishedOption.click()
 
-    // Submit button should now say "Update & Publish"
+    // Submit button should now say "Update and publish"
     const submitBtn = dialog.getByRole('button', { name: /update & publish|publish now/i })
     await expect(submitBtn).toBeVisible({ timeout: 5000 })
     await submitBtn.click()
@@ -350,12 +359,7 @@ test.describe('Changelog publish and unpublish', () => {
     await page.waitForLoadState('networkidle')
 
     // The entry should now show a "Published" badge
-    const publishedBadge = page
-      .locator('h3')
-      .filter({ hasText: title })
-      .locator('xpath=ancestor::div[contains(@class,"group")]')
-      .first()
-      .getByText(/published/i)
+    const publishedBadge = entryRow(page, title).getByText('Published', { exact: true })
 
     await expect(publishedBadge).toBeVisible({ timeout: 10000 })
   })
@@ -366,6 +370,7 @@ test.describe('Changelog publish and unpublish', () => {
       .locator('div')
       .filter({ hasText: /published/i })
       .locator('h3')
+      .filter({ hasNotText: /^Most viewed$/ })
 
     if ((await publishedRows.count()) === 0) {
       test.skip()
@@ -400,6 +405,34 @@ test.describe('Changelog publish and unpublish', () => {
 // Delete entry
 // ---------------------------------------------------------------------------
 
+// A layout ancestor also contains "group" in its class name. Scope actions
+// to the entry whose heading matches the complete title.
+function entryRow(page: Page, title: string) {
+  return page.locator('div.group').filter({
+    has: page.getByRole('heading', { name: title, level: 3, exact: true }),
+  })
+}
+
+async function openDeleteDialog(page: Page, title: string) {
+  const row = entryRow(page, title)
+  await expect(row).toBeVisible()
+  await row.hover()
+  await row.getByRole('button').click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete changelog entry?' })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+async function createDeleteTarget(page: Page, name?: string) {
+  const title = await createEntry(page, name)
+  if (!title) throw new Error('Could not create the test changelog entry')
+  await expect(entryRow(page, title)).toBeVisible()
+  return title
+}
+
 test.describe('Changelog delete entry', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/changelog')
@@ -407,62 +440,17 @@ test.describe('Changelog delete entry', () => {
   })
 
   test('delete option in dropdown opens confirmation dialog', async ({ page }) => {
-    // Create an entry to delete so we always have one
-    const title = await createEntry(page)
-    if (!title) return
-
-    await page.waitForLoadState('networkidle')
-
-    const row = page
-      .locator('h3')
-      .filter({ hasText: title })
-      .locator('xpath=ancestor::div[contains(@class,"group")]')
-      .first()
-
-    await row.hover()
-
-    // Click the ellipsis menu button
-    const menuBtn = row.locator('button').last()
-    await menuBtn.click()
-
-    const deleteItem = page.getByRole('menuitem', { name: /delete/i })
-    await expect(deleteItem).toBeVisible({ timeout: 5000 })
-    await deleteItem.click()
-
-    // Confirmation dialog should appear
-    const confirmDialog = page
-      .getByRole('alertdialog')
-      .or(page.getByRole('dialog').filter({ hasText: /delete/i }))
-    await expect(confirmDialog).toBeVisible({ timeout: 5000 })
-
-    // Cancel — don't actually delete
+    const title = await createDeleteTarget(page)
+    const confirmDialog = await openDeleteDialog(page, title)
     await page.keyboard.press('Escape')
+    await expect(confirmDialog).toBeHidden()
+    await expect(entryRow(page, title)).toBeVisible()
+    await deleteEntryByTitle(page, title)
   })
 
   test('can cancel deletion from confirmation dialog', async ({ page }) => {
-    const title = await createEntry(page)
-    if (!title) return
-
-    await page.waitForLoadState('networkidle')
-
-    const row = page
-      .locator('h3')
-      .filter({ hasText: title })
-      .locator('xpath=ancestor::div[contains(@class,"group")]')
-      .first()
-
-    await row.hover()
-    const menuBtn = row.locator('button').last()
-    await menuBtn.click()
-
-    const deleteItem = page.getByRole('menuitem', { name: /delete/i })
-    if ((await deleteItem.count()) === 0) return
-    await deleteItem.click()
-
-    const confirmDialog = page
-      .getByRole('alertdialog')
-      .or(page.getByRole('dialog').filter({ hasText: /delete/i }))
-    await expect(confirmDialog).toBeVisible({ timeout: 5000 })
+    const title = await createDeleteTarget(page)
+    const confirmDialog = await openDeleteDialog(page, title)
 
     // Click Cancel
     const cancelBtn = confirmDialog.getByRole('button', { name: /cancel/i })
@@ -470,43 +458,27 @@ test.describe('Changelog delete entry', () => {
 
     // Dialog should close, entry should still be in the list
     await expect(confirmDialog).toBeHidden({ timeout: 5000 })
-    await expect(entryCard(page, title)).toBeVisible({ timeout: 5000 })
+    await expect(entryRow(page, title)).toBeVisible()
+    await deleteEntryByTitle(page, title)
   })
 
   test('can confirm deletion and entry disappears from list', async ({ page }) => {
-    const title = await createEntry(page)
-    if (!title) return
+    const title = await createDeleteTarget(page)
+    // The newer neighbour has the target's title as a prefix.
+    const other = await createDeleteTarget(page, title + ' copy')
+    try {
+      const confirmDialog = await openDeleteDialog(page, title)
+      await confirmDialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      await expect(confirmDialog).toBeHidden({ timeout: 10000 })
+      await expect(entryRow(page, title)).toHaveCount(0)
+      await expect(entryRow(page, other)).toBeVisible()
 
-    await page.waitForLoadState('networkidle')
-
-    const row = page
-      .locator('h3')
-      .filter({ hasText: title })
-      .locator('xpath=ancestor::div[contains(@class,"group")]')
-      .first()
-
-    await row.hover()
-    const menuBtn = row.locator('button').last()
-    await menuBtn.click()
-
-    const deleteItem = page.getByRole('menuitem', { name: /delete/i })
-    if ((await deleteItem.count()) === 0) return
-    await deleteItem.click()
-
-    const confirmDialog = page
-      .getByRole('alertdialog')
-      .or(page.getByRole('dialog').filter({ hasText: /delete/i }))
-    await expect(confirmDialog).toBeVisible({ timeout: 5000 })
-
-    // Confirm deletion
-    const confirmBtn = confirmDialog.getByRole('button', { name: /delete/i })
-    await confirmBtn.click()
-
-    await expect(confirmDialog).toBeHidden({ timeout: 10000 })
-    await page.waitForLoadState('networkidle')
-
-    // Entry must no longer appear
-    await expect(entryCard(page, title)).toHaveCount(0, { timeout: 10000 })
+      await page.reload()
+      await expect(entryRow(page, other)).toBeVisible()
+      await expect(entryRow(page, title)).toHaveCount(0)
+    } finally {
+      await deleteEntryByTitle(page, other)
+    }
   })
 })
 
@@ -538,7 +510,7 @@ async function createAndPublishEntry(
   }
   await publishedOption.click()
 
-  // Submit button should now say "Publish Now"
+  // Submit button should now say "Publish now"
   const publishBtn = dialog.getByRole('button', { name: /publish now/i })
   await expect(publishBtn).toBeVisible({ timeout: 5000 })
   await publishBtn.click()
@@ -579,33 +551,11 @@ async function deleteEntryByTitle(
   await page.goto('/admin/changelog')
   await page.waitForLoadState('networkidle')
 
-  const row = page
-    .locator('h3')
-    .filter({ hasText: title })
-    .locator('xpath=ancestor::div[contains(@class,"group")]')
-    .first()
-
-  if ((await row.count()) === 0) return
-
-  await row.hover()
-  const menuBtn = row.locator('button').last()
-  await menuBtn.click()
-
-  const deleteItem = page.getByRole('menuitem', { name: /delete/i })
-  if ((await deleteItem.count()) === 0) {
-    await page.keyboard.press('Escape')
-    return
-  }
-  await deleteItem.click()
-
-  const confirmDialog = page
-    .getByRole('alertdialog')
-    .or(page.getByRole('dialog').filter({ hasText: /delete/i }))
-  if ((await confirmDialog.count()) === 0) return
-
-  await confirmDialog.getByRole('button', { name: /delete/i }).click()
-  await expect(confirmDialog).toBeHidden({ timeout: 10000 })
-  await page.waitForLoadState('networkidle')
+  if ((await entryRow(page, title).count()) === 0) return
+  const dialog = await openDeleteDialog(page, title)
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 10000 })
+  await expect(entryRow(page, title)).toHaveCount(0)
 }
 
 test.describe('Changelog - Admin/Public Publishing Pipeline', () => {
@@ -813,11 +763,7 @@ test.describe('Changelog - Admin/Public Publishing Pipeline', () => {
     await page.waitForLoadState('networkidle')
 
     // Verify entry is shown as "Scheduled" in admin
-    const adminRow = page
-      .locator('h3')
-      .filter({ hasText: title })
-      .locator('xpath=ancestor::div[contains(@class,"group")]')
-      .first()
+    const adminRow = entryRow(page, title)
     await expect(adminRow).toBeVisible({ timeout: 10000 })
 
     // Navigate to public changelog — scheduled entry must NOT be visible
@@ -879,10 +825,12 @@ test.describe('Changelog search and filter', () => {
     await draftFilter.click()
     await page.waitForLoadState('networkidle')
 
-    // If entries are visible, none should have a "Published" badge
-    const publishedBadges = page.getByText(/^Published$/)
-    const count = await publishedBadges.count()
-    expect(count).toBe(0)
+    // If entries are visible, none should have a "Published" badge. Scope to
+    // the entry cards (the badge sits beside each title): the Status filter
+    // list on the left also has a "Published" item. Wait for the list to
+    // refetch rather than reading it once.
+    const publishedBadges = page.locator('div:has(> h3)').getByText(/^Published$/)
+    await expect(publishedBadges).toHaveCount(0, { timeout: 10000 })
   })
 
   test('status filter: clicking All resets the filter', async ({ page }) => {

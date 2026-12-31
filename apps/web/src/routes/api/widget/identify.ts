@@ -6,8 +6,8 @@ import {
   db,
   user,
   session,
-  principal,
   segments,
+  principal,
   widgetIdentifiedSession,
   eq,
   and,
@@ -15,39 +15,63 @@ import {
   isNull,
   sql,
 } from '@/lib/server/db'
+import { ensurePrincipalForUser } from '@/lib/server/domains/principals/principal.factory'
+import { isBlocked } from '@/lib/server/domains/principals/blocking'
+import { isTeamMember } from '@/lib/shared/roles'
 import { getWidgetConfig, getWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
+import { recordTokenExpiryWarning } from '@/lib/server/domains/settings/widget-token-expiry'
 import { getAllUserVotedPostIds } from '@/lib/server/domains/posts/post.public'
+import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { resolveAndMergeAnonymousToken } from '@/lib/server/auth/identify-merge'
-import { verifyHS256JWT } from '@/lib/server/widget/identity-token'
 import {
+  verifyWidgetIdentityToken,
+  type WidgetTokenExpiry,
+} from '@/lib/server/widget/identity-token'
+import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { safeEmail } from '@/lib/shared/utils/string'
+import { checkWidgetIdentifyRateLimit } from '@/lib/server/auth/widget-rate-limit'
+import {
+  EXTERNAL_ID_KEY,
+  metadataMergeSql,
   validateAndCoerceAttributes,
-  mergeMetadata,
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
+import {
+  EVERY_PERSON_FIELD,
+  changedMetadataFields,
+  type PersonField,
+} from '@/lib/server/domains/segments/segment-person-fields'
 import { captureCountryFromHeaders } from '@/lib/server/auth/country-capture'
+import { detectLocale } from '@/lib/server/auth/locale-capture'
+import { normalizeLocale } from '@/lib/shared/i18n'
+import { logger } from '@/lib/server/logger'
+import { SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 
-const identifySchema = z
-  .object({
-    // Verified path
-    ssoToken: z.string().min(1).optional(),
-    // Unverified path
-    id: z.string().min(1).optional(),
-    sub: z.string().min(1).optional(),
-    email: z.string().email().optional(),
-    name: z.string().optional(),
-    avatarURL: z.string().optional(),
-    avatarUrl: z.string().optional(),
-    // Anonymous→identified merge: previous widget session token
-    previousToken: z.string().optional(),
-  })
-  .passthrough()
+const log = logger.child({ component: 'widget-identify' })
+
+// Identify is verified-only: a session for a real user is minted exclusively
+// from an ssoToken signed by the customer's own backend with the widget
+// secret. There is no unverified id+email path — accepting one would let any
+// visitor claim an arbitrary email (see GH issue #300); anonymous visitors get
+// anonymous sessions elsewhere and never identify.
+const identifySchema = z.object({
+  ssoToken: z.string().min(1),
+  // Anonymous→identified merge: previous widget session token
+  previousToken: z.string().optional(),
+  // The host page's widget `locale`, recorded as the person's detected
+  // language when the product has it (else the browser's language is).
+  locale: z.string().max(64).optional(),
+})
 
 /** JWT claims that are identity fields or standard JWT metadata — not custom attributes */
 export const RESERVED_JWT_CLAIMS = new Set([
   'sub',
   'id',
   'email',
+  'email_verified',
   'name',
   'avatarURL',
   'avatarUrl',
@@ -72,9 +96,45 @@ export function extractCustomClaims(payload: Record<string, unknown>): Record<st
 }
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+/** How many unknown claimed segment slugs one warning lists. */
+const UNKNOWN_SLUGS_LOGGED = 20
 
 function jsonError(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status })
+}
+
+/**
+ * Decide what a verified token's expiry means for this workspace. Returns a
+ * refusal, or null to carry on.
+ *
+ * A token whose `exp` is no more than a day ahead needs nothing. One with no
+ * `exp` is refused where the workspace requires an expiry. Everywhere else a
+ * token with no `exp`, or one too far ahead, is accepted, recorded for the
+ * Install page and logged, at most once an hour. Recording is best effort: a
+ * failed write never fails the identify.
+ */
+async function checkTokenExpiry(expiry: WidgetTokenExpiry): Promise<Response | null> {
+  if (expiry === 'ok') return null
+  if (expiry === 'missing' && (await getWidgetConfig()).requireTokenExpiry === true) {
+    return jsonError(
+      'TOKEN_INVALID',
+      'ssoToken must carry an exp claim, in seconds since the epoch',
+      403
+    )
+  }
+  try {
+    if (await recordTokenExpiryWarning(expiry)) {
+      log.warn(
+        { token_expiry: expiry },
+        expiry === 'missing'
+          ? 'widget identity token accepted with no exp claim: it stays valid until the signing secret is regenerated'
+          : 'widget identity token accepted with an exp more than 24 hours ahead: exp is in seconds, not milliseconds'
+      )
+    }
+  } catch (err) {
+    log.error({ err }, 'could not record the widget token expiry warning')
+  }
+  return null
 }
 
 /**
@@ -105,12 +165,23 @@ export async function recordWidgetSessionProvenance(
 
 async function findOrCreateSession(
   userId: UserId,
-  request: Request
+  request: Request,
+  opts?: { teammate?: boolean }
 ): Promise<{ id: string; token: string }> {
+  // Teammates must not reuse a portal-scoped session from an earlier
+  // customer handoff — that token would pass widget-only mutation guards.
+  const scopeClause = opts?.teammate
+    ? eq(session.scope, 'widget')
+    : sql`${session.scope} in ('widget', 'portal')`
   const existingSession = await db.query.session.findFirst({
-    where: and(eq(session.userId, userId), gt(session.expiresAt, new Date())),
+    where: and(
+      eq(session.userId, userId),
+      gt(session.expiresAt, new Date()),
+      scopeClause,
+      sql`exists (select 1 from widget_identified_session wis where wis.session_id = ${session.id} and wis.hmac_verified = true)`
+    ),
   })
-  if (existingSession) {
+  if (existingSession && !(opts?.teammate && existingSession.scope !== 'widget')) {
     await db
       .update(session)
       .set({ updatedAt: new Date() })
@@ -124,10 +195,11 @@ async function findOrCreateSession(
     id,
     token,
     userId,
+    scope: 'widget',
     expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
     createdAt: now,
     updatedAt: now,
-    ipAddress: request.headers.get('x-forwarded-for') ?? null,
+    ipAddress: getClientIp(request),
     userAgent: request.headers.get('user-agent') ?? null,
   })
   return { id, token }
@@ -149,6 +221,19 @@ export const Route = createFileRoute('/api/widget/identify')({
           return jsonError('WIDGET_DISABLED', 'Widget is not enabled', 403)
         }
 
+        // Bound identify attempts per client before any token work (Phase 6 R1):
+        // this endpoint is open, so it must not be an unmetered ssoToken oracle.
+        const rl = await checkWidgetIdentifyRateLimit(getClientIp(request.headers)).catch(() => ({
+          allowed: true,
+        }))
+        if (!rl.allowed) {
+          return jsonError(
+            'RATE_LIMITED',
+            'Too many identify attempts, please try again later',
+            429
+          )
+        }
+
         let body: z.infer<typeof identifySchema>
         try {
           const raw = await request.json()
@@ -157,41 +242,21 @@ export const Route = createFileRoute('/api/widget/identify')({
           return jsonError('VALIDATION_ERROR', 'Invalid request body', 400)
         }
 
-        // Determine identity source: verified JWT or unverified body fields
-        let claims: Record<string, unknown>
-        let claimsAreVerified = false
-
-        if (body.ssoToken) {
-          const widgetSecret = await getWidgetSecret()
-          if (!widgetSecret) {
-            return jsonError('SERVER_ERROR', 'Widget secret not configured', 500)
-          }
-          const payload = verifyHS256JWT(body.ssoToken, widgetSecret)
-          if (!payload) {
-            return jsonError('TOKEN_INVALID', 'Invalid or expired ssoToken', 403)
-          }
-          claims = payload
-          claimsAreVerified = true
-        } else {
-          // Unverified identify — only allowed when verified-identity-only is off
-          if (widgetConfig.identifyVerification) {
-            return jsonError(
-              'TOKEN_REQUIRED',
-              'ssoToken is required when verified identity is enabled',
-              403
-            )
-          }
-          // Strip session-management fields so they're not treated as attributes.
-          // Also strip `segments` — an unverified body must NOT grant segment
-          // membership, which is an access-control surface (anyone could self-
-          // assign to 'enterprise' otherwise).
-          claims = { ...body } as Record<string, unknown>
-          delete claims.ssoToken
-          delete claims.previousToken
-          delete claims.segments
+        // Verified-only: the HMAC-signed JWT from the customer's backend is the
+        // sole identity source (see identifySchema note / GH issue #300).
+        const widgetSecret = await getWidgetSecret()
+        if (!widgetSecret) {
+          return jsonError('SERVER_ERROR', 'Widget secret not configured', 500)
         }
+        const verified = verifyWidgetIdentityToken(body.ssoToken, widgetSecret)
+        if (!verified) {
+          return jsonError('TOKEN_INVALID', 'Invalid or expired ssoToken', 403)
+        }
+        const expiryRefusal = await checkTokenExpiry(verified.expiry)
+        if (expiryRefusal) return expiryRefusal
+        const claims: Record<string, unknown> = verified.payload
 
-        // Extract identity fields, supporting both JWT and unverified body shapes
+        // Extract identity fields from the JWT claims
         const sub =
           typeof claims.sub === 'string'
             ? claims.sub
@@ -201,13 +266,17 @@ export const Route = createFileRoute('/api/widget/identify')({
         const email = typeof claims.email === 'string' ? claims.email : undefined
         if (!sub || !email) {
           return jsonError(
-            body.ssoToken ? 'TOKEN_INVALID' : 'VALIDATION_ERROR',
-            body.ssoToken
-              ? 'ssoToken must contain sub (or id) and email claims'
-              : 'id (or sub) and email are required',
+            'TOKEN_INVALID',
+            'ssoToken must contain sub (or id) and email claims',
             400
           )
         }
+
+        // The host app's statement about the address. Only JSON booleans
+        // count; any other value is treated as absent.
+        const emailVerifiedClaim =
+          typeof claims.email_verified === 'boolean' ? claims.email_verified : undefined
+        const emailUnverified = emailVerifiedClaim === false
 
         const identified: IdentifiedUser = {
           id: sub,
@@ -230,85 +299,163 @@ export const Route = createFileRoute('/api/widget/identify')({
         }
         const hasAttrs = Object.keys(validAttrs).length > 0
 
-        // Find or create user. Case-insensitive on email — the team-role
-        // guard below would otherwise be bypassable by varying the
-        // casing of an admin's email ("ADMIN@x.com" wouldn't match the
-        // stored "admin@x.com" and a fresh user row would be created
-        // with role 'user' AND the same email address, breaking the
-        // "one email per account" invariant. The fix mirrors the
-        // segment-evaluator + recovery-codes case-insensitive lookups.
+        // Find or create user. Case-insensitive on email so a mixed-case
+        // JWT ("ADMIN@x.com") cannot create a second row next to the stored
+        // "admin@x.com" and break the one-email-per-account invariant. The
+        // lookup mirrors segment-evaluator + recovery-codes.
         const normalizedEmail = identified.email.toLowerCase()
-        // Verified ssoToken: the JWT `sub` is the durable cross-device identity
-        // key — resolve by it first so a returning visitor is recognized even
-        // after an email change in the host app. NEVER trust `sub` on the
-        // unverified path (the client controls it there), so external_id stays
-        // null and unread for id+email bodies.
-        const externalId = claimsAreVerified ? identified.id : null
-        let userRecord = externalId
-          ? await db.query.user.findFirst({ where: eq(user.externalId, externalId) })
-          : undefined
+        // The JWT `sub` is the durable cross-device identity key — resolve by
+        // it first so a returning visitor is recognized even after an email
+        // change in the host app. Trusting it is safe: only the customer's
+        // backend holds the widget secret that signed it.
+        const externalId = identified.id
+        let userRecord = await db.query.user.findFirst({
+          where: eq(user.externalId, externalId),
+        })
+        if (userRecord) {
+          const boundPrincipal = await db.query.principal.findFirst({
+            where: eq(principal.userId, userRecord.id),
+            columns: { id: true },
+          })
+          if (!boundPrincipal) {
+            // Remove-from-portal leaves the Better-Auth user. If the unique
+            // widget `sub` is still set, a later identify would resurrect that
+            // husk (often with a stale email). Release it and treat as a miss.
+            await db
+              .update(user)
+              .set({
+                externalId: null,
+                metadata: sql`(coalesce(nullif(${user.metadata}, ''), '{}')::jsonb - ${EXTERNAL_ID_KEY}::text)::text`,
+                updatedAt: new Date(),
+              })
+              .where(eq(user.id, userRecord.id))
+            userRecord = undefined
+          }
+        }
         if (!userRecord) {
           userRecord = await db.query.user.findFirst({
             where: sql`LOWER(${user.email}) = ${normalizedEmail}`,
           })
-        }
-
-        // Team-role guard: refuse to mint a session-Bearer for an email
-        // that already backs a team principal (admin or member). The Bearer
-        // the route hands out is a normal Better Auth session token — `bearer()`
-        // is registered globally, so it satisfies `auth.api.getSession()` at
-        // every server function, including `requireAuth({ roles: ['admin'] })`.
-        // Allowing this in the unverified path would turn "knowing an admin's
-        // email" into full admin takeover. Customer-tier collisions (role='user')
-        // remain allowed — that's the documented trust model for unverified
-        // identify. The verified (ssoToken) path is exempt: HMAC vouches for it.
-        if (!claimsAreVerified && userRecord) {
-          const existingPrincipal = await db.query.principal.findFirst({
-            where: eq(principal.userId, userRecord.id as UserId),
-            columns: { role: true },
-          })
-          if (existingPrincipal?.role === 'admin' || existingPrincipal?.role === 'member') {
-            return jsonError(
-              'IDENTITY_LOCKED',
-              'This address is bound to a team account. Use a verified ssoToken to identify.',
-              403
-            )
+          if (userRecord) {
+            // An email match joins an existing person only when the address
+            // is not marked unverified, and moves a person from one subject
+            // to another only when the host app says the address is verified.
+            // Checked before the teammate branch so neither row kind is joined
+            // or signed in on an email the host app does not vouch for.
+            const boundElsewhere = !!userRecord.externalId && userRecord.externalId !== externalId
+            if (emailUnverified || (boundElsewhere && emailVerifiedClaim !== true)) {
+              log.warn(
+                {
+                  external_id: externalId,
+                  claimed_email_masked: safeEmail(normalizedEmail),
+                  matched_user_id: userRecord.id,
+                  bound_external_id: userRecord.externalId,
+                  email_verified: emailVerifiedClaim,
+                },
+                'verified identify email match refused for an account it cannot bind to'
+              )
+              return jsonError(
+                'EMAIL_IN_USE',
+                emailUnverified
+                  ? 'This email is not verified by the host app and is already in use'
+                  : 'This email is already bound to another account',
+                409
+              )
+            }
           }
         }
 
         const country = captureCountryFromHeaders(request.headers)
+        const detectedLocale = detectLocale(request.headers.get('accept-language'), body.locale)
 
+        // The segment-readable details this identify changes.
+        const segmentFields: PersonField[] = []
         if (userRecord) {
-          const updates: Record<string, string> = {}
-          if (identified.name && identified.name !== userRecord.name) updates.name = identified.name
-          if (identified.avatarURL && identified.avatarURL !== userRecord.image)
-            updates.image = identified.avatarURL
-          if (hasAttrs) {
-            updates.metadata = mergeMetadata(userRecord.metadata ?? null, validAttrs, [])
-          }
-          if (country && country !== userRecord.country) {
-            updates.country = country
-          }
-          if (externalId && userRecord.externalId !== externalId) {
-            // First verified sight of this account — stamp the durable subject.
-            updates.externalId = externalId
-          }
-          if (externalId && userRecord.email !== normalizedEmail) {
-            // `sub` is authoritative on a verified email change. Adopt the new
-            // address unless another row already holds it — the partial-unique
-            // email index would otherwise reject the move, and external_id still
-            // resolves this visitor either way.
-            const emailHolder = await db.query.user.findFirst({
-              columns: { id: true },
-              where: sql`LOWER(${user.email}) = ${normalizedEmail}`,
-            })
-            if (!emailHolder || emailHolder.id === userRecord.id) {
+          // Do not write host-app profile fields onto a teammate row.
+          const existingPrincipal = await db.query.principal.findFirst({
+            where: eq(principal.userId, userRecord.id),
+            columns: { role: true },
+          })
+          const isTeammate = isTeamMember(existingPrincipal?.role)
+
+          const updates: Record<string, unknown> = {}
+          if (!isTeammate) {
+            if (identified.name && identified.name !== userRecord.name) {
+              updates.name = identified.name
+            }
+            if (identified.avatarURL && identified.avatarURL !== userRecord.image) {
+              updates.image = identified.avatarURL
+            }
+            if (hasAttrs) {
+              // Atomic JSONB merge in SQL (not a JS read/merge/write) so a
+              // concurrent writer landing between the load above and this
+              // update can never be clobbered. There are no removals on
+              // this path.
+              updates.metadata = metadataMergeSql(validAttrs, [])
+            }
+            if (externalId && !emailUnverified && userRecord.email !== normalizedEmail) {
+              // `sub` is authoritative on a verified email change. Adopt the
+              // new address, or fail closed when another account already holds
+              // it — never keep a stale email on a signed identify.
+              const emailHolder = await db.query.user.findFirst({
+                columns: { id: true },
+                where: sql`LOWER(${user.email}) = ${normalizedEmail}`,
+              })
+              if (emailHolder && emailHolder.id !== userRecord.id) {
+                log.warn(
+                  {
+                    external_id: externalId,
+                    claimed_email_masked: safeEmail(normalizedEmail),
+                    bound_email_masked: safeEmail(userRecord.email),
+                    bound_user_id: userRecord.id,
+                    holder_user_id: emailHolder.id,
+                  },
+                  'verified identify email claim collides with another account'
+                )
+                return jsonError(
+                  'EMAIL_IN_USE',
+                  'This email is already bound to another account',
+                  409
+                )
+              }
               updates.email = normalizedEmail
+            }
+            if (country && country !== userRecord.country) {
+              updates.country = country
+            }
+            if (detectedLocale && detectedLocale !== userRecord.detectedLocale) {
+              updates.detectedLocale = detectedLocale
+              updates.detectedLocaleAt = new Date()
+            }
+            if (externalId && userRecord.externalId !== externalId) {
+              // Stamp the durable subject: first sight of an unbound account, or
+              // a rebind the host app vouched for with `email_verified: true`.
+              updates.externalId = externalId
+            }
+            if (!userRecord.emailVerified && !emailUnverified) {
+              // Address came from a signed JWT the host app does not mark unverified.
+              updates.emailVerified = true
             }
           }
 
           if (Object.keys(updates).length > 0) {
-            await db.update(user).set(updates).where(eq(user.id, userRecord.id))
+            // A token that first verifies the address also clears the sign-in
+            // links and sessions that predate it, in the same transaction.
+            // Clearing them changes the sign-up source, which it reports.
+            segmentFields.push(
+              ...(await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified))
+            )
+            if ('name' in updates) segmentFields.push('name')
+            if ('email' in updates) segmentFields.push('email')
+            if ('emailVerified' in updates) segmentFields.push('email_verified')
+            if ('country' in updates) segmentFields.push('country')
+            if ('metadata' in updates) {
+              segmentFields.push(...changedMetadataFields(userRecord.metadata, validAttrs, []))
+            }
+            if (typeof updates.name === 'string') userRecord.name = updates.name
+            if (typeof updates.email === 'string') userRecord.email = updates.email
+            if ('image' in updates) userRecord.image = (updates.image as string | null) ?? null
+            if (typeof updates.externalId === 'string') userRecord.externalId = updates.externalId
           }
         } else {
           const [created] = await db
@@ -320,10 +467,12 @@ export const Route = createFileRoute('/api/widget/identify')({
               // index-eligible and the "one email per account" invariant
               // holds across mixed-case identify calls.
               email: normalizedEmail,
-              emailVerified: false,
+              emailVerified: !emailUnverified,
               image: identified.avatarURL ?? null,
               metadata: hasAttrs ? JSON.stringify(validAttrs) : null,
               country: country ?? null,
+              detectedLocale,
+              detectedLocaleAt: detectedLocale ? new Date() : null,
               // Only the verified path supplies a trusted subject; null otherwise.
               externalId,
               createdAt: new Date(),
@@ -331,37 +480,32 @@ export const Route = createFileRoute('/api/widget/identify')({
             })
             .returning()
           userRecord = created
+          segmentFields.push(EVERY_PERSON_FIELD)
         }
 
         const userId = userRecord.id as UserId
 
-        // Ensure principal record exists
-        let principalRecord = await db.query.principal.findFirst({
-          where: eq(principal.userId, userId),
-        })
-
-        if (!principalRecord) {
-          const [created] = await db
-            .insert(principal)
-            .values({
-              id: generateId('principal'),
-              userId,
-              role: 'user',
-              displayName: userRecord.name,
-              avatarUrl: userRecord.image ?? null,
-              createdAt: new Date(),
-            })
-            .returning()
-          principalRecord = created
-        }
+        // Ensure principal record exists (read-first, race-safe).
+        const { principal: principalRecord, created: principalCreated } =
+          await ensurePrincipalForUser({
+            userId,
+            role: 'user',
+            displayName: userRecord.name,
+            avatarUrl: userRecord.image ?? null,
+          })
 
         const principalId = principalRecord.id as PrincipalId
+        // Before the response, so the session it returns already sees the
+        // segments the new details grant (a plan upgrade, say). A principal
+        // created just now was evaluated on every segment as it was made.
+        if (!principalCreated) {
+          await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
+        }
 
         // Segments claim — the customer can tag the identified user with one
-        // or more segment slugs in the signed JWT. ONLY honored on the
-        // verified-token path; the unverified body's `segments` was stripped
-        // above (else any visitor could self-assign to 'enterprise'). Unknown
-        // slugs are silently skipped. Lookup by slug (unique), not name.
+        // or more segment slugs in the signed JWT. Lookup by slug (unique),
+        // not name. A slug that matches no live segment grants nothing and is
+        // logged, since it usually means the token and the workspace disagree.
         //
         // The reconcile is what makes the claim authoritative on every
         // identify: adding NEW slugs grants membership, dropping a slug
@@ -370,21 +514,9 @@ export const Route = createFileRoute('/api/widget/identify')({
         // `enterprise` membership forever and retain portal-access via
         // allowedSegmentIds. Manual / sso / api memberships are sticky
         // (addedBy='widget' filter inside reconcileWidgetMemberships).
-        // Reconcile widget-sourced memberships on EVERY identify, not
-        // only the verified path. A previously-verified session that
-        // later re-identifies on the unverified path (e.g. admin flipped
-        // off identifyVerification, or the embedding code regressed)
-        // would otherwise keep its stale 'enterprise' membership
-        // indefinitely — exactly the bug reconcileWidgetMemberships was
-        // added to close. The unverified path supplies no segment claim
-        // (already stripped), so it reconciles to []: any widget-sourced
-        // row gets dropped, manual / sso / api stay sticky.
-        const rawSegments =
-          claimsAreVerified && Array.isArray(claims.segments) ? claims.segments : []
-        // Dedupe + filter non-strings BEFORE the DB lookup so we don't
-        // round-trip per duplicate. Previously this was a per-slug
-        // findFirst loop — a 10-slug claim was 10 sequential queries
-        // on the identify hot path. Batch via inArray.
+        const rawSegments = Array.isArray(claims.segments) ? claims.segments : []
+        // Dedupe and drop non-strings, then resolve every slug in one query:
+        // this runs on the identify hot path.
         const slugSet = new Set<string>()
         for (const slug of rawSegments) {
           if (typeof slug === 'string' && slug.length > 0) slugSet.add(slug)
@@ -395,14 +527,40 @@ export const Route = createFileRoute('/api/widget/identify')({
           const { inArray } = await import('@/lib/server/db')
           const rows = await db.query.segments.findMany({
             where: and(inArray(segments.slug, slugList), isNull(segments.deletedAt)),
-            columns: { id: true },
+            columns: { id: true, slug: true },
           })
           resolvedSegmentIds = rows.map((r) => r.id)
+          const found = new Set(rows.map((r) => r.slug))
+          const unknownSlugs = slugList.filter((slug) => !found.has(slug))
+          if (unknownSlugs.length > 0) {
+            // The claim is the host app's input: log a bounded sample.
+            log.warn(
+              {
+                unknown_slugs: unknownSlugs
+                  .slice(0, UNKNOWN_SLUGS_LOGGED)
+                  .map((slug) => slug.slice(0, SEGMENT_SLUG_MAX)),
+                unknown_slug_count: unknownSlugs.length,
+                principal_id: principalId,
+              },
+              'widget identify claimed unknown segment slugs'
+            )
+          }
         }
         await reconcileWidgetMemberships({
           principalId,
           desiredSegmentIds: resolvedSegmentIds,
         })
+
+        // Changelog auto-subscribe touchpoint (Changelog Settings §2): a
+        // verified widget identify is one of the cheapest "we now know this
+        // person" moments — already resolving/creating the principal on this
+        // request. No-op when changelog.autoSubscribe is off or the row
+        // already exists.
+        const { ensureAutoSubscribed } =
+          await import('@/lib/server/domains/changelog/changelog-subscription.service')
+        ensureAutoSubscribed(principalId).catch((err) =>
+          log.error({ err }, 'failed to auto-subscribe to changelog on widget identify')
+        )
 
         // If the widget had a previous anonymous session, merge its activity.
         // Ownership check: the caller must send the previousToken as both a body
@@ -419,29 +577,37 @@ export const Route = createFileRoute('/api/widget/identify')({
           }
         }
 
+        // Re-registration prevention (support platform §4.6): a blocked person
+        // cannot mint a session by identifying. Checked AFTER the previousToken
+        // merge so a block inherited from a blocked anonymous session (via the
+        // fill-if-empty repoint step) is caught too.
+        if (await isBlocked(principalId)) {
+          return jsonError('BLOCKED', 'This account is blocked.', 403)
+        }
+
         // Find/create session and fetch voted posts in parallel
         // (voted posts include any merged anonymous votes)
         const [sessionInfo, votedPostIdSet] = await Promise.all([
-          findOrCreateSession(userId, request),
+          findOrCreateSession(userId, request, {
+            teammate: isTeamMember(principalRecord.role),
+          }),
           getAllUserVotedPostIds(principalId),
         ])
         const votedPostIds = Array.from(votedPostIdSet)
 
         // Record HMAC-verification provenance for this session. The
         // widget-handoff route reads this to decide whether to grant
-        // the portal widget branch — without an hmacVerified=true row,
-        // the handoff refuses to insert the widget_origin_session
-        // marker. Upsert by sessionId; re-identifying via the
-        // unverified path demotes a previously-verified row, so a
-        // session that loses HMAC verification loses its trust.
-        await recordWidgetSessionProvenance(sessionInfo.id, claimsAreVerified)
+        // the portal widget branch. Identify is verified-only, so every
+        // identified session carries hmacVerified=true.
+        await recordWidgetSessionProvenance(sessionInfo.id, true)
 
         // No Set-Cookie — the widget sends the token as Bearer header.
         // An unsigned cookie here would poison Better Auth's signed-cookie
         // lookup in same-site deployments (#99).
         // Resolve avatar: custom upload (S3) takes priority over OAuth URL
+        const storedAvatar = userRecord.imageKey ? getPublicUrlOrNull(userRecord.imageKey) : null
         const avatarUrl =
-          (userRecord.imageKey ? getPublicUrlOrNull(userRecord.imageKey) : null) ??
+          (storedAvatar ? absolutizeOffHostAssetUrl(storedAvatar) : null) ??
           userRecord.image ??
           null
 
@@ -453,7 +619,15 @@ export const Route = createFileRoute('/api/widget/identify')({
             email: userRecord.email,
             avatarUrl,
           },
+          // The language the person chose in Preferences, which the widget
+          // shows before the host page's locale; null for "Automatic".
+          language: userRecord.preferredLanguage
+            ? normalizeLocale(userRecord.preferredLanguage)
+            : null,
           votedPostIds,
+          // Teammates may use the widget as customers but must not mint a
+          // portal OTT — that cookie would replace a dashboard login.
+          canPortalHandoff: !isTeamMember(principalRecord.role),
         })
       },
     },

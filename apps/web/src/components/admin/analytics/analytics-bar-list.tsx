@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useFormatNumber } from '@/components/ui/format-number'
 
 export interface BarListRow {
   key: string
@@ -6,7 +7,7 @@ export interface BarListRow {
   label: ReactNode
   /** Drives bar width, relative to the max in the set. */
   value: number
-  /** Formatted value text. Defaults to `value.toLocaleString()`. */
+  /** Formatted value text. Defaults to `value` in the app's locale. */
   display?: string
   /** Optional leading slot rendered before the label (e.g. an avatar). */
   leading?: ReactNode
@@ -21,10 +22,11 @@ interface AnalyticsBarListProps {
  *  and Contributors. The faint bar encodes relative magnitude; the label and
  *  value sit on top. */
 export function AnalyticsBarList({ header, rows }: AnalyticsBarListProps) {
+  const formatNumber = useFormatNumber()
   const max = Math.max(...rows.map((r) => r.value), 1)
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between px-1 text-xs uppercase tracking-wider text-muted-foreground">
+      <div className="mb-1 flex items-center justify-between px-1 text-[13px] text-muted-foreground">
         <span>{header.label}</span>
         <span>{header.value}</span>
       </div>
@@ -37,14 +39,17 @@ export function AnalyticsBarList({ header, rows }: AnalyticsBarListProps) {
                   Full-height bars touch and fuse into one jagged block when
                   values cluster, which looks like a rendering glitch. */}
               <div
-                className="absolute inset-y-1 left-0 rounded-md bg-foreground/[0.07]"
+                className="absolute inset-y-1 start-0 rounded-md bg-foreground/[0.07]"
                 style={{ width: `${pct}%` }}
                 aria-hidden
               />
               {row.leading}
-              <div className="relative min-w-0 flex-1 truncate px-1 text-sm">{row.label}</div>
-              <span className="relative ml-4 shrink-0 tabular-nums text-sm text-muted-foreground">
-                {row.display ?? row.value.toLocaleString()}
+              {/* Labels are workspace data (boards, posts, people, sources). */}
+              <div dir="auto" className="relative min-w-0 flex-1 truncate px-1 text-sm">
+                {row.label}
+              </div>
+              <span className="relative ms-4 shrink-0 tabular-nums text-sm text-muted-foreground">
+                {row.display ?? formatNumber(row.value)}
               </span>
             </div>
           )

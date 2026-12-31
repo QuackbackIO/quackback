@@ -1,10 +1,11 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useForm } from 'react-hook-form'
 import { standardSchemaResolver } from '@hookform/resolvers/standard-schema'
 import { updateBoardSchema, type UpdateBoardInput } from '@/lib/shared/schemas/boards'
 import { Input } from '@/components/ui/input'
-import { FormError } from '@/components/shared/form-error'
+import { Switch } from '@/components/ui/switch'
+import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Textarea } from '@/components/ui/textarea'
-import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -13,6 +14,7 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { useNavigate } from '@tanstack/react-router'
 import { useUpdateBoard } from '@/lib/client/mutations'
 import type { BoardId } from '@quackback/ids'
 
@@ -21,6 +23,7 @@ interface Board {
   name: string
   slug: string
   description: string | null
+  readOnly?: boolean
 }
 
 interface BoardGeneralFormProps {
@@ -28,7 +31,9 @@ interface BoardGeneralFormProps {
 }
 
 export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
+  const intl = useIntl()
   const mutation = useUpdateBoard()
+  const navigate = useNavigate()
 
   const form = useForm<UpdateBoardInput>({
     resolver: standardSchemaResolver(updateBoardSchema),
@@ -38,27 +43,52 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
     },
   })
 
+  // Name and description save when a field loses focus (or on Enter), so a
+  // rename never changes the URL while it is still being typed.
   function onSubmit(data: UpdateBoardInput) {
-    mutation.mutate({
-      id: board.id,
-      name: data.name,
-      description: data.description,
-    })
+    mutation.mutate(
+      {
+        id: board.id,
+        name: data.name,
+        description: data.description,
+      },
+      {
+        onSuccess: (updated) => {
+          if (updated.slug !== board.slug) {
+            void navigate({
+              to: '/admin/settings/boards/$slug',
+              params: { slug: updated.slug },
+              search: {},
+              replace: true,
+            })
+          }
+        },
+      }
+    )
   }
+
+  const saveIfChanged = form.handleSubmit((data) => {
+    if (data.name !== board.name || (data.description ?? '') !== (board.description ?? '')) {
+      onSubmit(data)
+    }
+  })
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        {mutation.isError && <FormError message={mutation.error?.message ?? 'An error occurred'} />}
-
+      <form onSubmit={saveIfChanged} onBlur={() => void saveIfChanged()} className="space-y-6">
         <FormField
           control={form.control}
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Board name</FormLabel>
+              <FormLabel>
+                <FormattedMessage
+                  id="admin.settings.channels.boardGeneral.name"
+                  defaultMessage="Name"
+                />
+              </FormLabel>
               <FormControl>
-                <Input {...field} />
+                <Input dir="auto" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -70,21 +100,39 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
           name="description"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>
+                <FormattedMessage
+                  id="admin.settings.channels.boardGeneral.description"
+                  defaultMessage="Description"
+                />
+              </FormLabel>
               <FormControl>
-                <Textarea rows={3} {...field} />
+                <Textarea dir="auto" rows={3} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Saving...' : 'Save changes'}
-          </Button>
-        </div>
       </form>
+      <SettingRow
+        label={intl.formatMessage({
+          id: 'admin.settings.channels.boardGeneral.readOnly',
+          defaultMessage: 'Read-only',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channels.boardGeneral.readOnlyDescription',
+          defaultMessage: 'Posts stay visible. Nobody can post, vote or comment.',
+        })}
+        htmlFor="board-read-only"
+        control={
+          <Switch
+            id="board-read-only"
+            checked={board.readOnly ?? false}
+            disabled={mutation.isPending}
+            onCheckedChange={(readOnly) => mutation.mutate({ id: board.id, readOnly })}
+          />
+        }
+      />
     </Form>
   )
 }

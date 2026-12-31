@@ -6,8 +6,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type AnyHandler = (args: { data: Record<string, unknown> }) => Promise<unknown>
-const handlersByModule = new Map<string, AnyHandler[]>()
-let currentModule = ''
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -15,12 +13,7 @@ vi.mock('@tanstack/react-start', () => ({
       validator() {
         return chain
       },
-      handler(fn: AnyHandler) {
-        const arr = handlersByModule.get(currentModule) ?? []
-        arr.push(fn)
-        handlersByModule.set(currentModule, arr)
-        return chain
-      },
+      handler: (fn: AnyHandler) => fn,
     }
     return chain
   },
@@ -31,6 +24,7 @@ const hoisted = vi.hoisted(() => ({
   mockRecordAuditEvent: vi.fn(),
   mockUpdateAuthConfig: vi.fn(),
   mockGetAuthConfig: vi.fn(),
+  mockSignInGuard: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({
@@ -53,7 +47,7 @@ vi.mock('@tanstack/react-start/server', () => ({
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   updateAuthConfig: hoisted.mockUpdateAuthConfig,
   getAuthConfig: hoisted.mockGetAuthConfig,
-  getTenantSettings: vi.fn(),
+  getWorkspaceSettings: vi.fn(),
   setVerifiedDomainEnforced: vi.fn(),
   listVerifiedDomains: vi.fn(),
   setSsoDomainSubtree: vi.fn(),
@@ -96,6 +90,14 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 // check; stub it so these audit-wiring tests stay unit-level.
 vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
   wouldLeaveNoWorkingSignInMethod: vi.fn(async () => false),
+  // Default to "not SSO-only" so these audit tests exercise the happy path;
+  // the break-glass precondition itself is covered in the availability suite.
+  evaluateProposedSignInMethods: vi.fn(async () => ({
+    leavesNoMethod: false,
+    leavesSsoOnly: false,
+  })),
+  assertBreakGlassAvailable: vi.fn(async () => {}),
+  signInMethodGuard: vi.fn(async () => hoisted.mockSignInGuard),
 }))
 
 beforeEach(() => {
@@ -114,19 +116,10 @@ beforeEach(() => {
   hoisted.mockRecordAuditEvent.mockResolvedValue(undefined)
 })
 
-currentModule = 'settings'
-await import('../settings')
-const handlers = handlersByModule.get('settings')!
-// Position resolved by `grep -n "^export const .* = createServerFn"` —
-// updateAuthConfigFn is the 11th createServerFn in the file. If the
-// file gets reordered, fix this index along with the comment.
-const UPDATE_AUTH_CONFIG_INDEX = 10
-const updateAuthConfig = handlers[UPDATE_AUTH_CONFIG_INDEX]
-if (!updateAuthConfig) {
-  throw new Error(
-    `updateAuthConfigFn not at index ${UPDATE_AUTH_CONFIG_INDEX} — found ${handlers.length} handlers`
-  )
-}
+// The mocked `.handler(fn)` returns the handler, so the export IS the function
+// under test. By name, so reordering `settings.ts` cannot silently retarget it.
+const { updateAuthConfigFn } = await import('../settings')
+const updateAuthConfig = updateAuthConfigFn as unknown as AnyHandler
 
 describe('updateAuthConfigFn audit-log wiring', () => {
   it('records auth.password.disabled when password flips from on to off', async () => {
@@ -241,5 +234,44 @@ describe('updateAuthConfigFn audit-log wiring', () => {
 
     const events = hoisted.mockRecordAuditEvent.mock.calls.map((c) => c[0].event)
     expect(events).not.toContain('sso.config.changed')
+  })
+})
+
+describe('updateAuthConfigFn sign-in method guard', () => {
+  it('hands the save the guard, judged on the oauth map of the config it merges', async () => {
+    await updateAuthConfig({ data: { oauth: { password: false } } })
+
+    const options = hoisted.mockUpdateAuthConfig.mock.calls[0]?.[1]
+    expect(options?.assertMerged).toBeTypeOf('function')
+    const lockedTx = {}
+    await options.assertMerged({ oauth: { password: false, magicLink: true } }, lockedTx)
+    expect(hoisted.mockSignInGuard).toHaveBeenCalledWith(
+      { password: false, magicLink: true },
+      lockedTx
+    )
+  })
+
+  it('records the failure and rethrows when the guard refuses the merged config', async () => {
+    hoisted.mockSignInGuard.mockImplementation(() => {
+      throw new Error('Cannot disable the last enabled sign-in method.')
+    })
+    hoisted.mockUpdateAuthConfig.mockImplementation(async (input, options) => {
+      options.assertMerged({ oauth: { password: true, magicLink: true, ...input.oauth } })
+      return input
+    })
+
+    await expect(updateAuthConfig({ data: { oauth: { magicLink: false } } })).rejects.toThrow(
+      /last enabled sign-in method/
+    )
+    const call = hoisted.mockRecordAuditEvent.mock.calls.find(
+      (c) => c[0].event === 'auth.magic_link.disabled'
+    )
+    expect(call?.[0].outcome).toBe('failure')
+  })
+
+  it('gives a save that leaves the sign-in methods alone no guard', async () => {
+    await updateAuthConfig({ data: { openSignup: true } })
+
+    expect(hoisted.mockUpdateAuthConfig.mock.calls[0]?.[1]?.assertMerged).toBeUndefined()
   })
 })

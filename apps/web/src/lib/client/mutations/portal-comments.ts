@@ -5,6 +5,7 @@
  * Query hooks are in @/lib/client/hooks/use-comments-query.
  */
 
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   createCommentFn,
@@ -16,7 +17,7 @@ import {
   pinCommentFn,
   unpinCommentFn,
 } from '@/lib/server/functions/comments'
-import type { PostId, CommentId } from '@quackback/ids'
+import type { PostId, PostCommentId } from '@quackback/ids'
 import { portalDetailQueries } from '@/lib/client/queries/portal-detail'
 import { commentKeys } from '@/lib/client/hooks/use-comments-query'
 import { addReplyToTree, replaceOptimisticInTree } from '@/lib/client/utils/comment-tree-helpers'
@@ -27,7 +28,7 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 // ============================================================================
 
 interface OptimisticComment {
-  id: CommentId
+  id: PostCommentId
   content: string
   /** TipTap JSON when the form supplied it. Needed for the optimistic render
    * to show mention chips (and other rich nodes) before the server response
@@ -49,11 +50,16 @@ interface CreateCommentInput {
   contentJson?: TiptapContent | null
   parentId?: string | null
   postId: string
+  attemptId?: string
   authorName?: string | null
   authorEmail?: string | null
   principalId?: string | null
   statusId?: string | null
   isPrivate?: boolean
+  /** With a status change: false tells no follower. */
+  notifySubscribers?: boolean
+  /** Files to attach, by id. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UseCreateCommentOptions {
@@ -64,21 +70,21 @@ interface UseCreateCommentOptions {
 }
 
 interface UseEditCommentOptions {
-  commentId: CommentId
+  commentId: PostCommentId
   postId: PostId
   onSuccess?: (comment: unknown) => void
   onError?: (error: Error) => void
 }
 
 interface UseDeleteCommentOptions {
-  commentId?: CommentId
+  commentId?: PostCommentId
   postId: PostId
   onSuccess?: () => void
   onError?: (error: Error) => void
 }
 
 interface UseToggleReactionOptions {
-  commentId: CommentId
+  commentId: PostCommentId
   postId: PostId
   onSuccess?: (result: {
     added: boolean
@@ -111,17 +117,23 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
   const queryKey = ['portal', 'post', postId]
 
   return useMutation({
-    mutationFn: (input: CreateCommentInput) =>
-      createCommentFn({
-        data: {
-          postId,
-          content: input.content,
-          contentJson: input.contentJson ?? undefined,
-          parentId: (input.parentId || undefined) as CommentId | undefined,
-          statusId: input.statusId || undefined,
-          isPrivate: input.isPrivate,
-        },
-      }),
+    mutationFn: async (input: CreateCommentInput) =>
+      throwIfAttachmentRefusal(
+        await createCommentFn({
+          data: {
+            attemptId: input.attemptId,
+            postId,
+            content: input.content,
+            contentJson: input.contentJson ?? undefined,
+            parentId: (input.parentId || undefined) as PostCommentId | undefined,
+            statusId: input.statusId || undefined,
+            isPrivate: input.isPrivate,
+            // Read only with a status change (runCreateComment).
+            notifySubscribers: input.notifySubscribers,
+            ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+          },
+        })
+      ),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey })
       const previousPost = queryClient.getQueryData(queryKey)
@@ -131,7 +143,7 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
 
       if (previousPost && (authorName || author)) {
         const optimisticComment: OptimisticComment = {
-          id: `comment_optimistic_${Date.now()}` as CommentId,
+          id: `comment_optimistic_${Date.now()}` as PostCommentId,
           content: input.content,
           contentJson: input.contentJson ?? null,
           authorName,
@@ -162,7 +174,9 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
       onError?.(error)
     },
     onSuccess: (data, input) => {
-      const serverComment = data as { comment: { id: CommentId; createdAt: Date } }
+      const serverComment = data as {
+        comment: { id: PostCommentId; createdAt: Date; attachments?: unknown }
+      }
       queryClient.setQueryData(queryKey, (old: unknown) => {
         if (!old || typeof old !== 'object') return old
         const post = old as { comments: OptimisticComment[] }
@@ -193,10 +207,22 @@ export function useEditComment({ commentId, postId, onSuccess, onError }: UseEdi
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: { content: string; contentJson?: TiptapContent | null }) =>
-      userEditCommentFn({
-        data: { commentId, content: input.content, contentJson: input.contentJson ?? undefined },
-      }),
+    mutationFn: async (input: {
+      content: string
+      contentJson?: TiptapContent | null
+      /** The comment's whole set of files; left out leaves them alone. */
+      attachments?: Array<{ fileId: string }>
+    }) =>
+      throwIfAttachmentRefusal(
+        await userEditCommentFn({
+          data: {
+            commentId,
+            content: input.content,
+            contentJson: input.contentJson ?? undefined,
+            ...(input.attachments ? { attachments: input.attachments } : {}),
+          },
+        })
+      ),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: portalDetailQueries.postDetail(postId).queryKey })
       queryClient.invalidateQueries({ queryKey: ['inbox', 'detail', postId] })
@@ -219,7 +245,7 @@ export function useDeleteComment({
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (dynamicCommentId?: CommentId) =>
+    mutationFn: (dynamicCommentId?: PostCommentId) =>
       userDeleteCommentFn({ data: { commentId: dynamicCommentId ?? fixedCommentId! } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: portalDetailQueries.postDetail(postId).queryKey })
@@ -246,7 +272,7 @@ export function useRestoreComment({
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (commentId: CommentId) => restoreCommentFn({ data: { commentId } }),
+    mutationFn: (commentId: PostCommentId) => restoreCommentFn({ data: { commentId } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: portalDetailQueries.postDetail(postId).queryKey })
       queryClient.invalidateQueries({ queryKey: ['inbox', 'detail', postId] })
@@ -289,7 +315,7 @@ export function usePinComment({ postId, onSuccess, onError }: UsePinCommentOptio
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (commentId: CommentId) => pinCommentFn({ data: { commentId } }),
+    mutationFn: (commentId: PostCommentId) => pinCommentFn({ data: { commentId } }),
     onSuccess: () => {
       // Invalidate both portal and admin queries
       queryClient.invalidateQueries({ queryKey: portalDetailQueries.postDetail(postId).queryKey })

@@ -1,24 +1,23 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import {
-  PublicFiltersBar,
-  PublicFiltersAddButton,
-  PublicFiltersToolbarButton,
-} from '../public-filters-bar'
-import type { PostStatusEntity, Tag } from '@/lib/shared/db-types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { PublicFiltersBar, PublicMoreFilters } from '../public-filters-bar'
+import { PortalPermissionsProvider } from '@/lib/client/hooks/use-portal-permissions'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import type { PostStatusEntity, PostTag } from '@/lib/shared/db-types'
 
 const statuses: PostStatusEntity[] = [
   {
-    id: 'status_1' as PostStatusEntity['id'],
+    id: 'post_status_1' as PostStatusEntity['id'],
     slug: 'open',
     name: 'Open',
     color: '#3b82f6',
     category: 'active',
   } as PostStatusEntity,
   {
-    id: 'status_2' as PostStatusEntity['id'],
+    id: 'post_status_2' as PostStatusEntity['id'],
     slug: 'complete',
     name: 'Complete',
     color: '#10b981',
@@ -26,9 +25,9 @@ const statuses: PostStatusEntity[] = [
   } as PostStatusEntity,
 ]
 
-const tags: Tag[] = [
-  { id: 'tag_1', name: 'Backend', color: '#8b5cf6' } as unknown as Tag,
-  { id: 'tag_2', name: 'Frontend', color: '#ec4899' } as unknown as Tag,
+const tags: PostTag[] = [
+  { id: 'tag_1', name: 'Backend', color: '#8b5cf6' } as unknown as PostTag,
+  { id: 'tag_2', name: 'Frontend', color: '#ec4899' } as unknown as PostTag,
 ]
 
 const boards = [
@@ -36,11 +35,24 @@ const boards = [
   { id: 'board_2', slug: 'bugs', name: 'Bugs' },
 ]
 
+/** The bar reaches for useTeamMembers (react-query) via the owner filter, so
+ *  every render needs a QueryClient alongside intl. */
+function Providers({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" defaultLocale="en">
+        {children}
+      </IntlProvider>
+    </QueryClientProvider>
+  )
+}
+
 function renderBar(overrides: Partial<React.ComponentProps<typeof PublicFiltersBar>> = {}) {
   const setFilters = vi.fn()
   const clearFilters = vi.fn()
   const result = render(
-    <IntlProvider locale="en" defaultLocale="en">
+    <Providers>
       <PublicFiltersBar
         filters={{ sort: 'top' }}
         setFilters={setFilters}
@@ -50,22 +62,45 @@ function renderBar(overrides: Partial<React.ComponentProps<typeof PublicFiltersB
         boards={boards}
         {...overrides}
       />
-    </IntlProvider>
+    </Providers>
   )
   return { setFilters, clearFilters, ...result }
 }
 
 describe('PublicFiltersBar', () => {
-  it('renders nothing when no filters are active (toolbar carries the entry point)', () => {
-    const { container } = renderBar()
-    expect(container).toBeEmptyDOMElement()
+  it('shows no chips, and no bar, at the default scope', () => {
+    renderBar()
+    expect(screen.queryByRole('region', { name: 'Active filters' })).not.toBeInTheDocument()
+    cleanup()
+    renderBar({ filters: { sort: 'top', search: 'widget' } })
+    expect(screen.queryByText(/^Status:$/)).not.toBeInTheDocument()
   })
 
-  it('renders chips + the dashed Add filter pill when chips are active', () => {
-    renderBar({ filters: { sort: 'top', status: ['open'] } })
-    expect(screen.getByText('Open')).toBeInTheDocument()
-    expect(screen.getByText(/^Status:$/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /add filter/i })).toBeInTheDocument()
+  it('shows the view as a chip that can be removed', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', view: 'voted' } })
+    expect(screen.getByText(/^Show:$/)).toBeInTheDocument()
+    expect(screen.getByText('Voted')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /remove show/i }))
+    expect(setFilters).toHaveBeenCalledWith({ view: undefined })
+  })
+
+  it('shows a status the URL names but the workspace no longer has, so it can be removed', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', status: ['retired'] } })
+    expect(screen.getByText('retired')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /remove status/i }))
+    expect(setFilters).toHaveBeenCalledWith({ status: undefined })
+  })
+
+  it('sums the picked statuses up in one chip that resets to the default', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', status: ['open', 'retired'] } })
+    expect(screen.getAllByText(/^Status:$/)).toHaveLength(1)
+    expect(screen.getByText('Open and retired')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add filter/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /remove status/i }))
+    expect(setFilters).toHaveBeenCalledWith({ status: undefined })
+    cleanup()
+    renderBar({ filters: { sort: 'top', status: ['open', 'complete'] } })
+    expect(screen.getByText('All')).toBeInTheDocument()
   })
 
   it('renders a board chip when filters.board is set', () => {
@@ -82,11 +117,45 @@ describe('PublicFiltersBar', () => {
     expect(screen.queryByText(/^Board:$/)).not.toBeInTheDocument()
   })
 
+  it('edits the statuses from the chip with the same pills as the panel', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', status: ['open'] } })
+    fireEvent.click(screen.getByRole('button', { name: /^Status:/ }))
+    const open = screen.getByRole('button', { name: 'Open', pressed: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Complete', pressed: false }))
+    expect(setFilters).toHaveBeenLastCalledWith({ status: ['open', 'complete'] })
+    fireEvent.click(open)
+    expect(setFilters).toHaveBeenLastCalledWith({ status: undefined })
+  })
+
+  it('sums the picked tags up in one chip whose pills add and remove tags', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', tagIds: ['tag_1'] } })
+    expect(screen.getByText(/^Tag:$/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Tag:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Frontend', pressed: false }))
+    expect(setFilters).toHaveBeenLastCalledWith({ tagIds: ['tag_1', 'tag_2'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Backend', pressed: true }))
+    expect(setFilters).toHaveBeenLastCalledWith({ tagIds: undefined })
+    cleanup()
+    renderBar({ filters: { sort: 'top', tagIds: ['tag_1', 'tag_2'] } })
+    expect(screen.getAllByText(/^Tags:$/)).toHaveLength(1)
+    expect(screen.getByText('Backend and Frontend')).toBeInTheDocument()
+  })
+
+  it('switches a one-pick filter from its chip, and clears it from the lit pill', () => {
+    const { setFilters } = renderBar({ filters: { sort: 'top', board: 'bugs' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Board:/ }))
+    expect(screen.getByRole('dialog', { name: 'Board' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Feature Requests', pressed: false }))
+    expect(setFilters).toHaveBeenLastCalledWith({ board: 'feature-requests' })
+    fireEvent.click(screen.getByRole('button', { name: 'Bugs', pressed: true }))
+    expect(setFilters).toHaveBeenLastCalledWith({ board: undefined })
+  })
+
   it('renders combined Tags chip when 3+ tags selected', () => {
-    const tagsMany: Tag[] = [
+    const tagsMany: PostTag[] = [
       ...tags,
-      { id: 'tag_3', name: 'API', color: '#f59e0b' } as unknown as Tag,
-      { id: 'tag_4', name: 'Mobile', color: '#06b6d4' } as unknown as Tag,
+      { id: 'tag_3', name: 'API', color: '#f59e0b' } as unknown as PostTag,
+      { id: 'tag_4', name: 'Mobile', color: '#06b6d4' } as unknown as PostTag,
     ]
     renderBar({
       filters: { sort: 'top', tagIds: ['tag_1', 'tag_2', 'tag_3', 'tag_4'] },
@@ -114,99 +183,96 @@ describe('PublicFiltersBar', () => {
   })
 })
 
-describe('PublicFiltersToolbarButton', () => {
-  it('renders the solid Filter button (toolbar variant)', () => {
+describe('PublicMoreFilters', () => {
+  function renderMore(
+    filters: React.ComponentProps<typeof PublicMoreFilters>['filters'] = { sort: 'top' },
+    team?: {
+      members: { id: string; name: string }[]
+      segments: { id: string; name: string; color: string }[]
+    }
+  ) {
     const setFilters = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    if (team) {
+      client.setQueryData(['admin', 'team-members'], team.members)
+      client.setQueryData(['admin', 'segments'], team.segments)
+    }
     render(
-      <IntlProvider locale="en" defaultLocale="en">
-        <PublicFiltersToolbarButton
-          filters={{ sort: 'top' }}
-          setFilters={setFilters}
-          statuses={statuses}
-          tags={tags}
-          boards={boards}
-        />
-      </IntlProvider>
+      <QueryClientProvider client={client}>
+        <PortalPermissionsProvider permissionKeys={team ? [PERMISSIONS.POST_VIEW_PRIVATE] : []}>
+          <IntlProvider locale="en" defaultLocale="en">
+            <PublicMoreFilters filters={filters} setFilters={setFilters} />
+          </IntlProvider>
+        </PortalPermissionsProvider>
+      </QueryClientProvider>
     )
-    expect(screen.getByRole('button', { name: /filter/i })).toBeInTheDocument()
+    return { setFilters }
+  }
+
+  const toggle = () => screen.getByRole('button', { name: /more filters/i })
+
+  it('starts folded and unfolds the less common filters as pills', () => {
+    renderMore()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('group', { name: 'Vote count' })).not.toBeInTheDocument()
+    fireEvent.click(toggle())
+    for (const name of ['Team response', 'Posted in the last', 'Vote count']) {
+      expect(screen.getByRole('group', { name })).toBeInTheDocument()
+    }
   })
 
-  it('opens the same category menu and lets users add a vote-count filter', () => {
-    const setFilters = vi.fn()
-    render(
-      <IntlProvider locale="en" defaultLocale="en">
-        <PublicFiltersToolbarButton
-          filters={{ sort: 'top' }}
-          setFilters={setFilters}
-          statuses={statuses}
-          tags={tags}
-          boards={boards}
-        />
-      </IntlProvider>
+  it('starts unfolded when one of its filters is on, with a count', () => {
+    renderMore({ sort: 'top', minVotes: 50 })
+    expect(screen.getByRole('button', { name: /more filters\s*1/i })).toHaveAttribute(
+      'aria-expanded',
+      'true'
     )
-    fireEvent.click(screen.getByRole('button', { name: /filter/i }))
-    fireEvent.click(screen.getByRole('button', { name: /vote count/i }))
-    // cmdk's CommandItem renders with role="option"
-    fireEvent.click(screen.getByRole('option', { name: /25\+ votes/i }))
-    expect(setFilters).toHaveBeenCalledWith({ minVotes: 25 })
+    expect(screen.getByRole('button', { name: '50+' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('lets users pick a board from the filter menu', () => {
-    const setFilters = vi.fn()
-    render(
-      <IntlProvider locale="en" defaultLocale="en">
-        <PublicFiltersToolbarButton
-          filters={{ sort: 'top' }}
-          setFilters={setFilters}
-          statuses={statuses}
-          tags={tags}
-          boards={boards}
-        />
-      </IntlProvider>
-    )
-    fireEvent.click(screen.getByRole('button', { name: /filter/i }))
-    fireEvent.click(screen.getByRole('button', { name: /^Board$/i }))
-    // cmdk's CommandItem renders with role="option"
-    fireEvent.click(screen.getByRole('option', { name: 'Bugs' }))
-    expect(setFilters).toHaveBeenCalledWith({ board: 'bugs' })
+  it('lights no pill for a value the panel does not offer, but still counts it', () => {
+    renderMore({ sort: 'top', minVotes: 25 })
+    expect(screen.getByRole('button', { name: /more filters\s*1/i })).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { pressed: true })).toHaveLength(0)
   })
 
-  it('hides the Board category when only a single board exists', () => {
-    const setFilters = vi.fn()
-    render(
-      <IntlProvider locale="en" defaultLocale="en">
-        <PublicFiltersToolbarButton
-          filters={{ sort: 'top' }}
-          setFilters={setFilters}
-          statuses={statuses}
-          tags={tags}
-          boards={[{ id: 'board_1', slug: 'feature-requests', name: 'Feature Requests' }]}
-        />
-      </IntlProvider>
-    )
-    fireEvent.click(screen.getByRole('button', { name: /filter/i }))
-    expect(screen.queryByRole('button', { name: /^Board$/i })).not.toBeInTheDocument()
+  it('picks one value per group, and clears it when the lit pill is clicked again', () => {
+    const { setFilters } = renderMore({ sort: 'top', responded: 'responded' })
+    fireEvent.click(screen.getByRole('button', { name: 'Awaiting reply' }))
+    expect(setFilters).toHaveBeenCalledWith({ responded: 'unresponded' })
+    fireEvent.click(screen.getByRole('button', { name: 'Replied' }))
+    expect(setFilters).toHaveBeenCalledWith({ responded: undefined })
   })
-})
 
-describe('PublicFiltersAddButton (pill variant)', () => {
-  it('clicking a status in the submenu adds it via setFilters', () => {
-    const setFilters = vi.fn()
-    render(
-      <IntlProvider locale="en" defaultLocale="en">
-        <PublicFiltersAddButton
-          filters={{ sort: 'top' }}
-          setFilters={setFilters}
-          statuses={statuses}
-          tags={tags}
-          boards={boards}
-        />
-      </IntlProvider>
+  it('sets a date preset as a calendar date', () => {
+    const { setFilters } = renderMore()
+    fireEvent.click(toggle())
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }))
+    expect(setFilters).toHaveBeenCalledWith({
+      dateFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    })
+  })
+
+  it('has no owner or segment filters for customers', () => {
+    renderMore()
+    fireEvent.click(toggle())
+    expect(screen.queryByRole('group', { name: 'Owner' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Only your team sees this')).not.toBeInTheDocument()
+  })
+
+  it('gives the team owner and segment filters, marked as internal', () => {
+    const { setFilters } = renderMore(
+      { sort: 'top' },
+      {
+        members: [{ id: 'm1', name: 'Sam' }],
+        segments: [{ id: 'seg1', name: 'Enterprise', color: '#f59e0b' }],
+      }
     )
-    fireEvent.click(screen.getByRole('button', { name: /^add filter$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /^Status$/i }))
-    // cmdk's CommandItem renders with role="option"
-    fireEvent.click(screen.getByRole('option', { name: 'Open' }))
-    expect(setFilters).toHaveBeenCalledWith({ status: ['open'] })
+    fireEvent.click(toggle())
+    expect(screen.getByText('Only your team sees this')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Unassigned' }))
+    expect(setFilters).toHaveBeenCalledWith({ owner: 'unassigned' })
+    fireEvent.click(screen.getByRole('button', { name: 'Enterprise' }))
+    expect(setFilters).toHaveBeenCalledWith({ segmentIds: ['seg1'] })
   })
 })

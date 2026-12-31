@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select'
 import { ArrowLeftIcon, Loader2Icon } from 'lucide-react'
 import { useAppContext } from './use-app-context'
+import { errorText } from '@/lib/client/error-text'
 
 interface Board {
   id: string
@@ -91,7 +92,7 @@ export function SidebarCreateForm({ initialTitle, onBack, onCreated }: SidebarCr
 
       onCreated()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create post')
+      setError(errorText(err, 'Failed to create post'))
     } finally {
       setSubmitting(false)
     }
@@ -103,7 +104,7 @@ export function SidebarCreateForm({ initialTitle, onBack, onCreated }: SidebarCr
         onClick={onBack}
         className="mb-3 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeftIcon className="h-4 w-4" />
+        <ArrowLeftIcon className="rtl:-scale-x-100 h-4 w-4" />
         New Post
       </button>
 
@@ -184,7 +185,7 @@ export function SidebarCreateForm({ initialTitle, onBack, onCreated }: SidebarCr
         <Button type="submit" className="w-full" disabled={submitting || !title.trim()}>
           {submitting ? (
             <>
-              <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2Icon className="me-2 h-4 w-4 animate-spin" />
               Creating...
             </>
           ) : (

@@ -34,6 +34,9 @@ const hoisted = vi.hoisted(() => ({
   updateUsedFn: vi.fn(),
   setStub: vi.fn(),
   whereStub: vi.fn(),
+  incrementRateBucket: vi.fn(),
+  rateBucketRetryAfter: vi.fn(),
+  isRecoveryCodeHolder: vi.fn(),
 }))
 
 vi.mock('@/lib/server/audit/log', () => ({
@@ -55,6 +58,12 @@ vi.mock('@/lib/server/auth/recovery-codes', () => ({
   hashRecoveryCode: hoisted.hashRecoveryCode,
 }))
 
+// Whether the code's holder still manages sign-in. Its own rule runs against
+// real Postgres in `auth/__tests__/recovery-code-holders.db.test.ts`.
+vi.mock('@/lib/server/auth/recovery-codes-status', () => ({
+  isRecoveryCodeHolder: (...a: unknown[]) => hoisted.isRecoveryCodeHolder(...a),
+}))
+
 vi.mock('@/lib/server/auth/magic-link-mint', () => ({
   mintMagicLinkUrl: hoisted.mintMagicLinkUrl,
 }))
@@ -63,26 +72,16 @@ vi.mock('@/lib/server/config', () => ({
   config: { baseUrl: 'https://acme.quackback.io' },
 }))
 
-// Stub Redis: the consume fn rate-limits via INCR + EXPIRE. We don't
-// care about the rate-limit branch in these tests — return a stable
-// "allowed" count and the helper's `count > limit` check stays
-// false.
-vi.mock('@/lib/server/redis', () => ({
-  getRedis: () => ({
-    multi: () => ({
-      incr: () => undefined,
-      expire: () => undefined,
-      exec: async () => [
-        [null, 1],
-        [null, 1],
-      ],
-    }),
-    ttl: async () => 300,
-  }),
-  cacheDel: vi.fn(),
-  cacheGet: vi.fn(),
-  cacheSet: vi.fn(),
-  CACHE_KEYS: {},
+// Stub the rate-bucket store. The consume fn rate-limits through
+// `utils/rate-bucket`, which is backed by the Postgres kv statements — so the
+// store to stub is `kv/pg-kv`, one level below the primitive. That keeps
+// `incrementBucket` and the handler's own `count > limit` threshold real, and
+// leaves only the round trip faked. Spread the original so the rest of the
+// module's exports stay available to anything else in the graph.
+vi.mock('@/lib/server/kv/pg-kv', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/kv/pg-kv')>()),
+  incrementRateBucket: hoisted.incrementRateBucket,
+  rateBucketRetryAfter: hoisted.rateBucketRetryAfter,
 }))
 
 // Stub email so the fire-and-forget alert doesn't try to load real
@@ -93,23 +92,18 @@ vi.mock('@quackback/email', () => ({
 }))
 
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
-  getTenantSettings: vi.fn().mockResolvedValue(null),
+  getWorkspaceSettings: vi.fn().mockResolvedValue(null),
 }))
 
-vi.mock('@/lib/server/db', () => ({
+// Spread the real db module so tables/operators stay current; override only what this suite drives.
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     query: {
       user: { findFirst: hoisted.findUser },
       ssoRecoveryCode: { findMany: hoisted.findCodes },
     },
     update: (...a: unknown[]) => hoisted.updateUsedFn(...a),
-  },
-  user: { id: 'user.id', email: 'user.email' },
-  ssoRecoveryCode: {
-    id: 'rcode.id',
-    userId: 'rcode.userId',
-    codeHash: 'rcode.codeHash',
-    usedAt: 'rcode.usedAt',
   },
   eq: vi.fn((col: unknown, val: unknown) => ({ op: 'eq', col, val })),
   and: vi.fn((...p: unknown[]) => ({ op: 'and', p })),
@@ -126,11 +120,16 @@ vi.mock('@/lib/server/db', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  hoisted.isRecoveryCodeHolder.mockResolvedValue(true)
   hoisted.updateUsedFn.mockReturnValue({
     set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
   })
   hoisted.findUser.mockResolvedValue(null)
   hoisted.findCodes.mockResolvedValue([])
+  // Inside the window by default, so only the test that is about throttling
+  // takes the throttled branch.
+  hoisted.incrementRateBucket.mockResolvedValue({ count: 1, retryAfterSeconds: 300 })
+  hoisted.rateBucketRetryAfter.mockResolvedValue(300)
   hoisted.verifyRecoveryCode.mockResolvedValue(false)
   hoisted.mintMagicLinkUrl.mockResolvedValue({
     url: 'https://acme.quackback.io/verify-magic-link?token=t',
@@ -184,8 +183,34 @@ describe('consumeRecoveryCodeFn', () => {
     expect(result.redirectUrl).toContain('verify-magic-link')
 
     expect(hoisted.updateUsedFn).toHaveBeenCalled()
+    // Marked as a recovery link, which is what lets it verify for an address
+    // at a domain that requires SSO.
     expect(hoisted.mintMagicLinkUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'admin@example.com' })
+      expect.objectContaining({ email: 'admin@example.com', purpose: 'recovery' })
+    )
+  })
+
+  // Removed or demoted: the right code is refused exactly as a wrong one is,
+  // with the same scrypt work, and stays unspent.
+  it('refuses a right code whose holder no longer manages sign-in', async () => {
+    hoisted.isRecoveryCodeHolder.mockResolvedValue(false)
+    hoisted.findUser.mockResolvedValue({ id: 'user_1', email: 'admin@example.com' })
+    hoisted.findCodes.mockResolvedValue([{ id: 'rcode_1', codeHash: 'h' }])
+    hoisted.verifyRecoveryCode.mockResolvedValue(true)
+
+    const result = await consumeRecoveryCode({
+      data: { email: 'admin@example.com', code: 'ABCD-EFGH-JKMN' },
+    })
+
+    expect(result).toEqual({ ok: false, error: 'invalid_credentials' })
+    expect(hoisted.verifyRecoveryCode).toHaveBeenCalledTimes(1)
+    expect(hoisted.updateUsedFn).not.toHaveBeenCalled()
+    expect(hoisted.mintMagicLinkUrl).not.toHaveBeenCalled()
+    expect(hoisted.recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'auth.method.blocked',
+        metadata: expect.objectContaining({ reason: 'not_a_holder' }),
+      })
     )
   })
 
@@ -238,60 +263,29 @@ describe('consumeRecoveryCodeFn', () => {
   })
 
   it('rate-limits and returns invalid_credentials when the per-IP+email window is exhausted', async () => {
-    // Reload the consume module with a redis mock that reports a
-    // count above the 5-per-5-min threshold. The handler then short-
+    // Report a count above the 5-per-5-min threshold. The handler then short-
     // circuits before any DB / scrypt work and returns rate_limited.
-    vi.resetModules()
-    vi.doMock('@/lib/server/redis', () => ({
-      getRedis: () => ({
-        multi: () => ({
-          incr: () => undefined,
-          expire: () => undefined,
-          exec: async () => [
-            [null, 99], // INCR result far above the limit
-            [null, 1],
-          ],
-        }),
-        ttl: async () => 300,
-      }),
-      cacheDel: vi.fn(),
-      cacheGet: vi.fn(),
-      cacheSet: vi.fn(),
-      CACHE_KEYS: {},
-    }))
+    hoisted.incrementRateBucket.mockResolvedValue({ count: 99, retryAfterSeconds: 300 })
 
-    // Re-import so the new redis mock is bound on this module's
-    // closure. Other vi.mock() calls at the top of the file remain
-    // in effect across the reset.
-    const reloadedHandlers: AnyHandler[] = []
-    vi.doMock('@tanstack/react-start', () => ({
-      createServerFn: () => {
-        const chain = {
-          validator() {
-            return chain
-          },
-          handler(fn: AnyHandler) {
-            reloadedHandlers.push(fn)
-            return chain
-          },
-        }
-        return chain
-      },
-    }))
-    await import('../recovery-codes-consume')
-    const reloaded = reloadedHandlers[0]
-
-    const result = (await reloaded({
+    const result = (await consumeRecoveryCode({
       data: { email: 'admin@example.com', code: 'ABCD-EFGH-JKMN' },
     })) as { ok: boolean; error?: string }
 
     expect(result).toEqual({ ok: false, error: 'rate_limited' })
-    // Audit row records the rate-limit reason for forensic tracing.
+    // Short-circuits ahead of the lookup: no DB read, no scrypt.
+    expect(hoisted.findUser).not.toHaveBeenCalled()
+    expect(hoisted.verifyRecoveryCode).not.toHaveBeenCalled()
+    // Audit row records the rate-limit reason, and the Retry-After the store
+    // reported, for forensic tracing.
     expect(hoisted.recordAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'auth.method.blocked',
         outcome: 'failure',
-        metadata: expect.objectContaining({ method: 'recovery_code', reason: 'rate_limited' }),
+        metadata: expect.objectContaining({
+          method: 'recovery_code',
+          reason: 'rate_limited',
+          retryAfter: 300,
+        }),
       })
     )
   })

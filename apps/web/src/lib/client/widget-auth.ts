@@ -14,7 +14,7 @@
  */
 
 // Namespaced by the widget iframe's own origin (always the Quackback instance —
-// first-party even when embedded cross-site), so multiple tenants on one host
+// first-party even when embedded cross-site), so multiple workspaces on one host
 // page can't collide.
 const ANON_TOKEN_KEY_PREFIX = 'quackback:anon-token:'
 // Mirror Better Auth's 7-day session TTL so an expired token is dropped
@@ -140,8 +140,11 @@ export async function generateOneTimeToken(): Promise<string | null> {
   if (!token) return null
 
   try {
+    // The widget token is the only credential: no cookie, so a portal
+    // session the frame does not hold is never the one signed in.
     const res = await fetch('/api/auth/one-time-token/generate', {
       headers: { Authorization: `Bearer ${token}` },
+      credentials: 'omit',
     })
     if (!res.ok) {
       console.error(

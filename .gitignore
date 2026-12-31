@@ -37,11 +37,18 @@ yarn-error.log*
 
 # Testing
 coverage
+.stryker-tmp/
+/reports/mutation/
 .nyc_output
+.vitest/
 
 # Playwright
 playwright-report/
+playwright-report-support/
+playwright-report-product/
 test-results/
+blob-report/
+all-blob-reports/
 apps/web/e2e/.auth/
 
 # Turbo
@@ -67,3 +74,6 @@ apps/web/next-env.d.ts
 docs/superpowers/
 .codex
 .claude/
+
+# Local scratch
+scratchpad/

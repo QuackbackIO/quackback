@@ -46,6 +46,7 @@ vi.mock('@/lib/server/auth/index', () => ({
 const mockPrincipalFindFirst = vi.fn()
 const mockInvitationFindFirst = vi.fn()
 const mockWidgetOriginSessionFindFirst = vi.fn()
+const mockWidgetIdentifiedSessionFindFirst = vi.fn()
 
 vi.mock('@/lib/server/db', () => ({
   db: {
@@ -55,12 +56,16 @@ vi.mock('@/lib/server/db', () => ({
       widgetOriginSession: {
         findFirst: (...args: unknown[]) => mockWidgetOriginSessionFindFirst(...args),
       },
+      widgetIdentifiedSession: {
+        findFirst: (...args: unknown[]) => mockWidgetIdentifiedSessionFindFirst(...args),
+      },
     },
   },
   principal: { userId: 'userId', id: 'id' },
   invitation: { email: 'email', kind: 'kind', status: 'status' },
   widgetOriginSession: { sessionId: 'sessionId' },
-  eq: vi.fn(),
+  widgetIdentifiedSession: { sessionId: 'widget_identified_session.session_id' },
+  eq: vi.fn((column: unknown, value: unknown) => ({ eq: [column, value] })),
   and: vi.fn((...args: unknown[]) => args),
   inArray: vi.fn(),
   sql: vi.fn((parts: TemplateStringsArray) => parts.raw[0]),
@@ -107,6 +112,8 @@ beforeEach(() => {
   mockInvitationFindFirst.mockResolvedValue(null)
   // Default: no widget origin marker.
   mockWidgetOriginSessionFindFirst.mockResolvedValue(null)
+  // Default: no widget identification.
+  mockWidgetIdentifiedSessionFindFirst.mockResolvedValue(null)
   // Default: identifyVerification off (email-capture mode).
   mockGetWidgetConfig.mockResolvedValue({ identifyVerification: false })
   // Default: no segment memberships.
@@ -114,7 +121,7 @@ beforeEach(() => {
 })
 
 describe('resolvePortalAccessForRequest — config-throw contract', () => {
-  it('returns granted/public when getPortalConfig throws NotFoundError (no settings row)', async () => {
+  it('returns granted/public when the portal config read throws NotFoundError (no settings row)', async () => {
     mockGetSession.mockResolvedValue(null)
     mockGetPortalConfig.mockRejectedValue(
       new NotFoundError('SETTINGS_NOT_FOUND', 'Settings not found')
@@ -125,7 +132,7 @@ describe('resolvePortalAccessForRequest — config-throw contract', () => {
     expect(result).toEqual({ granted: true, reason: 'public' })
   })
 
-  it('fails CLOSED for an anonymous caller when getPortalConfig throws a non-NotFoundError', async () => {
+  it('fails CLOSED for an anonymous caller when the portal config read throws a non-NotFoundError', async () => {
     // Regression: a transient DB / cache error during config read must NOT
     // silently render a private portal as public. Anonymous → unauthenticated.
     mockGetSession.mockResolvedValue(null)
@@ -139,10 +146,11 @@ describe('resolvePortalAccessForRequest — config-throw contract', () => {
     }
   })
 
-  it('fails CLOSED for an authenticated caller when getPortalConfig throws a non-NotFoundError', async () => {
+  it('fails CLOSED for an authenticated caller when the portal config read throws a non-NotFoundError', async () => {
     // Same regression for an authenticated user — must NOT default to
     // granted/public. Authenticated callers get the unauthorized screen.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_1', email: 'user@acme.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -200,6 +208,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
 
   it('denies an authenticated non-team caller whose domain is not allowed', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_1', email: 'outsider@evil.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -217,6 +226,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
 
   it('grants a team member (admin) on a private portal', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_admin', email: 'admin@acme.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'admin' })
@@ -231,6 +241,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
 
   it('grants a verified caller whose email domain is on the allowlist', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_2', email: 'person@acme.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -246,6 +257,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
   it('denies an anonymous-principal session on a private portal', async () => {
     // An anonymous Better Auth session must not count as authenticated.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_anon', email: 'anon@anon.quackback.io', emailVerified: false },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'anonymous', role: 'user' })
@@ -265,6 +277,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
     // A DB error during principal resolution must never grant access and must
     // not throw out of the function — the never-throw contract must hold.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_1', email: 'user@acme.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockRejectedValue(new Error('DB_CONN_TIMEOUT'))
@@ -286,6 +299,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
     // closed for team-member detection — but a public portal still grants.
     // The function must not throw.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_1', email: 'user@acme.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockRejectedValue(new Error('DB_CONN_TIMEOUT'))
@@ -300,6 +314,7 @@ describe('resolvePortalAccessForRequest — private portal', () => {
 describe('resolvePortalAccessForRequest — portal invite grant', () => {
   it('grants reason=invite for a verified caller with an accepted portal invite', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'invitee@example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -315,6 +330,7 @@ describe('resolvePortalAccessForRequest — portal invite grant', () => {
 
   it('denies when no accepted invite exists (invite lookup returns null)', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'uninvited@example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -334,6 +350,7 @@ describe('resolvePortalAccessForRequest — portal invite grant', () => {
   it('fails CLOSED on invite lookup DB error (deny, not throw)', async () => {
     // A DB error during the invite lookup must never grant access.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'invitee@example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -352,6 +369,7 @@ describe('resolvePortalAccessForRequest — portal invite grant', () => {
 
   it('skips invite lookup when emailVerified=false (unverified email cannot claim invite)', async () => {
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'invitee@example.com', emailVerified: false },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -387,6 +405,7 @@ describe('resolvePortalAccessForRequest — case-insensitive invite lookup', () 
     // return a mixed-case address stored on the session as-is. The resolver
     // must lowercase before the SQL lookup.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'Alice@Example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -411,6 +430,7 @@ describe('resolvePortalAccessForRequest — case-insensitive invite lookup', () 
     // We check the eq mock directly — it records the value passed for the
     // email column (invitation.email). The email field stub is 'email' (string).
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'MixedCase@EXAMPLE.COM', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -446,6 +466,7 @@ describe('resolvePortalAccessForRequest — accepted invites are permanent', () 
     // Invite was sent 20 days ago, accepted on day 2. Without the fix, the
     // expires_at filter (< now) would exclude this row and deny access.
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'alice@example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -469,6 +490,7 @@ describe('resolvePortalAccessForRequest — accepted invites are permanent', () 
     const sqlCalls = (sqlMock as unknown as ReturnType<typeof vi.fn>).mock.calls
 
     mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1', scope: 'dashboard' },
       user: { id: 'user_inv', email: 'bob@example.com', emailVerified: true },
     })
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
@@ -555,7 +577,11 @@ describe('resolvePortalAccessForRequest — widget origin marker', () => {
     expect(result).toEqual({ granted: true, reason: 'widget' })
   })
 
-  it('email-capture widget user (identifyVerification=false) cannot gain widget grant', async () => {
+  it('grants the widget branch regardless of any legacy identifyVerification value', async () => {
+    // Identify is verified-only (GH issue #300): HMAC verification is
+    // structural, so a stale identifyVerification=false in old stored config
+    // must not block the widget grant — the origin marker (only written for
+    // hmac-verified sessions) is the trust anchor.
     mockGetSession.mockResolvedValue(SESSION_WITH_ID)
     mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
     mockWidgetOriginSessionFindFirst.mockResolvedValue({ sessionId: 'sess_abc123' })
@@ -566,8 +592,7 @@ describe('resolvePortalAccessForRequest — widget origin marker', () => {
 
     const result = await resolvePortalAccessForRequest()
 
-    expect(result.granted).toBe(false)
-    if (!result.granted) expect(result.reason).toBe('unauthorized')
+    expect(result).toEqual({ granted: true, reason: 'widget' })
   })
 
   it('skips marker lookup for unauthenticated callers', async () => {
@@ -639,5 +664,95 @@ describe('resolvePortalAccessForRequest — segment lookup', () => {
     await resolvePortalAccessForRequest()
 
     expect(mockSegmentIdsForPrincipal).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolvePortalAccessForRequest — the widget session itself', () => {
+  const WIDGET_SESSION = {
+    user: { id: 'user_wgt', email: 'visitor@customer.example', emailVerified: false },
+    session: { id: 'sess_widget', scope: 'widget' },
+  }
+  const privatePortal = (widgetSignIn: boolean) =>
+    mockGetPortalConfig.mockResolvedValue({
+      access: { visibility: 'private', allowedDomains: [], widgetSignIn },
+    })
+
+  it('lets a visitor identified with a verified ssoToken in while widget sign-in is on', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockResolvedValue({ hmacVerified: true })
+    privatePortal(true)
+
+    expect(await resolvePortalAccessForRequest()).toEqual({ granted: true, reason: 'widget' })
+  })
+
+  it('asks about the current widget session, not another session of the same person', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    // Only another session of this person was identified with a verified token.
+    mockWidgetIdentifiedSessionFindFirst.mockImplementation(
+      async ({ where }: { where: { eq: [string, string] } }) =>
+        where.eq[0] === 'widget_identified_session.session_id' && where.eq[1] === 'sess_other'
+          ? { hmacVerified: true }
+          : null
+    )
+    privatePortal(true)
+
+    expect((await resolvePortalAccessForRequest()).granted).toBe(false)
+    expect(mockWidgetIdentifiedSessionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { eq: ['widget_identified_session.session_id', 'sess_widget'] },
+      })
+    )
+  })
+
+  it('keeps an unverified identity out', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockResolvedValue({ hmacVerified: false })
+    privatePortal(true)
+
+    expect((await resolvePortalAccessForRequest()).granted).toBe(false)
+  })
+
+  it('keeps an anonymous widget visitor out', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'anonymous', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockResolvedValue({ hmacVerified: true })
+    privatePortal(true)
+
+    const result = await resolvePortalAccessForRequest()
+    expect(result).toEqual({ granted: false, reason: 'unauthenticated' })
+  })
+
+  it('lets neither in while widget sign-in is off', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockResolvedValue({ hmacVerified: true })
+    privatePortal(false)
+
+    expect((await resolvePortalAccessForRequest()).granted).toBe(false)
+    expect(mockWidgetIdentifiedSessionFindFirst).not.toHaveBeenCalled()
+  })
+
+  it('does not count a verified widget identification on a portal session', async () => {
+    mockGetSession.mockResolvedValue({
+      ...WIDGET_SESSION,
+      session: { id: 'sess_p', scope: 'portal' },
+    })
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockResolvedValue({ hmacVerified: true })
+    privatePortal(true)
+
+    expect((await resolvePortalAccessForRequest()).granted).toBe(false)
+  })
+
+  it('fails closed when the identification lookup errors', async () => {
+    mockGetSession.mockResolvedValue(WIDGET_SESSION)
+    mockPrincipalFindFirst.mockResolvedValue({ type: 'user', role: 'user' })
+    mockWidgetIdentifiedSessionFindFirst.mockRejectedValue(new Error('DB_ERROR'))
+    privatePortal(true)
+
+    expect((await resolvePortalAccessForRequest()).granted).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useIntl } from 'react-intl'
 import { LightBulbIcon } from '@heroicons/react/24/outline'
@@ -35,7 +35,11 @@ function useContentHeight() {
 
 const MAX_SIMILAR_POSTS = 3
 
-export function SimilarPostsCard({
+/**
+ * Rendered beside a title being typed, whose search renders on every
+ * keystroke; it renders again only when its posts or visibility change.
+ */
+export const SimilarPostsCard = memo(function SimilarPostsCard({
   posts,
   show,
   className,
@@ -56,10 +60,10 @@ export function SimilarPostsCard({
         >
           <div ref={contentRef}>
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground mb-2">
-              <LightBulbIcon className="h-3.5 w-3.5 text-muted-foreground/60" />
+              <LightBulbIcon className="h-3.5 w-3.5 text-muted-foreground" />
               {intl.formatMessage({
                 id: 'portal.feedback.similarPosts.heading',
-                defaultMessage: 'Similar ideas',
+                defaultMessage: 'Similar posts',
               })}
             </p>
             <div className="space-y-1.5">
@@ -69,7 +73,7 @@ export function SimilarPostsCard({
                   href={`/b/${post.boardSlug}/posts/${post.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2.5 w-full rounded-lg hover:bg-muted/30 transition-colors px-2 py-1.5 cursor-pointer text-left"
+                  className="flex items-center gap-2.5 w-full rounded-lg hover:bg-muted/30 transition-colors px-2 py-1.5 cursor-pointer text-start"
                 >
                   <div
                     onClick={(e) => {
@@ -82,15 +86,15 @@ export function SimilarPostsCard({
                   </div>
                   <div className="flex-1 min-w-0">
                     {post.status && (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <span
                           className="size-1.5 rounded-full shrink-0"
                           style={{ backgroundColor: post.status.color }}
                         />
-                        {post.status.name}
+                        <span className="written">{post.status.name}</span>
                       </span>
                     )}
-                    <p className="text-sm font-semibold text-foreground line-clamp-1">
+                    <p className="written text-sm font-semibold text-foreground line-clamp-1">
                       {post.title}
                     </p>
                   </div>
@@ -102,4 +106,4 @@ export function SimilarPostsCard({
       )}
     </AnimatePresence>
   )
-}
+})

@@ -4,12 +4,18 @@
  * Shared by both API routes and admin UI server functions.
  */
 
+import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import crypto from 'crypto'
 import { db, webhooks, eq, and, isNull, sql } from '@/lib/server/db'
 import { createId, type PrincipalId, type WebhookId } from '@quackback/ids'
 import { encryptWebhookSecret } from './encryption'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
-import { cacheDel, CACHE_KEYS } from '@/lib/server/redis'
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
+import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { isValidWebhookUrl } from '@/lib/server/events/integrations/webhook/constants'
 import { logger } from '@/lib/server/logger'
 import type {
@@ -39,10 +45,13 @@ export async function createWebhook(
   input: CreateWebhookInput,
   createdById: PrincipalId
 ): Promise<CreateWebhookResult> {
-  log.debug(
-    { event_count: input.events.length, created_by_id: createdById },
-    'create webhook'
-  )
+  log.debug({ event_count: input.events.length, created_by_id: createdById }, 'create webhook')
+  // Two questions, asked in order: does this workspace's plan include webhooks,
+  // and has the operator capped the feature. Both refuse with a 402; only the
+  // first can name the plan that would grant it. No-op on any install without a
+  // plan, which is every self-hosted one — see domains/settings/cloud/entitlements.ts.
+  const { requireEntitlement } = await import('@/lib/server/domains/settings/cloud/entitlements')
+  await requireEntitlement('webhooks')
   const { assertTierFeature } = await import('@/lib/server/domains/settings/tier-enforce')
   await assertTierFeature('webhooks', 'Webhooks')
 
@@ -52,7 +61,7 @@ export async function createWebhook(
   }
   if (!isValidWebhookUrl(input.url)) {
     throw new ValidationError(
-      'VALIDATION_ERROR',
+      'WEBHOOK_URL_NOT_ALLOWED',
       'Invalid webhook URL: must be HTTPS and cannot target private networks'
     )
   }
@@ -62,12 +71,19 @@ export async function createWebhook(
     throw new ValidationError('VALIDATION_ERROR', 'At least one event is required')
   }
 
-  // Check webhook limit
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(webhooks)
+  // Check webhook limit. Deleting a webhook is a soft delete, so only live
+  // webhooks count; otherwise deleted ones would use up the limit for good.
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(webhooks)
+    .where(isNull(webhooks.deletedAt))
   if (count >= MAX_WEBHOOKS) {
-    throw new ValidationError(
-      'WEBHOOK_LIMIT_REACHED',
-      `Maximum of ${MAX_WEBHOOKS} webhooks allowed per workspace`
+    throw withRefusalValues(
+      new ValidationError(
+        'WEBHOOK_LIMIT_REACHED',
+        `Maximum of ${MAX_WEBHOOKS} webhooks allowed per workspace`
+      ),
+      { max: MAX_WEBHOOKS }
     )
   }
 
@@ -111,12 +127,17 @@ export async function listWebhooks(): Promise<Webhook[]> {
   return result.map(mapWebhook)
 }
 
+/** A webhook that has not been deleted; a deleted one is not found. */
+function liveWebhook(id: WebhookId) {
+  return and(eq(webhooks.id, id), isNull(webhooks.deletedAt))
+}
+
 /**
- * Get a webhook by ID
+ * Get a webhook by ID (excludes soft-deleted)
  */
 export async function getWebhookById(id: WebhookId): Promise<Webhook> {
   const webhook = await db.query.webhooks.findFirst({
-    where: eq(webhooks.id, id),
+    where: liveWebhook(id),
   })
 
   if (!webhook) {
@@ -129,7 +150,11 @@ export async function getWebhookById(id: WebhookId): Promise<Webhook> {
 /**
  * Update a webhook
  */
-export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): Promise<Webhook> {
+export async function updateWebhook(
+  id: WebhookId,
+  input: UpdateWebhookInput,
+  checked?: Pick<Webhook, 'url' | 'events'>
+): Promise<Webhook> {
   log.debug({ webhook_id: id }, 'update webhook')
   // Validate URL if provided
   if (input.url !== undefined) {
@@ -138,7 +163,7 @@ export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): P
     }
     if (!isValidWebhookUrl(input.url)) {
       throw new ValidationError(
-        'VALIDATION_ERROR',
+        'WEBHOOK_URL_NOT_ALLOWED',
         'Invalid webhook URL: must be HTTPS and cannot target private networks'
       )
     }
@@ -159,20 +184,44 @@ export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): P
   if (input.boardIds !== undefined) updateData.boardIds = input.boardIds
   if (input.status !== undefined) {
     updateData.status = input.status
-    // Reset failure count when re-enabling
+    // Turning a disabled webhook back on starts its failure count afresh.
+    // Saving an active webhook as active again (any edit from the settings
+    // dialog) keeps the count, so a failing endpoint stays visible. Decided on
+    // the stored status in the same statement, so no read can go stale.
     if (input.status === 'active') {
-      updateData.failureCount = 0
-      updateData.lastError = null
+      updateData.failureCount = sql`CASE WHEN ${webhooks.status} = 'active' THEN ${webhooks.failureCount} ELSE 0 END`
+      updateData.lastError = sql`CASE WHEN ${webhooks.status} = 'active' THEN ${webhooks.lastError} ELSE NULL END`
     }
   }
 
-  const [webhook] = await db.update(webhooks).set(updateData).where(eq(webhooks.id, id)).returning()
+  // A concurrent change must not combine a destination authorized for one
+  // set of events with a different set approved for another destination.
+  const [webhook] = await db
+    .update(webhooks)
+    .set(updateData)
+    .where(
+      and(
+        liveWebhook(id),
+        checked ? eq(webhooks.url, checked.url) : undefined,
+        checked ? eq(webhooks.events, checked.events) : undefined
+      )
+    )
+    .returning()
 
   if (!webhook) {
+    if (checked) {
+      await getWebhookById(id)
+      throw new ConflictError(
+        'WEBHOOK_CHANGED',
+        'The webhook changed. Review its events and destination before trying again.'
+      )
+    }
     throw new NotFoundError('WEBHOOK_NOT_FOUND', 'Webhook not found')
   }
 
   await cacheDel(CACHE_KEYS.ACTIVE_WEBHOOKS)
+  // An endpoint switched off may be the fix for a webhooks plan limit.
+  await invalidatePlanLimits()
   return mapWebhook(webhook)
 }
 
@@ -186,7 +235,7 @@ export async function deleteWebhook(id: WebhookId): Promise<void> {
   const [deleted] = await db
     .update(webhooks)
     .set({ deletedAt: new Date() })
-    .where(and(eq(webhooks.id, id), isNull(webhooks.deletedAt)))
+    .where(liveWebhook(id))
     .returning()
 
   if (!deleted) {
@@ -194,6 +243,7 @@ export async function deleteWebhook(id: WebhookId): Promise<void> {
   }
 
   await cacheDel(CACHE_KEYS.ACTIVE_WEBHOOKS)
+  await invalidatePlanLimits()
 }
 
 /**
@@ -215,7 +265,7 @@ export async function rotateWebhookSecret(
       secret: secretEncrypted,
       updatedAt: new Date(),
     })
-    .where(eq(webhooks.id, id))
+    .where(liveWebhook(id))
     .returning()
 
   if (!webhook) {

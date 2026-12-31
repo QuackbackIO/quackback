@@ -34,6 +34,7 @@ type AnyHandler = (args: { data: Record<string, unknown> }) => Promise<unknown>
 const publicPostsHandlers: AnyHandler[] = []
 
 vi.mock('@tanstack/react-start', () => ({
+  createServerOnlyFn: <T>(fn: T) => fn,
   createServerFn: () => {
     const chain = {
       validator() {
@@ -89,9 +90,18 @@ vi.mock('@/lib/server/domains/posts/post.public.utils', () => ({
 // ---------------------------------------------------------------------------
 
 const mockListPublicPosts = vi.fn()
+// Settles a search's word mode with a probe query; a pass-through here.
+vi.mock('@/lib/server/domains/posts/post.public.search', () => ({
+  withPublicSearchMode: async <T>(params: T) => ({ ...params, searchMode: 'all' }),
+}))
 vi.mock('@/lib/server/domains/posts/post.public', () => ({
   listPublicPosts: (...a: unknown[]) => mockListPublicPosts(...a),
   getAllUserVotedPostIds: vi.fn(),
+}))
+
+const mockCountFacets = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.public.facets', () => ({
+  countPublicPostFacetsOrNull: (...a: unknown[]) => mockCountFacets(...a),
 }))
 
 const mockPolicyActor = vi.fn()
@@ -103,6 +113,9 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({
 }))
 
 vi.mock('@/lib/server/functions/workspace', () => ({ getSettings: vi.fn() }))
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getPortalConfig: vi.fn().mockResolvedValue({}),
+}))
 const mockCanVotePost = vi.fn(() => ({ allowed: true }) as { allowed: boolean; reason?: string })
 vi.mock('@/lib/server/policy', () => ({
   canViewBoard: vi.fn(),
@@ -138,7 +151,9 @@ mockInnerJoin.mockReturnValue({
     limit: mockBoardRowLimit,
   }),
 })
-vi.mock('@/lib/server/db', () => ({
+// Spread the real db module so tables/operators stay current; override only what this suite drives.
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     select: vi.fn().mockReturnValue({
       from: vi.fn().mockReturnValue({
@@ -150,10 +165,6 @@ vi.mock('@/lib/server/db', () => ({
     }),
     query: { principal: { findFirst: vi.fn().mockResolvedValue(null) } },
   },
-  posts: {},
-  boards: {},
-  postStatuses: {},
-  principal: { userId: 'userId' },
   eq: vi.fn(),
   inArray: vi.fn(),
   and: vi.fn(),
@@ -236,8 +247,14 @@ describe('listPublicRoadmapsFn — portal-visibility gate', () => {
         name: 'Q1',
         slug: 'q1',
         description: null,
-        isPublic: true,
+        type: 'column',
+        baseFilter: {},
+        dateSource: null,
+        frequency: null,
+        visibility: 'public',
+        visibleSegmentIds: null,
         position: 0,
+        columns: [],
         createdAt: now,
         updatedAt: now,
       },
@@ -261,8 +278,14 @@ describe('listPublicRoadmapsFn — portal-visibility gate', () => {
         name: 'Q2',
         slug: 'q2',
         description: null,
-        isPublic: true,
+        type: 'column',
+        baseFilter: {},
+        dateSource: null,
+        frequency: null,
+        visibility: 'public',
+        visibleSegmentIds: null,
         position: 1,
+        columns: [],
         createdAt: now,
         updatedAt: now,
       },
@@ -315,8 +338,8 @@ describe('getPublicRoadmapPostsFn — portal-visibility gate', () => {
           title: 'Ship it',
           voteCount: 3,
           statusId: 'st_1',
+          eta: null,
           board: { id: 'b1', name: 'Ideas', slug: 'ideas' },
-          roadmapEntry: { postId: 'post_1', roadmapId: 'rm_1', position: 0 },
         },
       ],
       hasMore: false,
@@ -727,5 +750,54 @@ describe('write-path portal-visibility gates (G6)', () => {
     await publicPostsHandlers[TOGGLE_VOTE]({ data: { postId: 'pst_x' } }).catch(() => {})
 
     expect(mockResolvePortalAccess).toHaveBeenCalled()
+  })
+})
+
+describe('listPublicPostsFn — filter panel counts', () => {
+  const page = { items: [], hasMore: false }
+  const counts = { statuses: { open: 3 }, boards: {}, views: null }
+
+  beforeEach(() => {
+    mockResolvePortalAccess.mockResolvedValue({ granted: true, reason: 'public' })
+    mockPolicyActor.mockResolvedValue({
+      principalId: null,
+      role: null,
+      principalType: 'anonymous',
+      segmentIds: new Set(),
+    })
+    mockListPublicPosts.mockResolvedValue(page)
+    mockCountFacets.mockResolvedValue(counts)
+  })
+
+  it('carries the counts on the first page of the portal feed', async () => {
+    const result = await publicPostsHandlers[LIST_PUBLIC_POSTS]({
+      data: { page: 1, search: 'dark' },
+    })
+    expect(result).toMatchObject({ facets: counts })
+    expect(mockCountFacets).toHaveBeenCalledWith(
+      expect.objectContaining({ search: 'dark', portalFeed: true }),
+      expect.anything()
+    )
+  })
+
+  it('skips them on later pages', async () => {
+    const result = await publicPostsHandlers[LIST_PUBLIC_POSTS]({ data: { page: 2 } })
+    expect(result).not.toHaveProperty('facets')
+    expect(mockCountFacets).not.toHaveBeenCalled()
+  })
+
+  it('skips them when the caller already holds them (a sort change)', async () => {
+    const result = await publicPostsHandlers[LIST_PUBLIC_POSTS]({
+      data: { page: 1, facets: false },
+    })
+    expect(result).not.toHaveProperty('facets')
+    expect(mockCountFacets).not.toHaveBeenCalled()
+  })
+
+  it('still serves the feed when the counts fail', async () => {
+    mockCountFacets.mockResolvedValue(null)
+    const result = await publicPostsHandlers[LIST_PUBLIC_POSTS]({ data: { page: 1 } })
+    expect(result).not.toHaveProperty('facets')
+    expect(result).toMatchObject({ hasMore: page.hasMore })
   })
 })

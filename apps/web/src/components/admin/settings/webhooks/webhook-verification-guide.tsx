@@ -1,4 +1,7 @@
+import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import { useState, useMemo } from 'react'
+import { defineMessages, FormattedMessage, useIntl } from 'react-intl'
+import { webhookEventShortLabel } from './webhook-event-words'
 import { ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/solid'
 import {
   HighlightedCode,
@@ -11,7 +14,9 @@ import {
   GoIcon,
   PHPIcon,
 } from '@/components/admin/settings/lang-icons'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/shared/utils'
+import { useCopyToClipboard } from '@/lib/client/hooks/use-copy-to-clipboard'
 
 // ——————————————————————————————————————————————————
 // Framework definitions
@@ -199,46 +204,90 @@ const FRAMEWORK_ICONS: Record<string, (props: { className?: string }) => React.R
 }
 
 const WEBHOOK_EVENTS = [
-  { id: 'post.created', label: 'New Post' },
-  { id: 'post.status_changed', label: 'Status Changed' },
-  { id: 'comment.created', label: 'New Comment' },
-  { id: 'changelog.published', label: 'Changelog Published' },
+  'post.created',
+  'post.status_changed',
+  'comment.created',
+  'changelog.published',
 ] as const
 
+const HEADER_WORDS = defineMessages({
+  signature: {
+    id: 'admin.settings.developers.verificationGuide.headerSignature',
+    defaultMessage: 'HMAC-SHA256 signature',
+  },
+  timestamp: {
+    id: 'admin.settings.developers.verificationGuide.headerTimestamp',
+    defaultMessage: 'Unix epoch seconds',
+  },
+  event: {
+    id: 'admin.settings.developers.verificationGuide.headerEvent',
+    defaultMessage: 'Event type',
+  },
+})
+
 const WEBHOOK_HEADERS = [
-  { name: 'X-Quackback-Signature', desc: 'HMAC-SHA256 signature' },
-  { name: 'X-Quackback-Timestamp', desc: 'Unix epoch seconds' },
-  { name: 'X-Quackback-Event', desc: 'Event type' },
+  { name: 'X-Quackback-Signature', desc: HEADER_WORDS.signature },
+  { name: 'X-Quackback-Timestamp', desc: HEADER_WORDS.timestamp },
+  { name: 'X-Quackback-Event', desc: HEADER_WORDS.event },
 ] as const
 
 // ——————————————————————————————————————————————————
 // Component
 // ——————————————————————————————————————————————————
 
+/** The guide is documentation: a quiet link opens it, so it never competes with the list. */
 export function WebhookVerificationGuide() {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className={`${INLINE_LINK} text-[13px]`}>
+        <FormattedMessage
+          id="admin.settings.developers.verificationGuide.howToVerify"
+          defaultMessage="How to verify signatures"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="pt-3">
+          <VerificationCard />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+function VerificationCard() {
+  const intl = useIntl()
   const [selectedFramework, setSelectedFramework] = useState('node')
-  const [copiedCode, setCopiedCode] = useState(false)
+  const { copied: copiedCode, copy: copyCode } = useCopyToClipboard()
 
   const framework = FRAMEWORKS.find((f) => f.id === selectedFramework) ?? FRAMEWORKS[0]
 
   const codeOutput = useMemo(() => framework.code, [framework])
 
   async function handleCopyCode() {
-    await navigator.clipboard.writeText(codeOutput)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2000)
+    await copyCode(codeOutput)
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col min-h-[420px]">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] flex-1">
+    <div
+      data-settings-card=""
+      className="rounded-xl border border-border bg-card overflow-hidden flex flex-col"
+    >
+      <div className="grid grid-cols-1 flex-1">
         {/* ─── Left: Configuration ─── */}
-        <div className="flex flex-col border-b lg:border-b-0 lg:border-r border-border divide-y divide-border">
+        <div className="flex flex-col border-b border-border divide-y divide-border">
           {/* Header */}
           <div className="p-5">
-            <h3 className="text-sm font-semibold text-foreground">Signature Verification</h3>
+            <h3 className="text-sm font-semibold text-foreground">
+              <FormattedMessage
+                id="admin.settings.developers.verificationGuide.title"
+                defaultMessage="Signature verification"
+              />
+            </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Verify webhook deliveries are authentic
+              <FormattedMessage
+                id="admin.settings.developers.verificationGuide.description"
+                defaultMessage="Verify webhook deliveries are authentic"
+              />
             </p>
           </div>
 
@@ -248,20 +297,35 @@ export function WebhookVerificationGuide() {
               <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">
                 1
               </span>
-              <span className="text-xs font-medium text-foreground">How it works</span>
+              <span className="text-xs font-medium text-foreground">
+                <FormattedMessage
+                  id="admin.settings.developers.verificationGuide.howItWorks"
+                  defaultMessage="How it works"
+                />
+              </span>
             </div>
-            <div className="ml-7 space-y-2">
+            <div className="ms-7 space-y-2">
               <p className="text-[11px] text-muted-foreground">
-                Each delivery includes an HMAC-SHA256 signature computed from your signing secret.
-                Verify the signature and check the timestamp to prevent replay attacks.
+                <FormattedMessage
+                  id="admin.settings.developers.verificationGuide.howItWorksBody"
+                  defaultMessage="Each delivery includes an HMAC-SHA256 signature computed from your signing secret. Verify the signature and check the timestamp to prevent replay attacks."
+                />
               </p>
               <div className="space-y-1">
                 {WEBHOOK_HEADERS.map((header) => (
-                  <div key={header.name} className="flex items-baseline gap-2">
-                    <code className="text-[10px] font-mono text-foreground bg-muted/30 border border-border/50 rounded px-1.5 py-0.5 shrink-0">
+                  <div
+                    key={header.name}
+                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+                  >
+                    <code
+                      className="text-xs font-mono text-foreground bg-muted/30 border border-border/50 rounded px-1.5 py-0.5 shrink-0"
+                      dir="ltr"
+                    >
                       {header.name}
                     </code>
-                    <span className="text-[10px] text-muted-foreground">{header.desc}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {intl.formatMessage(header.desc)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -274,16 +338,21 @@ export function WebhookVerificationGuide() {
               <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">
                 2
               </span>
-              <span className="text-xs font-medium text-foreground">Events</span>
+              <span className="text-xs font-medium text-foreground">
+                <FormattedMessage
+                  id="admin.settings.developers.verificationGuide.events"
+                  defaultMessage="Events"
+                />
+              </span>
             </div>
-            <div className="ml-7 flex flex-wrap gap-1">
+            <div className="ms-7 flex flex-wrap gap-1">
               {WEBHOOK_EVENTS.map((event) => (
                 <span
-                  key={event.id}
-                  className="text-[10px] font-mono bg-muted/50 text-muted-foreground px-1.5 py-0.5 rounded"
-                  title={event.id}
+                  key={event}
+                  className="text-xs font-mono bg-muted/50 text-muted-foreground px-1.5 py-0.5 rounded"
+                  title={event}
                 >
-                  {event.label}
+                  {webhookEventShortLabel(intl, event)}
                 </span>
               ))}
             </div>
@@ -296,12 +365,22 @@ export function WebhookVerificationGuide() {
                 3
               </span>
               <div>
-                <span className="text-xs font-medium text-foreground">Choose your framework</span>
-                <p className="text-[11px] text-muted-foreground">Copy the verification function</p>
+                <span className="text-xs font-medium text-foreground">
+                  <FormattedMessage
+                    id="admin.settings.developers.verificationGuide.chooseFramework"
+                    defaultMessage="Choose your framework"
+                  />
+                </span>
+                <p className="text-[11px] text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.developers.verificationGuide.copyFunction"
+                    defaultMessage="Copy the verification function"
+                  />
+                </p>
               </div>
             </div>
 
-            <div className="ml-7">
+            <div className="ms-7">
               <div className="flex flex-wrap gap-1">
                 {FRAMEWORKS.map((f) => {
                   const Icon = FRAMEWORK_ICONS[f.id]
@@ -328,23 +407,36 @@ export function WebhookVerificationGuide() {
 
           {/* Payload format note */}
           <div className="p-5 space-y-1.5">
-            <span className="text-xs font-medium text-foreground">Payload format</span>
+            <span className="text-xs font-medium text-foreground">
+              <FormattedMessage
+                id="admin.settings.developers.verificationGuide.payloadFormat"
+                defaultMessage="Payload format"
+              />
+            </span>
             <p className="text-[11px] text-muted-foreground">
-              Deliveries are JSON with{' '}
-              <code className="text-[10px] bg-muted/50 px-1 py-0.5 rounded font-mono">id</code>,{' '}
-              <code className="text-[10px] bg-muted/50 px-1 py-0.5 rounded font-mono">type</code>,{' '}
-              <code className="text-[10px] bg-muted/50 px-1 py-0.5 rounded font-mono">
-                createdAt
-              </code>
-              , and{' '}
-              <code className="text-[10px] bg-muted/50 px-1 py-0.5 rounded font-mono">data</code>{' '}
-              fields. Your endpoint must respond with a 2xx status within 5 seconds.
+              <FormattedMessage
+                id="admin.settings.developers.verificationGuide.payloadBody"
+                defaultMessage="Deliveries are JSON with {fields} fields. Your endpoint must respond with a 2xx status within 5 seconds."
+                values={{
+                  fields: intl.formatList(
+                    ['id', 'type', 'createdAt', 'data'].map((field) => (
+                      <code
+                        key={field}
+                        className="text-xs bg-muted/50 px-1 py-0.5 rounded font-mono"
+                        dir="ltr"
+                      >
+                        {field}
+                      </code>
+                    ))
+                  ),
+                }}
+              />
             </p>
           </div>
         </div>
 
         {/* ─── Right: Code Panel ─── */}
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           {/* File tab header */}
           <div
             className="flex items-center justify-between shrink-0 px-1"
@@ -358,17 +450,27 @@ export function WebhookVerificationGuide() {
             <button
               type="button"
               onClick={handleCopyCode}
-              className="flex items-center gap-1 px-2.5 py-1.5 mr-1 rounded text-[11px] text-white/40 hover:text-white/70 transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1.5 me-1 rounded text-[11px] text-white/40 hover:text-white/70 transition-colors"
             >
               {copiedCode ? (
                 <>
-                  <CheckIcon className="h-3 w-3 text-green-400" />
-                  <span className="text-green-400">Copied</span>
+                  <CheckIcon className="h-3 w-3 text-success" />
+                  <span className="text-success">
+                    <FormattedMessage
+                      id="admin.settings.developers.verificationGuide.copied"
+                      defaultMessage="Copied"
+                    />
+                  </span>
                 </>
               ) : (
                 <>
                   <ClipboardDocumentIcon className="h-3 w-3" />
-                  <span>Copy</span>
+                  <span>
+                    <FormattedMessage
+                      id="admin.settings.developers.verificationGuide.copy"
+                      defaultMessage="Copy"
+                    />
+                  </span>
                 </>
               )}
             </button>

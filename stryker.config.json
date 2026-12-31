@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": "Mutation testing for a small set of access, sending-domain and spam-filter decisions. Report-only: no threshold breaks a run. The json reporter is the only reporter, and scripts/mutation-summary.ts reduces its file to one score per source file.",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": { "configFile": "vitest.stryker.config.ts" },
+  "tsconfigFile_comment": "Names a file that does not exist, on purpose. The sandbox step that rewrites a tsconfig needs the TypeScript JavaScript API, which the installed compiler does not ship. Vitest transforms the sources itself and reads no tsconfig paths, so there is nothing to rewrite.",
+  "tsconfigFile": "tsconfig.stryker-unused.json",
+  "mutate": [
+    "apps/web/src/lib/server/policy/authorize.ts",
+    "apps/web/src/lib/server/policy/access.ts",
+    "apps/web/src/lib/server/policy/segment-gate.ts",
+    "apps/web/src/lib/server/domains/channel-accounts/outbound-identity.ts",
+    "apps/web/src/lib/server/domains/channel-accounts/sending-domain-name.ts",
+    "apps/web/src/lib/server/domains/conversation/conversation.spam-filter.ts",
+    "apps/web/src/lib/server/domains/settings/settings.spam.ts",
+    "apps/web/src/lib/shared/trusted-senders.ts"
+  ],
+  "reporters": ["json"],
+  "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "incremental": true,
+  "incrementalFile": "reports/mutation/incremental.json",
+  "tempDirName": ".stryker-tmp",
+  "ignorePatterns": [
+    "/docs",
+    "/deploy",
+    "/docker",
+    "/reports",
+    "**/e2e/**",
+    "**/.output/**",
+    "**/dist/**"
+  ],
+  "coverageAnalysis": "perTest"
+}

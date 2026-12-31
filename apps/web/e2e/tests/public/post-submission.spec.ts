@@ -1,5 +1,5 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test'
-import { getOtpCode } from '../../utils/db-helpers'
+import { clearSigninRateLimit, enableMagicLinkMethod, getOtpCode } from '../../utils/db-helpers'
 
 const TEST_HOST = 'acme.localhost:3000'
 const TEST_EMAIL = 'demo@example.com'
@@ -8,18 +8,25 @@ const TEST_EMAIL = 'demo@example.com'
 // This prevents OTP race conditions across different describe blocks
 test.describe.configure({ mode: 'serial' })
 
+// Email OTP sign-in rides on the magic-link method (src/lib/server/auth/hooks.ts),
+// which a fresh seed leaves off. global-setup turns it on, but only in a shard
+// that runs the setup project, so turn it on here too.
+test.beforeAll(() => {
+  enableMagicLinkMethod()
+})
+
 /**
  * Helper function to get OTP code with retries
  * Database writes may not be immediately visible
  */
-async function getOtpCodeWithRetry(email: string, host: string, maxRetries = 3): Promise<string> {
+async function getOtpCodeWithRetry(email: string, host: string, maxRetries = 10): Promise<string> {
   for (let i = 0; i < maxRetries; i++) {
     try {
       return getOtpCode(email, host)
     } catch {
       if (i === maxRetries - 1) throw new Error(`Failed to get OTP after ${maxRetries} retries`)
-      // Wait 100ms before retrying
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      // The row was missing once after 3 x 100 ms in a sharded run; wait longer.
+      await new Promise((resolve) => setTimeout(resolve, 500))
     }
   }
   throw new Error('Failed to get OTP')
@@ -30,6 +37,9 @@ async function getOtpCodeWithRetry(email: string, host: string, maxRetries = 3):
  * This is faster and more reliable than using the UI
  */
 async function loginWithOTP(page: Page) {
+  // Every spec signs in demo@example.com, and the sign-in limiter allows 3 a
+  // quarter hour per address. Clear its buckets so specs do not starve each other.
+  clearSigninRateLimit()
   const context = page.context()
 
   // Step 1: Request OTP code via Better-auth
@@ -73,6 +83,9 @@ let globalPage: Page
 
 // Set up authentication once for the entire file
 test.beforeAll(async ({ browser }) => {
+  // The email-OTP send limit (3 a minute per address) can make this sign-in
+  // wait out a full window; give the hook time for the retry backoff.
+  test.setTimeout(120_000)
   globalContext = await browser.newContext()
   globalPage = await globalContext.newPage()
   await loginWithOTP(globalPage)
@@ -92,8 +105,8 @@ test.describe('Public Post Submission', () => {
   })
 
   test('can open submit post form', async () => {
-    // Find and click the "What's your idea?" input to expand the form
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    // Find and click the "What's on your mind?" input to expand the form
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await expect(createPostInput).toBeVisible({ timeout: 10000 })
     await createPostInput.click()
 
@@ -104,7 +117,7 @@ test.describe('Public Post Submission', () => {
 
   test('form has correct placeholder text', async () => {
     // Expand the form by clicking the input
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Verify title placeholder is visible
@@ -116,9 +129,22 @@ test.describe('Public Post Submission', () => {
     await expect(editor).toBeVisible({ timeout: 5000 })
   })
 
+  test('can format feedback details as headings', async () => {
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
+    await createPostInput.click()
+
+    const editor = globalPage.locator('.tiptap')
+    await expect(editor).toBeVisible({ timeout: 5000 })
+    await editor.click()
+    await globalPage.keyboard.type('Heading test')
+    await globalPage.getByRole('button', { name: 'Heading 2' }).click()
+
+    await expect(editor.locator('h2')).toHaveText('Heading test')
+  })
+
   test('can close form with Cancel button', async () => {
     // Expand the form
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for form to expand
@@ -135,7 +161,7 @@ test.describe('Public Post Submission', () => {
 
   test('can close form with Escape key', async () => {
     // Expand the form
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for form to expand
@@ -151,7 +177,7 @@ test.describe('Public Post Submission', () => {
 
   test('form resets on close and reopen via Escape', async () => {
     // Expand the form
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Fill in some data
@@ -180,20 +206,20 @@ test.describe('Public Post Submission', () => {
 
   test('title input is auto-focused on open', async () => {
     // Open the dialog
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for dialog to open
     await globalPage.waitForTimeout(500) // Small delay for focus to settle
 
     // Title input should have focus
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     await expect(titleInput).toBeFocused({ timeout: 5000 })
   })
 
   test('shows error when submitting without title', async () => {
     // Open the dialog
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for dialog to open
@@ -201,7 +227,7 @@ test.describe('Public Post Submission', () => {
     await expect(editor).toBeVisible({ timeout: 5000 })
 
     // Don't fill anything, just click Submit
-    const submitButton = globalPage.getByRole('button', { name: /^submit$/i })
+    const submitButton = globalPage.getByRole('button', { name: /^post$/i })
     await submitButton.click()
 
     // Error message should appear
@@ -210,36 +236,34 @@ test.describe('Public Post Submission', () => {
     await expect(errorMessage).toContainText('Please add a title')
   })
 
-  test('shows error when submitting without description', async () => {
-    // Open the dialog
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+  test('submits a post with a title and no description', async () => {
+    // The description is optional since ec3e34e189 ("allow empty content
+    // across stack"), so a title alone posts without an error.
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for dialog to open
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
     // Fill only the title
-    await titleInput.fill('Test Post Title')
+    await titleInput.fill(`Title Only Post ${Date.now()}`)
 
-    // Click Submit without filling description
-    const submitButton = globalPage.getByRole('button', { name: /^submit$/i })
+    const submitButton = globalPage.getByRole('button', { name: /^post$/i })
     await submitButton.click()
 
-    // Error message should appear
-    const errorMessage = globalPage.locator('.bg-destructive\\/10')
-    await expect(errorMessage).toBeVisible({ timeout: 5000 })
-    await expect(errorMessage).toContainText('Please add a description')
+    await expect(globalPage.getByText('Feedback submitted')).toBeVisible({ timeout: 10000 })
+    await expect(globalPage.locator('.bg-destructive\\/10')).toHaveCount(0)
   })
 
   test('can submit a basic post', async () => {
     // Open the dialog
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for dialog to open
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -251,7 +275,7 @@ test.describe('Public Post Submission', () => {
     await globalPage.keyboard.type('This is a test post description created by E2E tests.')
 
     // Click Submit
-    const submitButton = globalPage.getByRole('button', { name: /^submit$/i })
+    const submitButton = globalPage.getByRole('button', { name: /^post$/i })
     await submitButton.click()
 
     // Dialog should close after successful submission
@@ -268,11 +292,11 @@ test.describe('Public Post Submission', () => {
     const uniqueTitle = `E2E Test Post ${Date.now()}`
 
     // Open the dialog
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await createPostInput.click()
 
     // Wait for dialog to open
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -283,7 +307,7 @@ test.describe('Public Post Submission', () => {
     await globalPage.keyboard.type('This post should appear in the feed after submission.')
 
     // Submit the post
-    const submitButton = globalPage.getByRole('button', { name: /^submit$/i })
+    const submitButton = globalPage.getByRole('button', { name: /^post$/i })
     await submitButton.click()
 
     // Wait for dialog to close - router.refresh() should update the feed automatically
@@ -306,8 +330,8 @@ test.describe('Board Selector', () => {
 
   test('board selector is visible in dialog header', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Board selector should be visible (look for the select trigger)
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -316,8 +340,8 @@ test.describe('Board Selector', () => {
 
   test('board selector shows default board name', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Board selector should show a board name (not just "Select board")
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -326,8 +350,8 @@ test.describe('Board Selector', () => {
 
   test('can open board selector dropdown', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Click the board selector to open dropdown
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -340,8 +364,8 @@ test.describe('Board Selector', () => {
 
   test('can select a different board', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Get initial board name
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -379,17 +403,18 @@ test.describe('Board Selector', () => {
     await globalPage.goto('/?board=features')
 
     // Wait for posts to load first (indicates page is ready)
-    const postCards = globalPage.locator('a[href*="/posts/"]:has(h3)')
+    const postCards = globalPage.locator('h3 a[href*="/posts/"]')
     await expect(postCards.first()).toBeVisible({ timeout: 15000 })
 
-    // Open the form
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    const editor = globalPage.locator('.tiptap')
-    await expect(editor).toBeVisible({ timeout: 10000 })
+    // One click opens the form, even one that lands before hydration (the
+    // composer opens once React finds the title field already focused).
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.locator('.tiptap')).toBeVisible({ timeout: 15000 })
 
-    // Board selector should show the filtered board (Feature Requests)
-    const boardSelector = globalPage.locator('[role="combobox"]')
-    await expect(boardSelector).toContainText(/Feature Requests/i, { timeout: 10000 })
+    // Viewing a board locks posting to that board — no switcher.
+    const postingTo = globalPage.getByLabel(/Posting to Feature Requests/i)
+    await expect(postingTo).toBeVisible({ timeout: 10000 })
+    await expect(postingTo.getByRole('combobox')).toHaveCount(0)
   })
 
   test('can submit post to a different board than default', async () => {
@@ -400,8 +425,8 @@ test.describe('Board Selector', () => {
     const uniqueTitle = `Different Board Post ${Date.now()}`
 
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Change board selection
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -420,14 +445,14 @@ test.describe('Board Selector', () => {
     }
 
     // Fill in the form
-    await globalPage.getByPlaceholder("What's your idea?").fill(uniqueTitle)
+    await globalPage.getByPlaceholder("What's on your mind?").fill(uniqueTitle)
 
     const editor = globalPage.locator('.tiptap')
     await editor.click()
     await globalPage.keyboard.type('This post was submitted to a different board')
 
     // Submit
-    await globalPage.getByRole('button', { name: /^submit$/i }).click()
+    await globalPage.getByRole('button', { name: /^post$/i }).click()
     // Editor should collapse after successful submission
     await expect(editor).not.toBeVisible({
       timeout: 10000,
@@ -447,8 +472,8 @@ test.describe('Board Selector', () => {
 
   test('board selection persists after typing content', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // Change board selection
     const boardSelector = globalPage.locator('[role="combobox"]')
@@ -463,7 +488,7 @@ test.describe('Board Selector', () => {
     await firstOption.click()
 
     // Type content
-    await globalPage.getByPlaceholder("What's your idea?").fill('Test title')
+    await globalPage.getByPlaceholder("What's on your mind?").fill('Test title')
     const editor = globalPage.locator('.tiptap')
     await editor.click()
     await globalPage.keyboard.type('Test content')
@@ -474,7 +499,7 @@ test.describe('Board Selector', () => {
 
   test('board selection resets when dialog is closed and reopened', async () => {
     // Open the form
-    await globalPage.getByPlaceholder("What's your idea?").click()
+    await globalPage.getByPlaceholder("What's on your mind?").click()
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -509,7 +534,7 @@ test.describe('Board Selector', () => {
     })
 
     // Reopen form
-    await globalPage.getByPlaceholder("What's your idea?").click()
+    await globalPage.getByPlaceholder("What's on your mind?").click()
     await expect(editor).toBeVisible({ timeout: 5000 })
 
     // Board should be reset to initial/default
@@ -518,8 +543,8 @@ test.describe('Board Selector', () => {
 
   test('shows "Posting to" label before board selector', async () => {
     // Open the dialog
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
     // "Posting to" label should be visible
     await expect(globalPage.getByText('Posting to')).toBeVisible()
@@ -527,10 +552,9 @@ test.describe('Board Selector', () => {
 
   test('switching board filter updates default board in dialog', async () => {
     const editor = globalPage.locator('.tiptap')
-    const boardSelector = globalPage.locator('[role="combobox"]')
 
     // Start with no filter - open form and note default board
-    await globalPage.getByPlaceholder("What's your idea?").click()
+    await globalPage.getByPlaceholder("What's on your mind?").click()
     await expect(editor).toBeVisible({ timeout: 5000 })
 
     // Close form
@@ -546,16 +570,16 @@ test.describe('Board Selector', () => {
       await globalPage.waitForLoadState('networkidle')
 
       // Open form again
-      await globalPage.getByPlaceholder("What's your idea?").click()
+      await globalPage.getByPlaceholder("What's on your mind?").click()
       await expect(editor).toBeVisible({ timeout: 5000 })
 
-      // Board selector should now show Bug Reports
-      await expect(boardSelector).toContainText(/Bug Reports/i)
+      const postingTo = globalPage.getByLabel(/Posting to Bug Reports/i)
+      await expect(postingTo).toBeVisible()
+      await expect(postingTo.getByRole('combobox')).toHaveCount(0)
     }
   })
 
   test('switching between multiple board filters updates form default each time', async () => {
-    const boardSelector = globalPage.locator('[role="combobox"]')
     const editor = globalPage.locator('.tiptap')
 
     // Click Feature Requests filter (board that exists in database)
@@ -564,10 +588,12 @@ test.describe('Board Selector', () => {
       await featuresFilter.click()
       await globalPage.waitForLoadState('networkidle')
 
-      // Open form - should default to Feature Requests
-      await globalPage.getByPlaceholder("What's your idea?").click()
+      // Open form - should post to Feature Requests with no switcher
+      await globalPage.getByPlaceholder("What's on your mind?").click()
       await expect(editor).toBeVisible({ timeout: 5000 })
-      await expect(boardSelector).toContainText(/Feature Requests/i)
+      const featuresPosting = globalPage.getByLabel(/Posting to Feature Requests/i)
+      await expect(featuresPosting).toBeVisible()
+      await expect(featuresPosting.getByRole('combobox')).toHaveCount(0)
 
       // Close form
       await globalPage.keyboard.press('Escape')
@@ -582,10 +608,12 @@ test.describe('Board Selector', () => {
       await bugsFilter.click()
       await globalPage.waitForLoadState('networkidle')
 
-      // Open form - should default to Bug Reports
-      await globalPage.getByPlaceholder("What's your idea?").click()
+      // Open form - should post to Bug Reports with no switcher
+      await globalPage.getByPlaceholder("What's on your mind?").click()
       await expect(editor).toBeVisible({ timeout: 5000 })
-      await expect(boardSelector).toContainText(/Bug Reports/i)
+      const bugsPosting = globalPage.getByLabel(/Posting to Bug Reports/i)
+      await expect(bugsPosting).toBeVisible()
+      await expect(bugsPosting.getByRole('combobox')).toHaveCount(0)
 
       // Close form
       await globalPage.keyboard.press('Escape')
@@ -599,21 +627,21 @@ test.describe('Board Selector', () => {
     await globalPage.waitForLoadState('networkidle')
 
     // Open form - should default to first board (not filtered)
-    await globalPage.getByPlaceholder("What's your idea?").click()
+    await globalPage.getByPlaceholder("What's on your mind?").click()
     await expect(editor).toBeVisible({ timeout: 5000 })
 
-    // Board selector should be visible and show a board name
+    // Home keeps the board switcher
+    const boardSelector = globalPage.locator('[role="combobox"]')
     await expect(boardSelector).toBeVisible()
     await expect(boardSelector).not.toHaveText('Select board')
   })
 
   test('clicking any board in sidebar then opening dialog shows that board as default', async () => {
-    const boardSelector = globalPage.locator('[role="combobox"]')
-
-    // Get all board buttons in the sidebar (excluding "View all posts")
+    // The board buttons in the filter panel's Boards group (#777). The first
+    // is "All boards"; a signed-in viewer also gets a Show group above it.
     const sidebarBoardButtons = globalPage
-      .locator('aside button')
-      .filter({ hasNotText: /view all/i })
+      .getByRole('group', { name: 'Boards' })
+      .getByRole('button')
 
     // Get the second board button (to ensure we're switching from default)
     const secondBoardButton = sidebarBoardButtons.nth(1)
@@ -627,14 +655,19 @@ test.describe('Board Selector', () => {
       await globalPage.waitForLoadState('networkidle')
 
       // Open dialog
-      await globalPage.getByPlaceholder("What's your idea?").click()
-      await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+      await globalPage.getByPlaceholder("What's on your mind?").click()
+      await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({
+        timeout: 5000,
+      })
 
-      // Board selector should show the clicked board's name
-      // Extract just the board name (remove any count badges)
+      // Viewing a board locks posting to that board, as the filtered-board
+      // test above checks: the composer names the board and offers no
+      // switcher. Extract just the board name (remove any count badges).
       const expectedBoardName = boardName?.split(/\d/)[0].trim()
       if (expectedBoardName) {
-        await expect(boardSelector).toContainText(expectedBoardName)
+        const postingTo = globalPage.getByLabel(`Posting to ${expectedBoardName}`)
+        await expect(postingTo).toBeVisible({ timeout: 10000 })
+        await expect(postingTo.getByRole('combobox')).toHaveCount(0)
       }
     } else {
       // No second board visible in sidebar - test passes trivially
@@ -651,8 +684,8 @@ test.describe('Rich Text Editor', () => {
     await globalPage.waitForLoadState('networkidle')
 
     // Open the dialog for all tests
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
   })
 
   test('can type plain text in editor', async () => {
@@ -734,7 +767,7 @@ test.describe('Rich Text Editor', () => {
     await globalPage.keyboard.press('ControlOrMeta+a')
 
     // Click bullet list button to convert text to list
-    const bulletListButton = globalPage.locator('button:has(svg.lucide-list)')
+    const bulletListButton = globalPage.locator('button[title="Bullet List"]') // heroicon since 26c323fe89
     await bulletListButton.click()
 
     // Verify list structure
@@ -777,7 +810,7 @@ test.describe('Rich Text Editor', () => {
     })
 
     // Click link button
-    const linkButton = globalPage.locator('button:has(svg.lucide-link)')
+    const linkButton = globalPage.locator('button[title="Insert Link"]') // heroicon since 26c323fe89
     await linkButton.click()
 
     // Wait a moment for the link to be applied
@@ -814,12 +847,12 @@ test.describe('Submission States and Integration', () => {
     await globalPage.waitForLoadState('networkidle')
   })
 
-  test('Submit button shows "Submit" initially', async () => {
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    await expect(globalPage.getByPlaceholder("What's your idea?")).toBeVisible({ timeout: 5000 })
+  test('Submit button shows "Post" initially', async () => {
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    await expect(globalPage.getByPlaceholder("What's on your mind?")).toBeVisible({ timeout: 5000 })
 
-    const submitButton = globalPage.getByRole('button', { name: /^submit$/i })
-    await expect(submitButton).toHaveText('Submit')
+    const submitButton = globalPage.getByRole('button', { name: /^post$/i })
+    await expect(submitButton).toHaveText('Post')
   })
 
   test('can submit with Cmd+Enter keyboard shortcut', async () => {
@@ -829,8 +862,8 @@ test.describe('Submission States and Integration', () => {
 
     const uniqueTitle = `Keyboard Submit Test ${Date.now()}`
 
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -857,29 +890,21 @@ test.describe('Submission States and Integration', () => {
     await globalPage.waitForLoadState('networkidle')
 
     // Submit form input should be visible
-    const createPostInput = globalPage.getByPlaceholder("What's your idea?")
+    const createPostInput = globalPage.getByPlaceholder("What's on your mind?")
     await expect(createPostInput).toBeVisible({ timeout: 10000 })
   })
 
   test('post submits to the current board context', async () => {
-    // Navigate to home first
-    await globalPage.goto('/')
-    await globalPage.waitForLoadState('networkidle')
-
-    // Click Feature Requests board filter (board that exists in database)
-    const featuresButton = globalPage.getByRole('button', { name: /Feature Requests/i })
-    await featuresButton.click()
-    await globalPage.waitForLoadState('networkidle')
-
-    // Click New sort to see newest posts first
-    const newSortButton = globalPage.getByRole('button', { name: /^New$/i })
-    await newSortButton.click()
+    // Open the Feature Requests board view, newest first, by URL. The filter
+    // panel (#777) folds boards past the first six behind "N more", and other
+    // specs add boards, so the panel button is not always on screen.
+    await globalPage.goto('/?board=features&sort=new')
     await globalPage.waitForLoadState('networkidle')
 
     const uniqueTitle = `Feature Requests Board Post ${Date.now()}`
 
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -888,7 +913,7 @@ test.describe('Submission States and Integration', () => {
     await editor.click()
     await globalPage.keyboard.type('This post should appear in the features board')
 
-    await globalPage.getByRole('button', { name: /^submit$/i }).click()
+    await globalPage.getByRole('button', { name: /^post$/i }).click()
     await expect(editor).not.toBeVisible({ timeout: 10000 })
 
     // Reload page to ensure fresh server data is displayed
@@ -912,8 +937,8 @@ test.describe('Submission States and Integration', () => {
 
     const uniqueTitle = `Author Test Post ${Date.now()}`
 
-    await globalPage.getByPlaceholder("What's your idea?").click()
-    const titleInput = globalPage.getByPlaceholder("What's your idea?")
+    await globalPage.getByPlaceholder("What's on your mind?").click()
+    const titleInput = globalPage.getByPlaceholder("What's on your mind?")
     const editor = globalPage.locator('.tiptap')
     await expect(editor).toBeVisible({ timeout: 5000 })
 
@@ -922,11 +947,11 @@ test.describe('Submission States and Integration', () => {
     await editor.click()
     await globalPage.keyboard.type('Testing author attribution')
 
-    await globalPage.getByRole('button', { name: /^submit$/i }).click()
+    await globalPage.getByRole('button', { name: /^post$/i }).click()
     await expect(editor).not.toBeVisible({ timeout: 10000 })
 
     // Find the post and verify author is shown
-    const postCard = globalPage.locator('a[href*="/posts/"]').filter({ hasText: uniqueTitle })
+    const postCard = globalPage.locator('[data-post-id]').filter({ hasText: uniqueTitle })
     await expect(postCard).toBeVisible({ timeout: 10000 })
 
     // Should show "Demo User" as author (from demo@example.com)

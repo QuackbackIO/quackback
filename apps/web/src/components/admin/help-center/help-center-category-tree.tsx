@@ -1,26 +1,29 @@
+import { useIntl } from 'react-intl'
 import { useMemo, useRef, useState } from 'react'
 import { ChevronRightIcon } from '@heroicons/react/20/solid'
 import { CategoryIcon } from '@/components/help-center/category-icon'
-import { PlusIcon, PencilIcon, TrashIcon, FolderPlusIcon } from '@heroicons/react/16/solid'
+import { PencilIcon, TrashIcon, FolderPlusIcon } from '@heroicons/react/16/solid'
+import { MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { buildAncestorChain, MAX_CATEGORY_DEPTH } from '@/lib/shared/help-center-tree'
-import type { HelpCenterCategoryId } from '@quackback/ids'
+import type { KbCategoryId } from '@quackback/ids'
 import { formatCategoryCount } from './category-count'
 
 export interface TreeCategory {
-  id: HelpCenterCategoryId
-  parentId: HelpCenterCategoryId | null
+  id: KbCategoryId
+  parentId: KbCategoryId | null
   name: string
   description: string | null
   icon: string | null
   isPublic: boolean
+  segmentIds: string[]
   articleCount: number
   recursiveArticleCount: number
 }
 
 /** Handlers for category CRUD, shared between the sidebar tree and the main finder. */
 export interface CategoryActions {
-  onNew: (parentId: HelpCenterCategoryId | null) => void
+  onNew: (parentId: KbCategoryId | null) => void
   onEdit: (category: TreeCategory) => void
   onDelete: (category: TreeCategory) => void
 }
@@ -28,7 +31,7 @@ export interface CategoryActions {
 interface HelpCenterCategoryTreeProps {
   categories: TreeCategory[]
   selectedId: string | undefined
-  onNavigate: (id: HelpCenterCategoryId | null) => void
+  onNavigate: (id: KbCategoryId | null) => void
   actions: CategoryActions
 }
 
@@ -64,6 +67,7 @@ export function HelpCenterCategoryTree({
   onNavigate,
   actions,
 }: HelpCenterCategoryTreeProps) {
+  const intl = useIntl()
   const tree = useMemo(() => buildTree(categories), [categories])
 
   // Ancestor chain of the selected category — used for auto-expansion.
@@ -123,17 +127,16 @@ export function HelpCenterCategoryTree({
 
   return (
     <div className="space-y-0.5">
-      <div role="tree" aria-label="Help center categories" className="space-y-0.5">
+      <div
+        role="tree"
+        aria-label={intl.formatMessage({
+          id: 'admin.helpCenter.categoryTree.helpCenterCategories',
+          defaultMessage: 'Help center categories',
+        })}
+        className="space-y-0.5"
+      >
         {tree.map(renderNode)}
       </div>
-      <button
-        type="button"
-        onClick={() => actions.onNew(null)}
-        className="mt-1 w-full flex items-center gap-1.5 px-2 h-7 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-      >
-        <PlusIcon className="h-3 w-3 shrink-0" />
-        New category
-      </button>
     </div>
   )
 }
@@ -165,53 +168,81 @@ function TreeRow({
   onEdit,
   onDelete,
 }: TreeRowProps) {
+  const intl = useIntl()
   return (
     <div
       role="treeitem"
       aria-level={depth + 1}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-selected={isSelected}
+      data-active={isSelected || undefined}
       className={cn(
-        'group relative flex items-center h-7 rounded-md text-xs transition-colors',
+        MENU_ROW,
+        'group relative w-full',
         isSelected
           ? 'bg-muted text-foreground font-medium'
           : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
       )}
-      style={{ paddingLeft: 4 + depth * 12 }}
+      style={depth > 0 ? { paddingInlineStart: 10 + depth * 12 } : undefined}
     >
-      {hasChildren ? (
+      <button
+        type="button"
+        onClick={onNavigate}
+        className="flex-1 min-w-0 flex items-center gap-2 pe-1 text-start h-full"
+      >
+        <CategoryIcon icon={category.icon} className="w-4 h-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">
+          <span dir="auto">{category.name}</span>
+        </span>
+      </button>
+      {hasChildren && (
         <button
           type="button"
           onClick={onToggle}
           className="shrink-0 flex items-center justify-center h-5 w-5 text-muted-foreground hover:text-foreground"
-          aria-label={isExpanded ? 'Collapse' : 'Expand'}
+          aria-label={
+            isExpanded
+              ? intl.formatMessage({
+                  id: 'admin.helpCenter.categoryTree.collapse',
+                  defaultMessage: 'Collapse',
+                })
+              : intl.formatMessage({
+                  id: 'admin.helpCenter.categoryTree.expand',
+                  defaultMessage: 'Expand',
+                })
+          }
         >
           <ChevronRightIcon
-            className={cn('h-3.5 w-3.5 transition-transform', isExpanded && 'rotate-90')}
+            className={cn(
+              'rtl:-scale-x-100 h-3.5 w-3.5 transition-transform',
+              isExpanded && 'rotate-90 rtl:-rotate-90'
+            )}
           />
         </button>
-      ) : (
-        <span className="shrink-0 w-5" aria-hidden="true" />
       )}
-      <button
-        type="button"
-        onClick={onNavigate}
-        className="flex-1 min-w-0 flex items-center gap-1.5 pr-1 text-left h-full"
-      >
-        <CategoryIcon icon={category.icon} className="w-4 h-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{category.name}</span>
-      </button>
       <span
-        className="shrink-0 tabular-nums text-[10px] text-muted-foreground pr-2 group-hover:opacity-0 transition-opacity"
+        className="shrink-0 tabular-nums text-[11px] text-muted-foreground group-hover:opacity-0 transition-opacity"
         title={
           category.articleCount === category.recursiveArticleCount
-            ? `${category.articleCount} article${category.articleCount === 1 ? '' : 's'}`
-            : `${category.articleCount} direct, ${category.recursiveArticleCount} in subtree`
+            ? intl.formatMessage(
+                {
+                  id: 'admin.helpCenter.categoryTree.articleCount',
+                  defaultMessage: '{count, plural, one {# article} other {# articles}}',
+                },
+                { count: category.articleCount }
+              )
+            : intl.formatMessage(
+                {
+                  id: 'admin.helpCenter.categoryTree.directInSubtree',
+                  defaultMessage: '{direct} direct, {total} in subtree',
+                },
+                { direct: category.articleCount, total: category.recursiveArticleCount }
+              )
         }
       >
         {formatCategoryCount(category.articleCount, category.recursiveArticleCount)}
       </span>
-      <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      <div className="absolute end-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         {canAddSub && (
           <button
             type="button"
@@ -220,8 +251,14 @@ function TreeRow({
               onAddSub()
             }}
             className="h-5 w-5 flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted"
-            aria-label="New sub-category"
-            title="New sub-category"
+            aria-label={intl.formatMessage({
+              id: 'admin.helpCenter.categoryTree.newSubCategory',
+              defaultMessage: 'New sub-category',
+            })}
+            title={intl.formatMessage({
+              id: 'admin.helpCenter.categoryTree.newSubCategory2',
+              defaultMessage: 'New sub-category',
+            })}
           >
             <FolderPlusIcon className="h-3 w-3" />
           </button>
@@ -233,8 +270,14 @@ function TreeRow({
             onEdit()
           }}
           className="h-5 w-5 flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted"
-          aria-label="Edit category"
-          title="Edit category"
+          aria-label={intl.formatMessage({
+            id: 'admin.helpCenter.categoryTree.editCategory',
+            defaultMessage: 'Edit category',
+          })}
+          title={intl.formatMessage({
+            id: 'admin.helpCenter.categoryTree.editCategory2',
+            defaultMessage: 'Edit category',
+          })}
         >
           <PencilIcon className="h-3 w-3" />
         </button>
@@ -245,8 +288,14 @@ function TreeRow({
             onDelete()
           }}
           className="h-5 w-5 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-          aria-label="Delete category"
-          title="Delete category"
+          aria-label={intl.formatMessage({
+            id: 'admin.helpCenter.categoryTree.deleteCategory',
+            defaultMessage: 'Delete category',
+          })}
+          title={intl.formatMessage({
+            id: 'admin.helpCenter.categoryTree.deleteCategory2',
+            defaultMessage: 'Delete category',
+          })}
         >
           <TrashIcon className="h-3 w-3" />
         </button>

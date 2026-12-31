@@ -1,12 +1,12 @@
 'use client'
 
+import { useIntl } from 'react-intl'
 import { Suspense, useState } from 'react'
-import { useSuspenseQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSuspenseQuery, useQuery } from '@tanstack/react-query'
 import { ModalHeader } from '@/components/shared/modal-header'
 import { UrlModalShell } from '@/components/shared/url-modal-shell'
 import { useUrlModal } from '@/lib/client/hooks/use-url-modal'
 import { adminQueries } from '@/lib/client/queries/admin'
-import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
 import { VoteButton } from '@/components/public/vote-button'
 import { PostContentSection } from '@/components/public/post-detail/post-content-section'
 import {
@@ -19,17 +19,19 @@ import {
 } from '@/components/public/post-detail/comments-section'
 import { PinnedCommentSection } from '@/components/public/post-detail/official-response-section'
 import {
-  useChangePostStatusId,
   useUpdatePostTags,
   usePinComment,
   useUnpinComment,
+  useSetPostEta,
 } from '@/lib/client/mutations'
-import { addPostToRoadmapFn, removePostFromRoadmapFn } from '@/lib/server/functions/roadmaps'
-import { Route } from '@/routes/admin/roadmap'
-import { type PostId, type StatusId, type TagId, type RoadmapId } from '@quackback/ids'
+import { type PostId, type PostStatusId, type PostTagId } from '@quackback/ids'
 import type { PostDetails, CurrentUser } from '@/lib/shared/types'
 import type { PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import { toPortalComments } from '@/components/admin/feedback/detail/post-utils'
+import {
+  ChangeStatusDialog,
+  preloadChangeStatusDialog,
+} from '@/components/admin/feedback/change-status-dialog'
 
 interface RoadmapModalProps {
   postId: string | undefined
@@ -50,6 +52,7 @@ function toPortalPostView(post: PostDetails): PublicPostDetailView {
     content: post.content,
     contentJson: post.contentJson ?? { type: 'doc' },
     statusId: post.statusId,
+    eta: post.eta ?? null,
     voteCount: post.voteCount,
     authorName: post.authorName,
     principalId: post.principalId as `principal_${string}` | null,
@@ -57,7 +60,6 @@ function toPortalPostView(post: PostDetails): PublicPostDetailView {
     createdAt: post.createdAt,
     board: post.board,
     tags: post.tags,
-    roadmaps: [],
     comments: toPortalComments(post),
     pinnedComment: post.pinnedComment,
     pinnedCommentId: post.pinnedCommentId,
@@ -65,37 +67,38 @@ function toPortalPostView(post: PostDetails): PublicPostDetailView {
 }
 
 function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalContentProps) {
-  const queryClient = useQueryClient()
-
+  const intl = useIntl()
   // Queries
   const postQuery = useSuspenseQuery(adminQueries.postDetail(postId))
   const { data: tags = [] } = useQuery(adminQueries.tags())
   const { data: statuses = [] } = useQuery(adminQueries.statuses())
-  const { data: roadmaps = [] } = useQuery(adminQueries.roadmaps())
 
   const post = postQuery.data as PostDetails
+  // A read-only board takes no comments, team notes included.
+  const boardReadOnly = !!(post as { boardReadOnly?: boolean }).boardReadOnly
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
-  const [pendingRoadmapId, setPendingRoadmapId] = useState<string | null>(null)
+  const [statusChange, setStatusChange] = useState<{
+    open: boolean
+    statusId: PostStatusId | null
+  }>({ open: false, statusId: null })
 
   // Mutations
-  const updateStatus = useChangePostStatusId()
   const updateTags = useUpdatePostTags()
+  const updateEta = useSetPostEta()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
 
   // Handlers
-  const handleStatusChange = async (statusId: StatusId) => {
-    setIsUpdating(true)
-    try {
-      await updateStatus.mutateAsync({ postId: post.id as PostId, statusId })
-    } finally {
-      setIsUpdating(false)
-    }
+  // A status pick opens the Change status dialog; the dialog makes the change.
+  // Picking the status the post already has changes nothing.
+  const handleStatusChange = async (statusId: PostStatusId) => {
+    if (statusId === post.statusId) return
+    setStatusChange({ open: true, statusId })
   }
 
-  const handleTagsChange = async (tagIds: TagId[]) => {
+  const handleTagsChange = async (tagIds: PostTagId[]) => {
     setIsUpdating(true)
     try {
       await updateTags.mutateAsync({ postId: post.id as PostId, tagIds, allTags: tags })
@@ -104,41 +107,18 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
     }
   }
 
-  const handleRoadmapAdd = async (roadmapId: RoadmapId) => {
-    setPendingRoadmapId(roadmapId)
-    try {
-      await addPostToRoadmapFn({ data: { roadmapId, postId: post.id } })
-      queryClient.invalidateQueries({ queryKey: inboxKeys.detail(post.id as PostId) })
-    } finally {
-      setPendingRoadmapId(null)
-    }
-  }
-
-  const handleRoadmapRemove = async (roadmapId: RoadmapId) => {
-    setPendingRoadmapId(roadmapId)
-    try {
-      await removePostFromRoadmapFn({ data: { roadmapId, postId: post.id } })
-      queryClient.invalidateQueries({ queryKey: inboxKeys.detail(post.id as PostId) })
-    } finally {
-      setPendingRoadmapId(null)
-    }
-  }
-
   // Convert post to portal-compatible view
   const portalPost = toPortalPostView(post)
-  const postRoadmaps = (post.roadmapIds || [])
-    .map((id) => roadmaps.find((r) => r.id === id))
-    .filter(Boolean) as Array<{ id: string; name: string; slug: string }>
-
-  portalPost.roadmaps = postRoadmaps
-
   const currentStatus = statuses.find((s) => s.id === post.statusId)
 
   return (
     <div className="flex flex-col h-full bg-background">
       {/* Header */}
       <ModalHeader
-        section="Roadmap"
+        section={intl.formatMessage({
+          id: 'admin.roadmap.modal.section',
+          defaultMessage: 'Roadmap',
+        })}
         title={post.title}
         onClose={onClose}
         viewUrl={`/b/${post.board.slug}/posts/${post.id}`}
@@ -149,7 +129,7 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
         {/* Post content layout */}
         <div className="flex">
           {/* Vote sidebar */}
-          <div className="flex flex-col items-center justify-start py-6 px-4 border-r !border-r-[rgba(0,0,0,0.05)] dark:!border-r-[rgba(255,255,255,0.06)] bg-muted/10">
+          <div className="flex flex-col items-center justify-start py-6 px-4 border-e !border-e-[rgba(0,0,0,0.05)] dark:!border-e-[rgba(255,255,255,0.06)] bg-muted/10">
             <VoteButton postId={postId} voteCount={post.voteCount} />
           </div>
 
@@ -172,16 +152,15 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
               authorPrincipalId={post.principalId}
               createdAt={new Date(post.createdAt)}
               tags={post.tags}
-              roadmaps={postRoadmaps}
+              eta={post.eta ?? null}
               canEdit
               allStatuses={statuses}
               allTags={tags}
-              allRoadmaps={roadmaps}
               onStatusChange={handleStatusChange}
+              onStatusPickerOpen={preloadChangeStatusDialog}
+              onEtaChange={(eta) => updateEta.mutateAsync({ postId, eta }).then(() => undefined)}
               onTagsChange={handleTagsChange}
-              onRoadmapAdd={handleRoadmapAdd}
-              onRoadmapRemove={handleRoadmapRemove}
-              isUpdating={isUpdating || !!pendingRoadmapId}
+              isUpdating={isUpdating || updateEta.isPending}
               hideSubscribe
               hideVote
             />
@@ -190,7 +169,14 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
 
         {/* Pinned comment section */}
         {post.pinnedComment && (
-          <PinnedCommentSection comment={post.pinnedComment} workspaceName="Team" />
+          <PinnedCommentSection
+            comment={post.pinnedComment}
+            workspaceName={intl.formatMessage({
+              id: 'admin.roadmap.modal.team',
+              defaultMessage: 'Team',
+            })}
+            comments={portalPost.comments}
+          />
         )}
 
         {/* Comments section */}
@@ -205,29 +191,41 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
               onUnpinComment={() => unpinComment.mutate()}
               isPinPending={pinComment.isPending || unpinComment.isPending}
               adminUser={{ name: currentUser.name, email: currentUser.email }}
+              boardReadOnly={boardReadOnly}
             />
           </Suspense>
         </div>
       </div>
+
+      {statusChange.statusId && (
+        <ChangeStatusDialog
+          open={statusChange.open}
+          onOpenChange={(open) => setStatusChange((s) => ({ ...s, open }))}
+          post={{ id: post.id as PostId, title: post.title, statusId: post.statusId }}
+          statusId={statusChange.statusId}
+          statuses={statuses}
+        />
+      )}
     </div>
   )
 }
 
 export function RoadmapModal({ postId: urlPostId, currentUser }: RoadmapModalProps) {
-  const search = Route.useSearch()
+  const intl = useIntl()
   const { open, validatedId, close } = useUrlModal<PostId>({
     urlId: urlPostId,
     idPrefix: 'post',
     searchParam: 'post',
-    route: '/admin/roadmap',
-    search,
   })
 
   return (
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="View post"
+      srTitle={intl.formatMessage({
+        id: 'admin.roadmap.modal.viewPost',
+        defaultMessage: 'View post',
+      })}
       hasValidId={!!validatedId}
     >
       {validatedId && (

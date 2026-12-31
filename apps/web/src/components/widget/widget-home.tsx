@@ -1,14 +1,17 @@
-import { lazy, Suspense } from 'react'
+import { Suspense, useState } from 'react'
+import { lazyWidgetView } from './lazy-widget-view'
 import { useIntl } from 'react-intl'
 import { PencilIcon } from '@heroicons/react/24/solid'
 import type { WidgetHomeProps } from './widget-home-animated'
 
-// Defer framer-motion (~360KB minified) to a client-only chunk. The widget
-// home form is interactive — it expands on input — so SSR only needs a
-// static collapsed shell that matches the animated version's layout.
-const WidgetHomeAnimated = lazy(() =>
-  import('./widget-home-animated').then((m) => ({ default: m.WidgetHomeAnimated }))
-)
+// Defer the interactive form to a client-only chunk. The widget home form
+// expands on input, so SSR only needs a static collapsed shell that matches
+// the animated version's layout.
+function createWidgetHomeAnimated() {
+  return lazyWidgetView(() =>
+    import('./widget-home-animated').then((m) => ({ default: m.WidgetHomeAnimated }))
+  )
+}
 
 function WidgetHomeFallback() {
   const intl = useIntl()
@@ -19,14 +22,18 @@ function WidgetHomeFallback() {
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex items-center gap-2.5 px-3 py-2.5">
               <div className="flex-shrink-0 w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center">
-                <PencilIcon className="w-3.5 h-3.5 text-primary" />
+                <PencilIcon className="w-3.5 h-3.5 text-primary-ink" />
               </div>
               <input
                 type="text"
                 readOnly
+                aria-label={intl.formatMessage({
+                  id: 'widget.home.input.label',
+                  defaultMessage: 'Feedback title',
+                })}
                 placeholder={intl.formatMessage({
                   id: 'widget.home.input.placeholder',
-                  defaultMessage: "What's your idea?",
+                  defaultMessage: "What's on your mind?",
                 })}
                 className="flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50"
               />
@@ -39,6 +46,7 @@ function WidgetHomeFallback() {
 }
 
 export function WidgetHome(props: WidgetHomeProps) {
+  const [WidgetHomeAnimated] = useState(createWidgetHomeAnimated)
   return (
     <Suspense fallback={<WidgetHomeFallback />}>
       <WidgetHomeAnimated {...props} />

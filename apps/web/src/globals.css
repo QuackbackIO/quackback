@@ -1,78 +1,23 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
-/* Self-hosted fonts: every font referenced by the branding picker (FONT_OPTIONS in
-   use-branding-state.ts) AND the theme presets (FONTS in presets.ts) is bundled here,
-   so no fonts.googleapis.com <link> is emitted. An edge optimizer (e.g. Cloudflare
-   Fonts) rewrites such a link into inline @font-face and breaks SSR hydration — add
-   fonts here, never via a Google Fonts <link>, and keep the family name matching the
-   value those two sources store. Inter also loads variable for the default UI; Lato
-   ships 400/700 only; Geist's @fontsource family is "Geist Sans". */
+/* Self-hosted fonts: Inter (the default/UI font, used on every page) loads
+   statically here so there is zero regression for the default path. Every
+   OTHER font referenced by the branding picker (FONT_OPTIONS in
+   use-branding-state.ts) AND the theme presets (FONTS in presets.ts) lives in
+   its own module under src/styles/fonts/ instead, and is loaded on demand —
+   only the workspace's chosen family — via src/lib/shared/theme/font-loader.ts
+   (dynamic `import()`, which Vite code-splits into its own stylesheet). This
+   keeps this render-blocking stylesheet (served to every page, including the
+   third-party-embedded widget iframe) from shipping 15 unused families'
+   @font-face rules. Never emit a fonts.googleapis.com <link> — an edge
+   optimizer (e.g. Cloudflare Fonts) rewrites such a link into inline
+   @font-face and breaks SSR hydration; self-host everything instead, and keep
+   the family name matching the value FONT_OPTIONS/presets.ts store. */
 @import "@fontsource-variable/inter/index.css";
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
-@import "@fontsource/roboto/400.css";
-@import "@fontsource/roboto/500.css";
-@import "@fontsource/roboto/600.css";
-@import "@fontsource/roboto/700.css";
-@import "@fontsource/open-sans/400.css";
-@import "@fontsource/open-sans/500.css";
-@import "@fontsource/open-sans/600.css";
-@import "@fontsource/open-sans/700.css";
-@import "@fontsource/lato/400.css";
-@import "@fontsource/lato/700.css";
-@import "@fontsource/nunito/400.css";
-@import "@fontsource/nunito/500.css";
-@import "@fontsource/nunito/600.css";
-@import "@fontsource/nunito/700.css";
-@import "@fontsource/poppins/400.css";
-@import "@fontsource/poppins/500.css";
-@import "@fontsource/poppins/600.css";
-@import "@fontsource/poppins/700.css";
-@import "@fontsource/dm-sans/400.css";
-@import "@fontsource/dm-sans/500.css";
-@import "@fontsource/dm-sans/600.css";
-@import "@fontsource/dm-sans/700.css";
-@import "@fontsource/plus-jakarta-sans/400.css";
-@import "@fontsource/plus-jakarta-sans/500.css";
-@import "@fontsource/plus-jakarta-sans/600.css";
-@import "@fontsource/plus-jakarta-sans/700.css";
-@import "@fontsource/manrope/400.css";
-@import "@fontsource/manrope/500.css";
-@import "@fontsource/manrope/600.css";
-@import "@fontsource/manrope/700.css";
-@import "@fontsource/space-grotesk/400.css";
-@import "@fontsource/space-grotesk/500.css";
-@import "@fontsource/space-grotesk/600.css";
-@import "@fontsource/space-grotesk/700.css";
-@import "@fontsource/playfair-display/400.css";
-@import "@fontsource/playfair-display/500.css";
-@import "@fontsource/playfair-display/600.css";
-@import "@fontsource/playfair-display/700.css";
-@import "@fontsource/merriweather/400.css";
-@import "@fontsource/merriweather/500.css";
-@import "@fontsource/merriweather/600.css";
-@import "@fontsource/merriweather/700.css";
-@import "@fontsource/lora/400.css";
-@import "@fontsource/lora/500.css";
-@import "@fontsource/lora/600.css";
-@import "@fontsource/lora/700.css";
-@import "@fontsource/fira-code/400.css";
-@import "@fontsource/fira-code/500.css";
-@import "@fontsource/fira-code/600.css";
-@import "@fontsource/fira-code/700.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
-@import "@fontsource/jetbrains-mono/700.css";
-@import "@fontsource/geist-sans/400.css";
-@import "@fontsource/geist-sans/500.css";
-@import "@fontsource/geist-sans/600.css";
-@import "@fontsource/geist-sans/700.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant short (@media (height < 32rem));
 
 @theme {
   --font-family-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -89,136 +34,217 @@
    ============================================== */
 
   :root {
-    /* Light mode - Modern Zinc & Gold */
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
+    /* Light mode */
+    --background: #ffffff;
+    --foreground: #0a0a0a;
+    --card: #ffffff;
+    --card-foreground: #0a0a0a;
+    --popover: #ffffff;
+    --popover-foreground: #0a0a0a;
     --primary: oklch(0.886 0.176 86);
-    --primary-foreground: oklch(0.145 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.145 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.145 0 0);
+    --primary-foreground: #0a0a0a;
+    --secondary: #f5f5f5;
+    --secondary-foreground: #0a0a0a;
+    --muted: #f5f5f5;
+    --muted-foreground: #525252;
+    --accent: #f5f5f5;
+    --accent-foreground: #0a0a0a;
+    /* Same gold as --primary, one step darker so type/icons stay yellow on white. */
+    --accent-ink: oklch(0.72 0.176 86);
     --destructive: oklch(0.577 0.245 27);
     --destructive-foreground: oklch(0.577 0.245 27);
-    --success: oklch(0.696 0.149 163);
+    /* Success and warning colour text too, so both read at AA on white and on a 15% tint. */
+    --success: oklch(0.49 0.115 165.6);
     --success-foreground: oklch(0.985 0 0);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.886 0.176 86);
+    --warning: oklch(0.52 0.125 55);
+    --warning-foreground: oklch(0.985 0 0);
+    --border: #d4d4d4;
+    --input: #d4d4d4;
+    /* Focus is neutral: a brand-coloured outline reads as an error or a selection. */
+    --ring: var(--muted-foreground);
     --chart-1: oklch(0.646 0.222 41);
     --chart-2: oklch(0.6 0.118 184);
     --chart-3: oklch(0.398 0.07 227);
     --chart-4: oklch(0.828 0.189 84);
     --chart-5: oklch(0.769 0.188 70);
-    /* Analytics metric palette — readable on white, cohesive with zinc & gold */
-    --metric-posts: oklch(0.55 0.15 250);
-    --metric-votes: oklch(0.66 0.14 75);
-    --metric-comments: oklch(0.58 0.11 195);
-    --metric-users: oklch(0.55 0.15 295);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.886 0.176 86);
+    /* Analytics series colour: one gold, readable on the surface */
+    --metric-posts: oklch(0.72 0.16 85);
+    --metric-votes: oklch(0.72 0.16 85);
+    --metric-comments: oklch(0.72 0.16 85);
+    --metric-users: oklch(0.72 0.16 85);
+    --metric-visitors: oklch(0.72 0.16 85);
+    --metric-pageviews: oklch(0.72 0.16 85);
+    --metric-visits: oklch(0.72 0.16 85);
+    /* Conversation arrival channels (support volume chart) */
+    --metric-widget: oklch(0.55 0.15 250);
+    --metric-email: oklch(0.58 0.11 195);
+    --metric-ticket-form: oklch(0.6 0.14 45);
+    --sidebar: #ffffff;
+    --sidebar-foreground: #0a0a0a;
+    --sidebar-primary: var(--accent-ink);
     --sidebar-primary-foreground: oklch(0.145 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.145 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.886 0.176 86);
+    --sidebar-accent: #f5f5f5;
+    --sidebar-accent-foreground: #0a0a0a;
+    --sidebar-border: #e5e5e5;
+    --sidebar-ring: var(--accent-ink);
     --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
     --font-serif: ui-serif, Georgia, Cambria, serif;
     --font-mono: ui-monospace, SFMono-Regular, monospace;
-    --radius: 0.625rem;
+    --radius: 0.5rem;
     --letter-spacing: 0em;
     /* Shadows - light mode (subtle) */
-    --shadow-2xs: 0 1px oklch(0 0 0 / 0.05);
-    --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.05);
-    --shadow-sm: 0 1px 3px 0 oklch(0 0 0 / 0.1), 0 1px 2px -1px oklch(0 0 0 / 0.1);
-    --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.1), 0 1px 2px -1px oklch(0 0 0 / 0.1);
-    --shadow-md: 0 4px 6px -1px oklch(0 0 0 / 0.1), 0 2px 4px -2px oklch(0 0 0 / 0.1);
-    --shadow-lg: 0 10px 15px -3px oklch(0 0 0 / 0.1), 0 4px 6px -4px oklch(0 0 0 / 0.1);
-    --shadow-xl: 0 20px 25px -5px oklch(0 0 0 / 0.1), 0 8px 10px -6px oklch(0 0 0 / 0.1);
-    --shadow-2xl: 0 25px 50px -12px oklch(0 0 0 / 0.25);
+    --shadow-2xs: 0 0 0 0 transparent;
+    --shadow-xs: 0 0 0 0 transparent;
+    --shadow-sm: 0 0 0 1px #e5e5e5;
+    --shadow: 0 0 0 1px #e5e5e5;
+    --shadow-md: 0 8px 24px oklch(0 0 0 / 0.08);
+    --shadow-lg: 0 12px 32px oklch(0 0 0 / 0.1);
+    --shadow-xl: 0 16px 40px oklch(0 0 0 / 0.12);
+    --shadow-2xl: 0 20px 48px oklch(0 0 0 / 0.16);
     /* Portal component variables (fallback to global values) */
-    --header-background: var(--card);
+    --header-background: var(--background);
     --header-foreground: var(--foreground);
-    --header-border: var(--border);
+    --header-border: color-mix(in oklab, var(--border) 60%, var(--background));
     --post-card-background: var(--card);
-    --post-card-border: var(--border);
+    --post-card-border: color-mix(in oklab, var(--border) 60%, var(--background));
     --post-card-voted-color: var(--primary);
+    /* A colour drawn as text (a vote count, a tag) keeps its hue at a readable
+       lightness: dark enough on this light page (text-readable). */
+    --ink-l-min: 0;
+    --ink-l-max: 0.47;
     --nav-active-background: var(--muted);
     --nav-active-foreground: var(--foreground);
     --nav-inactive-color: var(--muted-foreground);
+    --header-primary: var(--primary);
+    --header-primary-foreground: var(--primary-foreground);
     --portal-button-background: var(--primary);
     --portal-button-foreground: var(--primary-foreground);
+    --elevated: #f5f5f5;
+    --radius-item: 999px;
+    --radius-button: var(--radius-item);
+    --radius-field: 0.5rem;
+    --radius-panel: 0.75rem;
+    /* Two-tone admin chrome: the rail sits on a tinted field and the page is a sheet on it. */
+    --chrome-background: #f4f4f5;
+    --chrome-hairline: #e4e4e7;
+    --chrome-canvas-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    /* Opt-in elevation for raised surfaces on the admin sheet (Home and its chat). */
+    --raise-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.04), 0 2px 8px -2px rgba(0, 0, 0, 0.06);
+    --raise-hover-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 8px 20px -6px rgba(0, 0, 0, 0.1);
+    --float-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.06), 0 12px 32px -10px rgba(0, 0, 0, 0.14);
+    --float-focus-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.07), 0 18px 40px -10px rgba(0, 0, 0, 0.18);
+    --chrome-rail-text: #52525b;
+    --chrome-pane-text: #3f3f46;
+    --chrome-icon: #8b8b93;
+    --chrome-label: #5f5f68;
+    --chrome-hover: rgba(0, 0, 0, 0.04);
+    --chrome-active-background: #e4e4e7;
+    --chrome-active-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
+    --chrome-active-text: #09090b;
+    --chrome-active-icon: #9a6c00;
+    --chrome-pane-active-background: #f4f4f5;
+    --chrome-focus: var(--chrome-label);
   }
 
   .dark {
-    /* Dark mode - Deep Zinc & Gold */
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.17 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.17 0 0);
-    --popover-foreground: oklch(0.985 0 0);
+    /* Dark mode */
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    /* Cards sit a step above the page and controls on them a step higher, so portal and widget surfaces read as raised. */
+    --card: #0f0f0f;
+    --card-foreground: #fafafa;
+    --popover: #101010;
+    --popover-foreground: #fafafa;
     --primary: oklch(0.886 0.176 86);
-    --primary-foreground: oklch(0.145 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.396 0.141 25);
-    --destructive-foreground: oklch(0.637 0.237 25);
+    --primary-foreground: #0a0a0a;
+    --secondary: #222222;
+    --secondary-foreground: #fafafa;
+    --muted: #222222;
+    --muted-foreground: #a1a1a1;
+    --accent: #222222;
+    --accent-foreground: #fafafa;
+    /* Same hue as light destructive; lifted to sit next to --success on near-black. */
+    --destructive: oklch(0.70 0.19 25);
+    --destructive-foreground: #0a0a0a;
+    --accent-ink: oklch(0.886 0.176 86);
     --success: oklch(0.696 0.149 163);
     --success-foreground: oklch(0.985 0 0);
-    --border: oklch(0.269 0 0);
-    --input: oklch(0.269 0 0);
-    --ring: oklch(0.556 0 0);
+    --warning: oklch(0.78 0.14 75);
+    --warning-foreground: oklch(0.145 0 0);
+    --border: #262626;
+    --input: #262626;
+    --ring: var(--muted-foreground);
     --chart-1: oklch(0.488 0.243 264);
     --chart-2: oklch(0.696 0.17 162);
     --chart-3: oklch(0.769 0.188 70);
     --chart-4: oklch(0.627 0.265 303);
     --chart-5: oklch(0.645 0.246 16);
     /* Analytics metric palette — lifted lightness for legibility on near-black */
-    --metric-posts: oklch(0.7 0.14 250);
-    --metric-votes: oklch(0.8 0.14 80);
-    --metric-comments: oklch(0.72 0.11 195);
-    --metric-users: oklch(0.7 0.15 295);
-    --sidebar: oklch(0.145 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
+    --metric-posts: oklch(0.82 0.16 88);
+    --metric-votes: oklch(0.82 0.16 88);
+    --metric-comments: oklch(0.82 0.16 88);
+    --metric-users: oklch(0.82 0.16 88);
+    --metric-visitors: oklch(0.82 0.16 88);
+    --metric-pageviews: oklch(0.82 0.16 88);
+    --metric-visits: oklch(0.82 0.16 88);
+    /* Conversation arrival channels (support volume chart) */
+    --metric-widget: oklch(0.7 0.14 250);
+    --metric-email: oklch(0.72 0.11 195);
+    --metric-ticket-form: oklch(0.75 0.13 50);
+    --sidebar: #0a0a0a;
+    --sidebar-foreground: #fafafa;
     --sidebar-primary: oklch(0.886 0.176 86);
     --sidebar-primary-foreground: oklch(0.145 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.269 0 0);
+    --sidebar-accent: #222222;
+    --sidebar-accent-foreground: #fafafa;
+    --sidebar-border: #262626;
     --sidebar-ring: oklch(0.556 0 0);
     /* Shadows - dark mode (more pronounced) */
-    --shadow-2xs: 0 1px oklch(0 0 0 / 0.15);
-    --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.15);
-    --shadow-sm: 0 1px 3px 0 oklch(0 0 0 / 0.25), 0 1px 2px -1px oklch(0 0 0 / 0.25);
-    --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.25), 0 1px 2px -1px oklch(0 0 0 / 0.25);
-    --shadow-md: 0 4px 6px -1px oklch(0 0 0 / 0.25), 0 2px 4px -2px oklch(0 0 0 / 0.25);
-    --shadow-lg: 0 10px 15px -3px oklch(0 0 0 / 0.25), 0 4px 6px -4px oklch(0 0 0 / 0.25);
-    --shadow-xl: 0 20px 25px -5px oklch(0 0 0 / 0.25), 0 8px 10px -6px oklch(0 0 0 / 0.25);
-    --shadow-2xl: 0 25px 50px -12px oklch(0 0 0 / 0.5);
+    --shadow-2xs: 0 0 0 0 transparent;
+    --shadow-xs: 0 0 0 0 transparent;
+    --shadow-sm: 0 0 0 1px #262626;
+    --shadow: 0 0 0 1px #262626;
+    --shadow-md: 0 8px 24px oklch(0 0 0 / 0.4);
+    --shadow-lg: 0 12px 32px oklch(0 0 0 / 0.5);
+    --shadow-xl: 0 16px 40px oklch(0 0 0 / 0.55);
+    --shadow-2xl: 0 20px 48px oklch(0 0 0 / 0.6);
     /* Portal component variables (fallback to global values) */
-    --header-background: var(--card);
+    --header-background: var(--background);
     --header-foreground: var(--foreground);
     --header-border: var(--border);
     --post-card-background: var(--card);
     --post-card-border: var(--border);
     --post-card-voted-color: var(--primary);
+    /* Light enough on this dark page, a coloured dark page included. */
+    --ink-l-min: 0.84;
+    --ink-l-max: 1;
     --nav-active-background: var(--muted);
     --nav-active-foreground: var(--foreground);
     --nav-inactive-color: var(--muted-foreground);
+    --header-primary: var(--primary);
+    --header-primary-foreground: var(--primary-foreground);
     --portal-button-background: var(--primary);
     --portal-button-foreground: var(--primary-foreground);
+    --elevated: #101010;
+    /* Two-tone admin chrome, dark: the rail recedes and the page sheet is raised. */
+    --chrome-background: #09090b;
+    --chrome-hairline: #232327;
+    --chrome-canvas-shadow: none;
+    --raise-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.5), 0 2px 10px -2px rgba(0, 0, 0, 0.45);
+    --raise-hover-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.55), 0 10px 24px -6px rgba(0, 0, 0, 0.6);
+    --float-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.6), 0 16px 40px -10px rgba(0, 0, 0, 0.7);
+    --float-focus-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.65), 0 20px 48px -10px rgba(0, 0, 0, 0.8);
+    --chrome-rail-text: #a1a1aa;
+    --chrome-pane-text: #d4d4d8;
+    --chrome-icon: #71717a;
+    --chrome-label: #8b8b94;
+    --chrome-hover: rgba(255, 255, 255, 0.04);
+    --chrome-active-background: #18181b;
+    --chrome-active-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+    --chrome-active-text: #fafafa;
+    --chrome-active-icon: #ffcf20;
+    --chrome-pane-active-background: #1f1f23;
+    --chrome-focus: var(--chrome-label);
   }
 
   @theme inline {
@@ -231,18 +257,45 @@
     --color-popover-foreground: var(--popover-foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    /* The main colour as text (text-primary-ink): the readable shade the
+       workspace theme writes for the portal, widget and sign-in pages. Not
+       declared in this stylesheet, so anywhere else (the admin app) it is
+       plain --primary, as text-primary is there. */
+    --color-primary-ink: var(--primary-ink, var(--primary));
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-muted: var(--muted);
     --color-muted-foreground: var(--muted-foreground);
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
+    --color-accent-ink: var(--accent-ink);
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-success: var(--success);
     --color-success-foreground: var(--success-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
     --color-border: var(--border);
     --color-input: var(--input);
+    /* Admin chrome */
+    --color-chrome: var(--chrome-background);
+    --color-chrome-hairline: var(--chrome-hairline);
+    --color-chrome-hover: var(--chrome-hover);
+    --color-chrome-rail-text: var(--chrome-rail-text);
+    --color-chrome-pane-text: var(--chrome-pane-text);
+    --color-chrome-icon: var(--chrome-icon);
+    --color-chrome-label: var(--chrome-label);
+    --color-chrome-active: var(--chrome-active-background);
+    --color-chrome-active-text: var(--chrome-active-text);
+    --color-chrome-active-icon: var(--chrome-active-icon);
+    --color-chrome-pane-active: var(--chrome-pane-active-background);
+    --color-chrome-focus: var(--chrome-focus);
+    --shadow-chrome-active: var(--chrome-active-shadow);
+    --shadow-chrome-canvas: var(--chrome-canvas-shadow);
+    --shadow-raise: var(--raise-shadow);
+    --shadow-raise-hover: var(--raise-hover-shadow);
+    --shadow-float: var(--float-shadow);
+    --shadow-float-focus: var(--float-focus-shadow);
     --color-ring: var(--ring);
     --color-chart-1: var(--chart-1);
     --color-chart-2: var(--chart-2);
@@ -253,6 +306,9 @@
     --color-metric-votes: var(--metric-votes);
     --color-metric-comments: var(--metric-comments);
     --color-metric-users: var(--metric-users);
+    --color-metric-visitors: var(--metric-visitors);
+    --color-metric-pageviews: var(--metric-pageviews);
+    --color-metric-visits: var(--metric-visits);
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
@@ -267,6 +323,10 @@
 
     /* Typography */
     --font-sans: var(--font-sans);
+    /* Small titles (font-heading: a post's title, the header's name): the
+       theme's headings font, else the text font; the text font too when the
+       theme keeps its headings font to page headings (--font-title). */
+    --font-heading: var(--font-title, var(--font-heading, var(--font-sans)));
     --font-mono: var(--font-mono);
     --font-serif: var(--font-serif);
 
@@ -275,8 +335,12 @@
     --radius-md: calc(var(--radius) * 0.75);
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) * 1.5);
+    --radius-item: var(--radius-item);
+    --radius-button: var(--radius-button);
+    --radius-field: var(--radius-field);
+    --radius-panel: var(--radius-panel);
 
-    /* Shadows (themeable per tenant) */
+    /* Shadows (themeable per workspace) */
     --shadow-2xs: var(--shadow-2xs);
     --shadow-xs: var(--shadow-xs);
     --shadow-sm: var(--shadow-sm);
@@ -313,14 +377,14 @@
     opacity: 0;
   }
   to {
-    height: var(--radix-collapsible-content-height);
+    height: var(--collapsible-panel-height);
     opacity: 1;
   }
 }
 
 @keyframes collapsible-up {
   from {
-    height: var(--radix-collapsible-content-height);
+    height: var(--collapsible-panel-height);
     opacity: 1;
   }
   to {
@@ -341,6 +405,28 @@
   }
 }
 
+/* Portal feed loading bar: a short segment sweeping across a thin track.
+   Reduced motion holds it still at full width. */
+@keyframes feed-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.feed-loading-bar {
+  animation: feed-loading 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-loading-bar {
+    width: 100%;
+    animation: none;
+  }
+}
+
 /* Jump-to-message flash: hold a brand tint briefly, then fade to transparent so
    the row returns to its normal background. */
 @keyframes flash-highlight {
@@ -350,6 +436,167 @@
   }
   100% {
     background-color: transparent;
+  }
+}
+
+/* Typography wraps inline code in literal backticks. The monospace face
+   marks code on its own, in the widget, the help center and every other prose
+   block, so the backticks only show up as stray characters. The selector is
+   more specific than Typography's, so it wins wherever it sits. */
+@layer utilities {
+  .prose code:not(pre code)::before,
+  .prose code:not(pre code)::after {
+    content: none;
+  }
+}
+
+/* The main colour as text, icon or caret. The workspace theme (portal, widget,
+   sign-in pages) declares --primary-ink, its readable shade (4.5:1 on the page
+   and its cards), on the document in light and dark, so overlays portaled out
+   of the page root take it too. Where no theme declares it (the admin app),
+   light pages draw --accent-ink, so the gold fill never sits on white at
+   ~1.5:1, and dark pages keep the gold. */
+@layer utilities {
+  html:not(.dark) .text-primary {
+    color: var(--primary-ink, var(--accent-ink));
+  }
+  html:not(.dark) .fill-primary {
+    fill: var(--primary-ink, var(--accent-ink));
+  }
+  html:not(.dark) .stroke-primary {
+    stroke: var(--primary-ink, var(--accent-ink));
+  }
+  html:not(.dark) .caret-primary {
+    caret-color: var(--primary-ink, var(--accent-ink));
+  }
+  .dark .text-primary {
+    color: var(--primary-ink, var(--primary));
+  }
+  .dark .fill-primary {
+    fill: var(--primary-ink, var(--primary));
+  }
+  .dark .stroke-primary {
+    stroke: var(--primary-ink, var(--primary));
+  }
+  .dark .caret-primary {
+    caret-color: var(--primary-ink, var(--primary));
+  }
+}
+
+/* Feed post card: the title link's ::after covers the whole card so the card
+   reads as one link, and every other control in it sits above that layer.
+   One rule here instead of positioning classes repeated on every card. */
+@layer components {
+  /* The server renders every app in the directory. Share the repeated tile
+     styles instead of transmitting the full utility list per app. */
+  .integration-tile {
+    @apply flex min-w-0 items-center gap-3 rounded-panel border border-border bg-card p-3 text-start transition-colors;
+  }
+  :is(a, button).integration-tile {
+    @apply hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+  .integration-tile .tile-heading {
+    @apply flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1;
+  }
+  .integration-tile .tile-description {
+    @apply line-clamp-2 text-xs leading-4 text-muted-foreground;
+  }
+
+  /* The feedback inbox row: hovering fills the whole row out to the edges of
+     the list pane (the page's 16/24px inset), the support inbox's row fill,
+     in place of the card's own fainter hover. One short class per row keeps
+     the list's markup small. */
+  .qb-feedback-row {
+    @apply relative isolate flex items-center;
+  }
+  .qb-feedback-row::before {
+    @apply pointer-events-none absolute inset-y-0 -inset-x-4 -z-10 transition-colors lg:-inset-x-6;
+    content: '';
+  }
+  .qb-feedback-row:hover::before {
+    @apply bg-muted/60;
+  }
+  .qb-feedback-row .post-card:hover {
+    @apply bg-transparent;
+  }
+  /* What sits on the header bar reads on its colour: the page's own colours
+     when the header is the page (the defaults), worked out for the bar when
+     the theme gives it a colour. Menus open in a portal, on the page. */
+  .portal-header {
+    --background: var(--header-background);
+    --foreground: var(--header-foreground);
+    --muted: var(--nav-active-background);
+    --muted-foreground: var(--nav-inactive-color);
+    --primary: var(--header-primary);
+    --primary-foreground: var(--header-primary-foreground);
+    color: var(--header-foreground);
+  }
+  /* Portal cards (post cards, roadmap cards, the welcome card, the composer,
+     the side panels). Each reads the theme's card style from variables the
+     theme writes only for Shadow and Flat (lib/shared/theme/card-style.ts).
+     Unset, a card keeps its own look: its edge in its own colour and
+     strength (--portal-card-edge-colour, --portal-card-edge), its own fill
+     (--portal-card-base, --portal-card-fill) and the soft shadow every card
+     has had (--portal-card-rest-shadow). On a filled (Flat)
+     card the quiet fill inside it (--portal-card-inset) is the card colour,
+     so a chosen row or a vote button still shows; otherwise it is the page's.
+     A colour drawn as text on a filled card is held a step nearer the text
+     colour than on the page (--portal-card-ink-min, -max), so it still reads. */
+  :root {
+    --portal-muted: var(--muted);
+    --portal-ink-l-min: var(--ink-l-min);
+    --portal-ink-l-max: var(--ink-l-max);
+  }
+  .portal-card {
+    --muted: var(--portal-card-inset, var(--portal-muted));
+    --ink-l-min: var(--portal-card-ink-min, var(--portal-ink-l-min));
+    --ink-l-max: var(--portal-card-ink-max, var(--portal-ink-l-max));
+    border-color: var(
+      --portal-card-border,
+      color-mix(
+        in oklab,
+        var(--portal-card-edge-colour, var(--border)) var(--portal-card-edge, 100%),
+        transparent
+      )
+    );
+    box-shadow: var(--portal-card-shadow, var(--portal-card-rest-shadow, var(--shadow-sm)));
+    background-color: var(
+      --portal-card-background,
+      color-mix(
+        in oklab,
+        var(--portal-card-base, var(--card)) var(--portal-card-fill, 100%),
+        transparent
+      )
+    );
+  }
+  /* The composer, open: lifted whatever the card style. */
+  .portal-card--lifted {
+    box-shadow:
+      0 4px 6px -1px rgb(0 0 0 / 0.1),
+      0 2px 4px -2px rgb(0 0 0 / 0.1);
+  }
+  /* Titles and headings take the theme's headings font, and the text font
+     when it sets none: page titles and the welcome card's headings here,
+     post titles and the header's name by the font-heading class. Words
+     people wrote in a post or an article keep the text font. */
+  [data-portal] h1:not(.prose h1),
+  [data-portal] .portal-welcome :is(h1, h2, h3) {
+    font-family: var(--font-heading, var(--font-sans));
+  }
+  .post-card__link {
+    outline: none;
+  }
+  .post-card__link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .post-card__link:focus-visible::after {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+  .post-card :is(button, a, [role='link']):not(.post-card__link) {
+    position: relative;
+    z-index: 1;
   }
 }
 
@@ -372,11 +619,29 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  /* Code reads left to right in every language: in a right-to-left page a
+     block keeps its lines on the left and its punctuation at their ends, and
+     a span inside a sentence keeps its own order. An element that names its
+     own direction (a pre holding translated prose) keeps it. */
+  pre:not([dir]),
+  code:not([dir]),
+  kbd:not([dir]),
+  samp:not([dir]) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  pre:not([dir]) {
+    text-align: left;
+  }
+  /* Anchor jumps and scrollIntoView land below the portal's sticky header. */
+  html {
+    scroll-padding-top: calc(var(--portal-header-height, 0px) + 1rem);
+  }
 }
 
 /* Interactive elements — pointer cursor for native controls.
-   Kept narrow on purpose: no [tabindex] or [data-radix-collection-item]
-   (those match whole card containers, not just clickable elements).
+   Kept narrow on purpose: no [tabindex] (those match whole card
+   containers, not just clickable elements).
    <a> is omitted — user-agent already gives it cursor: pointer. */
 button,
 [role="button"],
@@ -399,18 +664,120 @@ a svg,
   pointer-events: none;
 }
 
-/* Radix ScrollArea styles - prevent dynamic style injection flickering */
-[data-radix-scroll-area-viewport] {
+/* ScrollArea viewport — hide native scrollbars (thumb is custom). */
+[data-slot="scroll-area-viewport"] {
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
 }
 
-[data-radix-scroll-area-viewport]::-webkit-scrollbar {
+[data-slot="scroll-area-viewport"]::-webkit-scrollbar {
   display: none;
 }
 
 /* Scrollbar utilities - tweakcn compatible */
+/* Text in a colour of its own (--ink: a brand's vote colour, a tag's), its
+   hue kept and its lightness clamped so it reads on the page in light and dark. */
+@utility text-readable {
+  color: oklch(from var(--ink, currentColor) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+}
+
+/* A row of the Emails tab (Settings > Email): its columns come from the list. */
+@utility email-row {
+  @apply grid scroll-mt-12 grid-cols-(--email-cols) items-center gap-x-2 px-4 py-2.5 text-[13px];
+
+  &:not(:first-child) {
+    @apply border-t border-border/50;
+  }
+}
+
+/* A row's grey line under its name. */
+@utility email-sub {
+  @apply text-muted-foreground;
+}
+
+/* Its Preview button. */
+@utility email-row-preview {
+  @apply -my-1 rounded-md px-2 py-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+}
+
+/* Its control. */
+@utility email-row-control {
+  @apply flex items-center justify-end gap-2.5;
+}
+
+/* Text people wrote (titles, posts, comments, changelog entries): each
+   paragraph reads in its own direction, so an English sentence keeps its full
+   stop at its end on a right-to-left page, while its lines keep the page's
+   alignment. Chromium and Safari read the prefixed value, Firefox the other. */
+@utility written {
+  unicode-bidi: plaintext;
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th) {
+    unicode-bidi: plaintext;
+  }
+}
+
+/* Visitor pages (the portal, help center, status page, sign-in pages and the
+   widget, each root marked data-visitor): every block of text and every
+   inline text element whose language is not known reads in its own
+   direction by default, as with `written`, so text people wrote keeps its end
+   mark at its end on a right-to-left page wherever it is shown, and a new
+   page inherits it. Interface words in the page's language resolve to the
+   page's direction as before.
+   Where the language is known, its direction wins: a help center article's
+   title and body, a collection's name and the like carry their language's
+   lang and dir (contentLangProps), so an Arabic title that opens with a
+   Latin word ("API") still reads right to left. The rule therefore skips an
+   element that sets its own dir, and everything inside an element that sets
+   both lang and dir. An element that sets only dir, such as the help
+   center's page root, does not count: what it holds is still of unknown
+   language.
+   Each line stays flush with its parent's side (match-parent): the page's,
+   or inside a block that sets its own dir, such as an article body in
+   another language, that block's, so its lines and lists follow it. A button
+   keeps its own centring, so it takes only the direction. Dialogs and
+   popovers mount outside the page root, so the rule starts from the
+   document. It never applies to admin pages; it weighs nothing, so any
+   utility still wins. */
+@layer base {
+  :where(body:has([data-visitor]))
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span) {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+  :where(body:has([data-visitor]))
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span):not(
+      :where([dir]:not([dir='auto']), body [lang][dir] *)
+    ) {
+    unicode-bidi: plaintext;
+  }
+  :where(body:has([data-visitor])) :where(button):not(:where(body [lang][dir], body [lang][dir] *)) {
+    unicode-bidi: plaintext;
+  }
+}
+
+/*
+ * A field a person types into. On an input (with dir="auto") what is typed
+ * reads in its own direction, and while it is empty its placeholder, in the
+ * page's language, keeps the page's direction (dir="auto" alone draws an
+ * empty field left to right). Around a rich text editor, each paragraph reads
+ * in its own direction and starts on its own side, as dir="auto" would per
+ * paragraph; an empty one holds the placeholder, so it keeps the page's.
+ */
+@utility typed-field {
+  &:placeholder-shown {
+    direction: inherit;
+  }
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote) {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -486,3 +853,257 @@ a svg,
   background: var(--color-muted-foreground);
 }
 
+/* ==============================================
+   Theme rules the components cannot carry
+
+   Components style themselves. What stays here is
+   page-wide: the admin dark sheet tokens, heading
+   weights, side-pane rows and in-canvas tabs (the
+   same component looks different inside the admin
+   chrome), the settings-page type scale, the focus
+   colour and reduced motion. Unlayered so these
+   rules beat utility classes.
+   ============================================== */
+
+/* The portal raises its cards with real soft shadows; the admin stays flat on hairlines. */
+[data-portal] {
+  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 3px 0 oklch(0 0 0 / 0.07), 0 1px 2px -1px oklch(0 0 0 / 0.06);
+  --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.07), 0 1px 2px -1px oklch(0 0 0 / 0.06);
+}
+
+.dark [data-portal] {
+  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.3);
+  --shadow-sm: 0 1px 3px 0 oklch(0 0 0 / 0.4), 0 1px 2px -1px oklch(0 0 0 / 0.4);
+  --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.4), 0 1px 2px -1px oklch(0 0 0 / 0.4);
+}
+
+/*
+ * Dark mode raises the admin page into a sheet. Overlays portal to the body, outside the canvas,
+ * so the same surfaces are set at the document level while an admin shell is mounted. The
+ * public portal and the widget have no admin shell and keep the document-level dark tokens above.
+ */
+.dark:has([data-admin-shell]),
+.dark [data-admin-canvas] {
+  --background: #131316;
+  --card: #18181b;
+  --popover: #18181b;
+  --elevated: #18181b;
+  --muted: #1f1f23;
+  --secondary: #1f1f23;
+  --accent: #1f1f23;
+  --border: #27272a;
+  --input: #3f3f46;
+}
+
+:root {
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+[data-page-header] h1 {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/*
+ * Admin chrome rows. The shell, canvas, rail and side panes style themselves; rows built
+ * from MENU_ROW read as chrome rows inside a side pane and as plain rows elsewhere.
+ */
+[data-side-pane] .nav-row:focus-visible {
+  outline: 2px solid var(--chrome-focus);
+  outline-offset: 1px;
+}
+
+/* Menu and filter rows outside a pane (popovers, sheets) keep the plain row. */
+.nav-row {
+  border-radius: var(--radius-field);
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
+.nav-row:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.nav-row.bg-muted,
+.nav-row.bg-primary\/10,
+.nav-row[data-active],
+.nav-row[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.nav-row .text-primary,
+.nav-row.bg-primary\/10 svg {
+  color: currentColor;
+}
+
+.nav-section {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--foreground);
+}
+
+/* Side pane rows: 32px, 13.5px, a flat fill when active. */
+[data-side-pane] .nav-row {
+  box-sizing: border-box;
+  min-height: 32px;
+  gap: 10px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-field);
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--chrome-pane-text);
+  background: transparent;
+}
+
+[data-side-pane] .nav-row > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--chrome-icon);
+}
+
+[data-side-pane] .nav-row:hover {
+  background: var(--chrome-hover);
+  color: var(--chrome-pane-text);
+}
+
+[data-side-pane] .nav-row.bg-muted,
+[data-side-pane] .nav-row.bg-primary\/10,
+[data-side-pane] .nav-row[data-active],
+[data-side-pane] .nav-row[aria-selected="true"] {
+  background: var(--chrome-pane-active-background);
+  color: var(--chrome-active-text);
+  font-weight: 500;
+}
+
+[data-side-pane] .nav-row.bg-muted > svg,
+[data-side-pane] .nav-row.bg-primary\/10 > svg,
+[data-side-pane] .nav-row[data-active] > svg,
+[data-side-pane] .nav-row[aria-selected="true"] > svg {
+  color: var(--chrome-active-icon);
+}
+
+[data-side-pane] .nav-section {
+  padding: 4px 10px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--chrome-label);
+}
+
+/*
+ * Admin page-section tabs read as the side pane's rows laid flat: no underline, an 8px row with
+ * the pane's flat fill when active. Yellow stays an icon accent. The portal keeps the underline.
+ */
+[data-admin-canvas] [data-slot="tabs"][data-variant="line"] [data-slot="tabs-list"],
+[data-admin-canvas] [data-slot="tabs-list"][data-variant="line"] {
+  height: auto;
+  gap: 2px;
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+[data-admin-canvas] [data-slot="tabs"][data-variant="line"] [data-slot="tabs-trigger"],
+[data-admin-canvas] [data-slot="tabs-trigger"][data-variant="line"] {
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-field);
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--chrome-pane-text);
+  background: transparent;
+}
+
+[data-admin-canvas] [data-slot="tabs"][data-variant="line"] [data-slot="tabs-trigger"]:hover,
+[data-admin-canvas] [data-slot="tabs-trigger"][data-variant="line"]:hover {
+  background: var(--chrome-hover);
+}
+
+[data-admin-canvas] [data-slot="tabs"][data-variant="line"] [data-slot="tabs-trigger"][data-active],
+[data-admin-canvas] [data-slot="tabs-trigger"][data-variant="line"][data-active] {
+  background: var(--chrome-pane-active-background);
+  color: var(--chrome-active-text);
+  font-weight: 500;
+}
+
+/* Inset, so a tab bar that scrolls sideways does not clip the ring. */
+[data-admin-canvas] [data-slot="tabs"][data-variant="line"] [data-slot="tabs-trigger"]:focus-visible,
+[data-admin-canvas] [data-slot="tabs-trigger"][data-variant="line"]:focus-visible {
+  outline: 2px solid var(--chrome-focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Settings pages — one type scale and the same panel chrome. */
+[data-settings-page] [data-page-header] p {
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+
+[data-settings-page] h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+[data-settings-page] h2 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+[data-settings-page] h3 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+[data-settings-page] [data-slot="label"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+/* A setting row's label is the standard 14px medium, not the form-field label style above. */
+[data-settings-page] [data-slot="setting-row"] [data-slot="label"] {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+[data-settings-page] p.text-xs,
+[data-settings-page] .text-xs.text-muted-foreground {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+:focus-visible {
+  outline-color: var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

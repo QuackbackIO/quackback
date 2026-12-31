@@ -6,29 +6,35 @@
  * - post.export.ts - Export and feedback source queries
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import {
   db,
   posts,
   boards,
+  postTagAssignments,
   postTags,
-  postRoadmaps,
-  tags,
-  comments,
+  postComments,
   eq,
   and,
+  or,
+  lt,
   inArray,
   asc,
+  desc,
   isNull,
+  count,
 } from '@/lib/server/db'
-import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
+import { loadAuthors } from '@/lib/server/domains/principals/principal-display'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { realEmail } from '@/lib/shared/anonymous-email'
-import { type PostId, type PrincipalId } from '@quackback/ids'
+import { type PostId, type PostCommentId, type PrincipalId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { buildCommentTree, toStatusChange, type CommentTreeNode } from '@/lib/shared'
 import type { PostWithDetails, PinnedComment } from './post.types'
 import { hydrateMentions } from './hydrate-mentions'
 import type { JSONContent } from '@tiptap/core'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 
 /**
  * Get a post with full details including board, tags, and comment count.
@@ -64,12 +70,14 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
       createdAt: true,
       updatedAt: true,
       deletedAt: true,
+      eta: true,
       isCommentsLocked: true,
       moderationState: true,
       canonicalPostId: true,
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
     where: eq(posts.id, postId),
     with: {
@@ -87,30 +95,21 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
   }
 
-  // Get board, tags, roadmaps, and pinned comment in parallel
-  const [board, postTagsResult, roadmapsResult, pinnedCommentData] = await Promise.all([
+  // Get board, tags, and pinned comment in parallel.
+  const [board, postTagsResult, pinnedCommentData] = await Promise.all([
     db.query.boards.findFirst({ where: eq(boards.id, post.boardId) }),
     db
       .select({
-        id: tags.id,
-        name: tags.name,
-        color: tags.color,
+        id: postTags.id,
+        name: postTags.name,
+        color: postTags.color,
       })
-      .from(postTags)
-      .innerJoin(tags, eq(tags.id, postTags.tagId))
-      .where(eq(postTags.postId, postId)),
-    db
-      .select({ roadmapId: postRoadmaps.roadmapId })
-      .from(postRoadmaps)
-      .where(eq(postRoadmaps.postId, postId)),
+      .from(postTagAssignments)
+      .innerJoin(postTags, eq(postTags.id, postTagAssignments.tagId))
+      .where(eq(postTagAssignments.postId, postId)),
     post.pinnedCommentId
-      ? db.query.comments.findFirst({
-          where: eq(comments.id, post.pinnedCommentId),
-          with: {
-            author: {
-              columns: { displayName: true, avatarUrl: true, avatarKey: true },
-            },
-          },
+      ? db.query.postComments.findFirst({
+          where: eq(postComments.id, post.pinnedCommentId),
         })
       : undefined,
   ])
@@ -120,26 +119,30 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
   }
 
   let pinnedComment: PinnedComment | null = null
-  if (pinnedCommentData && !pinnedCommentData.deletedAt) {
-    let avatarUrl: string | null = null
-    if (pinnedCommentData.author) {
-      if (pinnedCommentData.author.avatarKey) {
-        avatarUrl = getPublicUrlOrNull(pinnedCommentData.author.avatarKey)
-      }
-      if (!avatarUrl && pinnedCommentData.author.avatarUrl) {
-        avatarUrl = pinnedCommentData.author.avatarUrl
-      }
-    }
+  if (
+    pinnedCommentData &&
+    !pinnedCommentData.deletedAt &&
+    !pinnedCommentData.isPrivate &&
+    pinnedCommentData.moderationState === 'published'
+  ) {
+    // Name and avatar both come from the shared author loader, so they always
+    // describe the same person (a personal key's comment shows its creator).
+    const author = (await loadAuthors([pinnedCommentData.principalId])).get(
+      pinnedCommentData.principalId
+    )
+    const avatarUrl = author?.avatarUrl ?? null
 
     const pinnedRawContentJson = pinnedCommentData.contentJson ?? null
-    const pinnedHydratedContentJson = pinnedRawContentJson
-      ? ((await hydrateMentions(pinnedRawContentJson as JSONContent)) as TiptapContent | null)
-      : null
+    const pinnedHydratedContentJson = contentJsonForClient(
+      pinnedRawContentJson
+        ? ((await hydrateMentions(pinnedRawContentJson as JSONContent)) as TiptapContent | null)
+        : null
+    )
     pinnedComment = {
       id: pinnedCommentData.id,
       content: pinnedCommentData.content,
       contentJson: pinnedHydratedContentJson,
-      authorName: pinnedCommentData.author?.displayName ?? null,
+      authorName: author?.displayName ?? null,
       principalId: pinnedCommentData.principalId,
       avatarUrl,
       createdAt: pinnedCommentData.createdAt,
@@ -148,33 +151,67 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
   }
 
   // Hydrate mention labels on the post body so renamed users render correctly.
-  const hydratedPostContentJson = post.contentJson
-    ? ((await hydrateMentions(post.contentJson as JSONContent)) as TiptapContent | null)
-    : post.contentJson
+  // Remint storage read tokens after that: persist stays unsigned, and posts
+  // created before private-object tokens existed still have to render.
+  const hydratedPostContentJson = contentJsonForClient(
+    post.contentJson
+      ? ((await hydrateMentions(post.contentJson as JSONContent)) as TiptapContent | null)
+      : post.contentJson
+  )
 
   // Cast needed: columns selection omits heavy internal fields (embedding, searchVector,
   // etc.) that no caller reads, but PostWithDetails extends the full Post type.
   const postWithDetails = {
     ...post,
     contentJson: hydratedPostContentJson,
+    // As a client may hold them: stable links, no storage keys. Done at the
+    // source, like the author email below, so no consumer can pass them on raw.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: {
       id: board.id,
       name: board.name,
       slug: board.slug,
+      readOnly: board.readOnly,
     },
     tags: postTagsResult.map((t) => ({
       id: t.id,
       name: t.name,
       color: t.color,
     })),
-    roadmapIds: roadmapsResult.map((r) => r.roadmapId),
     pinnedComment,
+    pinnedCommentId: pinnedComment?.id ?? null,
     authorName: post.author?.displayName ?? null,
     // Sanitize at the source so every consumer (admin detail, v1 API, …) is safe.
     authorEmail: realEmail(post.author?.user?.email),
   } as unknown as PostWithDetails
 
   return postWithDetails
+}
+
+// Private notes and unpublished comments have independent grants. Use the
+// same predicate for roots, totals, replies and full-thread reads.
+function commentAudience(permissions: Iterable<string> = []) {
+  const held = new Set(permissions)
+  const moderate = held.has(PERMISSIONS.COMMENT_MODERATE)
+  return {
+    where: and(
+      held.has(PERMISSIONS.COMMENT_VIEW_PRIVATE) ? undefined : eq(postComments.isPrivate, false),
+      moderate ? undefined : eq(postComments.moderationState, 'published')
+    ),
+    // Preserve the tree under a soft-deleted parent. Only moderators can
+    // review the removed text and files.
+    removed: (deletedAt: Date | null) =>
+      deletedAt && !moderate
+        ? {
+            content: '',
+            contentJson: null,
+            authorName: null,
+            statusChange: null,
+            reactions: [],
+            attachments: [],
+          }
+        : {},
+  }
 }
 
 /**
@@ -193,34 +230,20 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
  */
 export async function getCommentsWithReplies(
   postId: PostId,
-  principalId?: PrincipalId
+  principalId?: PrincipalId,
+  permissions?: Iterable<string>
 ): Promise<CommentTreeNode[]> {
-  // Verify post exists and belongs to organization
-  const post = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
-  if (!post) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-  }
+  const postIds = await resolveCommentPostIds(postId)
 
-  const board = await db.query.boards.findFirst({ where: eq(boards.id, post.boardId) })
-  if (!board) {
-    throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${post.boardId} not found`)
-  }
-
-  // Collect post IDs: this post + any posts merged into it. Exclude
-  // sources whose own board has been soft-deleted — otherwise comments
-  // from a deleted board's posts surface here via the merge tree.
-  const mergedPosts = await db
-    .select({ id: posts.id })
-    .from(posts)
-    .innerJoin(boards, eq(posts.boardId, boards.id))
-    .where(
-      and(eq(posts.canonicalPostId, postId), isNull(posts.deletedAt), isNull(boards.deletedAt))
-    )
-  const postIds = [postId, ...mergedPosts.map((p) => p.id)] as PostId[]
-
+  const audience = commentAudience(permissions)
   // Get all comments with reactions, author info, and status changes (including from merged posts)
-  const allComments = await db.query.comments.findMany({
-    where: postIds.length === 1 ? eq(comments.postId, postId) : inArray(comments.postId, postIds),
+  const allComments = await db.query.postComments.findMany({
+    where: and(
+      postIds.length === 1
+        ? eq(postComments.postId, postId)
+        : inArray(postComments.postId, postIds),
+      audience.where
+    ),
     with: {
       reactions: true,
       author: {
@@ -233,15 +256,190 @@ export async function getCommentsWithReplies(
         columns: { name: true, color: true },
       },
     },
-    orderBy: asc(comments.createdAt),
+    orderBy: asc(postComments.createdAt),
   })
 
   // Build nested tree using the utility function
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
+    ...audience.removed(c.deletedAt),
   }))
 
   return buildCommentTree(commentsWithAuthor, principalId)
+}
+
+/**
+ * Resolve the set of post ids whose comments belong to this post's thread,
+ * after checking the post and its board exist: the unbounded read's callers
+ * rely on it for their not-found answer.
+ */
+async function resolveCommentPostIds(postId: PostId): Promise<PostId[]> {
+  // Verify post exists and belongs to organization
+  const post = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
+  if (!post) {
+    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  }
+
+  const board = await db.query.boards.findFirst({ where: eq(boards.id, post.boardId) })
+  if (!board) {
+    throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${post.boardId} not found`)
+  }
+
+  return resolveThreadPostIds(postId)
+}
+
+/**
+ * The post ids whose comments belong to this post's thread: the post itself
+ * plus any posts merged into it (excluding sources on a soft-deleted board).
+ */
+async function resolveThreadPostIds(postId: PostId): Promise<PostId[]> {
+  const mergedPosts = await db
+    .select({ id: posts.id })
+    .from(posts)
+    .innerJoin(boards, eq(posts.boardId, boards.id))
+    .where(
+      and(eq(posts.canonicalPostId, postId), isNull(posts.deletedAt), isNull(boards.deletedAt))
+    )
+  return [postId, ...mergedPosts.map((p) => p.id)] as PostId[]
+}
+
+/**
+ * Paginated variant of {@link getCommentsWithReplies} for the admin post
+ * detail. Page through roots by `(created_at, id)` descending so the first
+ * request only loads the newest threads.
+ * Each returned root carries its full reply subtree.
+ *
+ * The unbounded `getCommentsWithReplies` is kept for the REST/MCP contract
+ * (which promises the full list) and the merge path — this is opt-in.
+ */
+export async function getPaginatedCommentsWithReplies(
+  postId: PostId,
+  opts: {
+    principalId?: PrincipalId
+    limit?: number
+    cursor?: string | null
+    permissions?: Iterable<string>
+  } = {}
+): Promise<{
+  comments: CommentTreeNode[]
+  hasMore: boolean
+  nextCursor: string | null
+  totalRootCount: number
+}> {
+  const { encodeCommentCursor, decodeCommentCursor, DEFAULT_COMMENT_PAGE_SIZE } =
+    await import('./comment-page')
+  const rootLimit = Math.max(1, opts.limit ?? DEFAULT_COMMENT_PAGE_SIZE)
+  const cursor = decodeCommentCursor(opts.cursor)
+
+  // No existence check: the only caller loads the post (and its board) in
+  // parallel and answers not-found from that.
+  const postIds = await resolveThreadPostIds(postId)
+  const audience = commentAudience(opts.permissions)
+  const postFilter = and(
+    postIds.length === 1 ? eq(postComments.postId, postId) : inArray(postComments.postId, postIds),
+    audience.where
+  )!
+
+  // Page of root comments (parent_id IS NULL), keyset on (created_at, id)
+  // DESCENDING so page 1 is the newest roots (matching the newest-first UI);
+  // "show more" walks toward older roots via the strict `<` compare.
+  const roots = and(postFilter, isNull(postComments.parentId))
+  const [rootRows, [totalRootRow]] = await Promise.all([
+    db.query.postComments.findMany({
+      where: ({ createdAt, id }, { sql }) => {
+        if (!cursor) return roots
+        // Normalize legacy inputs through Date as before. Pass through the exact
+        // UTC timestamp only when it matches the cursor format we emit.
+        const millis = new Date(cursor.createdAt).toISOString()
+        const canonical = cursor.createdAt.replace(/(\.\d{3})\d{3}Z$/, '$1Z') === millis
+        const at = sql`${canonical ? cursor.createdAt : millis}::timestamptz`
+        return and(
+          roots,
+          or(lt(createdAt, at), and(eq(createdAt, at), lt(id, cursor.id as PostCommentId)))
+        )
+      },
+      columns: { id: true },
+      // Keep PostgreSQL's microseconds on both sides of the page boundary.
+      // A JS Date rounds the cursor down and skips older roots in the same millisecond.
+      extras: ({ createdAt }, { sql }) => ({
+        cursorTime:
+          sql<string>`to_char(${createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+            'cursor_time'
+          ),
+      }),
+      orderBy: [desc(postComments.createdAt), desc(postComments.id)],
+      limit: rootLimit + 1,
+    }),
+    db.select({ count: count() }).from(postComments).where(roots),
+  ])
+  const hasMore = rootRows.length > rootLimit
+  const pageRoots = hasMore ? rootRows.slice(0, rootLimit) : rootRows
+  const rootIds = pageRoots.map((r) => r.id)
+  const totalRootCount = Number(totalRootRow?.count ?? 0)
+
+  const nextCursor =
+    hasMore && pageRoots.length > 0
+      ? encodeCommentCursor(
+          pageRoots[pageRoots.length - 1].cursorTime,
+          pageRoots[pageRoots.length - 1].id
+        )
+      : null
+
+  if (rootIds.length === 0) {
+    return { comments: [], hasMore, nextCursor, totalRootCount }
+  }
+
+  // Fetch the roots + all their descendants (arbitrary depth) via a recursive
+  // walk, then hydrate reactions/author/status and build the tree.
+  const descendantIds = await collectDescendantIds(rootIds as PostCommentId[])
+  const allIds = [...rootIds, ...descendantIds] as PostCommentId[]
+
+  const allComments = await db.query.postComments.findMany({
+    where: and(inArray(postComments.id, allIds), audience.where),
+    with: {
+      reactions: true,
+      author: { columns: { displayName: true } },
+      statusChangeFrom: { columns: { name: true, color: true } },
+      statusChangeTo: { columns: { name: true, color: true } },
+    },
+    orderBy: asc(postComments.createdAt),
+  })
+
+  const commentsWithAuthor = allComments.map((c) => ({
+    ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
+    authorName: c.author?.displayName ?? null,
+    statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
+    ...audience.removed(c.deletedAt),
+  }))
+
+  return {
+    comments: buildCommentTree(commentsWithAuthor, opts.principalId),
+    hasMore,
+    nextCursor,
+    totalRootCount,
+  }
+}
+
+/** Breadth-first collect all descendant comment ids under the given roots. */
+async function collectDescendantIds(rootIds: PostCommentId[]): Promise<PostCommentId[]> {
+  const collected: PostCommentId[] = []
+  let frontier = rootIds
+  // Reply chains are shallow in practice; this loop terminates quickly.
+  while (frontier.length > 0) {
+    const children = await db.query.postComments.findMany({
+      where: inArray(postComments.parentId, frontier),
+      columns: { id: true },
+    })
+    const childIds = children.map((c) => c.id)
+    if (childIds.length === 0) break
+    collected.push(...childIds)
+    frontier = childIds
+  }
+  return collected
 }

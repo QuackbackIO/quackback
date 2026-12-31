@@ -2,22 +2,86 @@
  * Changelog API Schema Registrations
  */
 import 'zod-openapi'
+import { entryExtras } from '../publishing-contract'
 import { z } from 'zod'
-import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
+  registerPath,
+  TypeIdSchema,
+  createItemResponseSchema,
+  createPaginatedResponseSchema,
+  asSchema,
+} from '../openapi'
+import {
+  MarkdownBodySchema,
   TimestampSchema,
+  cursorListParameters,
   NullableTimestampSchema,
+  HexColorSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
-  PaginationMetaSchema,
 } from './common'
+import { cursorListErrors, errorResponses } from './errors'
+
+const LinkedPostSchema = z.object({
+  id: TypeIdSchema.meta({ example: 'post_01h455vb4pex5vsknk084sn02q' }),
+  title: z.string().meta({ example: 'Add dark mode support' }),
+  voteCount: z.number().meta({ example: 42 }),
+  status: z
+    .object({
+      name: z.string().meta({ example: 'Shipped' }),
+      color: HexColorSchema,
+    })
+    .nullable(),
+})
+
+const LinkedPostIdsSchema = z
+  .array(TypeIdSchema)
+  .optional()
+  .meta({
+    description:
+      'Post IDs to link to this entry. On update, replaces the existing set; an empty array unlinks all.',
+    example: ['post_01h455vb4pex5vsknk084sn02q'],
+  })
+
+const ANNOUNCE_ON_LAUNCHER_DESCRIPTION =
+  "Per-update launcher choice. True (Card): the widget may show the What's new card above the closed launcher for this entry. False (Dot): no card; the entry still counts as unread, which marks the launcher with a dot, and it is listed in the widget's Changelog tab. Only matters when the workspace shows cards for new updates; otherwise every entry just marks the launcher."
+const AnnounceOnLauncherSchema = z.boolean()
+
+/** One language of an entry, as the API lists it. */
+export const ChangelogTranslationSummarySchema = z.object({
+  locale: z.string().meta({ example: 'de' }),
+  status: z.enum(['draft', 'published']),
+  title: z.string().meta({ example: 'Dunkelmodus' }),
+  updatedAt: TimestampSchema,
+  needsUpdate: z.boolean().meta({
+    description: "The entry's title or body changed after this version was made",
+  }),
+})
+
+/** `?locale=`: the entry in one language. */
+export const CHANGELOG_LOCALE_QUERY = {
+  name: 'locale',
+  in: 'query',
+  schema: { type: 'string' },
+  description:
+    "Read the entry in this language (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk): its published version there, else its own text. The answer's language says which language the text is in, and fellBack is true when the entry has no published version in the asked language.",
+} as const
 
 // Changelog entry schema (API response)
 const ChangelogEntrySchema = z.object({
   id: TypeIdSchema.meta({ example: 'changelog_01h455vb4pex5vsknk084sn02q' }),
   title: z.string().meta({ example: 'New Dark Mode Feature' }),
   content: z.string().meta({ example: "We've added a dark mode option..." }),
+  language: z.string().meta({
+    description:
+      "The language the title and content are written in: the entry's own language, or the asked one (?locale=) when it has a published version there",
+    example: 'en',
+  }),
+  fellBack: z.boolean().meta({
+    description:
+      'True when a language was asked for (?locale=) and the entry has no published version in it, so its own text is returned',
+  }),
   publishedAt: NullableTimestampSchema.meta({
     description: 'When the entry was published (null if draft)',
   }),
@@ -26,6 +90,19 @@ const ChangelogEntrySchema = z.object({
   }),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
+  announceOnLauncher: AnnounceOnLauncherSchema.meta({
+    description: ANNOUNCE_ON_LAUNCHER_DESCRIPTION,
+    example: true,
+  }),
+  featuredImageUrl: z.string().nullable(),
+  categoryIds: z.array(z.string()),
+  segmentIds: z.array(z.string()),
+  linkedPosts: z.array(LinkedPostSchema).meta({
+    description: 'Posts linked to this changelog entry',
+  }),
+  translations: z.array(ChangelogTranslationSummarySchema).meta({
+    description: "The entry's versions in other languages, drafts included",
+  }),
 })
 
 // Request body schemas
@@ -36,19 +113,25 @@ const CreateChangelogEntrySchema = z
       .min(1)
       .max(200)
       .meta({ description: 'Entry title', example: 'New Dark Mode Feature' }),
-    content: z.string().min(1).meta({ description: 'Entry content (supports markdown)' }),
+    content: MarkdownBodySchema.meta({ description: 'Entry content (supports markdown)' }),
     publishedAt: z
       .string()
       .datetime()
       .optional()
       .meta({ description: 'Publish date (omit to save as draft)' }),
+    displayDate: z.string().datetime().nullable().optional(),
+    ...entryExtras,
+    linkedPostIds: LinkedPostIdsSchema,
+    announceOnLauncher: AnnounceOnLauncherSchema.optional().meta({
+      description: `${ANNOUNCE_ON_LAUNCHER_DESCRIPTION} Defaults to true.`,
+    }),
   })
   .meta({ description: 'Create changelog entry request body' })
 
 const UpdateChangelogEntrySchema = z
   .object({
     title: z.string().min(1).max(200).optional(),
-    content: z.string().min(1).optional(),
+    content: MarkdownBodySchema.optional(),
     publishedAt: z
       .string()
       .datetime()
@@ -59,16 +142,19 @@ const UpdateChangelogEntrySchema = z
       description:
         'Portal display override for published entries. Null clears override. Must not be in the future.',
     }),
+    ...entryExtras,
+    linkedPostIds: LinkedPostIdsSchema,
+    announceOnLauncher: AnnounceOnLauncherSchema.optional().meta({
+      description: `${ANNOUNCE_ON_LAUNCHER_DESCRIPTION} Omit to leave it unchanged.`,
+    }),
   })
   .meta({ description: 'Update changelog entry request body' })
 
 // Response schemas
-const ChangelogListResponseSchema = z
-  .object({
-    data: z.array(ChangelogEntrySchema),
-    pagination: PaginationMetaSchema,
-  })
-  .meta({ description: 'Paginated changelog entries' })
+const ChangelogListResponseSchema = createPaginatedResponseSchema(
+  ChangelogEntrySchema,
+  'Paginated changelog entries'
+)
 
 // Register GET /changelog
 registerPath('/changelog', {
@@ -83,18 +169,8 @@ registerPath('/changelog', {
         schema: { type: 'string', enum: ['true', 'false'] },
         description: 'Filter by published status',
       },
-      {
-        name: 'cursor',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Pagination cursor for next page',
-      },
-      {
-        name: 'limit',
-        in: 'query',
-        schema: { type: 'integer', default: 20, maximum: 100 },
-        description: 'Items per page',
-      },
+      ...cursorListParameters,
+      CHANGELOG_LOCALE_QUERY,
     ],
     responses: {
       200: {
@@ -105,10 +181,7 @@ registerPath('/changelog', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...cursorListErrors,
     },
   },
 })
@@ -162,6 +235,7 @@ registerPath('/changelog/{entryId}', {
         schema: { type: 'string' },
         description: 'Changelog entry ID',
       },
+      CHANGELOG_LOCALE_QUERY,
     ],
     responses: {
       200: {
@@ -172,10 +246,7 @@ registerPath('/changelog/{entryId}', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
       404: {
         description: 'Changelog entry not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },

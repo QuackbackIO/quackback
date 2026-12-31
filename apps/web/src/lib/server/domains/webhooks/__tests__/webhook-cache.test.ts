@@ -8,10 +8,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PrincipalId, WebhookId } from '@quackback/ids'
 
-// --- Redis cache mocks ---
+// --- Cache mocks ---
 const mockCacheDel = vi.fn()
 
-vi.mock('@/lib/server/redis', () => ({
+vi.mock('@/lib/server/cache', () => ({
   cacheDel: (...args: unknown[]) => mockCacheDel(...args),
   CACHE_KEYS: {
     ACTIVE_WEBHOOKS: 'hooks:webhooks-active',
@@ -43,7 +43,9 @@ function makeWebhookRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     insert: (...args: unknown[]) => mockInsert(...args),
     update: (...args: unknown[]) => mockUpdate(...args),
@@ -54,12 +56,6 @@ vi.mock('@/lib/server/db', () => ({
       },
     },
   },
-  webhooks: {
-    id: 'id',
-    status: 'status',
-    deletedAt: 'deletedAt',
-  },
-  settings: { tierLimits: 'tier_limits' },
   eq: vi.fn(),
   and: vi.fn(),
   isNull: vi.fn(),
@@ -111,7 +107,7 @@ describe('webhook service cache invalidation', () => {
   it('createWebhook invalidates ACTIVE_WEBHOOKS cache', async () => {
     // Mock: count query returns 0
     mockSelect.mockReturnValue({
-      from: vi.fn().mockResolvedValue([{ count: 0 }]),
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) }),
     })
     // Mock: insert chain
     mockInsert.mockReturnValue({

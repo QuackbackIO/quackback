@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "ar": "المنشورات",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "ar": "الفئة",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "ar": "خارطة الطريق"
+  },
+  {
+    "en": "changelog",
+    "ar": "آخر المستجدات",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "ar": "الملاحظات"
+  },
+  {
+    "en": "vote (action)",
+    "ar": "التصويت",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "ar": "الأصوات"
+  },
+  {
+    "en": "comments",
+    "ar": "التعليقات"
+  },
+  {
+    "en": "help center",
+    "ar": "مركز المساعدة",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "ar": "مقالة",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "ar": "محادثة",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "ar": "تذكرة",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "ar": "مساحة العمل"
+  },
+  {
+    "en": "teammate",
+    "ar": "زميل",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "ar": "البوابة",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "ar": "الحالة",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "ar": "اشتراك"
+  },
+  {
+    "en": "merge",
+    "ar": "دمج",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "ar": "الإعدادات"
+  },
+  {
+    "en": "customer",
+    "ar": "العملاء"
+  }
+]

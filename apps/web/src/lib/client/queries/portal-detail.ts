@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { PostId, StatusId, CommentId, PrincipalId } from '@quackback/ids'
+import type { ConversationAttachment } from '@/lib/shared/conversation/types'
+import type { PostId, PostStatusId, PostCommentId, PrincipalId } from '@quackback/ids'
 import {
   fetchPublicBoardBySlug,
   fetchPublicPostDetail,
@@ -7,13 +8,13 @@ import {
 } from '@/lib/server/functions/portal'
 import { getVoteSidebarDataFn, getVotedPostsFn } from '@/lib/server/functions/public-posts'
 import type { CommentReactionCount, CommentStatusChange } from '@/lib/shared'
-import type { TiptapContent } from '@/lib/shared/db-types'
+import type { ReplyPolicy, TiptapContent } from '@/lib/shared/db-types'
 
 /**
  * Comment type for client components (Date fields may be strings after serialization)
  */
 export interface PublicCommentView {
-  id: CommentId
+  id: PostCommentId
   content: string
   contentJson?: TiptapContent | null
   authorName: string | null
@@ -21,12 +22,15 @@ export interface PublicCommentView {
   createdAt: Date | string
   deletedAt: Date | string | null
   isRemovedByTeam: boolean
-  parentId: CommentId | null
+  parentId: PostCommentId | null
   isTeamMember: boolean
   isPrivate?: boolean
   isEdited: boolean
   avatarUrl: string | null
   statusChange?: CommentStatusChange | null
+  moderationState?: 'published' | 'pending' | string | null
+  /** The comment's files, each read through its stable link. */
+  attachments?: ConversationAttachment[]
   replies: PublicCommentView[]
   reactions: CommentReactionCount[]
 }
@@ -35,7 +39,7 @@ export interface PublicCommentView {
  * Pinned comment for client components (Date fields may be strings after serialization)
  */
 export interface PinnedCommentView {
-  id: CommentId
+  id: PostCommentId
   content: string
   contentJson?: TiptapContent | null
   authorName: string | null
@@ -53,20 +57,36 @@ export interface PublicPostDetailView {
   title: string
   content: string
   contentJson: unknown
-  statusId: StatusId | null
+  statusId: PostStatusId | null
   voteCount: number
   authorName: string | null
   principalId: PrincipalId | null
   authorAvatarUrl: string | null
   createdAt: Date | string
+  /** Target ship date (time-based roadmap); null when unset. */
+  eta?: Date | string | null
   board: { id: string; name: string; slug: string }
   tags: Array<{ id: string; name: string; color: string }>
-  roadmaps: Array<{ id: string; name: string; slug: string }>
+  /**
+   * Root comments loaded so far. The server keyset-paginates by top-level
+   * comment; "show more" fetches append further roots into this same array
+   * (see `useLoadMoreComments`), so every comment mutation keeps operating on
+   * one coherent tree.
+   */
   comments: PublicCommentView[]
+  /** Whether more root comments exist beyond what's loaded. */
+  commentsHasMore?: boolean
+  /** Keyset cursor for the next page of roots, or null when exhausted. */
+  commentsNextCursor?: string | null
+  /** Total live root-comment count (for the "show N more" label). */
+  commentsTotalRootCount?: number
   pinnedComment: PinnedCommentView | null
-  pinnedCommentId: CommentId | null
+  pinnedCommentId: PostCommentId | null
+  /** The post's files, each read through its stable link. */
+  attachments?: ConversationAttachment[]
   /** Whether comments are locked (portal users can't comment) */
   isCommentsLocked?: boolean
+  moderationState?: 'published' | 'pending' | string
   /**
    * Server-computed per-board capability for the requesting viewer (composes
    * the board's vote/comment tier with the workspace anonymous switch). The
@@ -76,6 +96,15 @@ export interface PublicPostDetailView {
    */
   canVote?: boolean
   canComment?: boolean
+  /** The board shows its posts and takes no new votes or comments. */
+  boardReadOnly?: boolean
+  /**
+   * The board's reply rule. `'author-only'` means only the post's own author
+   * and the team may reply — `canComment` already accounts for it; this field
+   * exists so a denied viewer can be told which rule closed the composer.
+   * Undefined on legacy/cached payloads — treat undefined as `'anyone'`.
+   */
+  replyPolicy?: ReplyPolicy
   /** Merge/deduplication: info about canonical post if this is a merged duplicate */
   mergeInfo?: {
     canonicalPostId: string

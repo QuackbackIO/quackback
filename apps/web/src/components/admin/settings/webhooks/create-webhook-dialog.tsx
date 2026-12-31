@@ -1,13 +1,14 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useTransition } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { SecretRevealDialog } from '@/components/shared/secret-reveal-dialog'
 import { Button } from '@/components/ui/button'
+import { CheckboxGroup } from '@/components/ui/checkbox-group'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -17,14 +18,24 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { createWebhookFn } from '@/lib/server/functions/webhooks'
+import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
 import { WEBHOOK_EVENTS, WEBHOOK_EVENT_CONFIG } from '@/lib/shared/webhook-events'
+import { webhookEventLabel } from './webhook-event-words'
+import { webhookEventDescription } from './webhook-event-descriptions'
+import { errorText } from '@/lib/client/error-text'
 
 interface CreateWebhookDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onPlanRefusal?: () => void
 }
 
-export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogProps) {
+export function CreateWebhookDialog({
+  open,
+  onOpenChange,
+  onPlanRefusal,
+}: CreateWebhookDialogProps) {
+  const intl = useIntl()
   const router = useRouter()
   const queryClient = useQueryClient()
   const [isPending, startTransition] = useTransition()
@@ -42,7 +53,12 @@ export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogP
     setError(null)
 
     if (selectedEvents.length === 0) {
-      setError('Select at least one event')
+      setError(
+        intl.formatMessage({
+          id: 'admin.settings.developers.webhookForm.selectAnEvent',
+          defaultMessage: 'Select at least one event',
+        })
+      )
       return
     }
 
@@ -62,7 +78,19 @@ export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogP
       // Show secret reveal
       setCreatedSecret(result.secret)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create webhook')
+      if (isPlanRefusal(err)) {
+        onPlanRefusal?.()
+        return
+      }
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.developers.webhookForm.createFailed',
+            defaultMessage: 'Failed to create webhook',
+          })
+        )
+      )
     }
   }
 
@@ -86,21 +114,51 @@ export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogP
       <SecretRevealDialog
         open={open}
         onOpenChange={handleClose}
-        title="Webhook Created"
-        description="Save your signing secret now. You won't be able to see it again."
-        secretLabel="Signing Secret"
+        title={intl.formatMessage({
+          id: 'admin.settings.developers.webhookForm.createdTitle',
+          defaultMessage: 'Webhook created',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.developers.webhookForm.createdDescription',
+          defaultMessage: "Save your signing secret now. You won't be able to see it again.",
+        })}
+        secretLabel={intl.formatMessage({
+          id: 'admin.settings.developers.webhookForm.signingSecret',
+          defaultMessage: 'Signing secret',
+        })}
         secretValue={createdSecret}
-        confirmLabel="I've saved my secret"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.developers.webhookForm.savedSecret',
+          defaultMessage: "I've saved my secret",
+        })}
       >
         <div className="text-xs text-muted-foreground space-y-1">
           <p>
-            <strong>Verification:</strong> Each webhook includes an{' '}
-            <code className="bg-muted px-1 rounded">X-Quackback-Signature</code> header.
+            <FormattedMessage
+              id="admin.settings.developers.webhookForm.verificationHeader"
+              defaultMessage="<b>Verification:</b> Each webhook includes an {header} header."
+              values={{
+                b: (chunks) => <strong>{chunks}</strong>,
+                header: (
+                  <code className="bg-muted px-1 rounded" dir="ltr">
+                    X-Quackback-Signature
+                  </code>
+                ),
+              }}
+            />
           </p>
           <p>
-            Compute{' '}
-            <code className="bg-muted px-1 rounded">HMAC-SHA256(timestamp.payload, secret)</code>{' '}
-            and compare with the signature.
+            <FormattedMessage
+              id="admin.settings.developers.webhookForm.verificationCompute"
+              defaultMessage="Compute {formula} and compare with the signature."
+              values={{
+                formula: (
+                  <code className="bg-muted px-1 rounded" dir="ltr">
+                    HMAC-SHA256(timestamp.payload, secret)
+                  </code>
+                ),
+              }}
+            />
           </p>
         </div>
       </SecretRevealDialog>
@@ -112,50 +170,72 @@ export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogP
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Create Webhook</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.developers.webhookForm.createTitle"
+              defaultMessage="Create webhook"
+            />
+          </DialogTitle>
           <DialogDescription>
-            Configure an endpoint to receive event notifications.
+            <FormattedMessage
+              id="admin.settings.developers.webhookForm.createDescription"
+              defaultMessage="Configure an endpoint to receive event notifications."
+            />
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit}>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="url">Endpoint URL</Label>
+              <Label htmlFor="url">
+                <FormattedMessage
+                  id="admin.settings.developers.webhookForm.endpointUrl"
+                  defaultMessage="Endpoint URL"
+                />
+              </Label>
               <Input
                 id="url"
                 type="url"
                 placeholder="https://example.com/webhook"
+                dir="ltr"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 disabled={isPending}
                 required
               />
-              <p className="text-xs text-muted-foreground">Must be HTTPS in production</p>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.developers.webhookForm.httpsInProduction"
+                  defaultMessage="Must be HTTPS in production"
+                />
+              </p>
             </div>
 
             <div className="space-y-2">
-              <Label>Events</Label>
-              <div className="space-y-2">
-                {WEBHOOK_EVENT_CONFIG.map((event) => (
-                  <label
-                    key={event.id}
-                    className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer hover:bg-muted/50 transition-colors"
-                  >
-                    <Checkbox
-                      checked={selectedEvents.includes(event.id)}
-                      onCheckedChange={() => toggleEvent(event.id)}
-                      disabled={isPending}
-                      className="mt-0.5"
-                      aria-label={`Subscribe to ${event.label} events`}
-                    />
-                    <div>
-                      <p className="text-sm font-medium">{event.label}</p>
-                      <p className="text-xs text-muted-foreground">{event.description}</p>
-                    </div>
-                  </label>
-                ))}
-              </div>
+              <Label>
+                <FormattedMessage
+                  id="admin.settings.developers.webhookForm.events"
+                  defaultMessage="Events"
+                />
+              </Label>
+              <CheckboxGroup
+                className="space-y-2"
+                items={WEBHOOK_EVENT_CONFIG.map((event) => ({
+                  value: event.id,
+                  label: webhookEventLabel(intl, event.id),
+                  description: webhookEventDescription(intl, event.id),
+                  ariaLabel: intl.formatMessage(
+                    {
+                      id: 'admin.settings.developers.webhookForm.subscribeTo',
+                      defaultMessage: 'Subscribe to {event} events',
+                    },
+                    { event: webhookEventLabel(intl, event.id) }
+                  ),
+                }))}
+                selected={selectedEvents}
+                onToggle={toggleEvent}
+                disabled={isPending}
+              />
             </div>
 
             {error && <p className="text-sm text-destructive">{error}</p>}
@@ -163,10 +243,21 @@ export function CreateWebhookDialog({ open, onOpenChange }: CreateWebhookDialogP
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={handleClose} disabled={isPending}>
-              Cancel
+              <FormattedMessage
+                id="admin.settings.developers.webhookForm.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={isPending || !url || selectedEvents.length === 0}>
-              {isPending ? 'Creating...' : 'Create Webhook'}
+              {isPending
+                ? intl.formatMessage({
+                    id: 'admin.settings.developers.webhookForm.creating',
+                    defaultMessage: 'Creating…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.developers.webhookForm.createTitle',
+                    defaultMessage: 'Create webhook',
+                  })}
             </Button>
           </DialogFooter>
         </form>

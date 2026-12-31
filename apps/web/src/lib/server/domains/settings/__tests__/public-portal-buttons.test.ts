@@ -25,28 +25,29 @@ const mockGetConfiguredIntegrationTypes = vi.fn()
 const mockListIdentityProviders = vi.fn()
 const mockGetRegisteredOidcProviderIds = vi.fn()
 
-vi.mock('@/lib/server/redis', () => ({
+vi.mock('@/lib/server/cache', () => ({
   cacheGet: vi.fn().mockResolvedValue(null),
   cacheSet: vi.fn(),
   cacheDel: vi.fn(),
-  CACHE_KEYS: { TENANT_SETTINGS: 'settings:tenant' },
+  CACHE_KEYS: { WORKSPACE_SETTINGS: 'settings:workspace' },
 }))
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     query: {
       settings: { findFirst: (...args: unknown[]) => mockFindFirst(...args) },
     },
     select: () => ({
       from: () => ({
+        where: () => Promise.resolve([]),
         limit: () => Promise.resolve([]),
         orderBy: () => Promise.resolve([]),
       }),
     }),
   },
   eq: vi.fn(),
-  settings: { id: 'id' },
-  ssoVerifiedDomain: { createdAt: 'created_at' },
 }))
 
 vi.mock('@quackback/email', () => ({
@@ -65,6 +66,9 @@ vi.mock('../identity-providers.service', async (importActual) => {
 
 vi.mock('@/lib/server/auth/registered-providers', () => ({
   getRegisteredOidcProviderIds: (...args: unknown[]) => mockGetRegisteredOidcProviderIds(...args),
+  // The settings load lists every set-up provider; registration decides here.
+  getConfiguredOidcProviderIds: async (providers: { registrationId: string }[] = []) =>
+    new Set(providers.map((p) => p.registrationId)),
 }))
 
 const { getPublicPortalConfig } = await import('../settings.service')
@@ -91,12 +95,14 @@ function provider(overrides: {
   label: string
   showButton?: boolean
   verified?: boolean
+  logoUrl?: string | null
 }) {
   return {
     registrationId: overrides.registrationId,
     label: overrides.label,
     showButton: overrides.showButton ?? false,
     enabled: true,
+    logoUrl: overrides.logoUrl ?? null,
     domains: overrides.verified
       ? [{ verifiedAt: '2026-01-01T00:00:00.000Z' }]
       : [{ verifiedAt: null }],
@@ -118,7 +124,11 @@ describe('getPublicPortalConfig — oidcProviders buttons', () => {
     mockGetRegisteredOidcProviderIds.mockResolvedValue(new Set(['custom-oidc']))
 
     const result = await getPublicPortalConfig()
-    expect(result?.oidcProviders).toContainEqual({ id: 'custom-oidc', name: 'Okta' })
+    expect(result?.oidcProviders).toContainEqual({
+      id: 'custom-oidc',
+      name: 'Okta',
+      logoUrl: null,
+    })
   })
 
   it('emits a button for a routed provider the admin opted back in via showButton', async () => {
@@ -128,7 +138,26 @@ describe('getPublicPortalConfig — oidcProviders buttons', () => {
     mockGetRegisteredOidcProviderIds.mockResolvedValue(new Set(['auth0']))
 
     const result = await getPublicPortalConfig()
-    expect(result?.oidcProviders).toContainEqual({ id: 'auth0', name: 'Auth0' })
+    expect(result?.oidcProviders).toContainEqual({ id: 'auth0', name: 'Auth0', logoUrl: null })
+  })
+
+  it('forwards the uploaded provider logo URL onto the button', async () => {
+    mockListIdentityProviders.mockResolvedValue([
+      provider({
+        registrationId: 'custom-oidc',
+        label: 'Okta',
+        showButton: true,
+        logoUrl: 'https://cdn.test/idp-logos/2026/09/okta.png',
+      }),
+    ])
+    mockGetRegisteredOidcProviderIds.mockResolvedValue(new Set(['custom-oidc']))
+
+    const result = await getPublicPortalConfig()
+    expect(result?.oidcProviders).toContainEqual({
+      id: 'custom-oidc',
+      name: 'Okta',
+      logoUrl: 'https://cdn.test/idp-logos/2026/09/okta.png',
+    })
   })
 
   it('does NOT emit a button for a routed-only provider (verified domain + showButton:false)', async () => {

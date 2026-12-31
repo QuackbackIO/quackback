@@ -2,7 +2,6 @@ import { createAuthClient } from 'better-auth/client'
 import {
   anonymousClient,
   emailOTPClient,
-  genericOAuthClient,
   magicLinkClient,
   oneTimeTokenClient,
   twoFactorClient,
@@ -32,7 +31,6 @@ export const authClient = createAuthClient({
   plugins: [
     anonymousClient(),
     emailOTPClient(),
-    genericOAuthClient(),
     magicLinkClient(),
     oneTimeTokenClient(),
     twoFactorClient({
@@ -42,12 +40,6 @@ export const authClient = createAuthClient({
     }),
   ],
 })
-
-/**
- * Sign out the current user
- * Note: Call router.invalidate() after signOut to update session
- */
-export const signOut = authClient.signOut
 
 /**
  * Check if the browser has an active session cookie.

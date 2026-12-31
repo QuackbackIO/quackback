@@ -9,7 +9,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: (...a: unknown[]) => mockAuth(...a),
 }))
-vi.mock('@/lib/server/domains/chat/chat.query', () => ({
+vi.mock('@/lib/server/domains/conversation/conversation.query', () => ({
   listConversationsForAgent: (...a: unknown[]) => mockList(...a),
 }))
 
@@ -62,8 +62,35 @@ describe('GET /api/v1/conversations', () => {
       visitorPrincipalId: 'principal_v',
     })
     expect(body.meta.pagination).toEqual({ cursor: 'conversation_1', hasMore: true })
-    // status + limit forwarded to the query
-    expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ status: 'open', limit: 10 }))
+    // status + limit forwarded to the query, scoped by the API key's actor
+    expect(mockList).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'open', limit: 10 }),
+      expect.objectContaining({ principalType: 'service' })
+    )
+  })
+
+  it('forwards the visitorPrincipalId and companyId filters', async () => {
+    mockList.mockResolvedValue({ conversations: [], hasMore: false, nextCursor: null })
+    const visitorPrincipalId = 'principal_01h455vb4pex5vsknk084sn02q'
+    const companyId = 'company_01h455vb4pex5vsknk084sn02q'
+    const res = await GET({
+      request: new Request(
+        `http://test/api/v1/conversations?visitorPrincipalId=${visitorPrincipalId}&companyId=${companyId}`
+      ),
+    })
+    expect(res.status).toBe(200)
+    expect(mockList).toHaveBeenCalledWith(
+      expect.objectContaining({ visitorPrincipalId, companyId }),
+      expect.objectContaining({ principalType: 'service' })
+    )
+  })
+
+  it.each(['visitorPrincipalId', 'companyId'])('rejects a malformed %s (400)', async (param) => {
+    const res = await GET({
+      request: new Request(`http://test/api/v1/conversations?${param}=not-a-typeid`),
+    })
+    expect(res.status).toBe(400)
+    expect(mockList).not.toHaveBeenCalled()
   })
 
   it('rejects a non-team key (403 from withApiKeyAuth)', async () => {

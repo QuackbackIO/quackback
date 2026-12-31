@@ -1,4 +1,4 @@
-import { domainToASCII } from 'node:url'
+import { domainToASCII } from '@/lib/shared/domain-to-ascii'
 import { z } from 'zod'
 
 /**
@@ -13,7 +13,7 @@ const RESERVED_SUFFIXES = ['.test', '.example', '.invalid', '.localhost']
  *
  * Rules:
  *  - Trim and strip a single trailing dot (`acme.com.` → `acme.com`).
- *  - Run through `URL.domainToASCII` so IDN labels become punycode.
+ *  - Run through `domainToASCII` so IDN labels become punycode.
  *  - Lowercase the ASCII form.
  *  - Reject single-label hostnames (must contain at least one dot).
  *  - Reject IP literals (v4 dotted-quad, v6 colons).
@@ -34,14 +34,19 @@ export function normalizeDomain(input: string | undefined | null): string | null
   // IPv4 literal — `domainToASCII` would happily echo it back, but
   // we want explicit rejection.
   if (/^\d+\.\d+\.\d+\.\d+$/.test(trimmed)) return null
-  // IPv6 literal — colons are illegal in DNS labels anyway.
-  if (trimmed.includes(':')) return null
+  // A hostname must stand on its own. The URL-based IDN conversion would
+  // otherwise discard path/query/fragment text or decode escaped input.
+  if (/[\\/:@?#%]/.test(trimmed)) return null
 
   const ascii = domainToASCII(trimmed)
   if (!ascii) return null
 
   const lower = ascii.toLowerCase()
-  if (!lower.includes('.')) return null
+  if (!lower.includes('.') || lower.length > 253) return null
+  // The URL parser canonicalizes some numeric hostnames into IPv4.
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) return null
+  if (lower.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))
+    return null
 
   for (const suffix of RESERVED_SUFFIXES) {
     if (lower === suffix.slice(1) || lower.endsWith(suffix)) return null
@@ -52,7 +57,7 @@ export function normalizeDomain(input: string | undefined | null): string | null
 
 /**
  * Extract and canonicalise the domain portion of an email address.
- * `Foo+Tag@ACME.COM.` → `acme.com`. Returns null if the input doesn't
+ * `Foo+PostTag@ACME.COM.` → `acme.com`. Returns null if the input doesn't
  * contain a single `@` or the domain part fails normalisation.
  */
 export function emailDomain(email: string | undefined | null): string | null {
@@ -67,12 +72,27 @@ export function emailDomain(email: string | undefined | null): string | null {
  * for SSO. Validates AND normalises in one step via the transformer;
  * downstream callers always see the canonical lowercase ASCII form.
  *
- * Lives here (server-only) rather than in `lib/shared/schemas/auth.ts`
- * because `normalizeDomain` depends on `node:url`, which Vite externalises
- * for browser builds. Importing the shared schemas file from a client
- * component would otherwise pull this transitive dependency into the
- * client bundle and fail at runtime.
+ * Lives here with the server's other domain rules. `normalizeDomain` itself
+ * runs in either environment (see `@/lib/shared/domain-to-ascii`), but SSO
+ * domains are only ever validated on the server.
  */
+/** The refusal code for a name that is not a domain anyone can prove. */
+export const DOMAIN_NOT_PUBLIC = 'DOMAIN_NOT_PUBLIC'
+
+/**
+ * A failed `verifiableDomain` parse as a refusal code and its English: a name
+ * that is not a public domain gets its own code, so the page words it in the
+ * teammate's language; an empty or overlong name stays `INVALID_DOMAIN`.
+ */
+export function domainRefusal(issues: readonly { code: string; message: string }[]): {
+  code: 'INVALID_DOMAIN' | typeof DOMAIN_NOT_PUBLIC
+  message: string
+} {
+  const issue = issues[0]
+  if (issue?.code === 'custom') return { code: DOMAIN_NOT_PUBLIC, message: issue.message }
+  return { code: 'INVALID_DOMAIN', message: issue?.message ?? 'Enter a domain like acme.com.' }
+}
+
 export const verifiableDomain = z
   .string()
   .min(1, 'Domain is required')

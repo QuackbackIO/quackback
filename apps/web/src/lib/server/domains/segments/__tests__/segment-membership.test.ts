@@ -4,14 +4,12 @@
  * Critical invariants asserted:
  *  1. Source-priority guard: manual > api > widget > sso > dynamic.
  *     Lower-priority sources never demote an existing higher-priority row.
- *  2. reconcileSsoMemberships preserves manual/api/widget rows even
- *     when they're absent from the desired SSO claim. The bug class
- *     codex flagged would cause silent revocation of manual access on
- *     the next login.
+ *  2. reconcileWidgetMemberships preserves manual/api/sso rows even
+ *     when they're absent from the JWT segments claim.
  *  3. removeMember deletes regardless of source — admin "remove" is
  *     authoritative (not subject to the source-priority guard).
  *  4. Audit events fire when an actor is supplied, are skipped when
- *     null (system-driven calls like SSO reconcile).
+ *     null (system-driven calls like the widget reconcile).
  *  5. segmentIdsForPrincipal returns the empty set for null/unseen.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -94,7 +92,7 @@ vi.mock('@/lib/server/db', () => {
         values: vi.fn((row: Row | Row[]) => {
           // Two consumers of values():
           //   a) bare insert (no upsert): legacy path the old addMember
-          //      used + reconcileSsoMemberships still uses for its delete.
+          //      used.
           //   b) values(...).onConflictDoUpdate({...}): the new addMember
           //      upsert. Apply priority semantics in JS to mirror the
           //      SQL setWhere predicate.
@@ -123,20 +121,21 @@ vi.mock('@/lib/server/db', () => {
               // with a setWhere: rows are returned when the INSERT fired
               // OR when the UPDATE matched the setWhere. The phantom-audit
               // fix relies on returning() length to detect real changes.
-              const runUpsert = (): typeof state.rows => {
+              // `inserted` mirrors the service's xmax = 0 projection.
+              const runUpsert = (): Array<Row & { inserted: boolean }> => {
                 const existing = state.rows.find(
                   (r) =>
                     r.principalId === incoming.principalId && r.segmentId === incoming.segmentId
                 )
                 if (!existing) {
                   state.rows.push(incoming)
-                  return [incoming]
+                  return [{ ...incoming, inserted: true }]
                 }
                 const newPriority = MOCK_PRIORITY[String(conflict.set.addedBy)]
                 const existingPriority = MOCK_PRIORITY[existing.addedBy]
                 if (newPriority > existingPriority) {
                   existing.addedBy = String(conflict.set.addedBy)
-                  return [existing]
+                  return [{ ...existing, inserted: false }]
                 }
                 return [] // no-op (preserves stickier source)
               }
@@ -161,8 +160,16 @@ vi.mock('@/lib/server/db', () => {
         })),
       })),
       delete: vi.fn(() => ({
-        where: vi.fn(async (pred: Condition) => {
+        // Awaitable as is, or with `.returning()` for the deleted rows.
+        where: vi.fn((pred: Condition) => {
+          const deleted = state.rows.filter((r) => matchCondition(r, pred))
           state.rows = state.rows.filter((r) => !matchCondition(r, pred))
+          return {
+            returning: async () => deleted,
+            then(onFulfilled: (v: void) => void) {
+              return Promise.resolve().then(onFulfilled)
+            },
+          }
         }),
       })),
     },
@@ -173,13 +180,11 @@ vi.mock('@/lib/server/db', () => {
     },
     eq: vi.fn((col: ColumnRef, val: string): Condition => ({ kind: 'eq', col: col.__col, val })),
     and: vi.fn((...conditions: Condition[]): Condition => ({ kind: 'and', conditions })),
-    inArray: vi.fn(
-      (col: ColumnRef, vals: readonly string[]): Condition => ({
-        kind: 'in',
-        col: col.__col,
-        vals,
-      })
-    ),
+    inArray: vi.fn((col: ColumnRef, vals: readonly string[]): Condition => ({
+      kind: 'in',
+      col: col.__col,
+      vals,
+    })),
     sql: Object.assign(
       vi.fn((parts: TemplateStringsArray, ..._values: unknown[]) => ({
         kind: 'sql',
@@ -199,12 +204,14 @@ vi.mock('@/lib/server/audit/log', () => ({
 import {
   addMember,
   removeMember,
-  reconcileSsoMemberships,
   reconcileWidgetMemberships,
   segmentIdsForPrincipal,
   type MembershipSource,
 } from '../segment-membership.service'
+import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
 import type { PrincipalId, SegmentId } from '@quackback/ids'
+import { db } from '@/lib/server/db'
+import { runWithLogContext } from '@/lib/server/log-context'
 
 const P1 = 'p1' as PrincipalId
 const P2 = 'p2' as PrincipalId
@@ -305,6 +312,12 @@ describe('removeMember — removes regardless of source', () => {
     expect(state.auditEvents.find((e) => e.event === 'segment.member.removed')).toBeTruthy()
   })
 
+  it('says whether a row was removed', async () => {
+    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'api' })
+    await expect(removeMember({ principalId: P1, segmentId: S1, actor: null })).resolves.toBe(true)
+    await expect(removeMember({ principalId: P1, segmentId: S1, actor: null })).resolves.toBe(false)
+  })
+
   it('is a no-op when the row does not exist (no error, still audits)', async () => {
     await removeMember({ principalId: P1, segmentId: S1, actor: ACTOR_ADMIN })
     expect(state.rows).toEqual([])
@@ -333,99 +346,11 @@ describe('removeMember — removes regardless of source', () => {
 })
 
 // ----------------------------------------------------------------------
-// reconcileSsoMemberships — the codex-flagged bug class
-// ----------------------------------------------------------------------
-
-describe('reconcileSsoMemberships — preserves stickier sources', () => {
-  it('does NOT delete manual rows when claim drops them', async () => {
-    // The classic codex-flagged failure mode.
-    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'manual' })
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [] })
-    expect(state.rows).toEqual([{ principalId: P1, segmentId: S1, addedBy: 'manual' }])
-  })
-
-  it('does NOT delete api/widget rows when claim drops them', async () => {
-    state.rows.push(
-      { principalId: P1, segmentId: S1, addedBy: 'api' },
-      { principalId: P1, segmentId: S2, addedBy: 'widget' }
-    )
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [] })
-    expect(state.rows).toHaveLength(2)
-  })
-
-  it('deletes sso rows that are no longer in the claim', async () => {
-    state.rows.push(
-      { principalId: P1, segmentId: S1, addedBy: 'sso' },
-      { principalId: P1, segmentId: S2, addedBy: 'sso' }
-    )
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [S1] })
-    expect(state.rows).toEqual([{ principalId: P1, segmentId: S1, addedBy: 'sso' }])
-  })
-
-  it('adds new sso memberships from the claim', async () => {
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [S1, S2] })
-    expect(state.rows).toEqual([
-      { principalId: P1, segmentId: S1, addedBy: 'sso' },
-      { principalId: P1, segmentId: S2, addedBy: 'sso' },
-    ])
-  })
-
-  it('manual + same segment in claim → manual stays (priority guard)', async () => {
-    // Regression for the codex P2 finding: an SSO claim for a segment the
-    // user already belongs to manually MUST NOT downgrade the row to 'sso'
-    // (which would make it deletable on the next reconcile).
-    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'manual' })
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [S1] })
-    expect(state.rows[0].addedBy).toBe('manual')
-  })
-
-  it('round-trip: manual stays through full add → drop → re-add cycle', async () => {
-    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'manual' })
-    // Login 1: claim includes S1.
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [S1] })
-    expect(state.rows[0].addedBy).toBe('manual')
-    // Login 2: claim no longer includes S1. Without the priority guard,
-    // login 1 would have downgraded to 'sso' and this delete would succeed.
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [] })
-    expect(state.rows).toEqual([{ principalId: P1, segmentId: S1, addedBy: 'manual' }])
-  })
-
-  it('does not cross-pollinate principals', async () => {
-    state.rows.push(
-      { principalId: P1, segmentId: S1, addedBy: 'sso' },
-      { principalId: P2, segmentId: S1, addedBy: 'sso' }
-    )
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [] })
-    // P2's memberships are untouched.
-    expect(state.rows).toEqual([{ principalId: P2, segmentId: S1, addedBy: 'sso' }])
-  })
-
-  it('combination: manual + sso adds + sso drops', async () => {
-    state.rows.push(
-      { principalId: P1, segmentId: S1, addedBy: 'manual' },
-      { principalId: P1, segmentId: S2, addedBy: 'sso' },
-      { principalId: P1, segmentId: S3, addedBy: 'widget' }
-    )
-    // Claim: S1 (manual will stay), S2 (sso stays, already there), S3 not
-    // in claim (widget stays). The sso row S2 stays; widget S3 stays.
-    await reconcileSsoMemberships({ principalId: P1, desiredSegmentIds: [S1, S2] })
-    const sorted = [...state.rows].sort((a, b) => a.segmentId.localeCompare(b.segmentId))
-    expect(sorted).toEqual([
-      { principalId: P1, segmentId: S1, addedBy: 'manual' },
-      { principalId: P1, segmentId: S2, addedBy: 'sso' },
-      { principalId: P1, segmentId: S3, addedBy: 'widget' },
-    ])
-  })
-})
-
-// ----------------------------------------------------------------------
-// reconcileWidgetMemberships — mirrors the SSO reconcile contract on the
-// widget side. Before this helper existed, /api/widget/identify only
+// reconcileWidgetMemberships. Before this helper existed, /api/widget/identify only
 // added members from the JWT segments claim with no removal path — a
 // canceled customer kept their `enterprise` membership forever and
-// retained private-portal access through allowedSegmentIds. This guard
-// is the same shape as the SSO one: only addedBy='widget' rows are
-// touched; manual / sso / api stay sticky.
+// retained private-portal access through allowedSegmentIds. Only
+// addedBy='widget' rows are touched; manual / sso / api stay sticky.
 // ----------------------------------------------------------------------
 
 describe('reconcileWidgetMemberships — preserves stickier sources', () => {
@@ -517,6 +442,63 @@ describe('segmentIdsForPrincipal', () => {
   })
 })
 
+// Every policy decision in a request builds its actor from the caller's
+// segments (policyActorFromAuth), and an admin page runs several.
+describe('segmentIdsForPrincipal within a request', () => {
+  let request = 0
+  const inRequest = <T>(fn: () => Promise<T>) =>
+    runWithLogContext({ request_id: `req_segments_${++request}` }, fn)
+  const selects = () => vi.mocked(db.select).mock.calls.length
+
+  it("reads a principal's segments once per request", async () => {
+    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'manual' })
+    const before = selects()
+
+    const [a, b, other] = await inRequest(async () => {
+      const [a, b] = await Promise.all([segmentIdsForPrincipal(P1), segmentIdsForPrincipal(P1)])
+      return [a, b, await segmentIdsForPrincipal(P2)]
+    })
+
+    expect([...a]).toEqual([S1])
+    expect([...b]).toEqual([S1])
+    expect(other.size).toBe(0)
+    expect(selects() - before).toBe(2)
+  })
+
+  it('never carries segments into another request', async () => {
+    state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'manual' })
+    await inRequest(() => segmentIdsForPrincipal(P1))
+    state.rows.push({ principalId: P1, segmentId: S2, addedBy: 'manual' })
+
+    const later = await inRequest(() => segmentIdsForPrincipal(P1))
+
+    expect([...later].sort()).toEqual([S1, S2])
+  })
+
+  it('reads them afresh after a membership write in the same request', async () => {
+    const seen = await inRequest(async () => {
+      const read = async () => [...(await segmentIdsForPrincipal(P1))]
+      const seen = [await read()]
+      await addMember({ principalId: P1, segmentId: S1, source: 'manual', actor: ACTOR_NULL })
+      seen.push(await read())
+      await removeMember({ principalId: P1, segmentId: S1, actor: ACTOR_NULL })
+      seen.push(await read())
+      await reconcileWidgetMemberships({ principalId: P1, desiredSegmentIds: [S3] })
+      seen.push(await read())
+      await reconcileWidgetMemberships({ principalId: P1, desiredSegmentIds: [] })
+      seen.push(await read())
+      // Writers elsewhere (segment deletion, dynamic evaluation, principal
+      // merges) forget them the same way.
+      state.rows.push({ principalId: P1, segmentId: S1, addedBy: 'dynamic' })
+      forgetRequestSegmentIds()
+      seen.push(await read())
+      return seen
+    })
+
+    expect(seen).toEqual([[], [S1], [], [S3], [], [S1]])
+  })
+})
+
 // ----------------------------------------------------------------------
 // addMember — atomic upsert (TOCTOU resistance)
 // ----------------------------------------------------------------------
@@ -560,10 +542,8 @@ describe('addMember — atomic upsert prevents source-priority races', () => {
 
   it('does NOT use the legacy SELECT-then-INSERT-or-UPDATE pattern', async () => {
     // Sanity: the new code should never go through the bare db.update
-    // path that the old addMember used. Removal still uses db.delete
-    // and SSO reconcile still uses bare insert (for new rows) +
-    // db.delete (for dropped rows) — verify addMember itself stays
-    // on the atomic upsert.
+    // path that the old addMember used. Removal still uses db.delete;
+    // verify addMember itself stays on the atomic upsert.
     await addMember({
       principalId: P1,
       segmentId: S1,

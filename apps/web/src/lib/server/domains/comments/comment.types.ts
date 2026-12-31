@@ -2,9 +2,11 @@
  * Input/Output types for CommentService operations
  */
 
-import type { PostId, CommentId, BoardId, PrincipalId, StatusId } from '@quackback/ids'
+import type { PostId, PostCommentId, BoardId, PrincipalId, PostStatusId } from '@quackback/ids'
 import type { CommentStatusChange } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import type { ConversationAttachment as StoredAttachment } from '@/lib/server/db'
+import type { ConversationAttachment as ClientAttachment } from '@/lib/shared/conversation/types'
 
 /**
  * Input for creating a new comment
@@ -16,13 +18,18 @@ export interface CreateCommentInput {
    * `content` when omitted so API clients posting raw markdown still get the
    * fast read path. */
   contentJson?: TiptapContent | null
-  parentId?: CommentId | null
+  parentId?: PostCommentId | null
   /** Optional status change to apply atomically with the comment */
-  statusId?: StatusId | null
+  statusId?: PostStatusId | null
   /** Whether this comment is only visible to team members */
   isPrivate?: boolean
   /** Override creation timestamp (admin-only, for imports) */
   createdAt?: Date
+  /**
+   * Files the comment carries, by the id their upload returned
+   * (`files.attach.ts`). At most 10.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
 }
 
 /**
@@ -38,16 +45,18 @@ export interface UpdateCommentInput {
  */
 export interface CreateCommentResult {
   comment: {
-    id: CommentId
+    id: PostCommentId
     postId: PostId
     content: string
-    parentId: CommentId | null
+    parentId: PostCommentId | null
     principalId: PrincipalId
     isTeamMember: boolean
     isPrivate: boolean
     createdAt: Date
-    statusChangeFromId: StatusId | null
-    statusChangeToId: StatusId | null
+    statusChangeFromId: PostStatusId | null
+    statusChangeToId: PostStatusId | null
+    /** As stored: a client gets them through `commentForClient` or the API shape. */
+    attachments: StoredAttachment[] | null
   }
   post: {
     id: PostId
@@ -72,9 +81,9 @@ export interface CommentReactionCount {
  * Comment with nested replies (threaded structure)
  */
 export interface CommentThread {
-  id: CommentId
+  id: PostCommentId
   postId: PostId
-  parentId: CommentId | null
+  parentId: PostCommentId | null
   principalId: PrincipalId
   authorName: string | null
   content: string
@@ -84,6 +93,8 @@ export interface CommentThread {
   createdAt: Date
   avatarUrl?: string | null
   statusChange?: CommentStatusChange | null
+  /** The comment's files, each read through its stable link. */
+  attachments: ClientAttachment[]
   replies: CommentThread[]
   reactions: CommentReactionCount[]
 }
@@ -104,10 +115,10 @@ export interface ReactionResult {
  */
 export interface CommentContext {
   comment: {
-    id: CommentId
+    id: PostCommentId
     postId: PostId
     content: string
-    parentId: CommentId | null
+    parentId: PostCommentId | null
     principalId: PrincipalId
     createdAt: Date
   }

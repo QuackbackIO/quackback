@@ -9,17 +9,30 @@
   "exports": {
     ".": "./src/index.ts",
     "./templates": "./src/templates/index.ts",
-    "./anon": "./src/anon.ts"
+    "./anon": "./src/anon.ts",
+    "./message-id": "./src/message-id.ts",
+    "./named-address": "./src/named-address.ts",
+    "./idempotency": "./src/idempotency.ts",
+    "./preview": "./src/preview.ts",
+    "./provider": "./src/provider.ts",
+    "./purposes": "./src/purposes.ts",
+    "./recipient": "./src/recipient.ts",
+    "./sender": "./src/sender.ts",
+    "./samples": "./src/samples.ts",
+    "./ses": "./src/ses.ts",
+    "./ses-identity": "./src/ses-identity.ts",
+    "./ses-tenant": "./src/ses-tenant.ts",
+    "./subject": "./src/subject.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1176.0",
     "@quackback/logger": "workspace:*",
-    "@react-email/components": "^1.0.11",
-    "nodemailer": "^9.0.1",
-    "react": "^19.2.4",
-    "resend": "^6.10.0"
+    "@react-email/components": "^1.0.12",
+    "nodemailer": "^10.6.1",
+    "react": "^19.3.0",
+    "resend": "^6.39.0"
   },
   "devDependencies": {
-    "@types/nodemailer": "^8.0.1",
-    "@types/react": "^19.2.14"
+    "@types/react": "^19.3.0"
   }
 }

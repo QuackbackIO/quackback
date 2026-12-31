@@ -1,174 +1,268 @@
-import { useMemo, useState, useTransition } from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { MegaphoneIcon } from '@heroicons/react/24/solid'
-import type { JSONContent } from '@tiptap/react'
-import { BackLink } from '@/components/ui/back-link'
-import { PageHeader } from '@/components/shared/page-header'
-import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
-import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
-import { RichTextEditor } from '@/components/ui/rich-text-editor'
-import { PortalWelcomeCard } from '@/components/public/feedback/portal-welcome-card'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { lazy, memo, Suspense, useMemo } from 'react'
+import { z } from 'zod'
+import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { useQueryClient, useSuspenseQuery, type QueryClient } from '@tanstack/react-query'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { settingsQueries } from '@/lib/client/queries/settings'
-import { useUpdatePortalConfig } from '@/lib/client/mutations/settings'
-import { useImageUpload } from '@/lib/client/hooks/use-image-upload'
-import { DEFAULT_PORTAL_CONFIG, PORTAL_WELCOME_CARD_TITLE_MAX } from '@/lib/shared/types/settings'
-import type {
-  PortalConfig,
-  PortalWelcomeCard as PortalWelcomeCardData,
-} from '@/lib/shared/types/settings'
-import type { TiptapContent } from '@/lib/shared/db-types'
-import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
+import { readBatch } from '@/lib/client/queries/read-batch'
+import { adminPageHead } from '@/lib/client/admin-head'
+import {
+  useCloudEnabled,
+  useHasPermission,
+  useSectionDomainsCloud,
+  useSessionContext,
+  useWorkspaceSettings,
+} from '@/lib/client/hooks/use-root-context'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
+import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
+import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature-notice-body'
+import { PortalSummaryCard } from '@/components/admin/settings/portal-customise/summary-card'
+import { SETTINGS_PAGES, settingsPageTitle } from '@/lib/shared/settings-pages'
+import { portalGatedTypes } from '@/lib/shared/portal-customise/gated-types'
+import {
+  PORTAL_SETTINGS_PATH,
+  PORTAL_TABS,
+  portalTabsFor,
+  resolvePortalTab,
+  type PortalTab,
+} from '@/lib/shared/portal-settings-tabs'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
-export const Route = createFileRoute('/admin/settings/portal')({
-  loader: async ({ context }) => {
-    const { requireWorkspaceRole } = await import('@/lib/server/functions/workspace-utils')
-    await requireWorkspaceRole({ data: { allowedRoles: ['admin'] } })
-
-    const { queryClient } = context
-    await queryClient.ensureQueryData(settingsQueries.portalConfig())
-    return {}
-  },
-  component: PortalSettingsPage,
+/**
+ * Two tabs, in the `?tab=` pattern of the other settings pages:
+ *  - `design`          a summary of the portal's live look, tabs and welcome message
+ *                      (settings.branding), which leads to Customise to change them
+ *  - `custom-domains`  each section's domain (settings.custom_domain), saved from its
+ *                      own dialog. Its code and reads load only when it opens.
+ */
+const searchSchema = z.object({
+  tab: z.enum(PORTAL_TABS).optional(),
 })
 
-function PortalSettingsPage() {
-  const router = useRouter()
-  const updatePortalConfig = useUpdatePortalConfig()
-  const portalConfigQuery = useSuspenseQuery(settingsQueries.portalConfig())
-  const config = portalConfigQuery.data as PortalConfig
+const loadCustomDomainsTab = () => import('@/components/admin/settings/portal-custom-domains-tab')
+const PortalCustomDomainsTab = lazy(loadCustomDomainsTab)
 
-  // Initialise once from the loader-warmed query and treat local state as
-  // authoritative until the user explicitly clicks Save. The mutation hook
-  // invalidates the portalConfig query so the cache reflects the saved value
-  // on the next visit; the live form fields are intentionally not re-synced.
-  const [enabled, setEnabled] = useState(config.welcomeCard?.enabled ?? false)
-  const [title, setTitle] = useState(
-    config.welcomeCard?.title ?? DEFAULT_PORTAL_CONFIG.welcomeCard!.title
+/** The Custom domains tab's code and reads, fetched together when it opens. */
+async function warmCustomDomainsTab(queryClient: QueryClient, cloud: boolean) {
+  const [{ portalCustomDomainsQueries }] = await Promise.all([
+    import('@/lib/client/queries/portal-custom-domains'),
+    loadCustomDomainsTab(),
+  ])
+  await queryClient.ensureQueryData(portalCustomDomainsQueries.tab(cloud))
+}
+
+/**
+ * The same, read ahead when the pointer or focus reaches the tab. A tab switch
+ * keeps the page's route match, so the router reads nothing ahead of it; this
+ * does, and the tab then opens on data already in hand. A failed read waits
+ * for the tab, which shows it.
+ */
+function readCustomDomainsTabAhead(queryClient: QueryClient, cloud: boolean) {
+  void Promise.all([
+    import('@/lib/client/queries/portal-custom-domains'),
+    loadCustomDomainsTab(),
+  ]).then(([{ portalCustomDomainsQueries }]) =>
+    queryClient.prefetchQuery(portalCustomDomainsQueries.tab(cloud))
   )
-  const [body, setBody] = useState<TiptapContent>(
-    config.welcomeCard?.body ?? DEFAULT_PORTAL_CONFIG.welcomeCard!.body
-  )
-  const [saving, setSaving] = useState(false)
-  const [isPending, startTransition] = useTransition()
-  const { upload: uploadImage } = useImageUpload({ prefix: 'portal-welcome' })
+}
 
-  const isBusy = saving || isPending
+export const Route = createFileRoute('/admin/settings/portal')({
+  head: adminPageHead('Portal settings'),
+  validateSearch: searchSchema,
+  loader: async ({ context, location }) => {
+    // Each tab opens to its own permission, which non-admin team roles lack.
+    // Gate the page instead of letting managers land on a shell full of 403s.
+    assertSettingsPageAccess(context.permissions, '/admin/settings/portal')
+    const tabs = portalTabsFor(context.permissions)
+    const tab = resolvePortalTab((location.search as { tab?: PortalTab }).tab, tabs)
 
-  async function handleSave() {
-    setSaving(true)
-    try {
-      await updatePortalConfig.mutateAsync({ welcomeCard: { enabled, title, body } })
-      startTransition(() => router.invalidate())
-    } finally {
-      setSaving(false)
+    const { ensureBillingCatalogue } = await import('@/lib/client/queries/billing')
+    const ensure = readBatch(context.queryClient)
+    await Promise.all([
+      // Everything the Design summary shows, and Customise publishes, takes
+      // settings.branding (the tabs and welcome message too, decision Q2).
+      ...(tabs.includes('design')
+        ? [
+            ensure(
+              settingsQueries.portalSummary(portalGatedTypes(context.settings, context.session))
+            ),
+          ]
+        : []),
+      tab === 'custom-domains'
+        ? warmCustomDomainsTab(context.queryClient, !!context.sectionDomainsCloud)
+        : null,
+      ensureBillingCatalogue(context.queryClient, context.billingEnabled),
+    ])
+    return {
+      tabs,
+      ...(await seedAdminAreas(context.personLocale, 'adminPortalSettings', 'adminDomainSettings')),
     }
-  }
+  },
+  component: PortalSettingsRoute,
+})
 
-  const previewCard = useMemo<PortalWelcomeCardData>(
-    () => ({ enabled: true, title, body }),
-    [title, body]
+function PortalSettingsRoute() {
+  const { tabs } = Route.useLoaderData()
+  const search = Route.useSearch()
+  const tab = resolvePortalTab(search.tab, tabs)
+  if (tabs.includes('design')) return <PortalPage tab={tab} tabs={tabs} />
+  // settings.custom_domain alone: the Custom domains tab is the page.
+  return (
+    <SettingsPage page="/admin/settings/portal">
+      <PortalTabBar tab={tab} tabs={tabs} />
+      <PlanFeatureNotice feature="customDomain" />
+      <CustomDomainsPanel />
+    </SettingsPage>
   )
-  const isPreviewEmpty = !title.trim() && isEmptyTiptapDoc(body)
+}
+
+/**
+ * The tab bar, shown when the viewer has both tabs. A tab the viewer lacks the
+ * permission for is not there at all.
+ */
+const PortalTabBar = memo(function PortalTabBar({
+  tab,
+  tabs,
+}: {
+  tab: PortalTab
+  tabs: readonly PortalTab[]
+}) {
+  const intl = useIntl()
+  const queryClient = useQueryClient()
+  const cloud = useSectionDomainsCloud()
+  if (tabs.length < 2) return null
+  const readAhead = () => readCustomDomainsTabAhead(queryClient, cloud)
+  // Links drawn with the tab slots, like a module's tabs, not <Tabs> as other settings pages use: on this page <Tabs> added 1.5 KB of HTML (over the ceiling), 3 KB of JS and a chunk.
+  return (
+    <nav
+      aria-label={settingsPageTitle(
+        intl,
+        PORTAL_SETTINGS_PATH,
+        SETTINGS_PAGES[PORTAL_SETTINGS_PATH].label
+      )}
+      data-slot="tabs-list"
+      data-variant="line"
+      className="scrollbar-none relative flex items-center overflow-x-auto"
+    >
+      {tabs.map((value) => (
+        <Link
+          key={value}
+          to={PORTAL_SETTINGS_PATH}
+          // Design is the default, so its link carries no tab.
+          search={value === 'design' ? {} : { tab: value }}
+          replace
+          data-slot="tabs-trigger"
+          data-variant="line"
+          data-active={value === tab ? '' : undefined}
+          aria-current={value === tab ? 'page' : undefined}
+          className="inline-flex shrink-0 items-center text-sm whitespace-nowrap transition-colors"
+          {...(value === 'custom-domains' && value !== tab
+            ? { onMouseEnter: readAhead, onFocus: readAhead, onTouchStart: readAhead }
+            : {})}
+        >
+          <FormattedMessage
+            id="admin.settings.portal.page.tab"
+            defaultMessage="{tab, select, design {Design} other {Custom domains}}"
+            values={{ tab: value }}
+          />
+        </Link>
+      ))}
+    </nav>
+  )
+})
+
+/** The Custom domains tab, its code and reads loaded when it opens. */
+function CustomDomainsPanel() {
+  const cloud = useSectionDomainsCloud()
+  return (
+    <Suspense fallback={null}>
+      <PortalCustomDomainsTab cloud={cloud} />
+    </Suspense>
+  )
+}
+
+function PortalPage({ tab, tabs }: { tab: PortalTab; tabs: readonly PortalTab[] }) {
+  return (
+    <SettingsPage page="/admin/settings/portal" width={tab === 'design' ? 'wide' : 'form'}>
+      <PortalTabBar tab={tab} tabs={tabs} />
+      <PlanFeatureNotice feature={tab === 'design' ? 'customCss' : 'customDomain'} />
+      {tab === 'design' ? <DesignSummary /> : <CustomDomainsPanel />}
+    </SettingsPage>
+  )
+}
+
+/** What is live, with the one way into Customise. No drafts are kept here. */
+function DesignSummary() {
+  const intl = useIntl()
+  const settings = useWorkspaceSettings()
+  const session = useSessionContext()
+  const canManageHelpCenter = useHasPermission(PERMISSIONS.HELP_CENTER_MANAGE)
+
+  const gatedTypes = useMemo(() => portalGatedTypes(settings, session), [settings, session])
+
+  const { data: summary } = useSuspenseQuery(settingsQueries.portalSummary(gatedTypes))
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="lg:hidden">
-        <BackLink to="/admin/settings">Settings</BackLink>
-      </div>
-      <PageHeader
-        icon={MegaphoneIcon}
-        title="Portal"
-        description="Customize how the public portal greets visitors"
-      />
-
-      <SettingsCard
-        title="Welcome card"
-        description="Show a customizable message above the post list on your portal home"
-      >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between rounded-lg border border-border/50 p-4">
-            <div>
-              <Label htmlFor="welcome-enabled" className="text-sm font-medium cursor-pointer">
-                Enable welcome card
-              </Label>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Shown at the top of the portal home page above the post list
-              </p>
-            </div>
-            <Switch
-              id="welcome-enabled"
-              checked={enabled}
-              onCheckedChange={setEnabled}
-              aria-label="Enable welcome card"
+    <div className="space-y-4">
+      <PortalSummaryCard summary={summary} />
+      <SettingsCard flush>
+        <SettingsList>
+          <SettingsListRow
+            title={intl.formatMessage({
+              id: 'admin.settings.portal.page.workspaceName',
+              defaultMessage: 'Workspace name',
+            })}
+            meta={settings?.name}
+            to="/admin/settings/general"
+            trailing={
+              <span className="text-[13px] text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.portal.page.general"
+                  defaultMessage="General"
+                />
+              </span>
+            }
+          />
+          {canManageHelpCenter ? (
+            <SettingsListRow
+              title={intl.formatMessage({
+                id: 'admin.settings.portal.page.helpCenterDomainAnd',
+                defaultMessage: 'Help Center domain',
+              })}
+              to="/admin/settings/help-center"
+              search={{ tab: 'domain' }}
+              trailing={
+                <span className="text-[13px] text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.portal.page.helpCenter"
+                    defaultMessage="Help Center"
+                  />
+                </span>
+              }
             />
-          </div>
-
-          {/* Title and message stay editable when the card is disabled so
-              admins can draft the next announcement without it going live
-              the moment they flip the switch on. */}
-          <div className="space-y-1.5">
-            <Label htmlFor="welcome-title" className="text-sm font-medium">
-              Title
-            </Label>
-            <Input
-              id="welcome-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Share your product feedback!"
-              maxLength={PORTAL_WELCOME_CARD_TITLE_MAX}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Message</Label>
-            <RichTextEditor
-              value={body}
-              onChange={(json: JSONContent) => setBody(json as TiptapContent)}
-              placeholder="Tell visitors what kind of feedback you'd love to hear…"
-              minHeight="160px"
-              features={{
-                headings: true,
-                images: true,
-                codeBlocks: true,
-                taskLists: true,
-                blockquotes: true,
-                tables: true,
-                dividers: true,
-                bubbleMenu: true,
-                slashMenu: true,
-                embeds: true,
-                quackbackEmbeds: true,
-              }}
-              onImageUpload={uploadImage}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Preview</p>
-            <div className="rounded-lg border border-dashed border-border/60 bg-background/50 p-4">
-              {isPreviewEmpty ? (
-                <p className="text-xs text-muted-foreground italic">
-                  Add a title or message to see the welcome card preview
-                </p>
-              ) : (
-                <PortalWelcomeCard welcomeCard={previewCard} />
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <InlineSpinner visible={isBusy} />
-            <Button onClick={handleSave} disabled={isBusy}>
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
+          ) : null}
+        </SettingsList>
       </SettingsCard>
     </div>
+  )
+}
+
+/**
+ * The paused notice. The plan billing check lives in this route rather than a
+ * shared module, so without plan billing the page loads no extra chunk.
+ */
+const PlanFeatureNoticeBody = lazy(
+  () => import('@/components/admin/settings/plan-feature-notice-body')
+)
+
+function PlanFeatureNotice({ feature }: { feature: PlanNoticeFeature }) {
+  if (!useCloudEnabled()) return null
+  return (
+    <Suspense fallback={null}>
+      <PlanFeatureNoticeBody feature={feature} />
+    </Suspense>
   )
 }

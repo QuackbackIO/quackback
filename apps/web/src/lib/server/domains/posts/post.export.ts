@@ -1,23 +1,11 @@
 /**
  * Post Export Queries
  *
- * Handles exporting posts to CSV and retrieving feedback source metadata.
+ * Handles exporting posts to CSV.
  */
 
-import {
-  db,
-  posts,
-  postStatuses,
-  feedbackSuggestions,
-  rawFeedbackItems,
-  eq,
-  and,
-  inArray,
-  desc,
-  sql,
-  isNull,
-} from '@/lib/server/db'
-import { type PostId, type BoardId } from '@quackback/ids'
+import { db, boards, posts, postStatuses, and, eq, inArray, desc, isNull } from '@/lib/server/db'
+import { type BoardId } from '@quackback/ids'
 import type { PostForExport } from './post.types'
 import { realEmail } from '@/lib/shared/anonymous-email'
 
@@ -28,14 +16,14 @@ import { realEmail } from '@/lib/shared/anonymous-email'
  * @returns Result containing posts for export or an error
  */
 export async function listPostsForExport(boardId: BoardId | undefined): Promise<PostForExport[]> {
-  // Get board IDs - either specific board or all boards
-  const allBoardIds = boardId
-    ? [boardId]
-    : (
-        await db.query.boards.findMany({
-          columns: { id: true },
-        })
-      ).map((b) => b.id)
+  // Live board IDs: the one asked for, or every board. A deleted board's
+  // posts are never exported.
+  const allBoardIds = (
+    await db.query.boards.findMany({
+      columns: { id: true },
+      where: and(boardId ? eq(boards.id, boardId) : undefined, isNull(boards.deletedAt)),
+    })
+  ).map((b) => b.id)
 
   if (allBoardIds.length === 0) {
     return []
@@ -96,68 +84,22 @@ export async function listPostsForExport(boardId: BoardId | undefined): Promise<
   const statusMap = new Map(statusDetails.map((s) => [s.id, { name: s.name, color: s.color }]))
 
   // Transform to export format
-  return rawPosts.map(
-    (post): PostForExport => ({
-      id: post.id,
-      title: post.title,
-      content: post.content,
-      statusId: post.statusId,
-      voteCount: post.voteCount,
-      authorName: post.author?.displayName ?? null,
-      authorEmail: realEmail(post.author?.user?.email),
-      createdAt: post.createdAt,
-      updatedAt: post.updatedAt,
-      board: {
-        id: post.board.id,
-        name: post.board.name,
-        slug: post.board.slug,
-      },
-      tags: post.tags.map((pt) => pt.tag),
-      statusDetails: post.statusId ? statusMap.get(post.statusId) : undefined,
-    })
-  )
-}
-
-export interface PostFeedbackSource {
-  sourceType: string
-  authorName: string | null
-  quote: string
-  externalUrl: string | null
-  createdAt: Date
-}
-
-/**
- * Get the feedback source for a post, if it was created from a feedback suggestion.
- * Returns the original quote, source type (e.g. "slack"), and author info.
- */
-export async function getPostFeedbackSource(postId: PostId): Promise<PostFeedbackSource | null> {
-  const row = await db
-    .select({
-      sourceType: rawFeedbackItems.sourceType,
-      authorName: sql<string | null>`${rawFeedbackItems.author}->>'name'`,
-      quote: sql<string>`${rawFeedbackItems.content}->>'text'`,
-      externalUrl: rawFeedbackItems.externalUrl,
-      createdAt: rawFeedbackItems.sourceCreatedAt,
-    })
-    .from(feedbackSuggestions)
-    .innerJoin(rawFeedbackItems, eq(rawFeedbackItems.id, feedbackSuggestions.rawFeedbackItemId))
-    .where(
-      and(
-        eq(feedbackSuggestions.resultPostId, postId),
-        eq(feedbackSuggestions.status, 'accepted'),
-        eq(feedbackSuggestions.suggestionType, 'create_post')
-      )
-    )
-    .limit(1)
-    .then((rows) => rows[0] ?? null)
-
-  if (!row) return null
-
-  return {
-    sourceType: row.sourceType,
-    authorName: row.authorName,
-    quote: row.quote,
-    externalUrl: row.externalUrl,
-    createdAt: row.createdAt,
-  }
+  return rawPosts.map((post): PostForExport => ({
+    id: post.id,
+    title: post.title,
+    content: post.content,
+    statusId: post.statusId,
+    voteCount: post.voteCount,
+    authorName: post.author?.displayName ?? null,
+    authorEmail: realEmail(post.author?.user?.email),
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+    board: {
+      id: post.board.id,
+      name: post.board.name,
+      slug: post.board.slug,
+    },
+    tags: post.tags.map((pt) => pt.tag),
+    statusDetails: post.statusId ? statusMap.get(post.statusId) : undefined,
+  }))
 }

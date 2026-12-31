@@ -4,11 +4,13 @@
  * Enable/disable inbound webhook status sync and update status mappings.
  */
 
+import type { StatusRule } from '@/lib/shared/status-rules'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   enableStatusSyncFn,
   disableStatusSyncFn,
-  updateStatusMappingsFn,
+  updateStatusRulesFn,
+  updateTicketStatusMappingsFn,
 } from '@/lib/server/functions/status-sync'
 
 export function useEnableStatusSync() {
@@ -33,11 +35,24 @@ export function useDisableStatusSync() {
   })
 }
 
-export function useUpdateStatusMappings() {
+export function useUpdateStatusRules() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { integrationId: string; statusMappings: Record<string, string | null> }) =>
-      updateStatusMappingsFn({ data: input }),
+    mutationFn: (input: { integrationId: string; rules: StatusRule[] }) =>
+      updateStatusRulesFn({ data: input }),
+    onSuccess: (result) => {
+      if (result.ok) return queryClient.invalidateQueries({ queryKey: ['admin', 'integrations'] })
+    },
+  })
+}
+
+export function useUpdateTicketStatusMappings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: {
+      integrationId: string
+      ticketStatusMappings: Record<string, string | null>
+    }) => updateTicketStatusMappingsFn({ data: input }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'integrations'] })
     },

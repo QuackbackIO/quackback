@@ -15,6 +15,7 @@ type AnyHandler = (args: { data: Record<string, unknown> }) => Promise<unknown>
 const publicPostsHandlers: AnyHandler[] = []
 
 vi.mock('@tanstack/react-start', () => ({
+  createServerOnlyFn: <T>(fn: T) => fn,
   createServerFn: () => {
     const chain = {
       validator() {
@@ -45,6 +46,16 @@ vi.mock('../portal-access', () => ({
 
 const mockListPublicPosts = vi.fn()
 
+// The portal feed's first page also counts the filter panel; not under test here.
+vi.mock('@/lib/server/domains/posts/post.public.facets', () => ({
+  countPublicPostFacetsOrNull: vi
+    .fn()
+    .mockResolvedValue({ statuses: {}, boards: {}, tags: {}, total: 0, views: null }),
+}))
+// Settles a search's word mode with a probe query; a pass-through here.
+vi.mock('@/lib/server/domains/posts/post.public.search', () => ({
+  withPublicSearchMode: async <T>(params: T) => ({ ...params, searchMode: 'all' }),
+}))
 vi.mock('@/lib/server/domains/posts/post.public', () => ({
   listPublicPosts: (...args: unknown[]) => mockListPublicPosts(...args),
   getAllUserVotedPostIds: vi.fn(),
@@ -56,7 +67,15 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({
   getOptionalAuth: vi.fn(),
   requireAuth: vi.fn(),
   hasAuthCredentials: vi.fn().mockReturnValue(false),
-  policyActorFromAuth: vi.fn(),
+  // The gate now consults can(actor, ...) — resolve to an anonymous-shaped
+  // actor so the permission read has something real to look at.
+  policyActorFromAuth: vi.fn().mockResolvedValue({
+    principalId: null,
+    role: null,
+    principalType: 'anonymous',
+    segmentIds: new Set(),
+    permissions: new Set(),
+  }),
 }))
 
 vi.mock('@/lib/server/functions/workspace', () => ({ getSettings: vi.fn() }))
@@ -99,7 +118,7 @@ const POSTS_RESULT = {
       id: 'post_secret1',
       title: 'Private roadmap idea',
       content: 'sensitive',
-      statusId: 'status_1',
+      statusId: 'post_status_1',
       voteCount: 9,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       commentCount: 2,
@@ -109,7 +128,7 @@ const POSTS_RESULT = {
       board: { id: 'board_1', name: 'Roadmap', slug: 'roadmap' },
     },
   ],
-  total: -1,
+  total: undefined,
   hasMore: false,
 }
 

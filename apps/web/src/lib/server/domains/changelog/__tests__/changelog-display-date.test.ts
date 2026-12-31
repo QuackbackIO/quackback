@@ -4,11 +4,16 @@ import { ValidationError } from '@/lib/shared/errors'
 
 const mockEntryFindFirst = vi.fn()
 const mockUpdateSet = vi.fn()
-const mockUpdateWhere = vi.fn()
 const mockChangelogEntryPostsFindMany = vi.fn()
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
+    // Runs the callback on the same mock, as a transaction would on its client.
+    async transaction(fn: (tx: unknown) => unknown) {
+      return fn(this)
+    },
     query: {
       changelogEntries: {
         findFirst: (...args: unknown[]) => mockEntryFindFirst(...args),
@@ -16,22 +21,18 @@ vi.mock('@/lib/server/db', () => ({
       changelogEntryPosts: {
         findMany: (...args: unknown[]) => mockChangelogEntryPostsFindMany(...args),
       },
+      changelogEntryCategories: { findMany: vi.fn().mockResolvedValue([]) },
       principal: { findFirst: vi.fn().mockResolvedValue(null) },
       postStatuses: { findFirst: vi.fn().mockResolvedValue(null) },
     },
     update: () => ({
       set: (values: unknown) => {
         mockUpdateSet(values)
-        return { where: (...args: unknown[]) => mockUpdateWhere(...args) }
+        return { where: () => ({ returning: async () => [{ notifiedAt: null }] }) }
       },
     }),
     delete: () => ({ where: vi.fn().mockResolvedValue(undefined) }),
   },
-  changelogEntries: { id: 'id', publishedAt: 'published_at', deletedAt: 'deleted_at' },
-  changelogEntryPosts: { changelogEntryId: 'changelog_entry_id', postId: 'post_id' },
-  posts: { id: 'posts.id' },
-  principal: { id: 'principal.id' },
-  postStatuses: { id: 'postStatuses.id' },
   eq: vi.fn(),
   and: vi.fn(),
   isNull: vi.fn(),
@@ -110,6 +111,38 @@ describe('displayDate', () => {
     mockEntryFindFirst.mockResolvedValueOnce(baseEntry()).mockResolvedValueOnce(baseEntry())
 
     await updateChangelog(ENTRY_ID, { displayDate: sameDay })
+
+    expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ displayDate: null }))
+  })
+
+  it('CHG-A-19 rejects a display date on a draft or scheduled entry', async () => {
+    const { updateChangelog } = await import('../changelog.service')
+    const past = new Date('2024-01-15T09:00:00Z')
+
+    mockEntryFindFirst.mockResolvedValueOnce(baseEntry({ publishedAt: null }))
+    await expect(updateChangelog(ENTRY_ID, { displayDate: past })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Display date can only be set on published changelog entries',
+    })
+
+    mockEntryFindFirst.mockResolvedValueOnce(
+      baseEntry({ publishedAt: new Date(Date.now() + 86_400_000) })
+    )
+    await expect(updateChangelog(ENTRY_ID, { displayDate: past })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Display date can only be set on published changelog entries',
+    })
+    expect(mockUpdateSet).not.toHaveBeenCalled()
+  })
+  it('CHG-A-19 clears a stale display date on a draft entry with null', async () => {
+    const { updateChangelog } = await import('../changelog.service')
+    const stale = new Date('2024-01-15T09:00:00Z')
+
+    mockEntryFindFirst
+      .mockResolvedValueOnce(baseEntry({ publishedAt: null, displayDate: stale }))
+      .mockResolvedValueOnce(baseEntry({ publishedAt: null, displayDate: null }))
+
+    await updateChangelog(ENTRY_ID, { displayDate: null })
 
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ displayDate: null }))
   })

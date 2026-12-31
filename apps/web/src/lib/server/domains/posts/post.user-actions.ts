@@ -9,17 +9,16 @@ import {
   db,
   posts,
   boards,
-  comments,
   postEditHistory,
+  postStatuses,
+  principal,
   eq,
-  and,
-  sql,
-  isNull,
   type Post,
+  type Transaction,
 } from '@/lib/server/db'
 import { type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
-import { isTeamMember } from '@/lib/shared/roles'
+import { isTeamMember, Role } from '@/lib/shared/roles'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import {
   dispatchPostDeleted,
@@ -28,7 +27,21 @@ import {
 } from '@/lib/server/events/dispatch'
 import { DEFAULT_PORTAL_CONFIG, type PortalConfig } from '@/lib/server/domains/settings'
 import type { UserEditPostInput } from './post.types'
+import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
+import {
+  attachFilesToPost,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
+import { authorWindow } from './post.author-window'
+import { announceAuthorEdit } from './post.author-edit-announce'
+import { contentHoldReason } from '@/lib/server/content/content-holds'
+import { recordAuditEvent } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
+import { recalculateCanonicalVoteCount } from './post.merge-ids'
 
 const log = logger.child({ component: 'post-user-actions' })
 
@@ -57,33 +70,79 @@ async function getPortalConfig(): Promise<PortalConfig> {
       ...DEFAULT_PORTAL_CONFIG.features,
       ...(config?.features ?? {}),
     },
+    moderationDefault: {
+      ...DEFAULT_PORTAL_CONFIG.moderationDefault,
+      ...(config?.moderationDefault ?? {}),
+    },
   }
 }
 
-async function hasCommentsFromOthers(
-  postId: PostId,
-  authorPrincipalId: PrincipalId | null | undefined
-): Promise<boolean> {
-  if (!authorPrincipalId) return false
-
-  const otherComment = await db.query.comments.findFirst({
-    where: and(
-      eq(comments.postId, postId),
-      sql`${comments.principalId} != ${authorPrincipalId}`,
-      isNull(comments.deletedAt)
-    ),
-  })
-
-  return !!otherComment
+/**
+ * Who may `action` the post, refused as a typed error: not a deleted post, a
+ * team member always, otherwise only its author and only within the author's
+ * window (post.author-window.ts). `executor` runs the window's reads on the
+ * caller's transaction.
+ */
+async function assertMayChange(
+  action: 'edit' | 'delete',
+  post: Post,
+  onDefaultStatus: boolean,
+  actor: { principalId: PrincipalId; role: Role },
+  config: PortalConfig,
+  executor: Transaction | typeof db = db
+): Promise<void> {
+  const code = action === 'edit' ? 'EDIT_NOT_ALLOWED' : 'DELETE_NOT_ALLOWED'
+  if (post.deletedAt) {
+    throw new ForbiddenError(
+      code,
+      action === 'edit' ? 'Cannot edit a deleted post' : 'Post has already been deleted'
+    )
+  }
+  if (isTeamMember(actor.role)) return
+  if (post.principalId !== actor.principalId) {
+    throw new ForbiddenError(code, `You can only ${action} your own posts`)
+  }
+  const result = await authorWindow(
+    action,
+    {
+      id: post.id as PostId,
+      statusId: post.statusId,
+      onDefaultStatus,
+      canonicalPostId: post.canonicalPostId as PostId | null,
+      principalId: post.principalId as PrincipalId | null,
+    },
+    config,
+    executor
+  )
+  if (!result.allowed) throw new ForbiddenError(code, result.reason ?? 'Not allowed')
 }
 
-async function getCommentCount(postId: PostId): Promise<number> {
-  const result = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(comments)
-    .where(and(eq(comments.postId, postId), isNull(comments.deletedAt)))
-
-  return result[0]?.count ?? 0
+/**
+ * Lock the post row for the rest of `tx` and check again, on what is now
+ * there, that `actor` may `action` it. Anything the team does to the post
+ * meanwhile (a status change, a reply, which bumps the comment count, a merge)
+ * writes this row, so it waits for the lock and the decision cannot go stale
+ * between the check and the write.
+ */
+async function lockAndCheck(
+  tx: Transaction,
+  postId: PostId,
+  action: 'edit' | 'delete',
+  actor: { principalId: PrincipalId; role: Role },
+  config: PortalConfig
+): Promise<Post> {
+  const [locked] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+  if (!locked) throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  let onDefaultStatus = !locked.statusId
+  if (locked.statusId) {
+    const [status] = await tx
+      .select({ isDefault: postStatuses.isDefault })
+      .from(postStatuses)
+      .where(eq(postStatuses.id, locked.statusId))
+    onDefaultStatus = status?.isDefault === true
+  }
+  await assertMayChange(action, locked, onDefaultStatus, actor, config, tx)
+  return locked
 }
 
 // ============================================================================
@@ -102,12 +161,9 @@ async function getCommentCount(postId: PostId): Promise<number> {
 export async function userEditPost(
   postId: PostId,
   input: UserEditPostInput,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user' }
+  actor: { principalId: PrincipalId; role: Role }
 ): Promise<Post> {
-  log.info(
-    { post_id: postId, principal_id: actor.principalId, role: actor.role },
-    'user edit post'
-  )
+  log.info({ post_id: postId, principal_id: actor.principalId, role: actor.role }, 'user edit post')
   // Validate input first (no DB needed)
   if (!input.title?.trim()) {
     throw new ValidationError('VALIDATION_ERROR', 'Title is required')
@@ -132,70 +188,131 @@ export async function userEditPost(
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
   }
 
-  // Check if post is deleted
-  if (existingPost.deletedAt) {
-    throw new ForbiddenError('EDIT_NOT_ALLOWED', 'Cannot edit a deleted post')
-  }
+  // A first check, so a refused edit copies no images. It is checked again
+  // under the row lock below, since copying images can take seconds.
+  await assertMayChange(
+    'edit',
+    existingPost,
+    !existingPost.statusId || existingPost.postStatus?.isDefault === true,
+    actor,
+    config
+  )
 
-  // Team members (admin, member) can always edit - skip further checks
-  if (!isTeamMember(actor.role)) {
-    // Must be the author
-    if (existingPost.principalId !== actor.principalId) {
-      throw new ForbiddenError('EDIT_NOT_ALLOWED', 'You can only edit your own posts')
+  const authorIsTeam = isTeamMember(actor.role)
+  // The author takes files in, inline or attached: only their own uploads.
+  const sender = { principalId: actor.principalId, canAttachAnyFile: false }
+  // Uploaded files the body shows are copied into content storage; any it
+  // can't keep refuse the edit. Those the post already named pass through.
+  const promoted = await promoteInlineFiles(
+    input.contentJson ?? markdownToTiptapJson(input.content.trim()),
+    {
+      contentType: 'post',
+      sender,
+      previous: existingPost.contentJson,
     }
+  )
+  const nextJson = promoted.content
+  // The files the post will carry: the set sent, or the ones it has. An image or video
+  // among them is held as an inline one is.
+  const attachesImage =
+    !authorIsTeam &&
+    !!config.moderationDefault?.holdImages &&
+    (input.attachments
+      ? await namesHeldMediaFile(input.attachments)
+      : carriesHeldMediaFile(existingPost.attachments))
+  const holdReason = authorIsTeam
+    ? null
+    : contentHoldReason(
+        config.moderationDefault,
+        nextJson,
+        `${input.title.trim()}\n${input.content.trim()}`,
+        attachesImage
+      )
 
-    // Check engagement restrictions for regular users
-    if (!config.features.allowEditAfterEngagement) {
-      // Status is default if no statusId or the status has isDefault=true
-      const isDefault = !existingPost.statusId || existingPost.postStatus?.isDefault === true
-      if (!isDefault) {
-        throw new ForbiddenError(
-          'EDIT_NOT_ALLOWED',
-          'Cannot edit posts that have been reviewed by the team'
-        )
-      }
-      if (existingPost.voteCount > 0) {
-        throw new ForbiddenError('EDIT_NOT_ALLOWED', 'Cannot edit posts that have received votes')
-      }
-      // Check for comments from others
-      const hasOtherComments = await hasCommentsFromOthers(postId, actor.principalId)
-      if (hasOtherComments) {
-        throw new ForbiddenError(
-          'EDIT_NOT_ALLOWED',
-          'Cannot edit posts that have comments from other users'
-        )
-      }
-    }
-  }
+  // Store the document the edit describes, with external images copied in, as
+  // creating a post does. The markdown follows the stored document.
+  const contentJson = await rehostExternalImages(nextJson, {
+    contentType: 'post',
+    principalId: existingPost.principalId,
+  })
 
-  // Record edit history if enabled
-  if (config.features.showPublicEditHistory) {
-    await db.insert(postEditHistory).values({
-      postId: postId,
-      editorPrincipalId: actor.principalId,
-      previousTitle: existingPost.title,
-      previousContent: existingPost.content,
-      previousContentJson: existingPost.contentJson,
+  // Files are checked and copied last, once nothing else can refuse the edit,
+  // and before the transaction: a copy is a storage call.
+  // A refused file deletes the inline copies made above.
+  const preparedAttachments = input.attachments
+    ? await prepareAttachments(input.attachments, sender, { postId }).catch(async (err) => {
+        await promoted.discard()
+        throw err
+      })
+    : null
+
+  // A refused edit (the recheck under the lock) deletes the copies made above.
+  const { before, updatedPost, rehold } = await promoted.run(() =>
+    db
+      .transaction(async (tx) => {
+        const locked = await lockAndCheck(tx, postId, 'edit', actor, config)
+        const rehold = Boolean(holdReason && locked.moderationState === 'published')
+
+        // Record edit history if enabled
+        if (config.features.showPublicEditHistory) {
+          await tx.insert(postEditHistory).values({
+            postId: postId,
+            editorPrincipalId: actor.principalId,
+            previousTitle: locked.title,
+            previousContent: locked.content,
+            previousContentJson: locked.contentJson,
+          })
+        }
+
+        const [updated] = await tx
+          .update(posts)
+          .set({
+            title: input.title.trim(),
+            content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
+            contentJson,
+            // New words may be in another language; post translation names it again.
+            contentLanguage: null,
+            updatedAt: new Date(),
+            ...(rehold ? { moderationState: 'pending' as const } : {}),
+          })
+          .where(eq(posts.id, postId))
+          .returning()
+        if (!updated) {
+          throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+        }
+        if (!preparedAttachments) return { before: locked, updatedPost: updated, rehold }
+        const attachments = await attachFilesToPost(tx, preparedAttachments, postId)
+        return {
+          before: locked,
+          updatedPost: { ...updated, attachments: attachments.length > 0 ? attachments : null },
+          rehold,
+        }
+      })
+      .catch(async (err) => {
+        await preparedAttachments?.discard()
+        throw err
+      })
+  )
+
+  if (rehold) {
+    await recordAuditEvent({
+      event: 'post.moderation.held',
+      actor: { role: actor.role, type: 'user' },
+      target: { type: 'post', id: postId },
+      after: { moderationState: 'pending' },
+      metadata: { reason: holdReason, previouslyPublished: true },
     })
   }
 
-  // Update the post
-  const [updatedPost] = await db
-    .update(posts)
-    .set({
-      title: input.title.trim(),
-      content: input.content.trim(),
-      contentJson: input.contentJson,
-      updatedAt: new Date(),
-    })
-    .where(eq(posts.id, postId))
-    .returning()
-
-  if (!updatedPost) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  // Tell integrations and newly mentioned people, as a team edit does, but
+  // only for a post others can see. A held post (new, or re-held by this
+  // edit) announces itself when it is approved (announcePublishedPost).
+  if (updatedPost.moderationState === 'published') {
+    await announceAuthorEdit(updatedPost, before, actor)
   }
 
-  // Regenerate embedding (and cascade to merge check) after user edit
+  // Name its language on the worker; regenerate its embedding (and merge check)
+  await import('./post-language.queue').then((m) => m.queuePostLanguageNaming(postId))
   import('@/lib/server/domains/embeddings/embedding.service')
     .then(({ generatePostEmbedding }) =>
       generatePostEmbedding(postId, updatedPost.title, updatedPost.content)
@@ -214,7 +331,8 @@ export async function userEditPost(
  */
 export async function softDeletePost(
   postId: PostId,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user'; userId?: UserId }
+  actor: { principalId: PrincipalId; role: Role; userId?: UserId },
+  beforeDelete?: (tx: import('@/lib/server/db').Transaction) => Promise<void>
 ): Promise<void> {
   log.info(
     { post_id: postId, principal_id: actor.principalId, role: actor.role },
@@ -233,54 +351,56 @@ export async function softDeletePost(
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
   }
 
-  // Check if post is already deleted
-  if (existingPost.deletedAt) {
-    throw new ForbiddenError('DELETE_NOT_ALLOWED', 'Post has already been deleted')
-  }
-
-  // Team members (admin, member) can always delete - skip further checks
-  if (!isTeamMember(actor.role)) {
-    // Must be the author
-    if (existingPost.principalId !== actor.principalId) {
-      throw new ForbiddenError('DELETE_NOT_ALLOWED', 'You can only delete your own posts')
+  // Capture selected syncs in the same commit as deletion. A deleted
+  // canonical releases its merged duplicates in the same commit: the inbox
+  // hides every merged post, so left merged into a deleted post they would
+  // vanish. Each released post gets back its own votes and comments. Who may
+  // delete is decided under the post row lock, in the same transaction.
+  const { updatedPost, released } = await db.transaction(async (tx) => {
+    await lockAndCheck(tx, postId, 'delete', actor, config)
+    if (beforeDelete) await beforeDelete(tx)
+    const [updated] = await tx
+      .update(posts)
+      .set({ deletedAt: new Date(), deletedByPrincipalId: actor.principalId })
+      .where(eq(posts.id, postId))
+      .returning()
+    if (!updated) return { updatedPost: undefined, released: [] }
+    const releasedRows = await tx
+      .update(posts)
+      .set({
+        canonicalPostId: null,
+        mergedAt: null,
+        mergedByPrincipalId: null,
+        mergeCheckedAt: null,
+      })
+      .where(eq(posts.canonicalPostId, postId))
+      .returning({ id: posts.id })
+    for (const row of releasedRows) {
+      await recalculateCanonicalVoteCount(row.id as PostId, undefined, tx)
     }
-
-    // Check engagement restrictions for regular users
-    if (!config.features.allowDeleteAfterEngagement) {
-      // Status is default if no statusId or the status has isDefault=true
-      const isDefault = !existingPost.statusId || existingPost.postStatus?.isDefault === true
-      if (!isDefault) {
-        throw new ForbiddenError(
-          'DELETE_NOT_ALLOWED',
-          'Cannot delete posts that have been reviewed by the team'
-        )
-      }
-      if (existingPost.voteCount > 0) {
-        throw new ForbiddenError(
-          'DELETE_NOT_ALLOWED',
-          'Cannot delete posts that have received votes'
-        )
-      }
-      // Check for any comments
-      const commentCount = await getCommentCount(postId)
-      if (commentCount > 0) {
-        throw new ForbiddenError('DELETE_NOT_ALLOWED', 'Cannot delete posts that have comments')
-      }
+    // The canonical no longer carries their votes and comments, so a later
+    // restore shows only its own.
+    if (releasedRows.length > 0) {
+      await recalculateCanonicalVoteCount(postId, undefined, tx)
     }
-  }
-
-  // Set deletedAt and deletedByPrincipalId
-  const [updatedPost] = await db
-    .update(posts)
-    .set({
-      deletedAt: new Date(),
-      deletedByPrincipalId: actor.principalId,
-    })
-    .where(eq(posts.id, postId))
-    .returning()
+    return { updatedPost: updated, released: releasedRows.map((r) => r.id as PostId) }
+  })
 
   if (!updatedPost) {
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  }
+
+  for (const releasedId of released) {
+    createActivity({
+      postId: releasedId,
+      principalId: actor.principalId,
+      type: 'post.unmerged',
+      metadata: { otherPostId: postId, otherPostTitle: existingPost.title },
+    })
+  }
+
+  if (existingPost.canonicalPostId) {
+    await recalculateCanonicalVoteCount(existingPost.canonicalPostId as PostId)
   }
 
   createActivity({
@@ -289,13 +409,28 @@ export async function softDeletePost(
     type: 'post.deleted',
   })
 
-  // Dispatch post.deleted event for webhooks and integrations
-  const board = await db.query.boards.findFirst({
-    where: eq(boards.id, existingPost.boardId),
-    columns: { slug: true },
-  })
+  // Dispatch post.deleted event for webhooks and integrations. The deleter is
+  // read from their principal, since REST and MCP callers pass only its id,
+  // so the event can say who deleted the post (deletedBy).
+  const [board, deleter] = await Promise.all([
+    db.query.boards.findFirst({
+      where: eq(boards.id, existingPost.boardId),
+      columns: { slug: true },
+    }),
+    db.query.principal.findFirst({
+      where: eq(principal.id, actor.principalId),
+      columns: { userId: true, displayName: true },
+      with: { user: { columns: { name: true, email: true } } },
+    }),
+  ])
   if (board) {
-    dispatchPostDeleted(buildEventActor({ principalId: actor.principalId, userId: actor.userId }), {
+    const eventActor = buildEventActor({
+      principalId: actor.principalId,
+      userId: actor.userId ?? deleter?.userId ?? undefined,
+      email: deleter?.user?.email ?? undefined,
+      displayName: deleter?.displayName ?? deleter?.user?.name ?? undefined,
+    })
+    dispatchPostDeleted(eventActor, {
       id: postId,
       title: existingPost.title,
       boardId: existingPost.boardId,
@@ -349,6 +484,10 @@ export async function restorePost(
 
   if (!restoredPost) {
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  }
+
+  if (restoredPost.canonicalPostId) {
+    await recalculateCanonicalVoteCount(restoredPost.canonicalPostId as PostId)
   }
 
   createActivity({

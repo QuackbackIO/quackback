@@ -2,19 +2,29 @@
  * Webhook hook handler.
  * Delivers events to external HTTP endpoints with HMAC signing.
  *
- * Retries and failure counting are handled by BullMQ in process.ts.
+ * The events queue handles retries and counts permanent endpoint failures.
  * This handler only resets failureCount on success.
  */
 
-import crypto from 'crypto'
-import dns from 'dns/promises'
 import type { HookHandler, HookResult, HookRunContext } from '../hook-types'
 import type { EventData } from '../types'
 import type { WebhookTarget, WebhookConfig } from '../integrations/webhook/constants'
 import type { WebhookId } from '@quackback/ids'
-import { isRetryableError } from '../hook-utils'
-import { claimHookDelivery } from '../hook-idempotency'
+import { safeFetch, SsrfError, TimeoutError } from '@/lib/server/content/ssrf-guard'
+import { isRetryableError, webhookEventData } from '../hook-utils'
+import {
+  claimHookDelivery,
+  hookDeliveryReceipt,
+  completeHookDelivery,
+  failHookDelivery,
+  releaseHookDelivery,
+} from '../hook-idempotency'
+import { EVENTS_LEASE_MS, RetryAfterError } from '@/lib/server/jobs/definitions'
+import { db, webhooks, events, eq } from '@/lib/server/db'
+import { decryptWebhookSecret } from '@/lib/server/domains/webhooks/encryption'
+import { webhookSignatureHeaders } from '@/lib/server/domains/webhooks/signing'
 import { logger } from '@/lib/server/logger'
+import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 
 export type { WebhookTarget, WebhookConfig }
 
@@ -24,66 +34,25 @@ const TIMEOUT_MS = 5_000 // 5s timeout for single attempt
 const USER_AGENT = 'Quackback-Webhook/1.0 (+https://quackback.io)'
 
 /**
- * Private IP ranges that should be blocked (SSRF protection).
- * Checked at delivery time to prevent DNS rebinding attacks.
+ * Delivery is at-least-once: receivers deduplicate on the event id. A send
+ * claim that is still 'processing' after the events lease belongs to a worker
+ * that lost the job (it crashed or stalled mid-send), so the next attempt
+ * takes it over and sends again rather than guessing the outcome.
  */
-const PRIVATE_IP_RANGES = [
-  /^127\./, // Loopback
-  /^10\./, // Class A private
-  /^172\.(1[6-9]|2[0-9]|3[01])\./, // Class B private
-  /^192\.168\./, // Class C private
-  /^169\.254\./, // Link-local
-  /^0\./, // "This" network
-  /^::1$/, // IPv6 loopback
-  /^f[cd]00:/i, // IPv6 private (fc00::/7 = fc00::/8 + fd00::/8)
-  /^fe80:/i, // IPv6 link-local
-  /^::ffff:(127\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|169\.254\.)/, // IPv4-mapped IPv6
-]
+export const WEBHOOK_CLAIM_STALE_MS = EVENTS_LEASE_MS
 
-/**
- * Check if an IP address is private/internal.
- */
-function isPrivateIP(ip: string): boolean {
-  return PRIVATE_IP_RANGES.some((pattern) => pattern.test(ip))
+/** Another attempt holds a recent send claim. Retry once it goes stale. */
+export class WebhookSendInFlight extends RetryAfterError {
+  constructor(retryAfterMs: number) {
+    super('Webhook send still in flight on another attempt', retryAfterMs)
+    this.name = 'WebhookSendInFlight'
+  }
 }
 
-/**
- * Resolve hostname and verify it doesn't point to a private IP.
- * Returns the resolved IP to use for the actual request (prevents TOCTOU/DNS rebinding).
- */
-async function resolveAndValidateIP(
-  hostname: string
-): Promise<{ valid: boolean; ip?: string; error?: string }> {
-  try {
-    // Prefer IPv4 for broader compatibility
-    const addresses = await dns.resolve4(hostname).catch(() => [])
-
-    if (addresses.length === 0) {
-      // Try IPv6 if no IPv4
-      const addresses6 = await dns.resolve6(hostname).catch(() => [])
-      if (addresses6.length === 0) {
-        return { valid: false, error: 'Could not resolve hostname' }
-      }
-      // Check IPv6 addresses
-      for (const ip of addresses6) {
-        if (isPrivateIP(ip)) {
-          return { valid: false, error: `DNS resolves to private IP: ${ip}` }
-        }
-      }
-      return { valid: true, ip: `[${addresses6[0]}]` } // IPv6 needs brackets in URL
-    }
-
-    // Check IPv4 addresses
-    for (const ip of addresses) {
-      if (isPrivateIP(ip)) {
-        return { valid: false, error: `DNS resolves to private IP: ${ip}` }
-      }
-    }
-
-    return { valid: true, ip: addresses[0] }
-  } catch (error) {
-    return { valid: false, error: `DNS resolution failed: ${error}` }
-  }
+const PREVIOUSLY_FAILED: HookResult = {
+  success: false,
+  shouldRetry: false,
+  error: 'Webhook delivery previously failed',
 }
 
 export const webhookHook: HookHandler = {
@@ -93,88 +62,173 @@ export const webhookHook: HookHandler = {
     config: unknown,
     ctx?: HookRunContext
   ): Promise<HookResult> {
-    const { url } = target as WebhookTarget
-    const { secret, webhookId } = config as WebhookConfig
+    const { webhookId } = config as WebhookConfig
 
-    // Idempotency: if BullMQ is re-running this job after a worker crash,
-    // skip the delivery — the previous attempt already POSTed (and the
-    // remote saw it). Without this, customers see duplicate webhook
-    // deliveries on every rolling restart that interrupts a worker.
-    const claimed = await claimHookDelivery(ctx?.jobId, 'webhook')
-    if (!claimed) {
-      log.debug({ job_id: ctx?.jobId, url }, 'skipping duplicate delivery')
+    // Paused after the plan limits grace on a plan without webhooks. The event
+    // is dropped, not held: success ends the job without a retry, and the
+    // endpoint, its secret and its failure count are left as they are.
+    if (await isFeaturePaused('webhooks')) {
+      log.info(
+        { event_type: event.type, webhook_id: webhookId },
+        'webhooks paused on this plan; event dropped'
+      )
       return { success: true }
+    }
+
+    // A confirmed send survives losing the queue acknowledgement, even
+    // if the endpoint was edited or removed between attempts.
+    const jobId = ctx?.jobId
+    const prior = jobId ? await hookDeliveryReceipt(jobId) : undefined
+    if (prior?.outcome === 'completed') return { success: true }
+
+    // Delivery-time re-validation (mirrors the app-webhook hook): the
+    // enqueue-time snapshot — including the queued target URL — is superseded
+    // by the live row, so a webhook disabled, soft-deleted, or re-pointed
+    // between enqueue and delivery (or during retries) is honored.
+    // The signing secret also never travels in the job payload (it would
+    // otherwise sit in plaintext in the job row for the job's lifetime) — it's
+    // loaded and decrypted here, right before it's needed.
+    let secret: string
+    let url: string
+    try {
+      const row = await db.query.webhooks.findFirst({
+        where: eq(webhooks.id, webhookId),
+        columns: { secret: true, url: true, status: true, deletedAt: true },
+        // Older workers may have queued a delivery before checking the
+        // subscription cutoff. Legacy events without an outbox row still pass.
+        extras: (hook, { sql }) => ({
+          predatesHook: sql<boolean>`exists (
+            select 1 from ${events} e
+            where e.event_id = ${event.id}
+              and coalesce((e.context->>'writtenAt')::timestamptz, e.occurred_at) < ${hook.createdAt}
+          )`.as('predates_hook'),
+        }),
+      })
+      if (row?.predatesHook) return { success: true }
+      if (prior?.outcome === 'failed') return PREVIOUSLY_FAILED
+      if (!row || row.status !== 'active' || row.deletedAt !== null) {
+        // Deleted or disabled after this delivery was enqueued — a retry
+        // can't make it deliverable again.
+        log.warn({ webhook_id: webhookId }, 'webhook no longer deliverable, skipping')
+        return { success: false, error: 'Webhook not deliverable', shouldRetry: false }
+      }
+      secret = decryptWebhookSecret(row.secret)
+      url = row.url
+    } catch (error) {
+      log.error({ err: error, webhook_id: webhookId }, 'failed to load webhook secret')
+      return { success: false, error: 'Failed to load webhook secret', shouldRetry: true }
     }
 
     log.debug({ event_type: event.type, url }, 'processing webhook')
 
-    // SSRF protection: Resolve and validate IP at delivery time
-    // Note: We validate the IP but use the original hostname for the request
-    // to ensure TLS certificates match. The TOCTOU window is minimal in practice.
-    const parsedUrl = new URL(url)
-    const ipCheck = await resolveAndValidateIP(parsedUrl.hostname)
-    if (!ipCheck.valid) {
-      log.error({ url, reason: ipCheck.error }, 'ssrf blocked')
-      return { success: false, error: ipCheck.error, shouldRetry: false }
-    }
-
     // Build payload
     const payload = JSON.stringify({
-      id: `evt_${crypto.randomUUID().replace(/-/g, '')}`,
+      // Stable across BullMQ attempts so receivers can also deduplicate the
+      // narrow crash-after-POST-before-ack window.
+      id: event.id,
       type: event.type,
       createdAt: event.timestamp,
-      data: event.data,
+      data: webhookEventData(event),
     })
-
-    // Create HMAC signature
-    const timestamp = Math.floor(Date.now() / 1000)
-    const signaturePayload = `${timestamp}.${payload}`
-    const signature = crypto.createHmac('sha256', secret).update(signaturePayload).digest('hex')
 
     const headers = {
       'Content-Type': 'application/json',
       'User-Agent': USER_AGENT,
-      'X-Quackback-Signature': `sha256=${signature}`,
-      'X-Quackback-Timestamp': String(timestamp),
+      ...webhookSignatureHeaders(secret, payload),
       'X-Quackback-Event': event.type,
     }
 
+    // Claim just before sending, so a crash while preparing leaves no claim
+    // behind. On the final attempt any earlier claim is taken over: one
+    // duplicate is better than dropping the event.
+    const staleAfterMs = ctx?.finalAttempt ? 0 : WEBHOOK_CLAIM_STALE_MS
+    if (!(await claimHookDelivery(jobId, 'webhook', staleAfterMs))) {
+      const held = jobId ? await hookDeliveryReceipt(jobId) : undefined
+      if (held?.outcome === 'completed') return { success: true }
+      if (held?.outcome === 'failed') return PREVIOUSLY_FAILED
+      if (held?.outcome === 'processing') {
+        throw new WebhookSendInFlight(Math.max(1_000, WEBHOOK_CLAIM_STALE_MS - held.ageMs + 1_000))
+      }
+      // The other attempt released its claim after a retryable failure.
+      return {
+        success: false,
+        error: 'Webhook send released by another attempt',
+        shouldRetry: true,
+      }
+    }
+    let response: Response
     try {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS)
-
-      const response = await fetch(url, {
+      // safeFetch is the single SSRF chokepoint: it validates the host, then
+      // pins the connection to the validated IP (no second DNS resolution),
+      // closing the TOCTOU the bare fetch left open, and never follows a
+      // redirect. Replaces this handler's own divergent private-IP guard.
+      response = await safeFetch(url, {
         method: 'POST',
         headers,
         body: payload,
-        signal: controller.signal,
-        redirect: 'error', // Prevent SSRF via redirects to internal IPs
+        timeoutMs: TIMEOUT_MS,
+        // Only takes effect for the e2e suite's own sink, behind the harness gate.
+        allowE2eWebhookSink: true,
       })
-
-      clearTimeout(timeoutId)
-
-      if (response.ok) {
-        log.info({ event_type: event.type, url }, 'webhook delivered')
-        await updateWebhookSuccess(webhookId)
-        return { success: true }
+    } catch (error) {
+      // An SSRF-blocked target (private/internal IP, bad scheme) never becomes
+      // valid on retry — fail permanently, as the old pre-check did.
+      if (error instanceof SsrfError) {
+        log.error({ url, reason: error.message }, 'ssrf blocked')
+        await settleClaim(jobId, false)
+        return { success: false, error: error.message, shouldRetry: false }
+      }
+      // A timeout is transient — retry.
+      if (error instanceof TimeoutError) {
+        log.warn({ url }, 'webhook delivery timed out')
+        await settleClaim(jobId, true)
+        return { success: false, error: 'Request timeout', shouldRetry: true }
       }
 
-      // Non-2xx response
+      const errorMsg = error instanceof Error ? error.message : 'Unknown error'
+      log.error({ err: error, url }, 'webhook delivery failed')
+      const retryable = isRetryableError(error)
+      await settleClaim(jobId, retryable)
+      return { success: false, error: errorMsg, shouldRetry: retryable }
+    }
+    if (!response.ok) {
       const error = `HTTP ${response.status}`
       log.warn({ url, status: response.status }, 'webhook delivery failed')
       const retryable = response.status >= 500 || response.status === 429
+      await settleClaim(jobId, retryable)
       return { success: false, error, shouldRetry: retryable }
-    } catch (error) {
-      let errorMsg = 'Unknown error'
-      if (error instanceof Error) {
-        errorMsg = error.name === 'AbortError' ? 'Request timeout' : error.message
-      }
-
-      log.error({ err: error, url }, 'webhook delivery failed')
-      const retryable = isRetryableError(error)
-      return { success: false, error: errorMsg, shouldRetry: retryable }
     }
+    // The receiver has the event. A database error saving the receipt must
+    // not turn into a retry, which would send it again: log it and finish.
+    // The claim stays 'processing', so only a crash before the queue
+    // acknowledges this job could resend it (at-least-once).
+    try {
+      await completeHookDelivery(jobId)
+    } catch (err) {
+      log.error(
+        { err, event_id: event.id, webhook_id: webhookId },
+        'webhook delivered but its receipt was not saved'
+      )
+    }
+    log.info({ event_type: event.type, url }, 'webhook delivered')
+    await updateWebhookSuccess(webhookId)
+    return { success: true }
   },
+}
+
+/**
+ * Record a failed send: release the claim so the next attempt sends again,
+ * or keep it as a terminal failure. A database error here leaves the claim
+ * 'processing', which the next attempt takes over once it is stale, so it is
+ * logged rather than allowed to change the attempt's outcome.
+ */
+async function settleClaim(jobId: string | undefined, retryable: boolean): Promise<void> {
+  try {
+    if (retryable) await releaseHookDelivery(jobId)
+    else await failHookDelivery(jobId)
+  } catch (err) {
+    log.error({ err, job_id: jobId, retryable }, 'failed to record webhook send outcome')
+  }
 }
 
 /**
@@ -182,15 +236,15 @@ export const webhookHook: HookHandler = {
  */
 async function updateWebhookSuccess(webhookId: WebhookId): Promise<void> {
   try {
-    const { db, webhooks, eq } = await import('@/lib/server/db')
-    await db
-      .update(webhooks)
-      .set({
-        failureCount: 0,
-        lastTriggeredAt: new Date(),
-        lastError: null,
-      })
-      .where(eq(webhooks.id, webhookId))
+    const lastTriggeredAt = new Date()
+    // A single statement still needs a dedicated connection. Otherwise
+    // the driver can queue visitor reads behind a locked webhook row.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(webhooks)
+        .set({ failureCount: 0, lastTriggeredAt, lastError: null })
+        .where(eq(webhooks.id, webhookId))
+    })
   } catch (error) {
     log.error({ err: error, webhook_id: webhookId }, 'failed to update webhook success status')
   }

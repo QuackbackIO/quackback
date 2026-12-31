@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { handleDomainError } from '@/lib/server/domains/api/responses'
-import { appJsonResponse, preflightResponse } from '@/lib/server/integrations/apps/cors'
-import type { Actor } from '@/lib/server/policy'
-import type { SegmentId } from '@quackback/ids'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { appJsonResponse, preflightResponse, withCors } from '@/lib/server/integrations/apps/cors'
 
 export const Route = createFileRoute('/api/v1/apps/search')({
   server: {
@@ -12,7 +12,7 @@ export const Route = createFileRoute('/api/v1/apps/search')({
 
       GET: async ({ request }) => {
         try {
-          const auth = await withApiKeyAuth(request, { role: 'team' })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
           const url = new URL(request.url)
           const q = url.searchParams.get('q')?.trim()
           const limit = Math.min(Number(url.searchParams.get('limit')) || 10, 20)
@@ -29,12 +29,7 @@ export const Route = createFileRoute('/api/v1/apps/search')({
           // only public-board posts — the wrong direction. Team
           // callers (admin | member) short-circuit on isTeamActor, so
           // segmentIds don't matter; pass an empty set.
-          const actor: Actor = {
-            principalId: auth.principalId,
-            role: auth.role,
-            principalType: 'service',
-            segmentIds: new Set<SegmentId>(),
-          }
+          const actor = serviceActorFromApiAuth(auth)
           const result = await listPublicPosts({
             search: q,
             sort: 'top',
@@ -43,18 +38,24 @@ export const Route = createFileRoute('/api/v1/apps/search')({
             actor,
           })
 
-          const posts = result.items.map((p) => ({
-            id: p.id,
-            title: p.title,
-            voteCount: p.voteCount,
-            statusName: null as string | null,
-            statusColor: null as string | null,
-            board: p.board ? { name: p.board.name } : { name: '' },
-          }))
+          const { getStatusesById } = await import('@/lib/server/integrations/apps/service')
+          const statuses = await getStatusesById(result.items.map((p) => p.statusId))
+
+          const posts = result.items.map((p) => {
+            const status = p.statusId ? statuses.get(p.statusId) : undefined
+            return {
+              id: p.id,
+              title: p.title,
+              voteCount: p.voteCount,
+              statusName: status?.name ?? null,
+              statusColor: status?.color ?? null,
+              board: p.board ? { name: p.board.name } : { name: '' },
+            }
+          })
 
           return appJsonResponse({ posts })
         } catch (error) {
-          return handleDomainError(error)
+          return withCors(handleDomainError(error))
         }
       },
     },

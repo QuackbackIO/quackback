@@ -1,0 +1,217 @@
+/**
+ * The in-thread ticket intake form a workflow's send_ticket_form block posts
+ * (block.kind 'ticketForm'). Rendered below the block's intro bubble in the
+ * visitor conversation thread (widget messenger and portal thread alike —
+ * both authenticate through the thread's getAuthHeaders prop, so this card
+ * never reaches for a surface-specific auth context).
+ *
+ * Compact by design: Subject (required), Details, the customer-visible
+ * fields of the intake default type (no type picker) and, only for an
+ * anonymous visitor with no email on file, an Email field.
+ * The type is the one the server files under when none is named (the intake
+ * default, else the first intake type), and the form sends its id with the
+ * answers, so a required field is filled here and passes the server's check.
+ * With no intake types (an empty list) only the three plain inputs show. While
+ * the type list loads, the fields area shows a spinner; if the read still
+ * fails after its retries, the fields area shows the error and a Try again
+ * button, and the form cannot be sent, since the server would refuse a
+ * submit that skips a required field. An identified visitor, or an anonymous
+ * one whose email is already on file, is never asked for it: the ticket links
+ * to their session principal (`askEmail` false, from the thread load).
+ *
+ * Filed state is local to the mounted card: a successful submit collapses
+ * the form to a confirmation line, and the conversation's own
+ * `ticket_created` system event (delivered over the ordinary SSE flow) is
+ * the durable record in the thread.
+ */
+import { useId, useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
+import { ticketIntakeFormQuery } from '@/lib/client/queries/visitor-ticket-form'
+import { errorText } from '@/lib/client/error-text'
+import type { TicketIntakeType } from '@/lib/shared/tickets'
+import { TicketFormFields } from '@/components/shared/ticket-form-fields'
+import { useTicketIntakeForm } from '@/components/shared/use-ticket-intake-form'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/shared/spinner'
+import { toastError } from '@/lib/client/error-notice'
+import { BlockTicketFormLoadingRow } from './block-ticket-form-loading'
+
+const NO_TYPES: TicketIntakeType[] = []
+
+/** The type the server files under when the create names none: the intake
+ *  default, else the first intake type (resolveIntakeCreate). */
+function intakeDefaultType(types: TicketIntakeType[]): TicketIntakeType | null {
+  return types.find((t) => t.isDefault) ?? types[0] ?? null
+}
+
+export function BlockTicketForm({
+  getAuthHeaders,
+  askEmail = true,
+  onEmailSubmitted,
+}: {
+  getAuthHeaders: () => Record<string, string>
+  /** Show the Email field: only an anonymous visitor with no email on file. */
+  askEmail?: boolean
+  /** Called with the email the visitor gave once the ticket is filed. */
+  onEmailSubmitted?: (email: string) => void
+}) {
+  const intl = useIntl()
+  const rpc = useVisitorSurfaceRpc()
+  const [email, setEmail] = useState('')
+  const [title, setTitle] = useState('')
+  const [details, setDetails] = useState('')
+  const [filed, setFiled] = useState(false)
+  const id = useId()
+
+  // Shares the ticket header card's cache entry. Only a successful empty list
+  // means no intake types.
+  const intakeForm = useQuery(ticketIntakeFormQuery(rpc, getAuthHeaders))
+  const types = intakeForm.data?.types ?? NO_TYPES
+  const intake = useTicketIntakeForm(types, { resolveSelectedType: intakeDefaultType })
+
+  const create = useMutation({
+    mutationFn: (vars: {
+      title: string
+      description?: string
+      email?: string
+      ticketTypeId?: string
+      fieldValues?: Record<string, unknown>
+    }) => rpc.createMyTicket({ data: vars, headers: getAuthHeaders() }),
+    onSuccess: (_ticket, vars) => {
+      setFiled(true)
+      if (vars.email) onEmailSubmitted?.(vars.email)
+    },
+    onError: (error) => toastError(error, 'Failed to create ticket'),
+  })
+
+  if (filed) {
+    return (
+      <p className="mt-1.5 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
+        <FormattedMessage
+          id="widget.tickets.blockCard.filed"
+          defaultMessage="Ticket filed. We'll track it from here."
+        />
+      </p>
+    )
+  }
+
+  // Only once the type list is in, so a required field is on screen first.
+  const canSubmit = title.trim().length > 0 && !create.isPending && intakeForm.isSuccess
+  const submit = () => {
+    if (!canSubmit) return
+    const type = intake.selectedType
+    let fieldValues: Record<string, unknown> | undefined
+    if (type) {
+      const checked = intake.validate()
+      if (!checked.ok) return
+      fieldValues = checked.values
+    }
+    create.mutate({
+      title: title.trim(),
+      description: details.trim() || undefined,
+      email: (askEmail && email.trim()) || undefined,
+      ...(type ? { ticketTypeId: type.id, fieldValues } : {}),
+    })
+  }
+
+  return (
+    <div className="mt-1.5 w-full max-w-sm space-y-2 rounded-xl border border-border bg-background p-3 shadow-xs">
+      <div className="space-y-1">
+        <label htmlFor={`${id}-subject`} className="text-xs font-medium text-muted-foreground">
+          <FormattedMessage id="widget.tickets.new.subject" defaultMessage="Subject" />
+          <span aria-hidden className="ms-0.5 text-destructive">
+            *
+          </span>
+        </label>
+        <Input
+          id={`${id}-subject`}
+          aria-required
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={300}
+          dir="auto"
+          className="typed-field"
+          placeholder={intl.formatMessage({
+            id: 'widget.tickets.new.subjectPlaceholder',
+            defaultMessage: 'Summarize your request…',
+          })}
+        />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor={`${id}-details`} className="text-xs font-medium text-muted-foreground">
+          <FormattedMessage id="widget.tickets.new.details" defaultMessage="Details" />
+        </label>
+        <textarea
+          id={`${id}-details`}
+          value={details}
+          onChange={(e) => setDetails(e.target.value)}
+          rows={3}
+          dir="auto"
+          placeholder={intl.formatMessage({
+            id: 'widget.tickets.new.detailsPlaceholder',
+            defaultMessage: 'Add anything that helps us understand the issue.',
+          })}
+          className="typed-field w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        />
+      </div>
+      {intakeForm.isPending && <BlockTicketFormLoadingRow />}
+      {intakeForm.isError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+        >
+          <span>
+            {errorText(
+              intakeForm.error,
+              intl.formatMessage({
+                id: 'widget.tickets.blockCard.formLoadFailed',
+                defaultMessage: "Couldn't load this form.",
+              })
+            )}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void intakeForm.refetch()}
+            disabled={intakeForm.isFetching}
+          >
+            <FormattedMessage id="widget.tickets.blockCard.retry" defaultMessage="Try again" />
+          </Button>
+        </div>
+      )}
+      <TicketFormFields
+        fields={intake.fields}
+        values={intake.fieldValues}
+        onChange={intake.setFieldValue}
+        errors={intake.fieldErrors}
+      />
+      {askEmail && (
+        <div className="space-y-1">
+          <label htmlFor={`${id}-email`} className="text-xs font-medium text-muted-foreground">
+            <FormattedMessage id="widget.tickets.new.email" defaultMessage="Email" />
+          </label>
+          <Input
+            id={`${id}-email`}
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={intl.formatMessage({
+              id: 'widget.tickets.new.emailPlaceholder',
+              defaultMessage: 'you@example.com',
+            })}
+          />
+        </div>
+      )}
+      <Button className="w-full" size="sm" onClick={submit} disabled={!canSubmit}>
+        {create.isPending ? (
+          <Spinner />
+        ) : (
+          <FormattedMessage id="widget.tickets.new.submit" defaultMessage="Create ticket" />
+        )}
+      </Button>
+    </div>
+  )
+}

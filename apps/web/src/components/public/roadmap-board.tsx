@@ -4,11 +4,15 @@ import { useIntl } from 'react-intl'
 import { MapIcon } from '@heroicons/react/24/solid'
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { Card, CardContent } from '@/components/ui/card'
-import type { PostStatusEntity } from '@/lib/shared/db-types'
-import { usePublicRoadmaps, type RoadmapView } from '@/lib/client/hooks/use-roadmaps-query'
+import {
+  usePublicRoadmaps,
+  useRoadmapDateBuckets,
+  type RoadmapView,
+} from '@/lib/client/hooks/use-roadmaps-query'
 import { useSegments } from '@/lib/client/hooks/use-segments-queries'
 import { usePillsScroll } from '@/lib/client/hooks/use-pills-scroll'
 import { portalQueries } from '@/lib/client/queries/portal'
+import { roadmapToSelect } from '@/lib/shared/roadmap-config'
 import { RoadmapColumn } from './roadmap-column'
 import {
   PublicRoadmapFiltersBar,
@@ -20,14 +24,12 @@ import { usePublicRoadmapFilters } from './use-public-roadmap-filters'
 import { usePublicRoadmapSelection } from './use-public-roadmap-selection'
 
 interface RoadmapBoardProps {
-  statuses: PostStatusEntity[]
   initialRoadmaps?: RoadmapView[]
   initialSelectedRoadmapId?: string | null
   isTeamMember?: boolean
 }
 
 export function RoadmapBoard({
-  statuses,
   initialRoadmaps,
   initialSelectedRoadmapId,
   isTeamMember,
@@ -46,14 +48,41 @@ export function RoadmapBoard({
   const { data: segments } = useSegments({ enabled: !!isTeamMember })
 
   const availableRoadmaps = initialRoadmaps ?? roadmaps ?? []
-  const effectiveSelectedId = selectedRoadmapId ?? initialSelectedRoadmapId
-  const selectedRoadmap = availableRoadmaps.find((r) => r.id === effectiveSelectedId)
+  // A ?roadmap= id the viewer cannot see (hidden, deleted, mistyped) falls
+  // back to the first roadmap they can, rather than an empty board.
+  const selectedRoadmap = roadmapToSelect(
+    availableRoadmaps,
+    selectedRoadmapId ?? initialSelectedRoadmapId
+  )
+  const effectiveSelectedId = selectedRoadmap?.id ?? null
+  const { data: dateBuckets = [] } = useRoadmapDateBuckets(
+    (effectiveSelectedId ?? 'roadmap_00000000000000000000000000') as `roadmap_${string}`,
+    { public: true, enabled: selectedRoadmap?.type === 'date' }
+  )
+  const columns =
+    selectedRoadmap?.type === 'date'
+      ? dateBuckets.map((bucket) => ({
+          id: bucket.id,
+          statusId: undefined,
+          bucketId: bucket.id,
+          name: bucket.label,
+          icon: null,
+          color: bucket.noEta ? '#6b7280' : '#3b82f6',
+        }))
+      : (selectedRoadmap?.columns ?? []).map((column) => ({
+          id: column.id,
+          statusId: column.statusId,
+          bucketId: undefined,
+          name: column.name,
+          icon: column.icon,
+          color: column.color,
+        }))
 
   useEffect(() => {
-    if (availableRoadmaps.length > 0 && !selectedRoadmapId) {
-      setSelectedRoadmap(availableRoadmaps[0].id)
+    if (effectiveSelectedId && selectedRoadmapId !== effectiveSelectedId) {
+      setSelectedRoadmap(effectiveSelectedId)
     }
-  }, [availableRoadmaps, selectedRoadmapId, setSelectedRoadmap])
+  }, [effectiveSelectedId, selectedRoadmapId, setSelectedRoadmap])
 
   if (availableRoadmaps.length === 0) {
     return (
@@ -87,7 +116,7 @@ export function RoadmapBoard({
             onSelect={setSelectedRoadmap}
           />
           {selectedRoadmap?.description && (
-            <Card className="bg-muted/50 border-none shadow-none">
+            <Card className="border-none">
               <CardContent className="py-3 px-4">
                 <p className="text-sm text-muted-foreground">{selectedRoadmap.description}</p>
               </CardContent>
@@ -126,22 +155,24 @@ export function RoadmapBoard({
       />
 
       {effectiveSelectedId && (
-        <div className="relative flex-1 min-h-0">
+        <div className="relative flex-1 min-h-[24rem] sm:min-h-0">
           <div
             ref={columnsScroll.ref}
             className="flex gap-4 pb-4 h-full overflow-x-auto overflow-y-hidden scrollbar-none snap-x snap-mandatory"
           >
-            {statuses.map((status, index) => (
+            {columns.map((column, index) => (
               <div
-                key={status.id}
-                className="snap-center sm:snap-start flex flex-col animate-in fade-in duration-200 fill-mode-backwards"
+                key={column.id}
+                className="snap-center sm:snap-start flex-1 min-w-[300px] lg:min-w-[256px] max-w-[350px] flex flex-col animate-in fade-in duration-200 fill-mode-backwards"
                 style={{ animationDelay: `${index * 75}ms` }}
               >
                 <RoadmapColumn
                   roadmapId={effectiveSelectedId as `roadmap_${string}`}
-                  statusId={status.id}
-                  title={status.name}
-                  color={status.color}
+                  statusId={column.statusId}
+                  bucketId={column.bucketId}
+                  title={column.name}
+                  icon={column.icon}
+                  color={column.color}
                   filters={filters}
                 />
               </div>
@@ -158,7 +189,7 @@ export function RoadmapBoard({
               })}
               className="absolute start-0 top-0 bottom-4 flex items-center ps-1 pe-10 bg-gradient-to-r from-background/70 to-transparent z-10"
             >
-              <ChevronLeftIcon className="w-5 h-5 text-muted-foreground/70" />
+              <ChevronLeftIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
           {columnsScroll.canScrollRight && (
@@ -171,7 +202,7 @@ export function RoadmapBoard({
               })}
               className="absolute end-0 top-0 bottom-4 flex items-center pe-1 ps-10 bg-gradient-to-l from-background/70 to-transparent z-10"
             >
-              <ChevronRightIcon className="w-5 h-5 text-muted-foreground/70" />
+              <ChevronRightIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
         </div>

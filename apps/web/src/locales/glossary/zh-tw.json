@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "zh-tw": "貼文",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "zh-tw": "看板",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "zh-tw": "產品藍圖"
+  },
+  {
+    "en": "changelog",
+    "zh-tw": "更新日誌",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "zh-tw": "意見回饋"
+  },
+  {
+    "en": "vote (action)",
+    "zh-tw": "投票",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "zh-tw": "投票"
+  },
+  {
+    "en": "comments",
+    "zh-tw": "留言"
+  },
+  {
+    "en": "help center",
+    "zh-tw": "說明中心",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "zh-tw": "文章",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "zh-tw": "對話",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "zh-tw": "工單",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "zh-tw": "工作區"
+  },
+  {
+    "en": "teammate",
+    "zh-tw": "團隊成員",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "zh-tw": "入口網站",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "zh-tw": "狀態",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "zh-tw": "訂閱"
+  },
+  {
+    "en": "merge",
+    "zh-tw": "合併",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "zh-tw": "設定"
+  },
+  {
+    "en": "customer",
+    "zh-tw": "客戶"
+  }
+]

@@ -1,0 +1,1035 @@
+[
+  {
+    "en": "feedback",
+    "ko": "피드백",
+    "note": "Product area and the thing customers send. Not '의견' as a label; '의견' is fine inside a sentence only when 'feedback' means opinion in general."
+  },
+  {
+    "en": "post (noun)",
+    "ko": "게시물",
+    "note": "Not '포스트', not '글'. Counter: 개 ('게시물 {count}개')."
+  },
+  {
+    "en": "post (verb)",
+    "ko": "게시",
+    "note": "'게시하기' on a portal CTA, '게시' on an admin button; '{actor}님이 게시했어요'. A status update 'Post update' = '업데이트 게시'."
+  },
+  {
+    "en": "board",
+    "ko": "보드",
+    "note": "A feedback board. 'All boards' = '모든 보드'. Not '게시판' (that reads as a forum)."
+  },
+  {
+    "en": "roadmap",
+    "ko": "로드맵"
+  },
+  {
+    "en": "changelog",
+    "ko": "업데이트 소식",
+    "note": "The module and the portal tab. One entry = '업데이트' (counter 개). 'Changelog published' = '업데이트 소식을 게시했어요'. Not '변경 로그', not '체인지로그'."
+  },
+  {
+    "en": "what's new",
+    "ko": "새 소식"
+  },
+  {
+    "en": "release notes",
+    "ko": "릴리스 노트"
+  },
+  {
+    "en": "idea",
+    "ko": "아이디어"
+  },
+  {
+    "en": "feature request",
+    "ko": "기능 요청"
+  },
+  {
+    "en": "vote (noun)",
+    "ko": "투표",
+    "note": "Counter: 표 ('{count}표'). 'Vote count' = '투표 수'. 'Most votes' = '투표 많은 순'."
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "ko": "투표",
+    "note": "Upvote is the same word: 'Upvote' = '투표', 'Upvotes' = '투표'. Not '추천', not '좋아요'."
+  },
+  {
+    "en": "voted / upvoted",
+    "ko": "투표함"
+  },
+  {
+    "en": "voter",
+    "ko": "투표자",
+    "note": "Counter: 명."
+  },
+  {
+    "en": "comment",
+    "ko": "댓글",
+    "note": "Counter: 개. A reply to a comment = '답글'."
+  },
+  {
+    "en": "reply (conversation, ticket)",
+    "ko": "답장",
+    "note": "Inbox and messenger: '답장', '답장 보내기'. A reply to a portal comment = '답글'. Not '응답' (that is 'response')."
+  },
+  {
+    "en": "response (SLA, team response)",
+    "ko": "응답",
+    "note": "'First response' = '첫 응답', 'Next response' = '다음 응답'. 'Team response' on a post = '팀 답변'."
+  },
+  {
+    "en": "reaction",
+    "ko": "반응",
+    "note": "'Add reaction' = '반응 추가'."
+  },
+  {
+    "en": "mention",
+    "ko": "멘션",
+    "note": "'Mentions' = '멘션', '{name}님이 나를 멘션했어요'. '@-mentions you' = '나를 @멘션하면'."
+  },
+  {
+    "en": "merge",
+    "ko": "병합",
+    "note": "'Merged into' = '...에 병합됨'. Not '합치기'."
+  },
+  {
+    "en": "duplicate",
+    "ko": "중복",
+    "note": "As a verb (copy an item) = '복제'."
+  },
+  {
+    "en": "pinned / pin",
+    "ko": "고정됨 / 고정",
+    "note": "Not '핀', not '상단 고정' in short labels."
+  },
+  {
+    "en": "ETA",
+    "ko": "예상 일정",
+    "note": "'Set ETA' = '예상 일정 설정'."
+  },
+  {
+    "en": "category",
+    "ko": "카테고리",
+    "note": "Help center, changelog and template categories. Not '분류'. Different from collection."
+  },
+  {
+    "en": "collection",
+    "ko": "컬렉션",
+    "note": "A help center collection of articles. Never '카테고리' (zh-cn mixes them; Korean must not). Counter: 개."
+  },
+  {
+    "en": "suggestion",
+    "ko": "제안",
+    "note": "'Merge suggestion' = '병합 제안'."
+  },
+  {
+    "en": "similar posts",
+    "ko": "비슷한 게시물"
+  },
+  {
+    "en": "moderation",
+    "ko": "검토",
+    "note": "'Pending approval' = '승인 대기'. 'Moderation queue' = '검토 대기열'."
+  },
+  {
+    "en": "approve",
+    "ko": "승인"
+  },
+  {
+    "en": "reject",
+    "ko": "거절"
+  },
+  {
+    "en": "spam",
+    "ko": "스팸"
+  },
+  {
+    "en": "anonymous",
+    "ko": "익명",
+    "note": "'Posting anonymously' = '익명으로 게시'."
+  },
+  {
+    "en": "portal",
+    "ko": "포털",
+    "note": "The public feedback site. 'View in portal' = '포털에서 보기'."
+  },
+  {
+    "en": "help center",
+    "ko": "헬프 센터",
+    "note": "Two words with a space. Not '고객센터' (that is a phone support desk), not '도움말 센터'."
+  },
+  {
+    "en": "help (generic)",
+    "ko": "도움말"
+  },
+  {
+    "en": "article",
+    "ko": "아티클",
+    "note": "A help center article. Counter: 개. 'Help article' = '도움말 아티클'. Not '문서' (reserved for 'document/docs'), not '기사'."
+  },
+  {
+    "en": "document / docs",
+    "ko": "문서"
+  },
+  {
+    "en": "knowledge",
+    "ko": "지식",
+    "note": "'Knowledge base' = '지식 베이스'. 'Knowledge sources' = '지식 소스'."
+  },
+  {
+    "en": "snippet",
+    "ko": "스니펫",
+    "note": "Both the AI knowledge snippet and the code snippet: 'Copy snippet' = '스니펫 복사'."
+  },
+  {
+    "en": "source",
+    "ko": "소스",
+    "note": "Knowledge and AI answer sources = '소스'. Where traffic or an import came from ('Source' column) = '출처'."
+  },
+  {
+    "en": "inbox",
+    "ko": "받은 편지함",
+    "note": "With a space. 'Support inbox' = '고객 지원 받은 편지함'. Not '인박스'."
+  },
+  {
+    "en": "conversation",
+    "ko": "대화",
+    "note": "Counter: 건 ('대화 {count}건'). Not '상담' in labels."
+  },
+  {
+    "en": "chat",
+    "ko": "채팅",
+    "note": "'Live chat' = '실시간 채팅'."
+  },
+  {
+    "en": "message",
+    "ko": "메시지",
+    "note": "Spelling: 메시지, never 메세지. Counter: 개."
+  },
+  {
+    "en": "ticket",
+    "ko": "티켓",
+    "note": "Counter: 건."
+  },
+  {
+    "en": "ticket type",
+    "ko": "티켓 유형"
+  },
+  {
+    "en": "requester",
+    "ko": "요청자"
+  },
+  {
+    "en": "issue (tracker)",
+    "ko": "이슈",
+    "note": "A Jira, Linear or GitHub issue."
+  },
+  {
+    "en": "support",
+    "ko": "고객 지원",
+    "note": "The Support module and 'Contact support' = '고객 지원에 문의'. 'Support' alone as a nav label = '고객 지원'."
+  },
+  {
+    "en": "channel",
+    "ko": "채널",
+    "note": "Both a support channel (email, messenger) and a Slack channel."
+  },
+  {
+    "en": "open (status)",
+    "ko": "열림",
+    "note": "Conversation or ticket state. 'Open queue' (my work) = '처리 중인 대화'. Incident still going = '진행 중'. 'Open' as a verb on a button = '열기'."
+  },
+  {
+    "en": "closed",
+    "ko": "종료됨",
+    "note": "Conversation or ticket state. As a verb button 'Close conversation' = '대화 종료'. 'Close' a dialog = '닫기'. Office hours 'Closed' = '운영 종료'. Status-board 'Closed' post status is workspace data, not translated."
+  },
+  {
+    "en": "resolved",
+    "ko": "해결됨",
+    "note": "Verb 'Resolve' = '해결'. Incident resolved = '해결됨' too."
+  },
+  {
+    "en": "reopen",
+    "ko": "다시 열기",
+    "note": "'Conversation reopened' = '대화를 다시 열었어요'."
+  },
+  {
+    "en": "snooze",
+    "ko": "보류",
+    "note": "'Snooze' = '보류', 'Snoozed' = '보류됨', 'Snooze until' = '보류 기한'. Not '스누즈', not '다시 알림'."
+  },
+  {
+    "en": "pending",
+    "ko": "대기 중"
+  },
+  {
+    "en": "waiting",
+    "ko": "대기 중",
+    "note": "'Waiting on customer' = '고객 응답 대기'."
+  },
+  {
+    "en": "in progress",
+    "ko": "진행 중"
+  },
+  {
+    "en": "escalated / escalate",
+    "ko": "에스컬레이션됨 / 에스컬레이션"
+  },
+  {
+    "en": "handoff / hand off",
+    "ko": "인계",
+    "note": "AI hands the conversation to a person. 'Hand off to a teammate' = '팀원에게 인계'. 'The customer asked for a person' = '고객이 상담원 연결을 요청했어요'."
+  },
+  {
+    "en": "assign",
+    "ko": "배정",
+    "note": "'Assign to me' = '나에게 배정'. 'Auto-assign' = '자동 배정'. Not '할당'."
+  },
+  {
+    "en": "assignee",
+    "ko": "담당자"
+  },
+  {
+    "en": "unassigned",
+    "ko": "미배정"
+  },
+  {
+    "en": "owner",
+    "ko": "소유자",
+    "note": "Workspace owner role and the owner of a resource. Not '담당자' (that is assignee)."
+  },
+  {
+    "en": "round robin",
+    "ko": "라운드 로빈"
+  },
+  {
+    "en": "priority",
+    "ko": "우선순위",
+    "note": "One word, no space. Levels: Urgent '긴급', High '높음', Medium '보통', Low '낮음'."
+  },
+  {
+    "en": "note / internal note",
+    "ko": "메모 / 내부 메모",
+    "note": "Not '노트', not '비고'."
+  },
+  {
+    "en": "macro",
+    "ko": "매크로"
+  },
+  {
+    "en": "saved messages / saved replies",
+    "ko": "저장된 답장"
+  },
+  {
+    "en": "transcript",
+    "ko": "대화 기록"
+  },
+  {
+    "en": "first response",
+    "ko": "첫 응답"
+  },
+  {
+    "en": "SLA",
+    "ko": "SLA",
+    "note": "Stays English. 'Breach' = '위반', 'SLA breached' = 'SLA 위반', 'At risk' = '위반 임박'. 'SLA policies' = 'SLA 정책'."
+  },
+  {
+    "en": "CSAT",
+    "ko": "CSAT",
+    "note": "Stays English where a label is just 'CSAT' (validator hit to ignore). In sentences may be '고객 만족도(CSAT)'."
+  },
+  {
+    "en": "rating",
+    "ko": "평가",
+    "note": "Scale: Very bad '매우 나쁨', Bad '나쁨', Okay '보통', Good '좋음', Great '매우 좋음'."
+  },
+  {
+    "en": "survey",
+    "ko": "설문"
+  },
+  {
+    "en": "office hours / business hours",
+    "ko": "운영 시간",
+    "note": "'Within office hours' = '운영 시간 내'. 'Outside office hours' = '운영 시간 외'."
+  },
+  {
+    "en": "away / online",
+    "ko": "자리 비움 / 온라인"
+  },
+  {
+    "en": "messenger",
+    "ko": "메신저",
+    "note": "The customer-facing chat window installed on a site (product surface). 'Put Messenger on your site' = '사이트에 메신저 설치'. Not '위젯' when the English says Messenger."
+  },
+  {
+    "en": "widget",
+    "ko": "위젯",
+    "note": "Only where the English says widget (the feedback widget, embed code)."
+  },
+  {
+    "en": "launcher",
+    "ko": "런처",
+    "note": "The button that opens the messenger. 'Launcher greeting' = '런처 인사말'."
+  },
+  {
+    "en": "banner",
+    "ko": "배너"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "ko": "홈"
+  },
+  {
+    "en": "attachment / attach files",
+    "ko": "첨부 파일 / 파일 첨부"
+  },
+  {
+    "en": "people (admin area)",
+    "ko": "연락처",
+    "note": "The People section that lists users, leads and companies. Counting people in a sentence: '{count}명'. 'No people match' = '일치하는 사람이 없어요'."
+  },
+  {
+    "en": "contact",
+    "ko": "연락처",
+    "note": "A contact record. 'Contact us' (verb) = '문의하기'; 'contact email' = '연락용 이메일'."
+  },
+  {
+    "en": "person",
+    "ko": "사람",
+    "note": "A person record label ('Person') = '사람'. 'Block this person?' = '이 사람을 차단할까요?'."
+  },
+  {
+    "en": "user",
+    "ko": "사용자",
+    "note": "Counter: 명. Not '유저', not '회원'."
+  },
+  {
+    "en": "lead",
+    "ko": "리드",
+    "note": "An unidentified contact. 'New leads' = '새 리드'."
+  },
+  {
+    "en": "visitor",
+    "ko": "방문자",
+    "note": "Counter: 명. Not '방문객'."
+  },
+  {
+    "en": "customer",
+    "ko": "고객",
+    "note": "Counter: 명."
+  },
+  {
+    "en": "company",
+    "ko": "회사",
+    "note": "Counter: 곳 ('회사 {count}곳') or 개; pick 곳."
+  },
+  {
+    "en": "segment",
+    "ko": "세그먼트",
+    "note": "Not '그룹' (that is 'group')."
+  },
+  {
+    "en": "group",
+    "ko": "그룹"
+  },
+  {
+    "en": "tag",
+    "ko": "태그"
+  },
+  {
+    "en": "label",
+    "ko": "라벨",
+    "note": "Field 'Label' (the text of a link or button) = '표시 텍스트'."
+  },
+  {
+    "en": "attribute",
+    "ko": "속성"
+  },
+  {
+    "en": "custom attributes",
+    "ko": "사용자 지정 속성"
+  },
+  {
+    "en": "custom field",
+    "ko": "사용자 지정 필드"
+  },
+  {
+    "en": "custom (generic)",
+    "ko": "사용자 지정",
+    "note": "Custom role, custom domain, custom attribute. Not '커스텀', not '맞춤'."
+  },
+  {
+    "en": "audience",
+    "ko": "대상",
+    "note": "Who a rule, workflow or message targets. Not '청중'."
+  },
+  {
+    "en": "subscriber",
+    "ko": "구독자",
+    "note": "Counter: 명."
+  },
+  {
+    "en": "subscribe (post, thread)",
+    "ko": "구독",
+    "note": "'Unsubscribe' = '구독 취소'. 'Stay subscribed' = '구독 유지'."
+  },
+  {
+    "en": "subscribe (status page, emails)",
+    "ko": "구독"
+  },
+  {
+    "en": "follow / follower",
+    "ko": "팔로우 / 팔로워",
+    "note": "'A post you follow' = '팔로우 중인 게시물'."
+  },
+  {
+    "en": "teammate",
+    "ko": "팀원",
+    "note": "Anyone on the workspace team. Counter: 명. Not '동료', not '팀 멤버'."
+  },
+  {
+    "en": "team",
+    "ko": "팀"
+  },
+  {
+    "en": "member",
+    "ko": "멤버",
+    "note": "Member of a team or role. Counter: 명."
+  },
+  {
+    "en": "workspace",
+    "ko": "워크스페이스",
+    "note": "One word. Not '작업 공간'."
+  },
+  {
+    "en": "organization",
+    "ko": "조직"
+  },
+  {
+    "en": "admin (role)",
+    "ko": "관리자"
+  },
+  {
+    "en": "admin (app)",
+    "ko": "관리자 화면",
+    "note": "'Open in admin' = '관리자 화면에서 열기'."
+  },
+  {
+    "en": "role",
+    "ko": "역할"
+  },
+  {
+    "en": "custom role",
+    "ko": "사용자 지정 역할"
+  },
+  {
+    "en": "permission",
+    "ko": "권한"
+  },
+  {
+    "en": "access",
+    "ko": "액세스 권한",
+    "note": "'No access' = '액세스 권한 없음'."
+  },
+  {
+    "en": "scope (API)",
+    "ko": "권한 범위"
+  },
+  {
+    "en": "seat",
+    "ko": "시트",
+    "note": "'Team seats' = '팀 시트'. Counter: 개."
+  },
+  {
+    "en": "plan",
+    "ko": "요금제",
+    "note": "Billing plan only. 'Launch plan' (onboarding) = '시작 계획'. 'Compare plans' = '요금제 비교'."
+  },
+  {
+    "en": "trial",
+    "ko": "무료 체험",
+    "note": "'Start {days}-day trial' = '{days}일 무료 체험 시작'."
+  },
+  {
+    "en": "billing",
+    "ko": "결제",
+    "note": "'Plan & billing' = '요금제 및 결제'. 'Billing period' = '결제 주기'."
+  },
+  {
+    "en": "invoice",
+    "ko": "청구서"
+  },
+  {
+    "en": "audit log",
+    "ko": "감사 로그"
+  },
+  {
+    "en": "activity",
+    "ko": "활동"
+  },
+  {
+    "en": "timeline",
+    "ko": "타임라인"
+  },
+  {
+    "en": "event",
+    "ko": "이벤트",
+    "note": "Webhook, audit and analytics events. A status page incident is never '이벤트'."
+  },
+  {
+    "en": "workflow",
+    "ko": "워크플로",
+    "note": "Spelling: 워크플로 (not 워크플로우). Counter: 개."
+  },
+  {
+    "en": "automation",
+    "ko": "자동화",
+    "note": "'AI & Automation' = 'AI 및 자동화'."
+  },
+  {
+    "en": "trigger",
+    "ko": "트리거"
+  },
+  {
+    "en": "condition",
+    "ko": "조건"
+  },
+  {
+    "en": "branch",
+    "ko": "분기"
+  },
+  {
+    "en": "rule",
+    "ko": "규칙"
+  },
+  {
+    "en": "action",
+    "ko": "작업",
+    "note": "'Actions' menu = '작업'. A workflow step that does something = '작업'."
+  },
+  {
+    "en": "run (workflow)",
+    "ko": "실행"
+  },
+  {
+    "en": "agent (AI)",
+    "ko": "에이전트",
+    "note": "automation.* and the AI agent: 'AI agent' = 'AI 에이전트', 'Pause Agent' = '에이전트 일시 중지'."
+  },
+  {
+    "en": "agent (human)",
+    "ko": "상담원",
+    "note": "Where 'agent' is a person answering (e.g. files.sender.agent, inbox sender labels)."
+  },
+  {
+    "en": "assistant",
+    "ko": "어시스턴트",
+    "note": "'AI assistant' = 'AI 어시스턴트'."
+  },
+  {
+    "en": "copilot",
+    "ko": "Copilot",
+    "note": "Feature name, stays English (validator 'identical to English' hit on bare 'Copilot' is expected)."
+  },
+  {
+    "en": "Quackback AI",
+    "ko": "Quackback AI",
+    "note": "Name. Never translated or transliterated. Particle: 'Quackback AI가', 'Quackback AI는'."
+  },
+  {
+    "en": "AI",
+    "ko": "AI",
+    "note": "'Ask AI' = 'AI에게 묻기'."
+  },
+  {
+    "en": "bot",
+    "ko": "봇"
+  },
+  {
+    "en": "skill",
+    "ko": "스킬",
+    "note": "An AI procedure. Not '기술'."
+  },
+  {
+    "en": "procedure",
+    "ko": "절차"
+  },
+  {
+    "en": "connector",
+    "ko": "커넥터"
+  },
+  {
+    "en": "guidance",
+    "ko": "지침",
+    "note": "'Situational guidance' = '상황별 지침'."
+  },
+  {
+    "en": "response style / tone",
+    "ko": "응답 스타일 / 어조"
+  },
+  {
+    "en": "test (AI test)",
+    "ko": "테스트"
+  },
+  {
+    "en": "status",
+    "ko": "상태",
+    "note": "Workspace-defined status names are data and stay as written."
+  },
+  {
+    "en": "status page",
+    "ko": "상태 페이지"
+  },
+  {
+    "en": "incident",
+    "ko": "인시던트",
+    "note": "Status page incident. 'Report incident' = '인시던트 보고'. 'Past incidents' = '지난 인시던트'. Not '장애' (outage), not '사건', not '이벤트'. Counter: 건."
+  },
+  {
+    "en": "monitor",
+    "ko": "모니터",
+    "note": "An uptime check. 'New monitor' = '새 모니터'. 'Monitor went down' = '모니터가 다운됐어요'. Down/Up states = '다운' / '정상'. Counter: 개."
+  },
+  {
+    "en": "maintenance",
+    "ko": "점검",
+    "note": "'Scheduled maintenance' = '예정된 점검'. 'Schedule maintenance' = '점검 예약'. 'Maintenance started' = '점검을 시작했어요'. Not '유지보수'."
+  },
+  {
+    "en": "service",
+    "ko": "서비스",
+    "note": "What a status page reports on. 'Affected services' = '영향받는 서비스'."
+  },
+  {
+    "en": "component",
+    "ko": "구성 요소",
+    "note": "Status components. Where the English uses component for the same thing as service, still '구성 요소'."
+  },
+  {
+    "en": "uptime",
+    "ko": "가동률",
+    "note": "'{pct}% uptime' = '가동률 {pct}%'."
+  },
+  {
+    "en": "operational",
+    "ko": "정상 운영",
+    "note": "'All systems operational' = '모든 시스템 정상 운영 중'."
+  },
+  {
+    "en": "degraded performance",
+    "ko": "성능 저하"
+  },
+  {
+    "en": "outage",
+    "ko": "장애",
+    "note": "'Partial outage' = '부분 장애', 'Major outage' = '주요 장애'."
+  },
+  {
+    "en": "report (incident)",
+    "ko": "보고"
+  },
+  {
+    "en": "settings",
+    "ko": "설정"
+  },
+  {
+    "en": "general (settings tab)",
+    "ko": "일반"
+  },
+  {
+    "en": "preferences",
+    "ko": "환경설정"
+  },
+  {
+    "en": "appearance",
+    "ko": "화면"
+  },
+  {
+    "en": "sign in / log in",
+    "ko": "로그인",
+    "note": "Both 'Sign in' and 'Log in'. 'Sign in to comment' = '로그인하고 댓글 달기'."
+  },
+  {
+    "en": "sign out",
+    "ko": "로그아웃"
+  },
+  {
+    "en": "sign up",
+    "ko": "가입",
+    "note": "'Sign up' button = '가입하기'. 'Create account' = '계정 만들기'."
+  },
+  {
+    "en": "account",
+    "ko": "계정",
+    "note": "Not '계좌', not '어카운트'."
+  },
+  {
+    "en": "password",
+    "ko": "비밀번호"
+  },
+  {
+    "en": "magic link",
+    "ko": "로그인 링크",
+    "note": "The emailed sign-in link. Not '매직 링크'."
+  },
+  {
+    "en": "two-factor authentication",
+    "ko": "2단계 인증"
+  },
+  {
+    "en": "SSO",
+    "ko": "SSO",
+    "note": "'Single sign-on' = '싱글 사인온(SSO)'."
+  },
+  {
+    "en": "verify / verified",
+    "ko": "인증 / 인증됨",
+    "note": "Domain and email verification. 'Verification code' = '인증 코드'."
+  },
+  {
+    "en": "email",
+    "ko": "이메일",
+    "note": "Both the address and a message. 'Email address' = '이메일 주소'. Not '메일' alone in labels."
+  },
+  {
+    "en": "sender / sending domain",
+    "ko": "발신자 / 발신 도메인"
+  },
+  {
+    "en": "domain",
+    "ko": "도메인"
+  },
+  {
+    "en": "custom domain",
+    "ko": "사용자 지정 도메인"
+  },
+  {
+    "en": "integration",
+    "ko": "연동",
+    "note": "'Integrations' = '연동'. 'Connect' = '연결', 'Disconnect' = '연결 해제'. Not '통합'."
+  },
+  {
+    "en": "webhook",
+    "ko": "웹훅",
+    "note": "Not '웹후크'."
+  },
+  {
+    "en": "API key",
+    "ko": "API 키",
+    "note": "'Rotate' = '교체', 'Revoke' = '폐기'."
+  },
+  {
+    "en": "token",
+    "ko": "토큰"
+  },
+  {
+    "en": "secret",
+    "ko": "시크릿",
+    "note": "'Signing secret' = '서명 시크릿'. 'Client secret' = '클라이언트 시크릿'."
+  },
+  {
+    "en": "theme",
+    "ko": "테마",
+    "note": "Light '라이트', Dark '다크', System '시스템 설정'."
+  },
+  {
+    "en": "brand / branding",
+    "ko": "브랜드 / 브랜딩"
+  },
+  {
+    "en": "language",
+    "ko": "언어"
+  },
+  {
+    "en": "translation / translated",
+    "ko": "번역 / 번역됨",
+    "note": "'Not translated' = '번역 안 됨'."
+  },
+  {
+    "en": "notification",
+    "ko": "알림",
+    "note": "Not '통지'."
+  },
+  {
+    "en": "digest",
+    "ko": "요약 메일"
+  },
+  {
+    "en": "analytics",
+    "ko": "분석"
+  },
+  {
+    "en": "dashboard",
+    "ko": "대시보드"
+  },
+  {
+    "en": "overview",
+    "ko": "개요"
+  },
+  {
+    "en": "developers",
+    "ko": "개발자"
+  },
+  {
+    "en": "labs",
+    "ko": "실험실",
+    "note": "The Labs settings area for experimental features."
+  },
+  {
+    "en": "import / export",
+    "ko": "가져오기 / 내보내기"
+  },
+  {
+    "en": "embed",
+    "ko": "삽입",
+    "note": "'Embed code' = '삽입 코드'."
+  },
+  {
+    "en": "template",
+    "ko": "템플릿"
+  },
+  {
+    "en": "preview",
+    "ko": "미리 보기"
+  },
+  {
+    "en": "view (saved view)",
+    "ko": "보기",
+    "note": "A saved inbox view: 'New view' = '새 보기'. The verb 'View' on a button = '보기' as well ('게시물 보기')."
+  },
+  {
+    "en": "save / saving…",
+    "ko": "저장 / 저장 중…",
+    "note": "'Save changes' = '변경 사항 저장'. 'Saved' = '저장됨'."
+  },
+  {
+    "en": "cancel",
+    "ko": "취소"
+  },
+  {
+    "en": "delete",
+    "ko": "삭제"
+  },
+  {
+    "en": "remove",
+    "ko": "제거",
+    "note": "Taking something off a list without destroying it. Not '삭제'."
+  },
+  {
+    "en": "edit",
+    "ko": "편집",
+    "note": "'(edited)' = '(수정됨)'."
+  },
+  {
+    "en": "create / new",
+    "ko": "만들기 / 새",
+    "note": "'New post' = '새 게시물', 'Create ticket' = '티켓 만들기'. Not '생성' on buttons."
+  },
+  {
+    "en": "add",
+    "ko": "추가"
+  },
+  {
+    "en": "archive / archived",
+    "ko": "보관 / 보관됨",
+    "note": "A downloaded file archive (zip) = '압축 파일'."
+  },
+  {
+    "en": "restore",
+    "ko": "복원"
+  },
+  {
+    "en": "draft",
+    "ko": "초안",
+    "note": "'AI drafts' = 'AI 초안'."
+  },
+  {
+    "en": "publish / published",
+    "ko": "게시 / 게시됨",
+    "note": "Articles, changelog, incidents. Not '발행', not '퍼블리시'."
+  },
+  {
+    "en": "scheduled",
+    "ko": "예약됨"
+  },
+  {
+    "en": "pause / resume",
+    "ko": "일시 중지 / 재개"
+  },
+  {
+    "en": "undo",
+    "ko": "실행 취소"
+  },
+  {
+    "en": "try again / retry",
+    "ko": "다시 시도"
+  },
+  {
+    "en": "dismiss",
+    "ko": "닫기",
+    "note": "Dismiss a suggestion (reject it) = '무시'."
+  },
+  {
+    "en": "close (dialog)",
+    "ko": "닫기"
+  },
+  {
+    "en": "copy / copied",
+    "ko": "복사 / 복사됨",
+    "note": "'Copy link' = '링크 복사'."
+  },
+  {
+    "en": "filter",
+    "ko": "필터",
+    "note": "'Add filter' = '필터 추가'. 'Clear all' = '모두 지우기'."
+  },
+  {
+    "en": "sort",
+    "ko": "정렬",
+    "note": "'Newest' = '최신순', 'Oldest' = '오래된 순'."
+  },
+  {
+    "en": "search",
+    "ko": "검색",
+    "note": "Placeholder 'Search posts…' = '게시물 검색…'."
+  },
+  {
+    "en": "load more",
+    "ko": "더 보기"
+  },
+  {
+    "en": "upload / download",
+    "ko": "업로드 / 다운로드"
+  },
+  {
+    "en": "block / unblock",
+    "ko": "차단 / 차단 해제"
+  },
+  {
+    "en": "loading…",
+    "ko": "불러오는 중…"
+  },
+  {
+    "en": "untitled / unnamed",
+    "ko": "제목 없음 / 이름 없음"
+  },
+  {
+    "en": "optional / required",
+    "ko": "선택 / 필수",
+    "note": "'(optional)' = '(선택)'."
+  },
+  {
+    "en": "everyone / all",
+    "ko": "모든 사람 / 전체"
+  },
+  {
+    "en": "none",
+    "ko": "없음"
+  },
+  {
+    "en": "unknown",
+    "ko": "알 수 없음"
+  }
+]

@@ -1,0 +1,898 @@
+[
+  {
+    "en": "post (noun)",
+    "pt-pt": "publicação",
+    "note": "f. Plural publicações. Not 'post'."
+  },
+  {
+    "en": "post (verb, button)",
+    "pt-pt": "Publicar"
+  },
+  {
+    "en": "board",
+    "pt-pt": "quadro",
+    "note": "m. Names a workspace wrote stay as written."
+  },
+  {
+    "en": "roadmap",
+    "pt-pt": "roadmap",
+    "note": "m., kept in English. 'o roadmap'."
+  },
+  {
+    "en": "changelog",
+    "pt-pt": "Changelog",
+    "note": "m., kept in English; same word in admin nav and portal nav."
+  },
+  {
+    "en": "changelog entry",
+    "pt-pt": "entrada do changelog"
+  },
+  {
+    "en": "What's new",
+    "pt-pt": "Novidades",
+    "note": "Help menu item; must differ from 'Changelog'."
+  },
+  {
+    "en": "feedback",
+    "pt-pt": "feedback",
+    "note": "m., kept in English, invariable: 'o feedback', 'enviar feedback'."
+  },
+  {
+    "en": "feedback portal",
+    "pt-pt": "portal de feedback"
+  },
+  {
+    "en": "portal",
+    "pt-pt": "portal",
+    "note": "m."
+  },
+  {
+    "en": "idea",
+    "pt-pt": "ideia"
+  },
+  {
+    "en": "feature request",
+    "pt-pt": "pedido de funcionalidade"
+  },
+  {
+    "en": "upvote (verb)",
+    "pt-pt": "votar",
+    "note": "'votar nesta publicação'."
+  },
+  {
+    "en": "upvote / vote (noun)",
+    "pt-pt": "voto",
+    "note": "Plural votos."
+  },
+  {
+    "en": "voter",
+    "pt-pt": "votante"
+  },
+  {
+    "en": "subscriber",
+    "pt-pt": "subscritor",
+    "note": "Plural subscritores. Never 'assinante' (pt-BR)."
+  },
+  {
+    "en": "subscribe",
+    "pt-pt": "subscrever"
+  },
+  {
+    "en": "unsubscribe",
+    "pt-pt": "cancelar a subscrição",
+    "note": "Short label: 'Cancelar subscrição'."
+  },
+  {
+    "en": "subscription (to updates)",
+    "pt-pt": "subscrição",
+    "note": "Billing subscription: 'subscrição' too."
+  },
+  {
+    "en": "follow (a post)",
+    "pt-pt": "seguir"
+  },
+  {
+    "en": "comment (noun)",
+    "pt-pt": "comentário"
+  },
+  {
+    "en": "comment (verb)",
+    "pt-pt": "comentar"
+  },
+  {
+    "en": "merge",
+    "pt-pt": "juntar",
+    "note": "Merged: 'junta(s)/junto(s)' agreeing with noun; 'Juntar publicações'."
+  },
+  {
+    "en": "duplicate",
+    "pt-pt": "duplicado"
+  },
+  {
+    "en": "planned",
+    "pt-pt": "Planeado",
+    "note": "Status label; PT spelling, not 'Planejado'."
+  },
+  {
+    "en": "in progress",
+    "pt-pt": "Em curso"
+  },
+  {
+    "en": "under review",
+    "pt-pt": "Em análise"
+  },
+  {
+    "en": "completed",
+    "pt-pt": "Concluído"
+  },
+  {
+    "en": "ETA",
+    "pt-pt": "previsão"
+  },
+  {
+    "en": "moderation",
+    "pt-pt": "moderação"
+  },
+  {
+    "en": "spam",
+    "pt-pt": "spam"
+  },
+  {
+    "en": "pending",
+    "pt-pt": "pendente"
+  },
+  {
+    "en": "approve",
+    "pt-pt": "aprovar"
+  },
+  {
+    "en": "reject",
+    "pt-pt": "rejeitar"
+  },
+  {
+    "en": "anonymous",
+    "pt-pt": "anónimo",
+    "note": "PT accent: anónimo, not anônimo."
+  },
+  {
+    "en": "category",
+    "pt-pt": "categoria"
+  },
+  {
+    "en": "announcement",
+    "pt-pt": "anúncio"
+  },
+  {
+    "en": "release notes",
+    "pt-pt": "notas de versão"
+  },
+  {
+    "en": "help center",
+    "pt-pt": "centro de ajuda",
+    "note": "Sentence case: 'Centro de ajuda'. Never 'Central de Ajuda'."
+  },
+  {
+    "en": "knowledge base",
+    "pt-pt": "base de conhecimento"
+  },
+  {
+    "en": "article",
+    "pt-pt": "artigo"
+  },
+  {
+    "en": "collection",
+    "pt-pt": "coleção"
+  },
+  {
+    "en": "knowledge",
+    "pt-pt": "conhecimento"
+  },
+  {
+    "en": "knowledge source",
+    "pt-pt": "fonte de conhecimento"
+  },
+  {
+    "en": "snippet (AI knowledge text)",
+    "pt-pt": "excerto",
+    "note": "Plural excertos."
+  },
+  {
+    "en": "snippet (install code)",
+    "pt-pt": "código de instalação",
+    "note": "Or 'fragmento de código' where it reads better."
+  },
+  {
+    "en": "guidance",
+    "pt-pt": "orientações",
+    "note": "Usually plural."
+  },
+  {
+    "en": "procedure / skill",
+    "pt-pt": "procedimento"
+  },
+  {
+    "en": "inbox",
+    "pt-pt": "caixa de entrada",
+    "note": "f."
+  },
+  {
+    "en": "conversation",
+    "pt-pt": "conversa",
+    "note": "f.: agree adjectives (aberta, fechada, resolvida, adiada)."
+  },
+  {
+    "en": "ticket",
+    "pt-pt": "ticket",
+    "note": "m., kept in English. 'o ticket', plural 'tickets'."
+  },
+  {
+    "en": "message",
+    "pt-pt": "mensagem"
+  },
+  {
+    "en": "reply (noun)",
+    "pt-pt": "resposta"
+  },
+  {
+    "en": "reply (verb)",
+    "pt-pt": "responder"
+  },
+  {
+    "en": "note",
+    "pt-pt": "nota"
+  },
+  {
+    "en": "internal note",
+    "pt-pt": "nota interna"
+  },
+  {
+    "en": "assign",
+    "pt-pt": "atribuir"
+  },
+  {
+    "en": "assignee",
+    "pt-pt": "responsável"
+  },
+  {
+    "en": "unassigned",
+    "pt-pt": "Sem atribuição",
+    "note": "Invariable; avoids gender agreement."
+  },
+  {
+    "en": "snooze",
+    "pt-pt": "adiar"
+  },
+  {
+    "en": "snoozed",
+    "pt-pt": "adiada",
+    "note": "Agrees with conversa."
+  },
+  {
+    "en": "open (state)",
+    "pt-pt": "aberta",
+    "note": "f. for conversation; 'aberto' for ticket."
+  },
+  {
+    "en": "closed",
+    "pt-pt": "fechada",
+    "note": "f. for conversation; 'fechado' for ticket."
+  },
+  {
+    "en": "resolve",
+    "pt-pt": "resolver"
+  },
+  {
+    "en": "resolved",
+    "pt-pt": "resolvida",
+    "note": "f. for conversation; 'resolvido' for ticket."
+  },
+  {
+    "en": "reopen",
+    "pt-pt": "reabrir"
+  },
+  {
+    "en": "priority",
+    "pt-pt": "prioridade"
+  },
+  {
+    "en": "SLA",
+    "pt-pt": "SLA",
+    "note": "m. 'o SLA'."
+  },
+  {
+    "en": "handoff",
+    "pt-pt": "transferência",
+    "note": "Hand off to a teammate: 'transferir para'."
+  },
+  {
+    "en": "escalate",
+    "pt-pt": "encaminhar",
+    "note": "'Encaminhar para a equipa'."
+  },
+  {
+    "en": "macro",
+    "pt-pt": "macro",
+    "note": "f. 'a macro', plural 'macros'."
+  },
+  {
+    "en": "shortcut",
+    "pt-pt": "atalho"
+  },
+  {
+    "en": "transcript",
+    "pt-pt": "transcrição"
+  },
+  {
+    "en": "rating",
+    "pt-pt": "avaliação"
+  },
+  {
+    "en": "CSAT",
+    "pt-pt": "CSAT"
+  },
+  {
+    "en": "survey",
+    "pt-pt": "inquérito",
+    "note": "Not 'pesquisa'."
+  },
+  {
+    "en": "attachment",
+    "pt-pt": "anexo"
+  },
+  {
+    "en": "office hours",
+    "pt-pt": "horário de atendimento"
+  },
+  {
+    "en": "business hours",
+    "pt-pt": "horário de expediente"
+  },
+  {
+    "en": "away",
+    "pt-pt": "Ausente",
+    "note": "Presence."
+  },
+  {
+    "en": "online",
+    "pt-pt": "Online",
+    "note": "Presence; kept."
+  },
+  {
+    "en": "mention",
+    "pt-pt": "menção",
+    "note": "Verb: 'mencionar'."
+  },
+  {
+    "en": "channel",
+    "pt-pt": "canal"
+  },
+  {
+    "en": "messenger",
+    "pt-pt": "messenger",
+    "note": "m., kept in English, lowercase in running text as in English: 'o messenger'."
+  },
+  {
+    "en": "widget",
+    "pt-pt": "widget",
+    "note": "m."
+  },
+  {
+    "en": "email",
+    "pt-pt": "e-mail",
+    "note": "m., always hyphenated: 'o e-mail', 'endereço de e-mail'."
+  },
+  {
+    "en": "chat",
+    "pt-pt": "chat",
+    "note": "m."
+  },
+  {
+    "en": "inbound",
+    "pt-pt": "recebido",
+    "note": "Or 'de entrada'."
+  },
+  {
+    "en": "outbound",
+    "pt-pt": "enviado",
+    "note": "Or 'de saída'."
+  },
+  {
+    "en": "view (noun, saved filter)",
+    "pt-pt": "vista",
+    "note": "Plural vistas."
+  },
+  {
+    "en": "view (verb)",
+    "pt-pt": "ver"
+  },
+  {
+    "en": "filter",
+    "pt-pt": "filtro",
+    "note": "Verb: 'filtrar'."
+  },
+  {
+    "en": "draft (noun)",
+    "pt-pt": "rascunho"
+  },
+  {
+    "en": "draft (verb)",
+    "pt-pt": "redigir",
+    "note": "'Redigir resposta'."
+  },
+  {
+    "en": "summary",
+    "pt-pt": "resumo"
+  },
+  {
+    "en": "teammate",
+    "pt-pt": "colega",
+    "note": "'colega de equipa' when ambiguous; plural colegas."
+  },
+  {
+    "en": "team",
+    "pt-pt": "equipa",
+    "note": "Never 'equipe' (pt-BR)."
+  },
+  {
+    "en": "workspace",
+    "pt-pt": "espaço de trabalho",
+    "note": "m. Never 'workspace' or 'espaço' alone in a label."
+  },
+  {
+    "en": "contact",
+    "pt-pt": "contacto",
+    "note": "PT spelling with c."
+  },
+  {
+    "en": "customer",
+    "pt-pt": "cliente"
+  },
+  {
+    "en": "company",
+    "pt-pt": "empresa"
+  },
+  {
+    "en": "user",
+    "pt-pt": "utilizador",
+    "note": "Never 'usuário'."
+  },
+  {
+    "en": "visitor",
+    "pt-pt": "visitante"
+  },
+  {
+    "en": "lead",
+    "pt-pt": "lead",
+    "note": "m., kept."
+  },
+  {
+    "en": "people",
+    "pt-pt": "pessoas"
+  },
+  {
+    "en": "person",
+    "pt-pt": "pessoa"
+  },
+  {
+    "en": "member",
+    "pt-pt": "membro"
+  },
+  {
+    "en": "role",
+    "pt-pt": "função"
+  },
+  {
+    "en": "owner",
+    "pt-pt": "proprietário"
+  },
+  {
+    "en": "admin",
+    "pt-pt": "administrador",
+    "note": "Short nav label may be 'Administração'."
+  },
+  {
+    "en": "segment",
+    "pt-pt": "segmento"
+  },
+  {
+    "en": "audience",
+    "pt-pt": "público"
+  },
+  {
+    "en": "attribute",
+    "pt-pt": "atributo"
+  },
+  {
+    "en": "property",
+    "pt-pt": "propriedade"
+  },
+  {
+    "en": "field / custom field",
+    "pt-pt": "campo / campo personalizado"
+  },
+  {
+    "en": "tag",
+    "pt-pt": "etiqueta",
+    "note": "Plural etiquetas; verb 'etiquetar'. Not 'tag'."
+  },
+  {
+    "en": "label (UI text)",
+    "pt-pt": "rótulo"
+  },
+  {
+    "en": "profile",
+    "pt-pt": "perfil"
+  },
+  {
+    "en": "avatar",
+    "pt-pt": "avatar"
+  },
+  {
+    "en": "Quackback AI",
+    "pt-pt": "Quackback AI",
+    "note": "Never translated; m.: 'o Quackback AI'."
+  },
+  {
+    "en": "assistant",
+    "pt-pt": "assistente"
+  },
+  {
+    "en": "AI assistant",
+    "pt-pt": "assistente de IA",
+    "note": "AI = IA in running text."
+  },
+  {
+    "en": "AI",
+    "pt-pt": "IA",
+    "note": "Exception: the name 'Quackback AI'."
+  },
+  {
+    "en": "agent (AI)",
+    "pt-pt": "Agente",
+    "note": "The AI agent product area."
+  },
+  {
+    "en": "agent (human)",
+    "pt-pt": "agente",
+    "note": "Prefer 'colega' for teammates where English says teammate."
+  },
+  {
+    "en": "Copilot",
+    "pt-pt": "Copilot",
+    "note": "Never translated; m.: 'o Copilot'."
+  },
+  {
+    "en": "suggestion",
+    "pt-pt": "sugestão"
+  },
+  {
+    "en": "connector",
+    "pt-pt": "conector"
+  },
+  {
+    "en": "tool (AI)",
+    "pt-pt": "ferramenta"
+  },
+  {
+    "en": "workflow",
+    "pt-pt": "fluxo de trabalho",
+    "note": "Plural fluxos de trabalho."
+  },
+  {
+    "en": "automation",
+    "pt-pt": "automatização"
+  },
+  {
+    "en": "rule",
+    "pt-pt": "regra"
+  },
+  {
+    "en": "trigger",
+    "pt-pt": "acionador"
+  },
+  {
+    "en": "action",
+    "pt-pt": "ação"
+  },
+  {
+    "en": "condition",
+    "pt-pt": "condição"
+  },
+  {
+    "en": "template",
+    "pt-pt": "modelo"
+  },
+  {
+    "en": "source",
+    "pt-pt": "fonte",
+    "note": "'origem' when it means where something came from."
+  },
+  {
+    "en": "integration",
+    "pt-pt": "integração"
+  },
+  {
+    "en": "webhook",
+    "pt-pt": "webhook",
+    "note": "m."
+  },
+  {
+    "en": "API key",
+    "pt-pt": "chave de API"
+  },
+  {
+    "en": "status (state of an item)",
+    "pt-pt": "estado",
+    "note": "Never 'status' (pt-BR)."
+  },
+  {
+    "en": "status page",
+    "pt-pt": "página de estado"
+  },
+  {
+    "en": "incident",
+    "pt-pt": "incidente"
+  },
+  {
+    "en": "monitor",
+    "pt-pt": "monitor",
+    "note": "m."
+  },
+  {
+    "en": "maintenance",
+    "pt-pt": "manutenção"
+  },
+  {
+    "en": "scheduled maintenance",
+    "pt-pt": "manutenção agendada"
+  },
+  {
+    "en": "component",
+    "pt-pt": "componente"
+  },
+  {
+    "en": "service",
+    "pt-pt": "serviço"
+  },
+  {
+    "en": "operational",
+    "pt-pt": "Operacional"
+  },
+  {
+    "en": "degraded performance",
+    "pt-pt": "Desempenho degradado"
+  },
+  {
+    "en": "outage",
+    "pt-pt": "interrupção",
+    "note": "'Interrupção total' / 'Interrupção parcial'."
+  },
+  {
+    "en": "uptime",
+    "pt-pt": "disponibilidade"
+  },
+  {
+    "en": "settings",
+    "pt-pt": "Definições",
+    "note": "Never 'Configurações'."
+  },
+  {
+    "en": "preferences",
+    "pt-pt": "Preferências"
+  },
+  {
+    "en": "sign in",
+    "pt-pt": "iniciar sessão",
+    "note": "Button: 'Iniciar sessão'."
+  },
+  {
+    "en": "sign out",
+    "pt-pt": "terminar sessão"
+  },
+  {
+    "en": "sign up",
+    "pt-pt": "criar conta",
+    "note": "Button: 'Criar conta'."
+  },
+  {
+    "en": "password",
+    "pt-pt": "palavra-passe",
+    "note": "Never 'senha'."
+  },
+  {
+    "en": "magic link",
+    "pt-pt": "link mágico"
+  },
+  {
+    "en": "link",
+    "pt-pt": "link",
+    "note": "m.; 'ligação' is too formal."
+  },
+  {
+    "en": "two-factor authentication",
+    "pt-pt": "autenticação de dois fatores"
+  },
+  {
+    "en": "session",
+    "pt-pt": "sessão"
+  },
+  {
+    "en": "verify / verification",
+    "pt-pt": "verificar / verificação"
+  },
+  {
+    "en": "invite",
+    "pt-pt": "convidar",
+    "note": "Noun: 'convite'."
+  },
+  {
+    "en": "notification",
+    "pt-pt": "notificação"
+  },
+  {
+    "en": "language",
+    "pt-pt": "idioma"
+  },
+  {
+    "en": "theme",
+    "pt-pt": "tema"
+  },
+  {
+    "en": "branding",
+    "pt-pt": "marca",
+    "note": "'Personalização da marca' for the settings page."
+  },
+  {
+    "en": "domain / custom domain",
+    "pt-pt": "domínio / domínio personalizado"
+  },
+  {
+    "en": "billing",
+    "pt-pt": "faturação"
+  },
+  {
+    "en": "plan",
+    "pt-pt": "plano"
+  },
+  {
+    "en": "upgrade",
+    "pt-pt": "Atualizar plano",
+    "note": "Verb in sentences: 'mudar para um plano superior'."
+  },
+  {
+    "en": "seat",
+    "pt-pt": "lugar",
+    "note": "'lugares da equipa'."
+  },
+  {
+    "en": "trial",
+    "pt-pt": "período experimental"
+  },
+  {
+    "en": "analytics",
+    "pt-pt": "Estatísticas"
+  },
+  {
+    "en": "report",
+    "pt-pt": "relatório"
+  },
+  {
+    "en": "dashboard",
+    "pt-pt": "painel"
+  },
+  {
+    "en": "overview",
+    "pt-pt": "Vista geral"
+  },
+  {
+    "en": "activity",
+    "pt-pt": "atividade"
+  },
+  {
+    "en": "history",
+    "pt-pt": "histórico"
+  },
+  {
+    "en": "audit log",
+    "pt-pt": "registo de auditoria",
+    "note": "PT 'registo', not 'registro'."
+  },
+  {
+    "en": "onboarding tour",
+    "pt-pt": "visita guiada"
+  },
+  {
+    "en": "checklist",
+    "pt-pt": "lista de verificação"
+  },
+  {
+    "en": "save",
+    "pt-pt": "Guardar",
+    "note": "Never 'Salvar'. Progress: 'A guardar…'."
+  },
+  {
+    "en": "cancel",
+    "pt-pt": "Cancelar"
+  },
+  {
+    "en": "delete",
+    "pt-pt": "Eliminar",
+    "note": "Never 'Excluir'."
+  },
+  {
+    "en": "remove",
+    "pt-pt": "Remover"
+  },
+  {
+    "en": "edit",
+    "pt-pt": "Editar"
+  },
+  {
+    "en": "search",
+    "pt-pt": "Pesquisar",
+    "note": "Noun: 'pesquisa'."
+  },
+  {
+    "en": "upload",
+    "pt-pt": "carregar",
+    "note": "Never 'enviar' for files."
+  },
+  {
+    "en": "download",
+    "pt-pt": "transferir"
+  },
+  {
+    "en": "file",
+    "pt-pt": "ficheiro",
+    "note": "Never 'arquivo'."
+  },
+  {
+    "en": "folder",
+    "pt-pt": "pasta"
+  },
+  {
+    "en": "archive / archived",
+    "pt-pt": "arquivar / arquivado"
+  },
+  {
+    "en": "restore",
+    "pt-pt": "restaurar"
+  },
+  {
+    "en": "publish / published",
+    "pt-pt": "publicar / publicado"
+  },
+  {
+    "en": "unpublished",
+    "pt-pt": "não publicado"
+  },
+  {
+    "en": "schedule",
+    "pt-pt": "agendar"
+  },
+  {
+    "en": "export / import",
+    "pt-pt": "exportar / importar"
+  },
+  {
+    "en": "copy / copied",
+    "pt-pt": "Copiar / Copiado"
+  },
+  {
+    "en": "try again",
+    "pt-pt": "Tente novamente"
+  },
+  {
+    "en": "loading",
+    "pt-pt": "A carregar…",
+    "note": "PT progressive: 'a' + infinitive, never gerund."
+  },
+  {
+    "en": "screen",
+    "pt-pt": "ecrã"
+  },
+  {
+    "en": "mobile phone",
+    "pt-pt": "telemóvel"
+  }
+]

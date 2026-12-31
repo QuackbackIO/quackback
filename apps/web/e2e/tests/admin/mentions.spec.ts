@@ -49,7 +49,7 @@ test.describe('Post @-mention happy path', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    const createPostInput = page.getByPlaceholder("What's your idea?")
+    const createPostInput = page.getByPlaceholder("What's on your mind?")
     await expect(createPostInput).toBeVisible({ timeout: 15000 })
     await createPostInput.click()
 
@@ -136,7 +136,8 @@ test.describe('Post @-mention happy path', () => {
     // form's `useCreatePublicPost` posts to the TanStack-Start server fn,
     // so we just wait for the editor to collapse — same signal the
     // post-submission spec uses.
-    const submitBtn = page.getByRole('button', { name: /^submit$/i })
+    // The composer's submit button reads "Post" since #895.
+    const submitBtn = page.getByRole('button', { name: /^post$/i })
     await submitBtn.click()
     await expect(editor).not.toBeVisible({ timeout: 15000 })
 
@@ -150,7 +151,7 @@ test.describe('Post @-mention happy path', () => {
         // Sort-by-new is best-effort: if "New" isn't visible (e.g. layout
         // variant) the cache-updated list still surfaces the post.
       })
-    const postLink = page.locator(`a[href*="/posts/"]:has(h3:text("${uniqueTitle}"))`)
+    const postLink = page.locator('h3 a[href*="/posts/"]', { hasText: uniqueTitle })
     await expect(postLink.first()).toBeVisible({ timeout: 15000 })
     await postLink.first().click()
     await page.waitForURL(/\/posts\//, { timeout: 10000 })

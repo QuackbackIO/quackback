@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "source": "csv:replace-me",
+  "targetBoardId": null,
+  "visibility": "private",
+  "votes": "none",
+  "columns": {
+    "ID": "source_id",
+    "Team": "ignore",
+    "Title": "title",
+    "Description": "content",
+    "Status": "status",
+    "Estimate": "ignore",
+    "Priority": "ignore",
+    "Project ID": "ignore",
+    "Project": "ignore",
+    "Creator": "author_name",
+    "Assignee": "ignore",
+    "Labels": "tags",
+    "Cycle Number": "ignore",
+    "Cycle Name": "ignore",
+    "Cycle Start": "ignore",
+    "Cycle End": "ignore",
+    "Created": "created_at",
+    "Updated": "ignore",
+    "Started": "ignore",
+    "Triaged": "ignore",
+    "Completed": "ignore",
+    "Canceled": "ignore",
+    "Archived": "ignore",
+    "Due Date": "ignore",
+    "Parent issue": "ignore",
+    "Initiatives": "ignore",
+    "Project Milestone ID": "ignore",
+    "Project Milestone": "ignore",
+    "SLA Status": "ignore"
+  },
+  "statuses": {
+    "In Progress": "planned",
+    "Backlog": "open"
+  }
+}

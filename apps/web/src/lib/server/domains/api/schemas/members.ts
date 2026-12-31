@@ -3,19 +3,22 @@
  */
 import 'zod-openapi'
 import { z } from 'zod'
+import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
-  registerPath,
-  TypeIdSchema,
-  createItemResponseSchema,
-  createPaginatedResponseSchema,
-  asSchema,
-} from '../openapi'
-import {
+  PersonLanguageSchema,
+  PrincipalIdSchema,
   TimestampSchema,
   UnauthorizedErrorSchema,
+  ErrorDetailsSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import {
+  CustomRoleLockedErrorSchema,
+  errorResponses,
+  limitResponse,
+  SeatLimitErrorSchema,
+} from './errors'
 
 // Team Member schema
 const TeamMemberSchema = z.object({
@@ -26,22 +29,42 @@ const TeamMemberSchema = z.object({
   email: z.string().meta({ example: 'john@example.com' }),
   image: z.string().nullable().meta({ description: 'Profile image URL' }),
   createdAt: TimestampSchema,
-})
-
-// Team Member list item (simplified)
-const TeamMemberListItemSchema = z.object({
-  id: TypeIdSchema,
-  name: z.string().nullable(),
-  email: z.string(),
-  image: z.string().nullable(),
+  language: PersonLanguageSchema,
 })
 
 // Request body schemas
 const UpdateMemberRoleSchema = z
   .object({
     role: z.enum(['admin', 'member']).meta({ description: 'New role for the member' }),
+    roleId: TypeIdSchema.optional().meta({
+      description:
+        "Custom role to grant (from the roles table). Requires role='member'; the Owner preset is rejected.",
+    }),
   })
   .meta({ description: 'Update member role request body' })
+
+type PathMethods = Parameters<typeof registerPath>[1]
+
+/**
+ * Register a team-member operation at its real `/principals` path and at the
+ * deprecated `/members` alias, which serves the same handlers.
+ */
+function registerMemberPath(suffix: string, methods: PathMethods) {
+  registerPath(`/principals${suffix}`, methods)
+  const aliased = Object.fromEntries(
+    Object.entries(methods).map(([method, operation]) => [
+      method,
+      {
+        ...(operation as object),
+        deprecated: true,
+        description:
+          `Deprecated alias of ${method.toUpperCase()} /principals${suffix}; use that path instead. ` +
+          ((operation as { description?: string }).description ?? ''),
+      },
+    ])
+  ) as PathMethods
+  registerPath(`/members${suffix}`, aliased)
+}
 
 // Error response schemas
 const ForbiddenErrorSchema = z
@@ -49,12 +72,13 @@ const ForbiddenErrorSchema = z
     error: z.object({
       code: z.string(),
       message: z.string(),
+      details: ErrorDetailsSchema.optional(),
     }),
   })
   .meta({ description: 'Forbidden error' })
 
-// Register GET /members
-registerPath('/members', {
+// Register GET /principals (and the deprecated /members alias)
+registerMemberPath('', {
   get: {
     tags: ['Members'],
     summary: 'List team members',
@@ -64,33 +88,22 @@ registerPath('/members', {
         description: 'List of team members',
         content: {
           'application/json': {
-            schema: createPaginatedResponseSchema(TeamMemberListItemSchema, 'List of team members'),
+            schema: z.object({ data: z.array(TeamMemberSchema) }),
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
     },
   },
 })
 
-// Register GET /members/{principalId}
-registerPath('/members/{principalId}', {
+// Register GET /principals/{principalId} (and the deprecated /members alias)
+registerMemberPath('/{principalId}', {
   get: {
     tags: ['Members'],
     summary: 'Get a team member',
     description: 'Get a single team member by ID',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       200: {
         description: 'Team member details',
@@ -112,21 +125,17 @@ registerPath('/members/{principalId}', {
   },
 })
 
-// Register PATCH /members/{principalId}
-registerPath('/members/{principalId}', {
+// Register PATCH /principals/{principalId} (and the deprecated /members alias)
+registerMemberPath('/{principalId}', {
   patch: {
     tags: ['Members'],
     summary: 'Update a team member',
-    description: "Update a team member's role. Cannot modify your own role.",
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+    description:
+      "Update a team member's role, or add a portal user to the team by giving them a role. " +
+      'A portal user must have signed in (a provider account or a portal session); they join ' +
+      'at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role. ' +
+      'The API returns 402 if a new member needs a seat and none is free or the plan blocks the selected custom role.',
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     requestBody: {
       required: true,
       content: {
@@ -152,8 +161,10 @@ registerPath('/members/{principalId}', {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
+      402: limitResponse(z.union([SeatLimitErrorSchema, CustomRoleLockedErrorSchema])),
       403: {
-        description: 'Cannot modify own role or last admin',
+        description:
+          'Cannot modify own role or last admin, or the role is above what the key may grant (GRANT_CEILING)',
         content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
       404: {
@@ -164,22 +175,14 @@ registerPath('/members/{principalId}', {
   },
 })
 
-// Register DELETE /members/{principalId}
-registerPath('/members/{principalId}', {
+// Register DELETE /principals/{principalId} (and the deprecated /members alias)
+registerMemberPath('/{principalId}', {
   delete: {
     tags: ['Members'],
     summary: 'Remove a team member',
     description:
-      'Remove a team member from the workspace (converts them to a portal user). Cannot remove yourself or the last admin.',
-    parameters: [
-      {
-        name: 'principalId',
-        in: 'path',
-        required: true,
-        schema: { type: 'string' },
-        description: 'Principal ID',
-      },
-    ],
+      'Remove a team member from the workspace (converts them to a portal user). Requires an explicit write:access personal key. Cannot remove yourself or the last admin; only an admin key removes an admin.',
+    requestParams: { path: z.object({ principalId: PrincipalIdSchema }) },
     responses: {
       204: { description: 'Team member removed' },
       401: {

@@ -11,15 +11,22 @@
     "./client": "./src/client.ts",
     "./schema": "./src/schema/index.ts",
     "./schema/statuses": "./src/schema/statuses.ts",
-    "./migrate": "./src/migrate-runtime.ts",
+    "./migrate": "./src/upgrade.ts",
     "./queries/public": "./src/queries/public.ts",
     "./types": "./src/types.ts",
-    "./drizzle/*": "./drizzle/*"
+    "./drizzle/*": "./drizzle/*",
+    "./schema-version": "./src/schema-version.ts",
+    "./schema-ops": "./src/schema-ops.ts",
+    "./upgrade-state": "./src/upgrade-state.ts",
+    "./email/personal-email-domains": "./src/email/personal-email-domains.ts"
   },
   "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.check.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/migrate.ts",
     "db:migrate:cli": "drizzle-kit migrate",
+    "db:check-drift": "bun scripts/check-drift.ts",
+    "db:permissions": "bun scripts/generate-permissions-mirror.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "bun src/seed.ts",
     "db:reset": "bun src/reset.ts",
@@ -27,15 +34,13 @@
   },
   "dependencies": {
     "@quackback/ids": "workspace:*",
+    "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.2",
-    "postgres": "^3.4.8"
+    "postgres": "^4.1.1"
   },
   "devDependencies": {
-    "@faker-js/faker": "^10.4.0",
-    "@types/bcryptjs": "^3.0.0",
-    "@types/bun": "^1.3.11",
-    "bcryptjs": "^3.0.3",
-    "dotenv": "^17.4.0",
+    "@faker-js/faker": "^10.6.0",
+    "@types/bun": "^1.4.5",
     "drizzle-kit": "^0.31.10"
   }
 }

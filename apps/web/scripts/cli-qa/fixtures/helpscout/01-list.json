@@ -1,0 +1,25 @@
+{
+  "articles": {
+    "page": 1,
+    "pages": 1,
+    "count": 1,
+    "items": [
+      {
+        "id": "000000000000000000000101",
+        "number": 23,
+        "collectionId": "000000000000000000000201",
+        "status": "published",
+        "hasDraft": false,
+        "name": "Using filters",
+        "publicUrl": "https://help.example.org/article/23-using-filters",
+        "popularity": 4.3,
+        "viewCount": 6,
+        "createdBy": 1745,
+        "updatedBy": null,
+        "createdAt": "2024-01-01T12:00:00Z",
+        "updatedAt": null,
+        "lastPublishedAt": "2024-01-01T12:00:00Z"
+      }
+    ]
+  }
+}

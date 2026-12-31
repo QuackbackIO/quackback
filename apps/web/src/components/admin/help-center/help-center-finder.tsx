@@ -1,8 +1,6 @@
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
-  PlusIcon,
-  FolderPlusIcon,
   QuestionMarkCircleIcon,
   PencilIcon,
   TrashIcon,
@@ -11,6 +9,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { CategoryIcon } from '@/components/help-center/category-icon'
 import { Button } from '@/components/ui/button'
+import { NewButton } from '@/components/shared/new-button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/shared/spinner'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -22,28 +21,49 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { HelpCenterListItem } from './help-center-list-item'
-import { CreateArticleDialog } from './create-article-dialog'
+import { ArticlePerformanceTable } from './article-performance-table'
+import { SearchTermsTable } from './search-terms-table'
 import type { CategoryActions } from './help-center-category-tree'
 import { helpCenterQueries } from '@/lib/client/queries/help-center'
 import { useRestoreCategory, useRestoreArticle } from '@/lib/client/mutations/help-center'
 import { buildAncestorChain } from '@/lib/shared/help-center-tree'
 import { useHelpCenterFilters } from './use-help-center-filters'
 import { Route } from '@/routes/admin/help-center'
-import { HelpCenterActiveFiltersBar } from './help-center-active-filters-bar'
+import {
+  HelpCenterActiveFiltersBar,
+  HelpCenterFilterButton,
+} from './help-center-active-filters-bar'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
-import { TimeAgo } from '@/components/ui/time-ago'
-import type { HelpCenterArticleId } from '@quackback/ids'
+import { useDebouncedSearch } from '@/components/shared/search-input'
+import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
+import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
+// The create dialog carries the editor and the article form, which outweigh
+// the list; it loads on first open, or ahead of it when the pointer or focus
+// reaches a New button.
+const { Component: CreateArticleDialog, preload: preloadCreateArticleDialog } = lazyWithPreload(
+  () => import('./create-article-dialog'),
+  'CreateArticleDialog'
+)
+import { TimeAgo } from '@/components/ui/time-ago'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import type { KbArticleId } from '@quackback/ids'
+
+const SORT_OPTIONS: { value: string; label: MessageDescriptor }[] = [
+  {
+    value: 'newest',
+    label: { id: 'admin.helpCenter.finder.newest', defaultMessage: 'Newest' },
+  },
+  {
+    value: 'oldest',
+    label: { id: 'admin.helpCenter.finder.oldest', defaultMessage: 'Oldest' },
+  },
 ]
 
 function HelpCenterListSkeleton() {
   return (
-    <div className="rounded-xl overflow-hidden shadow-sm divide-y divide-border/50 bg-card border border-border/50">
+    <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
       {Array.from({ length: 5 }).map((_, i) => (
         <div key={i} className="p-4">
           <Skeleton className="h-5 w-16 rounded-full mb-1" />
@@ -60,16 +80,39 @@ function HelpCenterListSkeleton() {
 }
 
 interface HelpCenterFinderProps {
-  onEditArticle: (id: HelpCenterArticleId) => void
-  onDeleteArticle: (id: HelpCenterArticleId) => void
+  onEditArticle: (id: KbArticleId) => void
+  onDeleteArticle: (id: KbArticleId) => void
   categoryActions: CategoryActions
 }
 
 export function HelpCenterFinder(props: HelpCenterFinderProps) {
   const search = Route.useSearch()
 
+  const [term, setTerm] = useState<string | null>(null)
   if (search.deleted) {
     return <DeletedItemsView />
+  }
+
+  if (search.performance) {
+    return (
+      <div className="max-w-5xl w-full mx-auto">
+        <ArticlePerformanceTable />
+        <div className="px-3 pb-4 -mt-2">
+          <SearchTermsTable onDraft={setTerm} />
+          {term !== null && (
+            <Suspense fallback={null}>
+              <CreateArticleDialog
+                open
+                initialTitle={term}
+                onOpenChange={(v) => {
+                  if (!v) setTerm(null)
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return <LiveHelpCenterFinder {...props} />
@@ -80,9 +123,12 @@ function LiveHelpCenterFinder({
   onDeleteArticle,
   categoryActions,
 }: HelpCenterFinderProps) {
+  const intl = useIntl()
   const { filters, setFilters, clearFilters, hasActiveFilters } = useHelpCenterFilters()
 
   const [createArticleOpen, setCreateArticleOpen] = useState(false)
+  // Kept mounted after the first open so closing animates.
+  const createArticleOpened = useOpenedOnce(createArticleOpen)
 
   const { data: allCategories = [] } = useQuery(helpCenterQueries.categories())
 
@@ -112,6 +158,8 @@ function LiveHelpCenterFinder({
       status: filters.status === 'all' ? undefined : filters.status,
       search: filters.search,
       sort: filters.sort,
+      languages: filters.languages,
+      language: filters.language,
     }),
   })
 
@@ -125,41 +173,59 @@ function LiveHelpCenterFinder({
 
   const articles = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 
+  const newArticleButton = (
+    <NewButton
+      noun="article"
+      onPointerEnter={preloadCreateArticleDialog}
+      onFocus={preloadCreateArticleDialog}
+      onClick={() => setCreateArticleOpen(true)}
+    >
+      <FormattedMessage id="admin.helpCenter.finder.newArticle" defaultMessage="New article" />
+    </NewButton>
+  )
   const headerActions = currentCategory ? (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
       <CategoryActionsDropdown
         onEdit={() => categoryActions.onEdit(currentCategory)}
         onDelete={() => categoryActions.onDelete(currentCategory)}
       />
-      <NewDropdown
-        onNewArticle={() => setCreateArticleOpen(true)}
-        onNewFolder={() => categoryActions.onNew(currentCategory.id)}
-        folderLabel="New sub-category"
-      />
+      {newArticleButton}
     </div>
   ) : (
-    <NewDropdown
-      onNewArticle={() => setCreateArticleOpen(true)}
-      onNewFolder={() => categoryActions.onNew(null)}
-      folderLabel="New category"
-    />
+    newArticleButton
   )
 
-  const articleListTitle = currentCategory
-    ? `Articles in ${currentCategory.name}`
-    : 'Recent articles'
-
   return (
-    <div className="max-w-5xl mx-auto w-full">
+    <div className="max-w-5xl w-full">
       <AdminListHeader
         searchValue={searchValue}
         onSearchChange={setSearchValue}
         searchPlaceholder={
-          currentCategory ? `Search in ${currentCategory.name}...` : 'Search all articles...'
+          currentCategory
+            ? intl.formatMessage(
+                { id: 'admin.helpCenter.finder.searchIn', defaultMessage: 'Search in {name}…' },
+                { name: currentCategory.name }
+              )
+            : intl.formatMessage({
+                id: 'admin.helpCenter.finder.searchArticles',
+                defaultMessage: 'Search articles…',
+              })
         }
-        sortOptions={SORT_OPTIONS}
+        sortOptions={SORT_OPTIONS.map((option) => ({
+          value: option.value,
+          label: intl.formatMessage(option.label),
+        }))}
         activeSort={filters.sort}
         onSortChange={(sort) => setFilters({ sort: sort as 'newest' | 'oldest' })}
+        filters={
+          <HelpCenterFilterButton
+            canAddStatus={filters.status === 'all'}
+            canAddCategory={!filters.category}
+            categories={allCategories}
+            onSetStatus={(s) => setFilters({ status: s })}
+            onSetCategory={(id) => setFilters({ category: id })}
+          />
+        }
         action={headerActions}
       >
         <HelpCenterActiveFiltersBar
@@ -178,46 +244,84 @@ function LiveHelpCenterFinder({
       </AdminListHeader>
 
       <div className="px-3 pb-4 space-y-3">
-        <div className="rounded-xl border border-border/50 bg-card overflow-hidden">
-          <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border/50">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {articleListTitle}
-            </span>
-            {!isLoading && articles.length > 0 && (
-              <span className="text-xs text-muted-foreground ml-auto shrink-0">
-                {articles.length}
-                {hasNextPage && filters.category ? '+' : ''} article
-                {articles.length === 1 ? '' : 's'}
-              </span>
-            )}
-          </div>
+        <div>
+          {!isLoading && articles.length > 0 && (
+            <div className="flex items-center justify-end px-4 pt-3 text-xs text-muted-foreground">
+              {hasNextPage && filters.category
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.helpCenter.finder.articleCountMore',
+                      defaultMessage: '{count, plural, one {#+ article} other {#+ articles}}',
+                    },
+                    { count: articles.length }
+                  )
+                : intl.formatMessage(
+                    {
+                      id: 'admin.helpCenter.finder.articleCount',
+                      defaultMessage: '{count, plural, one {# article} other {# articles}}',
+                    },
+                    { count: articles.length }
+                  )}
+            </div>
+          )}
           {isLoading ? (
             <div className="p-3">
               <HelpCenterListSkeleton />
             </div>
           ) : articles.length === 0 ? (
-            <div className="px-4 py-8">
+            <div
+              className="px-4 py-8"
+              data-tour={
+                !filters.search && !hasActiveFilters && !currentCategory
+                  ? 'help-center-empty'
+                  : undefined
+              }
+            >
               <EmptyState
                 icon={QuestionMarkCircleIcon}
                 title={
                   filters.search
-                    ? 'No articles match your search'
+                    ? intl.formatMessage({
+                        id: 'admin.helpCenter.finder.noArticlesMatchYour',
+                        defaultMessage: 'No articles match your search',
+                      })
                     : hasActiveFilters
-                      ? 'No articles match your filters'
+                      ? intl.formatMessage({
+                          id: 'admin.helpCenter.finder.noArticlesFiltered',
+                          defaultMessage: 'No articles match your filters',
+                        })
                       : currentCategory
-                        ? 'No articles in this category yet'
-                        : 'No articles yet'
+                        ? intl.formatMessage({
+                            id: 'admin.helpCenter.finder.noArticlesInCategory',
+                            defaultMessage: 'No articles in this category yet',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.empty.helpCenter.title',
+                            defaultMessage: 'No articles yet',
+                          })
                 }
                 action={
                   hasActiveFilters ? (
                     <Button variant="outline" size="sm" onClick={clearFilters}>
-                      Clear all filters
+                      <FormattedMessage
+                        id="admin.helpCenter.finder.clearAllFilters"
+                        defaultMessage="Clear all filters"
+                      />
                     </Button>
+                  ) : !filters.search && !currentCategory ? (
+                    <NewButton
+                      noun="article"
+                      onPointerEnter={preloadCreateArticleDialog}
+                      onFocus={preloadCreateArticleDialog}
+                      onClick={() => setCreateArticleOpen(true)}
+                    >
+                      <FormattedMessage
+                        id="admin.empty.helpCenter.action"
+                        defaultMessage="Write your first article"
+                      />
+                    </NewButton>
                   ) : (
-                    <Button size="sm" onClick={() => setCreateArticleOpen(true)}>
-                      <PlusIcon className="h-4 w-4 mr-1" />
-                      New article
-                    </Button>
+                    newArticleButton
                   )
                 }
                 className="h-32"
@@ -232,7 +336,7 @@ function LiveHelpCenterFinder({
                   style={{ animationDelay: `${Math.min(index * 30, 150)}ms` }}
                 >
                   <HelpCenterListItem
-                    id={article.id as HelpCenterArticleId}
+                    id={article.id as KbArticleId}
                     title={article.title}
                     description={article.description}
                     content={article.content}
@@ -242,6 +346,7 @@ function LiveHelpCenterFinder({
                     author={article.author}
                     viewCount={article.viewCount}
                     helpfulCount={article.helpfulCount}
+                    languages={article.languages}
                     onEdit={onEditArticle}
                     onDelete={onDeleteArticle}
                   />
@@ -258,14 +363,26 @@ function LiveHelpCenterFinder({
                 disabled={isFetchingNextPage}
                 className="w-full text-center py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
               >
-                {isFetchingNextPage ? 'Loading…' : 'Load more articles'}
+                {isFetchingNextPage
+                  ? intl.formatMessage({
+                      id: 'admin.helpCenter.finder.loading',
+                      defaultMessage: 'Loading…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.helpCenter.finder.loadMoreArticles',
+                      defaultMessage: 'Load more articles',
+                    })}
               </button>
             </div>
           )}
         </div>
       </div>
 
-      <CreateArticleDialog open={createArticleOpen} onOpenChange={setCreateArticleOpen} />
+      {createArticleOpened && (
+        <Suspense fallback={null}>
+          <CreateArticleDialog open={createArticleOpen} onOpenChange={setCreateArticleOpen} />
+        </Suspense>
+      )}
     </div>
   )
 }
@@ -275,6 +392,7 @@ function LiveHelpCenterFinder({
 // ---------------------------------------------------------------------------
 
 function DeletedItemsView() {
+  const intl = useIntl()
   const { data: deletedCategories = [], isLoading: categoriesLoading } = useQuery(
     helpCenterQueries.categories({ showDeleted: true })
   )
@@ -289,17 +407,32 @@ function DeletedItemsView() {
   const restoreArticleMutation = useRestoreArticle()
 
   return (
-    <div className="max-w-5xl mx-auto w-full">
-      <AdminListHeader searchValue="" onSearchChange={() => {}} searchPlaceholder="Deleted items" />
+    <div className="max-w-5xl w-full">
+      <AdminListHeader
+        searchValue=""
+        onSearchChange={() => {}}
+        searchPlaceholder={intl.formatMessage({
+          id: 'admin.helpCenter.finder.deletedItems',
+          defaultMessage: 'Deleted items',
+        })}
+      />
 
       <div className="px-3 pb-3 flex items-center justify-between">
-        <h1 className="text-lg font-semibold">Deleted items</h1>
+        <h1 className="text-lg font-semibold">
+          <FormattedMessage
+            id="admin.helpCenter.finder.deletedItems"
+            defaultMessage="Deleted items"
+          />
+        </h1>
       </div>
 
       {/* Deleted categories */}
       <section className="px-3 pb-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-          Deleted categories
+        <h2 className="text-[11px] font-semibold text-muted-foreground mb-2">
+          <FormattedMessage
+            id="admin.helpCenter.finder.deletedCategories"
+            defaultMessage="Deleted categories"
+          />
         </h2>
         {categoriesLoading ? (
           <div className="flex justify-center py-8">
@@ -308,19 +441,28 @@ function DeletedItemsView() {
         ) : deletedCategories.length === 0 ? (
           <EmptyState
             icon={QuestionMarkCircleIcon}
-            title="No deleted categories"
+            title={intl.formatMessage({
+              id: 'admin.helpCenter.finder.noDeletedCategories',
+              defaultMessage: 'No deleted categories',
+            })}
             className="h-32"
           />
         ) : (
-          <div className="rounded-xl overflow-hidden shadow-sm divide-y divide-border/50 bg-card border border-border/50">
+          <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
             {deletedCategories.map((cat) => (
               <div key={cat.id} className="flex items-center gap-3 px-4 py-3">
                 <CategoryIcon icon={cat.icon} className="w-5 h-5 shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">{cat.name}</p>
+                  <p className="text-sm font-medium text-foreground truncate" dir="auto">
+                    <span dir="auto">{cat.name}</span>
+                  </p>
                   {cat.deletedAt && (
                     <p className="text-xs text-muted-foreground">
-                      Deleted <TimeAgo date={cat.deletedAt as string} />
+                      <FormattedMessage
+                        id="admin.helpCenter.finder.deleted"
+                        defaultMessage="Deleted {time}"
+                        values={{ time: <TimeAgo date={cat.deletedAt as string} /> }}
+                      />
                     </p>
                   )}
                 </div>
@@ -330,8 +472,8 @@ function DeletedItemsView() {
                   onClick={() => restoreCategoryMutation.mutate(cat.id)}
                   disabled={restoreCategoryMutation.isPending}
                 >
-                  <ArrowUturnLeftIcon className="h-3.5 w-3.5 mr-1" />
-                  Restore
+                  <ArrowUturnLeftIcon className="h-3.5 w-3.5 me-1" />
+                  <FormattedMessage id="admin.helpCenter.finder.restore" defaultMessage="Restore" />
                 </Button>
               </div>
             ))}
@@ -341,26 +483,45 @@ function DeletedItemsView() {
 
       {/* Deleted articles */}
       <section className="px-3 pb-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-          Deleted articles
+        <h2 className="text-[11px] font-semibold text-muted-foreground mb-2">
+          <FormattedMessage
+            id="admin.helpCenter.finder.deletedArticles"
+            defaultMessage="Deleted articles"
+          />
         </h2>
         {articlesLoading ? (
           <div className="flex justify-center py-8">
             <Spinner />
           </div>
         ) : deletedArticles.length === 0 ? (
-          <EmptyState icon={QuestionMarkCircleIcon} title="No deleted articles" className="h-32" />
+          <EmptyState
+            icon={QuestionMarkCircleIcon}
+            title={intl.formatMessage({
+              id: 'admin.helpCenter.finder.noDeletedArticles',
+              defaultMessage: 'No deleted articles',
+            })}
+            className="h-32"
+          />
         ) : (
-          <div className="rounded-xl overflow-hidden shadow-sm divide-y divide-border/50 bg-card border border-border/50">
+          <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
             {deletedArticles.map((article) => (
               <div key={article.id} className="flex items-center gap-3 px-4 py-3">
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">{article.title}</p>
+                  <p className="text-sm font-medium text-foreground truncate" dir="auto">
+                    <span dir="auto">{article.title}</span>
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    <span className="mr-2">{article.category.name}</span>
+                    <span className="me-2" dir="auto">
+                      <span dir="auto">{article.category.name}</span>
+                    </span>
                     {article.deletedAt && (
                       <>
-                        &middot; Deleted <TimeAgo date={article.deletedAt} />
+                        &middot;{' '}
+                        <FormattedMessage
+                          id="admin.helpCenter.finder.deletedAt"
+                          defaultMessage={'Deleted {time}'}
+                          values={{ time: <TimeAgo date={article.deletedAt} /> }}
+                        />
                       </>
                     )}
                   </p>
@@ -368,11 +529,14 @@ function DeletedItemsView() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => restoreArticleMutation.mutate(article.id as HelpCenterArticleId)}
+                  onClick={() => restoreArticleMutation.mutate(article.id as KbArticleId)}
                   disabled={restoreArticleMutation.isPending}
                 >
-                  <ArrowUturnLeftIcon className="h-3.5 w-3.5 mr-1" />
-                  Restore
+                  <ArrowUturnLeftIcon className="h-3.5 w-3.5 me-1" />
+                  <FormattedMessage
+                    id="admin.helpCenter.finder.restore2"
+                    defaultMessage="Restore"
+                  />
                 </Button>
               </div>
             ))}
@@ -402,42 +566,19 @@ function CategoryActionsDropdown({ onEdit, onDelete }: CategoryActionsDropdownPr
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onEdit}>
-          <PencilIcon className="h-4 w-4 mr-2" />
-          Edit category
+          <PencilIcon className="h-4 w-4 me-2" />
+          <FormattedMessage
+            id="admin.helpCenter.finder.editCategory"
+            defaultMessage="Edit category"
+          />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-          <TrashIcon className="h-4 w-4 mr-2" />
-          Delete category
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-interface NewDropdownProps {
-  onNewArticle: () => void
-  onNewFolder: () => void
-  folderLabel: string
-}
-
-function NewDropdown({ onNewArticle, onNewFolder, folderLabel }: NewDropdownProps) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm">
-          <PlusIcon className="h-4 w-4 mr-1" />
-          New
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={onNewArticle}>
-          <PlusIcon className="h-4 w-4 mr-2" />
-          New article
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onNewFolder}>
-          <FolderPlusIcon className="h-4 w-4 mr-2" />
-          {folderLabel}
+          <TrashIcon className="h-4 w-4 me-2" />
+          <FormattedMessage
+            id="admin.helpCenter.finder.deleteCategory"
+            defaultMessage="Delete category"
+          />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

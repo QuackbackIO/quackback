@@ -19,7 +19,7 @@ vi.mock('@/lib/client/hooks/use-auth-broadcast', () => ({
 }))
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(), removeQueries: vi.fn() }),
 }))
 
 vi.mock('@/lib/client/auth-client', () => ({ signOut: vi.fn() }))
@@ -79,6 +79,36 @@ describe('PortalAccessGate — inline auth form', () => {
     render(<PortalAccessGate {...baseProps} />)
     expect(formProps.mode).toBe('login')
   })
+
+  it('ignores autoOpenSignin=signup and drops the switch link when password auth is off', () => {
+    render(
+      <PortalAccessGate
+        {...baseProps}
+        authConfig={{ found: true, oauth: { password: false, magicLink: true } }}
+        autoOpenSignin="signup"
+      />
+    )
+    expect(formProps.mode).toBe('login')
+    expect(formProps.onModeSwitch).toBeUndefined()
+  })
+
+  it('also collapses to login when signups are closed', () => {
+    render(
+      <PortalAccessGate
+        {...baseProps}
+        authConfig={{ found: true, oauth: { password: true }, openSignup: false }}
+        autoOpenSignin="signup"
+      />
+    )
+    expect(formProps.mode).toBe('login')
+    expect(formProps.onModeSwitch).toBeUndefined()
+  })
+
+  it('keeps the switch link when sign-up is a distinct flow', () => {
+    render(<PortalAccessGate {...baseProps} autoOpenSignin="signup" />)
+    expect(formProps.mode).toBe('signup')
+    expect(formProps.onModeSwitch).toBeTypeOf('function')
+  })
 })
 
 describe('PortalAccessGate — decorative backdrop', () => {
@@ -91,6 +121,43 @@ describe('PortalAccessGate — decorative backdrop', () => {
     expect(
       backdrop.querySelectorAll('button, a, input, select, textarea, [tabindex]')
     ).toHaveLength(0)
+  })
+})
+
+describe('PortalAccessGate: the wide logo', () => {
+  const WIDE = '/api/storage/header-logos/2026/11/abc-wordmark.svg'
+  const SQUARE = '/api/storage/logos/2026/11/abc-mark.png'
+
+  it('shows the logo’s dark mode version on the card and in the backdrop, for a dark portal', () => {
+    const DARK = '/api/storage/header-logos/2026/11/abc-wordmark-dark.svg'
+    render(
+      <PortalAccessGate {...baseProps} logoUrl={SQUARE} wideLogoUrl={WIDE} wideLogoDarkUrl={DARK} />
+    )
+    const [light, dark] = screen.getAllByRole('img', { name: 'Acme' })
+    expect(light).toHaveAttribute('src', WIDE)
+    expect(light!.className).toMatch(/dark:hidden/)
+    expect(dark).toHaveAttribute('src', DARK)
+    expect(dark!.className).toMatch(/dark:block/)
+    const backdrop = screen.getByTestId('portal-gate-backdrop')
+    expect(backdrop.querySelector(`img[src="${DARK}"]`)?.className).toMatch(/dark:block/)
+  })
+
+  it('shows the wide logo on the card and in the backdrop header, without the name there', () => {
+    render(<PortalAccessGate {...baseProps} logoUrl={SQUARE} wideLogoUrl={WIDE} />)
+    const card = screen.getByRole('img', { name: 'Acme' })
+    expect(card).toHaveAttribute('src', WIDE)
+    expect(card.className).toMatch(/\bobject-contain\b/)
+    expect(card.className).toMatch(/\bw-auto\b/)
+    const backdrop = screen.getByTestId('portal-gate-backdrop')
+    expect(backdrop.querySelector(`img[src="${WIDE}"]`)).not.toBeNull()
+    expect(backdrop.querySelector(`img[src="${SQUARE}"]`)).toBeNull()
+    expect(backdrop.textContent).not.toContain('Acme')
+  })
+
+  it('shows the square logo and the name without one', () => {
+    render(<PortalAccessGate {...baseProps} logoUrl={SQUARE} />)
+    expect(screen.getByRole('img', { name: 'Acme' })).toHaveAttribute('src', SQUARE)
+    expect(screen.getByTestId('portal-gate-backdrop').textContent).toContain('Acme')
   })
 })
 

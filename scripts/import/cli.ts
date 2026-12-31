@@ -2,12 +2,11 @@
 /**
  * Quackback Data Import CLI
  *
- * Import data from various sources into Quackback via the REST API.
+ * Import posts, comments, votes, and notes from CSV files into Quackback via
+ * the REST API — no direct database access needed.
  *
  * Usage:
- *   bun scripts/import/cli.ts canny --api-key KEY --quackback-url URL --quackback-key KEY
- *   bun scripts/import/cli.ts uservoice --suggestions export.csv --quackback-url URL --quackback-key KEY
- *   bun scripts/import/cli.ts intermediate --posts posts.csv --quackback-url URL --quackback-key KEY
+ *   bun scripts/import/cli.ts intermediate --posts posts.csv --board team --dry-run
  *
  * Run with --help for full options.
  */
@@ -17,10 +16,11 @@ import { existsSync } from 'fs'
 import { resolve } from 'path'
 
 // Load environment variables
-config({ path: resolve(__dirname, '../../.env'), override: false })
+config({ path: resolve(__dirname, '../../.env'), override: false, quiet: true })
 
 import { parseCSV } from './core/csv-parser'
 import { runApiImport } from './core/api-importer'
+import { workspaceOrigin } from './core/quackback-client'
 import {
   intermediatePostSchema,
   intermediateCommentSchema,
@@ -28,12 +28,10 @@ import {
   intermediateNoteSchema,
 } from './schema/validators'
 import type { IntermediateData, IntermediatePost, IntermediateComment } from './schema/types'
-import { convertUserVoice, printStats as printUserVoiceStats } from './adapters/uservoice'
-import { convertCanny, printStats as printCannyStats } from './adapters/canny'
 
 // CLI argument parsing
 interface CliArgs {
-  command: 'intermediate' | 'uservoice' | 'canny' | 'help'
+  command: 'intermediate' | 'help'
   // Common options
   board?: string
   dryRun: boolean
@@ -44,12 +42,7 @@ interface CliArgs {
   comments?: string
   votes?: string
   notes?: string
-  // UserVoice files
-  suggestions?: string
-  users?: string
-  // Canny options
-  apiKey?: string
-  // Quackback API options (required for all modes)
+  // Required for writes
   quackbackUrl?: string
   quackbackKey?: string
 }
@@ -58,92 +51,51 @@ function printUsage(): void {
   console.log(`
 Quackback Data Import CLI
 
-All imports use the Quackback REST API — no direct database access needed.
+Imports CSV data via the Quackback REST API — no direct database access
+needed. To migrate from another tool (Canny, UserVoice, ...), export your
+data there and map it onto the intermediate CSV columns.
 
 Usage:
   bun scripts/import/cli.ts <command> [options]
 
 Commands:
-  canny           Import from Canny via API
-  uservoice       Import from UserVoice export files
   intermediate    Import from intermediate CSV format
   help            Show this help message
 
-Required Options (all commands):
+Required for writes:
   --quackback-url <url>   Quackback instance URL (or set QUACKBACK_URL env var)
   --quackback-key <key>   Quackback admin API key (or set QUACKBACK_API_KEY env var)
 
 Common Options:
-  --dry-run           Validate and show summary, don't insert data
+  --dry-run           Validate local input offline. Destination mappings are checked on import.
   --verbose           Show detailed progress
-  --incremental       Skip rows that already exist on the target instance.
-                      Dedup posts by normalised title + createdAt date,
-                      comments by normalised content + createdAt minute.
-                      Use when topping up an instance that has been imported
-                      before — votes and user identify are already idempotent.
-
-Canny Options:
-  --api-key <key>         Canny API key (or set CANNY_API_KEY env var)
-
-UserVoice Options:
-  --suggestions <file>    Full suggestions export CSV (denormalized, required)
-  --comments <file>       Comments CSV (optional)
-  --notes <file>          Internal notes CSV (optional)
-  --users <file>          Subdomain users CSV (optional)
+  --incremental       Requires created_at on posts, comments and notes.
+                      Matches posts by board, title and UTC day. Matches replies
+                      by post, parent, privacy, text and UTC minute.
 
 Intermediate Format Options:
-  --board <slug>        Target board slug
-  --posts <file>        Posts CSV file
+  --board <slug>        Fallback board when a row omits its board
+  --posts <file>        Posts CSV file (required)
   --comments <file>     Comments CSV file
   --votes <file>        Votes CSV file
   --notes <file>        Internal notes CSV file
 
 Examples:
-  # Import from Canny
-  bun scripts/import/cli.ts canny \\
-    --api-key YOUR_CANNY_API_KEY \\
-    --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx \\
-    --verbose
-
-  # Import from UserVoice
-  bun scripts/import/cli.ts uservoice \\
-    --suggestions ~/Downloads/suggestions-full.csv \\
-    --comments ~/Downloads/comments.csv \\
-    --notes ~/Downloads/notes.csv \\
-    --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx \\
-    --verbose
-
   # Import from intermediate CSV format
   bun scripts/import/cli.ts intermediate \\
     --posts data/posts.csv \\
     --comments data/comments.csv \\
     --board features \\
     --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx
+    --incremental
 
-  # Dry run (validate without importing)
-  bun scripts/import/cli.ts canny \\
-    --api-key YOUR_CANNY_API_KEY \\
-    --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx \\
-    --dry-run --verbose
-
-  # Incremental top-up of a previously-imported UserVoice export
-  bun scripts/import/cli.ts uservoice \\
-    --suggestions ~/uv/suggestions.csv \\
-    --comments ~/uv/comments.csv \\
-    --notes ~/uv/notes.csv \\
-    --users ~/uv/users.csv \\
-    --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx \\
-    --incremental --verbose
+  # Dry run without credentials
+  bun scripts/import/cli.ts intermediate \\
+    --posts data/posts.csv --board features --dry-run --verbose
 
 Environment Variables:
   QUACKBACK_URL         Quackback instance URL (alternative to --quackback-url)
   QUACKBACK_API_KEY     Quackback admin API key (alternative to --quackback-key)
-  CANNY_API_KEY         Canny API key (alternative to --api-key)
 `)
 }
 
@@ -161,15 +113,14 @@ function parseArgs(args: string[]): CliArgs {
 
   // First positional arg is command
   const cmd = args[0]
-  if (cmd === 'intermediate' || cmd === 'uservoice' || cmd === 'canny' || cmd === 'help') {
+  if (cmd === 'intermediate' || cmd === 'help') {
     result.command = cmd
   } else if (cmd === '--help' || cmd === '-h') {
     result.command = 'help'
     return result
   } else {
-    console.error(`Unknown command: ${cmd}`)
-    result.command = 'help'
-    return result
+    console.error('Unknown command. Use --help for usage.')
+    process.exit(1)
   }
 
   // Helper to get next arg value safely
@@ -182,10 +133,16 @@ function parseArgs(args: string[]): CliArgs {
     return value
   }
 
+  const seen = new Set<string>()
   // Parse remaining args
   for (let i = 1; i < args.length; i++) {
     const arg = args[i]
 
+    if (seen.has(arg)) {
+      console.error('Error: supply each option only once.')
+      process.exit(1)
+    }
+    seen.add(arg)
     switch (arg) {
       case '--board':
         result.board = getNextArg(i++, '--board')
@@ -212,15 +169,6 @@ function parseArgs(args: string[]): CliArgs {
       case '--notes':
         result.notes = getNextArg(i++, '--notes')
         break
-      case '--suggestions':
-        result.suggestions = getNextArg(i++, '--suggestions')
-        break
-      case '--users':
-        result.users = getNextArg(i++, '--users')
-        break
-      case '--api-key':
-        result.apiKey = getNextArg(i++, '--api-key')
-        break
       case '--quackback-url':
         result.quackbackUrl = getNextArg(i++, '--quackback-url')
         break
@@ -232,9 +180,8 @@ function parseArgs(args: string[]): CliArgs {
         result.command = 'help'
         break
       default:
-        if (arg.startsWith('-')) {
-          console.error(`Unknown option: ${arg}`)
-        }
+        console.error('Unknown option or unexpected argument. Use --help for the list of options.')
+        process.exit(1)
     }
   }
 
@@ -254,7 +201,7 @@ function resolveQuackbackConfig(args: CliArgs): { url: string; key: string } {
     process.exit(1)
   }
 
-  return { url, key }
+  return { url: workspaceOrigin(url), key }
 }
 
 function validateFile(
@@ -280,17 +227,12 @@ function validateFile(
 }
 
 async function runIntermediateImport(args: CliArgs): Promise<void> {
-  const { url, key } = resolveQuackbackConfig(args)
-
-  const postsFile = validateFile(args.posts, 'posts', false)
+  const postsFile = validateFile(args.posts, 'posts', true)
   const commentsFile = validateFile(args.comments, 'comments', false)
   const votesFile = validateFile(args.votes, 'votes', false)
   const notesFile = validateFile(args.notes, 'notes', false)
 
-  if (!postsFile && !commentsFile && !votesFile && !notesFile) {
-    console.error('Error: At least one data file is required')
-    process.exit(1)
-  }
+  const { url, key } = args.dryRun ? { url: '', key: '' } : resolveQuackbackConfig(args)
 
   const data: IntermediateData = {
     posts: [],
@@ -301,6 +243,7 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
     changelogs: [],
   }
 
+  let validationErrors = 0
   // Helper to parse and log a file
   function parseFile<T>(
     file: string | undefined,
@@ -309,10 +252,11 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
   ): T[] {
     if (!file) return []
 
-    console.log(`📄 Parsing ${label} from: ${file}`)
+    console.log(`📄 Parsing ${label}`)
     const result = parseCSV(file, schema)
 
     if (result.errors.length > 0) {
+      validationErrors += result.errors.length
       console.warn(`   ⚠️  ${result.errors.length} validation errors`)
       if (args.verbose) {
         for (const err of result.errors.slice(0, 5)) {
@@ -340,6 +284,16 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
   data.votes = parseFile(votesFile, 'votes', intermediateVoteSchema)
   data.notes = parseFile(notesFile, 'notes', intermediateNoteSchema)
 
+  if (!validationErrors && !data.posts.length) {
+    console.error('No posts found. Include a header and at least one data row in --posts.')
+    process.exit(1)
+  }
+
+  if (validationErrors) {
+    console.error('Fix the CSV validation errors before importing. Use --verbose for row numbers.')
+    process.exit(1)
+  }
+
   // If a board was specified, set it on all posts that don't have one
   if (args.board) {
     for (const post of data.posts) {
@@ -347,79 +301,16 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
     }
   }
 
-  await executeImport(data, url, key, args)
-}
-
-async function runUserVoiceImport(args: CliArgs): Promise<void> {
-  const { url, key } = resolveQuackbackConfig(args)
-
-  const suggestionsFile = validateFile(args.suggestions, 'suggestions', true)!
-  const commentsFile = validateFile(args.comments, 'comments', false)
-  const notesFile = validateFile(args.notes, 'notes', false)
-  const usersFile = validateFile(args.users, 'users', false)
-
-  console.log('🔄 Converting UserVoice export...')
-
-  const result = convertUserVoice({
-    suggestionsFile,
-    commentsFile,
-    notesFile,
-    usersFile,
-    verbose: args.verbose,
-  })
-
-  if (args.verbose) {
-    printUserVoiceStats(result.stats)
-  }
-
-  await executeImport(result.data, url, key, args)
-}
-
-async function runCannyImport(args: CliArgs): Promise<void> {
-  const apiKey = args.apiKey ?? process.env.CANNY_API_KEY
-  if (!apiKey) {
-    console.error('Error: Canny API key is required (--api-key or CANNY_API_KEY env var)')
-    process.exit(1)
-  }
-
-  const { url, key } = resolveQuackbackConfig(args)
-
-  console.log('🔄 Fetching data from Canny API...')
-
-  const result = await convertCanny({
-    apiKey,
-    verbose: args.verbose,
-  })
-
-  if (args.verbose) {
-    printCannyStats(result.stats)
-  }
-
-  console.log(
-    `\n📊 Fetched: ${result.stats.posts} posts, ${result.stats.comments} comments, ` +
-      `${result.stats.votes} votes, ${result.stats.notes} notes, ` +
-      `${result.stats.changelogs} changelog entries`
-  )
-
-  await executeImport(result.data, url, key, args)
-}
-
-async function executeImport(
-  data: IntermediateData,
-  quackbackUrl: string,
-  quackbackKey: string,
-  args: CliArgs
-): Promise<void> {
   if (args.dryRun) {
     console.log('\n⚠️  DRY RUN MODE - No data will be inserted\n')
   }
 
-  console.log(`\n🚀 Importing via Quackback API: ${quackbackUrl}`)
+  if (!args.dryRun) console.log(`\n🚀 Importing via Quackback API: ${url}`)
 
   try {
     const result = await runApiImport({
-      quackbackUrl,
-      quackbackKey,
+      quackbackUrl: url,
+      quackbackKey: key,
       data,
       dryRun: args.dryRun,
       verbose: args.verbose,
@@ -455,14 +346,6 @@ async function main(): Promise<void> {
       await runIntermediateImport(args)
       break
 
-    case 'uservoice':
-      await runUserVoiceImport(args)
-      break
-
-    case 'canny':
-      await runCannyImport(args)
-      break
-
     default:
       printUsage()
       process.exit(1)
@@ -470,6 +353,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error('Fatal error:', error)
+  console.error('Fatal error:', error instanceof Error ? error.message : String(error))
   process.exit(1)
 })

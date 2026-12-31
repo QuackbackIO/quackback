@@ -1,88 +1,118 @@
 <p align="center">
-  <a href="https://quackback.io">
-    <img src=".github/logo.svg" alt="Quackback Logo" width="80" height="80" />
+  <a href="https://quackback.io?utm_source=github&utm_medium=readme">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg" />
+      <img src=".github/readme/hero-light.svg" width="100%" alt="Quackback: help customers today, know what to build next. Support inbox, help center, status page, feedback boards, roadmap and changelog." />
+    </picture>
   </a>
 </p>
 
-<h1 align="center">Quackback</h1>
-
 <p align="center">
-  <strong>Open source feedback for teams that ship.</strong>
+  <strong>Open-source customer support and feedback.</strong><br />
+  An alternative to Intercom, Zendesk, Canny and UserVoice.<br />
+  Live chat, tickets, a help center and a status page, beside your feedback board, roadmap and changelog. Quackback AI works across all of it. Host it with us or on your own servers.
 </p>
 
 <p align="center">
-  The open-source alternative to Canny, UserVoice, and Productboard.<br />
-  Collect feedback. Prioritize what matters. Close the loop.
+  <a href="https://app.quackback.io/signup?plan=pro&from=github-readme-top&utm_source=github&utm_medium=readme"><img src="https://img.shields.io/badge/Start_a_free_trial-f7cc29?style=for-the-badge" alt="Start a free trial of Quackback Cloud" height="32" /></a>
+  &nbsp;
+  <a href="https://railway.com/deploy/quackback?referralCode=ez8Slg&utm_source=github&utm_medium=readme&utm_campaign=deploy-button-top"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="32" /></a>
 </p>
 
 <p align="center">
-  <a href="https://quackback.io">Website</a> &middot;
-  <a href="https://quackback.io/docs">Docs</a> &middot;
-  <a href="#get-started">Get Started</a>
+  <a href="https://quackback.io/demo?utm_source=github&utm_medium=readme">Product tour</a> &middot;
+  <a href="https://feedback.quackback.io">Our live board</a> &middot;
+  <a href="#self-host">Self-host with Docker</a> &middot;
+  <a href="https://quackback.io/compare?utm_source=github&utm_medium=readme">Compare</a> &middot;
+  <a href="https://feedback.quackback.io/hc">Docs</a> &middot;
+  <a href="https://quackback.io?utm_source=github&utm_medium=readme">Website</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/QuackbackIO/quackback/stargazers"><img src="https://img.shields.io/github/stars/QuackbackIO/quackback?style=flat&color=f5a623" alt="GitHub stars" /></a>
-  <a href="https://github.com/QuackbackIO/quackback/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License" /></a>
-  <a href="https://github.com/QuackbackIO/quackback/actions"><img src="https://img.shields.io/github/actions/workflow/status/QuackbackIO/quackback/ci.yml?label=CI" alt="CI" /></a>
-  <a href="https://github.com/QuackbackIO/quackback/issues"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome" /></a>
+  <a href="https://github.com/QuackbackIO/quackback"><img src="https://img.shields.io/github/stars/QuackbackIO/quackback?style=flat&color=f7cc29" alt="GitHub stars" /></a>
+  <a href="https://github.com/QuackbackIO/quackback/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-111111" alt="License: AGPL-3.0" /></a>
+  <a href="https://github.com/QuackbackIO/quackback/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/QuackbackIO/quackback/ci.yml?branch=main&event=push&label=CI" alt="CI status" /></a>
+  <a href="https://github.com/QuackbackIO/quackback/commits/main"><img src="https://img.shields.io/github/commit-activity/m/QuackbackIO/quackback?color=111111" alt="Commit activity" /></a>
+  <a href="https://github.com/QuackbackIO/quackback/releases"><img src="https://img.shields.io/github/v/release/QuackbackIO/quackback?color=111111" alt="Latest release" /></a>
 </p>
 
-<p align="center">
-  <img src=".github/screenshot.png" alt="Quackback feedback portal" width="800" />
-</p>
+<p align="center"><sub>Over 250 active instances, self-hosted and on Cloud.</sub></p>
 
-## Get Started
+## Why Quackback
 
-**Cloud** — start free at [app.quackback.io](https://app.quackback.io/signup). We host, scale, and maintain it for you. No setup required.
+- **One product instead of a stack.** Your support desk and your feedback board share the same customers, the same team and the same sign-in.
+- **Close the loop.** A support chat becomes a vote on a feature request in one click. When the feature ships, every customer behind it is told, whether they voted on the board or mentioned it in a chat.
+- **Open source, and complete.** AGPL-licensed. Self-host with every feature, including single sign-on and the audit log, unlimited seats and no license key.
+- **AI built in.** Quackback AI answers customers and drafts replies for your team, and an MCP server lets your own AI tools work with your feedback and tickets.
 
-**Self-hosted** anywhere with [Docker](#docker) or [one click on Railway](#one-click-deploy).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/inbox-dark.webp" />
+  <img src=".github/readme/inbox-light.webp" width="100%" alt="The support inbox: a list of customer conversations, with one open showing the customer's question and the team's reply." />
+</picture>
 
-## Why Quackback?
+## What's inside
 
-Most feedback tools are expensive, closed-source, and lock you in. Quackback gives you a modern feedback system you actually own.
+Use all of it or only the parts you need. Setup asks which, and you can switch more on later in Settings > General > Modules.
 
-- **Self-host for free.** Run on your own infrastructure. No per-seat pricing.
-- **Own your data.** Your feedback lives in your own database. No vendor lock-in.
-- **AI-powered.** Automatic duplicate detection, AI summaries, feedback extraction from external sources, and an [MCP server](https://quackback.io/docs/mcp) that lets AI agents search, triage, and act on feedback directly.
-- **24 integrations.** Slack, Linear, Jira, GitHub, Intercom, Zendesk, and [more](#integrations) out of the box.
+### For support teams
 
-## Features
+- **[Inbox](https://quackback.io/features/inbox?utm_source=github&utm_medium=readme).** Live chat, email and tickets in one shared inbox, with assignment, macros, SLAs and workflows.
+- **[Quackback AI](https://quackback.io/features/ai?utm_source=github&utm_medium=readme).** Answers customers from your help center and hands over to a person when it should. Copilot drafts replies for your team.
+- **[Help center](https://quackback.io/features/help-center?utm_source=github&utm_medium=readme).** A searchable knowledge base on your own domain and inside the widget.
+- **[Status page](https://quackback.io/features/status?utm_source=github&utm_medium=readme).** Incidents, maintenance and uptime history, with email updates.
 
-- **Feedback boards.** Let users vote, comment, and track status on feature requests. Vote on behalf of customers and see a full activity timeline on every post.
-- **AI-powered.** Automatically detect duplicates, summarize key themes, and ingest feedback from Slack, email, and other sources so nothing slips through the cracks.
-- **Embeddable widget.** Collect feedback right inside your app with a [drop-in widget](https://quackback.io/docs/widget/installation). Works on desktop and mobile, with native SDKs for [iOS](https://github.com/QuackbackIO/quackback-ios) and [Android](https://github.com/QuackbackIO/quackback-android).
-- **Admin inbox.** Triage incoming feedback in one place. Filter, group, dismiss, and restore deleted posts.
-- **Roadmap & changelog.** Show users what's planned, in progress, and shipped. Publish updates and schedule posts for later.
-- **Integrations.** [24 integrations](#integrations) including Slack, Linear, Jira, GitHub, Intercom, Zendesk, and two-way issue tracker sync.
-- **API, webhooks & MCP.** Automate workflows with the REST API, outbound webhooks, and a 23-tool [MCP server](https://quackback.io/docs/mcp) for AI agents.
-- **Internationalization.** Portal and widget available in English, French, German, Spanish, and Arabic with full RTL support. Auto-detects browser language.
-- **Flexible auth.** Password, email OTP, Google, GitHub, and SSO with providers like Okta and Auth0.
-- **SEO-ready.** Auto-generated sitemap and social sharing previews on every portal page.
+### For product teams
 
-## Integrations
+- **[Feedback boards](https://quackback.io/features/feedback?utm_source=github&utm_medium=readme).** Customers post ideas, vote and comment. Duplicates are caught as they type and merge with their votes.
+- **[Roadmap](https://quackback.io/features/roadmap?utm_source=github&utm_medium=readme).** Show what's planned and in progress. Send requests to Linear, Jira or GitHub, and their status keeps up as the issue moves.
+- **[Changelog](https://quackback.io/features/changelog?utm_source=github&utm_medium=readme).** Publish updates, link the requests they ship, and every voter gets an email.
 
-Slack, Linear, Jira, GitHub, GitLab, Asana, ClickUp, Monday, Trello, Notion, Shortcut, Azure DevOps, Intercom, Zendesk, Freshdesk, HubSpot, Salesforce, Stripe, Discord, Teams, Segment, Zapier, Make, and n8n.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/portal-dark.webp" />
+  <img src=".github/readme/portal-light.webp" width="100%" alt="The public feedback board: ideas with vote counts, statuses and tags, and filters by board, status and tag." />
+</picture>
 
-## Self-Hosted
+### For developers
 
-### One-Click Deploy
+- **[One widget](https://quackback.io/features/widget?utm_source=github&utm_medium=readme).** Chat, feedback, help articles and your changelog in one embed. The [web SDK](packages/widget) is MIT-licensed, with SDKs for [iOS](https://github.com/QuackbackIO/quackback-ios) and [Android](https://github.com/QuackbackIO/quackback-android).
+- **[API and webhooks](https://quackback.io/features/api?utm_source=github&utm_medium=readme).** A REST API with an OpenAPI spec, and signed webhooks.
+- **[MCP server](#connect-your-ai-tools)**, so AI tools can work in Quackback.
+- **[25 integrations](#integrations)**, from Linear and Jira to Slack, HubSpot and Zapier.
+
+### For IT and security
+
+- **Small footprint.** PostgreSQL is the only database, with no Redis or queue to run. It needs as little as 1 CPU core and 1 GB of RAM.
+- **[Single sign-on and roles](https://quackback.io/features/sso?utm_source=github&utm_medium=readme).** Your own OIDC provider, custom roles and an audit log. Free when you self-host, Enterprise on Cloud.
+- **Your data.** Self-hosted, it stays in your own database. Export it through the API at any time.
+
+**Your brand, their language.** Your own domain and branding, in 23 languages.
+
+## Get started
+
+**Which one?** Choose Cloud to be running today with no servers to look after. Self-host when your data must stay on your own infrastructure, or you want unlimited seats and your own AI provider.
+
+### Quackback Cloud
+
+[Start a free trial](https://app.quackback.io/signup?plan=pro&from=github-readme-get-started&utm_source=github&utm_medium=readme): 14 days of Pro, no card needed. We host, back up and update it, and one flat price per workspace includes your team's seats. See [pricing](https://quackback.io/pricing?utm_source=github&utm_medium=readme).
+
+### Self-host
+
+Every feature, unlimited seats, no license key. You run the servers and bring your own email and AI providers.
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/quackback?referralCode=ez8Slg&utm_source=github&utm_medium=readme&utm_campaign=deploy-button)
 
-### Docker
+Or use Docker Compose, which starts Quackback, PostgreSQL and file storage on one host:
 
 ```bash
 git clone https://github.com/QuackbackIO/quackback.git
 cd quackback
-cp .env.example .env   # Edit with your configuration
-docker build -t quackback -f apps/web/Dockerfile .
-docker run -p 3000:3000 --env-file .env quackback
+cp .env.prod.example .env   # fill in every value
+docker compose -f docker-compose.prod.yml up -d
 ```
 
-Requires PostgreSQL and a Redis-compatible store. Set `DATABASE_URL` and `REDIS_URL` in `.env`. Migrations run automatically on startup.
+Migrations run on startup. The [self-hosting guide](deploy/self-hosted/README.md) covers upgrades, reverse proxies and scaling, and the [configuration reference](docs/configuration.md) lists every variable.
 
-### Kubernetes
+On Kubernetes, use the Helm chart:
 
 ```bash
 helm install quackback ./deploy/kubernetes/quackback \
@@ -95,44 +125,61 @@ helm install quackback ./deploy/kubernetes/quackback \
 
 See the [Helm chart guide](deploy/kubernetes/quackback/README.md) for full configuration, including running against an external database and object storage.
 
-## Contributing
+### Moving from another tool
 
-See the [Contributing Guide](CONTRIBUTING.md) to get started.
+[Import](https://quackback.io/features/import-export?utm_source=github&utm_medium=readme) posts from a CSV in Settings, with a preview before anything is written. The [import CLI](scripts/import/README.md) also brings comments and votes.
 
-- [GitHub Discussions](https://github.com/QuackbackIO/quackback/discussions) — ask questions, share ideas
+## Connect your AI tools
 
-### Local Development
-
-Prerequisites: [Bun](https://bun.sh/) v1.3.7+ and [Docker](https://docker.com/)
+Every instance serves an MCP server at `/api/mcp`, so agents like Claude and Cursor can search, triage and act on feedback, tickets, the changelog and help articles. Sign in with OAuth from your client:
 
 ```bash
-git clone https://github.com/QuackbackIO/quackback.git
-cd quackback
-bun run setup    # Install deps, start Docker, run migrations
-bun run db:seed  # Optional: seed demo data
-bun run dev      # http://localhost:3000
+claude mcp add --transport http quackback https://feedback.yourcompany.com/api/mcp
 ```
 
-Log in with `demo@example.com` / `password`.
+Setup for other clients is in the [MCP docs](https://feedback.quackback.io/hc/en/articles/74-mcp-server). To have a coding agent add the widget to your app, use our [agent skills](https://github.com/QuackbackIO/skills).
 
-### Tech Stack
+## Integrations
 
-- [TanStack Start](https://tanstack.com/start) + [TanStack Router](https://tanstack.com/router) · Full-stack React framework
-- [PostgreSQL](https://www.postgresql.org/) + [Drizzle ORM](https://orm.drizzle.team/) · Database and type-safe ORM
-- [BullMQ](https://docs.bullmq.io/) · Background job processing
-- [Better Auth](https://www.better-auth.com/) · Authentication
-- [Tailwind CSS v4](https://tailwindcss.com/) + [shadcn/ui](https://ui.shadcn.com/) · Styling
-- [Bun](https://bun.sh/) · Runtime and package manager
+| Kind            | Tools                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| Issue trackers  | Linear, GitHub, GitLab, Jira, Azure DevOps, Asana, ClickUp, Shortcut, Trello, Monday.com, Notion |
+| Chat and alerts | Slack, Microsoft Teams, Discord, ntfy                                                            |
+| Support and CRM | Zendesk, Intercom, Freshdesk, HubSpot, Salesforce, Stripe                                        |
+| Automation      | Zapier, Make, n8n, Segment, webhooks                                                             |
+
+Each has a setup guide in the [docs](https://feedback.quackback.io/hc/en/collections/11-integrations).
+
+## Community
+
+If Quackback is useful to you, a star helps others find it. To hear about new versions, watch the repo for releases.
+
+- Ask questions and share ideas in [Discussions](https://github.com/QuackbackIO/quackback/discussions)
+- See and vote on what's being asked for on [our own board](https://feedback.quackback.io), which runs on Quackback
+- Report bugs in [Issues](https://github.com/QuackbackIO/quackback/issues)
+
+## Contributing
+
+The [Contributing Guide](CONTRIBUTING.md) covers local setup (Bun and Docker), demo data and how we work.
+
+### Built with
+
+[TanStack Start](https://tanstack.com/start) and [TanStack Router](https://tanstack.com/router), [PostgreSQL](https://www.postgresql.org/) (which also runs the job queue) with [Drizzle ORM](https://orm.drizzle.team/), [Better Auth](https://www.better-auth.com/), [Tailwind CSS](https://tailwindcss.com/) with [shadcn/ui](https://ui.shadcn.com/), and [Bun](https://bun.sh/).
 
 <a href="https://github.com/QuackbackIO/quackback/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=QuackbackIO/quackback" alt="Contributors" />
 </a>
 
+## Security and privacy
+
+See [security.md](docs/security.md) for how data is handled. Report vulnerabilities to security@quackback.io or through a [private advisory](https://github.com/QuackbackIO/quackback/security/advisories/new), not in public issues.
+
+Self-hosted instances send one anonymous usage snapshot a day, never content or anything identifying. [telemetry.md](docs/telemetry.md) lists every field, and `DISABLE_TELEMETRY=true` turns it off.
+
+**Cloud code.** Quackback Cloud runs this same code. Its plan and billing checks stay off unless an instance is configured for Cloud, so a self-hosted instance gets every feature, shows no upgrade prompts and never calls our billing service.
+
 ## License
 
-[AGPL-3.0](LICENSE).
+[AGPL-3.0](LICENSE). Self-hosting is free. If you run a modified version as a service or distribute it, publish your changes under the AGPL. Contributions need a signed [CLA](CLA.md).
 
-- **Self-hosting** — free and fully functional, no limits
-- **Modifications** — if you distribute or run a modified version as a service, open-source your changes under AGPL-3.0
-
-Contributions require signing our [CLA](CLA.md).
+The widget SDK ([`@quackback/widget`](packages/widget)) is [MIT](packages/widget/LICENSE), so you can embed it in closed-source apps.

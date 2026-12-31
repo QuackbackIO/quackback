@@ -2,12 +2,12 @@ import { describe, it, expect, vi } from 'vitest'
 
 // The sanitizer now resolves `chatImage` src against the app base (trusted-upload
 // check), which reads `config` — provide a valid base (the full env isn't loaded
-// in unit tests). Mirrors the chat-send-service test's config mock.
+// in unit tests). Mirrors the conversation-send-service test's config mock.
 vi.mock('@/lib/server/config', () => ({
   config: { s3PublicUrl: undefined, baseUrl: 'http://localhost:3000' },
 }))
 
-import { sanitizeTiptapContent } from '../sanitize-tiptap'
+import { sanitizeTiptapContent, tiptapContentFitsLimits } from '../sanitize-tiptap'
 import type { TiptapContent } from '@/lib/server/db'
 
 // Alias that accepts unknown — used to test garbage input the sanitizer should handle gracefully
@@ -16,6 +16,22 @@ const sanitize = sanitizeTiptapContent as (
 ) => ReturnType<typeof sanitizeTiptapContent>
 
 describe('sanitizeTiptapContent', () => {
+  it('preserves integer list starts and rejects hostile or fractional values', () => {
+    for (const [start, expected] of [
+      [0, 0],
+      [-3, -3],
+      [7, 7],
+      [999999999, 999999999],
+      ['7" onclick="alert(1)', 1],
+      [Infinity, 1],
+      [1000000000, 1],
+      [1.5, 1],
+    ]) {
+      const result = sanitize({ type: 'doc', content: [{ type: 'orderedList', attrs: { start } }] })
+      expect(result.content?.[0].attrs?.start).toBe(expected)
+    }
+  })
+
   // ============================================
   // Basic structure
   // ============================================
@@ -86,6 +102,7 @@ describe('sanitizeTiptapContent', () => {
       'image',
       'resizableImage',
       'youtube',
+      'video',
       'horizontalRule',
       'hardBreak',
       'table',
@@ -569,6 +586,7 @@ describe('sanitizeTiptapContent', () => {
   // Real, round-trip-valid TypeIDs (same fixtures as the parse-embed-url test).
   const EMBED_POST_ID = 'post_01ktjwt5tyf6br9mw521h13n6n'
   const EMBED_CHANGELOG_ID = 'changelog_01ktjwt5tyf6br9mwcz1vskk44'
+  const EMBED_TICKET_ID = 'ticket_01ktjwt5tyf6br9mw521h13n6n'
 
   it('preserves a valid post embed node with kind/id attrs', () => {
     const input = {
@@ -590,6 +608,27 @@ describe('sanitizeTiptapContent', () => {
     const node = result.content!.find((n) => n.type === 'quackbackEmbed')
     expect(node).toBeDefined()
     expect(node!.attrs).toEqual({ kind: 'changelog', id: EMBED_CHANGELOG_ID })
+  })
+
+  it('preserves a valid ticket embed node with kind/id attrs', () => {
+    const input = {
+      type: 'doc',
+      content: [{ type: 'quackbackEmbed', attrs: { kind: 'ticket', id: EMBED_TICKET_ID } }],
+    }
+    const result = sanitizeTiptapContent(input)
+    const node = result.content!.find((n) => n.type === 'quackbackEmbed')
+    expect(node).toBeDefined()
+    expect(node!.attrs).toEqual({ kind: 'ticket', id: EMBED_TICKET_ID })
+  })
+
+  it('neutralizes a ticket embed whose id is not a valid TypeID', () => {
+    const input = {
+      type: 'doc',
+      content: [{ type: 'quackbackEmbed', attrs: { kind: 'ticket', id: 'not-a-ticket' } }],
+    }
+    const result = sanitizeTiptapContent(input)
+    const node = result.content?.find((n) => n.type === 'quackbackEmbed')
+    expect(node?.attrs).toBeUndefined()
   })
 
   it('drops unknown attrs from a valid embed node', () => {
@@ -679,8 +718,67 @@ describe('sanitizeTiptapContent', () => {
   })
 
   // ============================================
-  // Inline chat image sanitization
+  // Inline conversation image sanitization
   // ============================================
+
+  it('preserves a same-origin uploaded video and drops unknown attributes', () => {
+    const result = sanitizeTiptapContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'video',
+          attrs: {
+            src: '/api/storage/portal-media/recording.mp4',
+            mimeType: 'video/mp4',
+            title: 'Reproduction',
+            autoplay: true,
+          },
+        },
+      ],
+    })
+    expect(result.content?.[0]).toEqual({
+      type: 'video',
+      attrs: {
+        src: '/api/storage/portal-media/recording.mp4',
+        mimeType: 'video/mp4',
+        title: 'Reproduction',
+      },
+    })
+  })
+
+  it('preserves QuickTime playback metadata and normalizes M4V to MP4', () => {
+    const result = sanitizeTiptapContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'video',
+          attrs: {
+            src: '/api/storage/portal-media/recording.mov',
+            mimeType: 'video/quicktime',
+          },
+        },
+        {
+          type: 'video',
+          attrs: {
+            src: '/api/storage/portal-media/recording.m4v',
+            mimeType: 'video/x-m4v',
+          },
+        },
+      ],
+    })
+    expect(result.content?.[0]?.attrs?.mimeType).toBe('video/quicktime')
+    expect(result.content?.[1]?.attrs?.mimeType).toBe('video/mp4')
+  })
+
+  it('neutralizes a video pointing at an external host', () => {
+    const result = sanitizeTiptapContent({
+      type: 'doc',
+      content: [
+        { type: 'video', attrs: { src: 'https://evil.example/track.mp4', mimeType: 'video/mp4' } },
+      ],
+    })
+    expect(result.content?.[0]?.attrs?.src).toBe('')
+  })
 
   it('preserves a chatImage with a same-origin upload src', () => {
     const input = {
@@ -719,6 +817,189 @@ describe('sanitizeTiptapContent', () => {
     const result = sanitizeTiptapContent(input)
     const node = result.content!.find((n) => n.type === 'chatImage')
     expect(node!.attrs!.src).toBe('')
+  })
+
+  // ============================================
+  // Pipeline files are attachments, attached by id, never inline: a src
+  // naming one would be re-signed on every read, past its link's expiry and
+  // without the file's ownership check.
+  // ============================================
+
+  const PIPELINE_SRCS = [
+    '/api/storage/files/2026/10/0b1c-report.png?read=abc&exp=1',
+    '/api/storage/files%2F2026%2F10%2F0b1c-report.png',
+    'https://other-host.example.com/api/storage/files/2026/10/0b1c-report.png',
+  ]
+
+  it('clears an inline image src that names a pipeline file, whatever the node or options', () => {
+    for (const src of PIPELINE_SRCS) {
+      for (const type of ['chatImage', 'image', 'resizableImage']) {
+        for (const restrict of [false, true]) {
+          const result = sanitizeTiptapContent(
+            { type: 'doc', content: [{ type, attrs: { src, alt: 'x' } }] },
+            { restrictImagesToTrustedOrigins: restrict }
+          )
+          expect(result.content![0]!.attrs, `${type} ${src} ${restrict}`).toEqual({
+            src: '',
+            alt: '',
+          })
+        }
+      }
+    }
+  })
+
+  it('clears a video src that names a pipeline file', () => {
+    const result = sanitizeTiptapContent({
+      type: 'doc',
+      content: [{ type: 'video', attrs: { src: PIPELINE_SRCS[0], mimeType: 'video/mp4' } }],
+    })
+    expect(result.content![0]!.attrs!.src).toBe('')
+  })
+
+  it('keeps an own-host pipeline src for a write that promotes it, never a foreign one', () => {
+    const [relative, encoded, foreign] = PIPELINE_SRCS
+    for (const restrict of [false, true]) {
+      for (const type of ['image', 'resizableImage', 'chatImage']) {
+        for (const src of [relative!, encoded!]) {
+          const result = sanitizeTiptapContent(
+            { type: 'doc', content: [{ type, attrs: { src, alt: 'x' } }] },
+            { restrictImagesToTrustedOrigins: restrict, keepPipelineMedia: true }
+          )
+          expect(result.content![0]!.attrs!.src, `${type} ${src} ${restrict}`).toBe(src)
+        }
+        const away = sanitizeTiptapContent(
+          { type: 'doc', content: [{ type, attrs: { src: foreign, alt: 'x' } }] },
+          { restrictImagesToTrustedOrigins: restrict, keepPipelineMedia: true }
+        )
+        expect(away.content![0]!.attrs!.src).toBe('')
+      }
+    }
+    const video = sanitizeTiptapContent(
+      {
+        type: 'doc',
+        content: [{ type: 'video', attrs: { src: relative, mimeType: 'video/mp4' } }],
+      },
+      { keepPipelineMedia: true }
+    )
+    expect(video.content![0]!.attrs!.src).toBe(relative)
+  })
+
+  it('keeps inline srcs under every other prefix', () => {
+    for (const src of [
+      '/api/storage/chat-images/2026/10/a.png',
+      '/api/storage/filesystem/a.png',
+      '/api/storage/post-images/files/a.png',
+    ]) {
+      for (const type of ['chatImage', 'image', 'resizableImage']) {
+        const result = sanitizeTiptapContent({
+          type: 'doc',
+          content: [{ type, attrs: { src, alt: 'x' } }],
+        })
+        expect(result.content![0]!.attrs!.src, `${type} ${src}`).toBe(src)
+      }
+    }
+  })
+
+  // ============================================
+  // restrictImagesToTrustedOrigins — the chatImage guard, opted into for
+  // image/resizableImage on visitor-authored content
+  // ============================================
+
+  it('keeps an external resizableImage src by default (agent-authored content)', () => {
+    const input = {
+      type: 'doc',
+      content: [
+        { type: 'resizableImage', attrs: { src: 'https://cdn.example.com/shot.png', alt: 'x' } },
+      ],
+    }
+    const result = sanitizeTiptapContent(input)
+    const node = result.content!.find((n) => n.type === 'resizableImage')
+    expect(node!.attrs!.src).toBe('https://cdn.example.com/shot.png')
+  })
+
+  it('keeps extraTrustedImageHosts when image restriction is on', () => {
+    const input = {
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: { src: 'https://user-images.githubusercontent.com/1/pic.png', alt: 'gh' },
+        },
+      ],
+    }
+    const result = sanitizeTiptapContent(input, {
+      restrictImagesToTrustedOrigins: true,
+      extraTrustedImageHosts: ['githubusercontent.com'],
+    })
+    const image = result.content!.find((n) => n.type === 'image')
+    expect(image!.attrs!.src).toBe('https://user-images.githubusercontent.com/1/pic.png')
+  })
+
+  it('strips an external resizableImage src under restrictImagesToTrustedOrigins', () => {
+    const input = {
+      type: 'doc',
+      content: [
+        { type: 'resizableImage', attrs: { src: 'https://evil.example.com/track.gif', alt: 'x' } },
+        { type: 'image', attrs: { src: 'https://evil.example.com/pixel.png', alt: 'y' } },
+      ],
+    }
+    const result = sanitizeTiptapContent(input, { restrictImagesToTrustedOrigins: true })
+    const resizable = result.content!.find((n) => n.type === 'resizableImage')
+    const image = result.content!.find((n) => n.type === 'image')
+    expect(resizable!.attrs!.src).toBe('')
+    expect(image!.attrs!.src).toBe('')
+  })
+
+  it('keeps a same-origin upload resizableImage src under restrictImagesToTrustedOrigins', () => {
+    const input = {
+      type: 'doc',
+      content: [
+        {
+          type: 'resizableImage',
+          attrs: {
+            src: '/api/storage/chat-images/photo.png',
+            alt: 'ok',
+            width: 320,
+            'data-keep-ratio': true,
+          },
+        },
+      ],
+    }
+    const result = sanitizeTiptapContent(input, { restrictImagesToTrustedOrigins: true })
+    const node = result.content!.find((n) => n.type === 'resizableImage')
+    expect(node!.attrs!.src).toBe('/api/storage/chat-images/photo.png')
+    expect(node!.attrs!.width).toBe(320)
+    expect(node!.attrs!['data-keep-ratio']).toBe(true)
+  })
+
+  it('restricts images inside nested structures too (list item)', () => {
+    const input = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'see:' }],
+                },
+                {
+                  type: 'resizableImage',
+                  attrs: { src: 'https://evil.example.com/deep.gif', alt: 'x' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const result = sanitizeTiptapContent(input, { restrictImagesToTrustedOrigins: true })
+    const list = result.content!.find((n) => n.type === 'bulletList')
+    const img = list!.content![0].content!.find((n) => n.type === 'resizableImage')
+    expect(img!.attrs!.src).toBe('')
   })
 
   it('strips a data:image/svg+xml src on a chatImage', () => {
@@ -771,6 +1052,125 @@ describe('sanitizeTiptapContent', () => {
     expect(node!.attrs!.class).toBeUndefined()
   })
 
+  // ============================================
+  // Support-grade preset round-trip (P0.2)
+  // ============================================
+  // The upgraded ticket/conversation composers emit this full node set. Each
+  // case is a true round-trip (sanitize(doc) deep-equals doc) so a future
+  // gap in the allowlist regresses loudly instead of silently dropping content.
+
+  it('round-trips a codeBlock with its language attr and text content', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'codeBlock',
+          attrs: { language: 'bash' },
+          content: [{ type: 'text', text: 'curl https://example.com' }],
+        },
+      ],
+    }
+    expect(sanitizeTiptapContent(doc)).toEqual(doc)
+  })
+
+  it('round-trips a resizableImage with src/width/height/data-keep-ratio', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'resizableImage',
+          attrs: {
+            src: 'https://example.com/photo.png',
+            alt: 'A photo',
+            width: 400,
+            height: 300,
+            'data-keep-ratio': true,
+          },
+        },
+      ],
+    }
+    expect(sanitizeTiptapContent(doc)).toEqual(doc)
+  })
+
+  it('round-trips a mention with its id/label attrs', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Hey ' },
+            {
+              type: 'mention',
+              attrs: { id: 'user_01ktjwt5tyf6br9mw521h13n6n', label: 'Jane Doe' },
+            },
+          ],
+        },
+      ],
+    }
+    expect(sanitizeTiptapContent(doc)).toEqual(doc)
+  })
+
+  it('round-trips the full support-grade node set unchanged', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Hey ' },
+            {
+              type: 'mention',
+              attrs: { id: 'user_01ktjwt5tyf6br9mw521h13n6n', label: 'Jane Doe' },
+            },
+            { type: 'text', text: ', see ' },
+            {
+              type: 'text',
+              text: 'this',
+              marks: [
+                {
+                  type: 'link',
+                  attrs: {
+                    href: 'https://example.com/path',
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                  },
+                },
+              ],
+            },
+            { type: 'text', text: ' ' },
+            { type: 'emoji', attrs: { name: 'smile', emoji: '😄' } },
+          ],
+        },
+        {
+          type: 'codeBlock',
+          attrs: { language: 'bash' },
+          content: [{ type: 'text', text: 'curl https://example.com' }],
+        },
+        {
+          type: 'resizableImage',
+          attrs: {
+            src: 'https://example.com/photo.png',
+            alt: 'A photo',
+            width: 400,
+            height: 300,
+            'data-keep-ratio': true,
+          },
+        },
+        {
+          type: 'chatImage',
+          attrs: { src: '/api/storage/chat-images/photo.png', alt: 'A screenshot' },
+        },
+        { type: 'quackbackEmbed', attrs: { kind: 'post', id: EMBED_POST_ID } },
+        {
+          type: 'blockquote',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A quote' }] }],
+        },
+      ],
+    }
+    expect(sanitizeTiptapContent(doc)).toEqual(doc)
+  })
+
   it('caps total node count (doc-bomb protection)', () => {
     const input = {
       type: 'doc',
@@ -783,5 +1183,41 @@ describe('sanitizeTiptapContent', () => {
     // The doc node + paragraphs + their text nodes are all counted; the tree is
     // truncated well below the 6000 paragraphs once the 5000-node budget is hit.
     expect(result.content!.length).toBeLessThan(6000)
+  })
+})
+
+describe('tiptapContentFitsLimits', () => {
+  const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'word' }] }
+  const nested = (levels: number): { type: string; content: unknown[] } => {
+    let node: { type: string; content: unknown[] } = paragraph
+    for (let i = 0; i < levels; i++) node = { type: 'blockquote', content: [node] }
+    return { type: 'doc', content: [node] }
+  }
+  const textOf = (content: unknown): string =>
+    JSON.stringify(content).split('"word"').length - 1 + ''
+
+  it('is true for a document the sanitizer keeps whole', () => {
+    // The document, 2,499 paragraphs and their text: 4,999 nodes.
+    const doc = { type: 'doc', content: Array.from({ length: 2499 }, () => paragraph) }
+    expect(tiptapContentFitsLimits(doc)).toBe(true)
+    expect(textOf(sanitizeTiptapContent(doc))).toBe('2499')
+  })
+
+  it('is false for a document with more nodes than the sanitizer keeps', () => {
+    const doc = { type: 'doc', content: Array.from({ length: 2500 }, () => paragraph) }
+    expect(tiptapContentFitsLimits(doc)).toBe(false)
+    expect(textOf(sanitizeTiptapContent(doc))).toBe('2499')
+  })
+
+  it('agrees with the sanitizer about the deepest node it keeps', () => {
+    // The text sits two levels below the innermost quote.
+    expect(tiptapContentFitsLimits(nested(18))).toBe(true)
+    expect(textOf(sanitizeTiptapContent(nested(18)))).toBe('1')
+    expect(tiptapContentFitsLimits(nested(19))).toBe(false)
+    expect(textOf(sanitizeTiptapContent(nested(19)))).toBe('0')
+  })
+
+  it('does not overflow the stack on a very deep document', () => {
+    expect(tiptapContentFitsLimits(nested(100_000))).toBe(false)
   })
 })

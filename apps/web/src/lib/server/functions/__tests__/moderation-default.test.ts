@@ -8,12 +8,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type Handler = (args: { data: Record<string, unknown> }) => Promise<unknown>
-const hoisted = vi.hoisted(() => ({ handlers: [] as Handler[] }))
+const hoisted = vi.hoisted(() => ({
+  handlers: [] as Handler[],
+  validators: [] as Array<(input: unknown) => unknown>,
+}))
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
     const chain = {
-      validator() {
+      validator(parse: (input: unknown) => unknown) {
+        hoisted.validators.push(parse)
         return chain
       },
       handler(fn: Handler) {
@@ -47,6 +51,12 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   updateDeveloperConfig: vi.fn(),
 }))
 
+// The email switch audit around the save has its own test against Postgres
+// (email-switch-card-audit.db.test.ts); here it only runs the save.
+vi.mock('@/lib/server/domains/settings/settings.email-switches', () => ({
+  withEmailSwitchAudit: (_caller: unknown, _ids: unknown, write: () => Promise<unknown>) => write(),
+}))
+
 // Other settings.ts deps that get pulled along at import time
 vi.mock('@/lib/server/domains/settings/settings.media', () => ({
   getBrandingConfig: vi.fn(),
@@ -66,7 +76,9 @@ vi.mock('@/lib/server/storage/s3', () => ({ getPublicUrlOrNull: vi.fn() }))
 
 vi.mock('@/lib/server/auth/session', () => ({ getSession: vi.fn() }))
 
-vi.mock('@/lib/server/db', () => ({
+// Spread the real db module so tables/operators stay current; override only what this suite drives.
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     query: {
       principal: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -76,12 +88,6 @@ vi.mock('@/lib/server/db', () => ({
     },
     select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn() })) })),
   },
-  principal: {},
-  user: {},
-  invitation: {},
-  account: {},
-  session: {},
-  settings: {},
   eq: vi.fn(),
   ne: vi.fn(),
   and: vi.fn(),
@@ -112,7 +118,7 @@ vi.mock('@/lib/server/audit/log', () => ({
   ),
 }))
 
-import { ForbiddenError } from '@/lib/shared/errors'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import * as settingsModule from '../settings'
 
 function getUpdateModerationDefaultFn(): Handler {
@@ -149,21 +155,27 @@ beforeEach(() => {
   mockUpdatePortalConfig.mockResolvedValue({ moderationDefault: { requireApproval: 'all' } })
 })
 
-describe('updateModerationDefaultFn — isAdmin gate', () => {
-  it('rejects role=user with ForbiddenError', async () => {
-    mockRequireAuth.mockResolvedValue(AUTH_USER)
+describe('updateModerationDefaultFn — settings.moderation gate', () => {
+  it('rejects role=user (lacks settings.moderation)', async () => {
+    mockRequireAuth.mockImplementation((opts?: { permission?: string }) => {
+      if (opts?.permission === PERMISSIONS.SETTINGS_MODERATION) throw new Error('Access denied')
+      return Promise.resolve(AUTH_USER)
+    })
     await expect(
       getUpdateModerationDefaultFn()({ data: { requireApproval: 'all' } })
-    ).rejects.toBeInstanceOf(ForbiddenError)
+    ).rejects.toThrow('Access denied')
     expect(mockUpdatePortalConfig).not.toHaveBeenCalled()
     expect(state.auditEvents).toHaveLength(0)
   })
 
-  it('rejects role=member with ForbiddenError', async () => {
-    mockRequireAuth.mockResolvedValue(AUTH_MEMBER)
+  it('rejects role=member (lacks settings.moderation)', async () => {
+    mockRequireAuth.mockImplementation((opts?: { permission?: string }) => {
+      if (opts?.permission === PERMISSIONS.SETTINGS_MODERATION) throw new Error('Access denied')
+      return Promise.resolve(AUTH_MEMBER)
+    })
     await expect(
       getUpdateModerationDefaultFn()({ data: { requireApproval: 'all' } })
-    ).rejects.toBeInstanceOf(ForbiddenError)
+    ).rejects.toThrow('Access denied')
     expect(mockUpdatePortalConfig).not.toHaveBeenCalled()
     expect(state.auditEvents).toHaveLength(0)
   })
@@ -207,6 +219,27 @@ describe('updateModerationDefaultFn — happy path (admin)', () => {
       data: { requireApproval: 'authenticated' },
     })
     expect(result).toEqual({ moderationDefault: { requireApproval: 'authenticated' } })
+  })
+
+  it('accepts holdImages and holdLinks flags', async () => {
+    mockUpdatePortalConfig.mockResolvedValue({
+      moderationDefault: { requireApproval: 'none', holdImages: true, holdLinks: true },
+    })
+    await getUpdateModerationDefaultFn()({
+      data: { requireApproval: 'none', holdImages: true, holdLinks: true },
+    })
+    expect(mockUpdatePortalConfig).toHaveBeenCalledWith({
+      moderationDefault: { requireApproval: 'none', holdImages: true, holdLinks: true },
+    })
+  })
+
+  it('keeps the decision emails switch through the input check', () => {
+    // updateModerationDefaultFn is the last server function with a validator.
+    const parse = hoisted.validators[hoisted.validators.length - 1]
+    expect(parse({ requireApproval: 'none', emailDecisions: false })).toEqual({
+      requireApproval: 'none',
+      emailDecisions: false,
+    })
   })
 
   it.each(['none', 'anonymous', 'authenticated', 'all'] as const)(

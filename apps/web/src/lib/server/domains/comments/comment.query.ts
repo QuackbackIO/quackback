@@ -3,17 +3,34 @@ import {
   eq,
   asc,
   inArray,
-  comments,
+  postComments,
   posts,
   boards,
   principal,
-  type Comment,
+  type PostComment,
 } from '@/lib/server/db'
-import { type CommentId, type PostId, type PrincipalId } from '@quackback/ids'
+import { type PostCommentId, type PostId, type PrincipalId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import type { CommentThread } from './comment.types'
 import { buildCommentTree, toStatusChange } from '@/lib/shared'
+import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
+import type { ConversationAttachment as ClientAttachment } from '@/lib/shared/conversation/types'
+
+/**
+ * A comment row as a client may hold it: its files by stable link, never the
+ * stored list, which names stored objects. Every comment row that leaves the
+ * server goes through here.
+ */
+export function commentForClient<T extends Pick<PostComment, 'id' | 'attachments'>>(
+  comment: T
+): Omit<T, 'attachments'> & { attachments: ClientAttachment[] } {
+  return {
+    ...comment,
+    attachments: ownerAttachmentsForClient({ commentId: comment.id }, comment.attachments),
+  }
+}
 
 /**
  * Get a comment by ID
@@ -21,11 +38,14 @@ import { buildCommentTree, toStatusChange } from '@/lib/shared'
  * @param id - Comment ID to fetch
  * @returns Result containing the comment or an error
  */
-export async function getCommentById(
-  id: CommentId
-): Promise<Comment & { authorName: string | null; authorEmail: string | null }> {
-  const comment = await db.query.comments.findFirst({
-    where: eq(comments.id, id),
+export async function getCommentById(id: PostCommentId): Promise<
+  ReturnType<typeof commentForClient<PostComment>> & {
+    authorName: string | null
+    authorEmail: string | null
+  }
+> {
+  const comment = await db.query.postComments.findFirst({
+    where: eq(postComments.id, id),
     with: {
       author: {
         columns: { displayName: true },
@@ -53,7 +73,7 @@ export async function getCommentById(
   }
 
   return {
-    ...comment,
+    ...commentForClient(comment),
     authorName: comment.author?.displayName ?? null,
     authorEmail: realEmail(comment.author?.user?.email),
   }
@@ -86,8 +106,8 @@ export async function getCommentsByPost(
   }
 
   // Fetch all comments with reactions, author info, and status change data
-  const commentsWithReactions = await db.query.comments.findMany({
-    where: eq(comments.postId, postId),
+  const commentsWithReactions = await db.query.postComments.findMany({
+    where: eq(postComments.postId, postId),
     with: {
       reactions: true,
       author: {
@@ -100,7 +120,7 @@ export async function getCommentsByPost(
         columns: { name: true, color: true },
       },
     },
-    orderBy: asc(comments.createdAt),
+    orderBy: asc(postComments.createdAt),
   })
 
   // Batch-load the reactors' display names (for the reaction hover tooltip);
@@ -125,13 +145,14 @@ export async function getCommentsByPost(
     principalId: comment.principalId,
     authorName: comment.author?.displayName ?? null,
     content: comment.content,
-    contentJson: comment.contentJson ?? null,
+    contentJson: contentJsonForClient(comment.contentJson ?? null),
     isTeamMember: comment.isTeamMember,
     isPrivate: comment.isPrivate,
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt ?? null,
     deletedAt: comment.deletedAt ?? null,
     deletedByPrincipalId: comment.deletedByPrincipalId ?? null,
+    attachments: ownerAttachmentsForClient({ commentId: comment.id }, comment.attachments),
     statusChange: toStatusChange(comment.statusChangeFrom, comment.statusChangeTo),
     reactions: comment.reactions.map((r) => ({
       emoji: r.emoji,

@@ -7,6 +7,9 @@ import {
   badRequestResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { HexColorSchema, PositionSchema } from '@/lib/shared/schemas/taxonomy'
+import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
 const createStatusSchema = z.object({
@@ -16,9 +19,9 @@ const createStatusSchema = z.object({
     .min(1, 'Slug is required')
     .max(50)
     .regex(/^[a-z0-9_]+$/, 'Slug must be lowercase with underscores only'),
-  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Color must be a valid hex color'),
+  color: HexColorSchema,
   category: z.enum(['active', 'complete', 'closed']),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
   showOnRoadmap: z.boolean().optional().default(false),
   isDefault: z.boolean().optional().default(false),
 })
@@ -32,7 +35,7 @@ export const Route = createFileRoute('/api/v1/statuses/')({
        */
       GET: async ({ request }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_VIEW })
 
           // Import service function
           const { listStatuses } = await import('@/lib/server/domains/statuses/status.service')
@@ -63,10 +66,10 @@ export const Route = createFileRoute('/api/v1/statuses/')({
        */
       POST: async ({ request }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_MANAGE })
 
           // Parse and validate body
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = createStatusSchema.safeParse(body)
 
           if (!parsed.success) {

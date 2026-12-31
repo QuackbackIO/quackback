@@ -1,13 +1,14 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
-import { createFileRoute, notFound, useRouteContext } from '@tanstack/react-router'
+import { AreaMessages } from '@/components/shared/area-messages'
+import { createFileRoute, notFound } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { BackLink } from '@/components/ui/back-link'
 import { portalDetailQueries, type PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import { portalQueries } from '@/lib/client/queries/portal'
 import { UnsubscribeBanner } from '@/components/public/unsubscribe-banner'
 import { VoteSidebar, VoteSidebarSkeleton } from '@/components/public/post-detail/vote-sidebar'
-import { PostContentSection } from '@/components/public/post-detail/post-content-section'
+import { TranslatedPostContentSection } from '@/components/public/post-detail/translated-post-content-section'
 import {
   MetadataSidebar,
   MetadataSidebarSkeleton,
@@ -16,22 +17,49 @@ import {
   CommentsSection,
   CommentsSectionSkeleton,
 } from '@/components/public/post-detail/comments-section'
-import { DeletePostDialog } from '@/components/public/post-detail/delete-post-dialog'
 import { usePostPermissions, postPermissionsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { getPostPermissionsFn } from '@/lib/server/functions/public-posts'
-import { usePostActions } from '@/lib/client/mutations'
-import { usePortalImageUpload } from '@/lib/client/hooks/use-image-upload'
+import { usePostActions } from '@/lib/client/mutations/portal-post-actions'
+import { usePortalTeamPostActions } from '@/lib/client/mutations/portal-team-post-actions'
+import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
+import { usePortalMediaUpload } from '@/lib/client/hooks/use-image-upload'
+import { useEnsureAnonSession } from '@/lib/client/hooks/use-ensure-anon-session'
 import {
   useDeleteComment,
   usePinComment,
   useUnpinComment,
   useRestoreComment,
 } from '@/lib/client/mutations/portal-comments'
-import { toast } from 'sonner'
+import { useLoadMorePortalComments } from '@/lib/client/mutations/load-more-comments'
 import { PortalMergeBanner } from '@/components/public/post-detail/merge-banner'
 import { similarPostsQuery } from '@/components/public/post-detail/similar-posts-section'
-import { isValidTypeId, type CommentId, type PostId } from '@quackback/ids'
+import { isValidTypeId, type PostCommentId, type PostId } from '@quackback/ids'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
+import type { PostStatusEntity } from '@/lib/shared/db-types'
+import { isProductEnabled } from '@/lib/shared/types/settings'
+import { usePortalPermissions } from '@/lib/client/hooks/use-portal-permissions'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { useApprovePost, useRejectPost } from '@/lib/client/mutations/moderation'
+import { useSessionContext } from '@/lib/client/hooks/use-root-context'
+import { toastError } from '@/lib/client/error-notice'
+import { pageCanonical } from '@/lib/shared/section-links'
+
+// Dialogs the post's author or the team open from its menu; they load on first use.
+const DeletePostDialog = lazy(() =>
+  import('@/components/public/post-detail/delete-post-dialog').then((m) => ({
+    default: m.DeletePostDialog,
+  }))
+)
+const MergeIntoDialog = lazy(() =>
+  import('@/components/admin/feedback/merge-section').then((m) => ({
+    default: m.MergeIntoDialog,
+  }))
+)
+const MergeOthersDialog = lazy(() =>
+  import('@/components/admin/feedback/merge-section').then((m) => ({
+    default: m.MergeOthersDialog,
+  }))
+)
 
 export const Route = createFileRoute('/_portal/b/$slug/posts/$postId')({
   loader: async ({ params, context }) => {
@@ -41,6 +69,7 @@ export const Route = createFileRoute('/_portal/b/$slug/posts/$postId')({
     if (!settings) {
       throw notFound()
     }
+    if (!isProductEnabled(settings.featureFlags, 'feedback')) throw notFound()
 
     if (!isValidTypeId(postIdParam, 'post')) {
       throw notFound()
@@ -65,7 +94,17 @@ export const Route = createFileRoute('/_portal/b/$slug/posts/$postId')({
         queryFn: () => getPostPermissionsFn({ data: { postId } }),
         staleTime: 30_000,
       }),
-    ])
+    ]).catch((error: unknown) => {
+      // fetchPublicPostDetail returns null for a post the viewer can't see
+      // (missing, deleted, or board access denied) and the queryFn surfaces
+      // that as an error. Render it as the not-found page rather than the
+      // generic error boundary — a denied viewer must get the same page as
+      // a nonexistent post.
+      if (error instanceof Error && error.message === 'Post not found') {
+        throw notFound()
+      }
+      throw error
+    })
 
     if (!post || post.board.slug !== slug) {
       throw notFound()
@@ -80,15 +119,14 @@ export const Route = createFileRoute('/_portal/b/$slug/posts/$postId')({
       slug,
       postTitle: post.title,
       boardName: post.board.name,
-      baseUrl: context.baseUrl ?? '',
+      canonicalUrl: pageCanonical('feedback', `/b/${slug}/posts/${postId}`, context),
     }
   },
   head: ({ loaderData }) => {
     if (!loaderData) return {}
-    const { postTitle, boardName, slug, postId, baseUrl } = loaderData
+    const { postTitle, boardName, canonicalUrl } = loaderData
     const title = `${postTitle} - ${boardName}`
     const description = `${postTitle}. Vote and comment on this ${boardName} post.`
-    const canonicalUrl = baseUrl ? `${baseUrl}/b/${slug}/posts/${postId}` : ''
     return {
       meta: [
         { title },
@@ -107,11 +145,16 @@ export const Route = createFileRoute('/_portal/b/$slug/posts/$postId')({
 
 function PostDetailPage() {
   const { postId, slug } = Route.useLoaderData()
-  const { session } = useRouteContext({ from: '__root__' })
+  const session = useSessionContext()
 
   const intl = useIntl()
   const [isEditingPost, setIsEditingPost] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [mergeIntoDialogOpen, setMergeIntoDialogOpen] = useState(false)
+  const [mergeOthersDialogOpen, setMergeOthersDialogOpen] = useState(false)
+  const deleteDialogMounted = useOpenedOnce(deleteDialogOpen)
+  const mergeIntoDialogMounted = useOpenedOnce(mergeIntoDialogOpen)
+  const mergeOthersDialogMounted = useOpenedOnce(mergeOthersDialogOpen)
 
   // Post detail already includes board data (JOINed in query)
   const postQuery = useSuspenseQuery(portalDetailQueries.postDetail(postId))
@@ -123,12 +166,39 @@ function PostDetailPage() {
     canDelete: false,
   }
 
-  const isAnonymousSession = session?.user?.principalType === 'anonymous'
-  const canUploadImages = canEdit && !isAnonymousSession && !!session?.user
-  const { upload: uploadImage } = usePortalImageUpload()
+  // Team-member capabilities (permission-gated; empty set for customers, so
+  // every flag reads false and the portal UI is unchanged for them).
+  const team = usePortalTeamPostActions({
+    postId,
+    post: postQuery.data,
+    boardSlug: slug,
+    onEditSaved: () => setIsEditingPost(false),
+  })
+
+  // Author-window rules (canEdit/canDelete) and team permissions compose:
+  // authors keep the user-scoped save/delete path, team members without
+  // author rights go through the permission-enforced admin path.
+  const effectiveCanEdit = canEdit || team.canTeamEdit
+  const effectiveCanDelete = canDelete || team.canTeamDelete
+  const { can } = usePortalPermissions()
+  const canModerate = can(PERMISSIONS.POST_APPROVE)
+  const approvePost = useApprovePost(postId)
+  const rejectPost = useRejectPost(postId)
+
+  const { upload: uploadMedia } = usePortalMediaUpload()
+  const ensureAnonSession = useEnsureAnonSession()
+  const uploadMediaWithSession = useCallback(
+    async (file: File) => {
+      if (!(await ensureAnonSession())) throw new Error('Could not create upload session')
+      return uploadMedia(file)
+    },
+    [ensureAnonSession, uploadMedia]
+  )
+  const canUploadPostMedia = effectiveCanEdit && !!session?.user
 
   const {
     editPost,
+    editError,
     deletePost,
     isEditing: isSavingEdit,
     isDeleting,
@@ -141,23 +211,31 @@ function PostDetailPage() {
 
   const deleteComment = useDeleteComment({
     postId,
-    onError: (error) => toast.error(error.message || 'Failed to delete comment'),
+    onError: (error) => toastError(error, 'Failed to delete comment'),
   })
 
   const pinComment = usePinComment({
     postId,
-    onError: (error) => toast.error(error.message || 'Failed to pin comment'),
+    onError: (error) => toastError(error, 'Failed to pin comment'),
   })
 
   const unpinComment = useUnpinComment({
     postId,
-    onError: (error) => toast.error(error.message || 'Failed to unpin comment'),
+    onError: (error) => toastError(error, 'Failed to unpin comment'),
   })
 
   const restoreComment = useRestoreComment({
     postId,
-    onError: (error) => toast.error(error.message || 'Failed to restore comment'),
+    onError: (error) => toastError(error, 'Failed to restore comment'),
   })
+
+  // "Show more comments" — appends the next keyset page of root comments into
+  // the same ['portal','post',postId] detail cache the mutations patch.
+  const {
+    loadMore: loadMoreComments,
+    isLoading: isLoadingMoreComments,
+    hasMore: hasMoreComments,
+  } = useLoadMorePortalComments(postId)
 
   const post = postQuery.data
   // Use board data from post (already JOINed in the query)
@@ -178,20 +256,54 @@ function PostDetailPage() {
     contentJson: (post.contentJson ?? { type: 'doc' }) as TiptapContent,
   }
 
-  // Scroll to comment anchor after content loads
+  // Manage row (merge / lock / delete) — team members only, one action per
+  // permission key. The portal detail endpoint never serves deleted posts, so
+  // the restore branch is wired but unreachable here.
+  const manageActions =
+    team.canMerge || team.canTeamEdit || team.canTeamDelete
+      ? {
+          onMergeOthers: team.canMerge ? () => setMergeOthersDialogOpen(true) : undefined,
+          onMergeInto: team.canMerge ? () => setMergeIntoDialogOpen(true) : undefined,
+          onToggleLock: team.onToggleLock,
+          isCommentsLocked: !!post.isCommentsLocked,
+          isLockPending: team.isLockPending,
+          onDelete: team.canTeamDelete ? () => setDeleteDialogOpen(true) : undefined,
+          onRestore: team.restorePostAsTeam,
+          isDeleted: false,
+          isRestorePending: team.isTeamRestoring,
+          isMerged: !!post.mergeInfo,
+          hasDuplicateSignals: false,
+        }
+      : undefined
+
+  // Scroll to a comment anchor (e.g. arriving from a comment notification) once the
+  // comments have rendered. Runs once per hash value (tracked via ref) and is a no-op,
+  // not a retry loop, if the target comment never appears (e.g. it was deleted).
+  // Honors prefers-reduced-motion with an instant jump and no animated highlight.
+  const scrolledToHashRef = useRef<string | null>(null)
   useEffect(() => {
     const hash = window.location.hash
-    if (!hash || !hash.startsWith('#comment-')) {
+    if (!hash || !hash.startsWith('#comment-') || scrolledToHashRef.current === hash) {
       return
     }
 
     const timeoutId = setTimeout(() => {
       const element = document.querySelector(hash)
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        element.classList.add('bg-primary/5')
-        setTimeout(() => element.classList.remove('bg-primary/5'), 2000)
+      if (!element) {
+        return
       }
+      scrolledToHashRef.current = hash
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+      if (prefersReducedMotion) {
+        element.scrollIntoView({ block: 'center' })
+        return
+      }
+
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      element.classList.add('bg-primary/5')
+      setTimeout(() => element.classList.remove('bg-primary/5'), 2000)
     }, 100)
 
     return () => clearTimeout(timeoutId)
@@ -202,7 +314,7 @@ function PostDetailPage() {
       <UnsubscribeBanner postId={post.id as PostId} />
 
       <BackLink to="/" search={{ board: slug }} className="mb-6">
-        {board.name}
+        <span>{board.name}</span>
       </BackLink>
 
       {/* Merge banner for duplicate posts */}
@@ -221,21 +333,31 @@ function PostDetailPage() {
             <VoteSidebar postId={postId} voteCount={post.voteCount} disabled={!!post.mergeInfo} />
           </Suspense>
 
-          <PostContentSection
+          <TranslatedPostContentSection
             post={typedPost}
             currentStatus={currentStatus}
             authorAvatarUrl={post.authorAvatarUrl}
-            canEdit={canEdit}
-            canDelete={canDelete}
+            canEdit={effectiveCanEdit}
+            canDelete={effectiveCanDelete}
             editReason={editReason}
             deleteReason={deleteReason}
             onDelete={() => setDeleteDialogOpen(true)}
             isEditing={isEditingPost}
             onEditStart={() => setIsEditingPost(true)}
-            onEditSave={editPost}
+            onEditSave={canEdit ? editPost : (team.saveEditAsTeam ?? editPost)}
             onEditCancel={() => setIsEditingPost(false)}
-            onImageUpload={canUploadImages ? uploadImage : undefined}
-            isSaving={isSavingEdit}
+            onImageUpload={canUploadPostMedia ? uploadMediaWithSession : undefined}
+            // Only a signed-in person attaches files, never an anonymous visitor.
+            canAttachFiles={effectiveCanEdit && session?.user?.principalType === 'user'}
+            editError={canEdit || !team.saveEditAsTeam ? editError : team.teamEditError}
+            isSaving={isSavingEdit || team.isTeamSavingEdit}
+            canModerate={canModerate}
+            // Only the author and those who may see unpublished posts are
+            // shown a held post, so a viewer without that permission wrote it.
+            pendingForAuthor={!can(PERMISSIONS.POST_VIEW_PRIVATE)}
+            moderationBusy={approvePost.isPending || rejectPost.isPending}
+            onApprove={() => approvePost.mutate(postId)}
+            onReject={() => rejectPost.mutate({ postId })}
           />
 
           <Suspense fallback={<MetadataSidebarSkeleton />}>
@@ -247,8 +369,27 @@ function PostDetailPage() {
               authorName={post.authorName}
               authorAvatarUrl={post.authorAvatarUrl}
               createdAt={new Date(post.createdAt)}
+              eta={post.eta ?? null}
               tags={post.tags}
-              roadmaps={post.roadmaps}
+              allStatuses={
+                team.canSetStatus ? (statusesQuery.data as unknown as PostStatusEntity[]) : []
+              }
+              onStatusChange={team.onStatusChange}
+              onEtaChange={team.onEtaChange}
+              allTags={team.allTags}
+              onTagsChange={team.onTagsChange}
+              allBoards={team.allBoards}
+              onBoardChange={team.onBoardChange}
+              owner={team.owner}
+              ownerCandidates={team.ownerCandidates}
+              onOwnerChange={team.onOwnerChange}
+              isUpdating={team.isMetaUpdating}
+              showVoters={team.canVoteOnBehalf}
+              votersQuery={team.votersQuery}
+              votersCanAddVoter={team.canSearchPeople}
+              votersCanCreateUser={team.canCreatePeople}
+              onVotersInvalidate={team.invalidateVoters}
+              manageActions={manageActions}
             />
           </Suspense>
         </div>
@@ -256,7 +397,7 @@ function PostDetailPage() {
 
       {/* Comments card */}
       <div className="bg-card border border-border/40 rounded-lg overflow-hidden mt-4">
-        <Suspense fallback={<CommentsSectionSkeleton />}>
+        <Suspense fallback={<CommentsSectionSkeleton count={post.commentsTotalRootCount} />}>
           <CommentsSection
             postId={postId}
             comments={post.comments}
@@ -272,28 +413,79 @@ function PostDetailPage() {
             }
             statuses={statusesQuery.data}
             currentStatusId={post.statusId}
-            onPinComment={(commentId: CommentId) => pinComment.mutate(commentId)}
+            onPinComment={(commentId: PostCommentId) => pinComment.mutate(commentId)}
             onUnpinComment={() => unpinComment.mutate()}
             isPinPending={pinComment.isPending || unpinComment.isPending}
-            onDeleteComment={(commentId: CommentId) => deleteComment.mutate(commentId)}
+            onDeleteComment={(commentId: PostCommentId) => deleteComment.mutate(commentId)}
             deletingCommentId={
-              deleteComment.isPending ? (deleteComment.variables as CommentId) : null
+              deleteComment.isPending ? (deleteComment.variables as PostCommentId) : null
             }
-            onRestoreComment={(commentId: CommentId) => restoreComment.mutate(commentId)}
+            onRestoreComment={(commentId: PostCommentId) => restoreComment.mutate(commentId)}
             restoringCommentId={
-              restoreComment.isPending ? (restoreComment.variables as CommentId) : null
+              restoreComment.isPending ? (restoreComment.variables as PostCommentId) : null
             }
+            hasMoreComments={hasMoreComments}
+            onLoadMoreComments={loadMoreComments}
+            isLoadingMoreComments={isLoadingMoreComments}
+            remainingCommentCount={
+              post.commentsTotalRootCount != null
+                ? Math.max(0, post.commentsTotalRootCount - post.comments.length)
+                : undefined
+            }
+            onImageUpload={uploadMediaWithSession}
+            canModerate={canModerate}
           />
         </Suspense>
       </div>
 
-      <DeletePostDialog
-        open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
-        postTitle={post.title}
-        onConfirm={() => deletePost()}
-        isPending={isDeleting}
-      />
+      <Suspense fallback={null}>
+        {deleteDialogMounted && (
+          <DeletePostDialog
+            open={deleteDialogOpen}
+            onOpenChange={setDeleteDialogOpen}
+            postTitle={post.title}
+            onConfirm={() => {
+              if (canDelete) {
+                deletePost()
+              } else {
+                void team.deletePostAsTeam?.()
+              }
+            }}
+            isPending={isDeleting || team.isTeamDeleting}
+          />
+        )}
+
+        {/* Merge dialogs, for team members holding post.merge only. Invalidate
+            on close so a completed merge is reflected on the portal page. */}
+        {/* The merge dialogs are admin parts: they load the admin product
+            area's strings as they open. */}
+        {team.canMerge && mergeIntoDialogMounted && (
+          <AreaMessages area="adminProduct">
+            <MergeIntoDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeIntoDialogOpen}
+              onOpenChange={(open) => {
+                setMergeIntoDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
+        )}
+        {team.canMerge && mergeOthersDialogMounted && (
+          <AreaMessages area="adminProduct">
+            <MergeOthersDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeOthersDialogOpen}
+              onOpenChange={(open) => {
+                setMergeOthersDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
+        )}
+      </Suspense>
     </div>
   )
 }

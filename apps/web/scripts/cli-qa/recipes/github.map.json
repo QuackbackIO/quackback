@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "source": "json:replace-me",
+  "targetBoardId": null,
+  "visibility": "private",
+  "votes": "none",
+  "columns": {
+    "id": "source_id",
+    "title": "title",
+    "body": "content",
+    "authorName": "author_name",
+    "createdAt": "created_at",
+    "state": "status"
+  },
+  "statuses": {
+    "OPEN": "open"
+  }
+}

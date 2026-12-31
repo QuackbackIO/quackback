@@ -2,29 +2,41 @@ import {
   db,
   helpCenterCategories,
   helpCenterArticles,
-  helpCenterArticleFeedback,
   principal,
   eq,
   and,
   isNull,
-  isNotNull,
-  lte,
   sql,
+  inArray,
 } from '@/lib/server/db'
-import type { HelpCenterArticleId, HelpCenterCategoryId, PrincipalId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
+import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
-import { markdownToTiptapJson, contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
-import { slugify } from '@/lib/shared/utils'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
+import { slugify } from '@/lib/shared/utils/slugify'
+import { refreshOpenHelpCenterLanguages } from './help-center-open-languages'
 import { uniqueHelpCenterSlug } from './help-center.slug'
+import { deleteRedirectRulesForTarget } from './help-center-redirect-rules.service'
+import { cancelPendingAutoTranslations, queueUpkeep } from './help-center-translate-jobs'
+import { nextTextRevision, touchesTranslatedText } from '@/lib/server/translation/text-revision'
 import type {
   HelpCenterArticleWithCategory,
   CreateArticleInput,
   UpdateArticleInput,
 } from './help-center.types'
 import { generateArticleEmbedding } from './help-center-embedding.service'
+import { ensureDefaultHelpCategory } from './help-center.default-category'
+import { helpCenterVisibilityConditions } from './help-center-search.service'
+import {
+  loadApiKeyFeedbackAuthors,
+  resolveUserAvatarUrl,
+} from '@/lib/server/domains/principals/principal-display'
 import { logger } from '@/lib/server/logger'
+import { reserveArticleView } from '@/lib/server/utils/anon-rate-limit'
+import { canonicalArticleTypeId } from '@/lib/shared/widget/article-ref'
 
 const log = logger.child({ component: 'help-center-articles' })
 
@@ -32,40 +44,74 @@ const log = logger.child({ component: 'help-center-articles' })
 // Articles
 // ============================================================================
 
+/**
+ * The article with its category and author. `audience: 'public'` is for what
+ * the public help center shows (the portal article page and its structured
+ * data, widget help, embeds): an article an API key wrote shows the support
+ * team with no avatar, or a personal key's creator (see
+ * loadApiKeyFeedbackAuthors). The team's views (admin, REST, MCP) keep the
+ * key's own name.
+ */
 export async function resolveArticleWithCategory(
-  article: typeof helpCenterArticles.$inferSelect
+  article: typeof helpCenterArticles.$inferSelect,
+  audience: 'team' | 'public' = 'team'
 ): Promise<HelpCenterArticleWithCategory> {
   const [category, authorRecord] = await Promise.all([
     db.query.helpCenterCategories.findFirst({
       where: eq(helpCenterCategories.id, article.categoryId),
-      columns: { id: true, slug: true, name: true },
+      columns: { id: true, urlId: true, slug: true, name: true },
     }),
     article.principalId
       ? db.query.principal.findFirst({
           where: eq(principal.id, article.principalId),
-          columns: { id: true, displayName: true, avatarUrl: true },
+          columns: {
+            id: true,
+            displayName: true,
+            avatarUrl: true,
+            avatarKey: true,
+            serviceMetadata: true,
+          },
+          with: { user: { columns: { image: true, imageKey: true } } },
         })
       : null,
   ])
+  const keyAuthor =
+    audience === 'public' && authorRecord?.serviceMetadata?.kind === 'api_key'
+      ? (await loadApiKeyFeedbackAuthors([authorRecord.id as PrincipalId])).get(
+          authorRecord.id as PrincipalId
+        )
+      : undefined
 
   return {
     ...article,
     category: category
-      ? { id: category.id as HelpCenterCategoryId, slug: category.slug, name: category.name }
-      : { id: article.categoryId as HelpCenterCategoryId, slug: '', name: 'Unknown' },
-    author: authorRecord?.displayName
       ? {
-          id: authorRecord.id as PrincipalId,
-          name: authorRecord.displayName,
-          avatarUrl: authorRecord.avatarUrl,
+          id: category.id as KbCategoryId,
+          urlId: category.urlId,
+          slug: category.slug,
+          name: category.name,
         }
-      : null,
+      : { id: article.categoryId as KbCategoryId, urlId: 0, slug: '', name: 'Unknown' },
+    author: keyAuthor
+      ? keyAuthor.displayName
+        ? { id: keyAuthor.principalId, name: keyAuthor.displayName, avatarUrl: keyAuthor.avatarUrl }
+        : null
+      : authorRecord?.displayName
+        ? {
+            id: authorRecord.id as PrincipalId,
+            name: authorRecord.displayName,
+            avatarUrl: resolveUserAvatarUrl({
+              userImage: authorRecord.user?.image,
+              userImageKey: authorRecord.user?.imageKey,
+              principalAvatarUrl: authorRecord.avatarUrl,
+              principalAvatarKey: authorRecord.avatarKey,
+            }),
+          }
+        : null,
   }
 }
 
-export async function getArticleById(
-  id: HelpCenterArticleId
-): Promise<HelpCenterArticleWithCategory> {
+export async function getArticleById(id: KbArticleId): Promise<HelpCenterArticleWithCategory> {
   const article = await db.query.helpCenterArticles.findFirst({
     where: and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)),
   })
@@ -85,25 +131,57 @@ export async function getArticleBySlug(slug: string): Promise<HelpCenterArticleW
   return resolveArticleWithCategory(article)
 }
 
-export async function getPublicArticleBySlug(slug: string): Promise<HelpCenterArticleWithCategory> {
-  const now = new Date()
-  // Join the parent category so the public lookup also enforces
-  // category.isPublic. Without that check, an article under a category
-  // an admin had flagged private was still reachable by slug — the
-  // category's intent was respected only in the list/nav UI.
+export async function getPublicArticleByUrlId(
+  urlId: number,
+  viewer: Actor = ANONYMOUS_ACTOR
+): Promise<HelpCenterArticleWithCategory> {
   const rows = await db
     .select({ article: helpCenterArticles })
     .from(helpCenterArticles)
     .innerJoin(helpCenterCategories, eq(helpCenterArticles.categoryId, helpCenterCategories.id))
     .where(
-      and(
-        eq(helpCenterArticles.slug, slug),
-        isNull(helpCenterArticles.deletedAt),
-        isNotNull(helpCenterArticles.publishedAt),
-        lte(helpCenterArticles.publishedAt, now),
-        isNull(helpCenterCategories.deletedAt),
-        eq(helpCenterCategories.isPublic, true)
-      )
+      and(eq(helpCenterArticles.urlId, urlId), ...helpCenterVisibilityConditions('public', viewer))
+    )
+    .limit(1)
+  const article = rows[0]?.article
+  if (!article) {
+    throw new NotFoundError('ARTICLE_NOT_FOUND', `Article not found`)
+  }
+  return resolveArticleWithCategory(article, 'public')
+}
+
+export async function getPublicArticleById(
+  id: KbArticleId,
+  viewer: Actor = ANONYMOUS_ACTOR
+): Promise<HelpCenterArticleWithCategory> {
+  const rows = await db
+    .select({ article: helpCenterArticles })
+    .from(helpCenterArticles)
+    .innerJoin(helpCenterCategories, eq(helpCenterArticles.categoryId, helpCenterCategories.id))
+    .where(and(eq(helpCenterArticles.id, id), ...helpCenterVisibilityConditions('public', viewer)))
+    .limit(1)
+  const article = rows[0]?.article
+  if (!article) {
+    throw new NotFoundError('ARTICLE_NOT_FOUND', `Article not found`)
+  }
+  return resolveArticleWithCategory(article, 'public')
+}
+
+export async function getPublicArticleBySlug(
+  slug: string,
+  viewer: Actor = ANONYMOUS_ACTOR
+): Promise<HelpCenterArticleWithCategory> {
+  // Join the parent category so the shared public predicate
+  // (helpCenterVisibilityConditions, the single owner) also enforces
+  // category.isPublic and the viewer's segment gate: an article under a
+  // private or gated category must not be reachable by slug, and a gated
+  // one 404s identically to a missing one.
+  const rows = await db
+    .select({ article: helpCenterArticles })
+    .from(helpCenterArticles)
+    .innerJoin(helpCenterCategories, eq(helpCenterArticles.categoryId, helpCenterCategories.id))
+    .where(
+      and(eq(helpCenterArticles.slug, slug), ...helpCenterVisibilityConditions('public', viewer))
     )
     .limit(1)
   const article = rows[0]?.article
@@ -111,13 +189,47 @@ export async function getPublicArticleBySlug(slug: string): Promise<HelpCenterAr
     throw new NotFoundError('ARTICLE_NOT_FOUND', `Article not found`)
   }
 
-  // Increment view count (fire and forget)
-  db.update(helpCenterArticles)
-    .set({ viewCount: sql`${helpCenterArticles.viewCount} + 1` })
-    .where(eq(helpCenterArticles.id, article.id))
-    .catch(() => {})
+  return resolveArticleWithCategory(article, 'public')
+}
 
-  return resolveArticleWithCategory(article)
+/**
+ * Count one view of an article the viewer can open. Only the canonical
+ * article page records views (see recordPublicArticleViewFn): lookups by
+ * slug serve legacy URLs that redirect there, and embeds, so counting them
+ * too would count one visit twice.
+ */
+export async function recordArticleView(
+  id: KbArticleId,
+  viewer: Actor = ANONYMOUS_ACTOR
+): Promise<void> {
+  const visible = db
+    .select({ id: helpCenterArticles.id })
+    .from(helpCenterArticles)
+    .innerJoin(helpCenterCategories, eq(helpCenterArticles.categoryId, helpCenterCategories.id))
+    .where(and(eq(helpCenterArticles.id, id), ...helpCenterVisibilityConditions('public', viewer)))
+  await db
+    .update(helpCenterArticles)
+    .set({ viewCount: sql`${helpCenterArticles.viewCount} + 1` })
+    .where(inArray(helpCenterArticles.id, visible))
+}
+
+/**
+ * A visitor's view of an article, from the help center page or the widget.
+ * Counted once per article per address an hour, within a per-address cap
+ * (reserveArticleView), so reloads and a scripted loop do not inflate the
+ * popular list. `articleRef` is the id the client sent; anything that is not
+ * an article id is ignored. Returns whether the view was counted.
+ */
+export async function countPublicArticleView(
+  articleRef: string,
+  clientIp: string,
+  viewer: Actor = ANONYMOUS_ACTOR
+): Promise<boolean> {
+  const id = canonicalArticleTypeId(articleRef)
+  if (!id) return false
+  if (!(await reserveArticleView(clientIp, id))) return false
+  await recordArticleView(id as KbArticleId, viewer)
+  return true
 }
 
 // Fallback slug base for article titles that romanize to nothing (see
@@ -129,6 +241,15 @@ const findArticleSlugConflict = (slug: string) =>
     where: eq(helpCenterArticles.slug, slug),
     columns: { id: true },
   })
+
+/** An article can only be filed in a category that exists and is not deleted. */
+async function assertLiveCategory(categoryId: KbCategoryId): Promise<void> {
+  const category = await db.query.helpCenterCategories.findFirst({
+    where: and(eq(helpCenterCategories.id, categoryId), isNull(helpCenterCategories.deletedAt)),
+    columns: { id: true },
+  })
+  if (!category) throw new ValidationError('VALIDATION_ERROR', 'Category not found')
+}
 
 export async function createArticle(
   input: CreateArticleInput,
@@ -171,27 +292,43 @@ export async function createArticle(
     findArticleSlugConflict
   )
 
-  const parsedContentJson = input.contentJson ?? markdownToTiptapJson(content)
-  const contentJson = await rehostExternalImages(parsedContentJson, {
+  // Only the team writes articles: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(content), {
     contentType: 'help-center',
-    principalId,
+    sender: { principalId, canAttachAnyFile: true },
   })
-
-  const [article] = await db
-    .insert(helpCenterArticles)
-    .values({
-      categoryId: input.categoryId as HelpCenterCategoryId,
-      title,
-      // Store the markdown projection of the canonical contentJson so the
-      // article list endpoint (which omits contentJson) still serves images.
-      content: contentJsonToMarkdown(contentJson, content),
-      contentJson,
-      slug,
-      principalId: effectivePrincipalId,
-      position: input.position ?? null,
-      description: input.description?.trim() || null,
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const article = await promoted.run(async (parsedContentJson) => {
+    const contentJson = await rehostExternalImages(parsedContentJson, {
+      contentType: 'help-center',
+      principalId,
     })
-    .returning()
+    // No category picked (a first article in an empty help center): file it
+    // under General rather than refusing the save.
+    const chosen = input.categoryId?.trim() as KbCategoryId | undefined
+    if (chosen) await assertLiveCategory(chosen)
+    const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+    const mainLanguage = await getMainLanguage()
+    const categoryId = chosen || (await ensureDefaultHelpCategory(db, mainLanguage))
+    const [inserted] = await db
+      .insert(helpCenterArticles)
+      .values({
+        categoryId,
+        locale: mainLanguage,
+        title,
+        // Store the markdown projection of the canonical contentJson so the
+        // article list endpoint (which omits contentJson) still serves images.
+        content: projectContentJsonToMarkdown(contentJson, content),
+        contentJson,
+        slug,
+        principalId: effectivePrincipalId,
+        position: input.position ?? null,
+        description: input.description?.trim() || null,
+        segmentIds: input.segmentIds ?? [],
+      })
+      .returning()
+    return inserted
+  })
 
   const resolved = await resolveArticleWithCategory(article)
 
@@ -204,77 +341,94 @@ export async function createArticle(
 }
 
 export async function updateArticle(
-  id: HelpCenterArticleId,
+  id: KbArticleId,
   input: UpdateArticleInput,
-  authorPrincipalId?: PrincipalId
+  authorPrincipalId?: PrincipalId,
+  /** Who is writing, for the uploads the body may show (as `createArticle`'s caller). */
+  writerPrincipalId?: PrincipalId
 ): Promise<HelpCenterArticleWithCategory> {
   const updateData: Partial<typeof helpCenterArticles.$inferInsert> = { updatedAt: new Date() }
   if (input.title !== undefined) updateData.title = input.title.trim()
-  if (input.content !== undefined || input.contentJson !== undefined) {
-    const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
-    const contentJson = await rehostExternalImages(parsed, {
-      contentType: 'help-center',
-    })
-    updateData.contentJson = contentJson
-    if (input.content !== undefined) {
-      updateData.content = contentJsonToMarkdown(contentJson, input.content.trim())
-    } else {
-      // contentJson-only edit (no markdown source): refresh the stored column
-      // only when the tree carries images, else leave it as-is.
-      const regenerated = contentJsonToMarkdown(contentJson, '')
-      if (regenerated) updateData.content = regenerated
-    }
-  }
-  if (input.categoryId !== undefined)
-    updateData.categoryId = input.categoryId as HelpCenterCategoryId
-  if (input.slug !== undefined)
-    updateData.slug = await uniqueHelpCenterSlug(
-      input.slug.trim(),
-      FALLBACK_ARTICLE_SLUG,
-      findArticleSlugConflict,
-      id
-    )
-  if (input.position !== undefined) updateData.position = input.position
-  if (input.description !== undefined) updateData.description = input.description?.trim() || null
-  const updated = await db.transaction(async (tx) => {
-    if (authorPrincipalId !== undefined) {
-      const author = await tx.query.principal.findFirst({
-        where: eq(principal.id, authorPrincipalId),
-        columns: { id: true, role: true, type: true },
+  const bodySent = input.content !== undefined || input.contentJson !== undefined
+  const existing = bodySent
+    ? await db.query.helpCenterArticles.findFirst({
+        where: eq(helpCenterArticles.id, id),
+        columns: { contentJson: true },
       })
-      if (!author) throw new ValidationError('VALIDATION_ERROR', 'Author not found')
-      if (author.type !== 'user')
-        throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
-      if (!isTeamMember(author.role)) {
-        // Allow re-asserting a former human team member who already owns the article.
-        // Both reads are inside the transaction so a concurrent author reassignment
-        // cannot slip between the role check and the ownership check.
-        const existing = await tx.query.helpCenterArticles.findFirst({
-          where: eq(helpCenterArticles.id, id),
-          columns: { principalId: true },
-        })
-        if (existing?.principalId !== authorPrincipalId) {
-          throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
-        }
-      }
-      updateData.principalId = authorPrincipalId
+    : undefined
+  // Only the team writes articles: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(
+    bodySent ? (input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())) : null,
+    {
+      contentType: 'help-center',
+      sender: { principalId: writerPrincipalId ?? null, canAttachAnyFile: true },
+      previous: existing?.contentJson,
     }
+  )
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const updated = await promoted.run(async (parsed) => {
+    if (bodySent) {
+      const contentJson = await rehostExternalImages(parsed!, {
+        contentType: 'help-center',
+      })
+      updateData.contentJson = contentJson
+      updateData.content = projectContentJsonToMarkdown(contentJson, input.content?.trim() ?? '')
+    }
+    if (input.categoryId !== undefined) {
+      await assertLiveCategory(input.categoryId as KbCategoryId)
+      updateData.categoryId = input.categoryId as KbCategoryId
+    }
+    if (input.slug !== undefined)
+      updateData.slug = await uniqueHelpCenterSlug(
+        input.slug.trim(),
+        FALLBACK_ARTICLE_SLUG,
+        findArticleSlugConflict,
+        id
+      )
+    if (input.position !== undefined) updateData.position = input.position
+    if (input.description !== undefined) updateData.description = input.description?.trim() || null
+    if (input.segmentIds !== undefined) updateData.segmentIds = input.segmentIds
+    return db.transaction(async (tx) => {
+      if (authorPrincipalId !== undefined) {
+        const author = await tx.query.principal.findFirst({
+          where: eq(principal.id, authorPrincipalId),
+          columns: { id: true, role: true, type: true },
+        })
+        if (!author) throw new ValidationError('VALIDATION_ERROR', 'Author not found')
+        if (author.type !== 'user')
+          throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
+        if (!isTeamMember(author.role)) {
+          // Allow re-asserting a former human team member who already owns the article.
+          // Both reads are inside the transaction so a concurrent author reassignment
+          // cannot slip between the role check and the ownership check.
+          const existing = await tx.query.helpCenterArticles.findFirst({
+            where: eq(helpCenterArticles.id, id),
+            columns: { principalId: true },
+          })
+          if (existing?.principalId !== authorPrincipalId) {
+            throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
+          }
+        }
+        updateData.principalId = authorPrincipalId
+      }
 
-    const [row] = await tx
-      .update(helpCenterArticles)
-      .set(updateData)
-      .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
-      .returning()
+      const [row] = await tx
+        .update(helpCenterArticles)
+        .set({ ...updateData, textRevision: nextTextRevision(helpCenterArticles, updateData) })
+        .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
+        .returning()
 
-    return row
+      if (!row) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
+      return row
+    })
   })
-
-  if (!updated) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
 
   const resolved = await resolveArticleWithCategory(updated)
 
+  if (touchesTranslatedText(input)) queueUpkeep(updated)
+
   // Fire-and-forget: re-generate embedding when title or content changed
-  if (input.title || input.content) {
+  if (input.title || input.content || input.contentJson !== undefined) {
     generateArticleEmbedding(id, resolved.title, resolved.content, resolved.category?.name).catch(
       (err) => log.error({ article_id: id, err }, 'article embedding generation failed')
     )
@@ -283,21 +437,22 @@ export async function updateArticle(
   return resolved
 }
 
-export async function publishArticle(
-  id: HelpCenterArticleId
-): Promise<HelpCenterArticleWithCategory> {
+export async function publishArticle(id: KbArticleId): Promise<HelpCenterArticleWithCategory> {
   const [updated] = await db
     .update(helpCenterArticles)
     .set({ publishedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
     .returning()
   if (!updated) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
-  return resolveArticleWithCategory(updated)
+  const resolved = await resolveArticleWithCategory(updated)
+
+  await refreshOpenHelpCenterLanguages()
+  queueUpkeep(updated)
+
+  return resolved
 }
 
-export async function unpublishArticle(
-  id: HelpCenterArticleId
-): Promise<HelpCenterArticleWithCategory> {
+export async function unpublishArticle(id: KbArticleId): Promise<HelpCenterArticleWithCategory> {
   const [updated] = await db
     .update(helpCenterArticles)
     .set({ publishedAt: null, updatedAt: new Date() })
@@ -307,7 +462,7 @@ export async function unpublishArticle(
   return resolveArticleWithCategory(updated)
 }
 
-export async function deleteArticle(id: HelpCenterArticleId): Promise<void> {
+export async function deleteArticle(id: KbArticleId): Promise<void> {
   const result = await db
     .update(helpCenterArticles)
     .set({ deletedAt: new Date() })
@@ -317,11 +472,15 @@ export async function deleteArticle(id: HelpCenterArticleId): Promise<void> {
   if (result.length === 0) {
     throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
   }
+
+  // No DB-level FK on redirect rules (polymorphic target) -- remove any rule
+  // pointing at this article explicitly (domains/languages §2).
+  await deleteRedirectRulesForTarget('article', id)
+  // Nothing left to translate.
+  await cancelPendingAutoTranslations(id)
 }
 
-export async function restoreArticle(
-  id: HelpCenterArticleId
-): Promise<HelpCenterArticleWithCategory> {
+export async function restoreArticle(id: KbArticleId): Promise<HelpCenterArticleWithCategory> {
   log.debug({ article_id: id }, 'restore article')
   const article = await db.query.helpCenterArticles.findFirst({
     where: eq(helpCenterArticles.id, id),
@@ -353,60 +512,6 @@ export async function restoreArticle(
     throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
   }
 
+  if (restored.publishedAt) await refreshOpenHelpCenterLanguages()
   return resolveArticleWithCategory(restored)
-}
-
-// ============================================================================
-// Article Feedback
-// ============================================================================
-
-export async function recordArticleFeedback(
-  articleId: HelpCenterArticleId,
-  helpful: boolean,
-  principalId?: PrincipalId | null
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    if (principalId) {
-      const existing = await tx.query.helpCenterArticleFeedback.findFirst({
-        where: and(
-          eq(helpCenterArticleFeedback.articleId, articleId),
-          eq(helpCenterArticleFeedback.principalId, principalId)
-        ),
-      })
-
-      if (existing) {
-        if (existing.helpful === helpful) return
-        await tx
-          .update(helpCenterArticleFeedback)
-          .set({ helpful })
-          .where(eq(helpCenterArticleFeedback.id, existing.id))
-        await tx
-          .update(helpCenterArticles)
-          .set({
-            helpfulCount: helpful
-              ? sql`${helpCenterArticles.helpfulCount} + 1`
-              : sql`${helpCenterArticles.helpfulCount} - 1`,
-            notHelpfulCount: helpful
-              ? sql`${helpCenterArticles.notHelpfulCount} - 1`
-              : sql`${helpCenterArticles.notHelpfulCount} + 1`,
-          })
-          .where(eq(helpCenterArticles.id, articleId))
-        return
-      }
-    }
-
-    await tx.insert(helpCenterArticleFeedback).values({
-      articleId,
-      principalId: principalId ?? null,
-      helpful,
-    })
-    await tx
-      .update(helpCenterArticles)
-      .set(
-        helpful
-          ? { helpfulCount: sql`${helpCenterArticles.helpfulCount} + 1` }
-          : { notHelpfulCount: sql`${helpCenterArticles.notHelpfulCount} + 1` }
-      )
-      .where(eq(helpCenterArticles.id, articleId))
-  })
 }

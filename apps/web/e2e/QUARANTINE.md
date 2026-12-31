@@ -1,0 +1,69 @@
+# E2E quarantine
+
+A quarantined test is one we know fails for a reason this suite cannot fix by
+itself (missing infrastructure in CI, or a product question that needs an
+answer). It stays in the code, so nobody loses it, but the nightly `e2e-full`
+job leaves it out, so it cannot hide new failures.
+
+## How it works
+
+- Mark the test with the `@quarantine` tag and a `quarantine` annotation that
+  gives the cause:
+
+  ```ts
+  test(
+    'title',
+    {
+      tag: '@quarantine',
+      annotation: { type: 'quarantine', description: 'Why it fails' },
+    },
+    async ({ page }) => {
+      // ...
+    }
+  )
+  ```
+
+- `e2e-full` runs with `--grep-invert @quarantine`.
+- `e2e-quarantine` runs nightly with `--grep @quarantine`. It never fails the
+  workflow. Its job summary lists every quarantined test, its result and its
+  cause, so a test that starts to pass is easy to see. It runs each test
+  apart from the rest of its file, so one pass there does not prove a fix:
+  run the whole file before you lift a quarantine.
+- Every quarantined test has an entry below that names its fix and a review
+  date. On the review date, fix the test, fix the product, or delete the test
+  with a reason. Do not extend the date without a reason in the entry.
+
+## The rule: every entry names its fix
+
+- An entry starts with the journey ids and the fix, on one line:
+
+  ```md
+  - FBA-I-11 · fix: #1223
+    `feedback/admin-inbox.spec.ts` › what the test asserts, and why it fails.
+  ```
+
+  The fix is the PR that fixes the cause, or the issue that tracks it: `#NNN`
+  or a GitHub issue or pull request URL. "Product bug, not yet filed" is not a
+  fix: open an issue (`e2e quarantine: <short cause>`) and name it. One issue
+  can cover several ids that share a cause.
+
+- The fix PR lifts the quarantine: it removes the `@quarantine` tag, the
+  `quarantine` annotation and the entry, in the same PR. When a fix lands
+  without the lift, the entry keeps the PR and adds the issue that tracks
+  the lift (`fix: #1223 (merged); lift: #1242`).
+- A review date no more than two weeks out. One extension of up to two weeks
+  is allowed, with the reason written in the entry. A second extension needs
+  the code owner's sign-off in the PR.
+- `src/lib/server/e2e-harness/__tests__/quarantine-ledger.test.ts` runs in the
+  unit suite on every PR. It fails, naming the ids, when a test tagged
+  `@quarantine` has no entry, when an entry matches no quarantined test (a
+  lift that left its entry behind), or when an entry names no fix. A
+  quarantined test needs its journey id at the start of its title.
+- The nightly `e2e-quarantine` summary lists every quarantined test, so a test
+  that has started to pass, or one past its date, is visible every morning.
+- The support suite (`playwright.support.config.ts`) follows the same rule and
+  tag; its nightly run leaves `@quarantine` out in the same way.
+
+## Quarantined tests
+
+No tests are currently quarantined.

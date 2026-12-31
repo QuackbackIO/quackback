@@ -1,0 +1,29 @@
+{
+  "translations": [
+    {
+      "id": 51,
+      "source_type": "Article",
+      "source_id": 701,
+      "title": "Team tools",
+      "body": "<p>Invite a teammate.</p>",
+      "locale": "en-us",
+      "draft": false,
+      "outdated": false,
+      "html_url": "https://docs.example.org/hc/en-us/articles/701"
+    },
+    {
+      "id": 52,
+      "source_type": "Article",
+      "source_id": 701,
+      "title": "Outils",
+      "body": "<p>Inviter une personne.</p>",
+      "locale": "fr",
+      "draft": true,
+      "outdated": true,
+      "html_url": "https://docs.example.org/hc/fr/articles/701"
+    }
+  ],
+  "next_page": null,
+  "previous_page": null,
+  "count": 2
+}

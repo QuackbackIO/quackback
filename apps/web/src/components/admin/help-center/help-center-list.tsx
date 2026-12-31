@@ -1,12 +1,13 @@
+import { useIntl } from 'react-intl'
 import { useState, useCallback, useEffect, useMemo, startTransition } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
-import { BookOpenIcon } from '@heroicons/react/24/solid'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { InboxLayout } from '@/components/admin/feedback/inbox-layout'
 import { HelpCenterFiltersPanel } from './help-center-filters'
 import { HelpCenterFinder } from './help-center-finder'
 import { CategoryFormDialog } from './category-form-dialog'
+import { articleDeleteDescription, categoryDeleteDescription } from './delete-copy'
 import { useHelpCenterFilters } from './use-help-center-filters'
 import type { HelpCenterStatusFilter } from './use-help-center-filters'
 import type { CategoryActions, TreeCategory } from './help-center-category-tree'
@@ -14,19 +15,18 @@ import { useDeleteArticle, useDeleteCategory } from '@/lib/client/mutations/help
 import { helpCenterQueries } from '@/lib/client/queries/help-center'
 import { collectDescendantIds } from '@/lib/shared/help-center-tree'
 import { Route } from '@/routes/admin/help-center'
-import type { HelpCenterArticleId, HelpCenterCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId } from '@quackback/ids'
 
 type CategoryDialogState =
-  | { mode: 'new'; parentId: HelpCenterCategoryId | null }
-  | { mode: 'edit'; category: TreeCategory }
-  | null
+  { mode: 'new'; parentId: KbCategoryId | null } | { mode: 'edit'; category: TreeCategory } | null
 
 export function HelpCenterList() {
+  const intl = useIntl()
   const navigate = useNavigate({ from: Route.fullPath })
   const { filters, setFilters, hasActiveFilters } = useHelpCenterFilters()
 
   const [deleteArticleDialogOpen, setDeleteArticleDialogOpen] = useState(false)
-  const [articleToDelete, setArticleToDelete] = useState<HelpCenterArticleId | null>(null)
+  const [articleToDelete, setArticleToDelete] = useState<KbArticleId | null>(null)
 
   const [categoryDialogState, setCategoryDialogState] = useState<CategoryDialogState>(null)
   const [deleteCategoryTarget, setDeleteCategoryTarget] = useState<TreeCategory | null>(null)
@@ -35,6 +35,20 @@ export function HelpCenterList() {
   const deleteCategoryMutation = useDeleteCategory()
 
   const { data: allCategories = [] } = useQuery(helpCenterQueries.categories())
+  // The finder's own list query (same key, so no extra request) says whether
+  // the help center has more than one language.
+  const { data: firstPage } = useInfiniteQuery({
+    ...helpCenterQueries.articleList({
+      categoryId: filters.category,
+      status: filters.status === 'all' ? undefined : filters.status,
+      search: filters.search,
+      sort: filters.sort,
+      languages: filters.languages,
+      language: filters.language,
+    }),
+    enabled: false,
+  })
+  const hasExtraLanguages = firstPage?.pages[0]?.languagesOffered ?? false
 
   // Keyboard "/" to focus search
   useEffect(() => {
@@ -60,18 +74,17 @@ export function HelpCenterList() {
   }, [])
 
   const handleEdit = useCallback(
-    (id: HelpCenterArticleId) => {
+    (id: KbArticleId) => {
       startTransition(() => {
         void navigate({
-          to: '/admin/help-center/articles/$articleId',
-          params: { articleId: id },
+          search: (prev) => ({ ...prev, article: id }),
         })
       })
     },
     [navigate]
   )
 
-  const handleDeleteArticle = (id: HelpCenterArticleId) => {
+  const handleDeleteArticle = (id: KbArticleId) => {
     setArticleToDelete(id)
     setDeleteArticleDialogOpen(true)
   }
@@ -114,24 +127,13 @@ export function HelpCenterList() {
     return { descendantCount: descendantIds.size, articleCount: totalArticles }
   }, [deleteCategoryTarget, allCategories])
 
-  const deleteDescription = useMemo(() => {
-    if (!deleteCategoryTarget) return ''
-    const parts: string[] = []
-    if (cascadeImpact.descendantCount > 0) {
-      parts.push(
-        `${cascadeImpact.descendantCount} sub-categor${cascadeImpact.descendantCount === 1 ? 'y' : 'ies'}`
-      )
-    }
-    if (cascadeImpact.articleCount > 0) {
-      parts.push(
-        `${cascadeImpact.articleCount} article${cascadeImpact.articleCount === 1 ? '' : 's'}`
-      )
-    }
-    if (parts.length === 0) {
-      return `This will permanently delete "${deleteCategoryTarget.name}". This cannot be undone from the UI.`
-    }
-    return `This will delete "${deleteCategoryTarget.name}" along with ${parts.join(' and ')}. Everything can be restored from the database, but the UI provides no restore flow.`
-  }, [deleteCategoryTarget, cascadeImpact])
+  const deleteDescription = useMemo(
+    () =>
+      deleteCategoryTarget
+        ? categoryDeleteDescription(intl, deleteCategoryTarget.name, cascadeImpact)
+        : '',
+    [intl, deleteCategoryTarget, cascadeImpact]
+  )
 
   async function handleConfirmDeleteCategory() {
     if (!deleteCategoryTarget) return
@@ -148,8 +150,10 @@ export function HelpCenterList() {
   return (
     <>
       <InboxLayout
-        headerIcon={BookOpenIcon}
-        headerTitle="Help Center"
+        headerTitle={intl.formatMessage({
+          id: 'admin.helpCenter.list.headerTitle',
+          defaultMessage: 'Help center',
+        })}
         filters={
           <HelpCenterFiltersPanel
             status={filters.status}
@@ -160,6 +164,14 @@ export function HelpCenterList() {
             showDeleted={filters.showDeleted}
             onShowDeletedChange={(showDeleted) =>
               setFilters({ showDeleted: showDeleted ?? undefined })
+            }
+            showPerformance={filters.showPerformance}
+            onShowPerformanceChange={(showPerformance) =>
+              setFilters({ showPerformance: showPerformance ?? undefined })
+            }
+            languages={filters.languages}
+            onLanguagesChange={
+              hasExtraLanguages ? (languages) => setFilters({ languages }) : undefined
             }
           />
         }
@@ -175,9 +187,15 @@ export function HelpCenterList() {
       <ConfirmDialog
         open={deleteArticleDialogOpen}
         onOpenChange={setDeleteArticleDialogOpen}
-        title="Delete help article?"
-        description="This action cannot be undone. The article will be permanently deleted."
-        confirmLabel="Delete"
+        title={intl.formatMessage({
+          id: 'admin.helpCenter.list.deleteHelpArticle',
+          defaultMessage: 'Delete help article?',
+        })}
+        description={articleDeleteDescription(intl)}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.helpCenter.list.delete',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteArticleMutation.isPending}
         onConfirm={confirmDeleteArticle}
@@ -196,6 +214,7 @@ export function HelpCenterList() {
                 description: categoryDialogState.category.description,
                 icon: categoryDialogState.category.icon,
                 isPublic: categoryDialogState.category.isPublic,
+                segmentIds: categoryDialogState.category.segmentIds,
                 parentId: categoryDialogState.category.parentId,
               }
             : undefined
@@ -210,9 +229,15 @@ export function HelpCenterList() {
         onOpenChange={(open) => {
           if (!open) setDeleteCategoryTarget(null)
         }}
-        title={`Delete "${deleteCategoryTarget?.name ?? ''}"?`}
+        title={intl.formatMessage(
+          { id: 'admin.helpCenter.list.deleteTitle', defaultMessage: 'Delete "{name}"?' },
+          { name: deleteCategoryTarget?.name ?? '' }
+        )}
         description={deleteDescription}
-        confirmLabel="Delete"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.helpCenter.list.delete2',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteCategoryMutation.isPending}
         onConfirm={handleConfirmDeleteCategory}

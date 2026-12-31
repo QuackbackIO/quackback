@@ -107,3 +107,10 @@ describe('createSegmentSchema — new built-in field conditions', () => {
     expect(result.success).toBe(false)
   })
 })
+
+describe('createSegmentSchema slug', () => {
+  it('passes an explicit slug through to the service', () => {
+    const result = createSegmentSchema.parse({ name: 'Acme', type: 'manual', slug: 'acme' })
+    expect(result.slug).toBe('acme')
+  })
+})

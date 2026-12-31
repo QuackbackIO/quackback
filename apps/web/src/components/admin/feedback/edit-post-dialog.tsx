@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -7,26 +8,28 @@ import { editPostSchema } from '@/lib/shared/schemas/posts'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useUpdatePost, useUpdatePostTags } from '@/lib/client/mutations/posts'
 import type { JSONContent } from '@tiptap/react'
-import type { Board, Tag, PostStatusEntity } from '@/lib/shared/db-types'
-import type { BoardId, PostId, StatusId, TagId } from '@quackback/ids'
+import type { EditorDocument } from '@/components/ui/rich-text-editor'
+import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
+import type { BoardId, PostId, PostStatusId, PostTagId } from '@quackback/ids'
 import { Form } from '@/components/ui/form'
 import type { AdminEditPostInput } from '@/lib/shared/types'
 import { PostFormFields } from './post-form-fields'
+import { errorText } from '@/lib/client/error-text'
 
 interface PostToEdit {
   id: PostId
   title: string
   content: string
   contentJson?: unknown
-  statusId: StatusId | null
+  statusId: PostStatusId | null
   board: { id: BoardId; name: string; slug: string }
-  tags: { id: TagId; name: string; color: string }[]
+  tags: { id: PostTagId; name: string; color: string }[]
 }
 
 interface EditPostDialogProps {
   post: PostToEdit
   boards: Board[]
-  tags: Tag[]
+  tags: PostTag[]
   statuses: PostStatusEntity[]
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -40,6 +43,7 @@ export function EditPostDialog({
   open,
   onOpenChange,
 }: EditPostDialogProps) {
+  const intl = useIntl()
   const [error, setError] = useState('')
 
   const richMediaEnabled = true
@@ -103,9 +107,9 @@ export function EditPostDialog({
   }, [open, post, form])
 
   const handleContentChange = useCallback(
-    (json: JSONContent, _html: string, markdown: string) => {
-      setContentJson(json)
-      form.setValue('content', markdown, { shouldValidate: true })
+    (document: EditorDocument) => {
+      setContentJson(document.json())
+      form.setValue('content', document.markdown(), { shouldValidate: false, shouldDirty: true })
     },
     [form]
   )
@@ -146,7 +150,15 @@ export function EditPostDialog({
 
       onOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update post')
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.feedback.editPost.updateFailed',
+            defaultMessage: 'Failed to update post',
+          })
+        )
+      )
     }
   })
 
@@ -165,7 +177,9 @@ export function EditPostDialog({
         className="w-[95vw] max-w-3xl p-0 gap-0 overflow-hidden"
         onKeyDown={handleKeyDown}
       >
-        <DialogTitle className="sr-only">Edit post</DialogTitle>
+        <DialogTitle className="sr-only">
+          <FormattedMessage id="admin.feedback.editPost.editPost" defaultMessage="Edit post" />
+        </DialogTitle>
 
         <Form {...form}>
           <form onSubmit={handleSubmit}>
@@ -183,7 +197,17 @@ export function EditPostDialog({
 
             <ModalFooter
               onCancel={() => onOpenChange(false)}
-              submitLabel={form.formState.isSubmitting ? 'Saving...' : 'Save changes'}
+              submitLabel={
+                form.formState.isSubmitting
+                  ? intl.formatMessage({
+                      id: 'admin.feedback.editPost.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.feedback.editPost.saveChanges',
+                      defaultMessage: 'Save changes',
+                    })
+              }
               isPending={form.formState.isSubmitting}
             />
           </form>

@@ -1,19 +1,39 @@
-import { createFileRoute, useNavigate, useRouteContext } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
+import { useIntl } from 'react-intl'
+import { ClientOnly, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { usePermission } from '@/lib/client/hooks/use-permission'
 import { z } from 'zod'
-import { KeyIcon, BoltIcon, CommandLineIcon } from '@heroicons/react/24/solid'
-import { BackLink } from '@/components/ui/back-link'
-import { PageHeader } from '@/components/shared/page-header'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
+import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature-notice-body'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { ApiKeysSettings } from '@/components/admin/settings/api-keys/api-keys-settings'
-import { ApiUsageGuide } from '@/components/admin/settings/api-keys/api-usage-guide'
+import { WorkspaceKeysSettings } from '@/components/admin/settings/api-keys/workspace-keys-settings'
+import { PersonalKeysOversight } from '@/components/admin/settings/api-keys/personal-keys-oversight'
+import { ApiReferenceCard } from '@/components/admin/settings/api-keys/api-reference-card'
 import { WebhooksSettings } from '@/components/admin/settings/webhooks/webhooks-settings'
-import { WebhookVerificationGuide } from '@/components/admin/settings/webhooks/webhook-verification-guide'
 import { McpServerSettings } from '@/components/admin/settings/mcp/mcp-server-settings'
-import { McpSetupGuide } from '@/components/admin/settings/mcp/mcp-setup-guide'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { settingsQueries } from '@/lib/client/queries/settings'
+import { readBatch } from '@/lib/client/queries/read-batch'
+import { useBaseUrl, useCloudEnabled } from '@/lib/client/hooks/use-root-context'
+import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
+
+// The two guides are long and sit on the Webhooks and MCP tabs, so they load
+// with their tab rather than with the Keys tab every visit opens on.
+const WebhookVerificationGuide = lazy(() =>
+  import('@/components/admin/settings/webhooks/webhook-verification-guide').then((mod) => ({
+    default: mod.WebhookVerificationGuide,
+  }))
+)
+const McpSetupGuide = lazy(() =>
+  import('@/components/admin/settings/mcp/mcp-setup-guide').then((mod) => ({
+    default: mod.McpSetupGuide,
+  }))
+)
 
 const searchSchema = z.object({
   tab: z.enum(['keys', 'webhooks', 'mcp']).optional(),
@@ -21,50 +41,77 @@ const searchSchema = z.object({
 
 type ApiTab = 'keys' | 'webhooks' | 'mcp'
 
+/** The tabs beyond Keys a viewer may open, by the permission each one's read needs. */
+function developerTabs(permissions: readonly string[] | undefined) {
+  return {
+    webhooks: !!permissions?.includes(PERMISSIONS.WEBHOOK_VIEW),
+    mcp: !!permissions?.includes(PERMISSIONS.SETTINGS_MANAGE),
+  }
+}
+
 export const Route = createFileRoute('/admin/settings/developers')({
+  head: adminPageHead('Developers settings'),
   validateSearch: searchSchema,
   loader: async ({ context }) => {
-    const { requireWorkspaceRole } = await import('@/lib/server/functions/workspace-utils')
-    await requireWorkspaceRole({ data: { allowedRoles: ['admin'] } })
+    assertSettingsPageAccess(context.permissions, '/admin/settings/developers')
 
     const { queryClient } = context
-    // All three tabs are preloaded so switching tabs never round-trips
-    // for data — every payload is small and admin-only.
-    await Promise.all([
-      queryClient.ensureQueryData(adminQueries.apiKeys()),
-      queryClient.ensureQueryData(adminQueries.webhooks()),
-      queryClient.ensureQueryData(settingsQueries.developerConfig()),
+    // Every tab the viewer may open is preloaded so switching tabs never
+    // round-trips for data: every payload is small and admin-only. Webhooks
+    // need webhook.view and the MCP settings settings.manage, neither of which
+    // api_key.manage implies; without one, its tab is not shown.
+    const { listEntitlementsFn } = await import('@/lib/server/functions/entitlement-status')
+    const { ensureBillingCatalogue } = await import('@/lib/client/queries/billing')
+    const tabs = developerTabs(context.permissions)
+    const ensure = readBatch(queryClient)
+    const [, entitlements] = await Promise.all([
+      Promise.all([
+        ensure(adminQueries.apiKeys()),
+        tabs.webhooks ? ensure(adminQueries.webhooks()) : undefined,
+        tabs.mcp ? ensure(settingsQueries.developerConfig()) : undefined,
+      ]),
+      listEntitlementsFn(),
+      ensureBillingCatalogue(queryClient, context.billingEnabled),
     ])
 
-    return {}
+    return {
+      webhooksEntitled: entitlements.webhooks,
+      mcpEntitled: entitlements.mcpServer,
+      ...(await seedAdminAreas(context.personLocale, 'adminDeveloperSettings')),
+    }
   },
   component: ApiPage,
 })
 
 function ApiPage() {
+  const intl = useIntl()
   const search = Route.useSearch()
-  const tab: ApiTab = search.tab ?? 'keys'
   const navigate = useNavigate()
+  const canViewWebhooks = usePermission(PERMISSIONS.WEBHOOK_VIEW)
+  const canManageMcp = usePermission(PERMISSIONS.SETTINGS_MANAGE)
+  const requested: ApiTab = search.tab ?? 'keys'
+  const tab: ApiTab =
+    (requested === 'webhooks' && !canViewWebhooks) || (requested === 'mcp' && !canManageMcp)
+      ? 'keys'
+      : requested
 
   const apiKeysQuery = useSuspenseQuery(adminQueries.apiKeys())
-  const webhooksQuery = useSuspenseQuery(adminQueries.webhooks())
-  const developerConfigQuery = useSuspenseQuery(settingsQueries.developerConfig())
+  const workspaceKeys = apiKeysQuery.data.keys.filter((k) => k.kind === 'workspace')
+  const personalKeys = apiKeysQuery.data.keys.filter((k) => k.kind === 'personal')
+  const webhooksQuery = useQuery({ ...adminQueries.webhooks(), enabled: canViewWebhooks })
+  const developerConfigQuery = useQuery({
+    ...settingsQueries.developerConfig(),
+    enabled: canManageMcp,
+  })
 
-  const { baseUrl } = useRouteContext({ from: '__root__' })
+  const baseUrl = useBaseUrl()
+  const { webhooksEntitled, mcpEntitled } = Route.useLoaderData()
   const apiBaseUrl = baseUrl ? `${baseUrl}/api/v1` : '/api/v1'
   const mcpEndpointUrl = baseUrl ? `${baseUrl}/api/mcp` : '/api/mcp'
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="lg:hidden">
-        <BackLink to="/admin/settings">Settings</BackLink>
-      </div>
-      <PageHeader
-        icon={CommandLineIcon}
-        title="Developers"
-        description="API keys, webhooks, and the MCP server for programmatic integrations."
-      />
-
+    <SettingsPage page="/admin/settings/developers">
+      <PlanFeatureNotice feature="webhooks" />
       <Tabs
         value={tab}
         onValueChange={(next) => {
@@ -76,53 +123,89 @@ function ApiPage() {
             replace: true,
           })
         }}
+        variant="line"
         className="space-y-6"
       >
         <TabsList>
           <TabsTrigger value="keys">
-            <KeyIcon />
-            Keys
+            {intl.formatMessage({
+              id: 'admin.settings.developers.page.tabKeys',
+              defaultMessage: 'Keys',
+            })}
           </TabsTrigger>
-          <TabsTrigger value="webhooks">
-            <BoltIcon />
-            Webhooks
-          </TabsTrigger>
-          <TabsTrigger value="mcp">
-            <CommandLineIcon />
-            MCP
-          </TabsTrigger>
+          {canViewWebhooks && (
+            <TabsTrigger value="webhooks">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabWebhooks',
+                defaultMessage: 'Webhooks',
+              })}
+            </TabsTrigger>
+          )}
+          {canManageMcp && (
+            <TabsTrigger value="mcp">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabMcp',
+                defaultMessage: 'MCP',
+              })}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="keys" className="space-y-6">
-          <SettingsCard
-            title="API Keys"
-            description="Create and manage API keys to authenticate with the Quackback REST API. Keys are shown only once when created."
-          >
-            <ApiKeysSettings apiKeys={apiKeysQuery.data} />
-          </SettingsCard>
-          <ApiUsageGuide apiBaseUrl={apiBaseUrl} />
+          <WorkspaceKeysSettings apiKeys={workspaceKeys} />
+          {/* Below the fold: drawn once the page is live, which keeps the document small. */}
+          <ClientOnly>
+            <PersonalKeysOversight
+              apiKeys={personalKeys}
+              policyEnabled={apiKeysQuery.data.personalKeysEnabled}
+            />
+          </ClientOnly>
+          <ApiReferenceCard apiBaseUrl={apiBaseUrl} />
         </TabsContent>
 
-        <TabsContent value="webhooks" className="space-y-6">
-          <SettingsCard
-            title="Configured Webhooks"
-            description="Webhooks receive HTTP POST requests when events happen in your workspace."
-          >
-            <WebhooksSettings webhooks={webhooksQuery.data} />
-          </SettingsCard>
-          <WebhookVerificationGuide />
-        </TabsContent>
+        {webhooksQuery.data && (
+          <TabsContent value="webhooks" className="space-y-6">
+            <WebhooksSettings webhooks={webhooksQuery.data} entitled={webhooksEntitled} />
+            <Suspense fallback={null}>
+              <WebhookVerificationGuide />
+            </Suspense>
+          </TabsContent>
+        )}
 
-        <TabsContent value="mcp" className="space-y-6">
-          <SettingsCard
-            title="MCP Server"
-            description="Enable or disable the MCP endpoint for AI integrations."
-          >
-            <McpServerSettings initialEnabled={developerConfigQuery.data.mcpEnabled} />
-          </SettingsCard>
-          <McpSetupGuide endpointUrl={mcpEndpointUrl} />
-        </TabsContent>
+        {developerConfigQuery.data && (
+          <TabsContent value="mcp" className="space-y-6">
+            <SettingsCard>
+              <McpServerSettings
+                entitled={mcpEntitled}
+                initialEnabled={developerConfigQuery.data.mcpEnabled}
+                initialDynamicRegistrationEnabled={
+                  developerConfigQuery.data.oauthDynamicClientRegistrationEnabled
+                }
+              />
+            </SettingsCard>
+            <Suspense fallback={null}>
+              <McpSetupGuide endpointUrl={mcpEndpointUrl} />
+            </Suspense>
+          </TabsContent>
+        )}
       </Tabs>
-    </div>
+    </SettingsPage>
+  )
+}
+
+/**
+ * The paused notice. The plan billing check lives in this route rather than a
+ * shared module, so without plan billing the page loads no extra chunk.
+ */
+const PlanFeatureNoticeBody = lazy(
+  () => import('@/components/admin/settings/plan-feature-notice-body')
+)
+
+function PlanFeatureNotice({ feature }: { feature: PlanNoticeFeature }) {
+  if (!useCloudEnabled()) return null
+  return (
+    <Suspense fallback={null}>
+      <PlanFeatureNoticeBody feature={feature} />
+    </Suspense>
   )
 }

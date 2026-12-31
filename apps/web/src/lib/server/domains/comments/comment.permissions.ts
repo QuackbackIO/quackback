@@ -10,21 +10,54 @@ import {
   and,
   isNull,
   sql,
-  comments,
-  commentEditHistory,
+  postComments,
+  postCommentEditHistory,
   posts,
-  type Comment,
+  principal,
+  type PostComment,
 } from '@/lib/server/db'
-import { type CommentId, type PrincipalId } from '@quackback/ids'
+import { type PostCommentId, type PrincipalId } from '@quackback/ids'
 import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
-import { isTeamMember } from '@/lib/shared/roles'
+import { Role } from '@/lib/shared/roles'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { resolveActorPermissions } from '@/lib/server/policy/permissions'
+import { adjustCanonicalCommentCount } from '@/lib/server/domains/posts/post.merge-ids'
+import { notTestPrincipal } from '@/lib/server/test-data'
+
+/**
+ * Minimal actor shape the comment policy consumes. `permissions` is the
+ * gate-resolved (assignment-derived) set from requireAuth/getOptionalAuth;
+ * when absent the checks fall back to the legacy preset expansion.
+ */
+export interface CommentActor {
+  principalId: PrincipalId
+  role: Role
+  permissions?: readonly PermissionKey[]
+}
+
+function actorHolds(actor: CommentActor, permission: PermissionKey): boolean {
+  return actor.permissions
+    ? actor.permissions.includes(permission)
+    : resolveActorPermissions(actor.role).has(permission)
+}
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { dispatchCommentUpdated, buildEventActor } from '@/lib/server/events/dispatch'
-import { commentMarkdownToTiptapJson } from '@/lib/server/markdown-tiptap'
-import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
+import { getPortalConfig } from '@/lib/server/domains/settings/settings.service'
+import { recordAuditEvent } from '@/lib/server/audit/log'
+import { isTeamMember as roleIsTeamMember } from '@/lib/shared/roles'
+import { prepareCommentContent } from './comment-content'
+import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { CommentPermissionCheckResult } from './comment.types'
 import { logger } from '@/lib/server/logger'
+import {
+  attachFilesToComment,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
+import { publishedAttachments } from '@/lib/server/domains/files/files.links'
+import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comment-permissions' })
 
@@ -36,9 +69,9 @@ const log = logger.child({ component: 'comment-permissions' })
  * Check if a comment has any reply from a team member
  * Recursively checks all descendants
  */
-export async function hasTeamMemberReply(commentId: CommentId): Promise<boolean> {
-  const replies = await db.query.comments.findMany({
-    where: and(eq(comments.parentId, commentId), isNull(comments.deletedAt)),
+export async function hasTeamMemberReply(commentId: PostCommentId): Promise<boolean> {
+  const replies = await db.query.postComments.findMany({
+    where: and(eq(postComments.parentId, commentId), isNull(postComments.deletedAt)),
   })
 
   for (const reply of replies) {
@@ -66,16 +99,16 @@ export async function hasTeamMemberReply(commentId: CommentId): Promise<boolean>
  * @returns Result containing permission check result
  */
 export async function canEditComment(
-  commentId: CommentId,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user' }
+  commentId: PostCommentId,
+  actor: CommentActor
 ): Promise<CommentPermissionCheckResult> {
   log.debug({ comment_id: commentId }, 'can edit comment check')
   // Get the comment
-  const comment = await db.query.comments.findFirst({
-    where: eq(comments.id, commentId),
+  const comment = await db.query.postComments.findFirst({
+    where: eq(postComments.id, commentId),
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 
@@ -84,8 +117,8 @@ export async function canEditComment(
     return { allowed: false, reason: 'Cannot edit a deleted comment' }
   }
 
-  // Team members (admin, member) can always edit
-  if (isTeamMember(actor.role)) {
+  // Operators holding comment.edit can edit any comment.
+  if (actorHolds(actor, PERMISSIONS.COMMENT_EDIT)) {
     return { allowed: true }
   }
 
@@ -115,16 +148,16 @@ export async function canEditComment(
  * @returns Result containing permission check result
  */
 export async function canDeleteComment(
-  commentId: CommentId,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user' }
+  commentId: PostCommentId,
+  actor: CommentActor
 ): Promise<CommentPermissionCheckResult> {
   log.debug({ comment_id: commentId }, 'can delete comment check')
   // Get the comment
-  const comment = await db.query.comments.findFirst({
-    where: eq(comments.id, commentId),
+  const comment = await db.query.postComments.findFirst({
+    where: eq(postComments.id, commentId),
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 
@@ -133,8 +166,8 @@ export async function canDeleteComment(
     return { allowed: false, reason: 'Comment has already been deleted' }
   }
 
-  // Team members (admin, member) can always delete
-  if (isTeamMember(actor.role)) {
+  // Operators holding comment.edit can delete any comment.
+  if (actorHolds(actor, PERMISSIONS.COMMENT_EDIT)) {
     return { allowed: true }
   }
 
@@ -169,11 +202,41 @@ export async function canDeleteComment(
  * @returns Result containing updated comment or error
  */
 export async function userEditComment(
-  commentId: CommentId,
+  commentId: PostCommentId,
   content: string,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user' },
-  options?: { contentJson?: TiptapContent | null }
-): Promise<Comment> {
+  actor: CommentActor,
+  options?: UserEditCommentOptions
+): Promise<PostComment> {
+  // A refusal anywhere before the edit is written deletes the copies made of
+  // uploads its body shows; after it is written, discard does nothing.
+  const inline: { copies: { discard(): Promise<void> } | null } = { copies: null }
+  try {
+    return await writeCommentEdit(commentId, content, actor, options, inline)
+  } catch (err) {
+    await inline.copies?.discard()
+    throw err
+  }
+}
+
+interface UserEditCommentOptions {
+  contentJson?: TiptapContent | null
+  /**
+   * The comment's whole set of files: files it already carries stay, new
+   * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
+   * alone.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
+  /** Who is attaching them. Defaults to the actor's own uploads. */
+  attachmentSender?: AttachmentSender
+}
+
+async function writeCommentEdit(
+  commentId: PostCommentId,
+  content: string,
+  actor: CommentActor,
+  options: UserEditCommentOptions | undefined,
+  inline: { copies: { discard(): Promise<void> } | null }
+): Promise<PostComment> {
   log.debug({ comment_id: commentId }, 'user edit comment')
   // Check permission first
   const permResult = await canEditComment(commentId, actor)
@@ -181,8 +244,8 @@ export async function userEditComment(
     throw new ForbiddenError('EDIT_NOT_ALLOWED', permResult.reason || 'Edit not allowed')
   }
 
-  const existingComment = await db.query.comments.findFirst({
-    where: eq(comments.id, commentId),
+  const existingComment = await db.query.postComments.findFirst({
+    where: eq(postComments.id, commentId),
     with: { post: { with: { board: true } } },
   })
   if (!existingComment) {
@@ -201,35 +264,128 @@ export async function userEditComment(
   }
 
   const trimmed = content.trim()
-  // Sanitize caller-supplied JSON before storage so the render fast-path
-  // can trust it. See resolveContentJson in comment.service.ts for the
-  // same policy on creates.
-  const nextContentJson = options?.contentJson
-    ? sanitizeTiptapContent(options.contentJson)
-    : commentMarkdownToTiptapJson(trimmed)
-
-  const updatedComment = await db.transaction(async (tx) => {
-    if (actor.principalId) {
-      await tx.insert(commentEditHistory).values({
-        commentId,
-        editorPrincipalId: actor.principalId,
-        previousContent: existingComment.content,
-        previousContentJson: existingComment.contentJson ?? null,
-      })
-    }
-
-    const [result] = await tx
-      .update(comments)
-      .set({ content: trimmed, contentJson: nextContentJson, updatedAt: new Date() })
-      .where(eq(comments.id, commentId))
-      .returning()
-
-    if (!result) {
-      throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
-    }
-
-    return result
+  const authorIsTeamMember = roleIsTeamMember(actor.role)
+  // Who takes files into the comment, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: actor.principalId,
+    canAttachAnyFile: false,
+  }
+  const prepared = await prepareCommentContent({
+    content: trimmed,
+    contentJson: options?.contentJson,
+    authorIsTeamMember,
+    principalId: actor.principalId,
+    sender,
+    previous: existingComment.contentJson,
   })
+  inline.copies = prepared.inlineCopies
+
+  const portalConfig = await getPortalConfig()
+  // The files the comment will carry: the set sent, or the ones it has. An
+  // image among them is held as an inline one is.
+  const attachesImage =
+    !authorIsTeamMember &&
+    !!portalConfig.moderationDefault?.holdImages &&
+    (options?.attachments
+      ? await namesHeldMediaFile(options.attachments)
+      : carriesHeldMediaFile(existingComment.attachments))
+  const holdReason = authorIsTeamMember
+    ? null
+    : contentHoldReason(
+        portalConfig.moderationDefault,
+        prepared.contentJson,
+        prepared.content,
+        attachesImage
+      )
+  const wasPublished = existingComment.moderationState === 'published'
+  const nextModerationState =
+    holdReason && wasPublished ? ('pending' as const) : existingComment.moderationState
+
+  // Files are checked and copied last, once nothing else can refuse the edit,
+  // and before the transaction: a copy is a storage call.
+  const preparedAttachments = options?.attachments
+    ? await prepareAttachments(options.attachments, sender, { commentId })
+    : null
+
+  const updatedComment = await db
+    .transaction(async (tx) => {
+      if (actor.principalId) {
+        await tx.insert(postCommentEditHistory).values({
+          commentId,
+          editorPrincipalId: actor.principalId,
+          previousContent: existingComment.content,
+          previousContentJson: existingComment.contentJson ?? null,
+        })
+      }
+
+      const [result] = await tx
+        .update(postComments)
+        .set({
+          content: prepared.content,
+          contentJson: prepared.contentJson,
+          updatedAt: new Date(),
+          ...(nextModerationState !== existingComment.moderationState
+            ? { moderationState: nextModerationState }
+            : {}),
+        })
+        .where(eq(postComments.id, commentId))
+        .returning()
+
+      if (!result) {
+        throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
+      }
+
+      if (wasPublished && nextModerationState === 'pending' && !result.isPrivate) {
+        const counted = await tx
+          .update(posts)
+          .set({ commentCount: sql`GREATEST(${posts.commentCount} - 1, 0)` })
+          .where(
+            and(
+              eq(posts.id, existingComment.postId),
+              and(
+                notTestPrincipal(posts.principalId),
+                notTestPrincipal(
+                  sql`(SELECT ${principal.id} FROM ${principal} WHERE ${eq(principal.id, result.principalId)})`
+                )
+              )!
+            )
+          )
+          .returning({ id: posts.id })
+        if (counted.length > 0) await adjustCanonicalCommentCount(existingComment.postId, -1, tx)
+      }
+
+      if (!preparedAttachments) return result
+      const attachments = await attachFilesToComment(tx, preparedAttachments, commentId)
+      return { ...result, attachments: attachments.length > 0 ? attachments : null }
+    })
+    .catch(async (err) => {
+      await preparedAttachments?.discard()
+      throw err
+    })
+  await prepared.inlineCopies.committed()
+
+  if (wasPublished && nextModerationState === 'pending') {
+    await recordAuditEvent({
+      event: 'comment.moderation.held',
+      actor: { role: actor.role, type: 'user' },
+      target: { type: 'comment', id: commentId },
+      after: { moderationState: 'pending' },
+      metadata: {
+        postId: existingComment.postId,
+        reason: holdReason,
+        previouslyPublished: true,
+      },
+    })
+  }
+
+  const changedFields: string[] = []
+  if (
+    updatedComment.content !== existingComment.content ||
+    JSON.stringify(updatedComment.contentJson) !== JSON.stringify(existingComment.contentJson)
+  )
+    changedFields.push('content')
+  // The set was sent, so it was rewritten; re-sending the same set says so too.
+  if (preparedAttachments) changedFields.push('attachments')
 
   dispatchCommentUpdated(
     buildEventActor({ principalId: actor.principalId }),
@@ -237,13 +393,15 @@ export async function userEditComment(
       id: updatedComment.id,
       content: updatedComment.content,
       isPrivate: updatedComment.isPrivate ?? undefined,
+      ...publishedAttachments({ commentId }, updatedComment),
     },
     {
       id: existingComment.post.id,
       title: existingComment.post.title,
       boardId: existingComment.post.board.id,
       boardSlug: existingComment.post.board.slug,
-    }
+    },
+    changedFields
   )
 
   return updatedComment
@@ -258,8 +416,8 @@ export async function userEditComment(
  * @returns Result indicating success or error
  */
 export async function softDeleteComment(
-  commentId: CommentId,
-  actor: { principalId: PrincipalId; role: 'admin' | 'member' | 'user' }
+  commentId: PostCommentId,
+  actor: CommentActor
 ): Promise<void> {
   log.info({ comment_id: commentId }, 'soft delete comment')
   // Check permission first
@@ -269,12 +427,12 @@ export async function softDeleteComment(
   }
 
   // Get the comment to find its post (needed for auto-unpin check)
-  const comment = await db.query.comments.findFirst({
-    where: eq(comments.id, commentId),
+  const comment = await db.query.postComments.findFirst({
+    where: eq(postComments.id, commentId),
     with: { post: true },
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 
@@ -282,12 +440,12 @@ export async function softDeleteComment(
   // Guard: only update comments that aren't already soft-deleted (idempotent)
   const wasDeleted = await db.transaction(async (tx) => {
     const [updatedComment] = await tx
-      .update(comments)
+      .update(postComments)
       .set({
         deletedAt: new Date(),
         deletedByPrincipalId: actor.principalId,
       })
-      .where(and(eq(comments.id, commentId), isNull(comments.deletedAt)))
+      .where(and(eq(postComments.id, commentId), isNull(postComments.deletedAt)))
       .returning()
 
     if (!updatedComment) {
@@ -307,16 +465,26 @@ export async function softDeleteComment(
       !updatedComment.isPrivate && updatedComment.moderationState !== 'pending'
     const shouldUnpin = comment.post?.pinnedCommentId === commentId
 
-    if (shouldDecrementCount || shouldUnpin) {
-      await tx
+    if (shouldUnpin) {
+      await tx.update(posts).set({ pinnedCommentId: null }).where(eq(posts.id, comment.postId))
+    }
+    if (shouldDecrementCount) {
+      const counted = await tx
         .update(posts)
-        .set({
-          ...(shouldDecrementCount
-            ? { commentCount: sql`GREATEST(0, ${posts.commentCount} - 1)` }
-            : {}),
-          ...(shouldUnpin ? { pinnedCommentId: null } : {}),
-        })
-        .where(eq(posts.id, comment.postId))
+        .set({ commentCount: sql`GREATEST(0, ${posts.commentCount} - 1)` })
+        .where(
+          and(
+            eq(posts.id, comment.postId),
+            and(
+              notTestPrincipal(posts.principalId),
+              notTestPrincipal(
+                sql`(SELECT ${principal.id} FROM ${principal} WHERE ${eq(principal.id, updatedComment.principalId)})`
+              )
+            )!
+          )
+        )
+        .returning({ id: posts.id })
+      if (counted.length > 0) await adjustCanonicalCommentCount(comment.postId, -1, tx)
     }
 
     return true

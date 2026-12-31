@@ -12,11 +12,16 @@
  * After a successful sign-in the router is invalidated so the _portal loader
  * re-runs; if the visitor is now authorized, the real portal replaces this.
  */
+import { nameInitial } from '@/lib/shared/utils/initial'
+import { WIDE_LOGO_CLASS } from '@/lib/shared/portal-wide-logo'
+import { WideLogo } from '@/components/public/wide-logo'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { FormattedMessage } from 'react-intl'
-import { toast } from 'sonner'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { toastError } from '@/lib/client/error-notice'
+import { escapeInlineStyle } from '@/lib/shared/safe-inline-content'
+import { removeViewerScopedPortalQueries } from '@/lib/client/queries/portal'
 import {
   ArrowPathIcon,
   ChevronUpIcon,
@@ -31,6 +36,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { PortalAuthFormInline } from '@/components/auth/portal-auth-form-inline'
 import { headerForStep } from '@/components/auth/auth-step-header'
+import { hasDistinctSignup } from '@/components/auth/oauth-buttons'
 import type { AuthFormStep } from '@/components/auth/email-signin-types'
 import { useAuthBroadcast } from '@/lib/client/hooks/use-auth-broadcast'
 import { signOut } from '@/lib/client/auth-client'
@@ -39,6 +45,7 @@ import { navigateAfterAuth } from '@/lib/client/post-auth-navigation'
 import { PortalIntlProvider } from '@/components/portal-intl-provider'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import type { PortalAccessGateError } from '@/lib/shared/types/portal-gate-error'
+import { Written } from '@/components/shared/written'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -146,9 +153,13 @@ const MOCK_POSTS: Array<{
 function DecorativeBackdrop({
   workspaceName,
   logoUrl,
+  wideLogoUrl,
+  wideLogoDarkUrl,
 }: {
   workspaceName: string
   logoUrl: string | null
+  wideLogoUrl: string | null
+  wideLogoDarkUrl: string | null
 }) {
   return (
     <div className="min-h-screen bg-background select-none pointer-events-none">
@@ -157,16 +168,25 @@ function DecorativeBackdrop({
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="flex h-12 items-center justify-between">
             <div className="flex items-center gap-2">
-              {logoUrl ? (
+              {wideLogoUrl ? (
+                <WideLogo
+                  src={wideLogoUrl}
+                  darkSrc={wideLogoDarkUrl}
+                  alt=""
+                  className={WIDE_LOGO_CLASS}
+                />
+              ) : logoUrl ? (
                 <img src={logoUrl} alt="" className="h-8 w-8 rounded-md object-contain" />
               ) : (
                 <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
-                  {workspaceName.charAt(0).toUpperCase()}
+                  {nameInitial(workspaceName)}
                 </div>
               )}
-              <span className="hidden max-w-[18ch] truncate font-semibold sm:block">
-                {workspaceName}
-              </span>
+              {!wideLogoUrl && (
+                <span className="hidden max-w-[18ch] truncate font-semibold sm:block">
+                  {workspaceName}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <div className="h-8 w-16 rounded-md bg-muted/50" />
@@ -264,7 +284,7 @@ function DecorativeBackdrop({
                       {post.tags.map((tag) => (
                         <span
                           key={tag}
-                          className="inline-flex items-center rounded bg-muted px-1.5 text-[10px] font-medium text-muted-foreground"
+                          className="inline-flex items-center rounded bg-muted px-1.5 text-xs font-medium text-muted-foreground"
                         >
                           {tag}
                         </span>
@@ -306,7 +326,7 @@ function DecorativeBackdrop({
                       <ChatBubbleLeftIcon className="h-4 w-4" />
                     )}
                     <span className="truncate">{board.name}</span>
-                    <span className="ms-auto text-[10px] font-semibold tabular-nums">
+                    <span className="ms-auto text-xs font-semibold tabular-nums">
                       {board.count}
                     </span>
                   </div>
@@ -326,6 +346,10 @@ interface GateCardProps {
   reason: 'unauthenticated' | 'unauthorized'
   workspaceName: string
   logoUrl: string | null
+  /** The wide logo when the portal header shows it; shown in place of the square logo. */
+  wideLogoUrl?: string | null
+  /** Its dark mode version, shown in its place where the portal is dark. */
+  wideLogoDarkUrl?: string | null
   authConfig: PortalAccessGateError['authConfig']
   /** Signed-in visitor's email when reason === 'unauthorized'. */
   userEmail?: string | null
@@ -338,11 +362,14 @@ function GateCard({
   reason,
   workspaceName,
   logoUrl,
+  wideLogoUrl,
+  wideLogoDarkUrl = null,
   authConfig,
   userEmail,
   callbackUrl,
   autoOpenSignin,
 }: GateCardProps) {
+  const intl = useIntl()
   const router = useRouter()
   const queryClient = useQueryClient()
   const [signingOut, setSigningOut] = useState(false)
@@ -350,9 +377,15 @@ function GateCard({
   // check — never trust the prop directly at the navigation site.
   const safeCallback = isSafeCallbackUrl(callbackUrl) ? callbackUrl : undefined
 
+  // Sign-up mode only diverges from login when password auth is on and signups
+  // are open; otherwise there is one flow, so pin to login and hide the switch.
+  const distinctSignup = hasDistinctSignup(authConfig)
+
   // The embedded form's mode (login/signup) and current step. Mode seeds from
   // the ?auth prompt; the form drives both via onModeSwitch / onContextChange.
-  const [mode, setMode] = useState<'login' | 'signup'>(autoOpenSignin ?? 'login')
+  const [mode, setMode] = useState<'login' | 'signup'>(
+    distinctSignup ? (autoOpenSignin ?? 'login') : 'login'
+  )
   const [stepCtx, setStepCtx] = useState<{ step: AuthFormStep; email: string }>({
     step: 'credentials',
     email: '',
@@ -399,6 +432,8 @@ function GateCard({
   useAuthBroadcast({
     onSuccess: () => {
       setSigningIn(true)
+      // Anything cached while gated was fetched as the previous viewer.
+      removeViewerScopedPortalQueries(queryClient)
       if (safeCallback) {
         // Team surfaces full-navigate (re-bootstrap the admin shell); a
         // portal-local destination invalidates so the gate clears, then routes.
@@ -428,13 +463,19 @@ function GateCard({
     setSigningOut(true)
     try {
       await signOut()
+      removeViewerScopedPortalQueries(queryClient)
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['portal', 'post'] }),
         queryClient.invalidateQueries({ queryKey: ['votedPosts'] }),
         router.invalidate(),
       ])
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Sign out failed. Please try again.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'portal.accessGate.signOutFailed',
+          defaultMessage: 'Sign out failed. Please try again.',
+        })
+      )
     } finally {
       setSigningOut(false)
     }
@@ -446,11 +487,18 @@ function GateCard({
     <div className="rounded-xl border bg-card shadow-lg p-8 w-full max-w-md text-center space-y-4">
       {/* Org logo, or the workspace initial as a branded fallback (matches
           the portal header — never a generic icon). */}
-      {logoUrl ? (
+      {wideLogoUrl ? (
+        <WideLogo
+          src={wideLogoUrl}
+          darkSrc={wideLogoDarkUrl}
+          alt={workspaceName}
+          className="mx-auto h-12 w-auto max-w-[240px] object-contain"
+        />
+      ) : logoUrl ? (
         <img src={logoUrl} alt={workspaceName} className="mx-auto h-12 w-auto object-contain" />
       ) : (
         <div className="mx-auto flex h-12 w-12 items-center justify-center [border-radius:calc(var(--radius)*0.6)] bg-primary text-lg font-semibold text-primary-foreground">
-          {workspaceName.charAt(0).toUpperCase()}
+          {nameInitial(workspaceName)}
         </div>
       )}
 
@@ -469,13 +517,13 @@ function GateCard({
               <h1 className="text-xl font-semibold tracking-tight">{header.title}</h1>
               <p className="mt-2 text-sm text-muted-foreground">{header.description}</p>
             </div>
-            <div className="text-left">
+            <div className="text-start">
               <PortalAuthFormInline
                 mode={mode}
                 authConfig={authConfig}
                 workspaceName={workspaceName}
                 callbackUrl={safeCallback}
-                onModeSwitch={setMode}
+                onModeSwitch={distinctSignup ? setMode : undefined}
                 onContextChange={setStepCtx}
               />
             </div>
@@ -484,19 +532,32 @@ function GateCard({
       ) : (
         <>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">You don&apos;t have access</h1>
+            <h1 className="text-xl font-semibold tracking-tight">
+              <FormattedMessage
+                id="portal.accessGate.noAccess.title"
+                defaultMessage="You don't have access"
+              />
+            </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               {userEmail ? (
-                <>
-                  You&apos;re signed in as{' '}
-                  <span className="font-medium text-foreground">{userEmail}</span>, but this account
-                  isn&apos;t on the access list for this private portal.
-                </>
+                <FormattedMessage
+                  id="portal.accessGate.noAccess.signedInAs"
+                  defaultMessage="You're signed in as {email}, but this account isn't on the access list for this private portal."
+                  values={{
+                    email: <span className="font-medium text-foreground">{userEmail}</span>,
+                  }}
+                />
               ) : (
-                <>This portal is private and your account isn&apos;t on the access list.</>
+                <FormattedMessage
+                  id="portal.accessGate.noAccess.notOnList"
+                  defaultMessage="This portal is private and your account isn't on the access list."
+                />
               )}{' '}
-              Reach out to the {workspaceName} team to request access, or sign out and try a
-              different account.
+              <FormattedMessage
+                id="portal.accessGate.noAccess.requestAccess"
+                defaultMessage="Reach out to the {workspaceName} team to request access, or sign out and try a different account."
+                values={{ workspaceName: <Written>{workspaceName}</Written> }}
+              />
             </p>
           </div>
           <Button
@@ -505,8 +566,8 @@ function GateCard({
             onClick={() => void handleSignOut()}
             disabled={signingOut}
           >
-            {signingOut ? <ArrowPathIcon className="mr-2 h-3 w-3 animate-spin" /> : null}
-            Sign out
+            {signingOut ? <ArrowPathIcon className="me-2 h-3 w-3 animate-spin" /> : null}
+            <FormattedMessage id="portal.accessGate.signOut" defaultMessage="Sign out" />
           </Button>
         </>
       )}
@@ -528,6 +589,8 @@ export function PortalAccessGate({
   reason,
   workspaceName,
   logoUrl,
+  wideLogoUrl = null,
+  wideLogoDarkUrl = null,
   authConfig,
   themeStyles,
   customCss,
@@ -544,10 +607,14 @@ export function PortalAccessGate({
     // No SSR catalog here (the error path has no loader data); useIntlSetup
     // fetches it client-side, which lands well before the form needs it.
     <PortalIntlProvider locale={locale ?? DEFAULT_LOCALE}>
-      <div className="relative min-h-screen">
+      {/* A visitor page outside the portal layout: its text reads in its own
+          direction like the portal's (the data-visitor rule in globals.css). */}
+      <div data-visitor="" className="relative min-h-screen">
         {/* Theme/custom CSS injected here too so the backdrop looks branded */}
-        {themeStyles && <style dangerouslySetInnerHTML={{ __html: themeStyles }} />}
-        {customCss && <style dangerouslySetInnerHTML={{ __html: customCss }} />}
+        {themeStyles && (
+          <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(themeStyles) }} />
+        )}
+        {customCss && <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(customCss) }} />}
 
         {/* Blurred decorative backdrop — a fake board, no real content */}
         <div
@@ -555,7 +622,12 @@ export function PortalAccessGate({
           aria-hidden
           data-testid="portal-gate-backdrop"
         >
-          <DecorativeBackdrop workspaceName={workspaceName} logoUrl={logoUrl} />
+          <DecorativeBackdrop
+            workspaceName={workspaceName}
+            logoUrl={logoUrl}
+            wideLogoUrl={wideLogoUrl}
+            wideLogoDarkUrl={wideLogoDarkUrl}
+          />
         </div>
 
         {/* Light scrim to lift the card off the blurred chrome */}
@@ -567,6 +639,8 @@ export function PortalAccessGate({
             reason={reason}
             workspaceName={workspaceName}
             logoUrl={logoUrl}
+            wideLogoUrl={wideLogoUrl}
+            wideLogoDarkUrl={wideLogoDarkUrl}
             authConfig={authConfig}
             userEmail={userEmail}
             callbackUrl={callbackUrl}

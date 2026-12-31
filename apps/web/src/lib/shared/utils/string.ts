@@ -1,9 +1,8 @@
+import { nameInitial } from './initial'
+
 /**
  * String utilities
  */
-
-import slugifyLib from 'slugify'
-import { transliterate } from 'transliteration'
 
 /**
  * Compute initials from a name string.
@@ -18,10 +17,10 @@ export function getInitials(name: string | null | undefined): string {
   if (!name) return '?'
   return name
     .split(' ')
-    .map((n) => n[0])
-    .join('')
-    .toUpperCase()
+    .map((word) => nameInitial(word))
+    .filter(Boolean)
     .slice(0, 2)
+    .join('')
 }
 
 /**
@@ -53,6 +52,12 @@ export function formatBadgeCount(n: number): string {
 /**
  * Strip markdown formatting and truncate to a plain text preview.
  * Removes headings, bold, italic, links, images, lists, and collapses whitespace.
+ *
+ * This runs on text people wrote, for every card that shows a preview, so the
+ * time each pass takes stays proportional to the length of the text. Link and
+ * image text and targets have a length bound, and list indentation stays on
+ * its own line, so an unclosed opener or a blank line costs a bounded amount
+ * of scanning whatever follows it.
  */
 export function stripMarkdownPreview(text: string, maxLength = 150): string {
   const plain = text
@@ -60,31 +65,15 @@ export function stripMarkdownPreview(text: string, maxLength = 150): string {
     .replace(/\*\*(.*?)\*\*/g, '$1')
     .replace(/\*(.*?)\*/g, '$1')
     .replace(/`(.*?)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/!\[.*?\]\(.+?\)/g, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/^\s*\d+\.\s+/gm, '')
+    // Images before links, or `![alt](url)` would become `!alt`.
+    .replace(/!\[(?:[^\]\n]|\](?!\()){0,1000}\]\([^)\n]{1,2000}\)/g, '')
+    .replace(/\[([^\]]{1,1000})\]\([^)]{1,2000}\)/g, '$1')
+    .replace(/^[^\S\n]*[-*+]\s+/gm, '')
+    .replace(/^[^\S\n]*\d+\.\s+/gm, '')
     .replace(/\n+/g, ' ')
     .trim()
   if (plain.length <= maxLength) return plain
   return plain.slice(0, maxLength).trimEnd() + '...'
-}
-
-/**
- * Generate a URL-friendly slug from text.
- *
- * Transliterates to ASCII first so non-Latin scripts survive as readable
- * romanizations — CJK via pinyin/romaji/romaja (反馈 -> "fan-kui"), plus
- * Cyrillic, Greek, etc. — then runs the strict slugifier for consistent
- * casing/separator handling. Returns '' for input that romanizes to nothing
- * (emoji- or punctuation-only); callers that need a guaranteed-present slug
- * supply their own fallback.
- */
-export function slugify(text: string): string {
-  // Guard nullish input: transliterate() coerces via String(), which would
-  // otherwise turn undefined/null into the literal slug "undefined"/"null".
-  if (!text) return ''
-  return slugifyLib(transliterate(text), { lower: true, strict: true })
 }
 
 /**

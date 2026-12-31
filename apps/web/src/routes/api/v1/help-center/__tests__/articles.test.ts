@@ -1,12 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { ApiAuthContext } from '@/lib/server/domains/api/auth'
+import { SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import type { ApiKeyId } from '@/lib/server/domains/api-keys'
 import type { HelpCenterArticleWithCategory } from '@/lib/server/domains/help-center/help-center.types'
-import type { HelpCenterArticleId, HelpCenterCategoryId, PrincipalId } from '@quackback/ids'
+import type { KbArticleFeedbackId, KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 
 // --- Mocks ---
 
-vi.mock('@/lib/server/domains/api/auth', () => ({
+vi.mock('@/lib/server/domains/help-center/help-center-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/help-center/help-center-translation-api')
+  >()),
+  listArticleTranslationSummaries: async () => [],
+}))
+vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
@@ -54,17 +62,22 @@ import {
 } from '@/lib/server/domains/help-center/help-center.service'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
 import { ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 import { Route as ArticlesListRoute } from '../articles/index'
 import { Route as ArticleDetailRoute } from '../articles/$articleId'
 import { Route as ArticleFeedbackRoute } from '../articles/$articleId.feedback'
 
-type MockedHandler = (ctx: { request: Request; params?: Record<string, string> }) => Promise<Response>
+type MockedHandler = (ctx: {
+  request: Request
+  params?: Record<string, string>
+}) => Promise<Response>
 type MockedRouteShape = { options: { server: { handlers: Record<string, MockedHandler> } } }
 
 const listHandlers = (ArticlesListRoute as unknown as MockedRouteShape).options.server.handlers
 const detailHandlers = (ArticleDetailRoute as unknown as MockedRouteShape).options.server.handlers
-const feedbackHandlers = (ArticleFeedbackRoute as unknown as MockedRouteShape).options.server.handlers
+const feedbackHandlers = (ArticleFeedbackRoute as unknown as MockedRouteShape).options.server
+  .handlers
 
 // --- Helpers ---
 
@@ -80,6 +93,7 @@ const mockAuthContext: ApiAuthContext = {
   apiKey: {
     id: 'api_key_test' as ApiKeyId,
     name: 'test',
+    kind: 'personal' as const,
     keyPrefix: 'qb_',
     createdById: null,
     principalId: 'principal_1' as PrincipalId,
@@ -87,30 +101,42 @@ const mockAuthContext: ApiAuthContext = {
     expiresAt: null,
     createdAt: new Date('2026-01-01'),
     revokedAt: null,
+    scopes: null,
   },
   principalId: 'principal_1' as PrincipalId,
   role: 'admin',
+  permissions: new Set(SYSTEM_ROLE_PERMISSIONS.owner),
+  principal: null,
   importMode: false,
 }
 
 const mockArticle: HelpCenterArticleWithCategory = {
-  id: 'article_1' as HelpCenterArticleId,
-  categoryId: 'category_1' as HelpCenterCategoryId,
+  id: 'article_1' as KbArticleId,
+  categoryId: 'kb_category_1' as KbCategoryId,
   slug: 'how-to-start',
+  locale: 'en',
+  textRevision: 1,
   title: 'How to Get Started',
   description: null,
   position: null,
   content: 'Follow these steps...',
   contentJson: null,
   principalId: 'principal_1' as PrincipalId,
+  segmentIds: [],
   publishedAt: new Date('2026-01-15'),
   viewCount: 42,
   helpfulCount: 10,
   notHelpfulCount: 2,
+  urlId: 1,
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-10'),
   deletedAt: null,
-  category: { id: 'category_1' as HelpCenterCategoryId, slug: 'getting-started', name: 'Getting Started' },
+  category: {
+    id: 'kb_category_1' as KbCategoryId,
+    urlId: 1,
+    slug: 'getting-started',
+    name: 'Getting Started',
+  },
   author: { id: 'principal_1' as PrincipalId, name: 'Admin', avatarUrl: null },
 }
 
@@ -139,6 +165,8 @@ describe('GET /api/v1/help-center/articles', () => {
     expect(json.data).toHaveLength(1)
     expect(json.data[0].id).toBe('article_1')
     expect(json.data[0].title).toBe('How to Get Started')
+    expect(json.data[0].locale).toBe('en')
+    expect(json.data[0].category.urlId).toBe(1)
     expect(json.data[0].publishedAt).toBe('2026-01-15T00:00:00.000Z')
     expect(json.meta.pagination).toEqual({ cursor: null, hasMore: false })
   })
@@ -149,20 +177,30 @@ describe('GET /api/v1/help-center/articles', () => {
       nextCursor: null,
       hasMore: false,
     })
+    vi.mocked(parseOptionalTypeId).mockImplementation((value) => value ?? undefined)
 
     const request = createRequest(
       'GET',
       'http://localhost/api/v1/help-center/articles?categoryId=cat_1&status=published&search=hello'
     )
-    await listHandlers.GET({ request })
-
-    expect(listArticles).toHaveBeenCalledWith({
-      categoryId: 'cat_1',
-      status: 'published',
-      search: 'hello',
-      cursor: undefined,
-      limit: 20,
+    const response = await listHandlers.GET({ request })
+    expect((await response.json()).meta.pagination).toEqual({
+      cursor: null,
+      hasMore: false,
+      searchMode: 'keyword',
     })
+
+    expect(listArticles).toHaveBeenCalledWith(
+      {
+        categoryId: 'cat_1',
+        status: 'published',
+        search: 'hello',
+        cursor: undefined,
+        limit: 20,
+        strictCursor: false,
+      },
+      { searchMode: 'keyword' }
+    )
   })
 
   it('returns 404 when feature disabled', async () => {
@@ -190,7 +228,7 @@ describe('POST /api/v1/help-center/articles', () => {
     vi.mocked(createArticle).mockResolvedValue(mockArticle)
 
     const body = {
-      categoryId: 'category_1',
+      categoryId: 'kb_category_1',
       title: 'How to Get Started',
       content: 'Follow these steps...',
     }
@@ -208,7 +246,7 @@ describe('POST /api/v1/help-center/articles', () => {
     vi.mocked(parseOptionalTypeId).mockReturnValue('principal_2' as PrincipalId)
 
     const body = {
-      categoryId: 'category_1',
+      categoryId: 'kb_category_1',
       title: 'Authored Article',
       content: 'Content',
       authorId: 'principal_2',
@@ -218,7 +256,7 @@ describe('POST /api/v1/help-center/articles', () => {
 
     expect(response.status).toBe(201)
     expect(createArticle).toHaveBeenCalledWith(
-      { categoryId: 'category_1', title: 'Authored Article', content: 'Content' },
+      { categoryId: 'kb_category_1', title: 'Authored Article', content: 'Content' },
       'principal_1',
       'principal_2'
     )
@@ -230,7 +268,7 @@ describe('POST /api/v1/help-center/articles', () => {
     })
 
     const body = {
-      categoryId: 'category_1',
+      categoryId: 'kb_category_1',
       title: 'Test',
       content: 'Content',
       authorId: 'not-a-valid-id',
@@ -247,7 +285,7 @@ describe('POST /api/v1/help-center/articles', () => {
     )
 
     const body = {
-      categoryId: 'category_1',
+      categoryId: 'kb_category_1',
       title: 'Test',
       content: 'Content',
       authorId: 'principal_ghost',
@@ -258,6 +296,31 @@ describe('POST /api/v1/help-center/articles', () => {
     expect(response.status).toBe(400)
     const json = await response.json()
     expect(json.error.message).toMatch(/author not found/i)
+  })
+
+  it('refuses content longer than the limit, and says how long it may be', async () => {
+    const body = {
+      categoryId: 'kb_category_1',
+      title: 'How to Get Started',
+      content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1),
+    }
+    const request = createRequest('POST', 'http://localhost/api/v1/help-center/articles', body)
+    const response = await listHandlers.POST({ request })
+
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(createArticle).not.toHaveBeenCalled()
+  })
+
+  it('takes content as long as the limit', async () => {
+    vi.mocked(createArticle).mockResolvedValue(mockArticle)
+    const body = {
+      categoryId: 'kb_category_1',
+      title: 'How to Get Started',
+      content: 'a'.repeat(MAX_MARKDOWN_LENGTH),
+    }
+    const request = createRequest('POST', 'http://localhost/api/v1/help-center/articles', body)
+    expect((await listHandlers.POST({ request })).status).toBe(201)
   })
 
   it('returns 400 for missing required fields', async () => {
@@ -277,7 +340,7 @@ describe('POST /api/v1/help-center/articles', () => {
     )
 
     const body = {
-      categoryId: 'category_1',
+      categoryId: 'kb_category_1',
       title: 'Test',
       content: 'Test content',
     }
@@ -309,7 +372,8 @@ describe('GET /api/v1/help-center/articles/:id', () => {
     const json = await response.json()
     expect(json.data.id).toBe('article_1')
     expect(json.data.category).toEqual({
-      id: 'category_1',
+      id: 'kb_category_1',
+      urlId: 1,
       slug: 'getting-started',
       name: 'Getting Started',
     })
@@ -360,13 +424,35 @@ describe('PATCH /api/v1/help-center/articles/:id', () => {
     expect(response.status).toBe(200)
     const json = await response.json()
     expect(json.data.title).toBe('Updated Title')
-    expect(updateArticle).toHaveBeenCalledWith('article_1', { title: 'Updated Title' }, undefined)
+    expect(updateArticle).toHaveBeenCalledWith(
+      'article_1',
+      { title: 'Updated Title' },
+      undefined,
+      'principal_1'
+    )
+  })
+
+  it('refuses content longer than the limit', async () => {
+    const request = createRequest(
+      'PATCH',
+      'http://localhost/api/v1/help-center/articles/article_1',
+      { content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1) }
+    )
+    const response = await detailHandlers.PATCH({ request, params: { articleId: 'article_1' } })
+
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(updateArticle).not.toHaveBeenCalled()
   })
 
   it('reassigns author when authorId is provided', async () => {
-    const updatedArticle = { ...mockArticle, author: { id: 'principal_2' as PrincipalId, name: 'Other', avatarUrl: null } }
+    const updatedArticle = {
+      ...mockArticle,
+      author: { id: 'principal_2' as PrincipalId, name: 'Other', avatarUrl: null },
+    }
     vi.mocked(updateArticle).mockResolvedValue(updatedArticle)
-    vi.mocked(parseOptionalTypeId).mockReturnValue('principal_2' as PrincipalId)
+    // Echo each id back, so the absent categoryId stays absent.
+    vi.mocked(parseOptionalTypeId).mockImplementation((value) => value ?? undefined)
 
     const body = { authorId: 'principal_2' }
     const request = createRequest(
@@ -380,7 +466,7 @@ describe('PATCH /api/v1/help-center/articles/:id', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(updateArticle).toHaveBeenCalledWith('article_1', {}, 'principal_2')
+    expect(updateArticle).toHaveBeenCalledWith('article_1', {}, 'principal_2', 'principal_1')
   })
 
   it('returns 400 when authorId format is invalid', async () => {
@@ -552,7 +638,9 @@ describe('POST /api/v1/help-center/articles/:id/feedback', () => {
   })
 
   it('records helpful=true feedback', async () => {
-    vi.mocked(recordArticleFeedback).mockResolvedValue(undefined)
+    vi.mocked(recordArticleFeedback).mockResolvedValue(
+      'kb_article_feedback_1' as KbArticleFeedbackId
+    )
 
     const body = { helpful: true }
     const request = createRequest(
@@ -572,7 +660,9 @@ describe('POST /api/v1/help-center/articles/:id/feedback', () => {
   })
 
   it('records helpful=false feedback', async () => {
-    vi.mocked(recordArticleFeedback).mockResolvedValue(undefined)
+    vi.mocked(recordArticleFeedback).mockResolvedValue(
+      'kb_article_feedback_1' as KbArticleFeedbackId
+    )
 
     const body = { helpful: false }
     const request = createRequest(

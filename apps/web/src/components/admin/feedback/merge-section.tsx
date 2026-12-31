@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -26,15 +27,180 @@ import {
 } from '@/components/ui/dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { StatusBadge } from '@/components/ui/status-badge'
-import { useMergePost } from '@/lib/client/mutations/post-merge'
+import { useMergePost, useUnmergePost } from '@/lib/client/mutations/post-merge'
 import { findSimilarPostsFn, type SimilarPost } from '@/lib/server/functions/public-posts'
+import { getMergedPostsFn } from '@/lib/server/functions/post-merge'
 import { mergeSuggestionQueries } from '@/lib/client/queries/signals'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
 import type { PostId } from '@quackback/ids'
+import type { MergedPostItem } from '@/lib/shared/types/inbox'
+import { toastError } from '@/lib/client/error-notice'
+
+// ============================================================================
+// Merged Posts List (shown on canonical posts)
+// ============================================================================
+
+interface MergedPostsListProps {
+  postId: PostId
+  mergedPosts?: MergedPostItem[]
+}
+
+export function MergedPostsList({ postId, mergedPosts: initialMergedPosts }: MergedPostsListProps) {
+  const intl = useIntl()
+  const queryClient = useQueryClient()
+  const unmerge = useUnmergePost()
+  const [confirmUnmergeId, setConfirmUnmergeId] = useState<PostId | null>(null)
+
+  const { data: mergedPosts } = useQuery({
+    queryKey: ['merged-posts', postId],
+    queryFn: async () => {
+      const result = await getMergedPostsFn({ data: { canonicalPostId: postId } })
+      return result as MergedPostItem[]
+    },
+    initialData: initialMergedPosts,
+    staleTime: 30_000,
+  })
+  const confirmTarget = mergedPosts?.find((p) => p.id === confirmUnmergeId)
+
+  if (!mergedPosts || mergedPosts.length === 0) return null
+
+  const handleUnmerge = async () => {
+    if (!confirmUnmergeId) return
+    try {
+      await unmerge.mutateAsync(confirmUnmergeId)
+      queryClient.invalidateQueries({ queryKey: ['merged-posts', postId] })
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.merge.postUnmergedSuccessfully',
+          defaultMessage: 'Post unmerged successfully',
+        })
+      )
+    } catch (err) {
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.activity.unmergeFailed',
+          defaultMessage: 'Failed to unmerge post',
+        })
+      )
+    } finally {
+      setConfirmUnmergeId(null)
+    }
+  }
+
+  return (
+    <div className="border-t border-border/40 px-6 py-4">
+      <h3 className="text-sm font-medium text-foreground mb-3">
+        <FormattedMessage
+          id="admin.feedback.merge.mergedTitle"
+          defaultMessage="Merged Feedback ({count})"
+          values={{ count: mergedPosts.length }}
+        />
+      </h3>
+      <div className="space-y-2">
+        {mergedPosts.map((merged) => (
+          <div
+            key={merged.id}
+            className="flex items-center justify-between gap-3 p-3 rounded-lg bg-muted/30 border border-border/30"
+          >
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-foreground truncate">{merged.title}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {merged.authorName ? (
+                  <FormattedMessage
+                    id="admin.feedback.merge.votesBy"
+                    defaultMessage="{count, plural, one {# vote} other {# votes}} · by {author}"
+                    values={{ count: merged.voteCount, author: merged.authorName }}
+                  />
+                ) : (
+                  <FormattedMessage
+                    id="admin.feedback.merge.votes"
+                    defaultMessage="{count, plural, one {# vote} other {# votes}}"
+                    values={{ count: merged.voteCount }}
+                  />
+                )}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmUnmergeId(merged.id)}
+              disabled={unmerge.isPending}
+              className="shrink-0"
+            >
+              <FormattedMessage id="admin.feedback.merge.unmerge" defaultMessage="Unmerge" />
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      <AlertDialog
+        open={!!confirmUnmergeId}
+        onOpenChange={(open) => !open && setConfirmUnmergeId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.feedback.merge.unmergeThisPost"
+                defaultMessage="Unmerge this post?"
+              />
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmTarget ? (
+                <FormattedMessage
+                  id="admin.feedback.activity.unmergeDescription"
+                  defaultMessage="<b>{title}</b> will be restored as independent feedback. Its votes will no longer count toward this post."
+                  values={{
+                    title: confirmTarget.title,
+                    b: (chunks) => <span className="font-medium text-foreground">{chunks}</span>,
+                  }}
+                />
+              ) : (
+                <FormattedMessage
+                  id="admin.feedback.merge.unmergeFallback"
+                  defaultMessage="This post will be restored as independent feedback."
+                />
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={unmerge.isPending}>
+              <FormattedMessage id="admin.feedback.activity.cancel" defaultMessage="Cancel" />
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={handleUnmerge} disabled={unmerge.isPending}>
+              {unmerge.isPending ? (
+                <FormattedMessage
+                  id="admin.feedback.activity.unmerging"
+                  defaultMessage="Unmerging…"
+                />
+              ) : (
+                <FormattedMessage id="admin.feedback.activity.unmerge" defaultMessage="Unmerge" />
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
 
 // ============================================================================
 // Merge Into Dialog (shown when admin wants to merge current post into another)
 // ============================================================================
+
+const MATCH_LABELS: Record<'strong' | 'good' | 'possible', MessageDescriptor> = {
+  strong: { id: 'admin.feedback.merge.match.strong', defaultMessage: 'Strong match' },
+  good: { id: 'admin.feedback.merge.match.good', defaultMessage: 'Good match' },
+  possible: { id: 'admin.feedback.merge.match.possible', defaultMessage: 'Possible match' },
+}
+
+/** A similar post's match strength, in the page language. */
+function matchLabel(strength: string | null | undefined): MessageDescriptor {
+  return strength === 'strong' || strength === 'good'
+    ? MATCH_LABELS[strength]
+    : MATCH_LABELS.possible
+}
 
 interface MergeIntoDialogProps {
   postId: PostId
@@ -44,6 +210,7 @@ interface MergeIntoDialogProps {
 }
 
 export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: MergeIntoDialogProps) {
+  const intl = useIntl()
   const [searchQuery, setSearchQuery] = useState(postTitle)
   const [confirmTarget, setConfirmTarget] = useState<SimilarPost | null>(null)
   const [mergingId, setMergingId] = useState<string | null>(null)
@@ -77,10 +244,21 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
         canonicalPostId: confirmTarget.id as PostId,
       })
       queryClient.invalidateQueries({ queryKey: ['merged-posts'] })
-      toast.success('Post merged successfully')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.merge.postMergedSuccessfully',
+          defaultMessage: 'Post merged successfully',
+        })
+      )
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to merge post')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.merge.mergeFailed',
+          defaultMessage: 'Failed to merge post',
+        })
+      )
     } finally {
       setMergingId(null)
       setConfirmTarget(null)
@@ -92,14 +270,27 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
       <Dialog open={open && !confirmTarget} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-lg p-0 gap-0">
           <DialogHeader className="px-5 pt-5 pb-3">
-            <DialogTitle className="text-base">Merge into another</DialogTitle>
-            <DialogDescription>Select the post to merge this feedback into.</DialogDescription>
+            <DialogTitle className="text-base">
+              <FormattedMessage
+                id="admin.feedback.merge.mergeIntoAnother"
+                defaultMessage="Merge into another"
+              />
+            </DialogTitle>
+            <DialogDescription>
+              <FormattedMessage
+                id="admin.feedback.merge.selectThePostTo"
+                defaultMessage="Select the post to merge this feedback into."
+              />
+            </DialogDescription>
           </DialogHeader>
 
           <div className="px-5 pb-3">
             <Input
               type="text"
-              placeholder="Search for similar feedback..."
+              placeholder={intl.formatMessage({
+                id: 'admin.feedback.merge.searchForSimilarFeedback',
+                defaultMessage: 'Search for similar feedback…',
+              })}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               autoFocus
@@ -108,7 +299,9 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
 
           <div className="min-h-[200px] max-h-[400px] overflow-y-auto border-t border-border/50">
             {isLoading && searchQuery.length >= 3 && (
-              <p className="text-sm text-muted-foreground py-6 text-center">Searching...</p>
+              <p className="text-sm text-muted-foreground py-6 text-center">
+                <FormattedMessage id="admin.feedback.merge.searching" defaultMessage="Searching…" />
+              </p>
             )}
 
             {suggestions && suggestions.length > 0 && (
@@ -119,7 +312,7 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
                     type="button"
                     onClick={() => setConfirmTarget(suggestion)}
                     disabled={merge.isPending}
-                    className="w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
+                    className="w-full text-start flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
                   >
                     {/* Vote count column - matches PostCard style */}
                     <div className="flex flex-col items-center justify-center shrink-0 w-11 py-1.5 rounded-lg border text-muted-foreground bg-muted/40 border-border/50">
@@ -144,11 +337,7 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span className="text-muted-foreground/60">
-                          {suggestion.matchStrength === 'strong'
-                            ? 'Strong match'
-                            : suggestion.matchStrength === 'good'
-                              ? 'Good match'
-                              : 'Possible match'}
+                          {intl.formatMessage(matchLabel(suggestion.matchStrength))}
                         </span>
                       </div>
                     </div>
@@ -159,13 +348,19 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
 
             {suggestions && suggestions.length === 0 && searchQuery.length >= 3 && !isLoading && (
               <p className="text-sm text-muted-foreground py-6 text-center">
-                No similar feedback found.
+                <FormattedMessage
+                  id="admin.feedback.merge.noSimilarFeedbackFound"
+                  defaultMessage="No similar feedback found."
+                />
               </p>
             )}
 
             {searchQuery.length < 3 && !isLoading && (
               <p className="text-sm text-muted-foreground py-6 text-center">
-                Type at least 3 characters to search.
+                <FormattedMessage
+                  id="admin.feedback.merge.typeAtLeast3"
+                  defaultMessage="Type at least 3 characters to search."
+                />
               </p>
             )}
           </div>
@@ -176,15 +371,25 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
       <AlertDialog open={!!confirmTarget} onOpenChange={(o) => !o && setConfirmTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Merge this post?</AlertDialogTitle>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.feedback.merge.mergeThisPost"
+                defaultMessage="Merge this post?"
+              />
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
-                <p>This post will be merged into the selected post. Votes will be combined.</p>
+                <p>
+                  <FormattedMessage
+                    id="admin.feedback.merge.thisPostWillBe"
+                    defaultMessage="This post will be merged into the selected post. Votes will be combined."
+                  />
+                </p>
                 <div className="flex items-center gap-2 rounded-lg bg-muted/50 p-3 text-sm overflow-hidden">
                   <span className="truncate flex-1 min-w-0 font-medium text-foreground">
                     {postTitle}
                   </span>
-                  <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ArrowRightIcon className="rtl:-scale-x-100 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate flex-1 min-w-0 font-medium text-foreground">
                     {confirmTarget?.title}
                   </span>
@@ -193,9 +398,15 @@ export function MergeIntoDialog({ postId, postTitle, open, onOpenChange }: Merge
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={merge.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={merge.isPending}>
+              <FormattedMessage id="admin.feedback.activity.cancel" defaultMessage="Cancel" />
+            </AlertDialogCancel>
             <AlertDialogAction onClick={handleMerge} disabled={merge.isPending}>
-              {mergingId ? 'Merging...' : 'Merge'}
+              {mergingId ? (
+                <FormattedMessage id="admin.feedback.merge.merging" defaultMessage="Merging…" />
+              ) : (
+                <FormattedMessage id="admin.feedback.merge.merge" defaultMessage="Merge" />
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -221,6 +432,7 @@ export function MergeOthersDialog({
   open,
   onOpenChange,
 }: MergeOthersDialogProps) {
+  const intl = useIntl()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isMerging, setIsMerging] = useState(false)
@@ -302,10 +514,24 @@ export function MergeOthersDialog({
       queryClient.invalidateQueries({ queryKey: ['merged-posts'] })
       queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
       queryClient.invalidateQueries({ queryKey: ['merge-suggestions'] })
-      toast.success(`Merged ${selectedIds.size} post${selectedIds.size > 1 ? 's' : ''}`)
+      toast.success(
+        intl.formatMessage(
+          {
+            id: 'admin.feedback.merge.mergedCount',
+            defaultMessage: '{count, plural, one {Merged # post} other {Merged # posts}}',
+          },
+          { count: selectedIds.size }
+        )
+      )
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to merge posts')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.merge.mergeManyFailed',
+          defaultMessage: 'Failed to merge posts',
+        })
+      )
     } finally {
       setIsMerging(false)
     }
@@ -318,17 +544,30 @@ export function MergeOthersDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg p-0 gap-0">
         <DialogHeader className="px-5 pt-5 pb-3">
-          <DialogTitle className="text-base">Merge into this</DialogTitle>
+          <DialogTitle className="text-base">
+            <FormattedMessage
+              id="admin.feedback.merge.mergeIntoThis"
+              defaultMessage="Merge into this"
+            />
+          </DialogTitle>
           <DialogDescription>
-            Select posts to merge into &ldquo;{postTitle}&rdquo;. Votes and comments will be
-            combined.
+            <FormattedMessage
+              id="admin.feedback.merge.mergeIntoThisDescription"
+              defaultMessage={
+                'Select posts to merge into “{title}”. Votes and comments will be combined.'
+              }
+              values={{ title: postTitle }}
+            />
           </DialogDescription>
         </DialogHeader>
 
         <div className="px-5 pb-3">
           <Input
             type="text"
-            placeholder="Search for similar feedback..."
+            placeholder={intl.formatMessage({
+              id: 'admin.feedback.merge.searchForSimilarFeedback',
+              defaultMessage: 'Search for similar feedback…',
+            })}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus
@@ -339,8 +578,11 @@ export function MergeOthersDialog({
           {/* AI Suggested section */}
           {hasAiSuggestions && (
             <>
-              <div className="px-4 py-2 text-xs font-medium text-muted-foreground/60 uppercase tracking-wider bg-muted/20">
-                AI Suggested
+              <div className="px-4 py-2 text-xs font-medium text-muted-foreground/60 bg-muted/20">
+                <FormattedMessage
+                  id="admin.feedback.merge.aiSuggested"
+                  defaultMessage="AI Suggested"
+                />
               </div>
               <div className="divide-y divide-border/50">
                 {aiPosts.map((post) => (
@@ -359,16 +601,21 @@ export function MergeOthersDialog({
             </>
           )}
 
-          {/* Search Results section */}
+          {/* Search results section */}
           {isLoading && searchQuery.length >= 3 && (
-            <p className="text-sm text-muted-foreground py-6 text-center">Searching...</p>
+            <p className="text-sm text-muted-foreground py-6 text-center">
+              <FormattedMessage id="admin.feedback.merge.searching2" defaultMessage="Searching…" />
+            </p>
           )}
 
           {hasSearchResults && (
             <>
               {(hasAiSuggestions || searchQuery.length >= 3) && (
-                <div className="px-4 py-2 text-xs font-medium text-muted-foreground/60 uppercase tracking-wider bg-muted/20">
-                  Search Results
+                <div className="px-4 py-2 text-xs font-medium text-muted-foreground/60 bg-muted/20">
+                  <FormattedMessage
+                    id="admin.feedback.merge.searchResults"
+                    defaultMessage="Search results"
+                  />
                 </div>
               )}
               <div className="divide-y divide-border/50">
@@ -378,13 +625,7 @@ export function MergeOthersDialog({
                     title={post.title}
                     voteCount={post.voteCount}
                     status={post.status}
-                    subtitle={
-                      post.matchStrength === 'strong'
-                        ? 'Strong match'
-                        : post.matchStrength === 'good'
-                          ? 'Good match'
-                          : 'Possible match'
-                    }
+                    subtitle={intl.formatMessage(matchLabel(post.matchStrength))}
                     selected={selectedIds.has(post.id)}
                     disabled={isMerging}
                     onToggle={() => toggleSelection(post.id)}
@@ -396,13 +637,19 @@ export function MergeOthersDialog({
 
           {!hasAiSuggestions && !hasSearchResults && searchQuery.length >= 3 && !isLoading && (
             <p className="text-sm text-muted-foreground py-6 text-center">
-              No similar feedback found.
+              <FormattedMessage
+                id="admin.feedback.merge.noSimilarFeedbackFound"
+                defaultMessage="No similar feedback found."
+              />
             </p>
           )}
 
           {!hasAiSuggestions && searchQuery.length < 3 && !isLoading && (
             <p className="text-sm text-muted-foreground py-6 text-center">
-              Type at least 3 characters to search.
+              <FormattedMessage
+                id="admin.feedback.merge.typeAtLeast32"
+                defaultMessage="Type at least 3 characters to search."
+              />
             </p>
           )}
         </div>
@@ -415,14 +662,26 @@ export function MergeOthersDialog({
             onClick={() => onOpenChange(false)}
             disabled={isMerging}
           >
-            Cancel
+            <FormattedMessage id="admin.feedback.activity.cancel" defaultMessage="Cancel" />
           </Button>
           <Button size="sm" onClick={handleMerge} disabled={selectedIds.size === 0 || isMerging}>
             {isMerging
-              ? 'Merging...'
+              ? intl.formatMessage({
+                  id: 'admin.feedback.merge.merging',
+                  defaultMessage: 'Merging…',
+                })
               : selectedIds.size === 0
-                ? 'Select posts to merge'
-                : `Merge ${selectedIds.size} post${selectedIds.size > 1 ? 's' : ''}`}
+                ? intl.formatMessage({
+                    id: 'admin.feedback.merge.selectPosts',
+                    defaultMessage: 'Select posts to merge',
+                  })
+                : intl.formatMessage(
+                    {
+                      id: 'admin.feedback.merge.mergeCount',
+                      defaultMessage: '{count, plural, one {Merge # post} other {Merge # posts}}',
+                    },
+                    { count: selectedIds.size }
+                  )}
           </Button>
         </div>
       </DialogContent>
@@ -453,7 +712,7 @@ function MergeOthersRow({
       type="button"
       onClick={onToggle}
       disabled={disabled}
-      className="w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
+      className="w-full text-start flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
     >
       <Checkbox checked={selected} className="shrink-0" tabIndex={-1} />
 
@@ -489,16 +748,24 @@ interface MergeInfoBannerProps {
 
 export function MergeInfoBanner({ mergeInfo, onNavigateToPost }: MergeInfoBannerProps) {
   return (
-    <div className="mx-6 mt-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40">
-      <p className="text-sm text-amber-800 dark:text-amber-200">
-        This feedback has been merged into{' '}
-        <button
-          type="button"
-          onClick={() => onNavigateToPost?.(mergeInfo.canonicalPostId)}
-          className="font-medium underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
-        >
-          {mergeInfo.canonicalPostTitle}
-        </button>
+    <div className="mx-6 mt-4 p-3 rounded-lg bg-warning/10 dark:bg-warning/15 border border-warning/40">
+      <p className="text-sm text-warning">
+        <FormattedMessage
+          id="admin.feedback.merge.mergedInto"
+          defaultMessage="This feedback has been merged into <link>{title}</link>"
+          values={{
+            title: mergeInfo.canonicalPostTitle,
+            link: (chunks) => (
+              <button
+                type="button"
+                onClick={() => onNavigateToPost?.(mergeInfo.canonicalPostId)}
+                className="font-medium underline underline-offset-2 hover:text-warning"
+              >
+                {chunks}
+              </button>
+            ),
+          }}
+        />
       </p>
     </div>
   )
@@ -512,6 +779,7 @@ interface MergeActionsProps {
   postId: PostId
   postTitle: string
   canonicalPostId?: PostId | null
+  mergedPosts?: MergedPostItem[]
   /** Controlled dialog state (optional — falls back to internal state) */
   showDialog?: boolean
   onShowDialogChange?: (show: boolean) => void
@@ -521,6 +789,7 @@ export function MergeActions({
   postId,
   postTitle,
   canonicalPostId,
+  mergedPosts,
   showDialog,
   onShowDialogChange,
 }: MergeActionsProps) {
@@ -528,8 +797,12 @@ export function MergeActions({
   const isDialogOpen = showDialog ?? internalShowDialog
   const setDialogOpen = onShowDialogChange ?? setInternalShowDialog
 
+  const hasMergedPosts = mergedPosts && mergedPosts.length > 0
+
   return (
     <>
+      {hasMergedPosts && <MergedPostsList postId={postId} mergedPosts={mergedPosts} />}
+
       {!canonicalPostId && (
         <MergeIntoDialog
           postId={postId}

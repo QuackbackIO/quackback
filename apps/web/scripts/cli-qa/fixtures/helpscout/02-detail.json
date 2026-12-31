@@ -1,0 +1,23 @@
+{
+  "article": {
+    "id": "000000000000000000000101",
+    "number": 23,
+    "collectionId": "000000000000000000000201",
+    "status": "published",
+    "hasDraft": false,
+    "name": "Using filters",
+    "publicUrl": "https://help.example.org/article/23-using-filters",
+    "popularity": 4.3,
+    "createdBy": 1745,
+    "updatedBy": null,
+    "createdAt": "2024-01-01T12:00:00Z",
+    "updatedAt": null,
+    "slug": "using-filters",
+    "text": "<p>Pick a status.</p>",
+    "categories": [
+      "000000000000000000000301"
+    ],
+    "related": [],
+    "viewCount": 6
+  }
+}

@@ -1,12 +1,73 @@
 import { describe, it, expect } from 'vitest'
 import {
-  updateHelpCenterConfigSchema,
-  updateHelpCenterSeoSchema,
   createCategorySchema,
   updateCategorySchema,
   createArticleSchema,
   updateArticleSchema,
+  upsertArticleTranslationSchema,
 } from '../help-center'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../../markdown-length'
+import {
+  helpCenterHeaderLinkUrl,
+  updateHelpCenterConfigSchema,
+  updateHelpCenterSeoSchema,
+} from '../help-center-settings'
+
+describe('how long an article may be', () => {
+  const longest = 'a'.repeat(MAX_MARKDOWN_LENGTH)
+  const article = { categoryId: 'category_1', title: 'Title' }
+  const translation = { articleId: 'article_1', locale: 'de', title: 'Titel' }
+
+  it('takes an article, an edit and a translation as long as the limit', () => {
+    expect(createArticleSchema.safeParse({ ...article, content: longest }).success).toBe(true)
+    expect(updateArticleSchema.safeParse({ id: 'article_1', content: longest }).success).toBe(true)
+    expect(
+      upsertArticleTranslationSchema.safeParse({ ...translation, content: longest }).success
+    ).toBe(true)
+  })
+
+  it('refuses one character more, and says how long it may be', () => {
+    const tooLong = `${longest}a`
+    for (const parsed of [
+      createArticleSchema.safeParse({ ...article, content: tooLong }),
+      updateArticleSchema.safeParse({ id: 'article_1', content: tooLong }),
+      upsertArticleTranslationSchema.safeParse({ ...translation, content: tooLong }),
+    ]) {
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([MARKDOWN_TOO_LONG])
+    }
+    expect(MARKDOWN_TOO_LONG).toBe('Content must be 200,000 characters or fewer')
+  })
+})
+
+describe('blank names on update', () => {
+  it('refuses a whitespace-only article title', () => {
+    expect(updateArticleSchema.safeParse({ id: 'article_1', title: '   ' }).success).toBe(false)
+  })
+
+  it('refuses a whitespace-only category name', () => {
+    expect(updateCategorySchema.safeParse({ id: 'category_1', name: '   ' }).success).toBe(false)
+  })
+
+  it('keeps the trimmed title and name', () => {
+    expect(updateArticleSchema.parse({ id: 'article_1', title: '  Refunds  ' }).title).toBe(
+      'Refunds'
+    )
+    expect(updateCategorySchema.parse({ id: 'category_1', name: ' Billing ' }).name).toBe('Billing')
+  })
+})
+
+describe('helpCenterHeaderLinkUrl', () => {
+  it('accepts a root-relative path and an absolute http(s) URL', () => {
+    expect(helpCenterHeaderLinkUrl.safeParse('/docs').success).toBe(true)
+    expect(helpCenterHeaderLinkUrl.safeParse('https://example.com/docs').success).toBe(true)
+  })
+
+  it('refuses a protocol-relative URL, which leaves the site', () => {
+    expect(helpCenterHeaderLinkUrl.safeParse('//example.com').success).toBe(false)
+    expect(helpCenterHeaderLinkUrl.safeParse('/\\example.com').success).toBe(false)
+  })
+})
 
 describe('updateHelpCenterConfigSchema', () => {
   it('should accept empty object (all optional)', () => {
@@ -14,10 +75,10 @@ describe('updateHelpCenterConfigSchema', () => {
     expect(result.success).toBe(true)
   })
 
-  it('should accept enabled boolean', () => {
+  it('should ignore deprecated enabled (product flag is the write path)', () => {
     const result = updateHelpCenterConfigSchema.safeParse({ enabled: true })
     expect(result.success).toBe(true)
-    expect(result.data?.enabled).toBe(true)
+    expect(result.data).not.toHaveProperty('enabled')
   })
 
   it('should accept homepageTitle', () => {
@@ -51,7 +112,6 @@ describe('updateHelpCenterConfigSchema', () => {
 
   it('should accept all fields together', () => {
     const result = updateHelpCenterConfigSchema.safeParse({
-      enabled: true,
       homepageTitle: 'Get Help',
       homepageDescription: 'Browse our docs',
     })
@@ -75,10 +135,10 @@ describe('updateHelpCenterSeoSchema', () => {
     expect(result.success).toBe(false)
   })
 
-  it('should accept sitemapEnabled boolean', () => {
+  it('should ignore deprecated sitemapEnabled (indexable is the write path)', () => {
     const result = updateHelpCenterSeoSchema.safeParse({ sitemapEnabled: false })
     expect(result.success).toBe(true)
-    expect(result.data?.sitemapEnabled).toBe(false)
+    expect(result.data).not.toHaveProperty('sitemapEnabled')
   })
 
   it('should accept structuredDataEnabled boolean', () => {
@@ -89,7 +149,6 @@ describe('updateHelpCenterSeoSchema', () => {
   it('should accept all fields together', () => {
     const result = updateHelpCenterSeoSchema.safeParse({
       metaDescription: 'Our help center',
-      sitemapEnabled: true,
       structuredDataEnabled: false,
     })
     expect(result.success).toBe(true)

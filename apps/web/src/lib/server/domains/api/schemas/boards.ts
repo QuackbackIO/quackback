@@ -17,6 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
 // Board audience — legacy API contract. The internal storage shape is now
 // the BoardAccess matrix (view/comment/submit + segmentIds + approval), but
@@ -60,6 +61,14 @@ const BoardDetailSchema = z.object({
   settings: z.record(z.string(), z.unknown()).meta({ description: 'Board-specific settings' }),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
+})
+
+// Board update response schema (PATCH /boards/:id)
+const BoardUpdateResponseSchema = BoardDetailSchema.extend({
+  readOnly: z.boolean().meta({
+    description: 'Whether the board is closed to new posts',
+    example: false,
+  }),
 })
 
 // Board create response schema (POST /boards)
@@ -114,7 +123,8 @@ registerPath('/boards', {
   get: {
     tags: ['Boards'],
     summary: 'List boards',
-    description: 'Returns all boards in the workspace',
+    description:
+      'Returns all boards in the workspace. Requires the read:feedback scope and the post.view_private permission.',
     responses: {
       200: {
         description: 'List of boards',
@@ -127,6 +137,11 @@ registerPath('/boards', {
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
+      },
+      403: {
+        description:
+          'The key lacks the read:feedback scope, or its creator lacks the post.view_private permission',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
     },
   },
@@ -163,6 +178,20 @@ registerPath('/boards', {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
+      402: {
+        description: 'The workspace has reached the board limit for its plan.',
+        content: {
+          'application/json': {
+            schema: z.object({
+              error: z.literal('tier_limit_exceeded'),
+              limit: z.literal('maxBoards'),
+              message: z.string(),
+              current: z.number().int(),
+              max: z.number().int(),
+            }),
+          },
+        },
+      },
     },
   },
 })
@@ -172,7 +201,8 @@ registerPath('/boards/{boardId}', {
   get: {
     tags: ['Boards'],
     summary: 'Get a board',
-    description: 'Get a single board by ID',
+    description:
+      'Get a single board by ID. Requires the read:feedback scope and the post.view_private permission.',
     parameters: [
       {
         name: 'boardId',
@@ -194,6 +224,11 @@ registerPath('/boards/{boardId}', {
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
+      },
+      403: {
+        description:
+          'The key lacks the read:feedback scope, or its creator lacks the post.view_private permission',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
       404: {
         description: 'Board not found',
@@ -227,11 +262,12 @@ registerPath('/boards/{boardId}', {
       },
     },
     responses: {
+      ...errorResponses(409),
       200: {
         description: 'Board updated',
         content: {
           'application/json': {
-            schema: createItemResponseSchema(BoardDetailSchema, 'Updated board'),
+            schema: createItemResponseSchema(BoardUpdateResponseSchema, 'Updated board'),
           },
         },
       },

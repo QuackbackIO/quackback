@@ -1,29 +1,63 @@
 /**
- * CSV import processing service.
+ * CSV import commit pipeline.
  *
- * This module contains the business logic for CSV import processing.
+ * Creates tags/posts (and, for rows carrying a source_id that matches a
+ * prior import's post_external_links row, UPDATES the existing post instead
+ * of duplicating it — §I2 idempotence). Row validation/resolution is shared
+ * with the dry-run preview via `import-row-resolver.ts`.
  */
 
 import Papa from 'papaparse'
 import { z } from 'zod'
-import { db, posts, tags, postTags, postStatuses, eq } from '@/lib/server/db'
+import {
+  db,
+  boards,
+  posts,
+  postStatuses,
+  postTags,
+  postTagAssignments,
+  postExternalLinks,
+  postVotes,
+  eq,
+  and,
+  inArray,
+} from '@/lib/server/db'
 import {
   boardIdSchema,
   createId,
   type BoardId,
-  type PrincipalId,
   type PostId,
-  type TagId,
-  type StatusId,
+  type PostTagId,
+  type PostVoteId,
+  type PrincipalId,
 } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
-import type { ImportInput, ImportResult, ImportRowError } from './types'
+import {
+  loadClosedBoards,
+  refuseRowsOnClosedBoards,
+  refuseUpdatesOnClosedBoards,
+} from './import-board-guard'
+import type { ImportInput, ImportResult, ImportRowError, ImportVoterRecord } from './types'
 import { ImportUserResolver } from './user-resolver'
+import {
+  BATCH_SIZE,
+  IMPORT_LINK_TYPE,
+  loadRowContext,
+  prepareRows,
+  resolveAuthors,
+  type ResolvedRow,
+} from './import-row-resolver'
+import {
+  replaceImportedPosts,
+  VOTE_SOURCE_TYPE,
+  type PostReplacement,
+  type ResolvedVoter,
+} from './import-post-replacements'
+import { assertImportWithinPlanLimits } from './import-plan-limits'
+import { queuePostLanguageBackfill } from '@/lib/server/domains/posts/post-language.queue'
 
 // Constants
 export const MAX_ERRORS = 100
-export const MAX_TAGS_PER_POST = 20
-export const BATCH_SIZE = 100
 
 /**
  * Job data validation schema
@@ -35,56 +69,16 @@ export const jobDataSchema = z.object({
 })
 
 /**
- * CSV row validation schema
- */
-export const csvRowSchema = z.object({
-  title: z.string().min(1, 'Title is required').max(200, 'Title must be 200 characters or less'),
-  content: z.string().max(10000, 'Content must be 10000 characters or less'),
-  status: z.string().optional(),
-  tags: z.string().optional(),
-  board: z.string().optional(),
-  author_name: z.string().optional(),
-  author_email: z.string().email().optional().or(z.literal('')),
-  vote_count: z
-    .string()
-    .optional()
-    .transform((val) => {
-      if (!val) return 0
-      const num = parseInt(val, 10)
-      return isNaN(num) || num < 0 ? 0 : num
-    }),
-  created_at: z
-    .string()
-    .optional()
-    .transform((val) => {
-      if (!val) return new Date()
-      const date = new Date(val)
-      return isNaN(date.getTime()) ? new Date() : date
-    }),
-})
-
-interface ProcessedRow {
-  title: string
-  content: string
-  boardId: BoardId
-  statusId: StatusId | null
-  status: 'open' | 'under_review' | 'planned' | 'in_progress' | 'complete' | 'closed'
-  authorName: string | null
-  authorEmail: string | null
-  voteCount: number
-  createdAt: Date
-  tagNames: string[]
-  principalId: PrincipalId
-}
-
-/**
  * Result from processing a single batch of rows.
  */
 export interface BatchResult {
   imported: number
+  updated: number
   skipped: number
   errors: ImportRowError[]
   createdTags: string[]
+  createdStatuses: string[]
+  createdBoards: string[]
 }
 
 /**
@@ -128,194 +122,282 @@ export function validateImportInput(
  * Process a batch of CSV rows.
  *
  * This is the core business logic that processes a batch of rows,
- * creating tags and posts in the database.
+ * creating tags and posts in the database. Rows carrying a `source_id` that
+ * matches a prior import's post_external_links row are UPDATED in place
+ * instead of creating a duplicate (§I2 idempotence).
  *
- * Note: This implementation is compatible with neon-http driver which does NOT
- * support interactive transactions. We pre-generate all IDs using TypeIDs (UUIDv7)
- * and build all insert data upfront before executing sequential inserts.
+ * New records use pre-generated IDs. Replacements run in short transactions
+ * so a failed vote or tag insert cannot leave a batch without its old rows.
  */
 export async function processBatch(
   rows: Record<string, string>[],
   defaultBoardId: BoardId,
   startIndex: number,
   userResolver: ImportUserResolver,
-  fallbackPrincipalId: PrincipalId
+  batchTagId?: PostTagId | null,
+  voters?: Record<string, ImportVoterRecord[]>
 ): Promise<BatchResult> {
   const result: BatchResult = {
     imported: 0,
+    updated: 0,
     skipped: 0,
     errors: [],
     createdTags: [],
+    createdStatuses: [],
+    createdBoards: [],
   }
 
-  // Fetch initial data outside of any transaction (neon-http compatible)
-  // Get default status for the organization
-  const defaultStatus = await db.query.postStatuses.findFirst({
-    where: eq(postStatuses.isDefault, true),
-  })
-
-  // Get all existing statuses for lookup
-  const existingStatuses = await db.query.postStatuses.findMany()
-  const statusMap = new Map(existingStatuses.map((s) => [s.slug, s]))
-
-  // Get all existing tags for lookup (we only need id for junction records)
-  const existingTags = await db.query.tags.findMany()
-  const tagMap = new Map<string, { id: TagId }>(
-    existingTags.map((t) => [t.name.toLowerCase(), { id: t.id as TagId }])
-  )
-
-  // Collect all unique tag names that need to be created
+  const ctx = await loadRowContext()
   const tagsToCreate = new Set<string>()
+  const statusesToCreate = new Map<string, string>()
+  const boardsToCreate = new Map<string, string>()
 
-  // Validate and prepare rows
-  const validRows: { row: ProcessedRow; index: number }[] = []
+  const {
+    validRows: prepared,
+    errors,
+    skipped,
+  } = prepareRows(
+    rows,
+    defaultBoardId,
+    startIndex,
+    ctx,
+    tagsToCreate,
+    statusesToCreate,
+    boardsToCreate
+  )
+  const validRows = await resolveAuthors(prepared, userResolver)
+  result.errors = errors
+  result.skipped = skipped
 
-  for (let i = 0; i < rows.length; i++) {
-    const rowIndex = startIndex + i + 1 // 1-indexed, excluding header
-    const rawRow = rows[i]
+  // Auto-create boards/statuses the CSV references but that don't exist yet
+  // (template-driven CSV flow: unknown values become new taxonomy with
+  // schema-default access/settings, mirroring tag auto-creation below).
+  // Direct inserts — deliberately not createBoard/createStatusFn, so bulk
+  // imports don't fan out board/status events per row.
+  // While boards are read-only no board is created: a new one is not kept open.
+  const closed = await loadClosedBoards(ctx)
+  for (const [slug, name] of boardsToCreate) {
+    if (closed.open !== null || ctx.boardMap.has(slug)) continue
+    const id = createId('board')
+    await db.insert(boards).values({ id, name, slug })
+    ctx.boardMap.set(slug, { id, slug })
+    result.createdBoards.push(name)
+  }
 
-    // Validate row
-    const parseResult = csvRowSchema.safeParse(rawRow)
-    if (!parseResult.success) {
-      result.errors.push({
-        row: rowIndex,
-        message: parseResult.error.issues[0].message,
-        field: parseResult.error.issues[0].path[0] as string,
-      })
-      result.skipped++
+  let statusPosition = ctx.nextActiveStatusPosition
+  for (const [slug, name] of statusesToCreate) {
+    if (ctx.statusMap.has(slug)) continue
+    const id = createId('post_status')
+    await db.insert(postStatuses).values({
+      id,
+      name,
+      slug,
+      color: '#6b7280',
+      category: 'active',
+      position: statusPosition++,
+    })
+    ctx.statusMap.set(slug, { id, category: 'active', slug, name })
+    result.createdStatuses.push(name)
+  }
+
+  // Point rows that referenced not-yet-existing values at the fresh ids.
+  for (const { row } of validRows) {
+    if (row.pendingBoardSlug) {
+      const board = ctx.boardMap.get(row.pendingBoardSlug)
+      if (board) {
+        row.boardId = board.id
+        row.boardSlug = board.slug
+      }
+    }
+    if (row.pendingStatusSlug) {
+      const status = ctx.statusMap.get(row.pendingStatusSlug)
+      if (status) {
+        row.statusId = status.id
+        row.statusLabel = status.name
+      }
+    }
+  }
+
+  refuseRowsOnClosedBoards(validRows, ctx, closed, result)
+
+  // Idempotence: match rows carrying a source_id against prior import links.
+  const sourceIds = validRows.map(({ row }) => row.sourceId).filter((id): id is string => !!id)
+  const existingLinks =
+    sourceIds.length > 0
+      ? await db.query.postExternalLinks.findMany({
+          where: and(
+            eq(postExternalLinks.integrationType, IMPORT_LINK_TYPE),
+            inArray(postExternalLinks.externalId, sourceIds)
+          ),
+        })
+      : []
+  const postBySourceId = new Map(existingLinks.map((l) => [l.externalId, l.postId]))
+
+  // Reserve an ID on the first occurrence so repeats in the same batch
+  // use the same ordered replacements as repeats in a later batch.
+  const toInsert: ResolvedRow[] = []
+  const toUpdate: ResolvedRow[] = []
+  const newPostIds: PostId[] = []
+  for (const entry of validRows) {
+    const { sourceId } = entry.row
+    if (sourceId && postBySourceId.has(sourceId)) {
+      toUpdate.push(entry)
       continue
     }
-
-    const row = parseResult.data
-
-    // Resolve status
-    let statusId: StatusId | null = (defaultStatus?.id ?? null) as StatusId | null
-    let legacyStatus: 'open' | 'under_review' | 'planned' | 'in_progress' | 'complete' | 'closed' =
-      'open'
-
-    if (row.status) {
-      const status = statusMap.get(row.status.toLowerCase())
-      if (status) {
-        statusId = status.id as StatusId
-        // Map to legacy status based on category
-        if (status.category === 'complete') legacyStatus = 'complete'
-        else if (status.category === 'closed') legacyStatus = 'closed'
-        else if (status.slug === 'planned') legacyStatus = 'planned'
-        else if (status.slug === 'in-progress' || status.slug === 'in_progress')
-          legacyStatus = 'in_progress'
-        else if (status.slug === 'under-review' || status.slug === 'under_review')
-          legacyStatus = 'under_review'
-      }
-    }
-
-    // Parse tags (limit to MAX_TAGS_PER_POST)
-    const tagNames = row.tags
-      ? row.tags
-          .split(',')
-          .map((t) => t.trim())
-          .filter((t) => t.length > 0 && t.length <= 50)
-          .slice(0, MAX_TAGS_PER_POST)
-      : []
-
-    // Check for new tags
-    for (const tagName of tagNames) {
-      if (!tagMap.has(tagName.toLowerCase())) {
-        tagsToCreate.add(tagName)
-      }
-    }
-
-    // Resolve author email to a principalId (creates user+principal if needed)
-    const principalId = await userResolver.resolve(
-      row.author_email || null,
-      row.author_name || null,
-      fallbackPrincipalId
-    )
-
-    validRows.push({
-      row: {
-        title: row.title,
-        content: row.content,
-        boardId: defaultBoardId, // Always use the specified board
-        statusId,
-        status: legacyStatus,
-        authorName: row.author_name || null,
-        authorEmail: row.author_email || null,
-        voteCount: row.vote_count,
-        createdAt: row.created_at,
-        tagNames,
-        principalId,
-      },
-      index: rowIndex,
-    })
+    const postId = createId('post')
+    toInsert.push(entry)
+    newPostIds.push(postId)
+    if (sourceId) postBySourceId.set(sourceId, postId)
   }
 
-  // Pre-generate IDs for all new tags (neon-http compatible approach)
-  const tagsToCreateArray = Array.from(tagsToCreate)
-  const newTagIds = tagsToCreateArray.map(() => createId('tag'))
+  // A post already on a read-only board keeps its content and votes.
+  await refuseUpdatesOnClosedBoards(toUpdate, postBySourceId, ctx, closed, result)
 
-  // Build tag map with pre-generated IDs for new tags
+  // Pre-generate IDs for all new tags (no interactive transaction)
+  const tagsToCreateArray = Array.from(tagsToCreate)
+  const newTagIds = tagsToCreateArray.map(() => createId('post_tag'))
   const newTagsWithIds = tagsToCreateArray.map((name, index) => ({
     id: newTagIds[index],
     name,
-    color: '#6b7280', // Default gray color
+    color: '#6b7280',
   }))
-
-  // Add pre-generated tag IDs to the tag map before inserting
+  const tagMap = ctx.tagMap
   for (const newTag of newTagsWithIds) {
     tagMap.set(newTag.name.toLowerCase(), { id: newTag.id })
   }
 
-  // Pre-generate IDs for all posts
-  const postIds = validRows.map(() => createId('post'))
+  // Real per-row voters (§I3): resolve each voter to a principal BEFORE the
+  // flush below so their user+member rows land in the same batch insert.
+  // Rows whose source_id has no entry here fall back to vote-count backfill.
+  const votersBySourceId = new Map<string, ResolvedVoter[]>()
+  if (voters) {
+    // Only rows that will be written: a refused row creates no one.
+    const writableRows = [...toInsert, ...toUpdate]
+    await userResolver.preload(
+      writableRows.flatMap(({ row }) => (row.sourceId ? (voters[row.sourceId] ?? []) : []))
+    )
+    for (const { row } of writableRows) {
+      if (!row.sourceId) continue
+      const rowVoters = voters[row.sourceId]
+      if (!rowVoters?.length) continue
+      const seen = new Set<PrincipalId>()
+      const resolved: ResolvedVoter[] = []
+      for (const voter of rowVoters) {
+        if (!voter.email?.trim() && !voter.name?.trim()) continue
+        const principalId = await userResolver.resolve(voter.email, voter.name ?? null)
+        if (seen.has(principalId)) continue
+        seen.add(principalId)
+        resolved.push({
+          principalId,
+          createdAt: voter.createdAt ? new Date(voter.createdAt) : null,
+        })
+      }
+      votersBySourceId.set(row.sourceId, resolved)
+    }
+  }
 
   // Flush any pending user+member creations before inserting posts
   await userResolver.flushPendingCreates()
 
-  // Build all post data with pre-generated IDs
-  const postsToInsert = validRows.map(({ row }, index) => ({
-    id: postIds[index],
-    boardId: row.boardId,
-    title: row.title,
-    content: row.content,
-    statusId: row.statusId,
-    principalId: row.principalId,
-    voteCount: row.voteCount,
-    createdAt: row.createdAt,
-    updatedAt: row.createdAt,
-  }))
+  const postsToInsert = toInsert.map(({ row }, index) => {
+    const rowVoters = row.sourceId ? votersBySourceId.get(row.sourceId) : undefined
+    return {
+      id: newPostIds[index],
+      boardId: row.boardId,
+      title: row.title,
+      content: row.content,
+      statusId: row.statusId,
+      principalId: row.principalId,
+      voteCount: rowVoters ? rowVoters.length : (row.voteCount ?? 0),
+      createdAt: row.createdAt,
+      updatedAt: row.createdAt,
+    }
+  })
 
-  // Build all post-tag junction records (we now know all IDs upfront)
-  const postTagsToInsert: { postId: PostId; tagId: TagId }[] = []
+  const externalLinksToInsert = toInsert
+    .map(({ row }, index) => ({ row, postId: newPostIds[index] }))
+    .filter(({ row }) => !!row.sourceId)
+    .map(({ row, postId }) => ({
+      id: createId('post_external_link'),
+      postId,
+      integrationType: IMPORT_LINK_TYPE,
+      externalId: row.sourceId!,
+      status: 'active',
+    }))
 
-  for (let i = 0; i < validRows.length; i++) {
-    const { row } = validRows[i]
-    const postId = postIds[i]
-
+  const postTagsToInsert: { postId: PostId; tagId: PostTagId }[] = []
+  const postVotesToInsert: {
+    id: PostVoteId
+    postId: PostId
+    principalId: PrincipalId
+    sourceType: string
+    createdAt: Date
+  }[] = []
+  for (let i = 0; i < toInsert.length; i++) {
+    const { row } = toInsert[i]
+    const postId = newPostIds[i]
     for (const tagName of row.tagNames) {
       const tag = tagMap.get(tagName.toLowerCase())
-      if (tag) {
-        postTagsToInsert.push({ postId, tagId: tag.id })
-      }
+      if (tag) postTagsToInsert.push({ postId, tagId: tag.id })
+    }
+    if (batchTagId) postTagsToInsert.push({ postId, tagId: batchTagId })
+
+    const rowVoters = row.sourceId ? votersBySourceId.get(row.sourceId) : undefined
+    for (const voter of rowVoters ?? []) {
+      postVotesToInsert.push({
+        id: createId('post_vote'),
+        postId,
+        principalId: voter.principalId,
+        sourceType: VOTE_SOURCE_TYPE,
+        createdAt: voter.createdAt ?? row.createdAt,
+      })
     }
   }
 
-  // Execute sequential inserts (no interactive transaction needed)
   // Insert new tags first
   if (newTagsWithIds.length > 0) {
-    await db.insert(tags).values(newTagsWithIds)
+    await db.insert(postTags).values(newTagsWithIds)
     result.createdTags = tagsToCreateArray
   }
 
-  // Insert posts
+  // Insert genuinely new posts
   if (postsToInsert.length > 0) {
     await db.insert(posts).values(postsToInsert)
-    result.imported = validRows.length
+    result.imported = postsToInsert.length
   }
 
-  // Insert post-tag relationships
-  if (postTagsToInsert.length > 0) {
-    await db.insert(postTags).values(postTagsToInsert).onConflictDoNothing()
+  if (externalLinksToInsert.length > 0) {
+    await db.insert(postExternalLinks).values(externalLinksToInsert)
   }
+
+  if (postTagsToInsert.length > 0) {
+    await db.insert(postTagAssignments).values(postTagsToInsert).onConflictDoNothing()
+  }
+
+  if (postVotesToInsert.length > 0) {
+    await db.insert(postVotes).values(postVotesToInsert).onConflictDoNothing()
+  }
+
+  // UPDATE FROM needs one source row per post. Flush before a repeated
+  // target so later CSV rows still see changes made by earlier ones,
+  // including a blank cell that should preserve an earlier explicit value.
+  const updates = new Map<PostId, PostReplacement>()
+  for (const { row } of toUpdate) {
+    const postId = postBySourceId.get(row.sourceId!)!
+    if (updates.has(postId)) {
+      await replaceImportedPosts(updates)
+      updates.clear()
+    }
+    const tagIds: PostTagId[] = []
+    for (const tagName of row.tagNames) {
+      const tag = tagMap.get(tagName.toLowerCase())
+      if (tag) tagIds.push(tag.id)
+    }
+    if (batchTagId) tagIds.push(batchTagId)
+    updates.set(postId, { row, tagIds, voters: votersBySourceId.get(row.sourceId!) })
+  }
+  if (updates.size) await replaceImportedPosts(updates)
+  result.updated = toUpdate.length
 
   return result
 }
@@ -326,9 +408,12 @@ export async function processBatch(
 export function mergeResults(current: ImportResult, batch: BatchResult): ImportResult {
   return {
     imported: current.imported + batch.imported,
+    updated: current.updated + batch.updated,
     skipped: current.skipped + batch.skipped,
     errors: [...current.errors, ...batch.errors].slice(0, MAX_ERRORS),
     createdTags: [...new Set([...current.createdTags, ...batch.createdTags])],
+    createdStatuses: [...new Set([...current.createdStatuses, ...batch.createdStatuses])],
+    createdBoards: [...new Set([...current.createdBoards, ...batch.createdBoards])],
   }
 }
 
@@ -342,7 +427,16 @@ export async function processImport(data: ImportInput): Promise<ImportResult> {
   }
 
   const rows = parseCSV(data.csvContent)
-  let result: ImportResult = { imported: 0, skipped: 0, errors: [], createdTags: [] }
+  await assertImportWithinPlanLimits(data, rows)
+  let result: ImportResult = {
+    imported: 0,
+    updated: 0,
+    skipped: 0,
+    errors: [],
+    createdTags: [],
+    createdStatuses: [],
+    createdBoards: [],
+  }
 
   // Single UserResolver instance shared across all batches (caches email->principalId lookups)
   const userResolver = new ImportUserResolver()
@@ -354,10 +448,13 @@ export async function processImport(data: ImportInput): Promise<ImportResult> {
       data.boardId,
       i,
       userResolver,
-      data.initiatedByPrincipalId
+      data.batchTagId,
+      data.voters
     )
     result = mergeResults(result, batchResult)
   }
+  // Name the new and rewritten posts' languages on the worker.
+  if (result.imported + result.updated > 0) await queuePostLanguageBackfill()
 
   return result
 }

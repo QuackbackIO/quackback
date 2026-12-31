@@ -1,33 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { isValidTypeId, type BoardId } from '@quackback/ids'
+import { escapeCSV } from '@/lib/server/utils/csv'
 import { logger } from '@/lib/server/logger'
+import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
 
 const log = logger.child({ component: 'export' })
-
-/**
- * Escape a value for CSV format, preventing CSV injection attacks
- */
-function escapeCSV(value: string): string {
-  if (!value) return '""'
-
-  // Prevent CSV injection by prefixing formula characters with single quote
-  let escaped = value
-  if (/^[=+\-@\t\r]/.test(escaped)) {
-    escaped = "'" + escaped
-  }
-
-  // If the value contains quotes, commas, or newlines, wrap in quotes and escape internal quotes
-  if (
-    escaped.includes('"') ||
-    escaped.includes(',') ||
-    escaped.includes('\n') ||
-    escaped.includes('\r')
-  ) {
-    return `"${escaped.replace(/"/g, '""')}"`
-  }
-
-  return `"${escaped}"`
-}
 
 export const Route = createFileRoute('/api/export')({
   server: {
@@ -37,9 +14,8 @@ export const Route = createFileRoute('/api/export')({
        * Export posts to CSV format
        */
       GET: async ({ request }) => {
-        const { validateApiWorkspaceAccess } = await import('@/lib/server/functions/workspace')
-        const { canAccess } = await import('@/lib/server/auth')
-        type Role = 'admin' | 'member' | 'user'
+        const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
+        const { PERMISSIONS } = await import('@/lib/shared/permissions')
         const { listPostsForExport } = await import('@/lib/server/domains/posts/post.export')
         const { getBoardById } = await import('@/lib/server/domains/boards/board.service')
 
@@ -48,28 +24,18 @@ export const Route = createFileRoute('/api/export')({
         log.info({ board_id: boardIdParam || 'all' }, 'csv export started')
 
         try {
-          // Validate workspace access
-          const validation = await validateApiWorkspaceAccess()
-          if (!validation.success) {
-            return Response.json({ error: validation.error }, { status: validation.status })
-          }
-
-          // Check role - only admin can export
-          if (!canAccess(validation.principal.role as Role, ['admin'])) {
-            log.warn({ role: validation.principal.role }, 'export access denied')
-            return Response.json({ error: 'Only admins can export data' }, { status: 403 })
+          let settingsSlug: string
+          try {
+            const auth = await requireAuth({ permission: PERMISSIONS.POST_EXPORT })
+            settingsSlug = auth.settings.slug
+          } catch {
+            log.warn('export access denied')
+            return Response.json({ error: 'Access denied' }, { status: 403 })
           }
 
           // Tier gate: analyticsExports is a Pro+ feature.
-          const { getTierLimits } =
-            await import('@/lib/server/domains/settings/tier-limits.service')
-          const { enforceFeatureGate } = await import('@/lib/server/domains/settings/tier-enforce')
-          const limits = await getTierLimits()
-          enforceFeatureGate({
-            enabled: limits.features.analyticsExports,
-            feature: 'analyticsExports',
-            friendly: 'Data export',
-          })
+          const { assertTierFeature } = await import('@/lib/server/domains/settings/tier-enforce')
+          await assertTierFeature('analyticsExports', 'Data export')
 
           // Validate boardId TypeID format
           let boardId: BoardId | undefined
@@ -78,10 +44,10 @@ export const Route = createFileRoute('/api/export')({
               return Response.json({ error: 'Invalid board ID format' }, { status: 400 })
             }
             boardId = boardIdParam as BoardId
-            // Verify board exists (throws NotFoundError if not found)
-            try {
-              await getBoardById(boardId)
-            } catch {
+            // Verify the board exists and is not deleted (getBoardById throws
+            // NotFoundError when there is no such board)
+            const board = await getBoardById(boardId).catch(() => null)
+            if (!board || board.deletedAt) {
               return Response.json({ error: 'Board not found' }, { status: 400 })
             }
           }
@@ -125,7 +91,7 @@ export const Route = createFileRoute('/api/export')({
           // Return as downloadable file
           const filename = boardId
             ? `posts-export-${boardId}-${Date.now()}.csv`
-            : `posts-export-${validation.settings.slug}-${Date.now()}.csv`
+            : `posts-export-${settingsSlug}-${Date.now()}.csv`
 
           log.info({ post_count: orgPosts.length }, 'csv export complete')
           return new Response(csvContent, {
@@ -140,7 +106,7 @@ export const Route = createFileRoute('/api/export')({
             return Response.json(error.toResponseBody(), { status: error.statusCode })
           }
           log.error({ err: error }, 'csv export failed')
-          return Response.json({ error: 'Internal server error' }, { status: 500 })
+          return internalRouteErrorResponse()
         }
       },
     },

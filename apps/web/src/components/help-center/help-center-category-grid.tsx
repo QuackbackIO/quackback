@@ -1,95 +1,171 @@
 import { Link } from '@tanstack/react-router'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { getTopLevelCategories } from './help-center-utils'
 import { CategoryIcon } from './category-icon'
+import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
+import { hcCollectionPath } from '@/lib/shared/help-center-url'
+import { contentLangProps } from '@/lib/shared/i18n'
+import { languageNameDescriptor } from '@/lib/shared/languages'
 
 interface SerializedCategory {
   id: string
+  urlId: number
   parentId?: string | null
   slug: string
   name: string
   icon: string | null
   description: string | null
   articleCount: number
-}
-
-interface Editor {
-  name: string
-  avatarUrl: string | null
+  /** The language the name and description are in. */
+  locale?: string
 }
 
 interface HelpCenterCategoryGridProps {
   categories: SerializedCategory[]
-  editors?: Record<string, Editor[]>
+  /** Content locale (domains/languages §2); omitted = default locale links. */
+  locale?: string
 }
 
-function EditorAvatars({ editors }: { editors: Editor[] }) {
-  if (!editors.length) return null
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex">
-        {editors.slice(0, 3).map((e, i) => (
-          <span
-            key={e.name}
-            className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-muted border border-background text-[9px] font-semibold text-muted-foreground overflow-hidden"
-            style={{ marginLeft: i === 0 ? 0 : -6 }}
-            title={e.name}
-          >
-            {e.avatarUrl ? (
-              <img src={e.avatarUrl} alt={e.name} className="w-full h-full object-cover" />
-            ) : (
-              e.name.charAt(0).toUpperCase()
-            )}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-export function HelpCenterCategoryGrid({ categories, editors = {} }: HelpCenterCategoryGridProps) {
+export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategoryGridProps) {
+  const mainLanguage = useHelpCenterMainLanguage()
+  const pageLocale = locale ?? mainLanguage
   const topLevel = getTopLevelCategories(categories)
 
   if (topLevel.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
-        No categories yet. Check back soon.
+        <FormattedMessage
+          id="portal.hc.categoryGrid.empty"
+          defaultMessage="No categories yet. Check back soon."
+        />
       </div>
     )
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {topLevel.map((cat, index) => {
-        const catEditors = editors[cat.id] ?? []
-        return (
-          <Link
-            key={cat.id}
-            to={`/hc/categories/${cat.slug}` as '/hc'}
-            className="group flex flex-col gap-3 rounded-xl border border-border/50 bg-card p-5 hover:border-border hover:-translate-y-0.5 transition-all duration-200 animate-in fade-in fill-mode-backwards"
-            style={{ animationDelay: `${index * 40}ms` }}
-          >
-            <div className="shrink-0 w-9 h-9 rounded-lg bg-primary/10 border border-primary/15 flex items-center justify-center">
-              <CategoryIcon icon={cat.icon} className="w-5 h-5 text-primary" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="font-semibold text-foreground group-hover:text-primary transition-colors text-[15px]">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {topLevel.map((cat, index) => (
+        <Link
+          key={cat.id}
+          to={
+            hcCollectionPath({
+              locale: pageLocale,
+              urlId: cat.urlId,
+              slug: cat.slug,
+            }) as '/hc'
+          }
+          className="group flex items-start gap-4 rounded-2xl border border-border bg-card p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background animate-in fade-in fill-mode-backwards"
+          style={{ animationDelay: `${index * 40}ms` }}
+        >
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-primary/15 bg-primary/10">
+            <CategoryIcon icon={cat.icon} className="size-6 text-primary" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h3
+                {...contentLangProps(cat.locale ?? pageLocale)}
+                className="text-base font-semibold text-foreground"
+              >
                 {cat.name}
               </h3>
-              {cat.description && (
-                <p className="mt-1 text-sm text-muted-foreground line-clamp-2 leading-relaxed">
-                  {cat.description}
-                </p>
-              )}
+              <HelpCenterLanguageLabel locale={cat.locale} pageLocale={pageLocale} />
             </div>
-            <div className="flex items-center gap-2.5 mt-1">
-              <EditorAvatars editors={catEditors} />
-              <span className="text-xs text-muted-foreground/60">
-                {cat.articleCount} {cat.articleCount === 1 ? 'article' : 'articles'}
-              </span>
-            </div>
-          </Link>
-        )
-      })}
+            {cat.description && (
+              <p
+                {...contentLangProps(cat.locale ?? pageLocale)}
+                className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
+              >
+                {cat.description}
+              </p>
+            )}
+            <span className="mt-3 block text-xs font-medium text-muted-foreground">
+              <FormattedMessage
+                id="portal.hc.articleCount"
+                defaultMessage="{count, plural, one {# article} other {# articles}}"
+                values={{ count: cat.articleCount }}
+              />
+            </span>
+          </div>
+        </Link>
+      ))}
     </div>
+  )
+}
+
+// ============================================================================
+// Text in another language than the page's
+// ============================================================================
+//
+// An article or collection with no version in the page's language reads in
+// the language it is written in (see help-center-locale.query). The page
+// names that language (below), and marks the text with it and its direction
+// (contentLangProps in lib/shared/i18n) so screen readers, spelling and
+// right-to-left layout follow the text rather than the page.
+
+/** A language's name in the page's language; its code for a language the product does not have. */
+export function useLanguageName(): (locale: string) => string {
+  const intl = useIntl()
+  return (locale) => {
+    const name = languageNameDescriptor('portal.hc.language.', locale)
+    return name ? intl.formatMessage(name) : locale
+  }
+}
+
+/** A small label naming the language of an item that is not in the page's language. */
+export function HelpCenterLanguageLabel({
+  locale,
+  pageLocale,
+}: {
+  locale: string | undefined
+  pageLocale: string
+}) {
+  const languageName = useLanguageName()
+  if (!locale || locale === pageLocale) return null
+  return (
+    <span
+      data-testid="hc-language-label"
+      className="inline-flex shrink-0 items-center rounded-md border border-border/70 px-1.5 py-0.5 align-middle text-[11px] font-medium leading-none text-muted-foreground"
+    >
+      {languageName(locale)}
+    </span>
+  )
+}
+
+/**
+ * The notice over an article or collection shown in its own language because
+ * it has no version in the page's language.
+ */
+export function HelpCenterFallbackNotice({
+  kind,
+  locale,
+  pageLocale,
+}: {
+  kind: 'article' | 'collection'
+  locale: string | undefined
+  pageLocale: string
+}) {
+  const languageName = useLanguageName()
+  if (!locale || locale === pageLocale) return null
+  const values = { language: languageName(locale) }
+  return (
+    <p
+      role="note"
+      data-testid="hc-fallback-notice"
+      className="mt-6 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-2.5 text-sm text-muted-foreground"
+    >
+      {kind === 'article' ? (
+        <FormattedMessage
+          id="portal.hc.fallback.article"
+          defaultMessage="This article is not translated yet, so it shows in its original language: {language}."
+          values={values}
+        />
+      ) : (
+        <FormattedMessage
+          id="portal.hc.fallback.collection"
+          defaultMessage="This collection is not translated yet, so it shows in its original language: {language}."
+          values={values}
+        />
+      )}
+    </p>
   )
 }

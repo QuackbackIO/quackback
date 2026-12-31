@@ -10,15 +10,23 @@
  */
 
 import { db, boards, posts, principal as principalTable, eq, type Post } from '@/lib/server/db'
+import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { dispatchPostCreated, buildEventActor } from '@/lib/server/events/dispatch'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
 import { extractMentions, extractMentionExcerpts } from './extract-mentions'
 import { syncPostMentions } from './sync-post-mentions'
 import { buildPostUrl } from '@/lib/server/integrations/message-utils'
-import { getBaseUrl } from '@/lib/server/config'
+import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
+import { logger } from '@/lib/server/logger'
 
-type PostSnapshot = Pick<Post, 'id' | 'title' | 'content' | 'boardId' | 'contentJson' | 'voteCount'>
+const log = logger.child({ component: 'post-announce' })
+
+type PostSnapshot = Pick<
+  Post,
+  'id' | 'title' | 'content' | 'boardId' | 'contentJson' | 'voteCount' | 'attachments'
+>
 type AuthorSnapshot = {
   principalId: PrincipalId
   userId?: UserId
@@ -42,7 +50,13 @@ export async function announcePublishedPost(
     post: PostSnapshot
     board: { slug: string; name: string }
     author: AuthorSnapshot
-  }
+    /**
+     * Who wrote the text, when not the author: a teammate creating a post on
+     * a customer's behalf. Decides whether its mentions notify anyone.
+     */
+    writerPrincipalId?: PrincipalId
+  },
+  opts?: { skipCreatedWebhook?: boolean; skipMentions?: boolean }
 ): Promise<void> {
   let post: PostSnapshot
   let board: { slug: string; name: string }
@@ -68,6 +82,7 @@ export async function announcePublishedPost(
       boardId: postRow.boardId,
       contentJson: postRow.contentJson,
       voteCount: postRow.voteCount,
+      attachments: postRow.attachments,
     }
     board = { slug: boardRow.slug, name: boardRow.name }
     author = {
@@ -80,28 +95,41 @@ export async function announcePublishedPost(
   }
 
   const actorName = author.displayName ?? author.name
-  await dispatchPostCreated(buildEventActor(author), {
-    id: post.id,
-    title: post.title,
-    content: post.content,
-    boardId: post.boardId,
-    boardSlug: board.slug,
-    authorEmail: realEmail(author.email) ?? undefined,
-    authorName: actorName,
-    voteCount: post.voteCount,
-  })
+  if (!opts?.skipCreatedWebhook) {
+    await dispatchPostCreated(buildEventActor(author), {
+      id: post.id,
+      title: post.title,
+      content: contentJsonToMarkdown(post.contentJson, post.content),
+      boardId: post.boardId,
+      boardSlug: board.slug,
+      authorEmail: realEmail(author.email) ?? undefined,
+      authorName: actorName,
+      voteCount: post.voteCount,
+      attachments: ownerAttachmentsForApi({ postId: post.id }, post.attachments),
+    })
+  }
 
-  if (post.contentJson) {
+  if (!opts?.skipMentions && post.contentJson) {
     const mentionedIds = extractMentions(post.contentJson)
     if (mentionedIds.size > 0) {
-      await syncPostMentions({
-        postId: post.id,
-        postTitle: post.title,
-        postUrl: buildPostUrl(getBaseUrl(), board.slug, post.id),
-        mentionedIds,
-        excerptByPrincipalId: extractMentionExcerpts(post.contentJson),
-        actor: buildEventActor(author),
-      })
+      // The post is already saved: a failure telling the people it mentions
+      // is logged, never turned into a failed request a retry would duplicate.
+      try {
+        await syncPostMentions({
+          postId: post.id,
+          postTitle: post.title,
+          postUrl: buildPostUrl(await getSectionOrigins(), board.slug, post.id),
+          boardId: post.boardId,
+          mentionedIds,
+          excerptByPrincipalId: extractMentionExcerpts(post.contentJson),
+          actor: buildEventActor(author),
+          ...(assembled?.writerPrincipalId
+            ? { mentionerPrincipalId: assembled.writerPrincipalId }
+            : {}),
+        })
+      } catch (error) {
+        log.error({ err: error, post_id: post.id }, 'post mention notices failed')
+      }
     }
   }
 }

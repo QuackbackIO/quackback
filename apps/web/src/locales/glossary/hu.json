@@ -1,0 +1,849 @@
+[
+  {
+    "en": "post",
+    "hu": "bejegyzés",
+    "note": "feedback item; pl. bejegyzések, acc. bejegyzést"
+  },
+  {
+    "en": "board",
+    "hu": "tábla",
+    "note": "feedback board; pl. táblák; on a board = \"a táblán\""
+  },
+  {
+    "en": "feedback",
+    "hu": "visszajelzés",
+    "note": "pl. visszajelzések"
+  },
+  {
+    "en": "roadmap",
+    "hu": "ütemterv",
+    "note": "nav label \"Ütemterv\""
+  },
+  {
+    "en": "changelog",
+    "hu": "Újdonságok",
+    "note": "nav/section name; never \"változásnapló\" in the portal; one entry = \"újdonság\" (pl. újdonságok)"
+  },
+  {
+    "en": "portal",
+    "hu": "portál",
+    "note": "the public feedback site"
+  },
+  {
+    "en": "post / submit (button)",
+    "hu": "Küldés",
+    "note": "button that posts feedback, a comment or a form; publish (changelog, article) is \"Közzététel\""
+  },
+  {
+    "en": "comment",
+    "hu": "hozzászólás",
+    "note": "pl. hozzászólások; button \"Hozzászólás\"; verb: hozzászól"
+  },
+  {
+    "en": "vote (noun)",
+    "hu": "szavazat",
+    "note": "\"# szavazat\"; upvotes = \"szavazatok\"; most votes = \"Legtöbb szavazat\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "hu": "szavaz",
+    "note": "button \"Szavazás\"; voted state label \"Megszavazva\"; toast \"Megszavaztad\""
+  },
+  {
+    "en": "follow (a post)",
+    "hu": "követ",
+    "note": "\"Követés\" / \"Követés leállítása\""
+  },
+  {
+    "en": "follower",
+    "hu": "követő",
+    "note": "pl. követők"
+  },
+  {
+    "en": "subscribe",
+    "hu": "feliratkozás",
+    "note": "button \"Feliratkozás\"; verb: feliratkozik"
+  },
+  {
+    "en": "unsubscribe",
+    "hu": "leiratkozás",
+    "note": "button \"Leiratkozás\""
+  },
+  {
+    "en": "subscriber",
+    "hu": "feliratkozó",
+    "note": "pl. feliratkozók"
+  },
+  {
+    "en": "merge",
+    "hu": "egyesítés",
+    "note": "verb: egyesít; state: \"Egyesítve\"; \"Egyesítés ezzel\""
+  },
+  {
+    "en": "duplicate",
+    "hu": "ismétlődő",
+    "note": "noun: duplikátum"
+  },
+  {
+    "en": "pinned / pin",
+    "hu": "rögzítve / rögzítés"
+  },
+  {
+    "en": "moderation",
+    "hu": "moderálás"
+  },
+  {
+    "en": "spam",
+    "hu": "spam"
+  },
+  {
+    "en": "planned",
+    "hu": "Tervezett",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "hu": "Folyamatban"
+  },
+  {
+    "en": "under review",
+    "hu": "Elbírálás alatt"
+  },
+  {
+    "en": "complete / done",
+    "hu": "Kész",
+    "note": "status label; a finished past action in a sentence: \"befejezve\""
+  },
+  {
+    "en": "shipped",
+    "hu": "Elkészült",
+    "note": "shipped posts = \"elkészült bejegyzések\""
+  },
+  {
+    "en": "suggestion",
+    "hu": "javaslat"
+  },
+  {
+    "en": "category",
+    "hu": "kategória"
+  },
+  {
+    "en": "help center",
+    "hu": "súgóközpont",
+    "note": "label: \"Súgóközpont\"; in text lowercase"
+  },
+  {
+    "en": "knowledge base",
+    "hu": "tudásbázis"
+  },
+  {
+    "en": "article",
+    "hu": "cikk",
+    "note": "pl. cikkek"
+  },
+  {
+    "en": "collection",
+    "hu": "gyűjtemény"
+  },
+  {
+    "en": "knowledge",
+    "hu": "tudás",
+    "note": "nav \"Tudás\"; knowledge sources = \"tudásforrások\""
+  },
+  {
+    "en": "source",
+    "hu": "forrás"
+  },
+  {
+    "en": "inbox",
+    "hu": "postafiók",
+    "note": "nav \"Postafiók\"; support inbox = \"ügyfélszolgálati postafiók\""
+  },
+  {
+    "en": "conversation",
+    "hu": "beszélgetés",
+    "note": "pl. beszélgetések"
+  },
+  {
+    "en": "message",
+    "hu": "üzenet"
+  },
+  {
+    "en": "messenger",
+    "hu": "Messenger",
+    "note": "the chat widget surface; keep in English, capitalised"
+  },
+  {
+    "en": "widget",
+    "hu": "widget",
+    "note": "acc. widgetet; feedback widget = \"visszajelzési widget\""
+  },
+  {
+    "en": "ticket",
+    "hu": "jegy",
+    "note": "pl. jegyek; \"Új jegy\"; ticket status = \"jegyállapot\""
+  },
+  {
+    "en": "reply",
+    "hu": "válasz",
+    "note": "button \"Válasz\"; verb: válaszol"
+  },
+  {
+    "en": "internal note",
+    "hu": "belső jegyzet",
+    "note": "note = jegyzet"
+  },
+  {
+    "en": "mention",
+    "hu": "említés",
+    "note": "verb: megemlít"
+  },
+  {
+    "en": "assign",
+    "hu": "hozzárendelés",
+    "note": "verb: hozzárendel"
+  },
+  {
+    "en": "assignee",
+    "hu": "felelős"
+  },
+  {
+    "en": "unassigned",
+    "hu": "Nincs hozzárendelve"
+  },
+  {
+    "en": "snooze",
+    "hu": "elhalasztás",
+    "note": "state: \"Elhalasztva\"; \"Elhalasztva eddig: {date}\""
+  },
+  {
+    "en": "open (state)",
+    "hu": "Nyitott",
+    "note": "button to open something: \"Megnyitás\""
+  },
+  {
+    "en": "closed",
+    "hu": "Lezárt",
+    "note": "verb: lezár"
+  },
+  {
+    "en": "resolved",
+    "hu": "Megoldva",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "hu": "újranyitás"
+  },
+  {
+    "en": "priority",
+    "hu": "prioritás"
+  },
+  {
+    "en": "unread",
+    "hu": "Olvasatlan"
+  },
+  {
+    "en": "escalated",
+    "hu": "Továbbítva",
+    "note": "to a person: \"munkatársnak továbbítva\""
+  },
+  {
+    "en": "handoff",
+    "hu": "átadás",
+    "note": "AI to human handoff; verb: átad"
+  },
+  {
+    "en": "triage",
+    "hu": "előszűrés"
+  },
+  {
+    "en": "macro",
+    "hu": "makró",
+    "note": "pl. makrók"
+  },
+  {
+    "en": "snippet (saved text)",
+    "hu": "szövegrészlet",
+    "note": "nav \"Szövegrészletek\""
+  },
+  {
+    "en": "snippet (install code)",
+    "hu": "kódrészlet"
+  },
+  {
+    "en": "SLA",
+    "hu": "SLA",
+    "note": "acc. SLA-t"
+  },
+  {
+    "en": "office hours",
+    "hu": "munkaidő",
+    "note": "label \"Munkaidő\"; \"munkaidőn kívül\""
+  },
+  {
+    "en": "availability",
+    "hu": "elérhetőség"
+  },
+  {
+    "en": "online now",
+    "hu": "Most elérhető"
+  },
+  {
+    "en": "away",
+    "hu": "Távol"
+  },
+  {
+    "en": "offline message",
+    "hu": "Üzenet távollét idejére"
+  },
+  {
+    "en": "rating",
+    "hu": "értékelés"
+  },
+  {
+    "en": "CSAT",
+    "hu": "CSAT"
+  },
+  {
+    "en": "survey",
+    "hu": "felmérés"
+  },
+  {
+    "en": "channel",
+    "hu": "csatorna"
+  },
+  {
+    "en": "attachment",
+    "hu": "melléklet"
+  },
+  {
+    "en": "queue",
+    "hu": "várólista"
+  },
+  {
+    "en": "AI",
+    "hu": "MI",
+    "note": "in running text and compounds: MI-ügynök, MI-modell, MI-válasz; brand \"Quackback AI\" stays English"
+  },
+  {
+    "en": "Quackback AI",
+    "hu": "Quackback AI",
+    "note": "product name, never translated"
+  },
+  {
+    "en": "AI agent / Agent",
+    "hu": "MI-ügynök / Ügynök",
+    "note": "the AI that answers customers; pl. ügynökök"
+  },
+  {
+    "en": "agent (human, sender label)",
+    "hu": "munkatárs",
+    "note": "a human support person"
+  },
+  {
+    "en": "request a human",
+    "hu": "Munkatárssal beszélnék",
+    "note": "customer's own words; \"a human\" = \"egy munkatárs\""
+  },
+  {
+    "en": "assistant",
+    "hu": "asszisztens",
+    "note": "AI assistant = \"MI-asszisztens\""
+  },
+  {
+    "en": "copilot",
+    "hu": "Copilot",
+    "note": "feature name, keep English"
+  },
+  {
+    "en": "bot",
+    "hu": "bot"
+  },
+  {
+    "en": "procedure",
+    "hu": "eljárás"
+  },
+  {
+    "en": "model",
+    "hu": "modell"
+  },
+  {
+    "en": "test agent",
+    "hu": "Ügynök tesztelése"
+  },
+  {
+    "en": "teammate",
+    "hu": "csapattag",
+    "note": "pl. csapattagok"
+  },
+  {
+    "en": "team",
+    "hu": "csapat"
+  },
+  {
+    "en": "member",
+    "hu": "tag"
+  },
+  {
+    "en": "role",
+    "hu": "szerepkör",
+    "note": "custom role = \"egyéni szerepkör\""
+  },
+  {
+    "en": "owner",
+    "hu": "tulajdonos",
+    "note": "post/conversation owner in an inbox column: \"felelős\""
+  },
+  {
+    "en": "admin",
+    "hu": "adminisztrátor",
+    "note": "person/role; as a short role badge \"Admin\"; the admin area (link from the portal) = \"Adminfelület\""
+  },
+  {
+    "en": "permission",
+    "hu": "jogosultság"
+  },
+  {
+    "en": "people",
+    "hu": "személyek",
+    "note": "nav/section; \"# személy\""
+  },
+  {
+    "en": "person",
+    "hu": "személy",
+    "note": "\"talk to a person\" uses munkatárs"
+  },
+  {
+    "en": "user",
+    "hu": "felhasználó"
+  },
+  {
+    "en": "lead",
+    "hu": "érdeklődő",
+    "note": "unidentified contact; \"Érdeklődő egyesítve a felhasználóval\""
+  },
+  {
+    "en": "visitor",
+    "hu": "látogató",
+    "note": "anonymous visitor = \"névtelen látogató\""
+  },
+  {
+    "en": "customer",
+    "hu": "ügyfél",
+    "note": "pl. ügyfelek"
+  },
+  {
+    "en": "contact (record) / contact details",
+    "hu": "elérhetőség",
+    "note": "contact details = \"elérhetőség\"; contact us = \"Kapcsolat\"; contact support = \"Írj az ügyfélszolgálatnak\""
+  },
+  {
+    "en": "company",
+    "hu": "cég",
+    "note": "pl. cégek"
+  },
+  {
+    "en": "account",
+    "hu": "fiók"
+  },
+  {
+    "en": "workspace",
+    "hu": "munkaterület",
+    "note": "pl. munkaterületek"
+  },
+  {
+    "en": "segment",
+    "hu": "szegmens",
+    "note": "pl. szegmensek"
+  },
+  {
+    "en": "tag",
+    "hu": "címke",
+    "note": "pl. címkék"
+  },
+  {
+    "en": "label (field label)",
+    "hu": "felirat",
+    "note": "never \"címke\", which is tag"
+  },
+  {
+    "en": "attribute",
+    "hu": "attribútum"
+  },
+  {
+    "en": "custom field / field",
+    "hu": "egyéni mező / mező"
+  },
+  {
+    "en": "profile",
+    "hu": "profil"
+  },
+  {
+    "en": "avatar",
+    "hu": "profilkép"
+  },
+  {
+    "en": "seat",
+    "hu": "hely",
+    "note": "paid seat on a plan; pl. helyek"
+  },
+  {
+    "en": "invite",
+    "hu": "meghívás",
+    "note": "verb: meghív; pending invite = \"függő meghívás\""
+  },
+  {
+    "en": "block / unblock",
+    "hu": "letiltás / letiltás feloldása"
+  },
+  {
+    "en": "status (state)",
+    "hu": "állapot",
+    "note": "pl. állapotok"
+  },
+  {
+    "en": "status page",
+    "hu": "állapotoldal"
+  },
+  {
+    "en": "incident",
+    "hu": "üzemzavar",
+    "note": "pl. üzemzavarok"
+  },
+  {
+    "en": "maintenance",
+    "hu": "karbantartás",
+    "note": "scheduled maintenance = \"ütemezett karbantartás\""
+  },
+  {
+    "en": "monitor",
+    "hu": "figyelő",
+    "note": "uptime check; pl. figyelők; \"Új figyelő\""
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "hu": "Megfigyelés alatt"
+  },
+  {
+    "en": "investigating",
+    "hu": "Vizsgálat folyamatban"
+  },
+  {
+    "en": "identified",
+    "hu": "Ok azonosítva"
+  },
+  {
+    "en": "component",
+    "hu": "összetevő"
+  },
+  {
+    "en": "service",
+    "hu": "szolgáltatás"
+  },
+  {
+    "en": "uptime",
+    "hu": "rendelkezésre állás"
+  },
+  {
+    "en": "operational",
+    "hu": "Működik"
+  },
+  {
+    "en": "degraded performance",
+    "hu": "Csökkent teljesítmény"
+  },
+  {
+    "en": "partial outage",
+    "hu": "Részleges kiesés"
+  },
+  {
+    "en": "major outage",
+    "hu": "Jelentős kiesés"
+  },
+  {
+    "en": "workflow",
+    "hu": "munkafolyamat",
+    "note": "pl. munkafolyamatok"
+  },
+  {
+    "en": "automation",
+    "hu": "automatizálás"
+  },
+  {
+    "en": "rule",
+    "hu": "szabály"
+  },
+  {
+    "en": "trigger",
+    "hu": "eseményindító"
+  },
+  {
+    "en": "action",
+    "hu": "művelet"
+  },
+  {
+    "en": "condition",
+    "hu": "feltétel"
+  },
+  {
+    "en": "event",
+    "hu": "esemény"
+  },
+  {
+    "en": "step",
+    "hu": "lépés"
+  },
+  {
+    "en": "delay / wait",
+    "hu": "várakozás"
+  },
+  {
+    "en": "settings",
+    "hu": "Beállítások"
+  },
+  {
+    "en": "preferences",
+    "hu": "Személyes beállítások"
+  },
+  {
+    "en": "appearance",
+    "hu": "Megjelenés"
+  },
+  {
+    "en": "notification",
+    "hu": "értesítés"
+  },
+  {
+    "en": "sign in / log in",
+    "hu": "bejelentkezés",
+    "note": "button \"Bejelentkezés\"; prompt \"Jelentkezz be\""
+  },
+  {
+    "en": "sign out",
+    "hu": "kijelentkezés"
+  },
+  {
+    "en": "sign up",
+    "hu": "regisztráció",
+    "note": "button \"Regisztráció\"; prompt \"Regisztrálj\""
+  },
+  {
+    "en": "password",
+    "hu": "jelszó"
+  },
+  {
+    "en": "magic link",
+    "hu": "bejelentkezési link"
+  },
+  {
+    "en": "verification code",
+    "hu": "ellenőrző kód"
+  },
+  {
+    "en": "SSO",
+    "hu": "SSO",
+    "note": "explain once if needed: egyszeri bejelentkezés"
+  },
+  {
+    "en": "email",
+    "hu": "e-mail",
+    "note": "acc. e-mailt; email address = \"e-mail-cím\""
+  },
+  {
+    "en": "integration",
+    "hu": "integráció"
+  },
+  {
+    "en": "API key",
+    "hu": "API-kulcs"
+  },
+  {
+    "en": "webhook",
+    "hu": "webhook",
+    "note": "acc. webhookot"
+  },
+  {
+    "en": "domain",
+    "hu": "domain",
+    "note": "acc. domaint; custom domain = \"saját domain\""
+  },
+  {
+    "en": "template",
+    "hu": "sablon"
+  },
+  {
+    "en": "branding",
+    "hu": "arculat"
+  },
+  {
+    "en": "theme",
+    "hu": "téma"
+  },
+  {
+    "en": "language",
+    "hu": "nyelv"
+  },
+  {
+    "en": "translation",
+    "hu": "fordítás"
+  },
+  {
+    "en": "plan (pricing)",
+    "hu": "csomag"
+  },
+  {
+    "en": "billing",
+    "hu": "számlázás"
+  },
+  {
+    "en": "analytics",
+    "hu": "Elemzések"
+  },
+  {
+    "en": "overview",
+    "hu": "Áttekintés"
+  },
+  {
+    "en": "audit log",
+    "hu": "Eseménynapló"
+  },
+  {
+    "en": "session",
+    "hu": "munkamenet"
+  },
+  {
+    "en": "audience",
+    "hu": "célközönség"
+  },
+  {
+    "en": "content",
+    "hu": "tartalom"
+  },
+  {
+    "en": "draft",
+    "hu": "piszkozat",
+    "note": "state: \"Piszkozat\""
+  },
+  {
+    "en": "publish / published",
+    "hu": "közzététel / Közzétéve"
+  },
+  {
+    "en": "archive / archived",
+    "hu": "archiválás / Archiválva"
+  },
+  {
+    "en": "pending",
+    "hu": "Függőben"
+  },
+  {
+    "en": "approved",
+    "hu": "Jóváhagyva"
+  },
+  {
+    "en": "import / export",
+    "hu": "Importálás / Exportálás"
+  },
+  {
+    "en": "upload",
+    "hu": "feltöltés"
+  },
+  {
+    "en": "tour (onboarding)",
+    "hu": "bemutató"
+  },
+  {
+    "en": "checklist",
+    "hu": "ellenőrzőlista"
+  },
+  {
+    "en": "guide",
+    "hu": "útmutató",
+    "note": "setup guide = \"beállítási útmutató\""
+  },
+  {
+    "en": "save",
+    "hu": "Mentés"
+  },
+  {
+    "en": "cancel",
+    "hu": "Mégse"
+  },
+  {
+    "en": "delete",
+    "hu": "Törlés",
+    "note": "confirm in text: \"Biztosan törlöd?\""
+  },
+  {
+    "en": "remove",
+    "hu": "Eltávolítás"
+  },
+  {
+    "en": "edit",
+    "hu": "Szerkesztés"
+  },
+  {
+    "en": "create",
+    "hu": "Létrehozás",
+    "note": "\"Bejegyzés létrehozása\""
+  },
+  {
+    "en": "add",
+    "hu": "Hozzáadás"
+  },
+  {
+    "en": "search",
+    "hu": "Keresés",
+    "note": "placeholder: \"Bejegyzések keresése…\""
+  },
+  {
+    "en": "filter",
+    "hu": "Szűrés",
+    "note": "noun: szűrő"
+  },
+  {
+    "en": "sort",
+    "hu": "Rendezés"
+  },
+  {
+    "en": "view (noun)",
+    "hu": "nézet"
+  },
+  {
+    "en": "view (action)",
+    "hu": "Megtekintés"
+  },
+  {
+    "en": "copy / copied",
+    "hu": "Másolás / Másolva"
+  },
+  {
+    "en": "undo",
+    "hu": "Visszavonás"
+  },
+  {
+    "en": "continue / next",
+    "hu": "Tovább"
+  },
+  {
+    "en": "back",
+    "hu": "Vissza"
+  },
+  {
+    "en": "close",
+    "hu": "Bezárás"
+  },
+  {
+    "en": "retry / try again",
+    "hu": "Próbáld újra"
+  },
+  {
+    "en": "learn more",
+    "hu": "További információ"
+  },
+  {
+    "en": "loading…",
+    "hu": "Betöltés…"
+  }
+]

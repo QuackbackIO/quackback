@@ -1,0 +1,20 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "version": 2,
+  "name": "Workspace",
+  "colors": {
+    "primary": "#16A34A"
+  },
+  "navigation": {
+    "pages": [
+      {
+        "group": "Start here",
+        "pages": [
+          "start",
+          "details"
+        ]
+      }
+    ]
+  }
+}

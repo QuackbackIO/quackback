@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { icuArgumentNames } from './icu-arguments'
+import { isCopiedEnglish } from '../tooling/checks'
 
 // Derive the catalog registry from the JSON files on disk rather than a
 // hand-maintained import list — adding a locale is then just dropping its
@@ -20,16 +22,9 @@ const enKeys = Object.keys(en)
 const enKeySet = new Set(enKeys)
 const localesToCheck = SUPPORTED_LOCALES.filter((l) => l !== DEFAULT_LOCALE)
 
-// Collect the top-level ICU argument names in a message: `{name}` -> "name",
-// `{count, plural, ...}` -> "count". Branch keywords (plural/one/other) and the
-// `#` inside a branch are not arguments, so they are intentionally excluded.
-function icuArgNames(message: string): Set<string> {
-  const names = new Set<string>()
-  const re = /\{\s*([a-zA-Z_][\w]*)\b/g
-  let match: RegExpExecArray | null
-  while ((match = re.exec(message)) !== null) names.add(match[1])
-  return names
-}
+// The ICU argument names in a message, including those inside a plural's
+// branches; branch keywords, a branch's own words and `#` are not arguments.
+const icuArgNames = (message: string) => icuArgumentNames(message)
 
 describe('locale catalogs', () => {
   // Catches both a supported locale with no file AND an orphan `xx.json` that
@@ -69,5 +64,24 @@ describe('locale catalogs', () => {
     expect(mismatches, `${locale}.json has ${mismatches.length} placeholder mismatch(es)`).toEqual(
       []
     )
+  })
+
+  // react-intl treats an empty message as missing and renders the English
+  // defaultMessage, so an empty value is as untranslated as a missing key.
+  it.each(localesToCheck)('%s has no empty messages', (locale) => {
+    const empty = enKeys.filter((key) => key in catalogs[locale] && !catalogs[locale][key].trim())
+    expect(empty, `${locale}.json has ${empty.length} empty message(s)`).toEqual([])
+  })
+
+  it.each(localesToCheck)('%s translates every message', (locale) => {
+    // The translation pipeline refuses a draft by the same rule.
+    const untranslated = enKeys.filter((key) =>
+      isCopiedEnglish(locale, en[key], catalogs[locale][key])
+    )
+    expect(
+      untranslated,
+      `${locale}.json has ${untranslated.length} message(s) identical to English. Translate them, ` +
+        `or add the English string to SAME_AS_ENGLISH if ${locale} genuinely uses it as-is.`
+    ).toEqual([])
   })
 })

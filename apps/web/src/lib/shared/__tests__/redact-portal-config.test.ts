@@ -144,6 +144,158 @@ describe('redactSettingsForClient — allowedSegmentIds redaction', () => {
   })
 })
 
+describe('redactSettingsForClient — server-only settings columns', () => {
+  const RAW_ROW = {
+    name: 'Acme',
+    widgetSecret: 'wgt_' + 'a'.repeat(64),
+    metadata: JSON.stringify({ officeHours: {} }),
+    tierLimits: JSON.stringify({ maxBoards: 3 }),
+    setupState: JSON.stringify({ step: 'done' }),
+    portalConfig: JSON.stringify(FULL_PORTAL_CONFIG),
+  }
+
+  it('strips widgetSecret, metadata, tierLimits, and setupState from a raw row', () => {
+    const result = redactSettingsForClient(RAW_ROW)
+
+    expect(result).not.toHaveProperty('widgetSecret')
+    expect(result).not.toHaveProperty('metadata')
+    expect(result).not.toHaveProperty('tierLimits')
+    expect(result).not.toHaveProperty('setupState')
+    expect(result.name).toBe('Acme')
+  })
+
+  it('strips the server-side sign-in input from a WorkspaceSettings shape', () => {
+    const workspaceShaped = { name: 'Acme', portalConfig: null, ssoProvidersConfigured: true }
+    const result = redactSettingsForClient(workspaceShaped)
+    expect(result).not.toHaveProperty('ssoProvidersConfigured')
+    expect(result.name).toBe('Acme')
+  })
+
+  it('redacts the raw row riding on a WorkspaceSettings-shaped `.settings` property', () => {
+    const workspaceShaped = {
+      name: 'Acme',
+      portalConfig: FULL_PORTAL_CONFIG,
+      settings: { ...RAW_ROW },
+    }
+    const result = redactSettingsForClient(workspaceShaped)
+
+    expect(result.settings).not.toHaveProperty('widgetSecret')
+    expect(result.portalConfig.access).toEqual({ visibility: 'private' })
+    const nestedPortalConfig = JSON.parse(
+      (result.settings as { portalConfig: string }).portalConfig
+    ) as PortalConfig
+    expect(nestedPortalConfig.access).toEqual({ visibility: 'private' })
+  })
+
+  it('never leaks a wgt_ secret into the serialized payload', () => {
+    const workspaceShaped = {
+      name: 'Acme',
+      portalConfig: FULL_PORTAL_CONFIG,
+      settings: { ...RAW_ROW },
+    }
+    const payload = JSON.stringify(redactSettingsForClient(workspaceShaped))
+
+    expect(payload).not.toContain('wgt_')
+    expect(payload).not.toContain('widgetSecret')
+    expect(payload).not.toContain('tierLimits')
+  })
+
+  it('does not mutate the input row', () => {
+    const input = { ...RAW_ROW }
+    redactSettingsForClient(input)
+
+    expect(input.widgetSecret).toBe(RAW_ROW.widgetSecret)
+    expect(input.metadata).toBe(RAW_ROW.metadata)
+  })
+
+  it('still returns clean rows by reference', () => {
+    const row = { name: 'Acme', portalConfig: null }
+    expect(redactSettingsForClient(row)).toBe(row)
+  })
+})
+
+describe('redactSettingsForClient — the cloud column', () => {
+  // The signed projection is server-only enforcement and commercial state.
+  const CLOUD_ROW = {
+    name: 'Acme',
+    cloud: {
+      enabled: true,
+      projection: { version: 7, effectivePlan: 'scale' },
+    },
+    portalConfig: null,
+  }
+
+  it('strips cloud from a raw row', () => {
+    expect(redactSettingsForClient(CLOUD_ROW)).not.toHaveProperty('cloud')
+  })
+
+  it('strips cloud from a raw row riding on `.settings`', () => {
+    const result = redactSettingsForClient({
+      name: 'Acme',
+      portalConfig: null,
+      settings: { ...CLOUD_ROW },
+    })
+    expect(result.settings).not.toHaveProperty('cloud')
+  })
+
+  it('never leaks the billing projection into the serialized payload', () => {
+    const payload = JSON.stringify(
+      redactSettingsForClient({ name: 'Acme', portalConfig: null, settings: { ...CLOUD_ROW } })
+    )
+    expect(payload).not.toContain('effectivePlan')
+  })
+
+  it('leaves a row with no cloud column untouched', () => {
+    const row = { name: 'Acme', portalConfig: null }
+    expect(redactSettingsForClient(row)).toBe(row)
+  })
+})
+
+describe('redactSettingsForClient — statusConfig redaction', () => {
+  const FULL_STATUS = {
+    enabled: true,
+    portalTabEnabled: true,
+    audience: 'segments' as const,
+    allowedSegmentIds: ['seg_1', 'seg_2'],
+    emailsDisabled: true,
+    pageDescription: 'All systems operational',
+    messengerBanner: 'major_critical' as const,
+    autoPostEmailsPerDay: 25,
+  }
+
+  it('strips allowedSegmentIds and other non-public fields from statusConfig', () => {
+    const row = { portalConfig: null, statusConfig: FULL_STATUS }
+    const result = redactSettingsForClient(row)
+
+    expect(result.statusConfig).toEqual({
+      enabled: true,
+      audience: 'segments',
+      pageDescription: 'All systems operational',
+      // The widget reads it to skip asking for a banner that is off.
+      messengerBanner: 'major_critical',
+    })
+    expect(result.statusConfig).not.toHaveProperty('allowedSegmentIds')
+    expect(result.statusConfig).not.toHaveProperty('emailsDisabled')
+    expect(result.statusConfig).not.toHaveProperty('portalTabEnabled')
+    expect(result.statusConfig).not.toHaveProperty('autoPostEmailsPerDay')
+  })
+
+  it('never leaks segment ids into the serialized SSR payload', () => {
+    const payload = JSON.stringify(
+      redactSettingsForClient({ portalConfig: null, statusConfig: FULL_STATUS })
+    )
+    expect(payload).not.toContain('allowedSegmentIds')
+    expect(payload).not.toContain('seg_1')
+    expect(payload).not.toContain('emailsDisabled')
+  })
+
+  it('does not mutate the input statusConfig', () => {
+    const input = { portalConfig: null, statusConfig: { ...FULL_STATUS } }
+    redactSettingsForClient(input)
+    expect(input.statusConfig.allowedSegmentIds).toEqual(['seg_1', 'seg_2'])
+  })
+})
+
 describe('redactSettingsForClient — SSR payload invariants', () => {
   it('the SSR payload string does not contain allowedDomains after redaction (object form)', () => {
     const row = { portalConfig: FULL_PORTAL_CONFIG, name: 'Acme' }

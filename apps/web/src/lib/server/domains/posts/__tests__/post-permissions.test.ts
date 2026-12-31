@@ -34,24 +34,57 @@ function createChainMock() {
 
 // Track what findFirst returns per call
 const mockFindFirst = vi.fn()
+// The row the last findFirst returned: softDeletePost re-reads it under a row
+// lock inside its transaction (SELECT ... FOR UPDATE).
+let lastPost: unknown = null
 
-vi.mock('@/lib/server/db', async () => {
+vi.mock('@/lib/server/db', async (importOriginal) => {
   const { sql: realSql } = await vi.importActual<typeof import('drizzle-orm')>('drizzle-orm')
 
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
   return {
+    ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
+      transaction: vi.fn(async (work) => {
+        // The first update is the delete itself; a later one releases merged
+        // duplicates, of which these posts have none.
+        let updates = 0
+        return work({
+          update: vi.fn(() => {
+            const chain = createChainMock()
+            if (updates++ > 0) chain.returning = vi.fn().mockResolvedValue([])
+            return chain
+          }),
+          // The delete re-reads the post under a row lock (SELECT ... FOR UPDATE).
+          select: vi.fn(() => ({
+            from: vi.fn(() => ({
+              where: vi.fn(() => ({ for: vi.fn(async () => (lastPost ? [lastPost] : [])) })),
+            })),
+          })),
+        })
+      }),
       query: {
-        posts: { findFirst: (...args: unknown[]) => mockFindFirst(...args) },
-        postStatuses: {
-          findFirst: vi.fn().mockResolvedValue({ id: 'status_mock', isDefault: true }),
+        posts: {
+          findFirst: async (...args: unknown[]) => (lastPost = await mockFindFirst(...args)),
         },
-        comments: { findFirst: vi.fn().mockResolvedValue(null) },
+        postStatuses: {
+          findFirst: vi.fn().mockResolvedValue({ id: 'post_status_mock', isDefault: true }),
+        },
+        postComments: { findFirst: vi.fn().mockResolvedValue(null) },
         settings: { findFirst: vi.fn().mockResolvedValue(null) },
         boards: {
           findFirst: vi.fn().mockResolvedValue({ id: 'board_mock', slug: 'feedback' }),
         },
+        principal: {
+          findFirst: vi.fn().mockResolvedValue({
+            userId: 'user_admin',
+            displayName: null,
+            user: { name: 'Ada Admin', email: 'ada@example.com' },
+          }),
+        },
       },
       update: vi.fn(() => createChainMock()),
+      execute: vi.fn().mockResolvedValue([{ unique_voters: 0, visible_comments: 0 }]),
       select: vi.fn(() => ({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([{ count: 0 }]),
@@ -62,19 +95,6 @@ vi.mock('@/lib/server/db', async () => {
     and: vi.fn(),
     isNull: vi.fn(),
     sql: realSql,
-    posts: {
-      id: 'id',
-      deletedAt: 'deleted_at',
-      deletedByPrincipalId: 'deleted_by_principal_id',
-      principalId: 'principal_id',
-      boardId: 'board_id',
-      statusId: 'status_id',
-    },
-    boards: { id: 'board_id', slug: 'board_slug' },
-    comments: { postId: 'post_id', principalId: 'principal_id', deletedAt: 'deleted_at' },
-    postEditHistory: {},
-    postStatuses: { id: 'id', isDefault: 'is_default' },
-    postActivity: {},
   }
 })
 
@@ -270,7 +290,11 @@ describe('post.permissions', () => {
       await softDeletePost(POST_ID, TEAM_ACTOR)
 
       expect(dispatchPostDeleted).toHaveBeenCalledWith(
-        expect.objectContaining({ principalId: TEAM_ACTOR.principalId }),
+        expect.objectContaining({
+          principalId: TEAM_ACTOR.principalId,
+          email: 'ada@example.com',
+          displayName: 'Ada Admin',
+        }),
         expect.objectContaining({ id: POST_ID, title: 'Test Post', boardSlug: 'feedback' })
       )
     })

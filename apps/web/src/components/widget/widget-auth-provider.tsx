@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import {
   setWidgetToken,
   clearWidgetToken,
@@ -18,16 +19,21 @@ import {
   readPersistedToken,
   clearPersistedToken,
 } from '@/lib/client/widget-auth'
-import { sendToHost } from '@/lib/client/widget-bridge'
-import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
+import { hostOriginIsOpaque, sendToHost } from '@/lib/client/widget-bridge'
+import {
+  frameHasHost,
+  frameParentIsSameOrigin,
+  setFrameHoldsPortalSession,
+} from '@/lib/client/widget-frame'
+import { startingSessionVersion, widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { authClient } from '@/lib/client/auth-client'
 import { resolveIdentifyAction, type SessionSource } from './identify-precedence'
 import type { WidgetMetadata, WidgetEventName, WidgetEventMap } from '@/lib/shared/widget/types'
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { htmlLangDir } from '@/lib/shared/document-locale'
 import { useIntlSetup } from '@/lib/client/hooks/use-intl-setup'
+import { useFormatDataLocale } from '@/lib/client/hooks/use-format-data-locale'
 import { onIntlError } from '@/lib/client/intl-error'
-import { createWidgetIdentifyTokenFn } from '@/lib/server/functions/widget'
 
 interface WidgetUser {
   id: string
@@ -39,14 +45,26 @@ interface WidgetUser {
 interface WidgetAuthContextValue {
   user: WidgetUser | null
   isIdentified: boolean
+  /**
+   * Whether the widget knows yet who this visitor is. False from mount until
+   * the portal session hydrates or the SDK's first `quackback:identify`
+   * (named, anonymous, or clear) has been handled — the SDK always sends one
+   * right after `quackback:ready`. While false, `isIdentified === false` means
+   * "not yet", not "anonymous"; identity-dependent chrome (the Tickets tab)
+   * should hold its initial state rather than commit to the anonymous shape.
+   */
+  identityResolved: boolean
   /** Whether verified identity is required (inline email capture disabled) */
   hmacRequired: boolean
+  /**
+   * Whether this identity may mint a portal one-time token. False for workspace
+   * teammates so "Go to portal" / "View on board" do not replace a dashboard login.
+   */
+  canPortalHandoff: boolean
   /** Ensures a session exists (identified or anonymous). Returns true if ready. */
   ensureSession: () => Promise<boolean>
   /** Ensures a session exists before performing a write action. Creates anonymous session if needed. */
   ensureSessionThen: (callback: () => void | Promise<void>) => Promise<void>
-  /** Identify by email (inline capture). Returns true on success. */
-  identifyWithEmail: (email: string, name?: string) => Promise<boolean>
   closeWidget: () => void
   /** Emit an event to the parent SDK via postMessage */
   emitEvent: <T extends WidgetEventName>(name: T, payload: WidgetEventMap[T]) => void
@@ -54,6 +72,9 @@ interface WidgetAuthContextValue {
   metadata: WidgetMetadata | null
   /** Increments when the session token changes — use in query keys to trigger refetch */
   sessionVersion: number
+  /** Latest sessionVersion, readable inside async handlers after ensureSession()
+   *  may have bumped it (the rendered `sessionVersion` closure would be stale). */
+  getSessionVersion: () => number
 }
 
 const WidgetAuthContext = createContext<WidgetAuthContextValue | null>(null)
@@ -65,38 +86,133 @@ export function useWidgetAuth(): WidgetAuthContextValue {
 }
 
 interface WidgetAuthProviderProps {
-  /** Portal user identity — if set, the widget displays their info */
+  /**
+   * Portal user identity — if set, the widget displays their info. Adopted
+   * once with `portalSessionToken`: a later null (the loader re-running on the
+   * client, where it never carries the portal session) leaves the adopted
+   * session and user in place.
+   */
   portalUser?: WidgetUser | null
-  /** Signed session cookie token extracted during SSR (available in cross-origin iframes) */
+  /**
+   * Signed portal session token, set by the server only for a same-origin
+   * frame navigation; the frame adopts it only when its parent page is on its
+   * own origin too.
+   */
   portalSessionToken?: string | null
   /** When true, inline email capture is disabled and the host app must sign users. */
   hmacRequired?: boolean
+  /** False when the same-origin portal cookie belongs to a workspace teammate. */
+  canPortalHandoff?: boolean
   /** Locale resolved on the server (Accept-Language header + ?locale=
    *  override). Deriving it from navigator at render time diverges from
    *  SSR and triggers React hydration error #418 — see issue #133. An SDK
-   *  postMessage (quackback:locale) still overrides it after mount. */
+   *  postMessage (quackback:locale) still changes it after mount, unless
+   *  the person chose a language. */
   initialLocale?: SupportedLocale
+  /** Catalog slice for `initialLocale`, loaded server-side in the widget
+   *  layout loader so the first render is translated without a client
+   *  catalog fetch. A runtime locale change still fetches the new catalog. */
+  initialMessages?: Record<string, string>
+  /** The host page's `locale` from the frame address, when it set one. The
+   *  language a person chose comes first; this one beats the browser's, and
+   *  is sent with an identify as the person's detected language. */
+  hostLocale?: string
+  /** The language the person signed in on this document chose, when the
+   *  server found one, so a later host `locale` does not replace it. */
+  chosenLocale?: string | null
   children: ReactNode
 }
 
+/**
+ * How long an embedded frame waits for its host's first identity before it
+ * treats the visitor as anonymous. The SDK sends one as soon as the frame is
+ * ready; a frame shown without the SDK (a settings preview) never gets one.
+ */
+export const IDENTITY_HANDSHAKE_TIMEOUT_MS = 1500
+
 export function WidgetAuthProvider({
-  portalUser,
-  portalSessionToken,
+  portalUser: portalUserProp,
+  portalSessionToken: portalSessionTokenProp,
   hmacRequired,
+  canPortalHandoff: canPortalHandoffFromPortal,
   initialLocale,
+  initialMessages,
+  hostLocale,
+  chosenLocale,
   children,
 }: WidgetAuthProviderProps) {
   const queryClient = useQueryClient()
-  const [user, setUser] = useState<WidgetUser | null>(null)
-  const [sessionVersion, setSessionVersion] = useState(0)
+  // The server hands over the portal session only for a same-origin
+  // navigation, which a navigation started inside the frame also is. The frame
+  // takes it only when its parent page is on its own origin (or it is the top
+  // page); otherwise it starts as for an anonymous visitor (widget-frame.ts).
+  const [frameMayHoldPortalSession] = useState(frameParentIsSameOrigin)
+  const portalSessionToken = frameMayHoldPortalSession ? portalSessionTokenProp : null
+  const portalUser = frameMayHoldPortalSession ? portalUserProp : null
+  // A portal session the page hands the widget is adopted before the first
+  // render, so every identity-keyed read starts on it, one version past the
+  // anonymous server-rendered baseline. Adopted in an effect after mount, each
+  // of those reads ran once without it and then again for the new version.
+  // Decided before any child renders, so the frame's server function calls
+  // know from the start whether they may carry cookies.
+  const [portalSessionAdopted] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const adopted = !!portalSessionToken
+    setFrameHoldsPortalSession(adopted)
+    if (adopted) setWidgetToken(portalSessionToken)
+    return adopted
+  })
+  const initialSessionVersion = startingSessionVersion(portalSessionAdopted)
+  const [user, setUserState] = useState<WidgetUser | null>(null)
+  const [canPortalHandoff, setCanPortalHandoff] = useState(canPortalHandoffFromPortal ?? true)
+  const [sessionVersion, setSessionVersion] = useState(initialSessionVersion)
+  const [identityResolved, setIdentityResolved] = useState(false)
   const isIdentified = user !== null
-  const sessionReadyRef = useRef(false)
-  const sessionSourceRef = useRef<SessionSource>(null)
+  // The current user for handlers registered once at mount, whose `user`
+  // closure would still be the initial null. Written with every change.
+  const userRef = useRef(user)
+  const setUser = useCallback((next: WidgetUser | null) => {
+    userRef.current = next
+    setUserState(next)
+  }, [])
+  const sessionReadyRef = useRef(portalSessionAdopted)
+  const sessionSourceRef = useRef<SessionSource>(portalSessionAdopted ? 'portal' : null)
+
+  // Durable device id from the host page (visitor analytics layer 2). Linked
+  // to the session's principal server-side; deduped per (device, token) so
+  // auth-state changes re-link at most once each.
+  const deviceIdRef = useRef<string | null>(null)
+  const lastDeviceLinkRef = useRef<string | null>(null)
+  const attemptDeviceLink = useCallback(() => {
+    const deviceId = deviceIdRef.current
+    const token = getWidgetToken()
+    if (!deviceId || !token) return
+    const linkKey = `${deviceId}:${token}`
+    if (lastDeviceLinkRef.current === linkKey) return
+    lastDeviceLinkRef.current = linkKey
+    void fetch('/api/widget/device', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ deviceId }),
+    }).catch(() => {})
+  }, [])
+  useEffect(() => {
+    attemptDeviceLink()
+  }, [attemptDeviceLink, user, sessionVersion])
 
   // i18n locale state — seeded from the SSR-resolved prop only, so the
   // first client render matches the server (see issue #133).
   const [locale, setLocale] = useState<SupportedLocale>(initialLocale ?? DEFAULT_LOCALE)
-  const messages = useIntlSetup(locale)
+  // The host page's locale, from the frame address or a later SDK message.
+  const hostLocaleRef = useRef<SupportedLocale | null>(
+    hostLocale ? normalizeLocale(hostLocale) : null
+  )
+  // The language the signed-in person chose, which comes before the host's.
+  const chosenLocaleRef = useRef<SupportedLocale | null>(
+    chosenLocale ? normalizeLocale(chosenLocale) : null
+  )
+  const messages = useIntlSetup(locale, initialMessages)
+  const formatLocale = useFormatDataLocale(locale)
 
   // The widget is its own iframe document, and its locale can change at runtime
   // (the `quackback:locale` postMessage below). Unlike the portal, the root
@@ -108,7 +224,8 @@ export function WidgetAuthProvider({
     document.documentElement.dir = dir
   }, [locale])
 
-  const sessionVersionRef = useRef(0)
+  const sessionVersionRef = useRef(initialSessionVersion)
+  const getSessionVersion = useCallback(() => sessionVersionRef.current, [])
   const storeToken = useCallback((token: string) => {
     setWidgetToken(token)
     sessionReadyRef.current = true
@@ -211,13 +328,27 @@ export function WidgetAuthProvider({
 
   /** Shared success path for both SDK identify and inline email capture */
   const applyIdentifyResult = useCallback(
-    (result: { sessionToken: string; user: WidgetUser; votedPostIds?: string[] }) => {
+    (result: {
+      sessionToken: string
+      user: WidgetUser
+      votedPostIds?: string[]
+      canPortalHandoff?: boolean
+      language?: string | null
+    }) => {
       storeToken(result.sessionToken)
+      // The person's own language comes before the host page's. A person
+      // with none gets the host's back, not whoever was signed in before.
+      const chosen = result.language ? normalizeLocale(result.language) : null
+      const previous = chosenLocaleRef.current
+      chosenLocaleRef.current = chosen
+      if (chosen) setLocale(chosen)
+      else if (previous && hostLocaleRef.current) setLocale(hostLocaleRef.current)
       // Any anonymous session was merged into this identified user server-side,
       // so drop its persisted token. Identified tokens are never persisted —
       // they're re-established via SDK identify / portal passthrough on load.
       clearPersistedToken()
       setUser(result.user)
+      setCanPortalHandoff(result.canPortalHandoff !== false)
       if (result.votedPostIds) {
         queryClient.setQueryData(
           widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current),
@@ -227,65 +358,45 @@ export function WidgetAuthProvider({
       sendToHost({ type: 'quackback:identify-result', success: true, user: result.user })
       sendToHost({ type: 'quackback:auth-change', user: result.user })
     },
-    [storeToken, queryClient]
+    [storeToken, queryClient, setUser]
   )
 
-  const identifyPromiseRef = useRef<Promise<boolean> | null>(null)
-  const identifyWithEmail = useCallback(
-    (email: string, name?: string): Promise<boolean> => {
-      if (identifyPromiseRef.current) return identifyPromiseRef.current
+  // NOTE: there is deliberately no inline email-capture identify. A verified
+  // session comes only from an ssoToken signed by the customer's backend (SDK
+  // identify / portal passthrough) — see GH issue #300. Anonymous visitors keep
+  // anonymous sessions; the future assistant collects contact info as lead data
+  // on the principal instead of minting user sessions.
 
-      const p = (async () => {
-        try {
-          if (hmacRequired) return false
-
-          const previousToken = getWidgetToken()
-          const { ssoToken } = await createWidgetIdentifyTokenFn({
-            data: { email, name: name || email.split('@')[0] },
-          })
-
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-          if (previousToken) {
-            headers.Authorization = `Bearer ${previousToken}`
-          }
-
-          const response = await fetch('/api/widget/identify', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(previousToken ? { ssoToken, previousToken } : { ssoToken }),
-          })
-          if (!response.ok) return false
-          applyIdentifyResult(await response.json())
-          return true
-        } catch {
-          return false
-        } finally {
-          identifyPromiseRef.current = null
-        }
-      })()
-      identifyPromiseRef.current = p
-      return p
-    },
-    [applyIdentifyResult, hmacRequired]
-  )
-
-  // If a portal session token was extracted during SSR, use it directly as the
-  // widget's Bearer token. This works in both same-origin AND cross-origin iframes
-  // because the token is extracted during the initial navigation (where SameSite=Lax
-  // cookies are available) and passed via loader data.
+  // If the loader passed a portal session token (only for an embedding page on
+  // the instance's own origin), use it directly as the widget's Bearer token.
   // SDK identify() calls via postMessage will override this if received.
   const portalHydratedRef = useRef(false)
   useEffect(() => {
-    if (!portalSessionToken || portalHydratedRef.current || sessionReadyRef.current) return
+    if (!portalSessionToken || portalHydratedRef.current) return
+    // A token known at mount was adopted before the first render (above); one
+    // that arrives later is adopted here, unless a session is already ready.
+    if (!portalSessionAdopted) {
+      if (sessionReadyRef.current) return
+      sessionSourceRef.current = 'portal'
+      setFrameHoldsPortalSession(true)
+      storeToken(portalSessionToken)
+    }
     portalHydratedRef.current = true
-    sessionSourceRef.current = 'portal'
-    storeToken(portalSessionToken)
     if (portalUser) {
       setUser(portalUser)
+      setCanPortalHandoff(canPortalHandoffFromPortal !== false)
       sendToHost({ type: 'quackback:identify-result', success: true, user: portalUser })
       sendToHost({ type: 'quackback:auth-change', user: portalUser })
     }
-  }, [portalSessionToken, portalUser, storeToken])
+    setIdentityResolved(true)
+  }, [
+    portalSessionToken,
+    portalSessionAdopted,
+    portalUser,
+    canPortalHandoffFromPortal,
+    storeToken,
+    setUser,
+  ])
 
   // Restore a persisted anonymous session on mount so a returning visitor's
   // conversation is visible immediately, without waiting for a write. Skipped
@@ -314,13 +425,38 @@ export function WidgetAuthProvider({
 
   const [widgetMetadata, setWidgetMetadata] = useState<WidgetMetadata | null>(null)
 
+  // A frame nobody will identify settles as anonymous: at once when it has no
+  // host at all, or once the handshake wait passes with no identity. An
+  // identify already on its way settles it instead, and a later one still
+  // applies as usual. A portal session settles it on its own (above).
+  const identifyReceivedRef = useRef(false)
   useEffect(() => {
-    async function handleIdentify(data: Record<string, unknown>) {
+    if (portalSessionToken) return
+    const settleAnonymous = () => {
+      if (!identifyReceivedRef.current) setIdentityResolved(true)
+    }
+    if (!frameHasHost()) {
+      settleAnonymous()
+      return
+    }
+    const timer = setTimeout(settleAnonymous, IDENTITY_HANDSHAKE_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [portalSessionToken])
+
+  // Counts identify messages from the host. Each one supersedes the last, so a
+  // round trip that settles after a newer identify or a logout is dropped
+  // instead of signing its user back in.
+  const identifyGenerationRef = useRef(0)
+
+  useEffect(() => {
+    async function handleIdentify(data: Record<string, unknown>, generation: number) {
+      const isCurrent = () => generation === identifyGenerationRef.current
       try {
         // Capture current token before the identify call — if it's an anonymous
         // session, the server will merge its activity into the newly identified user.
         const previousToken = getWidgetToken()
-        const payload = previousToken ? { ...data, previousToken } : data
+        const withLocale = hostLocaleRef.current ? { ...data, locale: hostLocaleRef.current } : data
+        const payload = previousToken ? { ...withLocale, previousToken } : withLocale
 
         // Send previousToken as Bearer header too — the server verifies ownership
         // by checking that the Bearer header matches the previousToken body field.
@@ -337,24 +473,64 @@ export function WidgetAuthProvider({
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({ error: { code: 'NETWORK_ERROR' } }))
-          sendToHost({
-            type: 'quackback:identify-result',
-            success: false,
-            error: err.error?.code || 'SERVER_ERROR',
-          })
+          if (!isCurrent()) return
+          failIdentify(err.error?.code || 'SERVER_ERROR')
           return
         }
 
-        applyIdentifyResult(await response.json())
+        const result = await response.json()
+        if (!isCurrent()) return
+        applyIdentifyResult(result)
       } catch {
-        sendToHost({ type: 'quackback:identify-result', success: false, error: 'NETWORK_ERROR' })
+        if (!isCurrent()) return
+        failIdentify('NETWORK_ERROR')
+      } finally {
+        // Resolved only once the round trip settles: between the message and
+        // the response `user` is still null, and consumers must not read that
+        // window as "this visitor is anonymous". A superseded round trip
+        // leaves that to the identify that replaced it.
+        if (isCurrent()) setIdentityResolved(true)
+      }
+    }
+
+    // The host asked for a person the frame could not sign in. Whoever was
+    // signed in before is no longer who the host says is there (the SDK now
+    // reports nobody), so the frame stops acting as them too.
+    function failIdentify(error: string) {
+      if (userRef.current !== null) {
+        dropSession()
+        setUser(null)
+        setCanPortalHandoff(true)
+        sendToHost({ type: 'quackback:auth-change', user: null })
+      }
+      sendToHost({ type: 'quackback:identify-result', success: false, error })
+    }
+
+    // Drop the current session and start a new session version, so every
+    // identity-keyed read refetches for whoever comes next.
+    function dropSession() {
+      clearWidgetToken()
+      sessionReadyRef.current = false
+      sessionSourceRef.current = null
+      sessionPromiseRef.current = null
+      sessionVersionRef.current += 1
+      setSessionVersion(sessionVersionRef.current)
+      // The signed-out person's language goes with them; the host's returns.
+      if (chosenLocaleRef.current) {
+        chosenLocaleRef.current = null
+        if (hostLocaleRef.current) setLocale(hostLocaleRef.current)
       }
     }
 
     async function handleAnonymousIdentify() {
+      // Anonymous on top of a signed-in person is a sign-out: what was fetched
+      // for them (their tickets, segment-gated entries) must not carry over.
+      if (userRef.current !== null) dropSession()
       // Don't eagerly create anonymous session — it will be created lazily
       // on first write action (vote, comment, post) via ensureSessionThen.
       setUser(null)
+      setCanPortalHandoff(true)
+      setIdentityResolved(true)
       sendToHost({ type: 'quackback:identify-result', success: true, user: null })
       sendToHost({ type: 'quackback:auth-change', user: null })
     }
@@ -372,11 +548,30 @@ export function WidgetAuthProvider({
 
       if (msg.type === 'quackback:locale' && typeof msg.data === 'string') {
         const normalized = normalizeLocale(msg.data)
-        if (normalized) setLocale(normalized)
+        if (normalized) {
+          hostLocaleRef.current = normalized
+          // A language the person chose stays; the host's applies otherwise.
+          if (!chosenLocaleRef.current) setLocale(normalized)
+        }
+        return
+      }
+
+      if (msg.type === 'quackback:device' && msg.data === null) {
+        // The host withdrew tracking consent: stop linking sessions to the device.
+        deviceIdRef.current = null
+        lastDeviceLinkRef.current = null
+        return
+      }
+
+      if (msg.type === 'quackback:device' && typeof msg.data === 'string' && msg.data) {
+        deviceIdRef.current = msg.data.slice(0, 128)
+        attemptDeviceLink()
         return
       }
 
       if (msg.type === 'quackback:identify') {
+        identifyReceivedRef.current = true
+        const generation = ++identifyGenerationRef.current
         const action = resolveIdentifyAction({
           identifyData: msg.data,
           hasPortalSession: !!portalSessionToken,
@@ -385,13 +580,10 @@ export function WidgetAuthProvider({
 
         switch (action) {
           case 'clear':
-            clearWidgetToken()
-            sessionReadyRef.current = false
-            sessionSourceRef.current = null
-            sessionPromiseRef.current = null
-            sessionVersionRef.current += 1
-            setSessionVersion(sessionVersionRef.current)
+            dropSession()
             setUser(null)
+            setCanPortalHandoff(true)
+            setIdentityResolved(true)
             sendToHost({ type: 'quackback:identify-result', success: true, user: null })
             sendToHost({ type: 'quackback:auth-change', user: null })
             break
@@ -399,13 +591,33 @@ export function WidgetAuthProvider({
             handleAnonymousIdentify()
             break
           case 'identify':
+            // A host on an opaque origin can never receive the identified
+            // user, so the identify is refused without touching the session.
+            if (hostOriginIsOpaque()) {
+              setIdentityResolved(true)
+              sendToHost({
+                type: 'quackback:identify-result',
+                success: false,
+                error: 'HOST_ORIGIN_UNKNOWN',
+              })
+              break
+            }
             sessionSourceRef.current = 'sdk'
-            handleIdentify(msg.data as Record<string, unknown>)
+            // Who the visitor is stays unknown until this round trip settles,
+            // even if the frame had already settled as anonymous while it
+            // waited for its host.
+            setIdentityResolved(false)
+            handleIdentify(msg.data as Record<string, unknown>, generation)
             break
           case 'skip':
             // Portal session takes precedence — ack without changing state
-            sendToHost({ type: 'quackback:identify-result', success: true, user: user ?? null })
-            sendToHost({ type: 'quackback:auth-change', user: user ?? null })
+            setIdentityResolved(true)
+            sendToHost({
+              type: 'quackback:identify-result',
+              success: true,
+              user: userRef.current,
+            })
+            sendToHost({ type: 'quackback:auth-change', user: userRef.current })
             break
         }
       }
@@ -415,42 +627,50 @@ export function WidgetAuthProvider({
     sendToHost({ type: 'quackback:ready' })
 
     return () => window.removeEventListener('message', handleMessage)
-  }, [storeToken, applyIdentifyResult])
+  }, [storeToken, applyIdentifyResult, setUser])
 
   const contextValue = useMemo(
     () => ({
       user,
       isIdentified,
+      identityResolved,
       hmacRequired: hmacRequired ?? false,
+      canPortalHandoff,
       ensureSession,
       ensureSessionThen,
-      identifyWithEmail,
       closeWidget,
       emitEvent,
       metadata: widgetMetadata,
       sessionVersion,
+      getSessionVersion,
     }),
     [
       user,
       isIdentified,
+      identityResolved,
+      canPortalHandoff,
       ensureSession,
       ensureSessionThen,
-      identifyWithEmail,
       closeWidget,
       emitEvent,
       widgetMetadata,
       sessionVersion,
+      getSessionVersion,
     ]
   )
 
   return (
     <IntlProvider
-      locale={locale}
+      locale={formatLocale}
       messages={messages}
       defaultLocale={DEFAULT_LOCALE}
       onError={onIntlError}
     >
-      <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      {/* Menus, selects and scroll areas read the widget's own direction,
+          which follows its locale after the document has loaded. */}
+      <DirectionProvider direction={htmlLangDir(locale).dir}>
+        <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      </DirectionProvider>
     </IntlProvider>
   )
 }

@@ -1,3 +1,4 @@
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import {
@@ -8,28 +9,13 @@ import {
   ArrowLeftIcon,
   PencilIcon,
 } from '@heroicons/react/24/outline'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar } from '@/components/ui/avatar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Badge } from '@/components/ui/badge'
-import { cn, getInitials } from '@/lib/shared/utils'
+import { cn } from '@/lib/shared/utils'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { TeamMember } from '@/lib/shared/types'
-
-/** Extract a user-friendly message from server errors (Zod validation returns raw JSON) */
-function parseErrorMessage(err: unknown, fallback: string): string {
-  if (!(err instanceof Error)) return fallback
-  const msg = err.message
-  // TanStack Start validation errors may be JSON arrays
-  try {
-    const parsed = JSON.parse(msg)
-    if (Array.isArray(parsed) && parsed[0]?.message) {
-      return parsed[0].message
-    }
-  } catch {
-    // not JSON, use as-is
-  }
-  return msg || fallback
-}
+import { errorText } from '@/lib/client/error-text'
 
 /** A user created or pre-populated inline */
 export interface NewAuthor {
@@ -40,7 +26,7 @@ export interface NewAuthor {
 
 interface AuthorSelectorProps {
   value: string
-  onChange: (principalId: string) => void
+  onChange: (principalId: string, source: 'select' | 'create') => void
   /** Display name when no member is selected */
   fallbackName?: string | null
   /** Pre-populated authors not in search results (e.g. external feedback authors). Shown with "New" badge. */
@@ -62,6 +48,7 @@ export function AuthorSelector({
   onEditUser,
   isCreating,
 }: AuthorSelectorProps) {
+  const intl = useOptionalIntl()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -85,9 +72,9 @@ export function AuthorSelector({
     return () => clearTimeout(timer)
   }, [search])
 
-  // Server-side member search (only when popover is open)
+  // Server-side people search (only when popover is open)
   const { data: searchResults = [] } = useQuery({
-    ...adminQueries.searchMembers({ search: debouncedSearch || undefined, limit: 20 }),
+    ...adminQueries.searchPeople({ search: debouncedSearch || undefined, limit: 20 }),
     placeholderData: keepPreviousData, // Keep previous results visible while loading new search
     enabled: open,
   })
@@ -155,7 +142,10 @@ export function AuthorSelector({
     selectedFromResults?.name ||
     selectedFromResults?.email ||
     fallbackName ||
-    'Select author'
+    intl.formatMessage({
+      id: 'admin.shell.authorSelector.selectAuthor',
+      defaultMessage: 'Select author',
+    })
   const selectedMember = allMembers.find((m) => m.id === value)
   const isNew = createdIds.has(value)
 
@@ -168,7 +158,12 @@ export function AuthorSelector({
     if (!onCreateUser || !newName.trim()) return
     const trimmedEmail = newEmail.trim()
     if (trimmedEmail && !validateEmail(trimmedEmail)) {
-      setFormError('Invalid email address')
+      setFormError(
+        intl.formatMessage({
+          id: 'admin.shell.authorSelector.invalidEmail',
+          defaultMessage: 'Invalid email address',
+        })
+      )
       return
     }
     setFormError(null)
@@ -179,10 +174,18 @@ export function AuthorSelector({
       })
       setCreatedIds((prev) => new Set(prev).add(result.principalId))
       setLocalUsers((prev) => [...prev, result])
-      onChange(result.principalId)
+      onChange(result.principalId, 'create')
       setOpen(false)
     } catch (err) {
-      setFormError(parseErrorMessage(err, 'Failed to create user'))
+      setFormError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.shell.authorSelector.createFailed',
+            defaultMessage: 'Failed to create user',
+          })
+        )
+      )
     }
   }
 
@@ -190,7 +193,12 @@ export function AuthorSelector({
     if (!onEditUser || !editingPrincipalId || !newName.trim()) return
     const trimmedEmail = newEmail.trim()
     if (trimmedEmail && !validateEmail(trimmedEmail)) {
-      setFormError('Invalid email address')
+      setFormError(
+        intl.formatMessage({
+          id: 'admin.shell.authorSelector.invalidEmail',
+          defaultMessage: 'Invalid email address',
+        })
+      )
       return
     }
     setFormError(null)
@@ -204,7 +212,15 @@ export function AuthorSelector({
       setMode('list')
       setEditingPrincipalId(null)
     } catch (err) {
-      setFormError(parseErrorMessage(err, 'Failed to update user'))
+      setFormError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.shell.authorSelector.updateFailed',
+            defaultMessage: 'Failed to update user',
+          })
+        )
+      )
     }
   }
 
@@ -216,16 +232,43 @@ export function AuthorSelector({
     setMode('edit')
   }
 
-  const handleFormSubmit = mode === 'edit' ? handleEdit : handleCreate
-  const formTitle = mode === 'edit' ? 'Edit user' : 'New user'
+  // Enter in either field bypasses the disabled button. Claim the save
+  // immediately, before the mutation can render its pending state.
+  const saving = useRef(false)
+  const handleFormSubmit = async () => {
+    if (saving.current || isCreating) return
+    saving.current = true
+    try {
+      if (mode === 'edit') await handleEdit()
+      else await handleCreate()
+    } finally {
+      saving.current = false
+    }
+  }
+  const formTitle =
+    mode === 'edit'
+      ? intl.formatMessage({
+          id: 'admin.shell.authorSelector.editUser',
+          defaultMessage: 'Edit user',
+        })
+      : intl.formatMessage({ id: 'admin.shell.authorSelector.newUser', defaultMessage: 'New user' })
   const formButton =
     mode === 'edit'
       ? isCreating
-        ? 'Saving...'
-        : 'Save'
+        ? intl.formatMessage({
+            id: 'admin.shell.authorSelector.saving',
+            defaultMessage: 'Saving...',
+          })
+        : intl.formatMessage({ id: 'admin.shell.authorSelector.save', defaultMessage: 'Save' })
       : isCreating
-        ? 'Creating...'
-        : 'Create & select'
+        ? intl.formatMessage({
+            id: 'admin.shell.authorSelector.creating',
+            defaultMessage: 'Creating...',
+          })
+        : intl.formatMessage({
+            id: 'admin.shell.authorSelector.createAndSelect',
+            defaultMessage: 'Create & select',
+          })
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -233,27 +276,30 @@ export function AuthorSelector({
         <button
           type="button"
           className={cn(
-            'w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left',
+            'w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-start',
             'border border-border/50 hover:border-border hover:bg-muted/40',
-            'transition-all duration-150 text-xs'
+            'transition-all duration-150 text-[13px]'
           )}
         >
-          <Avatar className="h-5 w-5 shrink-0">
-            {selectedMember?.image && (
-              <AvatarImage src={selectedMember.image} alt={displayName || ''} />
-            )}
-            <AvatarFallback className="text-[9px]">{getInitials(displayName)}</AvatarFallback>
-          </Avatar>
+          <Avatar
+            className="h-5 w-5 shrink-0"
+            src={selectedMember?.image}
+            name={displayName}
+            fallbackClassName="text-xs"
+          />
           <span className="truncate font-medium text-foreground">{displayName}</span>
           {isNew && (
             <Badge
               variant="outline"
-              className="text-[10px] px-1.5 py-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30 shrink-0"
+              className="text-[11px] px-1.5 py-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30 shrink-0"
             >
-              New
+              {intl.formatMessage({
+                id: 'admin.shell.authorSelector.newBadge',
+                defaultMessage: 'New',
+              })}
             </Badge>
           )}
-          <ChevronUpDownIcon className="h-3.5 w-3.5 text-muted-foreground/60 ml-auto shrink-0" />
+          <ChevronUpDownIcon className="h-3.5 w-3.5 text-muted-foreground/60 ms-auto shrink-0" />
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-0" align="start" sideOffset={4}>
@@ -266,8 +312,11 @@ export function AuthorSelector({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search members..."
-                className="flex-1 text-xs bg-transparent border-0 outline-none placeholder:text-muted-foreground/50"
+                placeholder={intl.formatMessage({
+                  id: 'admin.shell.authorSelector.searchPlaceholder',
+                  defaultMessage: 'Search members...',
+                })}
+                className="flex-1 text-[13px] bg-transparent border-0 outline-none placeholder:text-muted-foreground/50"
               />
             </div>
             <div
@@ -276,7 +325,10 @@ export function AuthorSelector({
             >
               {allMembers.length === 0 ? (
                 <p className="text-xs text-muted-foreground/60 text-center py-4">
-                  No members found
+                  {intl.formatMessage({
+                    id: 'admin.shell.authorSelector.noMembers',
+                    defaultMessage: 'No members found',
+                  })}
                 </p>
               ) : (
                 allMembers.map((member) => {
@@ -287,7 +339,7 @@ export function AuthorSelector({
                       key={member.id}
                       className={cn(
                         'flex items-center gap-2 px-2 py-1.5 rounded-md',
-                        'text-xs transition-colors duration-100',
+                        'text-[13px] transition-colors duration-100',
                         isSelected
                           ? 'bg-primary/10 text-foreground'
                           : 'text-foreground/80 hover:bg-muted/60'
@@ -296,28 +348,33 @@ export function AuthorSelector({
                       <button
                         type="button"
                         onClick={() => {
-                          onChange(member.id)
+                          onChange(member.id, 'select')
                           setOpen(false)
                         }}
-                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                        className="flex items-center gap-2 min-w-0 flex-1 text-start"
                       >
-                        <Avatar className="h-5 w-5 shrink-0">
-                          {member.image && (
-                            <AvatarImage src={member.image} alt={member.name || ''} />
-                          )}
-                          <AvatarFallback className="text-[9px]">
-                            {getInitials(member.name)}
-                          </AvatarFallback>
-                        </Avatar>
+                        <Avatar
+                          className="h-5 w-5 shrink-0"
+                          src={member.image}
+                          name={member.name}
+                          fallbackClassName="text-xs"
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="font-medium truncate flex items-center gap-1.5">
-                            {member.name || 'Unnamed'}
+                            {member.name ||
+                              intl.formatMessage({
+                                id: 'admin.shell.authorSelector.unnamed',
+                                defaultMessage: 'Unnamed',
+                              })}
                             {memberIsNew && (
                               <Badge
                                 variant="outline"
-                                className="text-[9px] px-1 py-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                                className="text-xs px-1 py-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
                               >
-                                New
+                                {intl.formatMessage({
+                                  id: 'admin.shell.authorSelector.newBadge',
+                                  defaultMessage: 'New',
+                                })}
                               </Badge>
                             )}
                           </div>
@@ -334,7 +391,10 @@ export function AuthorSelector({
                             startEdit(member)
                           }}
                           className="shrink-0 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
-                          title="Edit user"
+                          title={intl.formatMessage({
+                            id: 'admin.shell.authorSelector.editUser',
+                            defaultMessage: 'Edit user',
+                          })}
                         >
                           <PencilIcon className="h-3.5 w-3.5" />
                         </button>
@@ -351,10 +411,13 @@ export function AuthorSelector({
                 <button
                   type="button"
                   onClick={() => setMode('create')}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-start text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
                 >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  Create new user
+                  <PlusIcon className="size-4" />
+                  {intl.formatMessage({
+                    id: 'admin.shell.authorSelector.createNew',
+                    defaultMessage: 'Create new user',
+                  })}
                 </button>
               </div>
             )}
@@ -371,7 +434,7 @@ export function AuthorSelector({
                 }}
                 className="text-muted-foreground hover:text-foreground transition-colors"
               >
-                <ArrowLeftIcon className="h-3.5 w-3.5" />
+                <ArrowLeftIcon className="rtl:-scale-x-100 h-3.5 w-3.5" />
               </button>
               <span className="text-xs font-medium">{formTitle}</span>
             </div>
@@ -381,7 +444,10 @@ export function AuthorSelector({
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Name"
+                placeholder={intl.formatMessage({
+                  id: 'admin.shell.authorSelector.namePlaceholder',
+                  defaultMessage: 'Name',
+                })}
                 className="w-full text-xs px-2.5 py-1.5 rounded-md border border-border/50 bg-transparent outline-none placeholder:text-muted-foreground/50 focus:border-border"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -394,7 +460,10 @@ export function AuthorSelector({
                 type="email"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="Email (optional)"
+                placeholder={intl.formatMessage({
+                  id: 'admin.shell.authorSelector.emailPlaceholder',
+                  defaultMessage: 'Email (optional)',
+                })}
                 className="w-full text-xs px-2.5 py-1.5 rounded-md border border-border/50 bg-transparent outline-none placeholder:text-muted-foreground/50 focus:border-border"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

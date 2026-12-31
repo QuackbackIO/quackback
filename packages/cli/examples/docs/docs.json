@@ -1,0 +1,6 @@
+{
+  "name": "Example product",
+  "navigation": {
+    "groups": [{ "group": "Getting started", "pages": ["welcome", "filters"] }]
+  }
+}

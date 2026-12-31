@@ -18,13 +18,13 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
-import type { SsoRecoveryCodeId } from '@quackback/ids'
+import type { UserId, SsoRecoveryCodeId } from '@quackback/ids'
 import { and, db, eq, isNull, sql, ssoRecoveryCode, user } from '@/lib/server/db'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { hashRecoveryCode, verifyRecoveryCode } from '@/lib/server/auth/recovery-codes'
 import { mintMagicLinkUrl } from '@/lib/server/auth/magic-link-mint'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
-import { bucketRetryAfter, incrementBucket } from '@/lib/server/utils/redis-rate-bucket'
+import { bucketRetryAfter, incrementBucket } from '@/lib/server/utils/rate-bucket'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 
@@ -41,7 +41,7 @@ type ConsumeResult = { ok: true; redirectUrl: string } | { ok: false; error: str
  * 5 attempts per 5 minutes per (ip, email). Both success and failure
  * count toward the cap, matching GitHub / Linear practice. Combined
  * with the 60-bit recovery-code entropy this makes blind brute-force
- * impractical. Fail-open on Redis errors via the shared bucket
+ * impractical. Fail-open on store errors via the shared bucket
  * primitive.
  */
 const RECOVERY_ATTEMPT_LIMIT = 5
@@ -123,10 +123,18 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
       return { ok: false, error: 'invalid_credentials' }
     }
 
-    const activeCodes = await db.query.ssoRecoveryCode.findMany({
-      where: and(eq(ssoRecoveryCode.userId, userRow.id), isNull(ssoRecoveryCode.usedAt)),
-      columns: { id: true, codeHash: true },
-    })
+    // Codes work only while their holder manages sign-in. A person removed or
+    // demoted keeps no codes: they are deleted then, and refused here in case
+    // the role moved some other way. Read as "no active codes", so the answer
+    // and the work below are those of a wrong code.
+    const { isRecoveryCodeHolder } = await import('@/lib/server/auth/recovery-codes-status')
+    const holder = await isRecoveryCodeHolder(userRow.id as UserId)
+    const activeCodes = holder
+      ? await db.query.ssoRecoveryCode.findMany({
+          where: and(eq(ssoRecoveryCode.userId, userRow.id), isNull(ssoRecoveryCode.usedAt)),
+          columns: { id: true, codeHash: true },
+        })
+      : []
 
     let matchedId: string | null = null
     for (const row of activeCodes) {
@@ -149,7 +157,7 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
         outcome: 'failure',
         actor: { userId: userRow.id, email: userRow.email },
         headers,
-        metadata: { method: 'recovery_code', reason: 'invalid_code' },
+        metadata: { method: 'recovery_code', reason: holder ? 'invalid_code' : 'not_a_holder' },
       })
       return { ok: false, error: 'invalid_credentials' }
     }
@@ -167,6 +175,9 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
       // `?callbackUrl=` query survives on a failed verify (joined with `&`).
       errorCallbackPath: '/auth/login?callbackUrl=/admin',
       portalUrl: config.baseUrl,
+      // Marked so the link verifies for an address at a domain that requires
+      // SSO, which is the case recovery codes exist for.
+      purpose: 'recovery',
     })
 
     await recordAuditEvent({
@@ -182,7 +193,7 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
     // are logged inside sendRecoveryCodeUsedEmail's error path; the
     // user still sees the audit row server-side.
     void sendRecoveryCodeAlert({
-      email: userRow.email ?? data.email,
+      userId: userRow.id as UserId,
       headers,
       occurredAt: new Date(),
     })
@@ -190,8 +201,16 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
     return { ok: true, redirectUrl }
   })
 
+/**
+ * Account class. Keyed on the user id rather than an address.
+ *
+ * The previous `userRow.email ?? data.email` fallback was unreachable — the row
+ * was found BY that address — but it was still raw request input standing in as
+ * a security recipient, which is the exact shape this module exists to make
+ * impossible. Removed rather than left as a comment saying it is fine.
+ */
 async function sendRecoveryCodeAlert(opts: {
-  email: string
+  userId: UserId
   headers: Headers
   occurredAt: Date
 }): Promise<void> {
@@ -199,12 +218,21 @@ async function sendRecoveryCodeAlert(opts: {
     const { sendRecoveryCodeUsedEmail, isEmailConfigured } = await import('@quackback/email')
     if (!isEmailConfigured()) return
 
-    const { getTenantSettings } = await import('@/lib/server/domains/settings/settings.service')
-    const tenant = await getTenantSettings()
+    const { resolveAccountRecipient } = await import('@/lib/server/email/recipient')
+    const to = await resolveAccountRecipient(opts.userId)
+    if (!to) {
+      log.warn({ user_id: opts.userId }, 'recovery-code alert skipped: no deliverable address')
+      return
+    }
 
+    const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
+    const workspace = await getWorkspaceSettings()
+
+    const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
     await sendRecoveryCodeUsedEmail({
-      to: opts.email,
-      workspaceName: tenant?.settings?.name,
+      to,
+      i18n: await recipientEmailLocale({ userId: opts.userId }, { skipDetected: true }),
+      workspaceName: workspace?.settings?.name,
       ipAddress: getClientIp(opts.headers) || null,
       userAgent: opts.headers.get('user-agent'),
       occurredAt: opts.occurredAt.toUTCString(),

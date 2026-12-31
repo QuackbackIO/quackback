@@ -1,12 +1,14 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useMemo, useState } from 'react'
 import { Cog6ToothIcon, LockClosedIcon, MagnifyingGlassIcon } from '@heroicons/react/24/solid'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { Badge } from '@/components/ui/badge'
+import { StateBadge } from '@/components/shared/state-badge'
 import { AUTH_PROVIDER_ICON_MAP } from '@/components/icons/social-provider-icons'
 import { AUTH_PROVIDERS } from '@/lib/shared/auth-providers'
 import { cn } from '@/lib/shared/utils'
+import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
 type AuthProvider = (typeof AUTH_PROVIDERS)[number]
 type AuthProviderId = AuthProvider['id']
@@ -34,6 +36,7 @@ export function OAuthProviderGrid({
   onToggle,
   onConfigure,
 }: OAuthProviderGridProps) {
+  const intl = useIntl()
   const [search, setSearch] = useState('')
 
   // Sort providers: configured first, then alphabetical; filter by search.
@@ -52,13 +55,16 @@ export function OAuthProviderGrid({
 
   return (
     <div>
-      <div className="relative mb-3 ml-auto w-48">
-        <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative mb-3 ms-auto w-48">
+        <MagnifyingGlassIcon className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="Filter providers..."
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.workspace.oauthProviderGrid.filterProviders',
+            defaultMessage: 'Filter providers…',
+          })}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-8 pl-8 text-sm"
+          className="h-8 ps-8 text-sm"
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -72,7 +78,7 @@ export function OAuthProviderGrid({
             <div
               className={cn(
                 'flex h-8 w-8 items-center justify-center rounded-lg shrink-0',
-                isConfigured ? provider.iconBg : provider.iconBg + ' opacity-60'
+                provider.iconBg
               )}
             >
               {IconComponent ? (
@@ -88,22 +94,19 @@ export function OAuthProviderGrid({
               <button
                 key={provider.id}
                 type="button"
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.oauthProviderGrid.configure',
+                    defaultMessage: 'Configure {provider}',
+                  },
+                  { provider: provider.name }
+                )}
                 onClick={() => onConfigure(provider)}
-                className="group flex items-center gap-3 rounded-lg border border-dashed border-border/40 bg-muted/10 p-3 text-left transition-all hover:border-border/60 disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 text-start transition-colors hover:bg-muted/40"
               >
                 {icon}
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-muted-foreground">{provider.name}</p>
-                  <div className="mt-0.5">
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] px-1.5 py-0 text-muted-foreground/60 border-border/40"
-                    >
-                      Not configured
-                    </Badge>
-                  </div>
-                </div>
-                <Cog6ToothIcon className="h-4 w-4 text-muted-foreground/30 group-hover:text-muted-foreground transition-colors shrink-0" />
+                <p className="min-w-0 flex-1 truncate text-sm font-medium">{provider.name}</p>
+                <Cog6ToothIcon className="h-4 w-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground" />
               </button>
             )
           }
@@ -117,14 +120,7 @@ export function OAuthProviderGrid({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-foreground">{provider.name}</p>
-                  {isEnabled && (
-                    <Badge
-                      variant="outline"
-                      className="border-green-500/30 text-green-600 text-[10px] px-1.5 py-0"
-                    >
-                      Enabled
-                    </Badge>
-                  )}
+                  {isEnabled && <StateBadge state="on" />}
                   {lastMethod && (
                     <TooltipProvider>
                       <Tooltip>
@@ -132,7 +128,12 @@ export function OAuthProviderGrid({
                           <LockClosedIcon className="h-3.5 w-3.5 text-muted-foreground" />
                         </TooltipTrigger>
                         <TooltipContent>
-                          <p>At least one sign-in method must stay enabled.</p>
+                          <p>
+                            <FormattedMessage
+                              id="admin.settings.workspace.oauthProviderGrid.atLeastOneSign"
+                              defaultMessage="At least one sign-in method must stay enabled."
+                            />
+                          </p>
                         </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
@@ -141,9 +142,12 @@ export function OAuthProviderGrid({
                 <button
                   type="button"
                   onClick={() => onConfigure(provider)}
-                  className="text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:no-underline"
+                  className={`${INLINE_LINK} text-xs disabled:cursor-not-allowed`}
                 >
-                  Update credentials
+                  <FormattedMessage
+                    id="admin.settings.workspace.oauthProviderGrid.updateCredentials"
+                    defaultMessage="Update credentials"
+                  />
                 </button>
               </div>
               <Switch
@@ -159,7 +163,11 @@ export function OAuthProviderGrid({
       </div>
       {filteredProviders.length === 0 && search.trim() && (
         <p className="text-sm text-muted-foreground text-center py-8">
-          No providers matching &ldquo;{search}&rdquo;
+          <FormattedMessage
+            id="admin.settings.workspace.oauthProviderGrid.noMatches"
+            defaultMessage={'No providers matching “{search}”'}
+            values={{ search }}
+          />
         </p>
       )}
     </div>

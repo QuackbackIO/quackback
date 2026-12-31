@@ -1,4 +1,6 @@
-import { useState, useEffect, useMemo } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { M } from './category-form-dialog-messages'
+import { Suspense, useState, useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Dialog,
@@ -20,8 +22,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { CategoryIcon, ICON_LOOKUP, ALL_ICON_KEYS } from '@/components/help-center/category-icon'
+import {
+  CategoryIcon,
+  loadCategoryIconMap,
+  useCategoryIconMap,
+} from '@/components/help-center/category-icon'
+import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
 import { cn } from '@/lib/shared/utils'
+import { listSegmentsFn } from '@/lib/server/functions/admin'
 import { useCreateCategory, useUpdateCategory } from '@/lib/client/mutations/help-center'
 import { helpCenterQueries } from '@/lib/client/queries/help-center'
 import {
@@ -30,7 +38,8 @@ import {
   getCategoryDepth,
   getSubtreeMaxDepth,
 } from '@/lib/shared/help-center-tree'
-import type { HelpCenterCategoryId } from '@quackback/ids'
+import { CategoryTranslationsSection } from './category-translations-section'
+import type { KbCategoryId } from '@quackback/ids'
 
 const DEFAULT_ICON = 'FolderIcon'
 
@@ -42,19 +51,57 @@ function iconLabel(key: string): string {
     .toLowerCase()
 }
 
+/** The picker's grid over the full icon set (loaded on demand), filtered by the search text. */
+function IconPickerGrid({
+  search,
+  selected,
+  onSelect,
+}: {
+  search: string
+  selected: string
+  onSelect: (key: string) => void
+}) {
+  const iconMap = useCategoryIconMap()
+  const keys = useMemo(() => {
+    const all = Object.keys(iconMap)
+    const q = search.toLowerCase().trim()
+    if (!q) return all
+    return all.filter((k) => iconLabel(k).includes(q))
+  }, [iconMap, search])
+
+  return keys.map((key) => {
+    const Icon = iconMap[key]
+    return (
+      <button
+        key={key}
+        type="button"
+        title={iconLabel(key)}
+        className={cn(
+          'h-8 w-8 rounded-md flex items-center justify-center hover:bg-muted transition-colors',
+          selected === key && 'bg-primary/15 ring-1 ring-inset ring-primary/30'
+        )}
+        onClick={() => onSelect(key)}
+      >
+        <Icon className="w-4 h-4" />
+      </button>
+    )
+  })
+}
+
 interface CategoryFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialValues?: {
-    id: HelpCenterCategoryId
+    id: KbCategoryId
     name: string
     description: string | null
     icon: string | null
     isPublic: boolean
-    parentId: HelpCenterCategoryId | null
+    segmentIds: string[]
+    parentId: KbCategoryId | null
   }
   /** Pre-selected parent when creating a new category (ignored if initialValues is set). */
-  defaultParentId?: HelpCenterCategoryId | null
+  defaultParentId?: KbCategoryId | null
   onCreated?: (categoryId: string) => void
 }
 
@@ -65,6 +112,7 @@ export function CategoryFormDialog({
   defaultParentId,
   onCreated,
 }: CategoryFormDialogProps) {
+  const intl = useIntl()
   const isEdit = !!initialValues
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
@@ -73,19 +121,31 @@ export function CategoryFormDialog({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [isPublic, setIsPublic] = useState(true)
-  const [parentId, setParentId] = useState<HelpCenterCategoryId | null>(null)
+  const [segmentIds, setSegmentIds] = useState<string[]>([])
+  const [parentId, setParentId] = useState<KbCategoryId | null>(null)
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const [iconSearch, setIconSearch] = useState('')
 
   useEffect(() => {
     if (open) {
+      // Fetch the picker's icon set now so it is ready when the picker opens.
+      loadCategoryIconMap().catch(() => {})
       setIcon(initialValues?.icon || DEFAULT_ICON)
       setName(initialValues?.name || '')
       setDescription(initialValues?.description || '')
       setIsPublic(initialValues?.isPublic ?? true)
+      setSegmentIds(initialValues?.segmentIds ?? [])
       setParentId(initialValues?.parentId ?? defaultParentId ?? null)
     }
   }, [open, initialValues, defaultParentId])
+
+  const segmentsQuery = useQuery({
+    queryKey: ['admin', 'segments'] as const,
+    queryFn: () => listSegmentsFn(),
+    staleTime: 60_000,
+    enabled: open,
+  })
+  const segments = (segmentsQuery.data ?? []).map((s) => ({ id: s.id, name: s.name }))
 
   const { data: allCategories = [] } = useQuery({
     ...helpCenterQueries.categories(),
@@ -117,16 +177,13 @@ export function CategoryFormDialog({
     })
   }, [allCategories, initialValues?.id])
 
-  const filteredIcons = useMemo(() => {
-    const q = iconSearch.toLowerCase().trim()
-    if (!q) return ALL_ICON_KEYS
-    return ALL_ICON_KEYS.filter((k) => iconLabel(k).includes(q))
-  }, [iconSearch])
-
   const isPending = createCategory.isPending || updateCategory.isPending
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // This dialog portals out of the article form, but React still bubbles the
+    // submit through the component tree to that outer form.
+    e.stopPropagation()
     const trimmedName = name.trim()
     const trimmedDesc = description.trim()
     if (!trimmedName) return
@@ -138,6 +195,7 @@ export function CategoryFormDialog({
         description: trimmedDesc || null,
         icon,
         isPublic,
+        segmentIds: isPublic ? segmentIds : [],
         parentId,
       })
     } else {
@@ -146,6 +204,7 @@ export function CategoryFormDialog({
         description: trimmedDesc || undefined,
         icon,
         isPublic,
+        segmentIds: isPublic ? segmentIds : [],
         parentId,
       })
       onCreated?.(result.id)
@@ -157,15 +216,21 @@ export function CategoryFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit category' : 'New category'}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? intl.formatMessage(M.editCategory) : intl.formatMessage(M.newCategory)}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit ? 'Update category details.' : 'Create a new help center category.'}
+            {isEdit
+              ? intl.formatMessage(M.updateCategoryDetails)
+              : intl.formatMessage(M.createANewHelp)}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="category-name">Name</Label>
+            <Label htmlFor="category-name">
+              <FormattedMessage {...M.name} />
+            </Label>
             <div className="flex items-center gap-2">
               <Popover
                 open={iconPickerOpen}
@@ -184,33 +249,23 @@ export function CategoryFormDialog({
                 </PopoverTrigger>
                 <PopoverContent className="w-72 p-2" align="start">
                   <Input
-                    placeholder="Search icons…"
+                    placeholder={intl.formatMessage(M.searchIcons)}
                     value={iconSearch}
                     onChange={(e) => setIconSearch(e.target.value)}
                     className="mb-2 h-8 text-sm"
                   />
                   <div className="grid grid-cols-8 gap-1 max-h-[288px] overflow-y-auto">
-                    {filteredIcons.map((key) => {
-                      const Icon = ICON_LOOKUP[key]
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          title={iconLabel(key)}
-                          className={cn(
-                            'h-8 w-8 rounded-md flex items-center justify-center hover:bg-muted transition-colors',
-                            icon === key && 'bg-primary/15 ring-1 ring-inset ring-primary/30'
-                          )}
-                          onClick={() => {
-                            setIcon(key)
-                            setIconPickerOpen(false)
-                            setIconSearch('')
-                          }}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </button>
-                      )
-                    })}
+                    <Suspense fallback={<div className="col-span-8 h-[288px]" />}>
+                      <IconPickerGrid
+                        search={iconSearch}
+                        selected={icon}
+                        onSelect={(key) => {
+                          setIcon(key)
+                          setIconPickerOpen(false)
+                          setIconSearch('')
+                        }}
+                      />
+                    </Suspense>
                   </div>
                 </PopoverContent>
               </Popover>
@@ -218,7 +273,7 @@ export function CategoryFormDialog({
                 id="category-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Getting Started"
+                placeholder={intl.formatMessage(M.eGGettingStarted)}
                 required
                 className="flex-1"
               />
@@ -226,57 +281,101 @@ export function CategoryFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-description">Description</Label>
+            <Label htmlFor="category-description">
+              <FormattedMessage {...M.description} />
+            </Label>
             <Input
               id="category-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional short description"
+              placeholder={intl.formatMessage(M.optionalShortDescription)}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-parent">Parent category</Label>
+            <Label htmlFor="category-parent">
+              <FormattedMessage {...M.parentCategory} />
+            </Label>
             <Select
               value={parentId ?? '__none__'}
               onValueChange={(value) =>
-                setParentId(value === '__none__' ? null : (value as HelpCenterCategoryId))
+                setParentId(value === '__none__' ? null : (value as KbCategoryId))
               }
             >
               <SelectTrigger id="category-parent">
-                <SelectValue placeholder="No parent (top-level)" />
+                <SelectValue placeholder={intl.formatMessage(M.noParentTopLevel)} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">No parent (top-level)</SelectItem>
+                <SelectItem value="__none__">
+                  <FormattedMessage {...M.noParentTopLevel2} />
+                </SelectItem>
                 {eligibleParents.map((cat) => (
                   <SelectItem key={cat.id} value={cat.id}>
                     <span className="flex items-center gap-1.5">
                       <CategoryIcon icon={cat.icon} className="w-4 h-4 shrink-0" />
-                      {cat.name}
+                      <span dir="auto">{cat.name}</span>
                     </span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Maximum depth is {MAX_CATEGORY_DEPTH} levels. Parents that would exceed it are hidden.
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.maxDepth"
+                defaultMessage={
+                  'Maximum depth is {levels} levels. Parents that would exceed it are hidden.'
+                }
+                values={{ levels: MAX_CATEGORY_DEPTH }}
+              />
             </p>
           </div>
 
           <div className="flex items-center justify-between">
             <div>
-              <Label>Public</Label>
-              <p className="text-xs text-muted-foreground">Visible on your public help center</p>
+              <Label>
+                <FormattedMessage {...M.public} />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage {...M.visibleOnYourPublic} />
+              </p>
             </div>
             <Switch checked={isPublic} onCheckedChange={setIsPublic} />
           </div>
 
+          {isPublic && segments.length > 0 && (
+            <div className="space-y-2">
+              <Label>
+                <FormattedMessage {...M.restrictToSegments} />{' '}
+                <span className="text-muted-foreground font-normal">
+                  <FormattedMessage {...M.optional} />
+                </span>
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage {...M.leaveEmptyToShow} />
+              </p>
+              <SegmentMultiSelect
+                segments={segments}
+                value={segmentIds}
+                onChange={setSegmentIds}
+                ariaLabel={intl.formatMessage(M.segmentGate)}
+              />
+            </div>
+          )}
+
+          {isEdit && <CategoryTranslationsSection categoryId={initialValues.id} />}
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage {...M.cancel} />
             </Button>
             <Button type="submit" disabled={isPending || !name.trim()}>
-              {isPending ? (isEdit ? 'Saving...' : 'Creating...') : isEdit ? 'Save' : 'Create'}
+              {isPending
+                ? isEdit
+                  ? intl.formatMessage(M.saving)
+                  : intl.formatMessage(M.creating)
+                : isEdit
+                  ? intl.formatMessage(M.save)
+                  : intl.formatMessage(M.create)}
             </Button>
           </DialogFooter>
         </form>

@@ -4,7 +4,8 @@
  * Types for portal user management operations.
  */
 
-import type { PrincipalId, StatusId, SegmentId } from '@quackback/ids'
+import type { PrincipalId, PostStatusId, SegmentId } from '@quackback/ids'
+import type { SupportedLocale } from '@/lib/shared/i18n'
 
 // ============================================
 // Segment summary (embedded in user records)
@@ -37,6 +38,36 @@ export interface PortalUserListItem {
   segments: UserSegmentSummary[]
   /** Raw metadata JSON string — parsed at the route layer into `attributes` */
   metadata: string | null
+  /** Lead = engaged anonymous principal (type='anonymous'); see lifecycle doc. */
+  isLead: boolean
+  /** Email a lead volunteered mid-conversation (unverified, self-asserted). */
+  contactEmail: string | null
+  /** Freshest activity signal: session touch or device beacon; null = none. */
+  lastSeenAt: Date | null
+  /** ISO-3166-1 alpha-2 country code captured at sign-up; null when no geo-aware proxy header was present. */
+  country: string | null
+  /** The person's language, where it came from, and the facts behind it. */
+  language: PersonLanguage
+}
+
+/** Where a person's language came from. */
+export type PersonLanguageSource = 'chosen' | 'detected' | 'identity_provider'
+
+/**
+ * A person's language, as one product language with its source: the language
+ * they chose (in Preferences, or set for them through the API or MCP), else
+ * the one detected at their latest sign-in or widget identify, else the one
+ * their sign-in provider gave. Emails use it when its source is `chosen` or
+ * `detected`, else the main language.
+ *
+ * `chosen` (null for "Automatic") and `detected` are the two facts behind it,
+ * as stored.
+ */
+export interface PersonLanguage {
+  language: string | null
+  source: PersonLanguageSource | null
+  chosen: string | null
+  detected: string | null
 }
 
 /**
@@ -55,6 +86,10 @@ export interface PortalUserListItemView {
   voteCount: number
   segments: UserSegmentSummary[]
   metadata: string | null
+  isLead: boolean
+  contactEmail: string | null
+  lastSeenAt: Date | string | null
+  country: string | null
 }
 
 /**
@@ -94,16 +129,31 @@ export interface PortalUserListParams {
     | 'newest'
     | 'oldest'
     | 'most_active'
+    | 'last_active'
     | 'most_posts'
     | 'most_comments'
     | 'most_votes'
     | 'name'
   page?: number
   limit?: number
+  /** Row offset to start at; overrides `page`. */
+  offset?: number
   /** Filter by segment IDs (OR logic — users in ANY of the given segments) */
   segmentIds?: import('@quackback/ids').SegmentId[]
-  /** Include anonymous users (principal.type='anonymous'). Default: false (only identified users). */
-  includeAnonymous?: boolean
+  /** Filter by user tag IDs (OR logic — users carrying ANY of the given tags) */
+  tagIds?: import('@quackback/ids').UserTagId[]
+  /**
+   * Lifecycle view over the three-tier people model:
+   * - visitor: anonymous with no engagement yet (idle minted session, or an
+   *   agent-started conversation they never replied to). Not a directory row;
+   *   the analytics Visitors section covers that tier.
+   * - lead ('leads'): anonymous (type='anonymous') AND engaged — authored a
+   *   message/post/vote/comment/reaction or volunteered a contact email
+   *   (unverified). Enforced by leadEngagementWhere() in directory-activity.ts.
+   * - user ('users', default): verified identified account (type='user');
+   *   the identity merge carries a lead's history forward on sign-in.
+   */
+  lifecycle?: 'users' | 'leads'
 }
 
 /**
@@ -136,7 +186,7 @@ export interface EngagedPost {
   id: string
   title: string
   content: string
-  statusId: StatusId | null
+  statusId: PostStatusId | null
   statusName: string | null
   statusColor: string
   voteCount: number
@@ -154,8 +204,22 @@ export interface EngagedPost {
 /**
  * Full portal user detail with engaged posts and segments
  */
+/** A teammate's tier; roleId/roleName set only for a grant other than the tier's default preset. */
+export interface PersonTeamRole {
+  role: 'admin' | 'member'
+  roleId?: string
+  roleName?: string
+}
+
 export interface PortalUserDetail extends PortalUserListItem {
   createdAt: Date // user.createdAt (account creation)
+  /** Null for a portal user or lead; set for a teammate. */
+  teamRole: PersonTeamRole | null
+  /**
+   * Has signed in (provider account or non-widget session). With a verified
+   * email, the person may be added to the team directly.
+   */
+  hasSignedIn: boolean
   /** All posts this user has engaged with (authored, commented, or voted on) */
   engagedPosts: EngagedPost[]
 }
@@ -176,6 +240,11 @@ export interface IdentifyPortalUserInput {
   /** Customer-provided external user ID (e.g. from your own system) */
   externalId?: string | null
   attributes?: Record<string, unknown>
+  /**
+   * The language the person uses in your app (a BCP-47 tag), recorded as
+   * their detected language when Quackback has it. Never their chosen one.
+   */
+  language?: string
 }
 
 /**
@@ -191,8 +260,16 @@ export interface IdentifyPortalUserResult {
   externalId: string | null
   attributes: Record<string, unknown>
   createdAt: Date
+  language: PersonLanguage
   /** true if a new user was created, false if an existing user was updated */
   created: boolean
+  /**
+   * True when THIS call asserted the email as verified: the user was created
+   * with emailVerified=true, or an existing user was flipped false -> true.
+   * Callers audit the assertion (`user.email_verified.asserted`) when set —
+   * asserting a verified email is a trust decision that grants portal access.
+   */
+  emailVerifiedAsserted: boolean
 }
 
 /**
@@ -205,6 +282,12 @@ export interface UpdatePortalUserInput {
   /** Customer-provided external user ID (e.g. from your own system) */
   externalId?: string | null
   attributes?: Record<string, unknown>
+  /**
+   * The person's language, set for them: stored as their chosen language, so
+   * it beats the detected one in pages and emails. Null clears it back to
+   * Automatic.
+   */
+  language?: SupportedLocale | null
 }
 
 /**
@@ -220,4 +303,5 @@ export interface UpdatePortalUserResult {
   externalId: string | null
   attributes: Record<string, unknown>
   createdAt: Date
+  language: PersonLanguage
 }

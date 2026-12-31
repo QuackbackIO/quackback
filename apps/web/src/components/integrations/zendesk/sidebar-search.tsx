@@ -22,6 +22,9 @@ export function SidebarSearch({
   const [results, setResults] = useState<PostRowData[]>([])
   const [loading, setLoading] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Per-effect sequence number — late-arriving responses for queries
+  // the user has already typed past (or cleared) must not overwrite fresh state.
+  const fetchSeq = useRef(0)
 
   const isActive = query.length > 0
 
@@ -31,23 +34,29 @@ export function SidebarSearch({
 
   useEffect(() => {
     if (!query.trim()) {
+      // Bump the sequence so any in-flight fetch is invalidated, then
+      // clear results synchronously so a clear can't be repopulated later.
+      fetchSeq.current++
       setResults([])
       return
     }
 
     if (debounceRef.current !== undefined) clearTimeout(debounceRef.current)
+    const seq = ++fetchSeq.current
     debounceRef.current = setTimeout(async () => {
       setLoading(true)
       try {
         const res = await appFetch(`/api/v1/apps/search?q=${encodeURIComponent(query)}&limit=10`)
+        if (seq !== fetchSeq.current) return
         if (res.ok) {
           const data = await res.json()
           setResults(data.data?.posts ?? [])
         }
       } catch {
         // Silently fail search
+        if (seq !== fetchSeq.current) return
       } finally {
-        setLoading(false)
+        if (seq === fetchSeq.current) setLoading(false)
       }
     }, 300)
 
@@ -57,6 +66,7 @@ export function SidebarSearch({
   }, [query, appFetch])
 
   function clearSearch() {
+    fetchSeq.current++
     setQuery('')
     setResults([])
   }
@@ -64,17 +74,17 @@ export function SidebarSearch({
   return (
     <div>
       <div className="relative">
-        <SearchIcon className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <SearchIcon className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input
           placeholder="Search posts..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-9 pl-8 pr-8 text-sm"
+          className="h-9 ps-8 pe-8 text-sm"
         />
         {isActive && (
           <button
             onClick={clearSearch}
-            className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+            className="absolute end-2.5 top-2.5 text-muted-foreground hover:text-foreground"
           >
             <XIcon className="h-4 w-4" />
           </button>
@@ -85,7 +95,7 @@ export function SidebarSearch({
         <div className="mt-3">
           {loading ? (
             <div className="flex items-center justify-center py-4 text-sm text-muted-foreground">
-              <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2Icon className="me-2 h-4 w-4 animate-spin" />
               Searching...
             </div>
           ) : results.length > 0 ? (

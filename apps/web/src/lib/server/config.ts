@@ -12,8 +12,58 @@
 
 import { z } from 'zod'
 import { logger } from '@/lib/server/logger'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
+import { baseUrlOverride } from '@/lib/server/base-url-override'
+import { MAIL_DOMAIN_RE } from '@/lib/server/utils/mail-domain'
+import { isRemoteProber } from '@/lib/server/process-role'
 
 const log = logger.child({ component: 'config' })
+
+/**
+ * A hostname that is a pattern rather than a host.
+ *
+ * `deploy/railway-template.yml` sets `BASE_URL: https://${{RAILWAY_PUBLIC_DOMAIN}}`,
+ * and the moment a wildcard custom domain is attached that variable becomes the
+ * literal string `*.example.com` (SAAS-HOSTING-STACK.md §9). `new URL()` accepts
+ * it, so nothing downstream complains — it just produces email links, asset URLs
+ * and cookie attributes for a host that does not exist.
+ */
+const WILDCARD_HOST_RE = /[*?]/
+
+/**
+ * The origin a `USER_CONTENT_URL` value names, or null when it is not a bare
+ * http(s) origin. A path would be dropped from every file link built on it, so
+ * it is refused rather than ignored.
+ */
+function parseUserContentOrigin(value: string): string | null {
+  if (WILDCARD_HOST_RE.test(value) || /[?#]/.test(value)) return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password || url.pathname !== '/') return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+/** An RFC 9110 field name (`token`), already lowercased. */
+const HEADER_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
+
+/**
+ * Why a `TRUSTED_CLIENT_IP_HEADER` value cannot be used, or null when it can.
+ * X-Forwarded-For is a list whose trust is positional, which is what
+ * TRUSTED_PROXY_HOPS handles; the app's own `x-quackback-*` headers carry
+ * addresses it resolved or verified itself and must never be taken from a proxy.
+ */
+function trustedClientIpHeaderProblem(name: string): string | null {
+  if (!HEADER_TOKEN_RE.test(name)) return 'not a valid HTTP header name'
+  if (name === 'x-forwarded-for') {
+    return 'X-Forwarded-For is a list; use TRUSTED_PROXY_HOPS to pick the trusted entry instead'
+  }
+  if (name.startsWith('x-quackback-')) return 'x-quackback-* headers are reserved for the app'
+  return null
+}
 
 // =============================================================================
 // Schema Helpers
@@ -64,58 +114,322 @@ const envInt = z.preprocess(
 // Schema Definition (camelCase property names)
 // =============================================================================
 
-const configSchema = z.object({
-  // Core
-  nodeEnv: z.enum(['development', 'production', 'test']).default('development'),
-  baseUrl: z.string().url(),
-  port: envInt.default(3000),
+const configSchema = z
+  .object({
+    // Core
+    nodeEnv: z.enum(['development', 'production', 'test']).default('development'),
+    baseUrl: z.string().url(),
+    port: envInt.default(3000),
 
-  // Database
-  databaseUrl: z.string().min(1),
+    // Database
+    //
+    // Optional because a pooled fleet has no fleet-wide database: the workspace
+    // middleware resolves one per request from the Host header. `config.databaseUrl`
+    // throws rather than returning undefined so the ~5 single-workspace callers keep
+    // their `string` type and a pooled misuse is loud.
+    databaseUrl: z.string().min(1).optional(),
+    /**
+     * A prober in another place (`QUACKBACK_ROLE=prober` with
+     * `QUACKBACK_PROBER_API_URL`): it reaches the app over HTTP and needs no
+     * database, so `DATABASE_URL` may be unset.
+     */
+    remoteProber: z.boolean().default(false),
+    dbPoolMax: envInt.pipe(z.number().int().min(1).max(100)).optional(),
+    dbIdleTimeout: envInt.pipe(z.number().int().min(1).max(3600)).default(20),
 
-  // Auth
-  secretKey: z.string().min(32, 'SECRET_KEY must be at least 32 characters'),
-  // Rotation grace for OAuth refresh tokens (seconds). 0 disables healing
-  // and restores strict single-use rotation. See auth/refresh-grace.ts.
-  oauthRefreshGraceSeconds: envInt.default(7 * 24 * 60 * 60),
+    // Tenancy (SAAS-HOSTING-STACK.md §6)
+    //
+    // `single` is byte-for-byte today's behaviour: one process, one DATABASE_URL.
+    // `pooled` makes the `db` proxy resolve per request and refuse to serve
+    // without an explicit workspace scope.
+    tenancyMode: z.enum(['single', 'pooled']).default('single'),
+    /** Control-plane Postgres holding cp_workspace_registry / cp_workspace_hostnames. */
+    controlDatabaseUrl: z.string().min(1).optional(),
+    /**
+     * Connections per workspace pool. Small on purpose: a pooled instance holds N
+     * workspace pools, and the fleet pooler multiplexes anyway.
+     */
+    workspacePoolMax: envInt.pipe(z.number().int().min(1).max(20)).default(3),
+    /**
+     * Seconds a workspace pool may sit idle before it is closed. Must stay below
+     * BOTH the database suspend timeout (300s default) and Railway's 10-minute
+     * outbound-traffic sleep window, or an idle workspace costs compute forever.
+     */
+    workspacePoolIdleSeconds: envInt.pipe(z.number().int().min(5).max(600)).default(45),
+    /** LRU cap on live workspace pools per instance. */
+    workspacePoolMaxEntries: envInt.pipe(z.number().int().min(1).max(500)).default(50),
+    /** TTL for the in-process hostname → workspace record cache, milliseconds. */
+    workspaceRegistryTtlMs: envInt.pipe(z.number().int().min(0).max(600_000)).default(30_000),
+    /**
+     * Hours without an HTTP request before a pooled workspace is dormant: no job
+     * loop, no fleet sweeps, until the next request wakes it. `0` disables the
+     * policy (every active registry workspace gets a loop, the pre-policy shape).
+     * See `workspaces/activity.ts`.
+     */
+    workspaceDormantAfterHours: envInt.pipe(z.number().int().min(0).max(8_760)).default(168),
+    /**
+     * The fleet root from which every workspace's `SECRET_KEY` is derived and every
+     * workspace's storage credential is sealed (`tenancy/vendor/fleet-secrets.ts`).
+     *
+     * Belongs in a sealed platform variable, never in a workspace record. The 32-char
+     * floor is enforced here as well as in the crypto because HKDF will stretch a
+     * short root into something indistinguishable from a real key, so nothing
+     * downstream can tell — the check has to happen where the value enters.
+     */
+    fleetRootKey: z
+      .string()
+      .min(32, 'QUACKBACK_FLEET_ROOT_KEY must be at least 32 characters')
+      .optional(),
 
-  // Redis (BullMQ background jobs)
-  redisUrl: z.string().min(1),
+    // Auth
+    secretKey: z.string().min(32, 'SECRET_KEY must be at least 32 characters'),
+    // Rotation grace for OAuth refresh tokens (seconds). 0 disables healing
+    // and restores strict single-use rotation. See auth/refresh-grace.ts.
+    oauthRefreshGraceSeconds: envInt.default(7 * 24 * 60 * 60),
 
-  // Email (all optional)
-  emailFrom: z.string().optional(),
-  emailSmtpHost: z.string().optional(),
-  emailSmtpPort: envInt.optional(),
-  emailSmtpUser: z.string().optional(),
-  emailSmtpPass: z.string().optional(),
-  emailSmtpSecure: envBoolean,
-  emailResendApiKey: z.string().optional(),
+    trustedProxyHops: envInt.pipe(z.number().int().min(0).max(10)).default(0),
+    /**
+     * A single-value header the operator's reverse proxy sets (or overwrites)
+     * to the client address, e.g. `x-real-ip` or `cf-connecting-ip`. Consulted
+     * before TRUSTED_PROXY_HOPS; see getClientIp() in domains/api/rate-limit.
+     */
+    trustedClientIpHeader: z.preprocess(
+      (val) => (typeof val === 'string' ? val.trim().toLowerCase() || undefined : val),
+      z.string().optional()
+    ),
 
-  // S3 (optional)
-  s3Endpoint: z.string().optional(),
-  s3Bucket: z.string().optional(),
-  s3Region: z.string().optional(),
-  s3AccessKeyId: z.string().optional(),
-  s3SecretAccessKey: z.string().optional(),
-  s3ForcePathStyle: envBoolean,
-  s3PublicUrl: z.string().optional(),
-  s3Proxy: envBoolean,
+    // Email (all optional)
+    emailFrom: z.string().optional(),
+    emailSmtpHost: z.string().optional(),
+    emailSmtpPort: envInt.optional(),
+    emailSmtpUser: z.string().optional(),
+    emailSmtpPass: z.string().optional(),
+    emailSmtpSecure: envBoolean,
+    /** Resend: sends when it is the one outbound provider, and fetches inbound bodies. */
+    emailResendApiKey: z.string().optional(),
+    /**
+     * SES sending credentials. Deliberately not named `AWS_*` or `S3_*`: the
+     * object-storage keys below are a different principal against a different
+     * service, and a deployment that reused one for the other would
+     * authenticate successfully against the wrong account.
+     */
+    emailSesAccessKeyId: z.string().optional(),
+    emailSesSecretAccessKey: z.string().optional(),
+    /** Region the sending identity is verified in. Never defaulted: a verified
+     *  identity is regional, so a guess has every send rejected. */
+    emailSesRegion: z.string().optional(),
+    /** Configuration set applied to each send. Absent for a self-hoster. */
+    emailSesConfigurationSet: z.string().optional(),
+    /**
+     * Most SES sends per second THIS process makes; sends beyond it wait for a
+     * slot. The SES quota is per account and every process holding the
+     * credential draws on it, so with N sending processes set roughly the
+     * account quota divided by N. Unset, the transport paces at 10/s, under the
+     * smallest production quota of 14/s. Read by the transport itself
+     * (`sesMaxSendRate` in @quackback/email); validated here so a malformed value
+     * stops boot instead of being quietly replaced by the default.
+     */
+    // Blank or whitespace-only is unset, as the transport reads it: coercing
+    // `'  '` would give 0 and refuse a boot the transport would have run at
+    // its default.
+    emailSesMaxSendRate: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce.number().positive().finite().optional()
+    ),
+    /**
+     * SES credentials for VERIFYING a customer-owned sending domain. A
+     * different principal from the sending pair above with a different grant:
+     * creating identities consumes an account-wide quota, and the send path has
+     * no business carrying that. Absent on an install that offers no
+     * customer-owned sending domains, which refuses the feature by name rather
+     * than falling back to the sending credential.
+     */
+    emailSesIdentityAccessKeyId: z.string().optional(),
+    emailSesIdentitySecretAccessKey: z.string().optional(),
+    /**
+     * Send each workspace's mail under a provider tenant of its own, so the
+     * provider tracks bounces and complaints per workspace and pauses only the
+     * one at fault. Off by default. Needs the configuration set (a tenant sends
+     * only with one associated) and the identity credential (which manages the
+     * tenants); boot refuses it without either. Read by `sesTenantsEnabled` in
+     * @quackback/email.
+     */
+    emailSesTenants: envBoolean,
+    /**
+     * Domain the operator serves bounce records under (a wildcard MX to the
+     * provider's feedback host and a wildcard SPF TXT). Set, a new sending
+     * domain's return path is one CNAME to `<workspace label>.<this domain>`
+     * instead of an MX and a TXT. Read by `sesReturnPathDomain` in
+     * @quackback/email; validated here so a malformed value stops boot rather
+     * than quietly reading as unset.
+     */
+    emailReturnPathDomain: z.preprocess(
+      (v) =>
+        typeof v === 'string'
+          ? v.trim() === ''
+            ? undefined
+            : v.trim().toLowerCase().replace(/\.$/, '')
+          : v,
+      z
+        .string()
+        .regex(MAIL_DOMAIN_RE, 'must be a domain name, such as bounces.example.net')
+        .optional()
+    ),
 
-  // AI (optional)
-  openaiApiKey: z.string().optional(),
-  openaiBaseUrl: z.string().optional(),
-  aiChatModel: z.string().optional(),
-  aiEmbeddingModel: z.string().optional(),
-  aiSummaryModel: z.string().optional(),
-  aiSentimentModel: z.string().optional(),
-  aiExtractionModel: z.string().optional(),
-  aiQualityGateModel: z.string().optional(),
-  aiInterpretationModel: z.string().optional(),
-  aiMergeModel: z.string().optional(),
+    // S3 (optional)
+    s3Endpoint: z.string().optional(),
+    s3Bucket: z.string().optional(),
+    s3Region: z.string().optional(),
+    s3AccessKeyId: z.string().optional(),
+    s3SecretAccessKey: z.string().optional(),
+    s3ForcePathStyle: envBoolean,
+    s3PublicUrl: z.string().optional(),
+    s3Proxy: envBoolean,
+    /**
+     * A separate origin user files are served from, e.g. `https://files.example.com`
+     * pointed at this app. Attachment links handed to browsers load from there,
+     * so a file opened in a tab runs nowhere near the app's cookies and storage.
+     * Single-workspace installs only; see the getter.
+     */
+    userContentUrl: z.string().optional(),
 
-  // Telemetry (optional)
-  disableTelemetry: envBoolean,
-})
+    // Browser reader sidecar (optional): Import your brand renders sites with it.
+    // Never refuses a start: a bad value only leaves Import on its static reader.
+    browserUrl: z.string().optional(),
+    browserToken: z.string().optional(),
+
+    // AI (optional)
+    openaiApiKey: z.string().optional(),
+    openaiBaseUrl: z.string().optional(),
+    aiChatModel: z.string().optional(),
+    aiEmbeddingModel: z.string().optional(),
+    aiSummaryModel: z.string().optional(),
+    aiSentimentModel: z.string().optional(),
+    aiExtractionModel: z.string().optional(),
+    aiQualityGateModel: z.string().optional(),
+    aiInterpretationModel: z.string().optional(),
+    aiMergeModel: z.string().optional(),
+    aiHelpCenterModel: z.string().optional(),
+    aiHelpCenterTranslateModel: z.string().optional(),
+    aiAssistantModel: z.string().optional(),
+    aiAssistantVision: z.string().optional(),
+    aiInboxTranslationModel: z.string().optional(),
+    aiClassificationModel: z.string().optional(),
+    aiPostTranslationModel: z.string().optional(),
+    aiWorkflowTranslationModel: z.string().optional(),
+    aiRequireParameters: envBoolean,
+    aiReasoningExclude: envBoolean,
+    aiReasoningEffort: z.string().optional(),
+    aiMaxTokensParam: z.string().optional(),
+    aiCombinedToolsAndSchema: envBoolean,
+
+    // Feedback post translation
+    /** New feedback post translations per workspace per day (UTC). Default 2,000. */
+    postTranslationDailyLimit: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce.number().int().positive().optional()
+    ),
+
+    // Public API
+    apiBillingChanges: envBoolean.default(false),
+
+    // Telemetry (optional)
+    disableTelemetry: envBoolean,
+
+    // Update check (optional)
+    disableUpdateCheck: envBoolean,
+
+    // Product analytics for the admin app (optional, off unless a key is set)
+    posthogKey: z.preprocess(emptyToUndefined, z.string().optional()),
+    posthogHost: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    posthogUiHost: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    posthogSessionRecording: envBoolean,
+    posthogSessionRecordingMaskText: envBoolean,
+    posthogSessionRecordingMaskInputs: envBoolean,
+  })
+  .superRefine((cfg, ctx) => {
+    // A wildcard is a routing pattern, never an origin. Refused in every mode:
+    // there is no deployment in which `https://*.example.com` is a usable base
+    // URL, and the symptom of accepting one is a dead link in a customer's
+    // inbox rather than an error anyone sees (SAAS-HOSTING-STACK.md §9).
+    if (WILDCARD_HOST_RE.test(cfg.baseUrl)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['baseUrl'],
+        message:
+          `BASE_URL is ${cfg.baseUrl}, which is a wildcard pattern rather than an origin. ` +
+          'Once a wildcard custom domain is attached, RAILWAY_PUBLIC_DOMAIN becomes ' +
+          '`*.example.com`; under QUACKBACK_TENANCY=pooled the per-request origin comes ' +
+          'from the workspace record, so set BASE_URL to a real fleet hostname.',
+      })
+    }
+
+    if (cfg.trustedClientIpHeader !== undefined) {
+      const reason = trustedClientIpHeaderProblem(cfg.trustedClientIpHeader)
+      if (reason) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['trustedClientIpHeader'],
+          message: `TRUSTED_CLIENT_IP_HEADER is ${cfg.trustedClientIpHeader}: ${reason}`,
+        })
+      }
+    }
+
+    if (cfg.userContentUrl !== undefined && !parseUserContentOrigin(cfg.userContentUrl)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['userContentUrl'],
+        message:
+          `USER_CONTENT_URL is ${cfg.userContentUrl}, which is not a bare http(s) origin. ` +
+          'Set it to a scheme and host with no path, query or wildcard, e.g. https://files.example.com.',
+      })
+    }
+
+    if (cfg.emailSesTenants) {
+      const missing: string[] = []
+      if (!cfg.emailSesConfigurationSet?.trim()) missing.push('EMAIL_SES_CONFIGURATION_SET')
+      if (
+        !cfg.emailSesIdentityAccessKeyId?.trim() ||
+        !cfg.emailSesIdentitySecretAccessKey?.trim()
+      ) {
+        missing.push('EMAIL_SES_IDENTITY_ACCESS_KEY_ID and EMAIL_SES_IDENTITY_SECRET_ACCESS_KEY')
+      }
+      if (missing.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['emailSesTenants'],
+          message:
+            `EMAIL_SES_TENANTS is on but ${missing.join(' and ')} must be set: a tenant sends ` +
+            'only with a configuration set associated, and tenants are managed with the ' +
+            'identity credential.',
+        })
+      }
+    }
+
+    // Exactly one database story per mode. A pooled fleet with a stray
+    // DATABASE_URL is the dangerous shape — a missing workspace scope would
+    // silently connect somewhere real — so pooled mode refuses to boot with one.
+    if (cfg.tenancyMode === 'single' && !cfg.databaseUrl && !cfg.remoteProber) {
+      ctx.addIssue({ code: 'custom', path: ['databaseUrl'], message: 'DATABASE_URL is required' })
+    }
+    if (cfg.tenancyMode === 'pooled') {
+      if (!cfg.controlDatabaseUrl) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['controlDatabaseUrl'],
+          message: 'QUACKBACK_CONTROL_DATABASE_URL is required when QUACKBACK_TENANCY=pooled',
+        })
+      }
+      if (cfg.databaseUrl) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['databaseUrl'],
+          message:
+            'DATABASE_URL must be unset when QUACKBACK_TENANCY=pooled — the database is resolved per request',
+        })
+      }
+    }
+  })
 
 type Config = z.infer<typeof configSchema>
 
@@ -134,14 +448,27 @@ function buildConfigFromEnv(): unknown {
     port: env('PORT'),
 
     // Database
-    databaseUrl: process.env.DATABASE_URL,
+    databaseUrl: env('DATABASE_URL'),
+    remoteProber: isRemoteProber(process.env),
+    dbPoolMax: env('DB_POOL_MAX'),
+    dbIdleTimeout: env('DB_IDLE_TIMEOUT'),
+
+    // Tenancy
+    tenancyMode: env('QUACKBACK_TENANCY'),
+    controlDatabaseUrl: env('QUACKBACK_CONTROL_DATABASE_URL'),
+    workspacePoolMax: env('WORKSPACE_POOL_MAX'),
+    workspacePoolIdleSeconds: env('WORKSPACE_POOL_IDLE_SECONDS'),
+    workspacePoolMaxEntries: env('WORKSPACE_POOL_MAX_ENTRIES'),
+    workspaceRegistryTtlMs: env('WORKSPACE_REGISTRY_TTL_MS'),
+    workspaceDormantAfterHours: env('WORKSPACE_DORMANT_AFTER_HOURS'),
+    fleetRootKey: env('QUACKBACK_FLEET_ROOT_KEY'),
 
     // Auth
     secretKey: process.env.SECRET_KEY,
     oauthRefreshGraceSeconds: env('OAUTH_REFRESH_GRACE_SECONDS'),
 
-    // Redis
-    redisUrl: process.env.REDIS_URL,
+    trustedProxyHops: env('TRUSTED_PROXY_HOPS'),
+    trustedClientIpHeader: env('TRUSTED_CLIENT_IP_HEADER'),
 
     // Email
     emailFrom: env('EMAIL_FROM'),
@@ -151,6 +478,15 @@ function buildConfigFromEnv(): unknown {
     emailSmtpPass: env('EMAIL_SMTP_PASS'),
     emailSmtpSecure: env('EMAIL_SMTP_SECURE'),
     emailResendApiKey: env('EMAIL_RESEND_API_KEY'),
+    emailSesAccessKeyId: env('EMAIL_SES_ACCESS_KEY_ID'),
+    emailSesSecretAccessKey: env('EMAIL_SES_SECRET_ACCESS_KEY'),
+    emailSesRegion: env('EMAIL_SES_REGION'),
+    emailSesConfigurationSet: env('EMAIL_SES_CONFIGURATION_SET'),
+    emailSesMaxSendRate: env('EMAIL_SES_MAX_SEND_RATE'),
+    emailSesIdentityAccessKeyId: env('EMAIL_SES_IDENTITY_ACCESS_KEY_ID'),
+    emailSesIdentitySecretAccessKey: env('EMAIL_SES_IDENTITY_SECRET_ACCESS_KEY'),
+    emailReturnPathDomain: env('EMAIL_RETURN_PATH_DOMAIN'),
+    emailSesTenants: env('EMAIL_SES_TENANTS'),
 
     // S3
     s3Endpoint: env('S3_ENDPOINT'),
@@ -161,6 +497,11 @@ function buildConfigFromEnv(): unknown {
     s3ForcePathStyle: env('S3_FORCE_PATH_STYLE'),
     s3PublicUrl: env('S3_PUBLIC_URL'),
     s3Proxy: env('S3_PROXY'),
+    userContentUrl: env('USER_CONTENT_URL'),
+
+    // Browser reader
+    browserUrl: env('QUACKBACK_BROWSER_URL'),
+    browserToken: env('QUACKBACK_BROWSER_TOKEN'),
 
     // AI
     openaiApiKey: env('OPENAI_API_KEY'),
@@ -173,9 +514,39 @@ function buildConfigFromEnv(): unknown {
     aiQualityGateModel: env('AI_QUALITY_GATE_MODEL'),
     aiInterpretationModel: env('AI_INTERPRETATION_MODEL'),
     aiMergeModel: env('AI_MERGE_MODEL'),
+    aiHelpCenterModel: env('AI_HELP_CENTER_MODEL'),
+    aiHelpCenterTranslateModel: env('AI_HELP_CENTER_TRANSLATE_MODEL'),
+    aiAssistantModel: env('AI_ASSISTANT_MODEL'),
+    aiAssistantVision: env('AI_ASSISTANT_VISION'),
+    aiInboxTranslationModel: env('AI_INBOX_TRANSLATION_MODEL'),
+    aiClassificationModel: env('AI_CLASSIFICATION_MODEL'),
+    aiPostTranslationModel: env('AI_POST_TRANSLATION_MODEL'),
+    aiWorkflowTranslationModel: env('AI_WORKFLOW_TRANSLATION_MODEL'),
+    aiRequireParameters: env('AI_REQUIRE_PARAMETERS'),
+    aiReasoningExclude: env('AI_REASONING_EXCLUDE'),
+    aiReasoningEffort: env('AI_REASONING_EFFORT'),
+    aiMaxTokensParam: env('AI_MAX_TOKENS_PARAM'),
+    aiCombinedToolsAndSchema: env('AI_COMBINED_TOOLS_AND_SCHEMA'),
+
+    // Feedback post translation
+    postTranslationDailyLimit: env('POST_TRANSLATION_DAILY_LIMIT'),
+
+    // Public API
+    apiBillingChanges: env('QUACKBACK_API_BILLING_CHANGES'),
 
     // Telemetry
     disableTelemetry: env('DISABLE_TELEMETRY'),
+
+    // Update check
+    disableUpdateCheck: env('DISABLE_UPDATE_CHECK'),
+
+    // Product analytics
+    posthogKey: env('POSTHOG_KEY'),
+    posthogHost: env('POSTHOG_HOST'),
+    posthogUiHost: env('POSTHOG_UI_HOST'),
+    posthogSessionRecording: env('POSTHOG_SESSION_RECORDING'),
+    posthogSessionRecordingMaskText: env('POSTHOG_SESSION_RECORDING_MASK_TEXT'),
+    posthogSessionRecordingMaskInputs: env('POSTHOG_SESSION_RECORDING_MASK_INPUTS'),
   }
 }
 
@@ -186,7 +557,7 @@ function buildConfigFromEnv(): unknown {
 let _config: Config | null = null
 
 function isBuildTime(): boolean {
-  return !process.env.SECRET_KEY && process.env.NODE_ENV !== 'test'
+  return process.env.QUACKBACK_BUILD === '1'
 }
 
 function loadConfig(): Config {
@@ -208,6 +579,14 @@ function loadConfig(): Config {
   }
 
   _config = result.data
+  if (_config.tenancyMode === 'pooled' && _config.userContentUrl) {
+    // Logged here because this runs once per process.
+    log.warn(
+      { userContentUrl: _config.userContentUrl },
+      'USER_CONTENT_URL is ignored under QUACKBACK_TENANCY=pooled: the storage route resolves ' +
+        'the workspace from the Host header, so one shared host cannot serve every workspace'
+    )
+  }
   return _config
 }
 
@@ -229,14 +608,80 @@ export const config = {
   get nodeEnv() {
     return loadConfig().nodeEnv
   },
+  /**
+   * The origin this request belongs to.
+   *
+   * Under pooled tenancy the fleet has no single origin: one process serves
+   * many hostnames, and `BASE_URL` is the platform's own domain. Every absolute
+   * URL the app produces resolves from here — email links, asset URLs,
+   * `__QUACKBACK_URL__` in the widget SDK, OAuth callbacks, the MCP resource
+   * metadata — as do better-auth's `trustedOrigins` and the cookie `secure`
+   * flag. So a fleet-wide value means **every workspace emails links to another
+   * workspace's hostname** (SAAS-HOSTING-STACK.md §9).
+   *
+   * The workspace record's `routing.baseUrl` is the answer, and it is already
+   * pinned to the workspace's primary hostname and validated to carry no path,
+   * query or wildcard. Resolving it here rather than at ~56 call sites is
+   * deliberate: a per-call-site fix is a list that goes stale on the next
+   * absolute URL anyone writes.
+   *
+   * Outside a workspace scope (single-workspace installs, boot, fleet paths) this is
+   * `BASE_URL` exactly as before.
+   */
   get baseUrl() {
-    return loadConfig().baseUrl
+    return baseUrlOverride() ?? configuredBaseUrl()
   },
   get port() {
     return loadConfig().port
   },
+  /**
+   * The fleet-wide database. Throws under pooled tenancy, where there is no
+   * such thing — every caller must go through the request's workspace scope.
+   */
   get databaseUrl() {
-    return loadConfig().databaseUrl
+    const url = loadConfig().databaseUrl
+    if (!url) {
+      throw new Error(
+        'DATABASE_URL is not configured. Under QUACKBACK_TENANCY=pooled the database is ' +
+          'resolved per request from the workspace registry; use the workspace scope instead.'
+      )
+    }
+    return url
+  },
+  get tenancyMode() {
+    return loadConfig().tenancyMode
+  },
+  get isPooledTenancy() {
+    return loadConfig().tenancyMode === 'pooled'
+  },
+  get controlDatabaseUrl() {
+    return loadConfig().controlDatabaseUrl
+  },
+  get workspacePoolMax() {
+    return loadConfig().workspacePoolMax
+  },
+  get workspacePoolIdleSeconds() {
+    return loadConfig().workspacePoolIdleSeconds
+  },
+  get workspacePoolMaxEntries() {
+    return loadConfig().workspacePoolMaxEntries
+  },
+  get workspaceDormantAfterHours() {
+    return loadConfig().workspaceDormantAfterHours
+  },
+  get workspaceRegistryTtlMs() {
+    return loadConfig().workspaceRegistryTtlMs
+  },
+  get fleetRootKey() {
+    return loadConfig().fleetRootKey
+  },
+  get dbPoolMax() {
+    const configured = loadConfig().dbPoolMax
+    if (configured) return configured
+    return process.env.QUACKBACK_ROLE === 'worker' ? 20 : 10
+  },
+  get dbIdleTimeout() {
+    return loadConfig().dbIdleTimeout
   },
   get secretKey() {
     return loadConfig().secretKey
@@ -245,9 +690,11 @@ export const config = {
     return loadConfig().oauthRefreshGraceSeconds
   },
 
-  // Redis
-  get redisUrl() {
-    return loadConfig().redisUrl
+  get trustedProxyHops() {
+    return loadConfig().trustedProxyHops
+  },
+  get trustedClientIpHeader(): string | undefined {
+    return loadConfig().trustedClientIpHeader
   },
 
   // Email
@@ -271,6 +718,33 @@ export const config = {
   },
   get emailResendApiKey() {
     return loadConfig().emailResendApiKey
+  },
+  get emailSesAccessKeyId() {
+    return loadConfig().emailSesAccessKeyId
+  },
+  get emailSesSecretAccessKey() {
+    return loadConfig().emailSesSecretAccessKey
+  },
+  get emailSesRegion() {
+    return loadConfig().emailSesRegion
+  },
+  get emailSesConfigurationSet() {
+    return loadConfig().emailSesConfigurationSet
+  },
+  get emailSesMaxSendRate() {
+    return loadConfig().emailSesMaxSendRate
+  },
+  get emailSesIdentityAccessKeyId() {
+    return loadConfig().emailSesIdentityAccessKeyId
+  },
+  get emailSesIdentitySecretAccessKey() {
+    return loadConfig().emailSesIdentitySecretAccessKey
+  },
+  get emailReturnPathDomain() {
+    return loadConfig().emailReturnPathDomain
+  },
+  get emailSesTenants() {
+    return loadConfig().emailSesTenants
   },
 
   // S3
@@ -297,6 +771,26 @@ export const config = {
   },
   get s3Proxy() {
     return loadConfig().s3Proxy
+  },
+  /**
+   * The origin user files are served from, or undefined to serve them from the
+   * app's own origin. Always undefined under pooled tenancy, where the storage
+   * route resolves the workspace from the Host header and a shared host would
+   * name no workspace.
+   */
+  get userContentUrl(): string | undefined {
+    const cfg = loadConfig()
+    if (cfg.tenancyMode === 'pooled' || !cfg.userContentUrl) return undefined
+    return parseUserContentOrigin(cfg.userContentUrl) ?? undefined
+  },
+
+  // Browser reader
+  /** The browser reader sidecar's base URL; Import reads statically without it. */
+  get browserUrl() {
+    return loadConfig().browserUrl
+  },
+  get browserToken() {
+    return loadConfig().browserToken
   },
 
   // AI
@@ -330,10 +824,103 @@ export const config = {
   get aiMergeModel() {
     return loadConfig().aiMergeModel
   },
+  get aiHelpCenterModel() {
+    return loadConfig().aiHelpCenterModel
+  },
+  get aiHelpCenterTranslateModel() {
+    return loadConfig().aiHelpCenterTranslateModel
+  },
+  get aiAssistantModel() {
+    return loadConfig().aiAssistantModel
+  },
+  get aiAssistantVision() {
+    return loadConfig().aiAssistantVision
+  },
+  get aiInboxTranslationModel() {
+    return loadConfig().aiInboxTranslationModel
+  },
+  get aiClassificationModel() {
+    return loadConfig().aiClassificationModel
+  },
+  get aiPostTranslationModel() {
+    return loadConfig().aiPostTranslationModel
+  },
+  get aiWorkflowTranslationModel() {
+    return loadConfig().aiWorkflowTranslationModel
+  },
+  get postTranslationDailyLimit() {
+    return loadConfig().postTranslationDailyLimit
+  },
+  get aiRequireParameters() {
+    return loadConfig().aiRequireParameters
+  },
+  get aiReasoningExclude() {
+    return loadConfig().aiReasoningExclude
+  },
+  get aiReasoningEffort() {
+    return loadConfig().aiReasoningEffort
+  },
+  get aiMaxTokensParam() {
+    return loadConfig().aiMaxTokensParam
+  },
+  get aiCombinedToolsAndSchema() {
+    return loadConfig().aiCombinedToolsAndSchema
+  },
+
+  // Public API
+  get apiBillingChanges() {
+    return loadConfig().apiBillingChanges
+  },
 
   // Telemetry
   get disableTelemetry() {
     return loadConfig().disableTelemetry
+  },
+
+  /**
+   * Operator opt-out of the admin app's update check. Separate from telemetry
+   * on purpose: turning one off never silences the other.
+   */
+  get disableUpdateCheck() {
+    return loadConfig().disableUpdateCheck
+  },
+
+  /**
+   * Browser product analytics for signed-in team members in the admin app,
+   * or null when `POSTHOG_KEY` is unset. The key is a project API key, which
+   * can only write events, so it is safe to hand to the browser.
+   *
+   * `host` is where the browser sends: PostHog itself, or a reverse proxy on
+   * a domain content blockers do not list. `uiHost` is the PostHog app the
+   * toolbar links to; it follows from a PostHog host and must be given as
+   * `POSTHOG_UI_HOST` behind a proxy.
+   *
+   * `maskText` hides every text node in a replay and `maskInputs` every
+   * input value. Both are on unless `POSTHOG_SESSION_RECORDING_MASK_TEXT` or
+   * `POSTHOG_SESSION_RECORDING_MASK_INPUTS` is `false`, since admin screens
+   * show the workspace's customers. Password fields are masked either way.
+   */
+  get productAnalytics(): {
+    key: string
+    host: string
+    uiHost: string | null
+    sessionRecording: boolean
+    maskText: boolean
+    maskInputs: boolean
+  } | null {
+    const cfg = loadConfig()
+    if (!cfg.posthogKey) return null
+    const host = (cfg.posthogHost ?? 'https://us.i.posthog.com').replace(/\/+$/, '')
+    const region = new URL(host).hostname.match(/^([a-z]+)\.i\.posthog\.com$/)?.[1]
+    return {
+      key: cfg.posthogKey,
+      host,
+      uiHost:
+        cfg.posthogUiHost?.replace(/\/+$/, '') ?? (region ? `https://${region}.posthog.com` : null),
+      sessionRecording: cfg.posthogSessionRecording ?? true,
+      maskText: cfg.posthogSessionRecordingMaskText ?? true,
+      maskInputs: cfg.posthogSessionRecordingMaskInputs ?? true,
+    }
   },
 
   // Help center
@@ -342,12 +929,30 @@ export const config = {
   },
 
   // Platform (OAuth-app) credential source.
+  //   'control-plane' — pooled Cloud: shared app settings managed by CP.
   //   'db'  (default) — self-host: the integration_platform_credentials table + admin UI.
-  //   'env' — managed cloud: shared app creds from INTEGRATION_<PROVIDER>_<FIELD> env
-  //           (projected from OpenBao via ESO), like the CP's own STRIPE_SECRET_KEY.
+  //   'env' — optional single-tenancy: app creds from INTEGRATION_<PROVIDER>_<FIELD> env
+  //           supplied by the deployment environment.
   // Direct process.env read (like helpCenterDev) so it works without a full config load.
-  get platformCredentialsSource(): 'db' | 'env' {
+  get integrationOAuthGatewayUrl(): string | undefined {
+    return process.env.INTEGRATION_OAUTH_GATEWAY_URL
+  },
+  get integrationGatewayForwardSecret(): string | undefined {
+    return process.env.INTEGRATION_GATEWAY_FORWARD_SECRET
+  },
+
+  get platformCredentialsSource(): 'db' | 'env' | 'control-plane' {
+    if (process.env.QUACKBACK_TENANCY === 'pooled') return 'control-plane'
     return process.env.PLATFORM_CREDENTIALS_SOURCE === 'env' ? 'env' : 'db'
+  },
+
+  // Realtime chat transport, surfaced to clients via getWidgetCapabilitiesFn.
+  //   'live' (default) — SSE stream at /api/chat/stream.
+  //   'poll' — force the widget/portal onto the polling fallback for a
+  //            deployment behind a proxy that buffers or drops event streams.
+  // Direct process.env read (like helpCenterDev) so it works without a full config load.
+  get chatTransportMode(): 'live' | 'poll' {
+    return process.env.CHAT_TRANSPORT_MODE === 'poll' ? 'poll' : 'live'
   },
 
   // Convenience
@@ -361,6 +966,22 @@ export const config = {
     return this.nodeEnv === 'test'
   },
 } as const
+
+/** Validate every required runtime setting before traffic or workers start. */
+export function validateRuntimeConfig(): void {
+  if (isBuildTime()) return
+  loadConfig()
+}
+
+/**
+ * The workspace's own configured origin, ignoring a per-request override (a
+ * paused custom domain). For anything built once and cached past the request
+ * that built it, such as the auth instance, so an override never outlives the
+ * request that set it.
+ */
+export function configuredBaseUrl(): string {
+  return getCurrentWorkspace()?.routing.baseUrl ?? loadConfig().baseUrl
+}
 
 /**
  * Get base URL, returns empty string during build.

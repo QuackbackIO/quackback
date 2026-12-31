@@ -15,67 +15,55 @@ import {
   sql,
   principal,
   user,
+  session,
   posts,
-  comments,
-  votes,
+  postComments,
+  postVotes,
   postStatuses,
   boards,
-  userSegments,
-  segments,
-  asc,
+  visitorDevices,
+  or,
+  principalRoleAssignments,
+  roles,
 } from '@/lib/server/db'
-import type { PrincipalId, SegmentId } from '@quackback/ids'
+import type { PrincipalId } from '@quackback/ids'
 import { InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { truncate } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
+import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
+import { hasSignedInSql } from '@/lib/server/domains/principals/team-promotion'
+import { fetchSegmentsForPrincipals } from './directory-segments'
+import { directoryActivity } from './directory-activity'
+import { PERMISSIONS, presetForLegacyRole, type PermissionKey } from '@/lib/shared/permissions'
+import { notTestPrincipal } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'user-detail' })
-import type {
-  PortalUserDetail,
-  EngagedPost,
-  EngagementType,
-  UserSegmentSummary,
-} from './user.types'
+import type { PortalUserDetail, PersonTeamRole, EngagedPost, EngagementType } from './user.types'
+import { personLanguageColumns, personLanguageOf } from './person-language'
 
-// ---------------------------------------------------------------------------
-// Internal helper: batch-fetch segments for a set of principal IDs
-// ---------------------------------------------------------------------------
-
-async function fetchSegmentsForUser(
-  principalIds: string[]
-): Promise<Map<string, UserSegmentSummary[]>> {
-  if (principalIds.length === 0) return new Map()
-
-  const rows = await db
-    .select({
-      principalId: userSegments.principalId,
-      segmentId: segments.id,
-      segmentName: segments.name,
-      segmentColor: segments.color,
-      segmentType: segments.type,
-    })
-    .from(userSegments)
-    .innerJoin(segments, eq(userSegments.segmentId, segments.id))
+/**
+ * A teammate's tier plus the workspace-wide grant when it is not the tier's
+ * default preset (a custom role, or a different system role).
+ */
+async function resolveTeamRole(
+  principalId: PrincipalId,
+  role: string
+): Promise<PersonTeamRole | null> {
+  if (role !== 'admin' && role !== 'member') return null
+  const [assigned] = await db
+    .select({ id: roles.id, key: roles.key, name: roles.name })
+    .from(principalRoleAssignments)
+    .innerJoin(roles, eq(roles.id, principalRoleAssignments.roleId))
     .where(
       and(
-        inArray(userSegments.principalId, principalIds as PrincipalId[]),
-        isNull(segments.deletedAt)
+        eq(principalRoleAssignments.principalId, principalId),
+        isNull(principalRoleAssignments.teamId)
       )
     )
-    .orderBy(asc(segments.name))
-
-  const map = new Map<string, UserSegmentSummary[]>()
-  for (const row of rows) {
-    if (!map.has(row.principalId)) map.set(row.principalId, [])
-    map.get(row.principalId)!.push({
-      id: row.segmentId as SegmentId,
-      name: row.segmentName,
-      color: row.segmentColor,
-      type: row.segmentType as 'manual' | 'dynamic',
-    })
-  }
-  return map
+    .limit(1)
+  if (!assigned || assigned.key === presetForLegacyRole(role)) return { role }
+  return { role, roleId: assigned.id, roleName: assigned.name }
 }
 
 // ---------------------------------------------------------------------------
@@ -88,10 +76,22 @@ async function fetchSegmentsForUser(
  * Returns user info and all posts they've engaged with (authored, commented on, or voted on).
  */
 export async function getPortalUserDetail(
-  principalId: PrincipalId
+  principalId: PrincipalId,
+  opts: {
+    /** Also find identified teammates (the admin people page shows a person after they join the team). */
+    includeTeammates?: boolean
+    permissions: Iterable<PermissionKey>
+  }
 ): Promise<PortalUserDetail | null> {
   try {
-    // Get principal with user details (filter for role='user')
+    // Portal users (role='user'); with includeTeammates also human teammates,
+    // never Cloud support or service principals.
+    const roleWhere = opts.includeTeammates
+      ? or(
+          eq(principal.role, 'user'),
+          and(inArray(principal.role, ['admin', 'member']), eq(principal.type, 'user'))
+        )!
+      : eq(principal.role, 'user')
     const principalResult = await db
       .select({
         principalId: principal.id,
@@ -99,14 +99,21 @@ export async function getPortalUserDetail(
         name: user.name,
         email: user.email,
         image: user.image,
+        imageKey: user.imageKey,
         emailVerified: user.emailVerified,
         metadata: user.metadata,
+        principalType: principal.type,
+        role: principal.role,
+        hasSignedIn: hasSignedInSql(),
+        contactEmail: principal.contactEmail,
+        country: user.country,
+        language: personLanguageColumns(),
         joinedAt: principal.createdAt,
         createdAt: user.createdAt,
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
-      .where(and(eq(principal.id, principalId), eq(principal.role, 'user')))
+      .where(and(eq(principal.id, principalId), roleWhere, notTestPrincipal(principal.id)))
       .limit(1)
 
     if (principalResult.length === 0) {
@@ -114,12 +121,16 @@ export async function getPortalUserDetail(
     }
 
     const principalData = principalResult[0]
+    const permissions = new Set(opts.permissions)
+    const visibility = directoryActivity(permissions)
+    const realPost = and(visibility.post, notTestPrincipal(posts.principalId))
 
     // Run independent queries in parallel for better performance
     const [authoredPosts, commentedPostIds, votedPostIds] = await Promise.all([
       // Get posts authored by this user (via principalId)
       db
         .select({
+          total: sql<number>`count(*) over ()::int`.as('authored_total'),
           id: posts.id,
           title: posts.title,
           content: posts.content,
@@ -138,32 +149,37 @@ export async function getPortalUserDetail(
         .from(posts)
         .innerJoin(boards, eq(posts.boardId, boards.id))
         .leftJoin(postStatuses, eq(postStatuses.id, posts.statusId))
-        .where(and(eq(posts.principalId, principalData.principalId), isNull(posts.deletedAt)))
+        .where(and(eq(posts.principalId, principalData.principalId), realPost))
         .orderBy(desc(posts.createdAt))
         .limit(100),
 
       // Get post IDs the user has commented on (via principalId)
       db
         .select({
-          postId: comments.postId,
-          latestCommentAt: sql<Date>`max(${comments.createdAt})`.as('latest_comment_at'),
+          postId: postComments.postId,
+          total: sql<number>`(sum(count(*)) over ())::int`.as('comment_total'),
+          latestCommentAt: sql<Date>`max(${postComments.createdAt})`.as('latest_comment_at'),
         })
-        .from(comments)
-        .innerJoin(posts, eq(posts.id, comments.postId))
-        .where(and(eq(comments.principalId, principalData.principalId), isNull(posts.deletedAt)))
-        .groupBy(comments.postId)
+        .from(postComments)
+        .innerJoin(posts, eq(posts.id, postComments.postId))
+        .where(
+          and(eq(postComments.principalId, principalData.principalId), visibility.comment, realPost)
+        )
+        .groupBy(postComments.postId)
+        .orderBy(desc(sql`max(${postComments.createdAt})`), desc(postComments.postId))
         .limit(100),
 
       // Get post IDs the user has voted on (via indexed principalId column)
       db
         .select({
-          postId: votes.postId,
-          votedAt: votes.createdAt,
+          postId: postVotes.postId,
+          total: sql<number>`count(*) over ()::int`.as('vote_total'),
+          votedAt: postVotes.createdAt,
         })
-        .from(votes)
-        .innerJoin(posts, eq(posts.id, votes.postId))
-        .where(and(eq(votes.principalId, principalData.principalId), isNull(posts.deletedAt)))
-        .orderBy(desc(votes.createdAt))
+        .from(postVotes)
+        .innerJoin(posts, eq(posts.id, postVotes.postId))
+        .where(and(eq(postVotes.principalId, principalData.principalId), realPost))
+        .orderBy(desc(postVotes.createdAt))
         .limit(100),
     ])
 
@@ -201,19 +217,25 @@ export async function getPortalUserDetail(
             .from(posts)
             .innerJoin(boards, eq(posts.boardId, boards.id))
             .leftJoin(postStatuses, eq(postStatuses.id, posts.statusId))
-            .where(and(inArray(posts.id, otherPostIds), isNull(posts.deletedAt)))
+            .where(and(inArray(posts.id, otherPostIds), realPost))
         : [],
 
       // Get comment counts for all engaged posts in one query
       allCommentPostIds.length > 0
         ? db
             .select({
-              postId: comments.postId,
+              postId: postComments.postId,
               count: sql<number>`count(*)::int`.as('count'),
             })
-            .from(comments)
-            .where(and(inArray(comments.postId, allCommentPostIds), isNull(comments.deletedAt)))
-            .groupBy(comments.postId)
+            .from(postComments)
+            .where(
+              and(
+                inArray(postComments.postId, allCommentPostIds),
+                visibility.comment,
+                notTestPrincipal(postComments.principalId)
+              )
+            )
+            .groupBy(postComments.postId)
         : [],
     ])
 
@@ -287,12 +309,33 @@ export async function getPortalUserDetail(
       (a, b) => b.engagedAt.getTime() - a.engagedAt.getTime()
     )
 
-    const postCount = engagementData.authoredPosts.length
-    const commentCount = engagementData.commentedPostIds.length
-    const voteCount = engagementData.votedPostIds.length
+    // The previews are bounded independently from the visible totals.
+    const postCount = Number(authoredPosts[0]?.total ?? 0)
+    const commentCount = Number(commentedPostIds[0]?.total ?? 0)
+    const voteCount = Number(votedPostIds[0]?.total ?? 0)
 
-    const segmentMap = await fetchSegmentsForUser([principalData.principalId])
-    const userSegmentList = segmentMap.get(principalData.principalId) ?? []
+    const teamRole = await resolveTeamRole(principalData.principalId, principalData.role)
+    const segmentMap = permissions.has(PERMISSIONS.SEGMENT_VIEW)
+      ? await fetchSegmentsForPrincipals([principalData.principalId])
+      : undefined
+    const userSegmentList = segmentMap?.get(principalData.principalId) ?? []
+
+    // Freshest activity signal: session touch or device beacon (layer 2).
+    const [[sessionSeen], [deviceSeen]] = await Promise.all([
+      db
+        .select({ v: sql<Date | null>`max(${session.updatedAt})` })
+        .from(session)
+        .where(eq(session.userId, principalData.userId)),
+      db
+        .select({ v: sql<Date | null>`max(${visitorDevices.lastSeenAt})` })
+        .from(visitorDevices)
+        .where(eq(visitorDevices.principalId, principalData.principalId)),
+    ])
+    const seenDates = [sessionSeen?.v, deviceSeen?.v]
+      .filter((d): d is Date => d != null)
+      .map((d) => new Date(d))
+    const lastSeenAt =
+      seenDates.length > 0 ? new Date(Math.max(...seenDates.map((d) => d.getTime()))) : null
 
     return {
       principalId: principalData.principalId,
@@ -300,16 +343,26 @@ export async function getPortalUserDetail(
       name: principalData.name,
       // Synthetic anon placeholder must never surface (agent inbox, v1 API).
       email: realEmail(principalData.email),
-      image: principalData.image,
+      image: resolveUserAvatarUrl({
+        userImage: principalData.image,
+        userImageKey: principalData.imageKey,
+      }),
       emailVerified: principalData.emailVerified,
       metadata: principalData.metadata,
+      isLead: principalData.principalType === 'anonymous',
+      contactEmail: realEmail(principalData.contactEmail),
+      country: principalData.country,
+      language: personLanguageOf(principalData.language),
       joinedAt: principalData.joinedAt,
+      lastSeenAt,
       createdAt: principalData.createdAt,
       postCount,
       commentCount,
       voteCount,
       engagedPosts,
       segments: userSegmentList,
+      teamRole,
+      hasSignedIn: Boolean(principalData.hasSignedIn),
     }
   } catch (error) {
     log.error({ err: error }, 'failed to get portal user detail')

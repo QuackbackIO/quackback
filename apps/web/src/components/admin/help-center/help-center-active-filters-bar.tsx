@@ -1,9 +1,9 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState } from 'react'
-import { PlusIcon } from '@heroicons/react/16/solid'
 import { FolderIcon, TagIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { FilterChip } from '@/components/shared/filter-chip'
+import { FilterAddButton, FilterChip } from '@/components/shared/filter-chip'
 import type { HelpCenterStatusFilter } from './use-help-center-filters'
 
 interface Category {
@@ -26,13 +26,25 @@ interface HelpCenterActiveFiltersBarProps {
   onSetCategory: (categoryId: string) => void
 }
 
-const STATUS_OPTIONS: { id: 'draft' | 'published'; label: string }[] = [
-  { id: 'draft', label: 'Draft' },
-  { id: 'published', label: 'Published' },
+const STATUS_WORDS: { id: 'draft' | 'published'; label: MessageDescriptor }[] = [
+  {
+    id: 'draft',
+    label: {
+      id: 'admin.helpCenter.activeFiltersBar.draft',
+      defaultMessage: 'Draft',
+    },
+  },
+  {
+    id: 'published',
+    label: {
+      id: 'admin.helpCenter.activeFiltersBar.published',
+      defaultMessage: 'Published',
+    },
+  },
 ]
 
 const MENU_ITEM_CLASS = cn(
-  'w-full flex items-center gap-2 px-2.5 py-1.5 text-xs',
+  'w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px]',
   'text-foreground/80 hover:bg-muted/50 transition-colors'
 )
 
@@ -49,26 +61,38 @@ export function HelpCenterActiveFiltersBar({
   onSetStatus,
   onSetCategory,
 }: HelpCenterActiveFiltersBarProps) {
+  const intl = useIntl()
+  const STATUS_OPTIONS = STATUS_WORDS.map((option) => ({
+    id: option.id,
+    label: intl.formatMessage(option.label),
+  }))
   const categoryName = category
-    ? (categoryLabel ?? categories.find((c) => c.id === category)?.name ?? 'Category')
+    ? (categoryLabel ??
+      categories.find((c) => c.id === category)?.name ??
+      intl.formatMessage({
+        id: 'admin.helpCenter.activeFiltersBar.category',
+        defaultMessage: 'Category',
+      }))
     : null
 
   const hasStatusFilter = status !== 'all'
   const hasCategoryFilter = !!categoryName
 
-  const canAddStatus = !hasStatusFilter
-  const canAddCategory = !hasCategoryFilter
-  const canAddAny = canAddStatus || canAddCategory
+  const activeCount =
+    (hasStatusFilter ? 1 : 0) + (hasCategoryFilter ? 1 : 0) + (showDeleted ? 1 : 0)
 
-  const activeCount = (hasStatusFilter ? 1 : 0) + (hasCategoryFilter ? 1 : 0) + (showDeleted ? 1 : 0)
+  if (activeCount === 0) return null
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       {hasStatusFilter && (
         <FilterChip
           icon={TagIcon}
-          label="Status"
-          value={status === 'draft' ? 'Draft' : 'Published'}
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.status',
+            defaultMessage: 'Status',
+          })}
+          value={(STATUS_OPTIONS.find((option) => option.id === status) ?? STATUS_OPTIONS[1]).label}
           valueId={status}
           onRemove={onClearStatus}
           onChange={(id) => onSetStatus(id as 'draft' | 'published')}
@@ -79,7 +103,10 @@ export function HelpCenterActiveFiltersBar({
       {hasCategoryFilter && (
         <FilterChip
           icon={FolderIcon}
-          label="Category"
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.category',
+            defaultMessage: 'Category',
+          })}
           value={categoryName!}
           valueId={category!}
           onRemove={onClearCategory}
@@ -91,20 +118,13 @@ export function HelpCenterActiveFiltersBar({
       {showDeleted && (
         <FilterChip
           icon={TrashIcon}
-          label="Showing"
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.showing',
+            defaultMessage: 'Showing',
+          })}
           value="deleted"
           valueId="deleted"
           onRemove={onClearShowDeleted}
-        />
-      )}
-
-      {canAddAny && (
-        <AddFilterButton
-          canAddStatus={canAddStatus}
-          canAddCategory={canAddCategory}
-          categories={categories}
-          onSetStatus={onSetStatus}
-          onSetCategory={onSetCategory}
         />
       )}
 
@@ -112,9 +132,12 @@ export function HelpCenterActiveFiltersBar({
         <button
           type="button"
           onClick={onClearAll}
-          className="ml-1 text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+          className="ms-1 text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-2"
         >
-          Clear all
+          <FormattedMessage
+            id="admin.helpCenter.activeFiltersBar.clearAll"
+            defaultMessage="Clear all"
+          />
         </button>
       )}
     </div>
@@ -122,10 +145,10 @@ export function HelpCenterActiveFiltersBar({
 }
 
 // ---------------------------------------------------------------------------
-// Add filter popover
+// Filter popover
 // ---------------------------------------------------------------------------
 
-interface AddFilterButtonProps {
+interface HelpCenterFilterButtonProps {
   canAddStatus: boolean
   canAddCategory: boolean
   categories: ReadonlyArray<Category>
@@ -133,13 +156,14 @@ interface AddFilterButtonProps {
   onSetCategory: (categoryId: string) => void
 }
 
-function AddFilterButton({
+/** The Filter control that opens the status and category menu; lives in the list toolbar. */
+export function HelpCenterFilterButton({
   canAddStatus,
   canAddCategory,
   categories,
   onSetStatus,
   onSetCategory,
-}: AddFilterButtonProps) {
+}: HelpCenterFilterButtonProps) {
   const [open, setOpen] = useState(false)
   const [activeMenu, setActiveMenu] = useState<null | 'status' | 'category'>(null)
 
@@ -148,23 +172,13 @@ function AddFilterButton({
     if (!o) setActiveMenu(null)
   }
 
+  // With both filters set there is nothing left to add.
+  if (!canAddStatus && !canAddCategory) return null
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            'inline-flex items-center gap-1 px-2 py-0.5',
-            'rounded-full text-xs',
-            'border border-dashed border-border/50',
-            'text-muted-foreground hover:text-foreground',
-            'hover:border-border hover:bg-muted/30',
-            'transition-colors'
-          )}
-        >
-          <PlusIcon className="h-3 w-3" />
-          Add filter
-        </button>
+        <FilterAddButton />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-44 p-0">
         <div className="py-1">
@@ -176,8 +190,11 @@ function AddFilterButton({
                   className={MENU_ITEM_CLASS}
                   onClick={() => setActiveMenu('status')}
                 >
-                  <TagIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                  Status
+                  <TagIcon className="size-4 text-muted-foreground" />
+                  <FormattedMessage
+                    id="admin.helpCenter.activeFiltersBar.status2"
+                    defaultMessage="Status"
+                  />
                 </button>
               )}
               {canAddCategory && (
@@ -186,15 +203,18 @@ function AddFilterButton({
                   className={MENU_ITEM_CLASS}
                   onClick={() => setActiveMenu('category')}
                 >
-                  <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                  Category
+                  <FolderIcon className="size-4 text-muted-foreground" />
+                  <FormattedMessage
+                    id="admin.helpCenter.activeFiltersBar.category2"
+                    defaultMessage="Category"
+                  />
                 </button>
               )}
             </>
           )}
 
           {activeMenu === 'status' &&
-            STATUS_OPTIONS.map((opt) => (
+            STATUS_WORDS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -204,7 +224,7 @@ function AddFilterButton({
                   setOpen(false)
                 }}
               >
-                {opt.label}
+                <FormattedMessage {...opt.label} />
               </button>
             ))}
 
@@ -220,7 +240,7 @@ function AddFilterButton({
                     setOpen(false)
                   }}
                 >
-                  {cat.name}
+                  <span dir="auto">{cat.name}</span>
                 </button>
               ))}
             </div>

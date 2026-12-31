@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Command, CommandEmpty, CommandItem, CommandList } from '@/components/ui/command'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { cn } from '@/lib/shared/utils'
 
 export interface SearchableInputOption {
@@ -76,9 +77,10 @@ export function SearchableInput({
   className,
   debounceMs = 250,
   maxHeightClassName = 'max-h-64',
-  emptyMessage = 'No matches',
-  loadingMessage = 'Loading…',
+  emptyMessage,
+  loadingMessage,
 }: SearchableInputProps) {
+  const intl = useOptionalIntl()
   const [open, setOpen] = useState(false)
   const [options, setOptions] = useState<SearchableInputOption[]>([])
   const [loading, setLoading] = useState(false)
@@ -168,8 +170,8 @@ export function SearchableInput({
       <PopoverContent
         align="start"
         sideOffset={4}
-        className={cn('p-0 w-(--radix-popover-anchor-width) overflow-hidden', maxHeightClassName)}
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        className={cn('p-0 w-(--anchor-width) overflow-hidden', maxHeightClassName)}
+        initialFocus={false}
       >
         <Command shouldFilter={false} value={activeValue} onValueChange={setActiveValue}>
           <CommandList className={cn('max-h-none', maxHeightClassName)}>
@@ -180,18 +182,30 @@ export function SearchableInput({
                   value={opt.value}
                   onMouseDown={(e) => e.preventDefault()}
                   onSelect={() => select(opt)}
-                  className="flex items-center justify-between gap-2 text-xs"
+                  className="flex items-center justify-between gap-2"
                 >
                   <span className="truncate">{opt.label ?? opt.value}</span>
                   {opt.meta && (
-                    <span className="text-[10px] text-muted-foreground shrink-0">{opt.meta}</span>
+                    <span className="text-xs text-muted-foreground shrink-0">{opt.meta}</span>
                   )}
                 </CommandItem>
               ))
             ) : loading ? (
-              <div className="px-3 py-2 text-xs text-muted-foreground">{loadingMessage}</div>
+              <div className="px-3 py-2 text-xs text-muted-foreground">
+                {loadingMessage ??
+                  intl.formatMessage({
+                    id: 'ui.searchableInput.loading',
+                    defaultMessage: 'Loading…',
+                  })}
+              </div>
             ) : hasFetched ? (
-              <CommandEmpty className="py-2 text-xs">{emptyMessage}</CommandEmpty>
+              <CommandEmpty className="py-2 text-xs">
+                {emptyMessage ??
+                  intl.formatMessage({
+                    id: 'ui.searchableInput.noMatches',
+                    defaultMessage: 'No matches',
+                  })}
+              </CommandEmpty>
             ) : null}
           </CommandList>
         </Command>

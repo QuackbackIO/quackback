@@ -4,155 +4,152 @@
  * codes (the SSO break-glass) nested at the bottom of the same card.
  *
  * Each row surfaces the domain→visibility rule as an enforced-domain badge —
- * the same label the end user meets at login. Editing a row (or adding one)
- * opens `<ProviderEditor>`, which holds the connection / domains / mapping /
- * test sections. When the custom-OIDC tier is off, the provider list is
- * replaced by an upgrade prompt but the recovery codes stay.
+ * the same label the end user meets at login. Adding or configuring a provider
+ * leaves this page: /sso/new is the short create form and /sso/:id is the
+ * provider's own page (connection, sign-in, accounts, claim mapping, removal).
+ * When the custom-OIDC tier is off, the upgrade prompt sits above the list, or,
+ * when a provider is still set up, a notice that email links stand in for it.
+ * Enabled providers can still be switched off from the list, unless that would
+ * leave no way in (with the tier off, a provider keeps the stand-in email links
+ * on); turning one on, adding one, and opening its page need the tier. The recovery codes stay.
  */
-import { useEffect, useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
-import { toast } from 'sonner'
-import {
-  ArrowTopRightOnSquareIcon,
-  LockClosedIcon,
-  PlusIcon,
-  ShieldCheckIcon,
-} from '@heroicons/react/24/solid'
-import type { IdentityProviderId } from '@quackback/ids'
+import { LockClosedIcon, ShieldCheckIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { IdpLogo } from '@/components/icons/idp-provider-icons'
-import { cn } from '@/lib/shared/utils'
+import { EmptyState } from '@/components/shared/empty-state'
+import { NewButton } from '@/components/shared/new-button'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { upsertIdentityProviderFn } from '@/lib/server/functions/sso'
 import type { IdentityProvider } from '@/lib/server/domains/settings/identity-providers.service'
-import { inferIdpKind, IDP_KIND_NAMES } from '../idp-shortcuts'
-import { SsoTestSignInProvider } from '../sso/use-sso-test-sign-in'
+import { inferIdpKind, idpKindName } from '../idp-shortcuts'
 import { RecoveryCodesSection } from '../sso/recovery-codes-section'
-import { ProviderEditor } from './provider-editor'
+import { isProviderLastWayIn, type AuthMethodInputs } from '../auth-method-count'
+import { SsoOffOnPlanNotice, SsoUpgradeNotice } from './sso-upgrade-notice'
+import { toastError } from '@/lib/client/error-notice'
+
+// Loaded only while a provider set up past the plan still works.
+const SsoPausesNotice = lazy(() => import('./sso-pauses-notice'))
 
 export function IdentityProvidersSection({
   tierEnabled,
-  enabledMethodCount,
+  ssoLive = tierEnabled,
+  methods,
 }: {
   tierEnabled: boolean
-  /** Total working sign-in methods across every surface. Used to block
-   *  disabling a provider that is the only one left (keep ≥1 method enabled). */
-  enabledMethodCount: number
+  /** Single sign-on works right now: the plan has it, or it keeps working
+   *  through a plan limits grace. Defaults to the tier flag. */
+  ssoLive?: boolean
+  /** The other sign-in methods (built-in and social). With the providers below
+   *  they decide whether switching a provider off would leave no way in. */
+  methods: Omit<AuthMethodInputs, 'identityProviders' | 'ssoLive'>
 }) {
+  const intl = useIntl()
   const providersQuery = useSuspenseQuery(settingsQueries.identityProviders())
   const providers = providersQuery.data ?? []
+  const isLastWayIn = (providerId: string) =>
+    isProviderLastWayIn({ ...methods, identityProviders: providers, ssoLive }, providerId)
+  // Set up but not in the plan: it keeps working through a plan limits grace,
+  // and once paused email links stand in for it.
+  const setUp = !tierEnabled && providers.some((p) => p.enabled && p.configured)
 
-  const [editing, setEditing] = useState<
-    { mode: 'new' } | { mode: 'edit'; id: IdentityProviderId } | null
-  >(null)
-  const editingProvider =
-    editing?.mode === 'edit' ? (providers.find((p) => p.id === editing.id) ?? null) : null
+  const createAction = (
+    <NewButton noun="provider" asChild>
+      <Link to="/admin/settings/security/sso/new">
+        {intl.formatMessage({
+          id: 'admin.settings.workspace.providerList.newProvider',
+          defaultMessage: 'New provider',
+        })}
+      </Link>
+    </NewButton>
+  )
 
-  // The SSO card renders the same whether or not the tier is on — only the
-  // action button and body differ (handled inline). Defined once so both
-  // paths render an identical card + nested recovery codes.
-  const ssoCard = (
+  return (
     <SettingsCard
-      title="Single sign-on (OIDC)"
-      description="Okta, Auth0, Microsoft Entra, Keycloak, or any OpenID Connect IdP."
-      action={
-        tierEnabled ? (
-          <Button type="button" size="sm" onClick={() => setEditing({ mode: 'new' })}>
-            <PlusIcon className="mr-1 h-3.5 w-3.5" />
-            Add provider
-          </Button>
-        ) : undefined
-      }
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.providerList.singleSignOnOidc',
+        defaultMessage: 'Single sign-on (OIDC)',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.providerList.oktaAuth0MicrosoftEntra',
+        defaultMessage: 'Okta, Auth0, Microsoft Entra ID, Keycloak, or any OpenID Connect IdP.',
+      })}
+      action={tierEnabled && providers.length > 0 ? createAction : undefined}
+      flush
     >
-      {!tierEnabled ? (
-        <div className="rounded-lg border border-dashed border-border/50 bg-muted/10 p-6 text-center">
-          <p className="text-sm text-muted-foreground">
-            Available on plans with the custom OIDC feature.
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-3">
-            <a href="https://www.quackback.io/pricing" target="_blank" rel="noopener noreferrer">
-              Upgrade plan
-              <ArrowTopRightOnSquareIcon className="ml-1.5 h-3.5 w-3.5" />
-            </a>
-          </Button>
+      {!tierEnabled && (
+        <div className="p-4 sm:p-6">
+          {!setUp ? (
+            <SsoUpgradeNotice />
+          ) : ssoLive ? (
+            <Suspense fallback={null}>
+              <SsoPausesNotice />
+            </Suspense>
+          ) : (
+            <SsoOffOnPlanNotice />
+          )}
         </div>
-      ) : providers.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 py-8 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-            <ShieldCheckIcon className="h-5 w-5 text-muted-foreground/60" />
-          </div>
-          <p className="text-sm font-medium">No identity providers yet</p>
-          <p className="max-w-sm text-xs text-muted-foreground">
-            Add an OIDC provider to let your team and end users sign in through it.
-          </p>
-        </div>
+      )}
+      {providers.length === 0 ? (
+        tierEnabled && (
+          <EmptyState
+            size="compact"
+            icon={ShieldCheckIcon}
+            title={intl.formatMessage({
+              id: 'admin.settings.workspace.providerList.noProvidersYet',
+              defaultMessage: 'No providers yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.workspace.providerList.addAnOidcProvider',
+              defaultMessage:
+                'Add an OIDC provider to let your team and end users sign in through it.',
+            })}
+            action={createAction}
+          />
+        )
       ) : (
-        <ul className="space-y-2.5">
+        <SettingsList>
           {providers.map((provider) => (
             <ProviderRow
               key={provider.id}
               provider={provider}
-              enabledMethodCount={enabledMethodCount}
-              onEdit={() => setEditing({ mode: 'edit', id: provider.id })}
+              isOnlyMethod={isLastWayIn(provider.id)}
+              tierEnabled={tierEnabled}
             />
           ))}
-        </ul>
+        </SettingsList>
       )}
 
       {/* Recovery codes nest here as a layout grouping for the Sign-in page,
           not a technical dependency: they're the account break-glass for when
           SSO is unavailable and also back up TOTP/2FA, so they stay shown
           regardless of the custom-OIDC tier. */}
-      <RecoveryCodesSection />
+      <div className="border-t border-border/50 p-4 sm:p-6">
+        <RecoveryCodesSection />
+      </div>
     </SettingsCard>
   )
-
-  // The SSO test flow (popup + a global postMessage listener) is only
-  // reachable with the tier on (Add provider / Edit), so skip mounting its
-  // provider — and its idle listener — for tier-off accounts.
-  if (!tierEnabled) return ssoCard
-
-  return (
-    <SsoTestSignInProvider>
-      {ssoCard}
-      {editing && (
-        <ProviderEditor
-          key={editing.mode === 'edit' ? editing.id : 'new'}
-          provider={editingProvider}
-          open
-          isOnlyMethod={isOnlyWorkingMethod(editingProvider, enabledMethodCount)}
-          onOpenChange={(o) => {
-            if (!o) setEditing(null)
-          }}
-          onSaved={(saved) => setEditing({ mode: 'edit', id: saved.id })}
-        />
-      )}
-    </SsoTestSignInProvider>
-  )
-}
-
-/** This provider is the last thing standing between the workspace and a
- *  no-auth lockout when it's the sole enabled + configured sign-in method;
- *  turning it off must be blocked. */
-function isOnlyWorkingMethod(
-  provider: { enabled: boolean; configured: boolean } | null | undefined,
-  enabledMethodCount: number
-): boolean {
-  return enabledMethodCount === 1 && !!provider?.enabled && !!provider?.configured
 }
 
 function ProviderRow({
   provider,
-  enabledMethodCount,
-  onEdit,
+  isOnlyMethod,
+  tierEnabled,
 }: {
   provider: IdentityProvider
-  enabledMethodCount: number
-  onEdit: () => void
+  /** Switching it off would leave no way in (see `isProviderLastWayIn`). */
+  isOnlyMethod: boolean
+  tierEnabled: boolean
 }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const upsert = useServerFn(upsertIdentityProviderFn)
   const [enabled, setEnabled] = useState(provider.enabled)
@@ -163,7 +160,8 @@ function ProviderRow({
   // Persisted choice wins; infer from the discovery URL only for legacy rows.
   const kind = provider.kind ?? inferIdpKind(provider.discoveryUrl)
   const verifiedDomains = provider.domains.filter((d) => d.verifiedAt)
-  const isOnlyMethod = isOnlyWorkingMethod(provider, enabledMethodCount)
+  // Without the tier a provider can be switched off but not switched on.
+  const needsTierToEnable = !tierEnabled && !enabled
 
   // Flip just the `enabled` flag in place. Resends the required identity
   // fields (registrationId/label/clientId) unchanged so the patch validator
@@ -186,61 +184,119 @@ function ProviderRow({
       })
     } catch (err) {
       setEnabled(!checked)
-      toast.error(err instanceof Error ? err.message : 'Could not update the provider.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.providerList.updateFailed',
+          defaultMessage: 'Could not update the provider.',
+        })
+      )
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <li className="flex items-start gap-3 rounded-lg border border-border/50 bg-card p-3 shadow-sm">
-      <IdpLogo kind={kind} className="mt-0.5 h-8 w-8 shrink-0" iconClassName="h-[18px] w-[18px]" />
-      <div className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{provider.label}</span>
-        <p className="mt-0.5 text-xs text-muted-foreground">{IDP_KIND_NAMES[kind]}</p>
-        {verifiedDomains.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {verifiedDomains.map((d) => (
-              <span
-                key={d.id}
-                {...(d.enforced ? { title: `SSO enforced for ${d.name}` } : {})}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]',
-                  d.enforced
-                    ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400'
-                    : 'border-border/50 bg-muted/40 text-muted-foreground'
+    <SettingsListRow
+      leading={
+        provider.logoUrl ? (
+          <img
+            src={provider.logoUrl}
+            alt=""
+            className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover"
+          />
+        ) : (
+          <IdpLogo kind={kind} className="h-8 w-8 shrink-0" iconClassName="h-[18px] w-[18px]" />
+        )
+      }
+      title={<span dir="auto">{provider.label}</span>}
+      meta={
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span>{idpKindName(kind, intl)}</span>
+          {verifiedDomains.map((d) => (
+            <Badge
+              key={d.id}
+              size="sm"
+              variant={d.enforced ? 'success' : 'secondary'}
+              {...(d.enforced
+                ? {
+                    title: intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.providerList.enforcedFor',
+                        defaultMessage: 'SSO enforced for {domain}',
+                      },
+                      { domain: d.name }
+                    ),
+                  }
+                : {})}
+            >
+              {d.enforced && <LockClosedIcon className="shrink-0" />}
+              {d.name}
+              {d.enforced && (
+                <span className="ms-0.5">
+                  <FormattedMessage
+                    id="admin.settings.workspace.providerList.enforced"
+                    defaultMessage="enforced"
+                  />
+                </span>
+              )}
+            </Badge>
+          ))}
+        </span>
+      }
+      trailing={
+        <>
+          <span
+            className="inline-flex"
+            title={
+              isOnlyMethod
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.providerList.oneMethod',
+                    defaultMessage: 'At least one sign-in method must stay enabled.',
+                  })
+                : needsTierToEnable
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.providerList.enterpriseFeature',
+                      defaultMessage: 'Single sign-on is an Enterprise feature.',
+                    })
+                  : undefined
+            }
+          >
+            <Switch
+              checked={enabled}
+              onCheckedChange={(v) => void handleToggle(v)}
+              disabled={pending || isOnlyMethod || needsTierToEnable}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.providerList.enable',
+                  defaultMessage: 'Enable {provider}',
+                },
+                { provider: provider.label }
+              )}
+            />
+          </span>
+          {tierEnabled && (
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link
+                to="/admin/settings/security/sso/$providerId"
+                params={{ providerId: provider.id }}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.providerList.configureProvider',
+                    defaultMessage: 'Configure {provider}',
+                  },
+                  { provider: provider.label }
                 )}
               >
-                {d.enforced && <LockClosedIcon className="h-2.5 w-2.5 shrink-0" />}
-                {d.name}
-                {d.enforced && <span className="ml-0.5 font-medium">enforced</span>}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
-        <span
-          className="inline-flex"
-          title={isOnlyMethod ? 'At least one sign-in method must stay enabled.' : undefined}
-        >
-          <Switch
-            checked={enabled}
-            onCheckedChange={(v) => void handleToggle(v)}
-            disabled={pending || isOnlyMethod}
-            aria-label={`Enable ${provider.label}`}
-          />
-        </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onEdit}
-          aria-label={`Edit ${provider.label}`}
-        >
-          Edit
-        </Button>
-      </div>
-    </li>
+                <FormattedMessage
+                  id="admin.settings.workspace.providerList.configure"
+                  defaultMessage="Configure"
+                />
+              </Link>
+            </Button>
+          )}
+        </>
+      }
+    />
   )
 }

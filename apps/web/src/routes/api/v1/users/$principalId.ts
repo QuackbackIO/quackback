@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { directoryPermissionsForKey } from '@/lib/server/domains/api/people-access'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
@@ -9,7 +10,10 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PrincipalId } from '@quackback/ids'
+import { readJsonBody } from '@/lib/server/domains/api/request'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 
 const updateUserSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -17,6 +21,7 @@ const updateUserSchema = z.object({
   emailVerified: z.boolean().optional(),
   externalId: z.string().max(255).nullable().optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
+  language: z.enum(SUPPORTED_LOCALES).nullable().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/users/$principalId')({
@@ -28,17 +33,23 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_VIEW })
 
-          const principalId = parseTypeId<PrincipalId>(params.principalId, 'principal', 'principal ID')
+          const principalId = parseTypeId<PrincipalId>(
+            params.principalId,
+            'principal',
+            'principal ID'
+          )
 
           const { getPortalUserDetail } = await import('@/lib/server/domains/users/user.detail')
           const { parseUserAttributes } = await import('@/lib/server/domains/users/user.attributes')
 
-          const user = await getPortalUserDetail(principalId)
+          const user = await getPortalUserDetail(principalId, {
+            permissions: directoryPermissionsForKey(auth),
+          })
 
           if (!user) {
-            return notFoundResponse('Portal user not found')
+            return notFoundResponse('User')
           }
 
           return successResponse({
@@ -54,6 +65,7 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
             postCount: user.postCount,
             commentCount: user.commentCount,
             voteCount: user.voteCount,
+            language: user.language,
             engagedPosts: user.engagedPosts.map((post) => ({
               id: post.id,
               title: post.title,
@@ -83,11 +95,15 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
        */
       PATCH: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_MANAGE })
 
-          const principalId = parseTypeId<PrincipalId>(params.principalId, 'principal', 'principal ID')
+          const principalId = parseTypeId<PrincipalId>(
+            params.principalId,
+            'principal',
+            'principal ID'
+          )
 
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = updateUserSchema.safeParse(body)
 
           if (!parsed.success) {
@@ -110,6 +126,7 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
             externalId: result.externalId,
             attributes: result.attributes,
             createdAt: result.createdAt.toISOString(),
+            language: result.language,
           })
         } catch (error) {
           return handleDomainError(error)
@@ -122,9 +139,13 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
        */
       DELETE: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'admin' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_MANAGE })
 
-          const principalId = parseTypeId<PrincipalId>(params.principalId, 'principal', 'principal ID')
+          const principalId = parseTypeId<PrincipalId>(
+            params.principalId,
+            'principal',
+            'principal ID'
+          )
 
           const { removePortalUser } = await import('@/lib/server/domains/users/user.service')
 

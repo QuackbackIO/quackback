@@ -1,0 +1,21 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  aria-hidden="true"
+  viewBox="0 0 96 78"
+  fill="none"
+  stroke="#141414"
+  stroke-width="3"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <g transform="rotate(12 48 38)">
+    <circle cx="47" cy="13" r="6" fill="#c1b2ff" />
+    <circle cx="47" cy="59" r="9" fill="#fffdf5" />
+    <path
+      d="M16 52q9-7 9-20c0-27 44-27 44 0q0 13 9 20 5 7-4 7H20q-9 0-4-7Z"
+      fill="#f7cc29"
+    />
+    <path d="M34 33q0-8 8-10" stroke="white" />
+  </g>
+  <path d="M13 14 8 8m4 16-8-1m16-14-1-6" stroke="#9783ef" />
+</svg>

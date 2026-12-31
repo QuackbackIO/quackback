@@ -2,27 +2,44 @@
  * Settings mutations
  *
  * Mutation hooks for workspace settings (logo, header, etc.)
- * Uses presigned URLs for direct S3 uploads.
+ * Uses same-origin `/api/storage` PUTs so a friendly URL rename cannot break uploads.
  */
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AUTOSAVE } from '@/lib/client/autosave'
+import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
 import {
   deleteLogoFn,
-  deleteHeaderLogoFn,
-  updateHeaderDisplayModeFn,
-  updateHeaderDisplayNameFn,
   saveLogoKeyFn,
-  saveHeaderLogoKeyFn,
+  saveFaviconKeyFn,
+  saveWidgetHeroImageKeyFn,
+  deleteWidgetHeroImageFn,
   updatePortalConfigFn,
   updateModerationDefaultFn,
   updateWidgetConfigFn,
   regenerateWidgetSecretFn,
-  updateThemeFn,
-  updateCustomCssFn,
+  mintWidgetInstallCodeFn,
+  updateWorkflowAbandonedAutoCloseFn,
+  updateWorkflowCloseSpamFn,
+  updateConversationRoutingFn,
+  updateDefaultSlaPolicyFn,
+  updateSpamFilterConfigFn,
 } from '@/lib/server/functions/settings'
-import { updateHelpCenterConfigFn } from '@/lib/server/functions/help-center-settings'
-import { getLogoUploadUrlFn, getHeaderLogoUploadUrlFn } from '@/lib/server/functions/uploads'
+import {
+  updateHelpCenterConfigFn,
+  updateHelpCenterSeoFn,
+  updateHelpCenterLocaleChromeFn,
+} from '@/lib/server/functions/help-center-settings-changes'
+import {
+  getLogoUploadUrlFn,
+  getWidgetHeroUploadUrlFn,
+  getFaviconUploadUrlFn,
+} from '@/lib/server/functions/uploads'
+import { publishPortalCustomisationFn } from '@/lib/server/functions/portal-customise'
+import type { PublishPortalCustomisationInput } from '@/lib/shared/schemas/portal-customise'
 import { settingsQueries } from '@/lib/client/queries/settings'
+import { adminQueries } from '@/lib/client/queries/admin'
+import { downscaleSquareImage } from '@/lib/client/downscale-square-image'
 
 // ============================================================================
 // Logo Mutation Hooks
@@ -33,30 +50,45 @@ export function useUploadWorkspaceLogo() {
 
   return useMutation({
     mutationFn: async (file: Blob) => {
-      // 1. Get presigned URL from server
-      const { uploadUrl, key } = await getLogoUploadUrlFn({
-        data: {
-          filename: (file as File).name || 'logo.png',
-          contentType: file.type,
-          fileSize: file.size,
-        },
-      })
+      const logoType = file.type || 'image/png'
+      const faviconBlob = await downscaleSquareImage(file, 64)
 
-      // 2. Upload directly to S3
-      const uploadResponse = await fetch(uploadUrl, {
-        method: 'PUT',
-        body: file,
-        headers: {
-          'Content-Type': file.type,
-        },
-      })
+      const [logoUpload, faviconUpload] = await Promise.all([
+        getLogoUploadUrlFn({
+          data: {
+            filename: (file as File).name || 'logo.png',
+            contentType: logoType,
+            fileSize: file.size,
+          },
+        }),
+        getFaviconUploadUrlFn({
+          data: {
+            filename: 'favicon.png',
+            contentType: 'image/png',
+            fileSize: faviconBlob.size,
+          },
+        }),
+      ])
 
-      if (!uploadResponse.ok) {
+      const [logoResponse, faviconResponse] = await Promise.all([
+        fetch(logoUpload.uploadUrl, {
+          method: 'PUT',
+          body: file,
+          headers: { 'Content-Type': logoType },
+        }),
+        fetch(faviconUpload.uploadUrl, {
+          method: 'PUT',
+          body: faviconBlob,
+          headers: { 'Content-Type': 'image/png' },
+        }),
+      ])
+
+      if (!logoResponse.ok || !faviconResponse.ok) {
         throw new Error('Failed to upload logo to storage')
       }
 
-      // 3. Save the S3 key to the database
-      await saveLogoKeyFn({ data: { key } })
+      await saveLogoKeyFn({ data: { key: logoUpload.key } })
+      await saveFaviconKeyFn({ data: { key: faviconUpload.key } })
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: settingsQueries.logo().queryKey })
@@ -76,18 +108,18 @@ export function useDeleteWorkspaceLogo() {
 }
 
 // ============================================================================
-// Header Logo Mutation Hooks
+// Widget Hero Image Mutation Hooks
 // ============================================================================
 
-export function useUploadWorkspaceHeaderLogo() {
+export function useUploadWidgetHeroImage() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (file: Blob) => {
       // 1. Get presigned URL from server
-      const { uploadUrl, key } = await getHeaderLogoUploadUrlFn({
+      const { uploadUrl, key } = await getWidgetHeroUploadUrlFn({
         data: {
-          filename: (file as File).name || 'header-logo.png',
+          filename: (file as File).name || 'widget-hero.png',
           contentType: file.type,
           fileSize: file.size,
         },
@@ -103,48 +135,27 @@ export function useUploadWorkspaceHeaderLogo() {
       })
 
       if (!uploadResponse.ok) {
-        throw new Error('Failed to upload header logo to storage')
+        throw new Error('Failed to upload hero image to storage')
       }
 
-      // 3. Save the S3 key to the database
-      await saveHeaderLogoKeyFn({ data: { key } })
+      // 3. Save the S3 key (also switches the Home header style to 'image')
+      await saveWidgetHeroImageKeyFn({ data: { key } })
     },
     onSuccess: () => {
-      queryClient.refetchQueries({ queryKey: settingsQueries.headerLogo().queryKey })
-    },
-  })
-}
-
-export function useDeleteWorkspaceHeaderLogo() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: () => deleteHeaderLogoFn(),
-    onSuccess: () => {
-      queryClient.refetchQueries({ queryKey: settingsQueries.headerLogo().queryKey })
+      // Loaders read via ensureQueryData — invalidate AND return the promise
+      // so callers awaiting the mutation see fresh config (see note above).
+      return queryClient.invalidateQueries({ queryKey: settingsQueries.widgetConfig().queryKey })
     },
   })
 }
 
-export function useUpdateHeaderDisplayMode() {
+export function useDeleteWidgetHeroImage() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (mode: 'logo_and_name' | 'logo_only' | 'custom_logo') =>
-      updateHeaderDisplayModeFn({ data: { mode } }),
+    mutationFn: () => deleteWidgetHeroImageFn(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })
-    },
-  })
-}
-
-export function useUpdateHeaderDisplayName() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (name: string | null) => updateHeaderDisplayNameFn({ data: { name } }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })
+      return queryClient.invalidateQueries({ queryKey: settingsQueries.widgetConfig().queryKey })
     },
   })
 }
@@ -164,10 +175,17 @@ export function useUpdateHeaderDisplayName() {
 // in-flight refetch would re-read the still-stale cache via `ensureQueryData`.
 // ============================================================================
 
-export function useUpdatePortalConfig() {
+/**
+ * `meta` overrides let a page that reports some failures itself (an upgrade
+ * prompt) keep the shared toast for the rest.
+ */
+export function useUpdatePortalConfig(
+  meta: { showServerMessage?: boolean; ownsError?: (error: unknown) => boolean } = {}
+) {
   const queryClient = useQueryClient()
 
   return useMutation({
+    meta: { ...AUTOSAVE, ...meta },
     mutationFn: (data: Parameters<typeof updatePortalConfigFn>[0]['data']) =>
       updatePortalConfigFn({ data }),
     onSuccess: () =>
@@ -179,10 +197,14 @@ export function useUpdateModerationDefault() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    meta: AUTOSAVE,
     mutationFn: (data: NonNullable<Parameters<typeof updateModerationDefaultFn>[0]>['data']) =>
       updateModerationDefaultFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+        queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey }),
+      ]),
   })
 }
 
@@ -190,10 +212,16 @@ export function useUpdateWidgetConfig() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    // One save at a time, so the last one made is the one kept.
+    scope: { id: 'widget-config' },
+    meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateWidgetConfigFn>[0]['data']) =>
       updateWidgetConfigFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.widgetConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.widgetConfig().queryKey }),
+        queryClient.invalidateQueries({ queryKey: adminQueries.onboardingStatus().queryKey }),
+      ]),
   })
 }
 
@@ -202,15 +230,54 @@ export function useRegenerateWidgetSecret() {
 
   return useMutation({
     mutationFn: () => regenerateWidgetSecretFn(),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.widgetSecret().queryKey }),
+    onSuccess: (secret) => {
+      queryClient.setQueryData(settingsQueries.widgetSecret().queryKey, secret)
+      return queryClient.invalidateQueries({ queryKey: settingsQueries.widgetSecret().queryKey })
+    },
   })
 }
+
+export function useMintWidgetInstallCode() {
+  return useMutation({
+    mutationFn: () => mintWidgetInstallCodeFn(),
+  })
+}
+
+export function useUpdateSpamFilterConfig() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: Parameters<typeof updateSpamFilterConfigFn>[0]['data']) =>
+      updateSpamFilterConfigFn({ data }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: settingsQueries.spamFilterConfig().queryKey }),
+  })
+}
+
+/** The AI spam filter switch: autosaves like the other settings toggles. */
+export function useUpdateSpamAiClassifier() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (aiClassifier: boolean) => updateSpamFilterConfigFn({ data: { aiClassifier } }),
+    meta: AUTOSAVE,
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: settingsQueries.spamFilterConfig().queryKey }),
+  })
+}
+
+/**
+ * Help Center config writes are read-merge-write on the server, so every
+ * mutation that changes it shares one scope and runs after the previous one settles.
+ */
+const HELP_CENTER_CONFIG_SCOPE = { id: 'help-center-config' } as const
 
 export function useUpdateHelpCenterConfig() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    scope: HELP_CENTER_CONFIG_SCOPE,
+    meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateHelpCenterConfigFn>[0]['data']) =>
       updateHelpCenterConfigFn({ data }),
     onSuccess: () =>
@@ -218,19 +285,135 @@ export function useUpdateHelpCenterConfig() {
   })
 }
 
-export function useSaveBrandingTheme() {
+export function useUpdateHelpCenterSeo() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: { brandingConfig: Record<string, unknown>; customCss: string }) =>
-      Promise.all([
-        updateThemeFn({ data: { brandingConfig: input.brandingConfig } }),
-        updateCustomCssFn({ data: { customCss: input.customCss } }),
-      ]),
+    scope: HELP_CENTER_CONFIG_SCOPE,
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateHelpCenterSeoFn>[0]['data']) =>
+      updateHelpCenterSeoFn({ data }),
     onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
+  })
+}
+
+export function useUpdateHelpCenterLocaleChrome() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    scope: HELP_CENTER_CONFIG_SCOPE,
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateHelpCenterLocaleChromeFn>[0]['data']) =>
+      updateHelpCenterLocaleChromeFn({ data }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
+  })
+}
+
+export function useUpdateWorkflowAbandonedAutoClose() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateWorkflowAbandonedAutoCloseFn>[0]['data']) =>
+      updateWorkflowAbandonedAutoCloseFn({ data }),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(settingsQueries.workflowAbandonedAutoClose().queryKey, saved),
+  })
+}
+
+export function useUpdateWorkflowCloseSpam() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateWorkflowCloseSpamFn>[0]['data']) =>
+      updateWorkflowCloseSpamFn({ data }),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(settingsQueries.workflowCloseSpam().queryKey, saved),
+  })
+}
+
+/** Autosave for the auto-assign switch on the Workflows page. */
+export function useUpdateConversationRouting() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (enabled: boolean) =>
+      updateConversationRoutingFn({ data: { enabled, strategy: 'auto_assign_active' } }),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(settingsQueries.conversationRouting().queryKey, saved),
+  })
+}
+
+export function useUpdateDefaultSlaPolicy() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateDefaultSlaPolicyFn>[0]['data']) =>
+      updateDefaultSlaPolicyFn({ data }),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(settingsQueries.defaultSlaPolicy().queryKey, saved),
+  })
+}
+
+/**
+ * The portal's one-step publish: theme, Advanced CSS, tabs and welcome
+ * message (and, from the editor, Help Center home and wide logo) go live
+ * together or not at all. Someone else's change to a sent part fails the
+ * save with the server's sentence; the refusal rides on the error as
+ * `conflict` for an editor that can offer to load their values.
+ */
+export function usePublishPortalCustomisation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    // A plan refusal and someone else's change open the editor's own dialogs;
+    // other refusals (a rejected stylesheet) are written for the admin, so the
+    // toast names them.
+    meta: {
+      ...AUTOSAVE,
+      showServerMessage: true,
+      ownsError: (error) => isPlanRefusal(error) || !!(error as { conflict?: unknown }).conflict,
+    },
+    mutationFn: async (input: PublishPortalCustomisationInput) => {
+      const { throwIfServerFnFailed } = await import('@/lib/shared/describe-upgrade')
+      const result = await publishPortalCustomisationFn({ data: input })
+      throwIfServerFnFailed(result)
+      if (!result.ok) throw Object.assign(new Error(result.message), { conflict: result })
+      return result
+    },
+    onSuccess: (_result, input) =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: settingsQueries.branding().queryKey }),
-        queryClient.invalidateQueries({ queryKey: settingsQueries.customCss().queryKey }),
+        // Settings > Portal's summary reads the theme, the tabs and the logos.
+        queryClient.invalidateQueries({ queryKey: ['settings', 'branding', 'summary'] }),
+        ...(input.theme !== undefined
+          ? [queryClient.invalidateQueries({ queryKey: settingsQueries.branding().queryKey })]
+          : []),
+        ...(input.customCss !== undefined
+          ? [queryClient.invalidateQueries({ queryKey: settingsQueries.customCss().queryKey })]
+          : []),
+        ...(input.portal !== undefined
+          ? [queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey })]
+          : []),
+        ...(input.helpCenter !== undefined
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: settingsQueries.helpCenterConfig().queryKey,
+              }),
+            ]
+          : []),
+        ...(input.logo !== undefined
+          ? [queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })]
+          : []),
+        // The icon is the workspace's own, which Settings > General shows. It
+        // reads it with a disabled query, so refetch rather than invalidate.
+        ...(input.logo?.icon !== undefined
+          ? [queryClient.refetchQueries({ queryKey: settingsQueries.logo().queryKey })]
+          : []),
       ]),
   })
 }

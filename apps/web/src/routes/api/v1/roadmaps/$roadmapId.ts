@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
@@ -9,13 +10,65 @@ import {
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import type { RoadmapId } from '@quackback/ids'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import {
+  applyLegacyRoadmapIsPublic,
+  legacyRoadmapIsPublicSchema,
+  roadmapBaseFilterSchema,
+  roadmapFrequencySchema,
+  roadmapTypeSchema,
+  roadmapVisibilitySchema,
+  segmentIdInputSchema,
+} from '@/lib/shared/roadmap-config'
+import { postStatusIdSchema, roadmapColumnIdSchema } from '@quackback/ids/zod'
+import { readJsonBody } from '@/lib/server/domains/api/request'
+
+const roadmapColumnSchema = z.object({
+  id: roadmapColumnIdSchema.optional(),
+  statusId: postStatusIdSchema,
+  name: z.string().min(1).max(100),
+  icon: z.string().max(50).nullable().optional(),
+  color: z.string().min(1).max(50),
+  position: PositionSchema,
+})
 
 // Input validation schema
-const updateRoadmapSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().max(500).optional(),
-  isPublic: z.boolean().optional(),
-})
+const updateRoadmapSchema = z
+  .object({
+    name: z.string().min(1).max(100).optional(),
+    description: z.string().max(500).optional(),
+    type: roadmapTypeSchema.optional(),
+    baseFilter: roadmapBaseFilterSchema.optional(),
+    dateSource: z.literal('eta').nullable().optional(),
+    frequency: roadmapFrequencySchema.nullable().optional(),
+    visibility: roadmapVisibilitySchema.optional(),
+    isPublic: legacyRoadmapIsPublicSchema,
+    visibleSegmentIds: z.array(segmentIdInputSchema).nullable().optional(),
+    columns: z.array(roadmapColumnSchema).optional(),
+  })
+  .transform(applyLegacyRoadmapIsPublic)
+
+function serializeRoadmap(
+  roadmap: Awaited<
+    ReturnType<(typeof import('@/lib/server/domains/roadmaps/roadmap.service'))['getRoadmap']>
+  >
+) {
+  return {
+    id: roadmap.id,
+    name: roadmap.name,
+    slug: roadmap.slug,
+    description: roadmap.description,
+    type: roadmap.type,
+    baseFilter: roadmap.baseFilter,
+    dateSource: roadmap.dateSource,
+    frequency: roadmap.frequency,
+    visibility: roadmap.visibility,
+    visibleSegmentIds: roadmap.visibleSegmentIds,
+    position: roadmap.position,
+    columns: roadmap.columns,
+    createdAt: roadmap.createdAt.toISOString(),
+  }
+}
 
 export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
   server: {
@@ -26,7 +79,7 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
 
           const roadmapId = parseTypeId<RoadmapId>(params.roadmapId, 'roadmap', 'roadmap ID')
 
@@ -34,15 +87,7 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
 
           const roadmap = await getRoadmap(roadmapId)
 
-          return successResponse({
-            id: roadmap.id,
-            name: roadmap.name,
-            slug: roadmap.slug,
-            description: roadmap.description,
-            isPublic: roadmap.isPublic,
-            position: roadmap.position,
-            createdAt: roadmap.createdAt.toISOString(),
-          })
+          return successResponse(serializeRoadmap(roadmap))
         } catch (error) {
           return handleDomainError(error)
         }
@@ -54,11 +99,11 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
        */
       PATCH: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.ROADMAP_MANAGE })
 
           const roadmapId = parseTypeId<RoadmapId>(params.roadmapId, 'roadmap', 'roadmap ID')
 
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = updateRoadmapSchema.safeParse(body)
 
           if (!parsed.success) {
@@ -69,21 +114,12 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
 
           const { updateRoadmap } = await import('@/lib/server/domains/roadmaps/roadmap.service')
 
-          const roadmap = await updateRoadmap(roadmapId, {
-            name: parsed.data.name,
-            description: parsed.data.description,
-            isPublic: parsed.data.isPublic,
-          })
+          const roadmap = await updateRoadmap(
+            roadmapId,
+            parsed.data as Parameters<typeof updateRoadmap>[1]
+          )
 
-          return successResponse({
-            id: roadmap.id,
-            name: roadmap.name,
-            slug: roadmap.slug,
-            description: roadmap.description,
-            isPublic: roadmap.isPublic,
-            position: roadmap.position,
-            createdAt: roadmap.createdAt.toISOString(),
-          })
+          return successResponse(serializeRoadmap(roadmap))
         } catch (error) {
           return handleDomainError(error)
         }
@@ -95,7 +131,7 @@ export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId')({
        */
       DELETE: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.ROADMAP_MANAGE })
 
           const roadmapId = parseTypeId<RoadmapId>(params.roadmapId, 'roadmap', 'roadmap ID')
 

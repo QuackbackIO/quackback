@@ -1,6 +1,8 @@
 'use client'
 
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { XMarkIcon, BoltIcon, PlusIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import type { UserSegmentSummary } from '@/lib/shared/types'
@@ -9,6 +11,7 @@ import { useRemoveUsersFromSegment, useAssignUsersToSegment } from '@/lib/client
 import { useSegments } from '@/lib/client/hooks/use-segments-queries'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
+import { SegmentPickerList } from '@/components/admin/segments/segment-picker-list'
 
 interface SegmentBadgeProps {
   segment: UserSegmentSummary
@@ -18,6 +21,7 @@ interface SegmentBadgeProps {
 }
 
 export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: SegmentBadgeProps) {
+  const intl = useIntl()
   const canRemove = !readOnly && segment.type === 'manual' && !!onRemove
 
   return (
@@ -31,10 +35,17 @@ export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: Segmen
         borderColor: segment.color + '40',
         color: segment.color,
       }}
-      title={segment.type === 'dynamic' ? 'Auto-managed segment' : segment.name}
+      title={
+        segment.type === 'dynamic'
+          ? intl.formatMessage({
+              id: 'admin.people.userSegments.autoManaged',
+              defaultMessage: 'Auto-managed segment',
+            })
+          : segment.name
+      }
     >
       {segment.type === 'dynamic' && <BoltIcon className="h-2.5 w-2.5 shrink-0 opacity-70" />}
-      <span>{segment.name}</span>
+      <span dir="auto">{segment.name}</span>
       {canRemove && (
         <button
           type="button"
@@ -43,8 +54,11 @@ export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: Segmen
             onRemove(segment.id)
           }}
           disabled={isRemoving}
-          className="ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity hover:text-red-500 disabled:opacity-50"
-          aria-label={`Remove from ${segment.name}`}
+          className="ms-0.5 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive disabled:opacity-50"
+          aria-label={intl.formatMessage(
+            { id: 'admin.people.userSegments.removeFrom', defaultMessage: 'Remove from {name}' },
+            { name: segment.name }
+          )}
         >
           <XMarkIcon className="h-3 w-3" />
         </button>
@@ -66,33 +80,93 @@ export function UserSegmentBadges({
   canManage = false,
   onSegmentsChange,
 }: UserSegmentBadgesProps) {
+  const intl = useIntl()
   const { data: allSegments } = useSegments()
   const removeUsers = useRemoveUsersFromSegment()
   const assignUsers = useAssignUsersToSegment()
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [removingId, setRemovingId] = useState<SegmentId | null>(null)
 
+  // Manual segments the user is not currently in
+  const currentSegmentIds = new Set(segments.map((s) => s.id))
+  const availableManualSegments = (allSegments ?? []).filter(
+    (s) => s.type === 'manual' && !currentSegmentIds.has(s.id as SegmentId)
+  )
+
   const handleRemove = async (segmentId: SegmentId) => {
+    const segment = segments.find((s) => s.id === segmentId)
     setRemovingId(segmentId)
     try {
       await removeUsers.mutateAsync({ segmentId, principalIds: [principalId] })
       onSegmentsChange?.()
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.removed', defaultMessage: 'Removed from {name}' },
+          { name: segment?.name ?? '' }
+        ),
+        {
+          action: {
+            label: intl.formatMessage({
+              id: 'admin.people.userSegments.undo',
+              defaultMessage: 'Undo',
+            }),
+            onClick: () => {
+              assignUsers.mutate(
+                { segmentId, principalIds: [principalId] },
+                {
+                  onSuccess: () => onSegmentsChange?.(),
+                  onError: () =>
+                    toast.error(
+                      intl.formatMessage(
+                        {
+                          id: 'admin.people.userSegments.undoFailed',
+                          defaultMessage: 'Failed to undo: {name} was not restored',
+                        },
+                        { name: segment?.name ?? '' }
+                      )
+                    ),
+                }
+              )
+            },
+          },
+        }
+      )
+    } catch {
+      toast.error(
+        intl.formatMessage(
+          {
+            id: 'admin.people.userSegments.removeFailed',
+            defaultMessage: 'Failed to remove from {name}',
+          },
+          { name: segment?.name ?? '' }
+        )
+      )
     } finally {
       setRemovingId(null)
     }
   }
 
   const handleAssign = async (segmentId: SegmentId) => {
-    await assignUsers.mutateAsync({ segmentId, principalIds: [principalId] })
-    onSegmentsChange?.()
-    setPopoverOpen(false)
+    const segment = availableManualSegments.find((s) => s.id === segmentId)
+    try {
+      await assignUsers.mutateAsync({ segmentId, principalIds: [principalId] })
+      onSegmentsChange?.()
+      setPopoverOpen(false)
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.added', defaultMessage: 'Added to {name}' },
+          { name: segment?.name ?? '' }
+        )
+      )
+    } catch {
+      toast.error(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.addFailed', defaultMessage: 'Failed to add to {name}' },
+          { name: segment?.name ?? '' }
+        )
+      )
+    }
   }
-
-  // Manual segments the user is not currently in
-  const currentSegmentIds = new Set(segments.map((s) => s.id))
-  const availableManualSegments = (allSegments ?? []).filter(
-    (s) => s.type === 'manual' && !currentSegmentIds.has(s.id as SegmentId)
-  )
 
   return (
     <div className="flex flex-wrap gap-1.5 items-center">
@@ -112,36 +186,26 @@ export function UserSegmentBadges({
             <Button
               variant="ghost"
               size="sm"
-              className="h-5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+              className="h-5 px-1.5 text-[13px] text-muted-foreground hover:text-foreground"
             >
-              <PlusIcon className="h-3 w-3 mr-0.5" />
-              Add
+              <PlusIcon className="size-3.5 me-0.5" />
+              <FormattedMessage id="admin.people.userSegments.add" defaultMessage="Add" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-48 p-1" align="start">
-            <div className="space-y-0.5">
-              {availableManualSegments.map((seg) => (
-                <button
-                  key={seg.id}
-                  type="button"
-                  onClick={() => handleAssign(seg.id as SegmentId)}
-                  disabled={assignUsers.isPending}
-                  className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded text-xs hover:bg-muted/50 transition-colors disabled:opacity-50"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full shrink-0 ring-1 ring-inset ring-black/10"
-                    style={{ backgroundColor: seg.color }}
-                  />
-                  <span className="truncate">{seg.name}</span>
-                </button>
-              ))}
-            </div>
+          <PopoverContent className="w-48 p-0" align="start">
+            <SegmentPickerList
+              segments={availableManualSegments}
+              onSelect={handleAssign}
+              disabled={assignUsers.isPending}
+            />
           </PopoverContent>
         </Popover>
       )}
 
       {segments.length === 0 && !canManage && (
-        <span className="text-xs text-muted-foreground">No segments</span>
+        <span className="text-xs text-muted-foreground">
+          <FormattedMessage id="admin.people.userSegments.none" defaultMessage="No segments" />
+        </span>
       )}
     </div>
   )
@@ -153,8 +217,8 @@ interface CompactSegmentBadgesProps {
 }
 
 export function CompactSegmentBadges({ segments, maxVisible = 2 }: CompactSegmentBadgesProps) {
+  const intl = useIntl()
   if (segments.length === 0) return null
-
   const visible = segments.slice(0, maxVisible)
   const overflow = segments.length - maxVisible
 
@@ -163,19 +227,27 @@ export function CompactSegmentBadges({ segments, maxVisible = 2 }: CompactSegmen
       {visible.map((seg) => (
         <span
           key={seg.id}
-          className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded-full text-[10px] font-medium border leading-4"
+          className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded-full text-[11px] font-medium border leading-4"
           style={{
             backgroundColor: seg.color + '20',
             borderColor: seg.color + '40',
             color: seg.color,
           }}
-          title={seg.type === 'dynamic' ? `${seg.name} (auto)` : seg.name}
+          title={
+            seg.type === 'dynamic'
+              ? intl.formatMessage(
+                  { id: 'admin.people.userSegments.autoTitle', defaultMessage: '{name} (auto)' },
+                  { name: seg.name }
+                )
+              : seg.name
+          }
+          dir="auto"
         >
           {seg.type === 'dynamic' && <BoltIcon className="h-2 w-2 shrink-0" />}
           {seg.name}
         </span>
       ))}
-      {overflow > 0 && <span className="text-[10px] text-muted-foreground">+{overflow}</span>}
+      {overflow > 0 && <span className="text-xs text-muted-foreground">+{overflow}</span>}
     </div>
   )
 }

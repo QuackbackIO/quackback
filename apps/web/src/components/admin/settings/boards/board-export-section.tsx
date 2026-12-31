@@ -1,8 +1,11 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { z } from 'zod'
-import { ArrowDownTrayIcon, ArrowPathIcon, DocumentArrowDownIcon } from '@heroicons/react/24/solid'
+import { ArrowDownTrayIcon, ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/shared/form-error'
+import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
+import { errorText } from '@/lib/client/error-text'
 
 const errorResponseSchema = z.object({
   error: z.string().optional(),
@@ -13,6 +16,7 @@ interface BoardExportSectionProps {
 }
 
 export function BoardExportSection({ boardId }: BoardExportSectionProps) {
+  const intl = useIntl()
   const [isExporting, setIsExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -44,38 +48,56 @@ export function BoardExportSection({ boardId }: BoardExportSectionProps) {
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export failed')
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.channels.boardExport.failed',
+            defaultMessage: 'Export failed',
+          })
+        )
+      )
     } finally {
       setIsExporting(false)
     }
   }
 
   return (
-    <div className="space-y-4">
-      <div className="bg-muted/50 rounded-lg p-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <DocumentArrowDownIcon className="h-4 w-4" />
-          <span>
-            Includes: title, content, status, tags, author info, vote count, and creation date
-          </span>
-        </div>
-      </div>
-
+    <div>
+      <SettingRows>
+        <SettingRow
+          label={intl.formatMessage({
+            id: 'admin.settings.channels.boardExport.label',
+            defaultMessage: 'Export posts',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.channels.boardExport.description',
+            defaultMessage: "Download this board's posts as a CSV file.",
+          })}
+          control={
+            <Button variant="outline" size="sm" onClick={handleExport} disabled={isExporting}>
+              {isExporting ? (
+                <>
+                  <ArrowPathIcon className="size-4 animate-spin" />
+                  <FormattedMessage
+                    id="admin.settings.channels.boardExport.exporting"
+                    defaultMessage="Exporting…"
+                  />
+                </>
+              ) : (
+                <>
+                  <ArrowDownTrayIcon className="size-4" />
+                  <FormattedMessage
+                    id="admin.settings.channels.boardExport.exportCsv"
+                    defaultMessage="Export CSV"
+                  />
+                </>
+              )}
+            </Button>
+          }
+        />
+      </SettingRows>
       {error && <FormError message={error} />}
-
-      <Button onClick={handleExport} disabled={isExporting}>
-        {isExporting ? (
-          <>
-            <ArrowPathIcon className="size-4 animate-spin" />
-            Exporting...
-          </>
-        ) : (
-          <>
-            <ArrowDownTrayIcon className="size-4" />
-            Export CSV
-          </>
-        )}
-      </Button>
     </div>
   )
 }

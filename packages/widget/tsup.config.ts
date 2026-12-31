@@ -7,9 +7,12 @@ export default defineConfig([
     entry: {
       index: 'src/index.ts',
       'react/index': 'src/react/index.ts',
+      version: 'src/version.ts',
     },
     format: ['esm', 'cjs'],
-    dts: true,
+    // Declarations come from `tsc --emitDeclarationOnly` (TypeScript 7).
+    // tsup's dts worker still imports the old compiler API (`ts.sys`).
+    dts: false,
     sourcemap: true,
     target: 'es2020',
     clean: true,
@@ -21,6 +24,10 @@ export default defineConfig([
     format: ['iife'],
     globalName: 'QuackbackBundle',
     minify: true,
+    // Keeps the license notice on the served sdk.js (a different license from the server).
+    banner: {
+      js: '/*! @quackback/widget | Copyright (c) 2026 Quackback Ltd | MIT License: https://github.com/QuackbackIO/quackback/blob/main/packages/widget/LICENSE */',
+    },
     sourcemap: false,
     target: 'es2020',
     outExtension: () => ({ js: '.js' }),

@@ -10,6 +10,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { UserId } from '@quackback/ids'
 
+vi.mock('@/lib/server/config', () => ({ config: { trustedProxyHops: 2 } }))
+
 const mockInsertValues = vi.fn()
 const mockInsert = vi.fn()
 
@@ -205,12 +207,28 @@ describe('recordAuditEvent', () => {
   })
 })
 
+describe('the actor role name', () => {
+  it('still writes the row, with only the tier, when the role name cannot be read', async () => {
+    // The mocked db has no select, so the lookup fails.
+    await recordAuditEvent({
+      event: 'webhook.created',
+      actor: { email: 'a@b.com', role: 'member', principalId: 'principal_1' as never },
+      metadata: { host: 'example.com' },
+    })
+
+    const row = mockInsertValues.mock.calls[0][0]
+    expect(row).toMatchObject({ actorRole: 'member', metadata: { host: 'example.com' } })
+  })
+})
+
 describe('actorFromAuth', () => {
   it('maps requireAuth output into an AuditActor including type', () => {
     const actor = actorFromAuth({
       user: { id: 'user_admin1' as never, email: 'admin@example.com', name: 'A', image: null },
       principal: { id: 'principal_admin1' as never, role: 'admin', type: 'user' },
       settings: { id: 'workspace_1' as never, slug: 's', name: 'n', logoKey: null },
+      permissions: [],
+      scope: 'dashboard',
     })
 
     expect(actor).toEqual({
@@ -218,6 +236,7 @@ describe('actorFromAuth', () => {
       email: 'admin@example.com',
       role: 'admin',
       type: 'user',
+      principalId: 'principal_admin1',
     })
   })
 })
@@ -295,6 +314,101 @@ describe('withAuditEvent', () => {
       field: 'clientSecret',
       action: 'set',
       reason: 'boom',
+    })
+  })
+})
+
+describe('recordAuditEvent attribution', () => {
+  const ON_BEHALF = 'principal_01h455vb4pex5vsknk084sn02r'
+
+  it('leaves every attribution column null outside any boundary', async () => {
+    await recordAuditEvent({ event: 'sso.config.changed', actor: { email: 'a@b.com' } })
+    expect(mockInsertValues.mock.calls[0][0]).toMatchObject({
+      channel: null,
+      credentialKind: null,
+      credentialId: null,
+      clientName: null,
+      onBehalfOfPrincipalId: null,
+    })
+  })
+
+  it.each([
+    ['ui', { channel: 'ui' }, { channel: 'ui', credentialKind: null, clientName: null }],
+    [
+      'api',
+      {
+        channel: 'api',
+        credentialKind: 'api_key',
+        credentialId: 'apikey_01h455vb4pex5vsknk084sn02q',
+        clientName: 'Zapier',
+        onBehalfOfPrincipalId: ON_BEHALF,
+      },
+      {
+        channel: 'api',
+        credentialKind: 'api_key',
+        credentialId: 'apikey_01h455vb4pex5vsknk084sn02q',
+        clientName: 'Zapier',
+        onBehalfOfPrincipalId: ON_BEHALF,
+      },
+    ],
+    [
+      'mcp',
+      {
+        channel: 'mcp',
+        credentialKind: 'oauth_client',
+        credentialId: 'client_abc',
+        clientName: 'Claude Desktop',
+        onBehalfOfPrincipalId: ON_BEHALF,
+      },
+      {
+        channel: 'mcp',
+        credentialKind: 'oauth_client',
+        credentialId: 'client_abc',
+        clientName: 'Claude Desktop',
+        onBehalfOfPrincipalId: ON_BEHALF,
+      },
+    ],
+    [
+      'assistant',
+      { channel: 'assistant', clientName: 'Quinn', onBehalfOfPrincipalId: ON_BEHALF },
+      { channel: 'assistant', credentialKind: null, onBehalfOfPrincipalId: ON_BEHALF },
+    ],
+    [
+      'workflow',
+      { channel: 'workflow', clientName: 'Auto-close' },
+      { channel: 'workflow', clientName: 'Auto-close', onBehalfOfPrincipalId: null },
+    ],
+    ['system', { channel: 'system' }, { channel: 'system', credentialId: null }],
+  ] as const)(
+    'stamps the %s boundary onto the row without the caller passing it',
+    async (_name, attribution, expected) => {
+      const { runWithAuditAttribution } = await import('../attribution')
+      await runWithAuditAttribution(attribution as never, async () => {
+        // Recorded after an await, the way real call sites run.
+        await Promise.resolve()
+        await recordAuditEvent({ event: 'sso.config.changed', actor: { email: 'a@b.com' } })
+      })
+      expect(mockInsertValues.mock.calls[0][0]).toMatchObject(expected)
+    }
+  )
+
+  it('stamps the boundary onto the transactional insert too', async () => {
+    const { runWithAuditAttribution } = await import('../attribution')
+    const { recordAuditEventInTransaction } = await import('../log')
+    const txValues = vi.fn((_row: unknown) => ({ returning: async () => [{ id: 'audit_row' }] }))
+    const tx = { insert: vi.fn(() => ({ values: txValues })) }
+    await runWithAuditAttribution(
+      { channel: 'assistant', clientName: 'Quinn', onBehalfOfPrincipalId: ON_BEHALF as never },
+      () =>
+        recordAuditEventInTransaction(tx as never, {
+          event: 'copilot.settings.applied',
+          actor: { email: 'a@b.com' },
+        })
+    )
+    expect(txValues.mock.calls[0][0]).toMatchObject({
+      channel: 'assistant',
+      clientName: 'Quinn',
+      onBehalfOfPrincipalId: ON_BEHALF,
     })
   })
 })

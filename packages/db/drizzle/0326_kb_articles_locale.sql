@@ -1,0 +1,12 @@
+-- @contract: additive
+-- The language of a help center article in its main version. Until now every
+-- main-language article was indexed with English word rules, so a workspace
+-- writing in German had its articles stemmed as English. The article records
+-- its language (the workspace's main language, 'en' for every existing row:
+-- English was the only main language before). search_vector_v2 (0360, 0361)
+-- picks its text-search config from it.
+--
+-- A constant default adds the column without rewriting the table. The first
+-- search_vector is left as it is: every existing row is 'en', which it already
+-- indexes with English rules, and no release from this one on reads it.
+ALTER TABLE "kb_articles" ADD COLUMN IF NOT EXISTS "locale" text NOT NULL DEFAULT 'en';

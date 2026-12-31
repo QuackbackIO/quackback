@@ -10,7 +10,9 @@ import {
 import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
 import { WEBHOOK_EVENTS } from '@/lib/server/events/integrations/webhook/constants'
 import { toWebhookResponse } from '@/lib/server/domains/api/webhooks'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { BoardId, WebhookId } from '@quackback/ids'
+import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
 const updateWebhookSchema = z.object({
@@ -29,7 +31,7 @@ export const Route = createFileRoute('/api/v1/webhooks/$webhookId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'admin' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.WEBHOOK_VIEW })
 
           const webhookId = parseTypeId<WebhookId>(params.webhookId, 'webhook', 'webhook ID')
 
@@ -48,11 +50,11 @@ export const Route = createFileRoute('/api/v1/webhooks/$webhookId')({
        */
       PATCH: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'admin' })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.WEBHOOK_MANAGE })
 
           const webhookId = parseTypeId<WebhookId>(params.webhookId, 'webhook', 'webhook ID')
 
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = updateWebhookSchema.safeParse(body)
 
           if (!parsed.success) {
@@ -61,17 +63,30 @@ export const Route = createFileRoute('/api/v1/webhooks/$webhookId')({
             })
           }
 
-          const boardIds = parsed.data.boardIds != null
-            ? parseTypeIdArray<BoardId>(parsed.data.boardIds, 'board', 'board IDs')
-            : parsed.data.boardIds
+          const boardIds =
+            parsed.data.boardIds != null
+              ? parseTypeIdArray<BoardId>(parsed.data.boardIds, 'board', 'board IDs')
+              : parsed.data.boardIds
+
+          const { assertCanUpdateWebhookEvents } =
+            await import('@/lib/server/domains/webhooks/webhook-event-access')
+          const checked = await assertCanUpdateWebhookEvents(
+            webhookId,
+            { url: parsed.data.url, events: parsed.data.events },
+            { scopes: auth.apiKey.scopes, permissions: auth.permissions }
+          )
 
           const { updateWebhook } = await import('@/lib/server/domains/webhooks/webhook.service')
-          const webhook = await updateWebhook(webhookId, {
-            url: parsed.data.url,
-            events: parsed.data.events,
-            boardIds,
-            status: parsed.data.status,
-          })
+          const webhook = await updateWebhook(
+            webhookId,
+            {
+              url: parsed.data.url,
+              events: parsed.data.events,
+              boardIds,
+              status: parsed.data.status,
+            },
+            checked
+          )
 
           return successResponse(toWebhookResponse(webhook))
         } catch (error) {
@@ -85,7 +100,7 @@ export const Route = createFileRoute('/api/v1/webhooks/$webhookId')({
        */
       DELETE: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'admin' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.WEBHOOK_MANAGE })
 
           const webhookId = parseTypeId<WebhookId>(params.webhookId, 'webhook', 'webhook ID')
 

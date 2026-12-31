@@ -1,173 +1,151 @@
-import type { ReactNode } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
 import { z } from 'zod'
 import { adminQueries } from '@/lib/client/queries/admin'
-import { settingsQueries } from '@/lib/client/queries/settings'
-import { Squares2X2Icon, ChatBubbleLeftIcon } from '@heroicons/react/24/solid'
+import { ChatBubbleLeftIcon } from '@heroicons/react/24/solid'
 import { EmptyState } from '@/components/shared/empty-state'
-import { PageHeader } from '@/components/shared/page-header'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { BackLink } from '@/components/ui/back-link'
+import { BoardsList } from '@/components/admin/settings/boards/boards-list'
+import { boardTabSearch } from '@/components/admin/settings/boards/board-tabs'
+import { NewButton } from '@/components/shared/new-button'
 import { CreateBoardDialog } from '@/components/admin/settings/boards/create-board-dialog'
-import { BoardSettingsHeader } from '@/components/admin/settings/boards/board-settings-header'
-import { BoardSettingsNav } from '@/components/admin/settings/boards/board-settings-nav'
-import { BoardGeneralForm } from '@/components/admin/settings/boards/board-general-form'
-import { BoardAccessForm } from '@/components/admin/settings/boards/board-access-form'
-import { BoardModerationForm } from '@/components/admin/settings/boards/board-moderation-form'
-import { BoardImportSection } from '@/components/admin/settings/boards/board-import-section'
-import { BoardExportSection } from '@/components/admin/settings/boards/board-export-section'
-import { DeleteBoardForm } from '@/components/admin/settings/boards/delete-board-form'
-import {
-  useBoardSelection,
-  type BoardTab,
-} from '@/components/admin/settings/boards/use-board-selection'
-import type { BoardId } from '@quackback/ids'
-
-/** Board data as returned from server functions (dates serialized as strings) */
-interface BoardForSettings {
-  id: BoardId
-  name: string
-  slug: string
-  description: string | null
-  access: import('@/lib/shared/db-types').BoardAccess
-}
+import { FeedbackEmailCard } from '@/components/admin/settings/boards/feedback-email-card'
+import { warmQuery } from '@/lib/client/queries/warm-query'
+import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
+import { isProductEnabled } from '@/lib/shared/types/settings'
+import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas, plainList } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
   board: z.string().optional(),
-  tab: z.enum(['general', 'access', 'moderation', 'import', 'export']).optional(),
+  tab: boardTabSearch,
 })
 
 export const Route = createFileRoute('/admin/settings/boards/')({
+  head: adminPageHead('Boards settings'),
   validateSearch: searchSchema,
+  beforeLoad: ({ context, search }) => {
+    if (!isProductEnabled(context.settings?.featureFlags, 'feedback')) {
+      throw redirect({ to: '/admin/settings/general' })
+    }
+    if (search.board) {
+      throw redirect({
+        to: '/admin/settings/boards/$slug',
+        params: { slug: search.board },
+        search: search.tab ? { tab: search.tab } : {},
+      })
+    }
+  },
   loader: async ({ context }) => {
-    const { queryClient } = context
-    // Warm both queries the board forms read so they render with real data
-    // on first paint (no flash). portalConfig backs the Moderation tab's
-    // inherit-from-workspace pills and the Access tab's workspace ceiling;
-    // without prefetch the moderation pills flicker Off -> the real default.
+    assertSettingsPageAccess(context.permissions, '/admin/settings/boards')
+    // Loaded here, not imported above, so it stays out of every page's script.
+    const { surfaceSenderQuery } = await import('@/lib/client/queries/channel-accounts')
     await Promise.all([
-      queryClient.ensureQueryData(adminQueries.boardsForSettings()),
-      queryClient.ensureQueryData(settingsQueries.portalConfig()),
+      context.queryClient.ensureQueryData(adminQueries.boardsWithCounts()),
+      // The Email card's "Sent from" line, so it renders from the document.
+      warmQuery(context.queryClient, surfaceSenderQuery('feedback')),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminChannelSettings', 'adminCreateBoard')
   },
   component: BoardsSettingsPage,
 })
 
 function BoardsSettingsPage() {
-  const { data: boards } = useSuspenseQuery(adminQueries.boardsForSettings())
-  const { selectedBoardSlug, selectedTab, setSelectedBoard } = useBoardSelection()
-
-  // Auto-select first board if none selected
-  useEffect(() => {
-    if (boards.length > 0 && !selectedBoardSlug) {
-      setSelectedBoard(boards[0].slug)
-    }
-  }, [boards, selectedBoardSlug, setSelectedBoard])
-
-  const currentBoard = boards.find((b) => b.slug === selectedBoardSlug)
-
-  // No boards - show empty state
-  if (boards.length === 0) {
-    return <EmptyBoardsState />
-  }
-
-  // Board not found (invalid slug in URL)
-  if (!currentBoard) {
-    return null // Will auto-redirect via useEffect
-  }
-
-  return (
-    <div className="space-y-6 max-w-5xl mx-auto w-full">
-      <div className="lg:hidden">
-        <BackLink to="/admin/settings">Settings</BackLink>
-      </div>
-      <BoardSettingsHeader currentBoard={currentBoard} allBoards={boards} />
-
-      <div className="flex flex-col lg:flex-row gap-6">
-        <BoardSettingsNav />
-
-        <div className="flex-1 min-w-0 space-y-6">
-          <BoardTabContent board={currentBoard} tab={selectedTab} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-interface BoardTabContentProps {
-  board: BoardForSettings
-  tab: BoardTab
-}
-
-function BoardTabContent({ board, tab }: BoardTabContentProps): ReactNode {
-  switch (tab) {
-    case 'general':
-      return (
-        <div className="space-y-6">
-          <SettingsCard title="Board Details">
-            <BoardGeneralForm key={board.id} board={board} />
-          </SettingsCard>
-
-          <SettingsCard title="Danger Zone" variant="danger">
-            <DeleteBoardForm key={board.id} board={board} />
-          </SettingsCard>
-        </div>
-      )
-
-    case 'access':
-      return (
-        <SettingsCard title="Access Control">
-          <BoardAccessForm key={board.id} board={board} />
-        </SettingsCard>
-      )
-
-    case 'moderation':
-      return (
-        <SettingsCard title="Moderation">
-          <BoardModerationForm key={board.id} board={board} />
-        </SettingsCard>
-      )
-
-    case 'import':
-      return (
-        <SettingsCard
-          title="Import Data"
-          description="Import posts from a CSV file into this board"
-        >
-          <BoardImportSection boardId={board.id} />
-        </SettingsCard>
-      )
-
-    case 'export':
-      return (
-        <SettingsCard title="Export Data" description="Download all posts from this board as CSV">
-          <BoardExportSection boardId={board.id} />
-        </SettingsCard>
-      )
-  }
-}
-
-function EmptyBoardsState() {
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={Squares2X2Icon}
-        title="Board Settings"
-        description="Configure your feedback board settings and preferences"
+  const intl = useIntl()
+  const { data: boards } = useSuspenseQuery(adminQueries.boardsWithCounts())
+  const planFrozen = boards.some((board) => board.planReadOnly !== undefined)
+  const openBoards = boards.filter((board) => !board.readOnly && board.planReadOnly === undefined)
+  // At the plan's cap a new board is refused, so the action says so up front.
+  const atCap = boards.find((board) => board.atCap)?.atCap
+  const newBoard = atCap ? (
+    <NewButton
+      noun="board"
+      disabled
+      title={
+        atCap.planName
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.channels.boardsPage.atCapPlan',
+                defaultMessage:
+                  'The {plan} plan allows {cap, plural, one {# board} other {# boards}}.',
+              },
+              { plan: atCap.planName, cap: atCap.cap }
+            )
+          : intl.formatMessage(
+              {
+                id: 'admin.settings.channels.boardsPage.atCap',
+                defaultMessage:
+                  'Your workspace allows {cap, plural, one {# board} other {# boards}}.',
+              },
+              { cap: atCap.cap }
+            )
+      }
+    >
+      <FormattedMessage
+        id="admin.settings.channels.boardsPage.newBoard"
+        defaultMessage="New board"
       />
+    </NewButton>
+  ) : (
+    <CreateBoardDialog />
+  )
 
-      <div className="rounded-xl border border-border/50 bg-card p-4 sm:p-6 shadow-sm">
-        <EmptyState
-          icon={ChatBubbleLeftIcon}
-          title="No boards yet"
-          description="Create your first feedback board to start collecting ideas from your users"
-          action={<CreateBoardDialog />}
-          className="py-8"
-        />
-      </div>
-    </div>
+  return (
+    <SettingsPage page="/admin/settings/boards" actions={boards.length > 0 ? newBoard : undefined}>
+      <SettingsCard flush>
+        {boards.length === 0 ? (
+          <EmptyState
+            size="compact"
+            icon={ChatBubbleLeftIcon}
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.boardsPage.emptyTitle',
+              defaultMessage: 'No boards yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channels.boardsPage.emptyDescription',
+              defaultMessage: 'Create a board to start collecting feedback.',
+            })}
+            action={newBoard}
+          />
+        ) : (
+          <BoardsList boards={boards} />
+        )}
+      </SettingsCard>
+      {planFrozen && boards.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.channels.boardsPage.readOnlyNote"
+            defaultMessage="Read-only boards keep their posts visible. Nobody can post, vote or comment on them. You can still change statuses, merge, export, or move posts into {boards}. To open another board instead, <link>change the open board</link>."
+            values={{
+              boards:
+                openBoards.length > 0 ? (
+                  <span dir="auto">
+                    {plainList(
+                      intl,
+                      openBoards.map((board) => board.name)
+                    )}
+                  </span>
+                ) : (
+                  intl.formatMessage({
+                    id: 'admin.settings.channels.boardsPage.anOpenBoard',
+                    defaultMessage: 'an open board',
+                  })
+                ),
+              link: (chunks) => (
+                <a
+                  href="/admin/settings/billing/limits"
+                  className="font-medium text-foreground hover:underline"
+                >
+                  {chunks}
+                </a>
+              ),
+            }}
+          />
+        </p>
+      )}
+      <FeedbackEmailCard />
+    </SettingsPage>
   )
 }

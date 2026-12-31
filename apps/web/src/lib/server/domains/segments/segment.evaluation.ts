@@ -1,10 +1,12 @@
 import { db, eq, and, inArray, isNull, sql, segments, userSegments } from '@/lib/server/db'
 import type { SegmentId, PrincipalId } from '@quackback/ids'
-import { fromUuid } from '@quackback/ids'
+import { fromUuid, toUuid } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
-import type { EvaluationResult } from './segment.types'
+import type { EvaluationFailure, EvaluationResult } from './segment.types'
 import type { SegmentRules, SegmentCondition } from '@/lib/server/db'
 import { getSegment } from './segment.service'
+import { segmentSyncLockKey } from './segment-sync-lock'
+import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'segment-evaluation' })
@@ -19,8 +21,14 @@ const OPERATOR_SQL: Record<string, string> = {
   gte: '>=',
 }
 
-/** Activity count subquery for post_count, vote_count, comment_count */
-function activityCountSql(table: string, hasSoftDelete: boolean): ReturnType<typeof sql> {
+/**
+ * Activity count subquery for post_count, vote_count, comment_count. Votes
+ * are hard-deleted; posts and comments count only while not soft-deleted.
+ */
+function activityCountSql(
+  table: 'posts' | 'post_votes' | 'post_comments',
+  hasSoftDelete: boolean
+): ReturnType<typeof sql> {
   const whereClause = hasSoftDelete
     ? sql.raw(`WHERE ${table}.principal_id = p.id AND ${table}.deleted_at IS NULL`)
     : sql.raw(`WHERE ${table}.principal_id = p.id`)
@@ -41,11 +49,95 @@ function stringOperatorSql(
 }
 
 /**
+ * Build a condition over a nullable company text column (`co.` alias — see the
+ * LEFT JOIN in resolveMatchingPrincipals). Semantics mirror the locale/country
+ * built-ins: neq is NULL-safe (a person with no company, or a company without
+ * the field, satisfies "is not X"), and is_set / is_not_set test presence.
+ */
+function companyTextConditionSql(
+  columnName: string,
+  operator: string,
+  value: string | number | boolean | (string | number)[] | undefined
+): ReturnType<typeof sql> | null {
+  const field = sql.raw(`co.${columnName}`)
+  if (operator === 'is_set') return sql`${field} IS NOT NULL`
+  if (operator === 'is_not_set') return sql`${field} IS NULL`
+  if (operator === 'in') {
+    const values = Array.isArray(value) ? value : []
+    if (values.length === 0) return null
+    const placeholders = sql.join(
+      values.map((v) => sql`${String(v)}`),
+      sql`, `
+    )
+    return sql`${field} IN (${placeholders})`
+  }
+  const strResult = stringOperatorSql(field, operator, value)
+  if (strResult) return strResult
+  const sqlOp = OPERATOR_SQL[operator]
+  if (!sqlOp) return null
+  if (operator === 'neq') {
+    return sql`(${field} IS NULL OR ${field} != ${String(value)})`
+  }
+  return sql`${field} ${sql.raw(sqlOp)} ${String(value)}`
+}
+
+/**
  * Build a SQL condition fragment for a single rule condition.
  * Returns a SQL template or null if the condition is unsupported.
  */
 function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> | null {
   const { attribute, operator, value } = condition
+
+  // Company predicates (§K3), resolved through the `co` LEFT JOIN
+  // (principal.company_id -> companies). Handled up front because each helper
+  // covers the full operator set including presence and 'in'.
+  if (
+    attribute === 'company_plan' ||
+    attribute === 'company_size' ||
+    attribute === 'company_industry'
+  ) {
+    const column = {
+      company_plan: 'plan',
+      company_size: 'size',
+      company_industry: 'industry',
+    }[attribute]
+    return companyTextConditionSql(column, operator, value)
+  }
+
+  if (attribute === 'company_mrr') {
+    // The rule speaks whole currency units (what the directory shows);
+    // the column stores minor units.
+    if (operator === 'is_set') return sql`co.mrr_cents IS NOT NULL`
+    if (operator === 'is_not_set') return sql`co.mrr_cents IS NULL`
+    const sqlOp = OPERATOR_SQL[operator]
+    if (!sqlOp) return null
+    return sql`(co.mrr_cents / 100.0) ${sql.raw(sqlOp)} ${Number(value)}`
+  }
+
+  if (attribute === 'company_attr') {
+    const key = condition.metadataKey
+    if (!key) return null
+    const field = sql`(co.custom_attributes::jsonb->>${key})`
+    if (operator === 'is_set') return sql`${field} IS NOT NULL`
+    if (operator === 'is_not_set') return sql`${field} IS NULL`
+    if (operator === 'in') {
+      const values = Array.isArray(value) ? value : []
+      if (values.length === 0) return null
+      const placeholders = sql.join(
+        values.map((v) => sql`${String(v)}`),
+        sql`, `
+      )
+      return sql`${field} IN (${placeholders})`
+    }
+    const strResult = stringOperatorSql(field, operator, value)
+    if (strResult) return strResult
+    const sqlOp = OPERATOR_SQL[operator]
+    if (!sqlOp) return null
+    if (typeof value === 'number') {
+      return sql`${field}::numeric ${sql.raw(sqlOp)} ${value}`
+    }
+    return sql`${field} ${sql.raw(sqlOp)} ${String(value)}`
+  }
 
   // Handle is_set / is_not_set
   if (operator === 'is_set' || operator === 'is_not_set') {
@@ -69,9 +161,9 @@ function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> 
       case 'post_count':
         return sql`${activityCountSql('posts', true)} ${sql.raw(isSet ? '> 0' : '= 0')}`
       case 'vote_count':
-        return sql`${activityCountSql('votes', false)} ${sql.raw(isSet ? '> 0' : '= 0')}`
+        return sql`${activityCountSql('post_votes', false)} ${sql.raw(isSet ? '> 0' : '= 0')}`
       case 'comment_count':
-        return sql`${activityCountSql('comments', true)} ${sql.raw(isSet ? '> 0' : '= 0')}`
+        return sql`${activityCountSql('post_comments', true)} ${sql.raw(isSet ? '> 0' : '= 0')}`
       // name is NOT NULL — is_set is always true, is_not_set is never true
       case 'name':
         return isSet ? sql`TRUE` : sql`FALSE`
@@ -190,13 +282,13 @@ function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> 
     case 'vote_count': {
       const sqlOp = OPERATOR_SQL[operator]
       if (!sqlOp) return null
-      return sql`${activityCountSql('votes', false)} ${sql.raw(sqlOp)} ${Number(value)}`
+      return sql`${activityCountSql('post_votes', false)} ${sql.raw(sqlOp)} ${Number(value)}`
     }
 
     case 'comment_count': {
       const sqlOp = OPERATOR_SQL[operator]
       if (!sqlOp) return null
-      return sql`${activityCountSql('comments', true)} ${sql.raw(sqlOp)} ${Number(value)}`
+      return sql`${activityCountSql('post_comments', true)} ${sql.raw(sqlOp)} ${Number(value)}`
     }
 
     case 'name': {
@@ -277,29 +369,50 @@ function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> 
   }
 }
 
-/**
- * Evaluate a dynamic segment's rules and return the set of matching principal IDs.
- * Translates rules to SQL — does not load users into memory.
- */
-async function resolveMatchingPrincipals(rules: SegmentRules): Promise<string[]> {
+/** The rule's conditions as one boolean over `p`, `u` and `co`; null when none is usable. */
+export function rulesConditionSql(rules: SegmentRules): ReturnType<typeof sql> | null {
   const conditionSqls = rules.conditions
     .map(buildConditionSql)
     .filter((c): c is NonNullable<typeof c> => c !== null)
+  if (conditionSqls.length === 0) return null
+  return rules.match === 'all'
+    ? conditionSqls.reduce((acc, c) => sql`${acc} AND ${c}`)
+    : conditionSqls.reduce((acc, c) => sql`${acc} OR ${c}`)
+}
 
-  if (conditionSqls.length === 0) return []
-
-  const combinedWhere =
-    rules.match === 'all'
-      ? conditionSqls.reduce((acc, c) => sql`${acc} AND ${c}`)
-      : conditionSqls.reduce((acc, c) => sql`${acc} OR ${c}`)
-
-  const rows = await db.execute(sql`
-    SELECT p.id
+// Audience = identified end-users: role 'user' on a human principal
+// (type='user'). The type guard excludes anonymous visitors, who also carry
+// role='user' but must not match segments. The companies LEFT JOIN feeds the
+// company_* predicates; people without a company keep a NULL co row.
+export const audienceFromSql = () => sql`
     FROM principal p
     INNER JOIN "user" u ON u.id = p.user_id
+    LEFT JOIN companies co ON co.id = p.company_id`
+export const audienceWhereSql = () => sql`
     WHERE p.role = 'user'
+      AND p.type = 'user'
       AND p.user_id IS NOT NULL
-      AND (${combinedWhere})
+      AND p.test_owner_principal_id IS NULL`
+
+/**
+ * Evaluate a dynamic segment's rules and return the set of matching principal IDs.
+ * Translates rules to SQL and does not load users into memory. `onlyPrincipalId`
+ * narrows the same query to one person, so the audience guards stay the same.
+ */
+export async function resolveMatchingPrincipals(
+  rules: SegmentRules,
+  executor: import('@/lib/server/db').Transaction,
+  onlyPrincipalId?: PrincipalId
+): Promise<string[]> {
+  const condition = rulesConditionSql(rules)
+  if (!condition) return []
+
+  const rows = await executor.execute(sql`
+    SELECT p.id
+    ${audienceFromSql()}
+    ${audienceWhereSql()}
+      ${onlyPrincipalId ? sql`AND p.id = ${toUuid(onlyPrincipalId)}` : sql``}
+      AND (${condition})
   `)
 
   // db.execute() returns raw UUIDs from PostgreSQL, but the rest of the
@@ -316,60 +429,41 @@ async function resolveMatchingPrincipals(rules: SegmentRules): Promise<string[]>
  * Adds new matches, removes stale members.
  */
 export async function evaluateDynamicSegment(segmentId: SegmentId): Promise<EvaluationResult> {
-  const segment = await getSegment(segmentId)
-  if (!segment) {
-    throw new NotFoundError('SEGMENT_NOT_FOUND', `Segment ${segmentId} not found`)
-  }
-  if (segment.type !== 'dynamic') {
-    throw new ValidationError('SEGMENT_TYPE_ERROR', 'Segment is not dynamic')
-  }
-  if (!segment.rules || !segment.rules.conditions?.length) {
-    const deleted = await db
-      .delete(userSegments)
-      .where(and(eq(userSegments.segmentId, segmentId), eq(userSegments.addedBy, 'dynamic')))
-      .returning({ principalId: userSegments.principalId })
-    const removedIds = deleted.map((row) => row.principalId as PrincipalId)
-    if (removedIds.length > 0) {
-      import('@/lib/server/integrations/user-sync-notify')
-        .then(({ notifyUserSyncIntegrations }) =>
-          notifyUserSyncIntegrations(segment.name, [], removedIds)
-        )
-        .catch((err) => log.error({ err }, 'user sync notify failed'))
-    }
-    return { segmentId, added: 0, removed: deleted.length }
-  }
-
-  const currentMembers = await db
-    .select({ principalId: userSegments.principalId })
-    .from(userSegments)
-    .where(and(eq(userSegments.segmentId, segmentId), eq(userSegments.addedBy, 'dynamic')))
-
-  const currentIds = new Set<string>(currentMembers.map((r) => r.principalId))
-
-  const matchingIds = await resolveMatchingPrincipals(segment.rules)
-  const matchingSet = new Set(matchingIds)
-
-  const toAdd = matchingIds.filter((id) => !currentIds.has(id)) as PrincipalId[]
-  const toRemove = [...currentIds].filter((id) => !matchingSet.has(id)) as PrincipalId[]
-
-  await db.transaction(async (tx) => {
-    if (toAdd.length > 0) {
+  const result = await db.transaction(async (tx) => {
+    // Exclusive: no run for one person is mid-flight while the whole membership
+    // is read and rewritten. The segment row lock also fences rule/name edits
+    // while memberships and outbound intents commit.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${segmentSyncLockKey(segmentId)})`)
+    await tx.execute(sql`SELECT id FROM segments WHERE ${eq(segments.id, segmentId)} FOR SHARE`)
+    const segment = await getSegment(segmentId, tx)
+    if (!segment) throw new NotFoundError('SEGMENT_NOT_FOUND', `Segment ${segmentId} not found`)
+    if (segment.type !== 'dynamic')
+      throw new ValidationError('SEGMENT_TYPE_ERROR', 'Segment is not dynamic')
+    // A person already held by another source (manual, api, widget, sso) is a
+    // member: matching them adds nothing. Only the rows evaluation wrote are
+    // its to remove.
+    const currentMembers = await tx
+      .select({ principalId: userSegments.principalId, addedBy: userSegments.addedBy })
+      .from(userSegments)
+      .where(eq(userSegments.segmentId, segmentId))
+    const memberIds = new Set<string>(currentMembers.map((r) => r.principalId))
+    const dynamicIds = currentMembers
+      .filter((r) => r.addedBy === 'dynamic')
+      .map((r) => r.principalId)
+    const matchingIds = segment.rules?.conditions?.length
+      ? await resolveMatchingPrincipals(segment.rules, tx)
+      : []
+    const matchingSet = new Set(matchingIds)
+    const toAdd = matchingIds.filter((id) => !memberIds.has(id)) as PrincipalId[]
+    const toRemove = dynamicIds.filter((id) => !matchingSet.has(id)) as PrincipalId[]
+    if (toAdd.length)
       await tx
         .insert(userSegments)
         .values(
-          toAdd.map((pid) => ({
-            principalId: pid,
-            segmentId,
-            addedBy: 'dynamic' as const,
-          }))
+          toAdd.map((principalId) => ({ principalId, segmentId, addedBy: 'dynamic' as const }))
         )
         .onConflictDoNothing()
-    }
-    if (toRemove.length > 0) {
-      // Scope to addedBy='dynamic' so we never wipe rows whose source is
-      // manual / sso / api / widget. Without this, a principal who is both
-      // a manual member and a stale dynamic match loses their manual row
-      // on the next sweep — silently locking them out of segment-gated boards.
+    if (toRemove.length)
       await tx
         .delete(userSegments)
         .where(
@@ -379,33 +473,36 @@ export async function evaluateDynamicSegment(segmentId: SegmentId): Promise<Eval
             inArray(userSegments.principalId, toRemove)
           )
         )
-    }
+    const { notifyUserSyncIntegrations } =
+      await import('@/lib/server/integrations/user-sync-notify')
+    await notifyUserSyncIntegrations(segment.name, toAdd, toRemove, { executor: tx, segmentId })
+    return { segmentId, added: toAdd.length, removed: toRemove.length }
   })
-
-  if (toAdd.length > 0 || toRemove.length > 0) {
-    import('@/lib/server/integrations/user-sync-notify')
-      .then(({ notifyUserSyncIntegrations }) =>
-        notifyUserSyncIntegrations(segment.name, toAdd, toRemove)
-      )
-      .catch((err) => log.error({ err }, 'user sync notify failed'))
-  }
-
-  return { segmentId, added: toAdd.length, removed: toRemove.length }
+  forgetRequestSegmentIds()
+  return result
 }
 
 /**
- * Evaluate all active dynamic segments.
+ * Evaluate all active dynamic segments. Each segment commits or rolls back on
+ * its own: one that fails is logged and reported, and the rest still run.
  */
-export async function evaluateAllDynamicSegments(): Promise<EvaluationResult[]> {
+export async function evaluateAllDynamicSegments(): Promise<
+  Array<EvaluationResult | EvaluationFailure>
+> {
   const dynamicSegments = await db
     .select({ id: segments.id })
     .from(segments)
     .where(and(eq(segments.type, 'dynamic'), isNull(segments.deletedAt)))
 
-  const results: EvaluationResult[] = []
+  const results: Array<EvaluationResult | EvaluationFailure> = []
   for (const seg of dynamicSegments) {
-    const result = await evaluateDynamicSegment(seg.id as SegmentId)
-    results.push(result)
+    const segmentId = seg.id as SegmentId
+    try {
+      results.push(await evaluateDynamicSegment(segmentId))
+    } catch (err) {
+      log.error({ err, segment_id: segmentId }, 'segment evaluation failed')
+      results.push({ segmentId, error: 'Evaluation failed' })
+    }
   }
   return results
 }

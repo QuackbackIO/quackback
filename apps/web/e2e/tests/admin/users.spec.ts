@@ -9,7 +9,7 @@ test.describe('Admin Users Page', () => {
 
   test('displays users page with header', async ({ page }) => {
     // Should show the users page with search input and user count
-    await expect(page.getByPlaceholder('Search users...')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByPlaceholder('Search users…')).toBeVisible({ timeout: 10000 })
     await expect(page.getByText(/\d+ users?/)).toBeVisible({ timeout: 10000 })
   })
 
@@ -23,7 +23,7 @@ test.describe('Admin Users Page', () => {
 
   test('displays search input', async ({ page }) => {
     // Search input should be visible
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await expect(searchInput).toBeVisible({ timeout: 5000 })
   })
 
@@ -35,7 +35,7 @@ test.describe('Admin Users Page', () => {
 
   test('can search for users', async ({ page }) => {
     // Find and use search input
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await expect(searchInput).toBeVisible({ timeout: 5000 })
 
     // Type a search query
@@ -51,7 +51,7 @@ test.describe('Admin Users Page', () => {
 
   test('can clear search with X button', async ({ page }) => {
     // Fill search input
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await searchInput.fill('test')
     await page.waitForTimeout(500)
 
@@ -68,43 +68,37 @@ test.describe('Admin Users Page', () => {
     }
   })
 
-  test('can change sort order', async ({ page }) => {
-    // Sort options are pill buttons — click "Most Active" directly
-    const mostActiveButton = page.getByRole('button', { name: 'Most Active' })
-    await expect(mostActiveButton).toBeVisible({ timeout: 5000 })
-    await mostActiveButton.click()
+  /** Open the "Sort: {label}" menu and pick an option. */
+  async function chooseSort(page: import('@playwright/test').Page, option: string) {
+    const trigger = page.getByRole('button', { name: /^Sort: /i })
+    await expect(trigger).toBeVisible({ timeout: 5000 })
+    await trigger.click()
+    await page.getByRole('menuitemradio', { name: option, exact: true }).click()
 
     // Wait for update
     await page.waitForLoadState('networkidle')
+  }
+
+  test('can change sort order', async ({ page }) => {
+    await chooseSort(page, 'Most active')
 
     // URL should update with sort param
     await expect(page).toHaveURL(/sort=most_active/)
+    await expect(page.getByRole('button', { name: 'Sort: Most active' })).toBeVisible()
   })
 
   test('can sort by name', async ({ page }) => {
-    // Sort options are pill buttons — click "Name A-Z" directly
-    const nameButton = page.getByRole('button', { name: 'Name A-Z' })
-    await expect(nameButton).toBeVisible({ timeout: 5000 })
-    await nameButton.click()
+    await chooseSort(page, 'Name A-Z')
 
-    // Wait for update
-    await page.waitForLoadState('networkidle')
-
-    // URL should update with sort param
     await expect(page).toHaveURL(/sort=name/)
+    await expect(page.getByRole('button', { name: 'Sort: Name A-Z' })).toBeVisible()
   })
 
   test('can sort by oldest', async ({ page }) => {
-    // Sort options are pill buttons — click "Oldest" directly
-    const oldestButton = page.getByRole('button', { name: 'Oldest' })
-    await expect(oldestButton).toBeVisible({ timeout: 5000 })
-    await oldestButton.click()
+    await chooseSort(page, 'Oldest')
 
-    // Wait for update
-    await page.waitForLoadState('networkidle')
-
-    // URL should update with sort param
     await expect(page).toHaveURL(/sort=oldest/)
+    await expect(page.getByRole('button', { name: 'Sort: Oldest' })).toBeVisible()
   })
 })
 
@@ -173,8 +167,9 @@ test.describe('Admin Users - User Selection', () => {
       // Should show account section
       await expect(page.getByText('Account', { exact: true })).toBeVisible({ timeout: 15000 })
 
-      // Should show join date
-      await expect(page.getByText(/Joined portal/)).toBeVisible()
+      // Should show join date. Since #402 the profile shows it as a "Joined"
+      // fact cell.
+      await expect(page.getByText('Joined', { exact: true })).toBeVisible()
     }
   })
 
@@ -206,6 +201,8 @@ test.describe('Admin Users - User Selection', () => {
     if ((await userCards.count()) > 0) {
       await userCards.first().click()
       await page.waitForLoadState('networkidle')
+      // The profile listens for Escape once it has rendered; wait for it.
+      await expect(page.getByText('Account', { exact: true })).toBeVisible({ timeout: 15000 })
 
       // Press Escape
       await page.keyboard.press('Escape')
@@ -284,7 +281,7 @@ test.describe('Admin Users - Keyboard Navigation', () => {
     await page.keyboard.press('/')
 
     // Search input should be focused
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await expect(searchInput).toBeFocused()
   })
 })
@@ -306,8 +303,7 @@ test.describe('Admin Users - Filters Panel', () => {
     const mobileFiltersButton = page.getByRole('button', { name: 'Filters', exact: true })
 
     // At least one should exist in the DOM
-    const hasFiltersUI =
-      (await desktopAside.count()) > 0 || (await mobileFiltersButton.count()) > 0
+    const hasFiltersUI = (await desktopAside.count()) > 0 || (await mobileFiltersButton.count()) > 0
 
     expect(hasFiltersUI).toBe(true)
   })
@@ -505,7 +501,7 @@ test.describe('Admin Users - Empty State', () => {
     await page.waitForLoadState('networkidle')
 
     // Search for something that won't exist
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await searchInput.fill('xyznonexistentuserxyz123456789')
 
     // Wait for URL to update with search param (indicates debounce completed)
@@ -604,7 +600,7 @@ test.describe('Admin Users - Search Edge Cases', () => {
   })
 
   test('search with special characters does not crash the page', async ({ page }) => {
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await expect(searchInput).toBeVisible({ timeout: 5000 })
 
     // Attempt with common special chars that could break URL encoding or SQL
@@ -620,7 +616,7 @@ test.describe('Admin Users - Search Edge Cases', () => {
   })
 
   test('search with percent-encoded characters is handled gracefully', async ({ page }) => {
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await searchInput.fill('%40example.com')
     await page.waitForTimeout(600)
     await page.waitForLoadState('networkidle')
@@ -631,7 +627,7 @@ test.describe('Admin Users - Search Edge Cases', () => {
   })
 
   test('clearing search after special chars restores full list', async ({ page }) => {
-    const searchInput = page.getByPlaceholder('Search users...')
+    const searchInput = page.getByPlaceholder('Search users…')
     await searchInput.fill('!@#$%^')
     await page.waitForTimeout(500) // debounce
 
@@ -663,8 +659,8 @@ test.describe('Admin Users - Advanced Filters', () => {
     await page.waitForLoadState('networkidle')
   })
 
-  test('Add filter button opens a popover with filter categories', async ({ page }) => {
-    const addFilterButton = page.getByRole('button', { name: /add filter/i })
+  test('Filter button opens a popover with filter categories', async ({ page }) => {
+    const addFilterButton = page.getByRole('button', { name: 'Filter', exact: true })
     if ((await addFilterButton.count()) === 0) return
 
     await addFilterButton.click()
@@ -674,7 +670,7 @@ test.describe('Admin Users - Advanced Filters', () => {
   })
 
   test('can filter by verified email status', async ({ page }) => {
-    const addFilterButton = page.getByRole('button', { name: /add filter/i })
+    const addFilterButton = page.getByRole('button', { name: 'Filter', exact: true })
     if ((await addFilterButton.count()) === 0) return
 
     await addFilterButton.click()
@@ -693,7 +689,7 @@ test.describe('Admin Users - Advanced Filters', () => {
   })
 
   test('can filter by post count', async ({ page }) => {
-    const addFilterButton = page.getByRole('button', { name: /add filter/i })
+    const addFilterButton = page.getByRole('button', { name: 'Filter', exact: true })
     if ((await addFilterButton.count()) === 0) return
 
     await addFilterButton.click()
@@ -715,7 +711,7 @@ test.describe('Admin Users - Advanced Filters', () => {
 
   test('can clear an individual filter chip', async ({ page }) => {
     // Apply a verified filter first
-    const addFilterButton = page.getByRole('button', { name: /add filter/i })
+    const addFilterButton = page.getByRole('button', { name: 'Filter', exact: true })
     if ((await addFilterButton.count()) === 0) return
 
     await addFilterButton.click()
@@ -725,9 +721,9 @@ test.describe('Admin Users - Advanced Filters', () => {
     await page.waitForLoadState('networkidle')
 
     // Locate the remove (×) button on the email filter chip
-    const filterChip = page.locator('[class*="FilterChip"]').or(
-      page.locator('button').filter({ hasText: /verified/i })
-    )
+    const filterChip = page
+      .locator('[class*="FilterChip"]')
+      .or(page.locator('button').filter({ hasText: /verified/i }))
     // Find the close/remove icon button near the chip
     const removeButton = page.locator('button[aria-label*="remove"], button[aria-label*="clear"]')
     if ((await removeButton.count()) > 0) {

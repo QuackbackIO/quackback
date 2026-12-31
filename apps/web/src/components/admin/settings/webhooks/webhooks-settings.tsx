@@ -1,199 +1,199 @@
 'use client'
 
 import { useState } from 'react'
-import { formatDistanceToNow } from 'date-fns'
-import { PlusIcon, BoltIcon, TrashIcon, PencilIcon } from '@heroicons/react/24/outline'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { TimeAgo } from '@/components/ui/time-ago'
+import { BoltIcon } from '@heroicons/react/24/outline'
 import { EmptyState } from '@/components/shared/empty-state'
-import { EllipsisVerticalIcon } from '@heroicons/react/24/solid'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { NewButton } from '@/components/shared/new-button'
+import { StateBadge, type BadgeState } from '@/components/shared/state-badge'
+import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { RowIcon, SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
+import { UpgradeModal } from '@/components/admin/upgrade'
 import { CreateWebhookDialog } from './create-webhook-dialog'
 import { EditWebhookDialog } from './edit-webhook-dialog'
 import { DeleteWebhookDialog } from './delete-webhook-dialog'
+import { webhookEventShortLabel } from './webhook-event-words'
 import type { Webhook } from '@/lib/shared/types'
 
-const EVENT_LABELS: Record<string, string> = {
-  'post.created': 'New Post',
-  'post.status_changed': 'Status Changed',
-  'comment.created': 'New Comment',
-  'changelog.published': 'Changelog Published',
-}
+const WEBHOOK_LIMIT = 25
 
 interface WebhooksSettingsProps {
   webhooks: Webhook[]
+  entitled: boolean
 }
 
-export function WebhooksSettings({ webhooks }: WebhooksSettingsProps) {
+export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) {
+  const intl = useIntl()
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [editWebhook, setEditWebhook] = useState<Webhook | null>(null)
   const [deleteWebhook, setDeleteWebhook] = useState<Webhook | null>(null)
 
-  const getStatusBadge = (webhook: Webhook) => {
-    if (webhook.status === 'disabled') {
-      if (webhook.failureCount >= 50) {
-        return (
-          <Badge
-            variant="destructive"
-            title={`Auto-disabled after ${webhook.failureCount} failures`}
-          >
-            Auto-disabled
-          </Badge>
-        )
-      }
-      return <Badge variant="secondary">Disabled</Badge>
+  const requestCreate = () => {
+    if (!entitled) {
+      setUpgradeOpen(true)
+      return
     }
-    if (webhook.failureCount >= 25) {
-      return (
-        <Badge variant="destructive" title={`${webhook.failureCount} consecutive failures`}>
-          Failing ({webhook.failureCount}/50)
-        </Badge>
+    setCreateDialogOpen(true)
+  }
+
+  /** The default (active, no failures) state shows no badge. */
+  const getState = (webhook: Webhook): BadgeState | null => {
+    if (webhook.status === 'disabled') return webhook.failureCount >= 50 ? 'error' : 'off'
+    if (webhook.failureCount >= 25) return 'error'
+    if (webhook.failureCount > 0) return 'attention'
+    return null
+  }
+
+  /** Visible failure context, so it never hides in a tooltip. */
+  const getFailureNote = (webhook: Webhook) => {
+    if (webhook.status === 'disabled' && webhook.failureCount >= 50) {
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.developers.webhooks.autoDisabled',
+          defaultMessage: 'Auto-disabled after {count} failures',
+        },
+        { count: webhook.failureCount }
       )
     }
     if (webhook.failureCount > 0) {
-      return (
-        <Badge variant="outline" title={`${webhook.failureCount} consecutive failures`}>
-          Issues ({webhook.failureCount})
-        </Badge>
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.developers.webhooks.consecutiveFailures',
+          defaultMessage:
+            '{count, plural, one {# consecutive failure} other {# consecutive failures}}',
+        },
+        { count: webhook.failureCount }
       )
     }
-    return <Badge variant="default">Active</Badge>
+    return null
   }
 
-  return (
-    <div className="space-y-4">
-      {/* Empty state */}
-      {webhooks.length === 0 && (
-        <div className="rounded-lg border border-dashed">
-          <EmptyState
-            icon={BoltIcon}
-            title="No webhooks configured"
-            description="Get notified in real-time when posts are created, statuses change, or votes hit milestones. Connect to Slack, Discord, or your own systems."
-            action={
-              <Button size="sm" onClick={() => setCreateDialogOpen(true)}>
-                <PlusIcon className="h-4 w-4 mr-1.5" />
-                Create your first webhook
-              </Button>
-            }
+  const atLimit = webhooks.length >= WEBHOOK_LIMIT
+  const newWebhookButton = (
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      {atLimit && (
+        <span className="text-[13px] text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.developers.webhooks.limitReached"
+            defaultMessage="Limit of {limit} webhooks reached"
+            values={{ limit: WEBHOOK_LIMIT }}
           />
-        </div>
+        </span>
       )}
+      <NewButton noun="webhook" onClick={requestCreate} disabled={atLimit}>
+        <FormattedMessage
+          id="admin.settings.developers.webhooks.newWebhook"
+          defaultMessage="New webhook"
+        />
+      </NewButton>
+    </div>
+  )
 
-      {/* Header with create button */}
-      {webhooks.length > 0 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">{webhooks.length} of 25 webhooks</p>
-          <Button
-            size="sm"
-            onClick={() => setCreateDialogOpen(true)}
-            disabled={webhooks.length >= 25}
-          >
-            <PlusIcon className="h-4 w-4 mr-1.5" />
-            Create Webhook
-          </Button>
-        </div>
-      )}
-
-      {/* Webhooks list */}
-      {webhooks.length > 0 && (
-        <div className="space-y-3">
-          {webhooks.map((webhook) => (
-            <div
-              key={webhook.id}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border/50 p-4"
-            >
-              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                  <BoltIcon className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p
-                      className="text-sm font-medium truncate max-w-[200px] sm:max-w-[300px]"
-                      title={webhook.url}
-                    >
-                      {webhook.url}
-                    </p>
-                    {getStatusBadge(webhook)}
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-xs text-muted-foreground mt-1">
-                    <span className="truncate">
-                      {webhook.events.map((e) => EVENT_LABELS[e] || e).join(', ')}
-                    </span>
-                    {webhook.lastTriggeredAt && (
+  return (
+    <>
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.developers.webhooks.title',
+          defaultMessage: 'Webhooks',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.developers.webhooks.description',
+          defaultMessage: 'Receive an HTTP POST when events happen in your workspace.',
+        })}
+        action={newWebhookButton}
+        flush
+      >
+        {webhooks.length === 0 ? (
+          <EmptyState
+            size="compact"
+            icon={BoltIcon}
+            title={intl.formatMessage({
+              id: 'admin.settings.developers.webhooks.emptyTitle',
+              defaultMessage: 'No webhooks yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.developers.webhooks.emptyDescription',
+              defaultMessage:
+                'Get notified when posts are created, statuses change or comments arrive.',
+            })}
+          />
+        ) : (
+          <SettingsList>
+            {webhooks.map((webhook) => (
+              <SettingsListRow
+                key={webhook.id}
+                leading={<RowIcon icon={BoltIcon} />}
+                title={webhook.url}
+                badges={getState(webhook) && <StateBadge state={getState(webhook)!} />}
+                meta={
+                  <>
+                    {getFailureNote(webhook) && (
+                      <span className="text-destructive">{getFailureNote(webhook)}</span>
+                    )}
+                    {getFailureNote(webhook) && ' · '}
+                    {webhook.lastError && webhook.failureCount > 0 ? (
+                      <span className="text-destructive" title={webhook.lastError}>
+                        <FormattedMessage
+                          id="admin.settings.developers.webhooks.lastError"
+                          defaultMessage="Error: {error}"
+                          values={{ error: <span dir="auto">{webhook.lastError}</span> }}
+                        />
+                      </span>
+                    ) : (
                       <>
-                        <span className="hidden sm:inline">·</span>
-                        <span>
-                          Last fired{' '}
-                          {formatDistanceToNow(webhook.lastTriggeredAt, { addSuffix: true })}
-                        </span>
+                        {intl.formatList(
+                          webhook.events.map((e) => webhookEventShortLabel(intl, e)),
+                          { type: 'unit' }
+                        )}
+                        {webhook.lastTriggeredAt && (
+                          <>
+                            {' · '}
+                            <FormattedMessage
+                              id="admin.settings.developers.webhooks.lastFired"
+                              defaultMessage="Last fired {time}"
+                              values={{ time: <TimeAgo date={webhook.lastTriggeredAt} /> }}
+                            />
+                          </>
+                        )}
                       </>
                     )}
-                  </div>
-                  {webhook.lastError && webhook.failureCount > 0 && (
-                    <p className="text-xs text-destructive mt-1 truncate" title={webhook.lastError}>
-                      Error: {webhook.lastError}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Desktop: show buttons */}
-              <div className="hidden sm:flex items-center gap-2 shrink-0">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditWebhook(webhook)}
-                  aria-label={`Edit webhook ${webhook.url}`}
-                >
-                  <PencilIcon className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDeleteWebhook(webhook)}
-                  aria-label={`Delete webhook ${webhook.url}`}
-                  className="text-destructive hover:text-destructive"
-                >
-                  <TrashIcon className="h-4 w-4" />
-                </Button>
-              </div>
-
-              {/* Mobile: dropdown menu */}
-              <div className="sm:hidden self-end">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" aria-label="Webhook actions">
-                      <EllipsisVerticalIcon className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setEditWebhook(webhook)}>
-                      <PencilIcon className="h-4 w-4 mr-2" />
-                      Edit Webhook
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setDeleteWebhook(webhook)}
-                      className="text-destructive focus:text-destructive"
-                    >
-                      <TrashIcon className="h-4 w-4 mr-2" />
-                      Delete Webhook
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+                  </>
+                }
+                actions={[
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.developers.webhooks.edit',
+                      defaultMessage: 'Edit',
+                    }),
+                    onSelect: () => setEditWebhook(webhook),
+                  },
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.developers.webhooks.delete',
+                      defaultMessage: 'Delete',
+                    }),
+                    destructive: true,
+                    onSelect: () => setDeleteWebhook(webhook),
+                  },
+                ]}
+              />
+            ))}
+          </SettingsList>
+        )}
+      </SettingsCard>
 
       {/* Dialogs */}
-      <CreateWebhookDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
+      <CreateWebhookDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        onPlanRefusal={() => {
+          setCreateDialogOpen(false)
+          setUpgradeOpen(true)
+        }}
+      />
+      <UpgradeModal open={upgradeOpen} onOpenChange={setUpgradeOpen} entitlement="webhooks" />
 
       {editWebhook && (
         <EditWebhookDialog
@@ -210,6 +210,6 @@ export function WebhooksSettings({ webhooks }: WebhooksSettingsProps) {
           onOpenChange={(open) => !open && setDeleteWebhook(null)}
         />
       )}
-    </div>
+    </>
   )
 }

@@ -1,140 +1,13 @@
-import type { ThemeConfig, ThemeMode, ThemeVariables } from './types'
-import { expandTheme, type MinimalThemeVariables } from './expand'
+import type { ThemeConfig, ThemeVariables } from './types'
+import { cardStyleCss } from './card-style'
+import { DEFAULT_FONT_SANS, expandTheme, withStandIns } from './expand'
+import { normalizeFontSans, variableMap } from './base'
+import { customFontStack, headingFontStack } from './fonts'
+export { customFontStack, headingFontStack } from './fonts'
+export { normalizeFontSans, variableMap } from './base'
+import { isWritableCustomFont, uploadedFontFaces } from './font-uploads'
 
-export const variableMap: Record<string, string> = {
-  background: '--background',
-  foreground: '--foreground',
-  card: '--card',
-  cardForeground: '--card-foreground',
-  popover: '--popover',
-  popoverForeground: '--popover-foreground',
-  primary: '--primary',
-  primaryForeground: '--primary-foreground',
-  secondary: '--secondary',
-  secondaryForeground: '--secondary-foreground',
-  muted: '--muted',
-  mutedForeground: '--muted-foreground',
-  accent: '--accent',
-  accentForeground: '--accent-foreground',
-  destructive: '--destructive',
-  destructiveForeground: '--destructive-foreground',
-  border: '--border',
-  input: '--input',
-  ring: '--ring',
-  success: '--success',
-  chart1: '--chart-1',
-  chart2: '--chart-2',
-  chart3: '--chart-3',
-  chart4: '--chart-4',
-  chart5: '--chart-5',
-  fontSans: '--font-sans',
-  radius: '--radius',
-  shadow2xs: '--shadow-2xs',
-  shadowXs: '--shadow-xs',
-  shadowSm: '--shadow-sm',
-  shadow: '--shadow',
-  shadowMd: '--shadow-md',
-  shadowLg: '--shadow-lg',
-  shadowXl: '--shadow-xl',
-  shadow2xl: '--shadow-2xl',
-}
-
-/** Reverse lookup: CSS variable name → ThemeVariables key */
-export const reverseVariableMap: Record<string, string> = Object.fromEntries(
-  Object.entries(variableMap).map(([key, cssVar]) => [cssVar, key])
-)
-
-/** Keys to skip in readable CSS output (shadows are verbose, generated automatically) */
-const SHADOW_KEYS = new Set([
-  'shadow2xs',
-  'shadowXs',
-  'shadowSm',
-  'shadow',
-  'shadowMd',
-  'shadowLg',
-  'shadowXl',
-  'shadow2xl',
-])
-
-/**
- * Generate pretty-printed CSS from minimal theme variables.
- * Outputs `:root { }` and `.dark { }` blocks with all expanded variables.
- */
-export function generateReadableCSS(
-  lightMinimal: MinimalThemeVariables,
-  darkMinimal: MinimalThemeVariables,
-  themeMode?: ThemeMode
-): string {
-  const parts: string[] = []
-
-  if (themeMode !== 'dark') {
-    const lightVars = expandTheme(lightMinimal, { mode: 'light' })
-    parts.push(formatCssBlock(':root', lightVars))
-  }
-
-  if (themeMode !== 'light') {
-    const darkVars = expandTheme(darkMinimal, { mode: 'dark' })
-    parts.push(formatCssBlock('.dark', darkVars))
-  }
-
-  return parts.join('\n\n') + '\n'
-}
-
-function formatCssBlock(selector: string, vars: ThemeVariables): string {
-  const lines: string[] = [`${selector} {`]
-
-  for (const [key, cssVar] of Object.entries(variableMap)) {
-    if (SHADOW_KEYS.has(key)) continue
-    const value = vars[key as keyof ThemeVariables]
-    if (value) {
-      lines.push(`  ${cssVar}: ${value};`)
-    }
-  }
-
-  // Add font-family rule after variables if font is set
-  if (vars.fontSans) {
-    lines.push(`  font-family: ${vars.fontSans};`)
-  }
-
-  lines.push('}')
-  return lines.join('\n')
-}
-
-/**
- * Convert parsed CSS variables back to MinimalThemeVariables.
- * Takes a map like { '--primary': 'oklch(...)' } and returns { primary: 'oklch(...)' }.
- */
-export function parseCssToMinimal(cssVars: Record<string, string>): Partial<MinimalThemeVariables> {
-  const result: Record<string, string> = {}
-
-  for (const [cssVar, value] of Object.entries(cssVars)) {
-    const key = reverseVariableMap[cssVar]
-    if (key) {
-      result[key] = value
-    }
-  }
-
-  return result as Partial<MinimalThemeVariables>
-}
-
-/**
- * Replace a CSS variable's value in a CSS string.
- * Handles the variable in all blocks (:root, .dark).
- * For --font-sans, also updates the font-family rule if present.
- */
-export function replaceCssVar(css: string, varName: string, newValue: string): string {
-  // Escape the varName for regex (handles -- prefix)
-  const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`(${escaped}\\s*:\\s*)([^;]+)(;)`, 'g')
-  let result = css.replace(pattern, `$1${newValue}$3`)
-
-  // For --font-sans, also update font-family declarations
-  if (varName === '--font-sans') {
-    result = result.replace(/(font-family\s*:\s*)([^;]+)(;)/g, `$1${newValue}$3`)
-  }
-
-  return result
-}
+export { withStandIns } from './expand'
 
 function variablesToCSS(vars: ThemeVariables): string {
   const declarations: string[] = []
@@ -144,64 +17,56 @@ function variablesToCSS(vars: ThemeVariables): string {
       declarations.push(`${cssVar}: ${value};`)
     }
   }
-  return declarations.join(' ')
-}
-
-// Maps a font family saved under an old name to the one now self-hosted in
-// globals.css. Geist self-hosts via @fontsource/geist-sans, whose @font-face
-// family is "Geist Sans", so a fontSans saved before that rename still resolves.
-const LEGACY_FONT_ALIASES: Record<string, string> = {
-  '"Geist"': '"Geist Sans"',
-}
-
-/** Rewrite legacy font-family names in a fontSans stack to their bundled equivalent. */
-export function normalizeFontSans(fontSans: string): string {
-  let normalized = fontSans
-  for (const [legacy, current] of Object.entries(LEGACY_FONT_ALIASES)) {
-    normalized = normalized.replaceAll(legacy, current)
-  }
-  return normalized
+  // No space between declarations: this CSS ships in every portal and widget
+  // page's HTML, twice per mode, so each byte counts.
+  return declarations.join('')
 }
 
 export function generateThemeCSS(config: ThemeConfig): string {
   if (!config) return ''
 
   const themeMode = config.themeMode ?? 'user'
-  const lightVars = config.light
-    ? expandTheme(config.light as MinimalThemeVariables, { mode: 'light' })
-    : {}
-  const darkVars = config.dark
-    ? expandTheme(config.dark as MinimalThemeVariables, { mode: 'dark' })
-    : {}
-  if (lightVars.fontSans) lightVars.fontSans = normalizeFontSans(lightVars.fontSans)
-  if (darkVars.fontSans) darkVars.fontSans = normalizeFontSans(darkVars.fontSans)
-
-  const parts: string[] = []
-
-  // Only output light mode CSS if themeMode is not 'dark'
-  // Use :root selector so custom CSS (e.g., from tweakcn) can override via cascade
-  if (themeMode !== 'dark') {
-    const lightCSS = variablesToCSS(lightVars)
-    if (lightCSS) parts.push(`:root { ${lightCSS} }`)
+  // An unbranded config still emits the default tokens so admin, portal and
+  // widget share one source of tokens when branding is absent.
+  const [lightVars, darkVars] = withStandIns(
+    themeMode !== 'dark' ? expandTheme(config.light ?? {}, { mode: 'light' }) : {},
+    themeMode !== 'light' ? expandTheme(config.dark ?? {}, { mode: 'dark' }) : {}
+  )
+  for (const vars of [lightVars, darkVars]) {
+    if (vars.fontSans) vars.fontSans = normalizeFontSans(vars.fontSans)
+    if (vars.fontHeading) vars.fontHeading = normalizeFontSans(vars.fontHeading)
   }
 
-  // Only output dark mode CSS if themeMode is not 'light'
+  const parts: string[] = []
+  // The same :root / .dark selectors as globals.css. This style comes later in
+  // the document, so it wins over the stylesheet, and custom CSS after it wins
+  // over this.
+  const rootSelector = ':root'
+  const darkClassSelector = '.dark'
+
+  if (themeMode !== 'dark') {
+    const lightCSS = variablesToCSS(lightVars)
+    if (lightCSS) parts.push(`${rootSelector}{${lightCSS}}`)
+  }
+
   if (themeMode !== 'light') {
     const darkCSS = variablesToCSS(darkVars)
-    // When forcing dark mode, use :root instead of .dark so it applies without the class
-    // Use .dark selector so custom CSS can override via cascade
     if (darkCSS) {
       if (themeMode === 'dark') {
-        parts.push(`:root { ${darkCSS} }`)
+        parts.push(`${rootSelector}{${darkCSS}}`)
       } else {
-        parts.push(`.dark { ${darkCSS} }`)
+        parts.push(`${darkClassSelector}{${darkCSS}}`)
       }
     }
   }
 
   const bodyDeclarations: string[] = []
   if (lightVars.fontSans) bodyDeclarations.push(`--font-sans: ${lightVars.fontSans}`)
-  if (lightVars.radius) bodyDeclarations.push(`--radius: ${lightVars.radius}`)
+  // The body restates a radius only when the config sets one, because a body
+  // declaration beats a :root one and would hide a radius kept in custom CSS.
+  // The stylesheet supplies the default otherwise.
+  const radiusConfigured = typeof config.light?.radius === 'string' && config.light.radius.trim()
+  if (lightVars.radius && radiusConfigured) bodyDeclarations.push(`--radius: ${lightVars.radius}`)
   if (bodyDeclarations.length > 0) {
     parts.push(`body { ${bodyDeclarations.join('; ')}; }`)
   }
@@ -211,6 +76,81 @@ export function generateThemeCSS(config: ThemeConfig): string {
   }
 
   return parts.join(' ')
+}
+
+/** The settings `themeExtrasCss` writes: everything in a theme that is not a theme variable. */
+export type ThemeExtras = Pick<
+  ThemeConfig,
+  | 'buttonShape'
+  | 'customFont'
+  | 'customHeadingFont'
+  | 'headingScope'
+  | 'cardStyle'
+  | 'themeMode'
+  | 'light'
+  | 'dark'
+>
+
+/**
+ * The theme settings that are not theme variables (the button shape, the
+ * card style, and an uploaded font's @font-face rules), as CSS. Shared by
+ * the live stylesheet and the admin preview's draft, which carries them
+ * apart from its generated stylesheet. Pill buttons and bordered cards are
+ * the stylesheet default, so the live theme writes a token only for the
+ * other choices; `explicit` writes the default too, for a draft over a saved
+ * 'corners' or 'shadow'. An uploaded family's place in the font stack is the
+ * caller's: the live theme writes it into the theme variables. The card
+ * style is worked out from the palettes (`light`, `dark`) it sits on.
+ */
+export function themeExtrasCss(extras: ThemeExtras, options: { explicit?: boolean } = {}): string {
+  const faces = customFontStack(extras.customFont) ? uploadedFontFaces(extras.customFont) : ''
+  const headingFaces = uploadedFontFaces(extras.customHeadingFont)
+  const button =
+    extras.buttonShape === 'corners'
+      ? ':root { --radius-button: calc(var(--radius) * .75); }'
+      : options.explicit && extras.buttonShape === 'pill'
+        ? ':root { --radius-button: var(--radius-item); }'
+        : ''
+  const cards = cardStyleCss(
+    extras.cardStyle,
+    { light: extras.light, dark: extras.dark },
+    // A draft always carries both sides: the frame shows either.
+    options.explicit ? { explicit: true } : { themeMode: extras.themeMode }
+  )
+  // Small titles (a post's, the header's name) read --font-title before the
+  // headings font: the text font when the headings face is for page headings alone.
+  const titles =
+    extras.headingScope === 'page'
+      ? ':root { --font-title: var(--font-sans); }'
+      : options.explicit
+        ? ':root { --font-title: initial; }'
+        : ''
+  return [faces, headingFaces, button, cards, titles].filter(Boolean).join(' ')
+}
+
+/** Portal, widget and auth helper: the default tokens with the workspace's branding on top. */
+export function generateWorkspaceThemeCSS(config: ThemeConfig | null | undefined): string {
+  // An uploaded family leads the stack, so every surface that reads --font-sans
+  // (portal, widget, sign-in pages, access gate) gets it from this one place.
+  const stack = customFontStack(config?.customFont)
+  // An uploaded headings family likewise leads the headings', over the text font.
+  const textStack = (mode: 'light' | 'dark') =>
+    normalizeFontSans(
+      stack ?? expandTheme(config?.[mode] ?? {}, { mode }).fontSans ?? DEFAULT_FONT_SANS
+    )
+  const side = (mode: 'light' | 'dark') => {
+    const heading = headingFontStack(config?.customHeadingFont, textStack(mode))
+    return {
+      ...config?.[mode],
+      ...(stack ? { fontSans: stack } : {}),
+      ...(heading ? { fontHeading: heading } : {}),
+    }
+  }
+  const themed: ThemeConfig =
+    stack || isWritableCustomFont(config?.customHeadingFont)
+      ? { ...config, light: side('light'), dark: side('dark') }
+      : (config ?? {})
+  return [generateThemeCSS(themed), themeExtrasCss(config ?? {})].filter(Boolean).join(' ').trim()
 }
 
 export function parseThemeConfig(json: string | null | undefined): ThemeConfig | null {

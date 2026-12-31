@@ -1,157 +1,132 @@
-import { useState, useRef, useEffect, useTransition } from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
+import { lazy, Suspense } from 'react'
+import { useCloudEnabled } from '@/lib/client/hooks/use-root-context'
+import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
+import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { BookOpenIcon } from '@heroicons/react/24/solid'
-import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
-import { BackLink } from '@/components/ui/back-link'
-import { PageHeader } from '@/components/shared/page-header'
-import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
+import { z } from 'zod'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
+import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature-notice-body'
+import { HomepageCard } from '@/components/admin/settings/help-center/homepage-card'
+import { HeaderLinksCard } from '@/components/admin/settings/help-center/header-links-card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { DomainTab } from '@/components/admin/settings/help-center/domain-tab'
 import { settingsQueries } from '@/lib/client/queries/settings'
-import { useUpdateHelpCenterConfig } from '@/lib/client/mutations/settings'
-import type { HelpCenterConfig } from '@/lib/shared/types/settings'
+import { readBatch } from '@/lib/client/queries/read-batch'
+import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
+import { isProductEnabled, type HelpCenterConfig } from '@/lib/shared/types/settings'
+import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
-export const Route = createFileRoute('/admin/settings/help-center')({
-  loader: async ({ context }) => {
-    const { requireWorkspaceRole } = await import('@/lib/server/functions/workspace-utils')
-    await requireWorkspaceRole({ data: { allowedRoles: ['admin'] } })
-
-    const { queryClient } = context
-    await queryClient.ensureQueryData(settingsQueries.helpCenterConfig())
-    return {}
-  },
-  component: HelpCenterSettingsPage,
+/**
+ * Split by concern, matching the Access & Security page's `?tab=` pattern:
+ *  - `general`  the homepage's texts and the header links
+ *  - `domain`   the custom domain and search engine indexing, also opened by
+ *               its name in older links, `domains-languages`
+ */
+export const searchSchema = z.object({
+  tab: z
+    .enum(['general', 'domain', 'domains-languages'])
+    .transform((tab) => (tab === 'domains-languages' ? 'domain' : tab))
+    .optional()
+    .catch(undefined),
 })
 
+export const Route = createFileRoute('/admin/settings/help-center')({
+  head: adminPageHead('Help center settings'),
+  validateSearch: searchSchema,
+  beforeLoad: ({ context }) => {
+    if (!isProductEnabled(context.settings?.featureFlags, 'helpCenter')) {
+      throw redirect({ to: '/admin/settings/general' })
+    }
+  },
+  loader: async ({ context }) => {
+    assertSettingsPageAccess(context.permissions, '/admin/settings/help-center')
+
+    const ensure = readBatch(context.queryClient)
+    await Promise.all([
+      ensure(settingsQueries.helpCenterConfig()),
+      ensure(settingsTextsQueries.helpCenter()),
+    ])
+    return seedAdminAreas(
+      context.personLocale,
+      'adminChannelSettings',
+      'adminDomainSettings',
+      'languageSettings'
+    )
+  },
+  component: HelpCenterSettingsRoute,
+})
+
+function HelpCenterSettingsRoute() {
+  return <HelpCenterSettingsPage />
+}
+
 function HelpCenterSettingsPage() {
-  const router = useRouter()
-  const updateHelpCenterConfig = useUpdateHelpCenterConfig()
+  const intl = useIntl()
+  const navigate = useNavigate()
+  const search = Route.useSearch()
+  const tab = search.tab ?? 'general'
   const helpCenterConfigQuery = useSuspenseQuery(settingsQueries.helpCenterConfig())
   const config = helpCenterConfigQuery.data as HelpCenterConfig
 
-  const [enabled, setEnabled] = useState(config.enabled)
-  const [homepageTitle, setHomepageTitle] = useState(config.homepageTitle)
-  const [homepageDescription, setHomepageDescription] = useState(config.homepageDescription)
-  const [saving, setSaving] = useState(false)
-  const [isPending, startTransition] = useTransition()
-
-  const titleTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-  const descTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
-      if (descTimeoutRef.current) clearTimeout(descTimeoutRef.current)
-    }
-  }, [])
-
-  const isBusy = saving || isPending
-
-  async function saveField(data: Record<string, unknown>) {
-    setSaving(true)
-    try {
-      await updateHelpCenterConfig.mutateAsync(
-        data as Parameters<typeof updateHelpCenterConfig.mutateAsync>[0]
-      )
-      startTransition(() => router.invalidate())
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function handleEnabledToggle(checked: boolean) {
-    setEnabled(checked)
-    saveField({ enabled: checked })
-  }
-
-  function handleTitleChange(value: string) {
-    setHomepageTitle(value)
-    if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
-    titleTimeoutRef.current = setTimeout(() => {
-      if (value.trim()) {
-        saveField({ homepageTitle: value.trim() })
-      }
-    }, 800)
-  }
-
-  function handleDescriptionChange(value: string) {
-    setHomepageDescription(value)
-    if (descTimeoutRef.current) clearTimeout(descTimeoutRef.current)
-    descTimeoutRef.current = setTimeout(() => {
-      saveField({ homepageDescription: value })
-    }, 800)
-  }
-
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="lg:hidden">
-        <BackLink to="/admin/settings">Settings</BackLink>
-      </div>
-      <PageHeader
-        icon={BookOpenIcon}
-        title="Help Center"
-        description="Configure your help center knowledge base"
-      />
-
-      {/* Enable / Disable */}
-      <SettingsCard
-        title="Help Center"
-        description="Enable or disable the help center for your users"
+    <SettingsPage page="/admin/settings/help-center">
+      <PlanFeatureNotice feature="aiArticleTranslation" />
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          void navigate({
+            to: '/admin/settings/help-center',
+            search: (prev) => ({ ...prev, tab: next as 'general' | 'domain' }),
+            replace: true,
+          })
+        }}
+        variant="line"
+        className="space-y-6"
       >
-        <div className="flex items-center justify-between rounded-lg border border-border/50 p-4">
-          <div>
-            <Label htmlFor="hc-enable" className="text-sm font-medium cursor-pointer">
-              Enable Help Center
-            </Label>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              When enabled, your help center will be accessible to users
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <InlineSpinner visible={isBusy} />
-            <Switch
-              id="hc-enable"
-              checked={enabled}
-              onCheckedChange={handleEnabledToggle}
-              disabled={isBusy}
-              aria-label="Enable Help Center"
-            />
-          </div>
-        </div>
-      </SettingsCard>
+        <TabsList>
+          <TabsTrigger value="general">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.tabGeneral',
+              defaultMessage: 'General',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="domain">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.tabDomain',
+              defaultMessage: 'Domain',
+            })}
+          </TabsTrigger>
+        </TabsList>
 
-      {/* Homepage */}
-      <SettingsCard title="Homepage" description="Customize the help center landing page">
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="homepage-title" className="text-sm font-medium">
-              Title
-            </Label>
-            <Input
-              id="homepage-title"
-              value={homepageTitle}
-              onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="How can we help?"
-              disabled={isBusy}
-            />
-          </div>
+        <TabsContent value="general" className="space-y-6">
+          <HomepageCard config={config} />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="homepage-description" className="text-sm font-medium">
-              Description
-            </Label>
-            <Input
-              id="homepage-description"
-              value={homepageDescription}
-              onChange={(e) => handleDescriptionChange(e.target.value)}
-              placeholder="Search our knowledge base or browse by category"
-              disabled={isBusy}
-            />
-          </div>
-        </div>
-      </SettingsCard>
-    </div>
+          <HeaderLinksCard links={config.headerLinks ?? []} />
+        </TabsContent>
+
+        <TabsContent value="domain">
+          <DomainTab config={config} />
+        </TabsContent>
+      </Tabs>
+    </SettingsPage>
+  )
+}
+
+/**
+ * The paused notice. The plan billing check lives in this route rather than a
+ * shared module, so without plan billing the page loads no extra chunk.
+ */
+const PlanFeatureNoticeBody = lazy(
+  () => import('@/components/admin/settings/plan-feature-notice-body')
+)
+
+function PlanFeatureNotice({ feature }: { feature: PlanNoticeFeature }) {
+  if (!useCloudEnabled()) return null
+  return (
+    <Suspense fallback={null}>
+      <PlanFeatureNoticeBody feature={feature} />
+    </Suspense>
   )
 }

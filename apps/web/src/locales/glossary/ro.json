@@ -1,0 +1,811 @@
+[
+  {
+    "en": "post (noun)",
+    "ro": "postare",
+    "note": "g: f; pl: postări; def: postarea; key: portal.profile.stats.posts"
+  },
+  {
+    "en": "post (verb), submit a post",
+    "ro": "a posta / a publica",
+    "note": "Button 'Post' = 'Publicați'. 'Sign in to post' = 'Conectați-vă pentru a posta'."
+  },
+  {
+    "en": "board",
+    "ro": "panou",
+    "note": "Feedback boards only. Never 'categorie' (that is the help center Category).; g: n; pl: panouri; def: panoul; key: portal.feedback.sidebar.boards"
+  },
+  {
+    "en": "feedback board",
+    "ro": "panou de feedback",
+    "note": "g: n"
+  },
+  {
+    "en": "feedback",
+    "ro": "feedback",
+    "note": "Uncountable. 'a piece of feedback' = 'o sugestie' or 'un feedback'.; g: n; pl: (invariable); def: feedbackul"
+  },
+  {
+    "en": "idea",
+    "ro": "idee",
+    "note": "g: f; pl: idei"
+  },
+  {
+    "en": "feature request",
+    "ro": "solicitare de funcționalitate",
+    "note": "g: f; pl: solicitări de funcționalități"
+  },
+  {
+    "en": "roadmap",
+    "ro": "foaie de parcurs",
+    "note": "g: f; pl: foi de parcurs; def: foaia de parcurs; key: portal.header.nav.roadmap"
+  },
+  {
+    "en": "changelog (the module, nav label)",
+    "ro": "Noutăți",
+    "note": "In sentences: 'noutățile', 'pagina de noutăți'.; g: f; pl: noutăți; def: noutățile; key: widget.shell.tab.changelog"
+  },
+  {
+    "en": "changelog entry",
+    "ro": "noutate",
+    "note": "Or 'anunț' (n, anunțuri) when the text means one published announcement.; g: f; pl: noutăți; def: noutatea"
+  },
+  {
+    "en": "help center",
+    "ro": "centru de ajutor",
+    "note": "g: n; pl: centre de ajutor; def: centrul de ajutor"
+  },
+  {
+    "en": "article",
+    "ro": "articol",
+    "note": "g: n; pl: articole; def: articolul"
+  },
+  {
+    "en": "collection (help center)",
+    "ro": "colecție",
+    "note": "g: f; pl: colecții; def: colecția"
+  },
+  {
+    "en": "category (help center)",
+    "ro": "categorie",
+    "note": "g: f; pl: categorii; def: categoria"
+  },
+  {
+    "en": "inbox",
+    "ro": "inbox",
+    "note": "Accepted loanword (DOOM3). 'Support inbox' = 'inboxul Support'.; g: n; pl: inboxuri; def: inboxul"
+  },
+  {
+    "en": "conversation",
+    "ro": "conversație",
+    "note": "g: f; pl: conversații; def: conversația"
+  },
+  {
+    "en": "ticket",
+    "ro": "tichet",
+    "note": "g: n; pl: tichete; def: tichetul"
+  },
+  {
+    "en": "message",
+    "ro": "mesaj",
+    "note": "g: n; pl: mesaje; def: mesajul"
+  },
+  {
+    "en": "reply (noun)",
+    "ro": "răspuns",
+    "note": "g: n; pl: răspunsuri; def: răspunsul"
+  },
+  {
+    "en": "reply (verb)",
+    "ro": "a răspunde",
+    "note": "Button 'Reply' = 'Răspundeți'."
+  },
+  {
+    "en": "comment (noun)",
+    "ro": "comentariu",
+    "note": "g: n; pl: comentarii; def: comentariul"
+  },
+  {
+    "en": "comment (verb)",
+    "ro": "a comenta",
+    "note": "Button 'Comment' = 'Comentați'."
+  },
+  {
+    "en": "note, internal note",
+    "ro": "notă, notă internă",
+    "note": "g: f; pl: note interne"
+  },
+  {
+    "en": "mention",
+    "ro": "mențiune",
+    "note": "g: f; pl: mențiuni"
+  },
+  {
+    "en": "reaction",
+    "ro": "reacție",
+    "note": "g: f; pl: reacții"
+  },
+  {
+    "en": "attachment",
+    "ro": "atașament",
+    "note": "g: n; pl: atașamente"
+  },
+  {
+    "en": "teammate",
+    "ro": "coleg",
+    "note": "Generic masculine. 'Invite a teammate' = 'Invitați un coleg'. Plural in sentences may be 'echipa' when it reads better.; g: m; pl: colegi; def: colegul"
+  },
+  {
+    "en": "team",
+    "ro": "echipă",
+    "note": "g: f; pl: echipe"
+  },
+  {
+    "en": "member",
+    "ro": "membru",
+    "note": "g: m; pl: membri"
+  },
+  {
+    "en": "role",
+    "ro": "rol",
+    "note": "g: n; pl: roluri"
+  },
+  {
+    "en": "owner (workspace owner, role)",
+    "ro": "proprietar",
+    "note": "g: m; pl: proprietari"
+  },
+  {
+    "en": "owner (of a post), assignee",
+    "ro": "responsabil",
+    "note": "g: m; pl: responsabili; key: portal.postDetail.metadata.owner"
+  },
+  {
+    "en": "admin (the admin app, nav)",
+    "ro": "Administrare",
+    "note": "g: f"
+  },
+  {
+    "en": "administrator, admin (person or role)",
+    "ro": "administrator",
+    "note": "g: m; pl: administratori"
+  },
+  {
+    "en": "workspace",
+    "ro": "spațiu de lucru",
+    "note": "g: n; pl: spații de lucru; def: spațiul de lucru"
+  },
+  {
+    "en": "seat (billing)",
+    "ro": "loc",
+    "note": "g: n; pl: locuri"
+  },
+  {
+    "en": "contact (person record)",
+    "ro": "contact",
+    "note": "g: n; pl: contacte; def: contactul"
+  },
+  {
+    "en": "contact (verb)",
+    "ro": "a contacta",
+    "note": "'Contact us' = 'Contactați-ne'. 'Contact support' = 'Contactați asistența'."
+  },
+  {
+    "en": "person, people",
+    "ro": "persoană, persoane",
+    "note": "g: f"
+  },
+  {
+    "en": "customer",
+    "ro": "client",
+    "note": "g: m; pl: clienți; def: clientul"
+  },
+  {
+    "en": "user",
+    "ro": "utilizator",
+    "note": "g: m; pl: utilizatori"
+  },
+  {
+    "en": "visitor",
+    "ro": "vizitator",
+    "note": "g: m; pl: vizitatori"
+  },
+  {
+    "en": "lead (unidentified contact)",
+    "ro": "potențial client",
+    "note": "'Lead time' is unrelated: 'timp de avans' / 'cu cât timp înainte'.; g: m; pl: potențiali clienți; key: admin.people.new.matchLead"
+  },
+  {
+    "en": "company",
+    "ro": "companie",
+    "note": "g: f; pl: companii; def: compania"
+  },
+  {
+    "en": "segment",
+    "ro": "segment",
+    "note": "g: n; pl: segmente; def: segmentul"
+  },
+  {
+    "en": "audience",
+    "ro": "public",
+    "note": "'Audience' label = 'Public'. 'target audience' = 'public țintă'.; g: n"
+  },
+  {
+    "en": "tag, label (that classifies posts, conversations, entries)",
+    "ro": "etichetă",
+    "note": "Tag and classifying label are one concept. A UI label (text on a button or field) is 'text' or 'denumire'.; g: f; pl: etichete; def: eticheta"
+  },
+  {
+    "en": "status (of a post, conversation, ticket)",
+    "ro": "stare",
+    "note": "g: f; pl: stări; def: starea"
+  },
+  {
+    "en": "status page",
+    "ro": "pagină de status",
+    "note": "g: f; pl: pagini de status; def: pagina de status"
+  },
+  {
+    "en": "priority",
+    "ro": "prioritate",
+    "note": "g: f; pl: priorități"
+  },
+  {
+    "en": "attribute, custom attribute",
+    "ro": "atribut",
+    "note": "g: n; pl: atribute"
+  },
+  {
+    "en": "field, custom field",
+    "ro": "câmp, câmp personalizat",
+    "note": "g: n; pl: câmpuri"
+  },
+  {
+    "en": "property",
+    "ro": "proprietate",
+    "note": "g: f; pl: proprietăți"
+  },
+  {
+    "en": "workflow",
+    "ro": "flux de lucru",
+    "note": "g: n; pl: fluxuri de lucru; def: fluxul de lucru"
+  },
+  {
+    "en": "trigger",
+    "ro": "declanșator",
+    "note": "g: n; pl: declanșatoare"
+  },
+  {
+    "en": "action",
+    "ro": "acțiune",
+    "note": "g: f; pl: acțiuni"
+  },
+  {
+    "en": "condition",
+    "ro": "condiție",
+    "note": "g: f; pl: condiții"
+  },
+  {
+    "en": "rule",
+    "ro": "regulă",
+    "note": "g: f; pl: reguli"
+  },
+  {
+    "en": "routing",
+    "ro": "rutare",
+    "note": "g: f"
+  },
+  {
+    "en": "assignment",
+    "ro": "atribuire",
+    "note": "g: f; pl: atribuiri"
+  },
+  {
+    "en": "assign / unassigned",
+    "ro": "a atribui / neatribuit",
+    "note": "Agree: 'Neatribuită' (conversation), 'Neatribuit' (ticket, post owner field)."
+  },
+  {
+    "en": "macro",
+    "ro": "macrocomandă",
+    "note": "g: f; pl: macrocomenzi; def: macrocomanda"
+  },
+  {
+    "en": "template",
+    "ro": "șablon",
+    "note": "g: n; pl: șabloane"
+  },
+  {
+    "en": "SLA",
+    "ro": "SLA",
+    "note": "g: n; pl: SLA-uri"
+  },
+  {
+    "en": "business hours, office hours",
+    "ro": "program de lucru",
+    "note": "g: n"
+  },
+  {
+    "en": "queue",
+    "ro": "coadă",
+    "note": "g: f; pl: cozi"
+  },
+  {
+    "en": "handoff (AI to human)",
+    "ro": "transfer",
+    "note": "'hand off' = 'a transfera'.; g: n; pl: transferuri"
+  },
+  {
+    "en": "escalate / escalated",
+    "ro": "a escalada / escaladat",
+    "note": "Agree with the noun: 'Escaladată' (conversation)."
+  },
+  {
+    "en": "triage",
+    "ro": "triere",
+    "note": "Verb 'a tria'.; g: f"
+  },
+  {
+    "en": "AI",
+    "ro": "AI",
+    "note": "Keep 'AI' (not 'IA'). 'AI agent' = 'agent AI'. Articled forms: 'AI-ul'."
+  },
+  {
+    "en": "Quackback AI",
+    "ro": "Quackback AI",
+    "note": "Product name of the AI agent. Never translate or inflect; use 'Quackback AI' with a verb, or 'agentul Quackback AI'."
+  },
+  {
+    "en": "agent, AI agent",
+    "ro": "agent, agent AI",
+    "note": "Means the AI agent. A human support person is 'coleg' or 'operator uman'.; g: m; pl: agenți; def: agentul"
+  },
+  {
+    "en": "assistant, AI assistant",
+    "ro": "asistent, asistent AI",
+    "note": "g: m; pl: asistenți"
+  },
+  {
+    "en": "Copilot",
+    "ro": "Copilot",
+    "note": "Feature name, not translated. 'Pause Copilot' = 'Puneți Copilot pe pauză'."
+  },
+  {
+    "en": "Ask AI",
+    "ro": "Întrebați AI",
+    "note": "'Ask AI about \"{query}\"' = 'Întrebați AI despre „{query}”'."
+  },
+  {
+    "en": "knowledge",
+    "ro": "cunoștințe",
+    "note": "Tab label 'Knowledge' = 'Cunoștințe'.; g: f; pl: cunoștințe; def: cunoștințele"
+  },
+  {
+    "en": "knowledge base",
+    "ro": "bază de cunoștințe",
+    "note": "g: f"
+  },
+  {
+    "en": "knowledge source",
+    "ro": "sursă de cunoștințe",
+    "note": "g: f; pl: surse de cunoștințe"
+  },
+  {
+    "en": "snippet (knowledge snippet, code snippet)",
+    "ro": "fragment",
+    "note": "'Copy snippet' (code) = 'Copiați fragmentul de cod'.; g: n; pl: fragmente"
+  },
+  {
+    "en": "procedure",
+    "ro": "procedură",
+    "note": "g: f; pl: proceduri"
+  },
+  {
+    "en": "guidance",
+    "ro": "instrucțiuni",
+    "note": "'situational guidance' = 'instrucțiuni pe situații'.; g: f; pl: instrucțiuni"
+  },
+  {
+    "en": "source (cited)",
+    "ro": "sursă",
+    "note": "g: f; pl: surse"
+  },
+  {
+    "en": "suggestion",
+    "ro": "sugestie",
+    "note": "g: f; pl: sugestii"
+  },
+  {
+    "en": "vote, upvote (noun)",
+    "ro": "vot",
+    "note": "g: n; pl: voturi; def: votul"
+  },
+  {
+    "en": "vote, upvote (verb)",
+    "ro": "a vota",
+    "note": "'Upvoted' = 'Ați votat' (you) or 'A votat' (someone)."
+  },
+  {
+    "en": "subscriber",
+    "ro": "abonat",
+    "note": "g: m; pl: abonați"
+  },
+  {
+    "en": "subscribe / unsubscribe",
+    "ro": "a se abona / a se dezabona",
+    "note": "Buttons: 'Abonați-vă', 'Dezabonați-vă'."
+  },
+  {
+    "en": "follower, watcher",
+    "ro": "urmăritor",
+    "note": "Kept apart from 'abonat'.; g: m; pl: urmăritori"
+  },
+  {
+    "en": "notification",
+    "ro": "notificare",
+    "note": "g: f; pl: notificări"
+  },
+  {
+    "en": "incident",
+    "ro": "incident",
+    "note": "g: n; pl: incidente; def: incidentul"
+  },
+  {
+    "en": "incident report (tab 'Report')",
+    "ro": "raport",
+    "note": "g: n; pl: rapoarte"
+  },
+  {
+    "en": "monitor (uptime check)",
+    "ro": "monitor",
+    "note": "A single run of it is a 'verificare' (f).; g: n; pl: monitoare; def: monitorul; key: admin.status.monitors.title"
+  },
+  {
+    "en": "maintenance",
+    "ro": "mentenanță",
+    "note": "'scheduled maintenance' = 'mentenanță programată'.; g: f; def: mentenanța"
+  },
+  {
+    "en": "service (on a status page)",
+    "ro": "serviciu",
+    "note": "g: n; pl: servicii"
+  },
+  {
+    "en": "component (status)",
+    "ro": "componentă",
+    "note": "g: f; pl: componente"
+  },
+  {
+    "en": "uptime",
+    "ro": "disponibilitate",
+    "note": "'{pct}% uptime' = '{pct}% disponibilitate'.; g: f"
+  },
+  {
+    "en": "Operational",
+    "ro": "Funcțional"
+  },
+  {
+    "en": "Degraded performance",
+    "ro": "Performanță redusă"
+  },
+  {
+    "en": "Partial outage",
+    "ro": "Întrerupere parțială"
+  },
+  {
+    "en": "Major outage",
+    "ro": "Întrerupere majoră"
+  },
+  {
+    "en": "Investigating / Identified / Monitoring (incident stage)",
+    "ro": "În investigare / Identificat / Sub observație"
+  },
+  {
+    "en": "Scheduled / Upcoming",
+    "ro": "Programat / Urmează",
+    "note": "Agree: 'mentenanță programată'."
+  },
+  {
+    "en": "Open (status)",
+    "ro": "Deschis",
+    "note": "Agree: 'Deschisă' (conversation)."
+  },
+  {
+    "en": "Closed",
+    "ro": "Închis",
+    "note": "Agree: 'Închisă' (conversation, post)."
+  },
+  {
+    "en": "Resolved / resolve",
+    "ro": "Rezolvat / a rezolva"
+  },
+  {
+    "en": "Snoozed / snooze",
+    "ro": "Amânat / a amâna",
+    "note": "'Snooze until' = 'Amânați până la'."
+  },
+  {
+    "en": "Pending",
+    "ro": "În așteptare"
+  },
+  {
+    "en": "Waiting on customer",
+    "ro": "Se așteaptă clientul",
+    "note": "Kept apart from 'În așteptare' (Pending)."
+  },
+  {
+    "en": "Reopen",
+    "ro": "Redeschideți"
+  },
+  {
+    "en": "Planned / In progress / Complete / Under review",
+    "ro": "Planificat / În lucru / Finalizat / În analiză"
+  },
+  {
+    "en": "draft",
+    "ro": "ciornă",
+    "note": "g: f; pl: ciorne"
+  },
+  {
+    "en": "Published / publish / unpublish",
+    "ro": "Publicat / a publica / a anula publicarea"
+  },
+  {
+    "en": "archive (verb) / Archived",
+    "ro": "a arhiva / Arhivat",
+    "note": "A compressed file is 'arhivă' (f)."
+  },
+  {
+    "en": "merge / merged",
+    "ro": "a îmbina / îmbinat",
+    "note": "'Merge into this' = 'Îmbinați în aceasta'."
+  },
+  {
+    "en": "duplicate (noun) / duplicate (verb)",
+    "ro": "duplicat / a duplica",
+    "note": "g: n; pl: duplicate"
+  },
+  {
+    "en": "view (saved view, noun)",
+    "ro": "vizualizare",
+    "note": "'Saved views' = 'Vizualizări salvate'. Page-view count 'Views' = 'Afișări'.; g: f; pl: vizualizări"
+  },
+  {
+    "en": "View (button)",
+    "ro": "Vedeți"
+  },
+  {
+    "en": "portal",
+    "ro": "portal",
+    "note": "g: n; pl: portaluri; def: portalul"
+  },
+  {
+    "en": "widget",
+    "ro": "widget",
+    "note": "g: n; pl: widgeturi; def: widgetul"
+  },
+  {
+    "en": "Messenger (the chat widget)",
+    "ro": "Messenger",
+    "note": "Name of the surface; keep it in labels and sentences alike. 'în Messenger'."
+  },
+  {
+    "en": "channel",
+    "ro": "canal",
+    "note": "g: n; pl: canale"
+  },
+  {
+    "en": "email",
+    "ro": "e-mail",
+    "note": "'email address' = 'adresă de e-mail'.; g: n; pl: e-mailuri; def: e-mailul"
+  },
+  {
+    "en": "settings",
+    "ro": "Setări",
+    "note": "g: f; pl: setări; def: setările"
+  },
+  {
+    "en": "sign in, log in",
+    "ro": "a se conecta",
+    "note": "Button 'Sign in' = 'Conectați-vă'. Noun 'sign-in' = 'conectare'."
+  },
+  {
+    "en": "sign out",
+    "ro": "a se deconecta",
+    "note": "Button = 'Deconectați-vă'."
+  },
+  {
+    "en": "sign up",
+    "ro": "a se înregistra",
+    "note": "Button = 'Înregistrați-vă'. 'Create account' = 'Creați un cont'."
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "ro": "autentificare unică (SSO)",
+    "note": "'Continue with SSO' = 'Continuați cu SSO'."
+  },
+  {
+    "en": "account",
+    "ro": "cont",
+    "note": "g: n; pl: conturi"
+  },
+  {
+    "en": "profile",
+    "ro": "profil",
+    "note": "g: n; pl: profiluri"
+  },
+  {
+    "en": "preferences",
+    "ro": "preferințe",
+    "note": "g: f"
+  },
+  {
+    "en": "invite, invitation",
+    "ro": "a invita, invitație",
+    "note": "g: f; pl: invitații"
+  },
+  {
+    "en": "integration",
+    "ro": "integrare",
+    "note": "g: f; pl: integrări"
+  },
+  {
+    "en": "webhook",
+    "ro": "webhook",
+    "note": "g: n; pl: webhookuri"
+  },
+  {
+    "en": "API key",
+    "ro": "cheie API",
+    "note": "g: f; pl: chei API"
+  },
+  {
+    "en": "billing",
+    "ro": "facturare",
+    "note": "g: f"
+  },
+  {
+    "en": "plan (pricing)",
+    "ro": "abonament",
+    "note": "'Upgrade' = 'Treceți la un abonament superior'; short button 'Upgrade' = 'Faceți upgrade'.; g: n; pl: abonamente"
+  },
+  {
+    "en": "trial",
+    "ro": "perioadă de probă",
+    "note": "g: f"
+  },
+  {
+    "en": "invoice",
+    "ro": "factură",
+    "note": "g: f; pl: facturi"
+  },
+  {
+    "en": "usage / limit",
+    "ro": "utilizare / limită",
+    "note": "g: f"
+  },
+  {
+    "en": "domain, custom domain",
+    "ro": "domeniu, domeniu personalizat",
+    "note": "g: n; pl: domenii"
+  },
+  {
+    "en": "sending domain / sender",
+    "ro": "domeniu de trimitere / expeditor",
+    "note": "g: n/m"
+  },
+  {
+    "en": "branding",
+    "ro": "identitate vizuală",
+    "note": "g: f"
+  },
+  {
+    "en": "theme / appearance",
+    "ro": "temă / aspect",
+    "note": "g: f/n"
+  },
+  {
+    "en": "language",
+    "ro": "limbă",
+    "note": "Language names lowercase in text: 'română', 'engleză'.; g: f; pl: limbi"
+  },
+  {
+    "en": "translation / translate",
+    "ro": "traducere / a traduce",
+    "note": "g: f; pl: traduceri"
+  },
+  {
+    "en": "analytics",
+    "ro": "Analize",
+    "note": "g: f; pl: analize"
+  },
+  {
+    "en": "dashboard / overview",
+    "ro": "tablou de bord / prezentare generală"
+  },
+  {
+    "en": "audit log",
+    "ro": "jurnal de audit",
+    "note": "g: n"
+  },
+  {
+    "en": "event",
+    "ro": "eveniment",
+    "note": "g: n; pl: evenimente"
+  },
+  {
+    "en": "activity / history / timeline",
+    "ro": "activitate / istoric / cronologie"
+  },
+  {
+    "en": "survey / rating",
+    "ro": "sondaj / evaluare",
+    "note": "g: n/f"
+  },
+  {
+    "en": "CSAT",
+    "ro": "CSAT"
+  },
+  {
+    "en": "spam",
+    "ro": "spam",
+    "note": "g: n"
+  },
+  {
+    "en": "Online / Away (presence)",
+    "ro": "Online / Absent",
+    "note": "'Online' is the same as English: flag it."
+  },
+  {
+    "en": "Home / Help / Messages (widget tabs)",
+    "ro": "Acasă / Ajutor / Mesaje"
+  },
+  {
+    "en": "unread",
+    "ro": "necitit",
+    "note": "Agree: 'necitite' (notifications)."
+  },
+  {
+    "en": "search (button / noun)",
+    "ro": "Căutați / căutare"
+  },
+  {
+    "en": "filter",
+    "ro": "filtru / Filtrați",
+    "note": "g: n; pl: filtre"
+  },
+  {
+    "en": "Save / Cancel / Delete / Edit / Remove / Add",
+    "ro": "Salvați / Anulați / Ștergeți / Editați / Eliminați / Adăugați",
+    "note": "Delete destroys ('Ștergeți'); Remove takes out of a list ('Eliminați')."
+  },
+  {
+    "en": "Close (dialog) / Back / Next / Done / Continue",
+    "ro": "Închideți / Înapoi / Înainte / Gata / Continuați"
+  },
+  {
+    "en": "Send / Share / Copy link / Learn more",
+    "ro": "Trimiteți / Distribuiți / Copiați linkul / Aflați mai multe"
+  },
+  {
+    "en": "upload / download",
+    "ro": "a încărca / a descărca"
+  },
+  {
+    "en": "Preview",
+    "ro": "Previzualizare"
+  },
+  {
+    "en": "Untitled / Optional / Required",
+    "ro": "Fără titlu / Opțional / Obligatoriu"
+  },
+  {
+    "en": "name / title / description",
+    "ro": "nume / titlu / descriere",
+    "note": "g: n/n/f"
+  },
+  {
+    "en": "request (support request) / requester",
+    "ro": "solicitare / solicitant",
+    "note": "g: f/m"
+  }
+]

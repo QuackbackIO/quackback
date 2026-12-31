@@ -1,57 +1,52 @@
-import { createFileRoute, Outlet, useRouteContext } from '@tanstack/react-router'
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
-import { useQuery } from '@tanstack/react-query'
-import { feedbackQueries } from '@/lib/client/queries/feedback'
-import { TabStrip, type TabStripItem } from '@/components/admin/tab-strip'
-import type { FeatureFlags } from '@/lib/shared/types/settings'
+import { blankOmittedSearchKeys } from '@/lib/shared/route-search'
+import { INBOX_POST_SORTS } from '@/lib/shared/types/filters'
+import { getFirstEnabledAdminProductPath, isProductEnabled } from '@/lib/shared/types/settings'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
-  board: z.array(z.string()).optional(),
-  tags: z.array(z.string()).optional(),
-  status: z.array(z.string()).optional(),
-  segments: z.array(z.string()).optional(),
+  board: z.array(z.string()).optional().catch(undefined),
+  tags: z.array(z.string()).optional().catch(undefined),
+  // Status slugs are words people type: a hand-written `?status=open` means
+  // that one status, not an invalid filter the route drops.
+  status: z
+    .preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(z.string()))
+    .optional()
+    .catch(undefined),
+  segments: z.array(z.string()).optional().catch(undefined),
   owner: z.string().optional(),
   search: z.string().optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
-  minVotes: z.string().optional(),
+  minVotes: z.string().optional().catch(undefined),
   minComments: z.string().optional(),
-  responded: z.enum(['all', 'responded', 'unresponded']).optional(),
+  responded: z.enum(['all', 'responded', 'unresponded']).optional().catch(undefined),
   updatedBefore: z.string().optional(),
-  sort: z.enum(['newest', 'oldest', 'votes']).optional().default('newest'),
-  hasDuplicates: z.boolean().optional(),
-  deleted: z.boolean().optional(),
+  // Portal leftover `sort=trending` must not fail this route.
+  sort: z.enum(INBOX_POST_SORTS).optional().catch(undefined),
+  hasDuplicates: z.boolean().optional().catch(undefined),
+  deleted: z.boolean().optional().catch(undefined),
   post: z.string().optional(),
   // Roadmap-specific
   roadmap: z.string().optional(),
-  // Suggestion filters (for incoming sub-route)
-  source: z.string().optional(),
-  suggestionSort: z.enum(['newest', 'relevance']).optional(),
-  suggestionSearch: z.string().optional(),
-  suggestionStatus: z.enum(['pending', 'dismissed']).optional(),
 })
 
 export const Route = createFileRoute('/admin/feedback')({
-  validateSearch: searchSchema,
+  validateSearch: (raw: Record<string, unknown>) =>
+    blankOmittedSearchKeys(raw, searchSchema.parse(raw)),
+  beforeLoad: ({ context }) => {
+    if (!isProductEnabled(context.settings?.featureFlags, 'feedback')) {
+      throw redirect({ to: getFirstEnabledAdminProductPath(context.settings?.featureFlags) })
+    }
+  },
+  loader: ({ context }) => seedAdminAreas(context.personLocale, 'adminProduct'),
   component: FeedbackLayout,
 })
 
 function FeedbackLayout() {
-  const { settings } = useRouteContext({ from: '__root__' })
-  const flags = settings?.featureFlags as FeatureFlags | undefined
-  const { data: incomingStats } = useQuery(feedbackQueries.incomingCount())
-  const incomingCount = incomingStats?.count ?? 0
-
-  const tabs: TabStripItem[] = [
-    { label: 'Posts', to: '/admin/feedback', exact: true },
-    ...(flags?.aiFeedbackExtraction
-      ? [{ label: 'Incoming', to: '/admin/feedback/incoming', badge: incomingCount }]
-      : []),
-  ]
-
   return (
     <div className="flex h-full flex-col">
-      {tabs.length > 1 && <TabStrip tabs={tabs} />}
       <div className="flex-1 min-h-0">
         <Outlet />
       </div>

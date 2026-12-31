@@ -5,19 +5,19 @@
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import type { BoardId } from '@quackback/ids'
-import type { BoardSettings, SetupState } from '@/lib/server/db'
+import type { BoardSettings } from '@/lib/server/db'
 import { requireAuth } from './auth-helpers'
-import { getSettings } from './workspace'
-import { db, settings, boards, eq } from '@/lib/server/db'
+import { updateBoardAccess } from '@/lib/server/domains/boards/board-access'
 import {
   listBoards,
+  listBoardsWithDetails,
   getBoardById,
   createBoard,
   updateBoard,
   deleteBoard,
 } from '@/lib/server/domains/boards/board.service'
-import { invalidateSettingsCache } from '@/lib/server/domains/settings/settings.helpers'
 import { boardAccessSchema, boardPresetSchema, accessForPreset } from '@/lib/shared/schemas/boards'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
 
 // Re-export for back-compat: existing test imports `boardAccessSchema`
@@ -41,7 +41,7 @@ const createBoardSchema = z.object({
   // Two-preset selector the admin create dialog renders as tiles. Mapped
   // to a BoardAccess matrix via accessForPreset(). Richer tier choices
   // (authenticated, segments[], asymmetric matrices) land via
-  // updateBoardAccessFn after the board exists — admin-only, audited.
+  // updateBoardAccessFn after the board exists — board managers only, audited.
   preset: boardPresetSchema.default('public'),
 })
 
@@ -60,28 +60,15 @@ const updateBoardSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   description: z.string().max(500).nullable().optional(),
   // Visibility (access + moderation) is NOT accepted here — those are
-  // policy changes, admin-only via updateBoardAccessFn. If we accepted
+  // policy changes, board managers only via updateBoardAccessFn. If we accepted
   // access on this team-level path, members could grant/revoke board
   // visibility despite the access-control split.
   settings: boardSettingsSchema.optional(),
+  readOnly: z.boolean().optional(),
 })
 
 const deleteBoardSchema = z.object({
   id: z.string(),
-})
-
-const createBoardsBatchSchema = z.object({
-  boards: z
-    .array(
-      z.object({
-        name: z
-          .string()
-          .min(1, 'Board name is required')
-          .max(100, 'Board name must be 100 characters or less'),
-        description: z.string().max(500).optional(),
-      })
-    )
-    .max(10, 'Maximum 10 boards can be created at once'),
 })
 
 // ============================================
@@ -92,7 +79,6 @@ export type CreateBoardInput = z.infer<typeof createBoardSchema>
 export type GetBoardInput = z.infer<typeof getBoardSchema>
 export type UpdateBoardInput = z.infer<typeof updateBoardSchema>
 export type DeleteBoardInput = z.infer<typeof deleteBoardSchema>
-export type CreateBoardsBatchInput = z.infer<typeof createBoardsBatchSchema>
 
 // ============================================
 // Read Operations
@@ -112,11 +98,51 @@ function serializeBoard(b: Awaited<ReturnType<typeof listBoards>>[number]) {
  */
 export const fetchBoardsFn = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug({}, 'fetch boards')
-  await requireAuth({ roles: ['admin', 'member'] })
+  await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
 
   const boards = await listBoards()
   log.debug({ count: boards.length }, 'fetch boards')
-  return boards.map(serializeBoard)
+  const { openBoardIds } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
+  const open = await openBoardIds()
+  return boards.map((b) => ({
+    ...serializeBoard(b),
+    // Set only while the plan keeps this board read-only, so the payload is
+    // unchanged otherwise. `readOnly` is the admin's own setting.
+    planReadOnly: open !== null && !open.includes(b.id) ? true : undefined,
+  }))
+})
+
+/**
+ * List boards with post counts for the settings list page.
+ * Separate from fetchBoardsFn so the app-wide boards reference query
+ * stays a cheap row read.
+ */
+export const fetchBoardsWithCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  log.debug({}, 'fetch boards with counts')
+  await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
+
+  const boards = await listBoardsWithDetails()
+  log.debug({ count: boards.length }, 'fetch boards with counts')
+  const { openBoardIds, getPlanLimits } =
+    await import('@/lib/server/domains/plan-limits/plan-limits.service')
+  const { getTierLimits } = await import('@/lib/server/domains/settings/tier-limits.service')
+  const { PLAN_CATALOGUE } = await import('@/lib/server/domains/settings/cloud/cloud.types')
+  const open = await openBoardIds()
+  // Set only with the limits in force and the board count at the plan's cap.
+  // A failed plan limits read leaves the list as it is, without the cap line.
+  const limits = await getPlanLimits().catch((err: unknown) => {
+    log.error({ err }, 'plan limits read failed; listing boards without it')
+    return null
+  })
+  const cap = limits?.enabled ? (await getTierLimits()).maxBoards : null
+  const planName = limits?.plan ? PLAN_CATALOGUE[limits.plan].name : null
+  const atCap = cap !== null && boards.length >= cap ? { cap, planName } : undefined
+  return boards.map((b) => ({
+    ...serializeBoard(b),
+    postCount: b.postCount,
+    planReadOnly: open !== null && !open.includes(b.id) ? (planName ?? '') : undefined,
+    atCap,
+  }))
 })
 
 /**
@@ -126,7 +152,7 @@ export const fetchBoardFn = createServerFn({ method: 'GET' })
   .validator(getBoardSchema)
   .handler(async ({ data }) => {
     log.debug({ board_id: data.id }, 'fetch board')
-    await requireAuth({ roles: ['admin', 'member'] })
+    await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
 
     const board = await getBoardById(data.id as BoardId)
     log.debug({ found: !!board }, 'fetch board')
@@ -144,12 +170,12 @@ export const createBoardFn = createServerFn({ method: 'POST' })
   .validator(createBoardSchema)
   .handler(async ({ data }) => {
     log.debug({ name: data.name, preset: data.preset }, 'create board')
-    await requireAuth({ roles: ['admin', 'member'] })
+    await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
 
     // Map the binary preset choice (Public/Private) into a BoardAccess
     // matrix via the shared helper. For finer-grained access (segments,
     // asymmetric tiers) the admin uses updateBoardAccessFn after create —
-    // that path is admin-only and audited.
+    // that path is board managers only and audited.
     const board = await createBoard({
       name: data.name,
       description: data.description,
@@ -163,7 +189,7 @@ export const createBoardFn = createServerFn({ method: 'POST' })
  * Update an existing board
  *
  * Updates name / description / settings only. Board visibility (access)
- * is a policy change and must go through updateBoardAccessFn (admin-only,
+ * is a policy change and must go through updateBoardAccessFn (board managers only,
  * audited). Accepting access here would let member-role callers silently
  * override a segments or authenticated tier with a bare public/team one.
  */
@@ -171,12 +197,13 @@ export const updateBoardFn = createServerFn({ method: 'POST' })
   .validator(updateBoardSchema)
   .handler(async ({ data }) => {
     log.debug({ board_id: data.id }, 'update board')
-    await requireAuth({ roles: ['admin', 'member'] })
+    await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
 
     const board = await updateBoard(data.id as BoardId, {
       name: data.name,
       description: data.description,
       settings: data.settings as BoardSettings | undefined,
+      readOnly: data.readOnly,
     })
 
     log.info({ board_id: board.id }, 'board updated')
@@ -190,107 +217,18 @@ export const deleteBoardFn = createServerFn({ method: 'POST' })
   .validator(deleteBoardSchema)
   .handler(async ({ data }) => {
     log.debug({ board_id: data.id }, 'delete board')
-    await requireAuth({ roles: ['admin', 'member'] })
+    await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
 
     await deleteBoard(data.id as BoardId)
     log.info({ board_id: data.id }, 'board deleted')
     return { id: data.id }
   })
 
-/**
- * Create multiple boards at once (for onboarding).
- * Allows empty array for skip functionality.
- * Updates setupState to mark boards step as complete.
- *
- * Tier-limit handling: if the request would exceed the tenant's
- * `maxBoards`, the call creates as many as fit (in input order) and
- * returns a `limited` flag — rather than throwing partway through and
- * leaving orphan boards behind. The wizard's boards step is treated
- * as "done" once the user has clicked Continue, regardless of how many
- * we ended up creating; otherwise a tenant on a 1-board plan who tries
- * to seed two would get stuck on /onboarding/boards forever.
- */
-export const createBoardsBatchFn = createServerFn({ method: 'POST' })
-  .validator(createBoardsBatchSchema)
-  .handler(async ({ data }) => {
-    log.debug({ count: data.boards.length }, 'create boards batch')
-    await requireAuth({ roles: ['admin', 'member'] })
-
-    // Pre-flight against the tier limit so we never call createBoard
-    // (which throws on overage) past capacity. This means the loop is
-    // exception-free under the maxBoards gate, and any boards the user
-    // selected beyond the cap are silently dropped — the UI already
-    // surfaces the limit warning above the list, so a partial create is
-    // the expected outcome.
-    const { getTierLimits } = await import('@/lib/server/domains/settings/tier-limits.service')
-    const { listBoards } = await import('@/lib/server/domains/boards/board.service')
-    const [limits, existingBoards] = await Promise.all([getTierLimits(), listBoards()])
-    const remainingCapacity =
-      limits.maxBoards == null ? Infinity : Math.max(0, limits.maxBoards - existingBoards.length)
-    const toCreate = data.boards.slice(0, remainingCapacity)
-    const limited = toCreate.length < data.boards.length
-
-    const createdBoards = []
-    for (const boardInput of toCreate) {
-      const board = await createBoard({
-        name: boardInput.name,
-        description: boardInput.description,
-        // Onboarding-batch boards default to the Public preset
-        // (view=anonymous, vote/comment/submit=authenticated). Admins can
-        // lock them down later via updateBoardAccessFn. Without this the
-        // column default (all 'anonymous') would apply, which is more
-        // permissive than the create-modal's Public tile.
-        access: accessForPreset('public'),
-      })
-      createdBoards.push(serializeBoard(board))
-    }
-
-    if (data.boards.length === 0) {
-      log.debug({}, 'boards batch skipped')
-    } else if (limited) {
-      log.info(
-        { count: createdBoards.length, requested: data.boards.length },
-        'boards batch created (tier limit)'
-      )
-    } else {
-      log.info({ count: createdBoards.length }, 'boards batch created')
-    }
-
-    // Update setupState to mark boards step as complete (and onboarding as finished).
-    // Always runs after the create loop — partial creates are still a successful
-    // pass through the boards step from the wizard's perspective.
-    const currentSettings = await getSettings()
-    if (currentSettings?.setupState) {
-      const setupState: SetupState = JSON.parse(currentSettings.setupState)
-
-      if (!setupState.steps.boards) {
-        const updatedState: SetupState = {
-          ...setupState,
-          steps: {
-            ...setupState.steps,
-            boards: true,
-          },
-          completedAt: new Date().toISOString(),
-        }
-        await db
-          .update(settings)
-          .set({ setupState: JSON.stringify(updatedState) })
-          .where(eq(settings.id, currentSettings.id))
-        await invalidateSettingsCache()
-        log.info({}, 'onboarding complete')
-      }
-    }
-
-    return { boards: createdBoards, limited }
-  })
-
 // ============================================
 // v1 access controls — board access matrix
 // ============================================
 
-import { isAdmin } from '@/lib/shared/roles'
-import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
-import { recordAuditEvent, actorFromAuth } from '@/lib/server/audit/log'
+import { actorFromAuth } from '@/lib/server/audit/log'
 
 const updateBoardAccessSchema = z.object({
   boardId: z.string(),
@@ -300,8 +238,7 @@ const updateBoardAccessSchema = z.object({
 /**
  * Update board access policy.
  *
- * isAdmin-gated — granting/revoking access is policy-level work. Members can
- * moderate posts (approve/reject) but not change who sees the board.
+ * Board managers may change policy. Moderation alone grants no access.
  *
  * Accepts a per-action tier matrix (BoardAccess). Each call records a
  * `board.access.changed` audit event capturing the before/after access shape.
@@ -309,27 +246,7 @@ const updateBoardAccessSchema = z.object({
 export const updateBoardAccessFn = createServerFn({ method: 'POST' })
   .validator(updateBoardAccessSchema.parse)
   .handler(async ({ data }) => {
-    const auth = await requireAuth()
-    if (!isAdmin(auth.principal.role)) {
-      throw new ForbiddenError('FORBIDDEN', 'Admin only')
-    }
-    const before = await db.query.boards.findFirst({
-      where: eq(boards.id, data.boardId as BoardId),
-    })
-    if (!before) throw new NotFoundError('BOARD_NOT_FOUND', `Board ${data.boardId} not found`)
-
-    await db
-      .update(boards)
-      .set({ access: data.access })
-      .where(eq(boards.id, data.boardId as BoardId))
-
-    await recordAuditEvent({
-      event: 'board.access.changed',
-      actor: actorFromAuth(auth),
-      target: { type: 'board', id: data.boardId },
-      before: { access: before.access },
-      after: { access: data.access },
-    })
-
+    const auth = await requireAuth({ permission: PERMISSIONS.BOARD_MANAGE })
+    await updateBoardAccess(data.boardId as BoardId, data.access, actorFromAuth(auth))
     return { ok: true }
   })

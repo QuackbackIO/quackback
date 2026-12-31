@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
+import { toast } from 'sonner'
 import { BellIcon, BellAlertIcon, CheckIcon, ArrowPathIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import {
@@ -97,15 +98,19 @@ export function SubscriptionBell({
 
         // Sync with server truth
         await fetchStatus()
-      } catch (error) {
-        // Revert on error
-        console.error('Failed to update subscription:', error)
+      } catch {
         setStatus(previousStatus)
+        toast.error(
+          intl.formatMessage({
+            id: 'portal.subscriptionBell.error',
+            defaultMessage: "Couldn't update notifications. Try again.",
+          })
+        )
       } finally {
         setLoading(false)
       }
     },
-    [postId, disabled, onAuthRequired, status]
+    [postId, disabled, onAuthRequired, status, intl]
   )
 
   const level = status.level
@@ -149,19 +154,36 @@ export function SubscriptionBell({
             'flex items-center justify-center [border-radius:calc(var(--radius)*0.8)] p-2 transition-colors',
             !isSubscribed
               ? 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              : 'text-primary bg-primary/10 hover:bg-primary/20',
+              : 'text-primary-ink bg-primary/10 hover:bg-primary/20',
             loading && 'opacity-50 cursor-wait'
           )}
         >
           {loading ? (
             <ArrowPathIcon className="h-5 w-5 animate-spin" />
           ) : (
-            <BellIconComponent className="h-5 w-5" />
+            <>
+              <BellIconComponent className="h-5 w-5" />
+              {isSubscribed && (
+                <span className="ms-1.5 hidden text-xs font-medium lg:inline">
+                  {level === 'status_only' ? (
+                    <FormattedMessage
+                      id="portal.subscriptionBell.level.statusOnly"
+                      defaultMessage="Status changes"
+                    />
+                  ) : (
+                    <FormattedMessage
+                      id="portal.subscriptionBell.level.all"
+                      defaultMessage="All activity"
+                    />
+                  )}
+                </span>
+              )}
+            </>
           )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuLabel className="font-normal">
+        <DropdownMenuLabel>
           <p className="text-sm font-medium">
             <FormattedMessage
               id="portal.subscriptionBell.menu.title"
@@ -199,7 +221,7 @@ export function SubscriptionBell({
               </p>
             </div>
           </div>
-          {level === 'all' && <CheckIcon className="h-4 w-4 text-primary" />}
+          {level === 'all' && <CheckIcon className="h-4 w-4 text-primary-ink" />}
         </DropdownMenuItem>
 
         {/* Status changes only */}
@@ -224,7 +246,7 @@ export function SubscriptionBell({
               </p>
             </div>
           </div>
-          {level === 'status_only' && <CheckIcon className="h-4 w-4 text-primary" />}
+          {level === 'status_only' && <CheckIcon className="h-4 w-4 text-primary-ink" />}
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
@@ -244,7 +266,7 @@ export function SubscriptionBell({
               />
             </p>
           </div>
-          {level === 'none' && <CheckIcon className="h-4 w-4 text-primary" />}
+          {level === 'none' && <CheckIcon className="h-4 w-4 text-primary-ink" />}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

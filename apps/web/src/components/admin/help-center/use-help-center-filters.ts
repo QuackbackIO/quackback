@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Route } from '@/routes/admin/help-center'
 import { useMemo, useCallback } from 'react'
+import type { ArticleLanguageFilter } from '@/lib/shared/schemas/help-center'
 
 export type HelpCenterStatusFilter = 'all' | 'draft' | 'published'
 
@@ -10,6 +11,10 @@ export interface HelpCenterFilters {
   search?: string
   sort: 'newest' | 'oldest'
   showDeleted?: boolean
+  showPerformance?: boolean
+  languages?: ArticleLanguageFilter
+  /** The one language `languages` is about. */
+  language?: string
 }
 
 export function useHelpCenterFilters() {
@@ -23,8 +28,20 @@ export function useHelpCenterFilters() {
       search: search.search,
       sort: search.sort ?? 'newest',
       showDeleted: search.deleted,
+      showPerformance: search.performance,
+      languages: search.languages,
+      language: search.language,
     }),
-    [search.status, search.category, search.search, search.sort, search.deleted]
+    [
+      search.status,
+      search.category,
+      search.search,
+      search.sort,
+      search.deleted,
+      search.performance,
+      search.languages,
+      search.language,
+    ]
   )
 
   const setFilters = useCallback(
@@ -45,8 +62,19 @@ export function useHelpCenterFilters() {
           ...('sort' in updates && {
             sort: updates.sort === 'newest' ? undefined : updates.sort,
           }),
+          ...('languages' in updates && {
+            languages: updates.languages || undefined,
+            language: updates.language || undefined,
+          }),
           ...('showDeleted' in updates && {
             deleted: updates.showDeleted || undefined,
+            // Deleted items and the performance table are alternate full-page
+            // views layered over the same route -- only one can be active.
+            performance: updates.showDeleted ? undefined : search.performance,
+          }),
+          ...('showPerformance' in updates && {
+            performance: updates.showPerformance || undefined,
+            deleted: updates.showPerformance ? undefined : search.deleted,
           }),
         },
         replace: true,
@@ -65,9 +93,21 @@ export function useHelpCenterFilters() {
 
   const hasActiveFilters = useMemo(() => {
     return (
-      filters.status !== 'all' || !!filters.search || !!filters.showDeleted || !!filters.category
+      filters.status !== 'all' ||
+      !!filters.search ||
+      !!filters.languages ||
+      !!filters.showDeleted ||
+      !!filters.showPerformance ||
+      !!filters.category
     )
-  }, [filters.status, filters.search, filters.showDeleted, filters.category])
+  }, [
+    filters.status,
+    filters.search,
+    filters.languages,
+    filters.showDeleted,
+    filters.showPerformance,
+    filters.category,
+  ])
 
   return {
     filters,

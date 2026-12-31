@@ -1,0 +1,838 @@
+[
+  {
+    "en": "Quackback",
+    "sv": "Quackback",
+    "note": "Never translated or inflected with a suffix; write 'Quackbacks' only for genitive."
+  },
+  {
+    "en": "Quackback AI",
+    "sv": "Quackback AI",
+    "note": "Product name of the AI agent. Unchanged."
+  },
+  {
+    "en": "AI",
+    "sv": "AI",
+    "note": "Compounds with hyphen: AI-agent, AI-svar."
+  },
+  {
+    "en": "feedback",
+    "sv": "feedback",
+    "note": "Accepted Swedish word, no plural. Portal nav: 'Feedback'."
+  },
+  {
+    "en": "post (feedback item)",
+    "sv": "inlägg / inlägg / inlägget, inläggen",
+    "note": "Verb 'post' (publish a post): 'publicera' or 'skicka'."
+  },
+  {
+    "en": "board",
+    "sv": "tavla / tavlor / tavlan",
+    "note": "Feedback board. 'Feedbacktavla' when context needs it."
+  },
+  {
+    "en": "roadmap",
+    "sv": "färdplan / färdplaner",
+    "note": "Nav label: 'Färdplan'."
+  },
+  {
+    "en": "changelog",
+    "sv": "Nyheter",
+    "note": "Name of the section (like de 'Neuigkeiten'). Used without article as a name: 'i Nyheter'."
+  },
+  {
+    "en": "changelog entry",
+    "sv": "nyhet / nyheter",
+    "note": "One published item in Nyheter. 'Delete changelog entry?' = 'Ta bort nyheten?'"
+  },
+  {
+    "en": "update (changelog)",
+    "sv": "uppdatering / uppdateringar"
+  },
+  {
+    "en": "upvote (verb)",
+    "sv": "rösta",
+    "note": "Button 'Upvote' = 'Rösta'. 'Upvote posts' = 'Rösta på inlägg'."
+  },
+  {
+    "en": "upvote, vote (noun)",
+    "sv": "röst / röster",
+    "note": "Counts: '{count, plural, one {# röst} other {# röster}}'."
+  },
+  {
+    "en": "voter",
+    "sv": "röstare / röstare",
+    "note": "Prefer 'personer som röstat' in sentences."
+  },
+  {
+    "en": "comment",
+    "sv": "kommentar / kommentarer; verb: kommentera"
+  },
+  {
+    "en": "follow / follower",
+    "sv": "följa / följare"
+  },
+  {
+    "en": "subscribe",
+    "sv": "prenumerera; button: 'Prenumerera'"
+  },
+  {
+    "en": "unsubscribe",
+    "sv": "avsluta prenumerationen; button: 'Avsluta prenumeration'"
+  },
+  {
+    "en": "subscriber",
+    "sv": "prenumerant / prenumeranter"
+  },
+  {
+    "en": "status",
+    "sv": "status / statusar",
+    "note": "Post status, conversation status, component status alike."
+  },
+  {
+    "en": "owner (of a post)",
+    "sv": "ansvarig",
+    "note": "Field label 'Owner' = 'Ansvarig'. Workspace owner role = 'ägare'."
+  },
+  {
+    "en": "merge",
+    "sv": "slå ihop; done: 'sammanslagen'",
+    "note": "'Merge into this' = 'Slå ihop hit'."
+  },
+  {
+    "en": "duplicate",
+    "sv": "dubblett / dubbletter; verb 'Duplicate' = 'Duplicera'"
+  },
+  {
+    "en": "idea / feature request",
+    "sv": "idé / önskemål",
+    "note": "'Suggest a feature' = 'Föreslå en idé'."
+  },
+  {
+    "en": "suggestion",
+    "sv": "förslag / förslag"
+  },
+  {
+    "en": "approve",
+    "sv": "godkänna; button 'Godkänn'"
+  },
+  {
+    "en": "spam",
+    "sv": "skräppost",
+    "note": "Inbox folder 'Spam' = 'Skräppost'."
+  },
+  {
+    "en": "label (changelog)",
+    "sv": "etikett / etiketter"
+  },
+  {
+    "en": "tag",
+    "sv": "tagg / taggar; verb: tagga"
+  },
+  {
+    "en": "category",
+    "sv": "kategori / kategorier"
+  },
+  {
+    "en": "help center",
+    "sv": "hjälpcenter / hjälpcentret",
+    "note": "Nav label: 'Hjälpcenter'."
+  },
+  {
+    "en": "article",
+    "sv": "artikel / artiklar"
+  },
+  {
+    "en": "help article",
+    "sv": "hjälpartikel / hjälpartiklar"
+  },
+  {
+    "en": "collection",
+    "sv": "samling / samlingar"
+  },
+  {
+    "en": "knowledge",
+    "sv": "kunskap"
+  },
+  {
+    "en": "knowledge base",
+    "sv": "kunskapsbas"
+  },
+  {
+    "en": "knowledge source",
+    "sv": "kunskapskälla / kunskapskällor"
+  },
+  {
+    "en": "source",
+    "sv": "källa / källor"
+  },
+  {
+    "en": "snippet (AI knowledge text)",
+    "sv": "textstycke / textstycken",
+    "note": "Short text the AI may use as knowledge."
+  },
+  {
+    "en": "snippet (install code)",
+    "sv": "kodsnutt / kodsnuttar"
+  },
+  {
+    "en": "Ask AI",
+    "sv": "Fråga AI"
+  },
+  {
+    "en": "answer",
+    "sv": "svar; verb: svara på"
+  },
+  {
+    "en": "inbox",
+    "sv": "inkorg / inkorgar"
+  },
+  {
+    "en": "conversation",
+    "sv": "konversation / konversationer"
+  },
+  {
+    "en": "ticket",
+    "sv": "ärende / ärenden",
+    "note": "Support ticket. 'Ticket type' = 'Ärendetyp'."
+  },
+  {
+    "en": "message",
+    "sv": "meddelande / meddelanden"
+  },
+  {
+    "en": "reply (noun / verb)",
+    "sv": "svar / svara"
+  },
+  {
+    "en": "note, internal note",
+    "sv": "anteckning, intern anteckning"
+  },
+  {
+    "en": "mention",
+    "sv": "omnämnande; verb: nämna",
+    "note": "'@mention' = '@-omnämnande'."
+  },
+  {
+    "en": "reaction",
+    "sv": "reaktion / reaktioner"
+  },
+  {
+    "en": "attachment",
+    "sv": "bilaga / bilagor"
+  },
+  {
+    "en": "assign / assignee",
+    "sv": "tilldela / tilldelad",
+    "note": "Field 'Assignee' = 'Tilldelad'. 'Assign to me' = 'Tilldela mig'."
+  },
+  {
+    "en": "assigned to me",
+    "sv": "Tilldelade mig"
+  },
+  {
+    "en": "unassigned",
+    "sv": "Ej tilldelad"
+  },
+  {
+    "en": "priority",
+    "sv": "prioritet"
+  },
+  {
+    "en": "open (status)",
+    "sv": "Öppen / öppna"
+  },
+  {
+    "en": "closed (status)",
+    "sv": "Stängd / stängda"
+  },
+  {
+    "en": "snooze / snoozed",
+    "sv": "skjut upp / uppskjuten",
+    "note": "'Snooze until' = 'Skjut upp till'; 'Snoozed until {date}' = 'Uppskjuten till {date}'. Do not use 'pausa' (reserved for pause)."
+  },
+  {
+    "en": "pause / paused",
+    "sv": "pausa / pausad"
+  },
+  {
+    "en": "resolved",
+    "sv": "Löst",
+    "note": "Incident lifecycle 'Resolved' = 'Åtgärdad'."
+  },
+  {
+    "en": "pending",
+    "sv": "Väntande"
+  },
+  {
+    "en": "escalate / escalated",
+    "sv": "eskalera / eskalerad"
+  },
+  {
+    "en": "handoff",
+    "sv": "överlämning; verb: lämna över"
+  },
+  {
+    "en": "macro",
+    "sv": "makro / makron"
+  },
+  {
+    "en": "saved reply",
+    "sv": "sparat svar / sparade svar"
+  },
+  {
+    "en": "view (saved filter)",
+    "sv": "vy / vyer"
+  },
+  {
+    "en": "views (count of page views)",
+    "sv": "visningar"
+  },
+  {
+    "en": "queue",
+    "sv": "kö / köer"
+  },
+  {
+    "en": "channel",
+    "sv": "kanal / kanaler"
+  },
+  {
+    "en": "email (medium, channel, address)",
+    "sv": "e-post; address: e-postadress",
+    "note": "Field label 'Email' = 'E-post'."
+  },
+  {
+    "en": "email (one message)",
+    "sv": "mejl / mejl; verb: mejla",
+    "note": "'We sent you an email' = 'Vi har skickat ett mejl till dig'."
+  },
+  {
+    "en": "chat",
+    "sv": "chatt; verb: chatta"
+  },
+  {
+    "en": "Messenger",
+    "sv": "Messenger",
+    "note": "Name of the chat surface. Unchanged."
+  },
+  {
+    "en": "widget",
+    "sv": "widget / widgetar"
+  },
+  {
+    "en": "portal",
+    "sv": "portal / portaler",
+    "note": "The customer-facing feedback portal."
+  },
+  {
+    "en": "home (widget tab)",
+    "sv": "Hem"
+  },
+  {
+    "en": "SLA",
+    "sv": "SLA",
+    "note": "'SLA breached' = 'SLA överskridet'; 'approaching breach' = 'snart överskridet'."
+  },
+  {
+    "en": "CSAT",
+    "sv": "CSAT"
+  },
+  {
+    "en": "rating",
+    "sv": "betyg"
+  },
+  {
+    "en": "survey",
+    "sv": "enkät / enkäter"
+  },
+  {
+    "en": "office hours / business hours",
+    "sv": "öppettider"
+  },
+  {
+    "en": "attribute",
+    "sv": "attribut / attribut"
+  },
+  {
+    "en": "data field / custom field",
+    "sv": "datafält / anpassat fält"
+  },
+  {
+    "en": "workspace",
+    "sv": "arbetsyta / arbetsytor"
+  },
+  {
+    "en": "teammate",
+    "sv": "teammedlem / teammedlemmar",
+    "note": "A person on the support team. Never 'kollega' in labels."
+  },
+  {
+    "en": "team",
+    "sv": "team / team / teamet"
+  },
+  {
+    "en": "member",
+    "sv": "medlem / medlemmar"
+  },
+  {
+    "en": "role",
+    "sv": "roll / roller"
+  },
+  {
+    "en": "admin (role)",
+    "sv": "administratör / administratörer",
+    "note": "Short badge may be 'Admin'. The admin app as a place: 'administrationen'."
+  },
+  {
+    "en": "owner (workspace role)",
+    "sv": "ägare"
+  },
+  {
+    "en": "invite / invitation",
+    "sv": "bjuda in / inbjudan, inbjudningar"
+  },
+  {
+    "en": "contact (person record)",
+    "sv": "kontakt / kontakter"
+  },
+  {
+    "en": "contact (verb)",
+    "sv": "kontakta",
+    "note": "'Contact support' = 'Kontakta supporten'; 'Contact us' = 'Kontakta oss'."
+  },
+  {
+    "en": "people",
+    "sv": "personer",
+    "note": "Nav label 'People' = 'Personer'."
+  },
+  {
+    "en": "user",
+    "sv": "användare / användare"
+  },
+  {
+    "en": "lead",
+    "sv": "lead / leads",
+    "note": "Unregistered contact. Kept in English, Swedish sales usage."
+  },
+  {
+    "en": "visitor",
+    "sv": "besökare / besökare"
+  },
+  {
+    "en": "customer",
+    "sv": "kund / kunder"
+  },
+  {
+    "en": "company",
+    "sv": "företag / företag"
+  },
+  {
+    "en": "segment",
+    "sv": "segment / segment"
+  },
+  {
+    "en": "anonymous",
+    "sv": "anonym"
+  },
+  {
+    "en": "account",
+    "sv": "konto / konton"
+  },
+  {
+    "en": "profile",
+    "sv": "profil"
+  },
+  {
+    "en": "agent (AI)",
+    "sv": "AI-agent / AI-agenter",
+    "note": "Short nav label 'Agent' = 'Agent'."
+  },
+  {
+    "en": "agent (human support person)",
+    "sv": "medarbetare",
+    "note": "Sender label where 'Agent' means a human teammate (files.sender.agent)."
+  },
+  {
+    "en": "assistant",
+    "sv": "assistent / assistenter"
+  },
+  {
+    "en": "Copilot",
+    "sv": "Copilot",
+    "note": "Feature name. Unchanged."
+  },
+  {
+    "en": "guidance",
+    "sv": "instruktioner",
+    "note": "Rules the AI agent follows."
+  },
+  {
+    "en": "procedure",
+    "sv": "rutin / rutiner"
+  },
+  {
+    "en": "skill (AI)",
+    "sv": "färdighet / färdigheter"
+  },
+  {
+    "en": "tool (AI)",
+    "sv": "verktyg / verktyg"
+  },
+  {
+    "en": "connector",
+    "sv": "koppling / kopplingar"
+  },
+  {
+    "en": "automation",
+    "sv": "automatisering / automatiseringar"
+  },
+  {
+    "en": "workflow",
+    "sv": "arbetsflöde / arbetsflöden"
+  },
+  {
+    "en": "trigger",
+    "sv": "utlösare; verb: utlösa"
+  },
+  {
+    "en": "condition",
+    "sv": "villkor / villkor"
+  },
+  {
+    "en": "action",
+    "sv": "åtgärd / åtgärder"
+  },
+  {
+    "en": "branch (workflow)",
+    "sv": "förgrening / förgreningar"
+  },
+  {
+    "en": "audience",
+    "sv": "målgrupp"
+  },
+  {
+    "en": "rule",
+    "sv": "regel / regler"
+  },
+  {
+    "en": "test (verb, button)",
+    "sv": "Testa"
+  },
+  {
+    "en": "status page",
+    "sv": "statussida / statussidor"
+  },
+  {
+    "en": "incident",
+    "sv": "störning / störningar",
+    "note": "Admin and public pages alike. Lifecycle: Investigating 'Undersöks', Identified 'Identifierad', Monitoring 'Övervakas', Resolved 'Åtgärdad'."
+  },
+  {
+    "en": "maintenance",
+    "sv": "underhåll",
+    "note": "'Scheduled maintenance' = 'Planerat underhåll'."
+  },
+  {
+    "en": "monitor",
+    "sv": "bevakning / bevakningar",
+    "note": "Uptime check. 'New monitor' = 'Ny bevakning'."
+  },
+  {
+    "en": "component",
+    "sv": "komponent / komponenter"
+  },
+  {
+    "en": "service",
+    "sv": "tjänst / tjänster"
+  },
+  {
+    "en": "uptime",
+    "sv": "drifttid",
+    "note": "'{pct}% uptime' = '{pct} % drifttid'."
+  },
+  {
+    "en": "operational",
+    "sv": "I drift"
+  },
+  {
+    "en": "degraded performance",
+    "sv": "Försämrad prestanda"
+  },
+  {
+    "en": "partial outage / major outage",
+    "sv": "Delvis avbrott / Större avbrott"
+  },
+  {
+    "en": "outage",
+    "sv": "avbrott"
+  },
+  {
+    "en": "settings",
+    "sv": "Inställningar"
+  },
+  {
+    "en": "preferences",
+    "sv": "Preferenser"
+  },
+  {
+    "en": "appearance",
+    "sv": "Utseende"
+  },
+  {
+    "en": "theme",
+    "sv": "tema",
+    "note": "Light/dark: 'Ljust' / 'Mörkt' / 'Automatiskt'."
+  },
+  {
+    "en": "branding / brand",
+    "sv": "varumärke"
+  },
+  {
+    "en": "language",
+    "sv": "språk"
+  },
+  {
+    "en": "translation",
+    "sv": "översättning / översättningar"
+  },
+  {
+    "en": "notification",
+    "sv": "avisering / aviseringar"
+  },
+  {
+    "en": "unread",
+    "sv": "oläst / olästa"
+  },
+  {
+    "en": "sign in",
+    "sv": "Logga in",
+    "note": "Noun 'sign-in' = 'inloggning'; 'sign-in link' = 'inloggningslänk'; 'sign-in method' = 'inloggningsmetod'."
+  },
+  {
+    "en": "sign out",
+    "sv": "Logga ut"
+  },
+  {
+    "en": "sign up",
+    "sv": "Skapa konto",
+    "note": "In running text 'registrera dig'."
+  },
+  {
+    "en": "password",
+    "sv": "lösenord"
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "sv": "enkel inloggning (SSO)",
+    "note": "After first use in a view, 'SSO' alone is fine."
+  },
+  {
+    "en": "identity provider (IdP)",
+    "sv": "identitetsleverantör (IdP)"
+  },
+  {
+    "en": "claim (OIDC)",
+    "sv": "anspråk (claim)",
+    "note": "Write 'anspråk' in labels; add '(claim)' once in help text."
+  },
+  {
+    "en": "verify / verified",
+    "sv": "verifiera / verifierad"
+  },
+  {
+    "en": "domain / custom domain",
+    "sv": "domän / egen domän"
+  },
+  {
+    "en": "sender",
+    "sv": "avsändare"
+  },
+  {
+    "en": "template",
+    "sv": "mall / mallar"
+  },
+  {
+    "en": "plan (subscription)",
+    "sv": "abonnemang",
+    "note": "'Plan & billing' = 'Abonnemang och fakturering'; 'upgrade' = 'uppgradera'."
+  },
+  {
+    "en": "billing",
+    "sv": "fakturering"
+  },
+  {
+    "en": "seat",
+    "sv": "licens / licenser",
+    "note": "Paid team seat. 'Manage seats' = 'Hantera licenser'."
+  },
+  {
+    "en": "integration",
+    "sv": "integration / integrationer"
+  },
+  {
+    "en": "connect / disconnect / reconnect",
+    "sv": "ansluta / koppla från / ansluta igen"
+  },
+  {
+    "en": "sync",
+    "sv": "synkronisera; noun: synkronisering"
+  },
+  {
+    "en": "webhook",
+    "sv": "webhook / webhooks"
+  },
+  {
+    "en": "API key",
+    "sv": "API-nyckel / API-nycklar"
+  },
+  {
+    "en": "token",
+    "sv": "token / tokens"
+  },
+  {
+    "en": "secret",
+    "sv": "hemlighet",
+    "note": "'Signing secret' = 'signeringshemlighet'."
+  },
+  {
+    "en": "audit log",
+    "sv": "granskningslogg"
+  },
+  {
+    "en": "import / export",
+    "sv": "importera / exportera"
+  },
+  {
+    "en": "analytics",
+    "sv": "Analys"
+  },
+  {
+    "en": "report",
+    "sv": "rapport / rapporter"
+  },
+  {
+    "en": "dashboard",
+    "sv": "instrumentpanel"
+  },
+  {
+    "en": "overview",
+    "sv": "Översikt"
+  },
+  {
+    "en": "activity",
+    "sv": "aktivitet"
+  },
+  {
+    "en": "history",
+    "sv": "historik"
+  },
+  {
+    "en": "draft",
+    "sv": "utkast / utkast"
+  },
+  {
+    "en": "publish / published",
+    "sv": "publicera / publicerad"
+  },
+  {
+    "en": "schedule / scheduled",
+    "sv": "schemalägga / schemalagd",
+    "note": "Noun 'Schedule' = 'Schema'."
+  },
+  {
+    "en": "archive / archived",
+    "sv": "arkivera / arkiverad; noun: arkiv"
+  },
+  {
+    "en": "restore",
+    "sv": "återställ"
+  },
+  {
+    "en": "undo",
+    "sv": "Ångra"
+  },
+  {
+    "en": "save",
+    "sv": "Spara"
+  },
+  {
+    "en": "cancel",
+    "sv": "Avbryt"
+  },
+  {
+    "en": "delete",
+    "sv": "Ta bort",
+    "note": "Use 'Radera' only where permanent destruction must be stressed."
+  },
+  {
+    "en": "remove",
+    "sv": "Ta bort"
+  },
+  {
+    "en": "edit",
+    "sv": "Redigera"
+  },
+  {
+    "en": "copy / copied",
+    "sv": "Kopiera / Kopierat"
+  },
+  {
+    "en": "search",
+    "sv": "Sök"
+  },
+  {
+    "en": "filter",
+    "sv": "filter; verb: filtrera"
+  },
+  {
+    "en": "sort",
+    "sv": "sortera; noun: sortering"
+  },
+  {
+    "en": "view (verb)",
+    "sv": "Visa"
+  },
+  {
+    "en": "close (verb)",
+    "sv": "Stäng"
+  },
+  {
+    "en": "continue / back / next",
+    "sv": "Fortsätt / Tillbaka / Nästa"
+  },
+  {
+    "en": "try again",
+    "sv": "Försök igen"
+  },
+  {
+    "en": "loading…",
+    "sv": "Läser in…"
+  },
+  {
+    "en": "saving…",
+    "sv": "Sparar…"
+  },
+  {
+    "en": "something went wrong",
+    "sv": "Något gick fel"
+  },
+  {
+    "en": "optional / required",
+    "sv": "valfritt / obligatoriskt"
+  },
+  {
+    "en": "public / private",
+    "sv": "offentlig / privat"
+  },
+  {
+    "en": "upload",
+    "sv": "ladda upp"
+  },
+  {
+    "en": "link",
+    "sv": "länk / länkar"
+  },
+  {
+    "en": "Powered by {brand}",
+    "sv": "Drivs av {brand}"
+  }
+]

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mocks must be before imports
-vi.mock('@/lib/server/domains/api/auth', () => ({
+vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
@@ -24,6 +25,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import type { ApiAuthContext } from '@/lib/server/domains/api/auth'
+import { SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
 import {
   listCategories,
@@ -34,7 +36,7 @@ import {
 } from '@/lib/server/domains/help-center/help-center.service'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
-import type { HelpCenterCategoryId, PrincipalId, ApiKeyId } from '@quackback/ids'
+import type { KbCategoryId, PrincipalId, ApiKeyId } from '@quackback/ids'
 import type {
   HelpCenterCategory,
   HelpCenterCategoryWithCount,
@@ -44,7 +46,10 @@ import type {
 import { Route } from '../categories/index'
 import { Route as CategoryDetailRoute } from '../categories/$categoryId'
 
-type MockedHandler = (ctx: { request: Request; params?: Record<string, string> }) => Promise<Response>
+type MockedHandler = (ctx: {
+  request: Request
+  params?: Record<string, string>
+}) => Promise<Response>
 type MockedRouteShape = { options: { server: { handlers: Record<string, MockedHandler> } } }
 
 // Access handlers
@@ -68,6 +73,7 @@ const mockAuthContext: ApiAuthContext = {
   apiKey: {
     id: 'api_key_test' as ApiKeyId,
     name: 'test',
+    kind: 'personal' as const,
     keyPrefix: 'qb_',
     createdById: null,
     principalId: 'principal_1' as PrincipalId,
@@ -75,9 +81,12 @@ const mockAuthContext: ApiAuthContext = {
     expiresAt: null,
     createdAt: new Date('2026-01-01'),
     revokedAt: null,
+    scopes: null,
   },
   principalId: 'principal_1' as PrincipalId,
   role: 'admin',
+  permissions: new Set(SYSTEM_ROLE_PERMISSIONS.owner),
+  principal: null,
   importMode: false,
 }
 
@@ -85,6 +94,7 @@ const mockTeamAuthContext: ApiAuthContext = {
   apiKey: {
     id: 'api_key_test' as ApiKeyId,
     name: 'test',
+    kind: 'personal' as const,
     keyPrefix: 'qb_',
     createdById: null,
     principalId: 'principal_1' as PrincipalId,
@@ -92,9 +102,12 @@ const mockTeamAuthContext: ApiAuthContext = {
     expiresAt: null,
     createdAt: new Date('2026-01-01'),
     revokedAt: null,
+    scopes: null,
   },
   principalId: 'principal_1' as PrincipalId,
   role: 'member',
+  permissions: new Set(SYSTEM_ROLE_PERMISSIONS.manager),
+  principal: null,
   importMode: false,
 }
 
@@ -111,13 +124,16 @@ describe('GET /api/v1/help-center/categories', () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockTeamAuthContext)
     const mockCategory: HelpCenterCategoryWithCount = {
-      id: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       slug: 'getting-started',
+      locale: 'en',
       name: 'Getting Started',
       description: 'Intro guides',
       icon: '\u{1F4DA}',
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       articleCount: 5,
       publishedArticleCount: 5,
@@ -135,7 +151,7 @@ describe('GET /api/v1/help-center/categories', () => {
     expect(response.status).toBe(200)
     expect(json.data).toHaveLength(1)
     expect(json.data[0]).toMatchObject({
-      id: 'category_01jk0000000000000000000001',
+      id: 'kb_category_01jk0000000000000000000001',
       name: 'Getting Started',
       icon: '\u{1F4DA}',
       parentId: null,
@@ -147,13 +163,16 @@ describe('GET /api/v1/help-center/categories', () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockTeamAuthContext)
     const mockCategory: HelpCenterCategoryWithCount = {
-      id: 'category_01jk0000000000000000000002' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000002' as KbCategoryId,
       slug: 'faq',
+      locale: 'en',
       name: 'FAQ',
       description: null,
       icon: null,
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 1,
       articleCount: 0,
       publishedArticleCount: 0,
@@ -186,13 +205,16 @@ describe('POST /api/v1/help-center/categories', () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockAuthContext)
     const newCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000003' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000003' as KbCategoryId,
       slug: 'billing',
+      locale: 'en',
       name: 'Billing',
       description: null,
       icon: '\u{1F4B0}',
-      parentId: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      parentId: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-01'),
@@ -202,7 +224,7 @@ describe('POST /api/v1/help-center/categories', () => {
     const request = createRequest('POST', 'http://localhost/api/v1/help-center/categories', {
       name: 'Billing',
       icon: '\u{1F4B0}',
-      parentId: 'category_01jk0000000000000000000001',
+      parentId: 'kb_category_01jk0000000000000000000001',
     })
     const response = await handlers.POST({ request })
     const json = await parseJson(response)
@@ -210,12 +232,12 @@ describe('POST /api/v1/help-center/categories', () => {
     expect(response.status).toBe(201)
     expect(json.data.name).toBe('Billing')
     expect(json.data.icon).toBe('\u{1F4B0}')
-    expect(json.data.parentId).toBe('category_01jk0000000000000000000001')
+    expect(json.data.parentId).toBe('kb_category_01jk0000000000000000000001')
     expect(createCategory).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Billing',
         icon: '\u{1F4B0}',
-        parentId: 'category_01jk0000000000000000000001',
+        parentId: 'kb_category_01jk0000000000000000000001',
       })
     )
   })
@@ -224,13 +246,16 @@ describe('POST /api/v1/help-center/categories', () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockAuthContext)
     const newCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000004' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000004' as KbCategoryId,
       slug: 'general',
+      locale: 'en',
       name: 'General',
       description: null,
       icon: null,
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-01'),
@@ -259,9 +284,7 @@ describe('POST /api/v1/help-center/categories', () => {
 
   it('returns 403 when auth fails (non-admin)', async () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
-    vi.mocked(withApiKeyAuth).mockRejectedValue(
-      new ForbiddenError('FORBIDDEN', 'Admin required')
-    )
+    vi.mocked(withApiKeyAuth).mockRejectedValue(new ForbiddenError('FORBIDDEN', 'Admin required'))
 
     const request = createRequest('POST', 'http://localhost/api/v1/help-center/categories', {
       name: 'Test',
@@ -281,13 +304,16 @@ describe('GET /api/v1/help-center/categories/:categoryId', () => {
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockTeamAuthContext)
     vi.mocked(parseTypeId).mockImplementation((v) => v as string)
     const mockCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       slug: 'getting-started',
+      locale: 'en',
       name: 'Getting Started',
       description: 'Intro guides',
       icon: '\u{1F680}',
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-02'),
@@ -300,13 +326,13 @@ describe('GET /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.GET({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     const json = await parseJson(response)
 
     expect(response.status).toBe(200)
     expect(json.data).toMatchObject({
-      id: 'category_01jk0000000000000000000001',
+      id: 'kb_category_01jk0000000000000000000001',
       name: 'Getting Started',
       icon: '\u{1F680}',
       parentId: null,
@@ -321,7 +347,7 @@ describe('GET /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.GET({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     expect(response.status).toBe(404)
   })
@@ -351,13 +377,16 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockAuthContext)
     vi.mocked(parseTypeId).mockImplementation((v) => v as string)
     const updatedCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       slug: 'getting-started',
+      locale: 'en',
       name: 'Getting Started',
       description: 'Intro guides',
       icon: '\u{2728}',
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-03'),
@@ -371,14 +400,14 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.PATCH({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     const json = await parseJson(response)
 
     expect(response.status).toBe(200)
     expect(json.data.icon).toBe('\u{2728}')
     expect(updateCategory).toHaveBeenCalledWith(
-      'category_01jk0000000000000000000001',
+      'kb_category_01jk0000000000000000000001',
       expect.objectContaining({ icon: '\u{2728}' })
     )
   })
@@ -388,13 +417,16 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockAuthContext)
     vi.mocked(parseTypeId).mockImplementation((v) => v as string)
     const updatedCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       slug: 'getting-started',
+      locale: 'en',
       name: 'Getting Started',
       description: null,
       icon: null,
-      parentId: 'category_01jk0000000000000000000002' as HelpCenterCategoryId,
+      parentId: 'kb_category_01jk0000000000000000000002' as KbCategoryId,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-03'),
@@ -404,20 +436,20 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     const request = createRequest(
       'PATCH',
       'http://localhost/api/v1/help-center/categories/category_01jk0000000000000000000001',
-      { parentId: 'category_01jk0000000000000000000002' }
+      { parentId: 'kb_category_01jk0000000000000000000002' }
     )
     const response = await detailHandlers.PATCH({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     const json = await parseJson(response)
 
     expect(response.status).toBe(200)
-    expect(json.data.parentId).toBe('category_01jk0000000000000000000002')
+    expect(json.data.parentId).toBe('kb_category_01jk0000000000000000000002')
     expect(updateCategory).toHaveBeenCalledWith(
-      'category_01jk0000000000000000000001',
+      'kb_category_01jk0000000000000000000001',
       expect.objectContaining({
-        parentId: 'category_01jk0000000000000000000002',
+        parentId: 'kb_category_01jk0000000000000000000002',
       })
     )
   })
@@ -427,13 +459,16 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     vi.mocked(withApiKeyAuth).mockResolvedValue(mockAuthContext)
     vi.mocked(parseTypeId).mockImplementation((v) => v as string)
     const updatedCategory: HelpCenterCategory = {
-      id: 'category_01jk0000000000000000000001' as HelpCenterCategoryId,
+      id: 'kb_category_01jk0000000000000000000001' as KbCategoryId,
       slug: 'getting-started',
+      locale: 'en',
       name: 'Getting Started',
       description: null,
       icon: null,
       parentId: null,
       isPublic: true,
+      segmentIds: [],
+      urlId: 1,
       position: 0,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-03'),
@@ -447,23 +482,21 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.PATCH({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     const json = await parseJson(response)
 
     expect(response.status).toBe(200)
     expect(json.data.icon).toBeNull()
     expect(updateCategory).toHaveBeenCalledWith(
-      'category_01jk0000000000000000000001',
+      'kb_category_01jk0000000000000000000001',
       expect.objectContaining({ icon: null })
     )
   })
 
   it('returns 403 when auth fails (non-admin)', async () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
-    vi.mocked(withApiKeyAuth).mockRejectedValue(
-      new ForbiddenError('FORBIDDEN', 'Admin required')
-    )
+    vi.mocked(withApiKeyAuth).mockRejectedValue(new ForbiddenError('FORBIDDEN', 'Admin required'))
 
     const request = createRequest(
       'PATCH',
@@ -472,7 +505,7 @@ describe('PATCH /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.PATCH({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     expect(response.status).toBe(403)
   })
@@ -491,18 +524,16 @@ describe('DELETE /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.DELETE({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
 
     expect(response.status).toBe(204)
-    expect(deleteCategory).toHaveBeenCalledWith('category_01jk0000000000000000000001')
+    expect(deleteCategory).toHaveBeenCalledWith('kb_category_01jk0000000000000000000001')
   })
 
   it('returns 403 when auth fails (non-admin)', async () => {
     vi.mocked(isFeatureEnabled).mockResolvedValue(true)
-    vi.mocked(withApiKeyAuth).mockRejectedValue(
-      new ForbiddenError('FORBIDDEN', 'Admin required')
-    )
+    vi.mocked(withApiKeyAuth).mockRejectedValue(new ForbiddenError('FORBIDDEN', 'Admin required'))
 
     const request = createRequest(
       'DELETE',
@@ -510,7 +541,7 @@ describe('DELETE /api/v1/help-center/categories/:categoryId', () => {
     )
     const response = await detailHandlers.DELETE({
       request,
-      params: { categoryId: 'category_01jk0000000000000000000001' },
+      params: { categoryId: 'kb_category_01jk0000000000000000000001' },
     })
     expect(response.status).toBe(403)
   })

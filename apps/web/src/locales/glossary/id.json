@@ -1,0 +1,870 @@
+[
+  {
+    "en": "post (noun, feedback)",
+    "id": "postingan",
+    "note": "A feedback post on a board. Plural same word: \"12 postingan\"."
+  },
+  {
+    "en": "post (verb, button)",
+    "id": "Kirim",
+    "note": "Submitting a post or comment. \"Posting to\" = \"Dikirim ke\"."
+  },
+  {
+    "en": "posted",
+    "id": "dikirim",
+    "note": "\"Posted by {name}\" = \"Dikirim oleh {name}\"."
+  },
+  {
+    "en": "board",
+    "id": "papan",
+    "note": "Feedback board. \"Board name\" = \"Nama papan\"."
+  },
+  {
+    "en": "roadmap",
+    "id": "roadmap",
+    "note": "Keep the loanword; lowercase mid-sentence."
+  },
+  {
+    "en": "changelog",
+    "id": "catatan rilis",
+    "note": "The product updates feed. Heading: \"Catatan rilis\"."
+  },
+  {
+    "en": "changelog entry",
+    "id": "entri catatan rilis"
+  },
+  {
+    "en": "help center",
+    "id": "pusat bantuan",
+    "note": "\"Pusat bantuan\" at the start of a label."
+  },
+  {
+    "en": "article",
+    "id": "artikel"
+  },
+  {
+    "en": "collection",
+    "id": "koleksi",
+    "note": "Help center collection."
+  },
+  {
+    "en": "category",
+    "id": "kategori"
+  },
+  {
+    "en": "inbox",
+    "id": "kotak masuk"
+  },
+  {
+    "en": "conversation",
+    "id": "percakapan"
+  },
+  {
+    "en": "ticket",
+    "id": "tiket"
+  },
+  {
+    "en": "ticket type",
+    "id": "jenis tiket"
+  },
+  {
+    "en": "teammate",
+    "id": "rekan tim",
+    "note": "A person on the workspace team."
+  },
+  {
+    "en": "team",
+    "id": "tim"
+  },
+  {
+    "en": "workspace",
+    "id": "ruang kerja"
+  },
+  {
+    "en": "contact",
+    "id": "kontak"
+  },
+  {
+    "en": "company",
+    "id": "perusahaan"
+  },
+  {
+    "en": "customer",
+    "id": "pelanggan",
+    "note": "The workspace's end customer."
+  },
+  {
+    "en": "user",
+    "id": "pengguna"
+  },
+  {
+    "en": "portal user",
+    "id": "pengguna portal"
+  },
+  {
+    "en": "visitor",
+    "id": "pengunjung",
+    "note": "Anonymous widget or portal visitor."
+  },
+  {
+    "en": "lead",
+    "id": "prospek",
+    "note": "People type in the CRM sense."
+  },
+  {
+    "en": "member",
+    "id": "anggota"
+  },
+  {
+    "en": "role",
+    "id": "peran"
+  },
+  {
+    "en": "owner",
+    "id": "pemilik",
+    "note": "Workspace owner."
+  },
+  {
+    "en": "admin",
+    "id": "admin"
+  },
+  {
+    "en": "segment",
+    "id": "segmen"
+  },
+  {
+    "en": "tag (noun)",
+    "id": "tag",
+    "note": "\"Add tag\" = \"Tambahkan tag\"."
+  },
+  {
+    "en": "attribute",
+    "id": "atribut"
+  },
+  {
+    "en": "custom field",
+    "id": "kolom kustom"
+  },
+  {
+    "en": "field",
+    "id": "kolom",
+    "note": "Form field."
+  },
+  {
+    "en": "status",
+    "id": "status"
+  },
+  {
+    "en": "workflow",
+    "id": "alur kerja"
+  },
+  {
+    "en": "macro",
+    "id": "makro"
+  },
+  {
+    "en": "assistant",
+    "id": "asisten"
+  },
+  {
+    "en": "AI agent",
+    "id": "agen AI",
+    "note": "The automated support agent."
+  },
+  {
+    "en": "agent (human)",
+    "id": "agen",
+    "note": "A support teammate in the inbox."
+  },
+  {
+    "en": "Quackback AI",
+    "id": "Quackback AI",
+    "note": "Product name, never translate."
+  },
+  {
+    "en": "copilot",
+    "id": "Copilot",
+    "note": "Name of the inbox helper; keep capital C."
+  },
+  {
+    "en": "knowledge",
+    "id": "pengetahuan"
+  },
+  {
+    "en": "knowledge base",
+    "id": "basis pengetahuan"
+  },
+  {
+    "en": "knowledge source",
+    "id": "sumber pengetahuan"
+  },
+  {
+    "en": "snippet (knowledge)",
+    "id": "cuplikan",
+    "note": "Saved answer text used by AI and teammates."
+  },
+  {
+    "en": "snippet (install code)",
+    "id": "potongan kode",
+    "note": "\"Paste one snippet\" = \"Tempel satu potongan kode\"."
+  },
+  {
+    "en": "guidance",
+    "id": "panduan",
+    "note": "AI agent guidance."
+  },
+  {
+    "en": "procedure",
+    "id": "prosedur"
+  },
+  {
+    "en": "instructions",
+    "id": "instruksi"
+  },
+  {
+    "en": "audience",
+    "id": "audiens"
+  },
+  {
+    "en": "source",
+    "id": "sumber"
+  },
+  {
+    "en": "vote (noun)",
+    "id": "suara",
+    "note": "\"{count} suara\"."
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "id": "Beri suara",
+    "note": "Button. \"Remove vote\" = \"Batalkan suara\"."
+  },
+  {
+    "en": "voter",
+    "id": "pemberi suara"
+  },
+  {
+    "en": "subscribe",
+    "id": "berlangganan",
+    "note": "\"Subscribe to updates\" = \"Berlangganan pembaruan\"."
+  },
+  {
+    "en": "unsubscribe",
+    "id": "berhenti berlangganan"
+  },
+  {
+    "en": "subscriber",
+    "id": "subscriber",
+    "note": "Status page / changelog email subscriber; never \"pelanggan\" (that is customer)."
+  },
+  {
+    "en": "follow",
+    "id": "ikuti",
+    "note": "\"Following\" = \"Diikuti\"."
+  },
+  {
+    "en": "follower",
+    "id": "pengikut"
+  },
+  {
+    "en": "comment (noun)",
+    "id": "komentar"
+  },
+  {
+    "en": "comment (verb)",
+    "id": "Komentari",
+    "note": "Button: \"Kirim komentar\" when it submits."
+  },
+  {
+    "en": "reply (noun)",
+    "id": "balasan"
+  },
+  {
+    "en": "reply (verb)",
+    "id": "Balas"
+  },
+  {
+    "en": "note",
+    "id": "catatan"
+  },
+  {
+    "en": "internal note",
+    "id": "catatan internal"
+  },
+  {
+    "en": "mention",
+    "id": "sebut",
+    "note": "\"{name} mentioned you\" = \"{name} menyebut Anda\"."
+  },
+  {
+    "en": "reaction",
+    "id": "reaksi"
+  },
+  {
+    "en": "attachment",
+    "id": "lampiran"
+  },
+  {
+    "en": "assign",
+    "id": "Tugaskan",
+    "note": "\"Assign to me\" = \"Tugaskan ke saya\"."
+  },
+  {
+    "en": "assignee",
+    "id": "penanggung jawab"
+  },
+  {
+    "en": "assigned to",
+    "id": "ditugaskan ke"
+  },
+  {
+    "en": "unassigned",
+    "id": "Belum ditugaskan"
+  },
+  {
+    "en": "snooze",
+    "id": "Tunda"
+  },
+  {
+    "en": "snoozed",
+    "id": "Ditunda"
+  },
+  {
+    "en": "open (state)",
+    "id": "Terbuka"
+  },
+  {
+    "en": "closed",
+    "id": "Ditutup"
+  },
+  {
+    "en": "resolved",
+    "id": "Terselesaikan"
+  },
+  {
+    "en": "done (button)",
+    "id": "Selesai"
+  },
+  {
+    "en": "completed / complete",
+    "id": "Selesai"
+  },
+  {
+    "en": "pending",
+    "id": "Menunggu",
+    "note": "Pending invite, pending state."
+  },
+  {
+    "en": "waiting on customer",
+    "id": "Menunggu pelanggan"
+  },
+  {
+    "en": "in progress",
+    "id": "Sedang dikerjakan"
+  },
+  {
+    "en": "planned",
+    "id": "Direncanakan"
+  },
+  {
+    "en": "under review",
+    "id": "Sedang ditinjau"
+  },
+  {
+    "en": "priority",
+    "id": "prioritas"
+  },
+  {
+    "en": "merge",
+    "id": "Gabungkan",
+    "note": "\"Merged into\" = \"Digabungkan ke\"."
+  },
+  {
+    "en": "duplicate",
+    "id": "duplikat"
+  },
+  {
+    "en": "escalate",
+    "id": "eskalasikan",
+    "note": "\"Escalated\" = \"Dieskalasikan\"."
+  },
+  {
+    "en": "hand off",
+    "id": "alihkan",
+    "note": "\"Hand off to a teammate\" = \"Alihkan ke rekan tim\"."
+  },
+  {
+    "en": "transcript",
+    "id": "transkrip"
+  },
+  {
+    "en": "rating",
+    "id": "penilaian",
+    "note": "CSAT rating."
+  },
+  {
+    "en": "CSAT",
+    "id": "CSAT"
+  },
+  {
+    "en": "SLA",
+    "id": "SLA"
+  },
+  {
+    "en": "office hours",
+    "id": "jam operasional"
+  },
+  {
+    "en": "business hours",
+    "id": "jam kerja"
+  },
+  {
+    "en": "queue",
+    "id": "antrean"
+  },
+  {
+    "en": "round robin",
+    "id": "Bergiliran"
+  },
+  {
+    "en": "online",
+    "id": "Online",
+    "note": "Presence."
+  },
+  {
+    "en": "away",
+    "id": "Tidak di tempat",
+    "note": "Presence."
+  },
+  {
+    "en": "channel",
+    "id": "saluran"
+  },
+  {
+    "en": "inbox view / view (saved)",
+    "id": "tampilan"
+  },
+  {
+    "en": "view (verb)",
+    "id": "Lihat"
+  },
+  {
+    "en": "filter",
+    "id": "filter",
+    "note": "Verb: \"Filter\"."
+  },
+  {
+    "en": "search",
+    "id": "Cari",
+    "note": "Noun: \"pencarian\"."
+  },
+  {
+    "en": "trigger",
+    "id": "pemicu"
+  },
+  {
+    "en": "action",
+    "id": "tindakan"
+  },
+  {
+    "en": "condition",
+    "id": "kondisi"
+  },
+  {
+    "en": "rule",
+    "id": "aturan"
+  },
+  {
+    "en": "incident",
+    "id": "insiden"
+  },
+  {
+    "en": "monitor",
+    "id": "monitor",
+    "note": "Status page check. Monitoring = \"pemantauan\"."
+  },
+  {
+    "en": "status page",
+    "id": "halaman status"
+  },
+  {
+    "en": "component",
+    "id": "komponen"
+  },
+  {
+    "en": "service",
+    "id": "layanan"
+  },
+  {
+    "en": "uptime",
+    "id": "waktu aktif",
+    "note": "\"{pct}% uptime\" = \"Waktu aktif {pct}%\"."
+  },
+  {
+    "en": "operational",
+    "id": "Beroperasi normal"
+  },
+  {
+    "en": "degraded performance",
+    "id": "Performa menurun"
+  },
+  {
+    "en": "partial outage",
+    "id": "Gangguan sebagian"
+  },
+  {
+    "en": "major outage",
+    "id": "Gangguan besar"
+  },
+  {
+    "en": "maintenance",
+    "id": "pemeliharaan"
+  },
+  {
+    "en": "scheduled maintenance",
+    "id": "pemeliharaan terjadwal"
+  },
+  {
+    "en": "feedback",
+    "id": "masukan",
+    "note": "Never \"umpan balik\" in UI labels."
+  },
+  {
+    "en": "portal",
+    "id": "portal",
+    "note": "The public feedback portal."
+  },
+  {
+    "en": "widget",
+    "id": "widget"
+  },
+  {
+    "en": "Messenger",
+    "id": "Messenger",
+    "note": "Product surface name, keep."
+  },
+  {
+    "en": "launcher",
+    "id": "peluncur",
+    "note": "Messenger launcher button."
+  },
+  {
+    "en": "suggestion",
+    "id": "saran"
+  },
+  {
+    "en": "idea",
+    "id": "ide"
+  },
+  {
+    "en": "moderation",
+    "id": "moderasi"
+  },
+  {
+    "en": "settings",
+    "id": "Pengaturan"
+  },
+  {
+    "en": "preferences",
+    "id": "Preferensi"
+  },
+  {
+    "en": "profile",
+    "id": "Profil"
+  },
+  {
+    "en": "account",
+    "id": "akun"
+  },
+  {
+    "en": "notifications",
+    "id": "Notifikasi"
+  },
+  {
+    "en": "appearance",
+    "id": "Tampilan"
+  },
+  {
+    "en": "language",
+    "id": "bahasa"
+  },
+  {
+    "en": "theme",
+    "id": "tema"
+  },
+  {
+    "en": "light / dark",
+    "id": "Terang / Gelap"
+  },
+  {
+    "en": "branding / brand",
+    "id": "merek",
+    "note": "\"Branding\" settings tab = \"Merek\"."
+  },
+  {
+    "en": "customise",
+    "id": "Sesuaikan"
+  },
+  {
+    "en": "layout",
+    "id": "tata letak"
+  },
+  {
+    "en": "page",
+    "id": "halaman"
+  },
+  {
+    "en": "section",
+    "id": "bagian"
+  },
+  {
+    "en": "home",
+    "id": "Beranda"
+  },
+  {
+    "en": "analytics",
+    "id": "Analitik"
+  },
+  {
+    "en": "dashboard",
+    "id": "dasbor"
+  },
+  {
+    "en": "report",
+    "id": "laporan"
+  },
+  {
+    "en": "integration",
+    "id": "integrasi"
+  },
+  {
+    "en": "connect / disconnect",
+    "id": "Hubungkan / Putuskan"
+  },
+  {
+    "en": "sync",
+    "id": "sinkronkan",
+    "note": "Noun: \"sinkronisasi\"."
+  },
+  {
+    "en": "webhook",
+    "id": "webhook"
+  },
+  {
+    "en": "API key",
+    "id": "kunci API"
+  },
+  {
+    "en": "token",
+    "id": "token"
+  },
+  {
+    "en": "scope",
+    "id": "cakupan",
+    "note": "OAuth / API key scope."
+  },
+  {
+    "en": "audit log",
+    "id": "log audit"
+  },
+  {
+    "en": "tracker",
+    "id": "pelacak",
+    "note": "Issue tracker (Jira, Linear)."
+  },
+  {
+    "en": "issue (tracker)",
+    "id": "issue",
+    "note": "A tracker issue. A problem = \"masalah\"."
+  },
+  {
+    "en": "domain",
+    "id": "domain"
+  },
+  {
+    "en": "custom domain",
+    "id": "domain kustom"
+  },
+  {
+    "en": "sending domain",
+    "id": "domain pengirim"
+  },
+  {
+    "en": "email",
+    "id": "email",
+    "note": "Never \"surel\"."
+  },
+  {
+    "en": "link",
+    "id": "tautan"
+  },
+  {
+    "en": "magic link",
+    "id": "tautan masuk"
+  },
+  {
+    "en": "sign in",
+    "id": "Masuk"
+  },
+  {
+    "en": "sign out",
+    "id": "Keluar"
+  },
+  {
+    "en": "sign up",
+    "id": "Daftar"
+  },
+  {
+    "en": "single sign-on",
+    "id": "single sign-on (SSO)",
+    "note": "Then \"SSO\"."
+  },
+  {
+    "en": "password",
+    "id": "kata sandi"
+  },
+  {
+    "en": "verification code",
+    "id": "kode verifikasi"
+  },
+  {
+    "en": "invite",
+    "id": "Undang",
+    "note": "Noun: \"undangan\"."
+  },
+  {
+    "en": "plan",
+    "id": "paket",
+    "note": "Billing plan."
+  },
+  {
+    "en": "billing",
+    "id": "tagihan",
+    "note": "\"Plan & billing\" = \"Paket & tagihan\"."
+  },
+  {
+    "en": "seat",
+    "id": "kursi",
+    "note": "Paid seat."
+  },
+  {
+    "en": "trial",
+    "id": "uji coba"
+  },
+  {
+    "en": "upgrade",
+    "id": "Tingkatkan"
+  },
+  {
+    "en": "downgrade",
+    "id": "Turunkan paket"
+  },
+  {
+    "en": "draft",
+    "id": "draf"
+  },
+  {
+    "en": "publish",
+    "id": "Publikasikan",
+    "note": "Published = \"Dipublikasikan\"."
+  },
+  {
+    "en": "unpublish",
+    "id": "Batalkan publikasi"
+  },
+  {
+    "en": "archive",
+    "id": "Arsipkan",
+    "note": "Archived = \"Diarsipkan\". A file archive (.zip) = \"arsip\"."
+  },
+  {
+    "en": "pin",
+    "id": "Sematkan",
+    "note": "Pinned = \"Disematkan\"."
+  },
+  {
+    "en": "embed",
+    "id": "Sisipkan",
+    "note": "\"Remove embed\" = \"Hapus sisipan\"."
+  },
+  {
+    "en": "import / export",
+    "id": "Impor / Ekspor"
+  },
+  {
+    "en": "upload / download",
+    "id": "Unggah / Unduh"
+  },
+  {
+    "en": "anonymous",
+    "id": "Anonim"
+  },
+  {
+    "en": "untitled",
+    "id": "Tanpa judul"
+  },
+  {
+    "en": "save",
+    "id": "Simpan",
+    "note": "\"Save changes\" = \"Simpan perubahan\"."
+  },
+  {
+    "en": "cancel",
+    "id": "Batal"
+  },
+  {
+    "en": "delete",
+    "id": "Hapus",
+    "note": "Permanent."
+  },
+  {
+    "en": "remove",
+    "id": "Hapus",
+    "note": "Taking a person out of a team or segment = \"Keluarkan\"."
+  },
+  {
+    "en": "edit",
+    "id": "Edit"
+  },
+  {
+    "en": "add",
+    "id": "Tambahkan",
+    "note": "Short \"+\" buttons may use \"Tambah\"."
+  },
+  {
+    "en": "copy / copied",
+    "id": "Salin / Disalin"
+  },
+  {
+    "en": "back / next",
+    "id": "Kembali / Berikutnya"
+  },
+  {
+    "en": "turn on / turn off",
+    "id": "Aktifkan / Nonaktifkan"
+  },
+  {
+    "en": "try again",
+    "id": "Coba lagi"
+  },
+  {
+    "en": "loading…",
+    "id": "Memuat…"
+  },
+  {
+    "en": "saving…",
+    "id": "Menyimpan…"
+  },
+  {
+    "en": "optional / required",
+    "id": "Opsional / Wajib"
+  },
+  {
+    "en": "today / yesterday",
+    "id": "Hari ini / Kemarin"
+  },
+  {
+    "en": "learn more",
+    "id": "Pelajari lebih lanjut"
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "authorName": "sam",
+    "body": "Save the date range.\nReuse each Monday.",
+    "createdAt": "2024-03-04T00:00:00Z",
+    "id": "I_synthetic4",
+    "state": "OPEN",
+    "title": "Remember filters"
+  },
+  {
+    "authorName": "sam",
+    "body": "Press ⏎ to submit",
+    "createdAt": "2024-03-01T00:00:00Z",
+    "id": "I_synthetic1",
+    "state": "OPEN",
+    "title": "Keyboard navigation"
+  }
+]

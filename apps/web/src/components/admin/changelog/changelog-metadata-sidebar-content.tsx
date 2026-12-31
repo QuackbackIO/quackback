@@ -1,11 +1,15 @@
-import { useState } from 'react'
-import { format } from 'date-fns'
+import type { ReactNode } from 'react'
+import { CHANGELOG_NOTIFICATION_LABELS, CHANGELOG_STATUS_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { useId, useRef, useState } from 'react'
+import { LocalDate } from '@/components/ui/local-date'
 import {
   DocumentTextIcon,
   PlusIcon,
   MagnifyingGlassIcon,
   ChevronUpIcon,
   UserIcon,
+  UsersIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline'
 import { CheckIcon } from '@heroicons/react/24/solid'
@@ -13,6 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@/components/ui/radio-group'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
 import { useQuery } from '@tanstack/react-query'
 import { searchShippedPostsFn } from '@/lib/server/functions/changelog'
@@ -20,64 +26,147 @@ import { TimeAgo } from '@/components/ui/time-ago'
 import {
   SidebarRow,
   StatusSelect,
-  ListItem,
   VoteCount,
   ListItemRemoveButton,
   type StatusOption,
 } from '@/components/shared/sidebar-primitives'
-import { cn } from '@/lib/shared/utils'
-import type { PostId } from '@quackback/ids'
+import { ChangelogCategorySelect } from './changelog-category-select'
+import { ChangelogNotificationChoice } from './changelog-notification-choice'
+import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
+import { listSegmentsFn } from '@/lib/server/functions/admin'
+import { changelogSettingsQueries } from '@/lib/client/queries/changelog'
+import { useImageUpload } from '@/lib/client/hooks/use-image-upload'
+import { cn, tomorrowAt } from '@/lib/shared/utils'
+import type { PostId, ChangelogCategoryId, SegmentId } from '@quackback/ids'
 import type { PublishState } from '@/lib/shared/schemas/changelog'
+import { TagIcon, PhotoIcon, XMarkIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline'
 
-interface ChangelogMetadataSidebarContentProps {
+export interface ChangelogMetadataSidebarContentProps {
   publishState: PublishState
   onPublishStateChange: (state: PublishState) => void
   linkedPostIds: PostId[]
   onLinkedPostsChange: (postIds: PostId[]) => void
+  categoryIds: ChangelogCategoryId[]
+  onCategoriesChange: (categoryIds: ChangelogCategoryId[]) => void
+  notify: boolean | null
+  notificationState?: 'review' | 'claimed'
+  onNotifyChange: (notify: boolean) => void
+  /** Publish-notification targeting; empty = notify every subscriber. */
+  segmentIds?: SegmentId[]
+  onSegmentIdsChange?: (segmentIds: SegmentId[]) => void
   authorName?: string | null
   publishedAt?: string | null
   displayDateValue?: Date
   onDisplayDateChange?: (value: Date | undefined) => void
   onDisplayDateClear?: () => void
+  featuredImageUrl?: string | null
+  onFeaturedImageChange?: (url: string | null) => void
+  /** How the widget shows new updates on its launcher: under Card the entry
+   *  picks Card or Dot for itself, under Dot it shows as Dot, and with no
+   *  launcher updates (null) nothing shows. */
+  launcherUpdates?: 'card' | 'dot' | null
+  /** Whether the What's new card above the launcher may announce this entry. */
+  announceOnLauncher?: boolean
+  onAnnounceOnLauncherChange?: (announce: boolean) => void
+  /** Who the email reaches, by language, under the send switch while it is on. */
+  emailAudience?: ReactNode
 }
 
-const PUBLISH_STATUS_OPTIONS: readonly StatusOption[] = [
-  { value: 'draft', label: 'Draft', color: '#94a3b8' }, // slate-400
-  { value: 'scheduled', label: 'Scheduled', color: '#f59e0b' }, // amber-500
-  { value: 'published', label: 'Published', color: '#22c55e' }, // green-500
-]
+/** The widget settings' own names for the two launcher choices. */
+const LAUNCHER_CHOICES = [
+  {
+    value: 'card',
+    label: { id: 'settings.widget.launcher.updates.card', defaultMessage: 'Card' },
+  },
+  {
+    value: 'dot',
+    label: { id: 'settings.widget.launcher.updates.dot', defaultMessage: 'Dot' },
+  },
+] as const
+
+const PUBLISH_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
+
+const PUBLISH_STATUS_COLORS = [
+  ['draft', '#94a3b8'], // slate-400
+  ['scheduled', '#f59e0b'], // amber-500
+  ['published', '#22c55e'], // green-500
+] as const
 
 export function ChangelogMetadataSidebarContent({
   publishState,
   onPublishStateChange,
   linkedPostIds,
   onLinkedPostsChange,
+  categoryIds,
+  onCategoriesChange,
+  notify,
+  notificationState,
+  onNotifyChange,
+  segmentIds = [],
+  onSegmentIdsChange = () => {},
   authorName,
   publishedAt,
   displayDateValue,
   onDisplayDateChange = () => {},
   onDisplayDateClear = () => {},
+  featuredImageUrl = null,
+  onFeaturedImageChange = () => {},
+  launcherUpdates = null,
+  announceOnLauncher = true,
+  onAnnounceOnLauncherChange = () => {},
+  emailAudience,
 }: ChangelogMetadataSidebarContentProps) {
+  const intl = useIntl()
+  const publishStatusOptions: StatusOption[] = PUBLISH_STATUS_COLORS.map(([value, color]) => ({
+    value,
+    label: intl.formatMessage(CHANGELOG_STATUS_LABELS[value]),
+    color,
+  }))
   const [postsOpen, setPostsOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  // Rendered in the desktop sidebar and the mobile sheet at once.
+  const announceId = useId()
+  const { upload: uploadFeaturedImage } = useImageUpload({ prefix: 'changelog' })
+  const [featuredImageUploading, setFeaturedImageUploading] = useState(false)
 
-  // Default scheduled time to tomorrow at 9am
-  const [scheduledDateTime, setScheduledDateTime] = useState<Date>(() => {
-    if (publishState.type === 'scheduled') {
-      return publishState.publishAt
+  const handleFeaturedImageFile = async (file: File | undefined) => {
+    if (!file) return
+    setFeaturedImageUploading(true)
+    try {
+      onFeaturedImageChange(await uploadFeaturedImage(file))
+    } finally {
+      setFeaturedImageUploading(false)
     }
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    tomorrow.setHours(9, 0, 0, 0)
-    return tomorrow
-  })
+  }
 
+  // Turning off workspace email leaves in-app notifications available.
+  const { data: changelogSettings } = useQuery(changelogSettingsQueries.get())
+  const emailsDisabled = changelogSettings?.emailsDisabled ?? false
+  const canNotify = publishState.type !== 'draft' && notificationState !== 'claimed'
+
+  // Segments for the publish-notification targeting picker.
+  const segmentsQuery = useQuery({
+    queryKey: ['admin', 'segments'] as const,
+    queryFn: () => listSegmentsFn(),
+    staleTime: 60_000,
+  })
+  const segments = (segmentsQuery.data ?? []).map((s) => ({ id: s.id, name: s.name }))
+
+  // Remember the time when switching away. While scheduled, always display
+  // the actual form value, including when the saved entry loads after mount.
+  const [lastSchedule, setLastSchedule] = useState(() => tomorrowAt(9))
+
+  // The day the entry went out, in the viewer's zone once hydrated.
+  const publishDay =
+    publishedAt ??
+    (publishState.type === 'published' ? (publishState.publishAt ?? new Date()) : null)
   const displayPlaceholder =
-    publishedAt != null
-      ? format(new Date(publishedAt), 'MMM d, yyyy')
-      : publishState.type === 'published'
-        ? format(publishState.publishAt ?? new Date(), 'MMM d, yyyy')
-        : 'Pick a date'
+    publishDay != null ? (
+      <LocalDate date={publishDay} options={PUBLISH_DAY} />
+    ) : (
+      intl.formatMessage({ id: 'admin.changelog.sidebar.pickDate', defaultMessage: 'Pick a date' })
+    )
 
   // Search shipped posts
   const { data: posts = [], isLoading: postsLoading } = useQuery({
@@ -91,21 +180,20 @@ export function ChangelogMetadataSidebarContent({
 
   const handleStatusChange = (value: string) => {
     const type = value as 'draft' | 'scheduled' | 'published'
+    if (type === publishState.type) return
+    if (publishState.type === 'scheduled') setLastSchedule(publishState.publishAt)
     if (type === 'draft') {
       onPublishStateChange({ type: 'draft' })
     } else if (type === 'scheduled') {
-      onPublishStateChange({ type: 'scheduled', publishAt: new Date(scheduledDateTime) })
+      onPublishStateChange({ type: 'scheduled', publishAt: lastSchedule })
     } else {
       onPublishStateChange({ type: 'published' })
     }
   }
 
   const handleDateTimeChange = (date: Date | undefined) => {
-    if (date) {
-      setScheduledDateTime(date)
-      if (publishState.type === 'scheduled') {
-        onPublishStateChange({ type: 'scheduled', publishAt: date })
-      }
+    if (date && publishState.type === 'scheduled') {
+      onPublishStateChange({ type: 'scheduled', publishAt: date })
     }
   }
 
@@ -131,10 +219,12 @@ export function ChangelogMetadataSidebarContent({
     <div className="space-y-5">
       {/* Status - uses shared StatusSelect component */}
       <div className="flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">Status</span>
+        <span className="text-sm text-muted-foreground">
+          <FormattedMessage id="admin.changelog.sidebar.status" defaultMessage="Status" />
+        </span>
         <StatusSelect
           value={publishState.type}
-          options={PUBLISH_STATUS_OPTIONS}
+          options={publishStatusOptions}
           onChange={handleStatusChange}
         />
       </div>
@@ -144,18 +234,24 @@ export function ChangelogMetadataSidebarContent({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <UserIcon className="h-4 w-4" />
-            <span>Author</span>
+            <span>
+              <FormattedMessage id="admin.changelog.sidebar.author" defaultMessage="Author" />
+            </span>
           </div>
-          <span className="text-sm font-medium text-foreground">{authorName}</span>
+          <span dir="auto" className="text-sm font-medium text-foreground">
+            {authorName}
+          </span>
         </div>
       )}
 
       {/* Schedule Date - only show when scheduled */}
       {publishState.type === 'scheduled' && (
         <div className="flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">Schedule</span>
+          <span className="text-sm text-muted-foreground">
+            <FormattedMessage id="admin.changelog.sidebar.schedule" defaultMessage="Schedule" />
+          </span>
           <DateTimePicker
-            value={scheduledDateTime}
+            value={publishState.publishAt}
             onChange={handleDateTimeChange}
             minDate={new Date()}
             className="h-7 text-xs"
@@ -167,15 +263,20 @@ export function ChangelogMetadataSidebarContent({
       {publishState.type === 'published' && (
         <div className="flex items-center justify-between gap-2 min-w-0">
           <span className="flex items-center gap-1 text-sm text-muted-foreground shrink-0">
-            Published date
+            <FormattedMessage
+              id="admin.changelog.sidebar.publishedDate"
+              defaultMessage="Published date"
+            />
             <Tooltip>
               <TooltipTrigger asChild>
                 <InformationCircleIcon className="h-3.5 w-3.5 text-muted-foreground/60" />
               </TooltipTrigger>
               <TooltipContent className="max-w-[15rem]">
                 <p>
-                  The date shown on your public changelog. Changing it won&apos;t send
-                  notifications.
+                  <FormattedMessage
+                    id="admin.changelog.sidebar.publishedDateHint"
+                    defaultMessage="The date shown on your public changelog. Changing it won't send notifications."
+                  />
                 </p>
               </TooltipContent>
             </Tooltip>
@@ -192,9 +293,213 @@ export function ChangelogMetadataSidebarContent({
         </div>
       )}
 
-      {/* Linked Posts - single unified section */}
+      {canNotify && (
+        <ChangelogNotificationChoice
+          notify={notify}
+          review={notificationState === 'review'}
+          emailsDisabled={emailsDisabled}
+          onChange={onNotifyChange}
+        />
+      )}
+      {canNotify && !emailsDisabled && notify && emailAudience}
+      {notificationState === 'claimed' && notify === false && publishState.type === 'published' && (
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage {...CHANGELOG_NOTIFICATION_LABELS.quiet} />
+        </p>
+      )}
+
+      {/* On the launcher: the entry's say in the widget's What's new card.
+          Under Dot every entry only marks the launcher, so the row is
+          read-only. Dot still counts the update as unread in the widget. */}
+      {launcherUpdates === 'dot' && (
+        <SidebarRow
+          icon={<SpeakerWaveIcon className="h-4 w-4" />}
+          label={intl.formatMessage({
+            id: 'admin.changelog.sidebar.onTheLauncher',
+            defaultMessage: 'On the launcher',
+          })}
+        >
+          <span className="text-sm text-foreground">
+            {intl.formatMessage({
+              id: 'settings.widget.launcher.updates.dot',
+              defaultMessage: 'Dot',
+            })}
+          </span>
+        </SidebarRow>
+      )}
+      {launcherUpdates === 'card' && (
+        <div className="space-y-2">
+          <span id={announceId} className="flex items-center gap-2 text-sm text-muted-foreground">
+            <SpeakerWaveIcon className="h-4 w-4" />
+            <FormattedMessage
+              id="admin.changelog.sidebar.onTheLauncher"
+              defaultMessage="On the launcher"
+            />
+          </span>
+          <RadioGroup
+            aria-labelledby={announceId}
+            aria-describedby={`${announceId}-help`}
+            value={announceOnLauncher ? 'card' : 'dot'}
+            onValueChange={(next) => onAnnounceOnLauncherChange(next === 'card')}
+            className="grid-cols-2 gap-0.5 rounded-lg border border-border p-0.5"
+          >
+            {LAUNCHER_CHOICES.map((choice) => (
+              <Radio.Root
+                key={choice.value}
+                value={choice.value}
+                className="flex h-7 cursor-pointer items-center justify-center rounded-md text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-muted data-checked:text-foreground"
+              >
+                {intl.formatMessage(choice.label)}
+              </Radio.Root>
+            ))}
+          </RadioGroup>
+          <p id={`${announceId}-help`} className="text-xs text-muted-foreground">
+            {announceOnLauncher
+              ? intl.formatMessage({
+                  id: 'admin.changelog.sidebar.launcherCardHelp',
+                  defaultMessage: 'Shown above the launcher until opened or dismissed.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.changelog.sidebar.launcherDotHelp',
+                  defaultMessage: 'Marks the launcher, no card.',
+                })}
+          </p>
+        </div>
+      )}
+
+      {/* Notify segments — restricts the publish fan-out (email + in-app) to
+          members of the selected segments. Empty = every subscriber. */}
+      {canNotify && notify && segments.length > 0 && (
+        <div className="space-y-2">
+          <SidebarRow
+            icon={<UsersIcon className="h-4 w-4" />}
+            label={intl.formatMessage({
+              id: 'admin.changelog.sidebar.notifySegments',
+              defaultMessage: 'Notify segments',
+            })}
+          >
+            {null}
+          </SidebarRow>
+          <p className="text-xs text-muted-foreground ps-6">
+            <FormattedMessage
+              id="admin.changelog.sidebar.leaveEmptyToNotify"
+              defaultMessage="Leave empty to notify every subscriber."
+            />
+          </p>
+          <SegmentMultiSelect
+            segments={segments}
+            value={segmentIds}
+            onChange={(next) => onSegmentIdsChange(next as SegmentId[])}
+            ariaLabel={intl.formatMessage({
+              id: 'admin.changelog.sidebar.notifySegmentsLabel',
+              defaultMessage: 'Changelog notify segments',
+            })}
+          />
+        </div>
+      )}
+
+      {/* Labels (categories) */}
       <div className="space-y-2">
-        <SidebarRow icon={<DocumentTextIcon className="h-4 w-4" />} label="Linked Posts">
+        <SidebarRow
+          icon={<TagIcon className="h-4 w-4" />}
+          label={intl.formatMessage({
+            id: 'admin.changelog.sidebar.labels',
+            defaultMessage: 'Labels',
+          })}
+        >
+          {null}
+        </SidebarRow>
+        <ChangelogCategorySelect value={categoryIds} onChange={onCategoriesChange} />
+      </div>
+
+      {/* Featured image — hero rendered atop the public entry detail page */}
+      <div className="space-y-2">
+        <SidebarRow
+          icon={<PhotoIcon className="h-4 w-4" />}
+          label={intl.formatMessage({
+            id: 'admin.changelog.sidebar.featuredImage',
+            defaultMessage: 'Featured image',
+          })}
+        >
+          <button
+            type="button"
+            disabled={featuredImageUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className={cn(
+              'inline-flex items-center gap-0.5 px-1.5 py-0.5',
+              'rounded-md text-[11px] font-medium',
+              'text-muted-foreground/70 hover:text-muted-foreground',
+              'border border-dashed border-border/60 hover:border-border',
+              'hover:bg-muted/40',
+              'transition-all duration-150',
+              featuredImageUploading && 'opacity-50 pointer-events-none'
+            )}
+          >
+            <PlusIcon className="h-2.5 w-2.5" />
+            {featuredImageUploading
+              ? intl.formatMessage({
+                  id: 'admin.changelog.sidebar.uploading',
+                  defaultMessage: 'Uploading…',
+                })
+              : featuredImageUrl
+                ? intl.formatMessage({
+                    id: 'admin.changelog.sidebar.replace',
+                    defaultMessage: 'Replace',
+                  })
+                : intl.formatMessage({ id: 'admin.changelog.sidebar.add', defaultMessage: 'Add' })}
+          </button>
+        </SidebarRow>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            void handleFeaturedImageFile(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        {featuredImageUrl ? (
+          <div className="relative group">
+            <img
+              src={featuredImageUrl}
+              alt={intl.formatMessage({
+                id: 'admin.changelog.sidebar.featuredImagePreview',
+                defaultMessage: 'Featured image preview',
+              })}
+              className="w-full rounded-md border border-border/50 object-cover aspect-[2/1]"
+            />
+            <button
+              type="button"
+              onClick={() => onFeaturedImageChange(null)}
+              aria-label={intl.formatMessage({
+                id: 'admin.changelog.sidebar.removeFeaturedImage',
+                defaultMessage: 'Remove featured image',
+              })}
+              className="absolute top-1.5 end-1.5 rounded-full bg-background/80 border border-border/60 p-1 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+            >
+              <XMarkIcon className="h-3 w-3" />
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground/60 italic ps-6">
+            <FormattedMessage
+              id="admin.changelog.sidebar.noFeaturedImage"
+              defaultMessage="No featured image"
+            />
+          </p>
+        )}
+      </div>
+
+      {/* Linked posts - single unified section */}
+      <div className="space-y-2">
+        <SidebarRow
+          icon={<DocumentTextIcon className="h-4 w-4" />}
+          label={intl.formatMessage({
+            id: 'admin.changelog.sidebar.linkedPosts',
+            defaultMessage: 'Linked posts',
+          })}
+        >
           <Popover open={postsOpen} onOpenChange={setPostsOpen}>
             <PopoverTrigger asChild>
               <button
@@ -209,14 +514,17 @@ export function ChangelogMetadataSidebarContent({
                 )}
               >
                 <PlusIcon className="h-2.5 w-2.5" />
-                Add
+                <FormattedMessage id="admin.changelog.sidebar.add" defaultMessage="Add" />
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-72 p-0" align="end" sideOffset={4}>
               <div className="flex items-center border-b px-3">
-                <MagnifyingGlassIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+                <MagnifyingGlassIcon className="me-2 h-4 w-4 shrink-0 opacity-50" />
                 <input
-                  placeholder="Search shipped posts..."
+                  placeholder={intl.formatMessage({
+                    id: 'admin.changelog.sidebar.searchShippedPosts',
+                    defaultMessage: 'Search shipped posts…',
+                  })}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="flex h-9 w-full border-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
@@ -225,10 +533,23 @@ export function ChangelogMetadataSidebarContent({
               <ScrollArea className="h-[250px]">
                 <div className="p-1">
                   {postsLoading ? (
-                    <div className="py-6 text-center text-sm text-muted-foreground">Loading...</div>
+                    <div className="py-6 text-center text-sm text-muted-foreground">
+                      <FormattedMessage
+                        id="admin.changelog.sidebar.loading"
+                        defaultMessage="Loading…"
+                      />
+                    </div>
                   ) : posts.length === 0 ? (
                     <div className="py-6 text-center text-sm text-muted-foreground">
-                      {search ? 'No shipped posts found.' : 'No shipped posts yet.'}
+                      {search
+                        ? intl.formatMessage({
+                            id: 'admin.changelog.sidebar.noShippedPostsFound',
+                            defaultMessage: 'No shipped posts found.',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.changelog.sidebar.noShippedPostsYet',
+                            defaultMessage: 'No shipped posts yet.',
+                          })}
                     </div>
                   ) : (
                     posts.map((post) => {
@@ -245,7 +566,7 @@ export function ChangelogMetadataSidebarContent({
                           <Checkbox checked={isSelected} className="mt-0.5" />
                           <div className="flex-1 min-w-0">
                             <div className="font-medium text-xs truncate">{post.title}</div>
-                            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                               <span className="flex items-center gap-0.5">
                                 <ChevronUpIcon className="h-2.5 w-2.5" />
                                 {post.voteCount}
@@ -271,26 +592,52 @@ export function ChangelogMetadataSidebarContent({
         {selectedPosts.length > 0 ? (
           <div className="space-y-1.5">
             {selectedPosts.map((post) => (
-              <ListItem
+              <div
                 key={post.id}
-                left={<VoteCount count={post.voteCount} />}
-                title={post.title}
-                meta={[
-                  <span key="author">{post.authorName || 'Anonymous'}</span>,
-                  <TimeAgo key="date" date={post.createdAt} className="text-muted-foreground/70" />,
-                  <span key="board">{post.boardSlug}</span>,
-                ]}
-                action={
+                className="group relative flex items-start gap-2 rounded-md border border-border/40 bg-muted/40 p-2"
+              >
+                <VoteCount count={post.voteCount} />
+                <div className="min-w-0 flex-1 pe-5">
+                  <p dir="auto" className="truncate text-xs font-medium leading-snug">
+                    {post.title}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {post.authorName ? (
+                      <span dir="auto">{post.authorName}</span>
+                    ) : (
+                      intl.formatMessage({
+                        id: 'admin.changelog.sidebar.anonymous',
+                        defaultMessage: 'Anonymous',
+                      })
+                    )}
+                    <span className="px-1 text-muted-foreground/50">·</span>
+                    <span dir="auto">{post.boardSlug}</span>
+                    <span className="px-1 text-muted-foreground/50">·</span>
+                    <TimeAgo date={post.createdAt} />
+                  </p>
+                </div>
+                <div className="absolute end-1 top-1 opacity-0 transition-opacity group-hover:opacity-100">
                   <ListItemRemoveButton
                     onClick={() => handleRemovePost(post.id)}
-                    label={`Remove ${post.title}`}
+                    label={intl.formatMessage(
+                      {
+                        id: 'admin.changelog.sidebar.removePost',
+                        defaultMessage: 'Remove {title}',
+                      },
+                      { title: post.title }
+                    )}
                   />
-                }
-              />
+                </div>
+              </div>
             ))}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground/60 italic pl-6">No posts linked yet</p>
+          <p className="text-xs text-muted-foreground/60 italic ps-6">
+            <FormattedMessage
+              id="admin.changelog.sidebar.noPostsLinkedYet"
+              defaultMessage="No posts linked yet"
+            />
+          </p>
         )}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { extractHeadings, computePrevNext } from '../help-center-article-utils'
+import { generateArticleHTML, extractHeadings, computePrevNext } from '../help-center-article-utils'
+import type { JSONContent } from '@tiptap/core'
 
 // =============================================================================
 // extractHeadings
@@ -200,22 +201,24 @@ describe('extractHeadings', () => {
 // =============================================================================
 
 interface ArticleLike {
+  id: string
+  urlId: number
   slug: string
   title: string
 }
 
 describe('computePrevNext', () => {
   const articles: ArticleLike[] = [
-    { slug: 'first', title: 'First Article' },
-    { slug: 'second', title: 'Second Article' },
-    { slug: 'third', title: 'Third Article' },
+    { id: 'a1', urlId: 1, slug: 'first', title: 'First Article' },
+    { id: 'a2', urlId: 2, slug: 'second', title: 'Second Article' },
+    { id: 'a3', urlId: 3, slug: 'third', title: 'Third Article' },
   ]
 
   it('returns prev and next for a middle article', () => {
     const result = computePrevNext(articles, 'second')
     expect(result).toEqual({
-      prev: { slug: 'first', title: 'First Article' },
-      next: { slug: 'third', title: 'Third Article' },
+      prev: articles[0],
+      next: articles[2],
     })
   })
 
@@ -223,14 +226,14 @@ describe('computePrevNext', () => {
     const result = computePrevNext(articles, 'first')
     expect(result).toEqual({
       prev: null,
-      next: { slug: 'second', title: 'Second Article' },
+      next: articles[1],
     })
   })
 
   it('returns null next for the last article', () => {
     const result = computePrevNext(articles, 'third')
     expect(result).toEqual({
-      prev: { slug: 'second', title: 'Second Article' },
+      prev: articles[1],
       next: null,
     })
   })
@@ -246,7 +249,72 @@ describe('computePrevNext', () => {
   })
 
   it('returns both null for a single article', () => {
-    const result = computePrevNext([{ slug: 'only', title: 'Only' }], 'only')
+    const result = computePrevNext([{ id: 'a1', urlId: 1, slug: 'only', title: 'Only' }], 'only')
     expect(result).toEqual({ prev: null, next: null })
+  })
+})
+
+describe('extractHeadings with repeated heading text', () => {
+  const h = (level: number, text: string) => ({
+    type: 'heading',
+    attrs: { level },
+    content: [{ type: 'text', text }],
+  })
+  const doc = {
+    type: 'doc',
+    content: [
+      h(2, 'iOS'),
+      h(3, 'Configuration options'),
+      h(2, 'Android'),
+      h(3, 'Configuration options'),
+      h(3, 'Configuration options'),
+    ],
+  }
+
+  it('gives each repeated heading its own id', () => {
+    expect(extractHeadings(doc).map((heading) => heading.id)).toEqual([
+      'ios',
+      'configuration-options',
+      'android',
+      'configuration-options-1',
+      'configuration-options-2',
+    ])
+  })
+
+  it('matches the ids the article HTML renders, so the table of contents finds every heading', () => {
+    const html = generateArticleHTML(doc as JSONContent)
+    const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
+    expect(extractHeadings(doc).map((heading) => heading.id)).toEqual(rendered)
+  })
+
+  it('counts headings at other levels so ids still line up with the HTML', () => {
+    const mixed = {
+      type: 'doc',
+      content: [h(4, 'Notes'), h(2, 'Notes'), h(3, 'Notes')],
+    }
+    const html = generateArticleHTML(mixed as JSONContent)
+    const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
+    expect(rendered).toEqual(['notes', 'notes-1', 'notes-2'])
+    expect(extractHeadings(mixed).map((heading) => heading.id)).toEqual(['notes-1', 'notes-2'])
+  })
+
+  const setupDoc = {
+    type: 'doc',
+    content: [h(2, 'Setup'), h(2, 'Setup'), h(2, 'Setup-1')],
+  }
+
+  it('keeps a unique heading natural anchor when repeats precede it', () => {
+    expect(extractHeadings(setupDoc).map((heading) => heading.id)).toEqual([
+      'setup',
+      'setup-2',
+      'setup-1',
+    ])
+  })
+
+  it('renders the same anchors in the article HTML for that case', () => {
+    const html = generateArticleHTML(setupDoc as JSONContent)
+    const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
+    expect(rendered).toEqual(['setup', 'setup-2', 'setup-1'])
+    expect(extractHeadings(setupDoc).map((heading) => heading.id)).toEqual(rendered)
   })
 })

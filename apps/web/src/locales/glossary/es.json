@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "es": "Publicaciones",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "es": "Categoría",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "es": "Roadmap"
+  },
+  {
+    "en": "changelog",
+    "es": "Novedades",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "es": "Feedback"
+  },
+  {
+    "en": "vote (action)",
+    "es": "Votar",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "es": "Votos"
+  },
+  {
+    "en": "comments",
+    "es": "Comentarios"
+  },
+  {
+    "en": "help center",
+    "es": "Centro de ayuda",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "es": "Artículo",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "es": "Conversación",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "es": "Ticket",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "es": "Espacio"
+  },
+  {
+    "en": "teammate",
+    "es": "Compañero",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "es": "Portal",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "es": "Estado",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "es": "Suscribirse"
+  },
+  {
+    "en": "merge",
+    "es": "Fusionar",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "es": "Configuración"
+  },
+  {
+    "en": "customer",
+    "es": "Cliente"
+  }
+]

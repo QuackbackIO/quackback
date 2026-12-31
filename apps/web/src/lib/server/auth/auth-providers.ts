@@ -90,6 +90,7 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
       ...baseCredentials('GitLab', 'https://gitlab.com/-/user_settings/applications'),
       {
         key: 'issuer',
+        url: true,
         label: 'Issuer URL',
         placeholder: 'https://gitlab.example.com (optional)',
         sensitive: false,
@@ -129,7 +130,8 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
         label: 'Tenant ID',
         placeholder: 'common (optional)',
         sensitive: false,
-        helpText: 'Defaults to "common" for multi-tenant apps',
+        helpText:
+          'Directory (tenant) ID from Microsoft Entra, or "common", "organizations" or "consumers". Defaults to "common".',
       },
     ],
   },
@@ -181,6 +183,7 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
         label: 'Discovery URL',
         placeholder: 'https://example.com/.well-known/openid-configuration',
         sensitive: false,
+        url: true,
         helpText: 'If provided, authorization and token URLs are auto-discovered',
       },
       {
@@ -188,6 +191,7 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
         label: 'Authorization URL',
         placeholder: 'https://example.com/oauth/authorize',
         sensitive: false,
+        url: true,
         helpText: 'Required if Discovery URL is not provided',
       },
       {
@@ -195,6 +199,7 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
         label: 'Token URL',
         placeholder: 'https://example.com/oauth/token',
         sensitive: false,
+        url: true,
         helpText: 'Required if Discovery URL is not provided',
       },
       {
@@ -221,16 +226,12 @@ export function getAuthProviderByProviderId(id: string): AuthProviderDefinition 
 }
 
 /**
- * The better-auth callback path to register at the IdP for a provider. Generic
- * OAuth providers (Custom OIDC) are served by the genericOAuth plugin at
- * `/api/auth/oauth2/callback/<id>`; built-in social providers (Google, GitHub,
- * etc.) use `/api/auth/callback/<id>`. Unknown ids default to the social path.
+ * Path to register at the IdP for a social provider: `/api/auth/callback/<id>`.
+ * OIDC identity providers choose theirs per provider; see
+ * `lib/shared/oidc-redirect.ts`.
  */
 export function authProviderCallbackPath(providerId: string): string {
-  const provider = byProviderId.get(providerId)
-  return provider?.type === 'generic-oauth'
-    ? `/api/auth/oauth2/callback/${providerId}`
-    : `/api/auth/callback/${providerId}`
+  return `/api/auth/callback/${providerId}`
 }
 
 export function getAllAuthProviders(): AuthProviderDefinition[] {
@@ -243,4 +244,39 @@ export function isAuthProviderCredentialType(type: string): boolean {
 
 export function credentialTypeForProvider(providerId: string): string {
   return `${AUTH_CREDENTIAL_PREFIX}${providerId}`
+}
+
+/**
+ * Stored credentials for a provider, with field names the definition no longer
+ * uses mapped onto the current ones.
+ */
+export function normalizeStoredAuthCredentials(
+  credentialType: string,
+  creds: Record<string, string>
+): Record<string, string> {
+  // The Microsoft tenant ID was briefly stored under `workspaceKey`.
+  if (credentialType !== `${AUTH_CREDENTIAL_PREFIX}microsoft` || !('workspaceKey' in creds)) {
+    return creds
+  }
+  const { workspaceKey, ...rest } = creds
+  return rest.tenantId ? rest : { ...rest, tenantId: workspaceKey }
+}
+
+/** Better Auth social provider options built from a provider's stored credentials. */
+export function socialProviderConfig(
+  provider: AuthProviderDefinition,
+  storedCreds: Record<string, string>
+): Record<string, unknown> {
+  const creds = normalizeStoredAuthCredentials(provider.credentialType, storedCreds)
+  const config: Record<string, unknown> = {
+    clientId: creds.clientId,
+    clientSecret: creds.clientSecret,
+  }
+  // Provider-specific fields (tenantId for Microsoft, appBundleIdentifier for Apple)
+  for (const field of provider.platformCredentials) {
+    if (field.key !== 'clientId' && field.key !== 'clientSecret' && creds[field.key]) {
+      config[field.key] = creds[field.key]
+    }
+  }
+  return config
 }

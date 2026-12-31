@@ -6,6 +6,7 @@
  * and shows the new 10-code list in a show-once modal that requires
  * an explicit acknowledgement before dismissal.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useSuspenseQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -19,6 +20,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
+import { LocalDate } from '@/components/ui/local-date'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   KeyIcon,
@@ -29,8 +31,9 @@ import {
 import { adminQueries } from '@/lib/client/queries/admin'
 import { generateRecoveryCodesFn } from '@/lib/server/functions/recovery-codes'
 
-function downloadCodes(codes: string[]): void {
-  const content = ['Quackback SSO recovery codes', '', ...codes].join('\n')
+/** Saves the codes as a text file under `heading`. */
+function downloadCodes(heading: string, codes: string[]): void {
+  const content = [heading, '', ...codes].join('\n')
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -47,6 +50,7 @@ async function copyCodes(codes: string[]): Promise<void> {
 }
 
 export function RecoveryCodesSection() {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const { data } = useSuspenseQuery(adminQueries.recoveryCodes())
   const codes = data.codes
@@ -72,26 +76,49 @@ export function RecoveryCodesSection() {
   })
 
   return (
-    <div className="mt-6 border-t border-border/50 pt-6">
+    <div>
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
           <KeyIcon className="h-5 w-5 text-muted-foreground" />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-medium">Recovery codes</h3>
+          <h3 className="text-sm font-medium">
+            <FormattedMessage
+              id="admin.settings.workspace.recoveryCodesSection.recoveryCodes"
+              defaultMessage="Recovery codes"
+            />
+          </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            One-time break-glass codes to sign in when single sign-on is unavailable.
+            <FormattedMessage
+              id="admin.settings.workspace.recoveryCodesSection.oneTimeBreakGlass"
+              defaultMessage="One-time break-glass codes to sign in when single sign-on is unavailable."
+            />
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant={activeCount > 0 ? 'secondary' : 'destructive'}>
-              {activeCount} active
-            </Badge>
+            {activeCount > 0 && (
+              <Badge variant="secondary">
+                <FormattedMessage
+                  id="admin.settings.workspace.recoveryCodesSection.activeCount"
+                  defaultMessage={'{count} active'}
+                  values={{ count: activeCount }}
+                />
+              </Badge>
+            )}
             {latest ? (
               <span className="text-muted-foreground">
-                Last generated {new Date(latest.createdAt).toLocaleDateString()}
+                <FormattedMessage
+                  id="admin.settings.workspace.recoveryCodesSection.lastGeneratedOn"
+                  defaultMessage="Last generated {date}"
+                  values={{ date: <LocalDate date={latest.createdAt} /> }}
+                />
               </span>
             ) : (
-              <span className="text-muted-foreground">No codes generated yet.</span>
+              <span className="text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.workspace.recoveryCodesSection.noCodesGeneratedYet"
+                  defaultMessage="No codes generated yet."
+                />
+              </span>
             )}
           </div>
         </div>
@@ -102,7 +129,15 @@ export function RecoveryCodesSection() {
           disabled={generate.isPending}
           className="h-9 shrink-0"
         >
-          {generate.isPending ? 'Generating…' : 'Generate new codes'}
+          {generate.isPending
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.recoveryCodesSection.generating',
+                defaultMessage: 'Generating…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.recoveryCodesSection.generateNew',
+                defaultMessage: 'Generate new codes',
+              })}
         </Button>
       </div>
 
@@ -115,9 +150,13 @@ export function RecoveryCodesSection() {
         <Alert variant="destructive" className="mt-4">
           <ExclamationTriangleIcon className="size-4" />
           <AlertDescription>
-            Only {activeCount} recovery {activeCount === 1 ? 'code' : 'codes'} left. Generate a
-            fresh batch before you run out — running out during a broken-SSO incident leaves you
-            locked out.
+            <FormattedMessage
+              id="admin.settings.workspace.recoveryCodesSection.runningLow"
+              defaultMessage={
+                'Only {count, plural, one {# recovery code} other {# recovery codes}} left. Generate a fresh batch before you run out. Running out during a broken-SSO incident leaves you locked out.'
+              }
+              values={{ count: activeCount }}
+            />
           </AlertDescription>
         </Alert>
       ) : null}
@@ -136,15 +175,22 @@ export function RecoveryCodesSection() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Save these recovery codes</DialogTitle>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.settings.workspace.recoveryCodesSection.saveTheseRecoveryCodes"
+                defaultMessage="Save these recovery codes"
+              />
+            </DialogTitle>
             <DialogDescription>
-              These codes will not be shown again. Store them somewhere safe — a password manager,
-              encrypted note, or printed copy in a locked drawer.
+              <FormattedMessage
+                id="admin.settings.workspace.recoveryCodesSection.theseCodesWillNot"
+                defaultMessage="These codes will not be shown again. Store them somewhere safe, such as a password manager, an encrypted note or a printed copy in a locked drawer."
+              />
             </DialogDescription>
           </DialogHeader>
           {revealedCodes ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 rounded-md border bg-muted/30 p-3 font-mono text-sm">
+              <div className="ph-mask grid grid-cols-2 gap-1.5 rounded-md border bg-muted/30 p-3 font-mono text-sm">
                 {revealedCodes.map((code) => (
                   <span key={code} className="select-all">
                     {code}
@@ -155,14 +201,35 @@ export function RecoveryCodesSection() {
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => void copyCodes(revealedCodes)}>
                   <ClipboardDocumentIcon className="size-3.5" />
-                  Copy
+                  <FormattedMessage
+                    id="admin.settings.workspace.recoveryCodesSection.copy"
+                    defaultMessage="Copy"
+                  />
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => downloadCodes(revealedCodes)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    downloadCodes(
+                      intl.formatMessage({
+                        id: 'admin.settings.workspace.recoveryCodesSection.fileHeading',
+                        defaultMessage: 'Quackback SSO recovery codes',
+                      }),
+                      revealedCodes
+                    )
+                  }
+                >
                   <ArrowDownTrayIcon className="size-3.5" />
-                  Download .txt
+                  <FormattedMessage
+                    id="admin.settings.workspace.recoveryCodesSection.downloadTxt"
+                    defaultMessage="Download .txt"
+                  />
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => window.print()}>
-                  Print
+                  <FormattedMessage
+                    id="admin.settings.workspace.recoveryCodesSection.print"
+                    defaultMessage="Print"
+                  />
                 </Button>
               </div>
 
@@ -170,10 +237,13 @@ export function RecoveryCodesSection() {
                 <Checkbox
                   checked={acknowledged}
                   onCheckedChange={(v) => setAcknowledged(v === true)}
+                  data-in-label
                 />
                 <span>
-                  I&apos;ve saved these codes somewhere safe. I understand they won&apos;t be shown
-                  again.
+                  <FormattedMessage
+                    id="admin.settings.workspace.recoveryCodesSection.savedCodes"
+                    defaultMessage="I've saved these codes somewhere safe. I understand they won't be shown again."
+                  />
                 </span>
               </label>
             </div>
@@ -186,7 +256,10 @@ export function RecoveryCodesSection() {
                 setAcknowledged(false)
               }}
             >
-              Done
+              <FormattedMessage
+                id="admin.settings.workspace.recoveryCodesSection.done"
+                defaultMessage="Done"
+              />
             </Button>
           </DialogFooter>
         </DialogContent>

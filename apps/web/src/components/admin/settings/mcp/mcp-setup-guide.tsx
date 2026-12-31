@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { defineMessages, FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import {
   ClipboardDocumentIcon,
@@ -10,6 +11,10 @@ import {
   type SyntaxLang,
 } from '@/components/admin/settings/widget/highlighted-code'
 import { cn } from '@/lib/shared/utils'
+import { useCopyToClipboard } from '@/lib/client/hooks/use-copy-to-clipboard'
+import { INLINE_LINK } from '@/components/admin/settings/inline-link'
+import { NewTabHint } from '@/components/ui/button'
+import { MCP_TOOL_NAMES } from '@/lib/shared/mcp-tools'
 
 // ——————————————————————————————————————————————————
 // Client icons (Simple Icons, 24x24 viewBox)
@@ -109,7 +114,7 @@ function vscodeConfig(url: string) {
         {
           type: 'promptString',
           id: 'quackback-api-key',
-          description: 'Quackback API Key (qb_...)',
+          description: 'Quackback API key (qb_...)',
           password: true,
         },
       ],
@@ -183,9 +188,45 @@ interface ClientDef {
   label: string
   filename: string
   lang: SyntaxLang
-  note: string
-  variants?: { id: string; label: string; code: (url: string) => string }[]
+  note: MessageDescriptor
+  variants?: { id: string; label: MessageDescriptor; code: (url: string) => string }[]
   code?: (url: string) => string
+}
+
+const WORDS = defineMessages({
+  oauth: { id: 'admin.settings.developers.mcpGuide.oauth', defaultMessage: 'OAuth' },
+  apiKey: { id: 'admin.settings.developers.mcpGuide.apiKey', defaultMessage: 'API key' },
+  noteClaudeCode: {
+    id: 'admin.settings.developers.mcpGuide.noteClaudeCode',
+    defaultMessage: 'Add to your project root.',
+  },
+  noteCursor: {
+    id: 'admin.settings.developers.mcpGuide.noteCursor',
+    defaultMessage: 'Set {variable} in your environment. OAuth is not supported.',
+  },
+  noteVsCode: {
+    id: 'admin.settings.developers.mcpGuide.noteVsCode',
+    defaultMessage:
+      'VS Code prompts for the API key on first use. Uses {servers} not {mcpServers}. OAuth is not supported.',
+  },
+  noteWindsurf: {
+    id: 'admin.settings.developers.mcpGuide.noteWindsurf',
+    defaultMessage:
+      'Set {variable} in your environment. Uses {serverUrl} not {url}. OAuth is not supported.',
+  },
+  noteClaudeDesktop: {
+    id: 'admin.settings.developers.mcpGuide.noteClaudeDesktop',
+    defaultMessage: 'Requires mcp-remote bridge (Node.js must be installed).',
+  },
+})
+
+/** The config names a client note quotes, as they are. */
+const NOTE_VALUES = {
+  variable: 'QUACKBACK_API_KEY',
+  servers: '"servers"',
+  mcpServers: '"mcpServers"',
+  serverUrl: '"serverUrl"',
+  url: '"url"',
 }
 
 const CLIENTS: ClientDef[] = [
@@ -194,10 +235,10 @@ const CLIENTS: ClientDef[] = [
     label: 'Claude Code',
     filename: '.mcp.json',
     lang: 'js',
-    note: 'Add to your project root.',
+    note: WORDS.noteClaudeCode,
     variants: [
-      { id: 'oauth', label: 'OAuth (recommended)', code: claudeCodeOAuthConfig },
-      { id: 'api-key', label: 'API Key', code: claudeCodeApiKeyConfig },
+      { id: 'oauth', label: WORDS.oauth, code: claudeCodeOAuthConfig },
+      { id: 'api-key', label: WORDS.apiKey, code: claudeCodeApiKeyConfig },
     ],
   },
   {
@@ -205,7 +246,7 @@ const CLIENTS: ClientDef[] = [
     label: 'Cursor',
     filename: '.cursor/mcp.json',
     lang: 'js',
-    note: 'Set QUACKBACK_API_KEY in your environment. OAuth is not supported.',
+    note: WORDS.noteCursor,
     code: cursorConfig,
   },
   {
@@ -213,7 +254,7 @@ const CLIENTS: ClientDef[] = [
     label: 'VS Code',
     filename: '.vscode/mcp.json',
     lang: 'js',
-    note: 'VS Code prompts for the API key on first use. Uses "servers" not "mcpServers". OAuth is not supported.',
+    note: WORDS.noteVsCode,
     code: vscodeConfig,
   },
   {
@@ -221,7 +262,7 @@ const CLIENTS: ClientDef[] = [
     label: 'Windsurf',
     filename: '~/.codeium/windsurf/mcp_config.json',
     lang: 'js',
-    note: 'Set QUACKBACK_API_KEY in your environment. Uses "serverUrl" not "url". OAuth is not supported.',
+    note: WORDS.noteWindsurf,
     code: windsurfConfig,
   },
   {
@@ -229,49 +270,24 @@ const CLIENTS: ClientDef[] = [
     label: 'Claude Desktop',
     filename: 'claude_desktop_config.json',
     lang: 'js',
-    note: 'Requires mcp-remote bridge (Node.js must be installed).',
+    note: WORDS.noteClaudeDesktop,
     variants: [
-      { id: 'oauth', label: 'OAuth (recommended)', code: claudeDesktopOAuthConfig },
-      { id: 'api-key', label: 'API Key', code: claudeDesktopApiKeyConfig },
+      { id: 'oauth', label: WORDS.oauth, code: claudeDesktopOAuthConfig },
+      { id: 'api-key', label: WORDS.apiKey, code: claudeDesktopApiKeyConfig },
     ],
   },
 ]
-
-const MCP_TOOLS = [
-  'search',
-  'get_details',
-  'triage_post',
-  'vote_post',
-  'proxy_vote',
-  'add_comment',
-  'update_comment',
-  'delete_comment',
-  'react_to_comment',
-  'create_post',
-  'delete_post',
-  'restore_post',
-  'merge_post',
-  'unmerge_post',
-  'manage_roadmap_post',
-  'create_changelog',
-  'update_changelog',
-  'delete_changelog',
-  'list_suggestions',
-  'accept_suggestion',
-  'dismiss_suggestion',
-  'restore_suggestion',
-  'get_post_activity',
-] as const
 
 // ——————————————————————————————————————————————————
 // Component
 // ——————————————————————————————————————————————————
 
 export function McpSetupGuide({ endpointUrl }: McpSetupGuideProps) {
+  const intl = useIntl()
   const [selectedClient, setSelectedClient] = useState('claude-code')
   const [selectedVariant, setSelectedVariant] = useState('oauth')
-  const [copiedCode, setCopiedCode] = useState(false)
-  const [copiedEndpoint, setCopiedEndpoint] = useState(false)
+  const { copied: copiedCode, copy: copyCode } = useCopyToClipboard()
+  const { copied: copiedEndpoint, copy: copyEndpoint } = useCopyToClipboard()
 
   const client = CLIENTS.find((c) => c.id === selectedClient) ?? CLIENTS[0]
 
@@ -293,50 +309,65 @@ export function McpSetupGuide({ endpointUrl }: McpSetupGuideProps) {
   }, [client, selectedVariant])
 
   async function handleCopyCode() {
-    await navigator.clipboard.writeText(codeOutput)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2000)
+    await copyCode(codeOutput)
   }
 
   async function handleCopyEndpoint() {
-    await navigator.clipboard.writeText(endpointUrl)
-    setCopiedEndpoint(true)
-    setTimeout(() => setCopiedEndpoint(false), 2000)
+    await copyEndpoint(endpointUrl)
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col min-h-[480px]">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] flex-1">
+    <div
+      data-settings-card=""
+      className="rounded-xl border border-border bg-card overflow-hidden flex flex-col"
+    >
+      <div className="grid grid-cols-1 flex-1">
         {/* ─── Left: Configuration ─── */}
-        <div className="flex flex-col border-b lg:border-b-0 lg:border-r border-border divide-y divide-border">
+        <div className="flex flex-col divide-y divide-border">
           {/* Header */}
-          <div className="p-5">
-            <h3 className="text-sm font-semibold text-foreground">Setup Guide</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Connect an AI tool to your MCP server
+          <div className="px-4 py-3 sm:px-6 sm:py-4">
+            <h2 className="text-base font-semibold">
+              <FormattedMessage
+                id="admin.settings.developers.mcpGuide.title"
+                defaultMessage="Setup guide"
+              />
+            </h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              <FormattedMessage
+                id="admin.settings.developers.mcpGuide.description"
+                defaultMessage="Connect an AI tool to your MCP server"
+              />
             </p>
           </div>
 
           {/* Step 1: Endpoint */}
-          <div className="p-5 space-y-2">
+          <div className="p-4 sm:p-6 space-y-2">
             <div className="flex items-center gap-2">
               <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">
                 1
               </span>
-              <span className="text-xs font-medium text-foreground">Endpoint</span>
+              <span className="text-xs font-medium text-foreground">
+                <FormattedMessage
+                  id="admin.settings.developers.mcpGuide.endpoint"
+                  defaultMessage="Endpoint"
+                />
+              </span>
             </div>
-            <div className="ml-7">
+            <div className="ms-7">
               <button
                 type="button"
                 onClick={handleCopyEndpoint}
-                className="group flex items-center gap-1.5 w-full text-left"
+                className="group flex items-center gap-1.5 w-full text-start"
               >
-                <code className="flex-1 text-[10px] font-mono text-foreground bg-muted/30 border border-border/50 rounded px-2 py-1.5 truncate">
+                <code
+                  className="flex-1 text-xs font-mono text-foreground bg-muted/30 border border-border/50 rounded px-2 py-1.5 truncate"
+                  dir="ltr"
+                >
                   {endpointUrl}
                 </code>
                 <span className="shrink-0 text-muted-foreground group-hover:text-foreground transition-colors">
                   {copiedEndpoint ? (
-                    <CheckIcon className="h-3.5 w-3.5 text-green-500" />
+                    <CheckIcon className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <ClipboardDocumentIcon className="h-3.5 w-3.5" />
                   )}
@@ -346,39 +377,60 @@ export function McpSetupGuide({ endpointUrl }: McpSetupGuideProps) {
           </div>
 
           {/* Step 2: Auth */}
-          <div className="p-5 space-y-2">
+          <div className="p-4 sm:p-6 space-y-2">
             <div className="flex items-center gap-2">
               <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">
                 2
               </span>
-              <span className="text-xs font-medium text-foreground">Authentication</span>
+              <span className="text-xs font-medium text-foreground">
+                <FormattedMessage
+                  id="admin.settings.developers.mcpGuide.authentication"
+                  defaultMessage="Authentication"
+                />
+              </span>
             </div>
-            <p className="text-[11px] text-muted-foreground ml-7">
-              Use an{' '}
-              <Link
-                to="/admin/settings/developers"
-                search={{ tab: 'keys' as const }}
-                className="text-primary hover:underline"
-              >
-                API key
-              </Link>{' '}
-              or OAuth (browser login). Claude Code and Claude Desktop support both.
+            <p className="text-[11px] text-muted-foreground ms-7">
+              <FormattedMessage
+                id="admin.settings.developers.mcpGuide.authenticationBody"
+                defaultMessage="Use an <link>API key</link> or OAuth (browser login, recommended). Claude Code and Claude Desktop support both."
+                values={{
+                  link: (chunks) => (
+                    <Link
+                      to="/admin/settings/developers"
+                      search={{ tab: 'keys' as const }}
+                      className={INLINE_LINK}
+                    >
+                      {chunks}
+                    </Link>
+                  ),
+                }}
+              />
             </p>
           </div>
 
           {/* Step 3: Client */}
-          <div className="flex-1 p-5 space-y-3">
+          <div className="flex-1 p-4 sm:p-6 space-y-3">
             <div className="flex items-center gap-2">
               <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">
                 3
               </span>
               <div>
-                <span className="text-xs font-medium text-foreground">Choose your client</span>
-                <p className="text-[11px] text-muted-foreground">Add the config to your project</p>
+                <span className="text-xs font-medium text-foreground">
+                  <FormattedMessage
+                    id="admin.settings.developers.mcpGuide.chooseClient"
+                    defaultMessage="Choose your client"
+                  />
+                </span>
+                <p className="text-[11px] text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.developers.mcpGuide.addConfig"
+                    defaultMessage="Add the config to your project"
+                  />
+                </p>
               </div>
             </div>
 
-            <div className="ml-7 space-y-3">
+            <div className="ms-7 space-y-3">
               {/* Client selector */}
               <div className="flex flex-wrap gap-1">
                 {CLIENTS.map((c) => {
@@ -402,7 +454,7 @@ export function McpSetupGuide({ endpointUrl }: McpSetupGuideProps) {
                 })}
               </div>
 
-              {/* Variant selector (OAuth / API Key) */}
+              {/* Variant selector (OAuth / API key) */}
               {client.variants && (
                 <div className="flex gap-1">
                   {client.variants.map((v) => (
@@ -411,86 +463,106 @@ export function McpSetupGuide({ endpointUrl }: McpSetupGuideProps) {
                       type="button"
                       onClick={() => setSelectedVariant(v.id)}
                       className={cn(
-                        'px-2 py-0.5 rounded text-[10px] font-medium transition-colors',
+                        'px-2 py-0.5 rounded text-xs font-medium transition-colors',
                         selectedVariant === v.id
                           ? 'bg-foreground/10 text-foreground'
                           : 'text-muted-foreground hover:text-foreground'
                       )}
                     >
-                      {v.label}
+                      {intl.formatMessage(v.label)}
                     </button>
                   ))}
                 </div>
               )}
 
+              {/* Code panel, then its caption */}
+              <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border">
+                {/* File tab header */}
+                <div
+                  className="flex items-center justify-between shrink-0 px-1"
+                  style={{ backgroundColor: '#252526' }}
+                >
+                  <div className="flex items-center">
+                    <span className="px-3 py-2 text-[11px] font-mono text-white/90 border-b-2 border-primary">
+                      {client.filename}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="flex items-center gap-1 px-2.5 py-1.5 me-1 rounded text-[11px] text-white/40 hover:text-white/70 transition-colors"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <CheckIcon className="h-3 w-3 text-success" />
+                        <span className="text-success">
+                          <FormattedMessage
+                            id="admin.settings.developers.mcpGuide.copied"
+                            defaultMessage="Copied"
+                          />
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardDocumentIcon className="h-3 w-3" />
+                        <span>
+                          <FormattedMessage
+                            id="admin.settings.developers.mcpGuide.copy"
+                            defaultMessage="Copy"
+                          />
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Syntax-highlighted code */}
+                <div className="flex-1 overflow-auto">
+                  <HighlightedCode code={codeOutput} lang="js" />
+                </div>
+              </div>
+
               {/* Client note */}
-              <p className="text-[11px] text-muted-foreground">{client.note}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {intl.formatMessage(client.note, NOTE_VALUES)}
+              </p>
             </div>
           </div>
 
           {/* Tools summary */}
-          <div className="p-5 space-y-2">
+          <div className="p-4 sm:p-6 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-foreground">
-                {MCP_TOOLS.length} tools available
+                <FormattedMessage
+                  id="admin.settings.developers.mcpGuide.toolsAvailable"
+                  defaultMessage="{count, plural, one {# tool available} other {# tools available}}"
+                  values={{ count: MCP_TOOL_NAMES.length }}
+                />
               </span>
               <a
                 href="https://www.quackback.io/docs/mcp/reference"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                className={`${INLINE_LINK} inline-flex items-center gap-1 text-[11px]`}
               >
-                Reference
+                <FormattedMessage
+                  id="admin.settings.developers.mcpGuide.reference"
+                  defaultMessage="Reference"
+                />
+                <NewTabHint />
                 <ArrowTopRightOnSquareIcon className="h-3 w-3" />
               </a>
             </div>
             <div className="flex flex-wrap gap-1">
-              {MCP_TOOLS.map((tool) => (
+              {MCP_TOOL_NAMES.map((tool) => (
                 <span
                   key={tool}
-                  className="text-[10px] font-mono bg-muted/50 text-muted-foreground px-1.5 py-0.5 rounded"
+                  className="text-xs font-mono bg-muted/50 text-muted-foreground px-1.5 py-0.5 rounded"
                 >
                   {tool}
                 </span>
               ))}
             </div>
-          </div>
-        </div>
-
-        {/* ─── Right: Code Panel ─── */}
-        <div className="flex flex-col">
-          {/* File tab header */}
-          <div
-            className="flex items-center justify-between shrink-0 px-1"
-            style={{ backgroundColor: '#252526' }}
-          >
-            <div className="flex items-center">
-              <span className="px-3 py-2 text-[11px] font-mono text-white/90 border-b-2 border-primary">
-                {client.filename}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="flex items-center gap-1 px-2.5 py-1.5 mr-1 rounded text-[11px] text-white/40 hover:text-white/70 transition-colors"
-            >
-              {copiedCode ? (
-                <>
-                  <CheckIcon className="h-3 w-3 text-green-400" />
-                  <span className="text-green-400">Copied</span>
-                </>
-              ) : (
-                <>
-                  <ClipboardDocumentIcon className="h-3 w-3" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Syntax-highlighted code */}
-          <div className="flex-1 overflow-auto">
-            <HighlightedCode code={codeOutput} lang="js" />
           </div>
         </div>
       </div>

@@ -1,9 +1,26 @@
+import { createId, toUuid } from '@quackback/ids'
 import { useCallback, useRef, useState } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
 import { useWidgetAuth } from './widget-auth-provider'
 import { RichTextEditor } from '@/components/ui/rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-features'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { shownName } from '@/lib/shared/greeting-name'
+import { errorText } from '@/lib/client/error-text'
+import { Written } from '@/components/shared/written'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  lazyTray,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
+
+// The tray loads once a file is picked.
+const LazyWidgetOwnerAttachmentsField = lazyTray(
+  () => import('./widget-owner-attachments-field'),
+  'WidgetOwnerAttachmentsField'
+)
 
 interface WidgetUser {
   id: string
@@ -12,70 +29,98 @@ interface WidgetUser {
   avatarUrl: string | null
 }
 
+// The refusal a blocked person gets (person-blocked.ts), matched by its code.
+// Kept local so this file loads no extra module.
+const isBlockedRefusal = (err: unknown): boolean =>
+  (err as { code?: unknown } | null)?.code === 'BLOCKED'
+// A private portal's refusal of a visitor it does not let in
+// (portal-access-refusal.ts), matched by its code.
+const isPortalAccessRefusal = (err: unknown): boolean =>
+  (err as { code?: unknown } | null)?.code === 'PORTAL_ACCESS_REQUIRED'
+
 interface WidgetCommentFormProps {
   isIdentified: boolean
   user: WidgetUser | null
-  onSubmit: (content: string, contentJson: TiptapContent | null) => Promise<void>
-  identifyWithEmail: (email: string, name?: string) => Promise<boolean>
+  onSubmit: (
+    content: string,
+    contentJson: TiptapContent | null,
+    attachments: Array<{ fileId: string }> | undefined,
+    attemptId: string
+  ) => Promise<void>
+  onImageUpload?: (file: File) => Promise<string>
 }
 
+/**
+ * Comment composer. Anonymous visitors post with a lazily-minted anonymous
+ * session — there is no inline email capture; verified identity comes only
+ * from host-app SSO identify (see GH issue #300).
+ */
 export function WidgetCommentForm({
   isIdentified,
   user,
   onSubmit,
-  identifyWithEmail,
+  onImageUpload,
 }: WidgetCommentFormProps) {
   const intl = useIntl()
+  const attemptId = useRef<string | undefined>(undefined)
   const { ensureSessionThen } = useWidgetAuth()
   const [commentText, setCommentText] = useState('')
-  const [email, setEmail] = useState('')
-  const [name, setName] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editorJsonRef = useRef<TiptapContent | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
-  const canSubmit = isIdentified
-    ? commentText.trim().length > 0
-    : commentText.trim().length > 0 && email.trim().length > 0
+  // Only an identified visitor attaches files, never an anonymous one.
+  const attach = useAttachFiles()
+  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit && !mediaPending
 
   const handleSubmit = useCallback(async () => {
     const content = commentText.trim()
-    if (!content || isSubmitting) return
+    if (!content || isSubmitting || attach.holdSubmit || mediaPending) return
 
     setIsSubmitting(true)
     setError(null)
+    attach.setRefusal(null)
 
     try {
-      if (!isIdentified) {
-        const trimmedEmail = email.trim()
-        if (!trimmedEmail) return
-        const success = await identifyWithEmail(trimmedEmail, name.trim() || undefined)
-        if (!success) {
-          setError(
-            intl.formatMessage({
-              id: 'widget.commentForm.errorEmail',
-              defaultMessage: 'Could not verify email. Please try again.',
-            })
-          )
-          return
-        }
-      }
-
       await ensureSessionThen(async () => {
-        await onSubmit(content, editorJsonRef.current)
+        await onSubmit(
+          content,
+          editorJsonRef.current,
+          isIdentified && attach.attachments?.length ? attach.attachments : undefined,
+          (attemptId.current ??= toUuid(createId('post_comment')))
+        )
+        attemptId.current = undefined
+        attach.reset()
         setCommentText('')
         editorJsonRef.current = null
         setEditorResetKey((k) => k + 1)
       })
     } catch (err) {
+      const refusal = attachmentRefusalCodeOf(err)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       setError(
-        err instanceof Error
-          ? err.message
-          : intl.formatMessage({
-              id: 'widget.commentForm.errorPost',
-              defaultMessage: 'Could not post comment. Please try again.',
+        isBlockedRefusal(err)
+          ? intl.formatMessage({
+              id: 'widget.blocked',
+              defaultMessage: "You can't post, vote or comment here.",
             })
+          : isPortalAccessRefusal(err)
+            ? intl.formatMessage({
+                id: 'widget.postDetail.commentNoAccess',
+                defaultMessage: "You don't have access to comment on this board",
+              })
+            : errorText(
+                err,
+                intl.formatMessage({
+                  id: 'widget.commentForm.errorPost',
+                  defaultMessage: 'Could not post comment. Please try again.',
+                })
+              )
       )
     } finally {
       setIsSubmitting(false)
@@ -83,13 +128,12 @@ export function WidgetCommentForm({
   }, [
     commentText,
     isSubmitting,
-    isIdentified,
-    email,
-    name,
-    identifyWithEmail,
+    mediaPending,
     ensureSessionThen,
     onSubmit,
     intl,
+    attach,
+    isIdentified,
   ])
 
   return (
@@ -107,82 +151,66 @@ export function WidgetCommentForm({
         <RichTextEditor
           key={editorResetKey}
           value={commentText}
+          className="typed-field"
           borderless
           minHeight="52px"
           features={COMMENT_EDITOR_FEATURES}
+          onImageUpload={onImageUpload}
+          onVideoUpload={onImageUpload}
+          onMediaPendingChange={setMediaPending}
           disabled={isSubmitting}
           placeholder={intl.formatMessage({
             id: 'widget.commentForm.placeholder',
             defaultMessage: 'Write a comment...',
           })}
-          onChange={(json, _html, markdown) => {
-            editorJsonRef.current = json as TiptapContent
-            setCommentText(markdown ?? '')
+          onDocumentChange={(document) => {
+            editorJsonRef.current = document.json() as TiptapContent
+            setCommentText(document.markdown())
           }}
         />
       </div>
 
-      {!isIdentified ? (
-        <div className="flex items-center gap-1.5 mt-1.5">
-          <input
-            type="email"
-            required
-            placeholder={intl.formatMessage({
-              id: 'widget.commentForm.emailPlaceholder',
-              defaultMessage: 'Email',
-            })}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="flex-1 min-w-0 bg-background rounded-md border border-border/50 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-primary/30 focus:border-primary/50 transition-colors"
-          />
-          <input
-            type="text"
-            placeholder={intl.formatMessage({
-              id: 'widget.commentForm.namePlaceholder',
-              defaultMessage: 'Name (optional)',
-            })}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-28 bg-background rounded-md border border-border/50 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-primary/30 focus:border-primary/50 transition-colors"
-          />
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting || !canSubmit}
-            className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
-          >
-            {isSubmitting ? (
-              '...'
-            ) : (
-              <FormattedMessage id="widget.commentForm.post" defaultMessage="Post" />
-            )}
-          </button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 mt-1.5">
-          <p className="text-[10px] text-muted-foreground/50 flex-1">
+      {isIdentified && (
+        <AttachFilesField
+          control={attach}
+          Field={LazyWidgetOwnerAttachmentsField}
+          className="mt-1.5"
+        />
+      )}
+
+      <div className="flex items-center gap-2 mt-1.5">
+        <p className="text-xs text-muted-foreground/50 flex-1">
+          {isIdentified ? (
             <FormattedMessage
               id="widget.commentForm.postingAs"
               defaultMessage="Posting as {name}"
-              values={{ name: user?.name || user?.email }}
+              values={{ name: <Written>{shownName(user?.name, user?.email)}</Written> }}
             />
-          </p>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting || !canSubmit}
-            className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
-          >
-            {isSubmitting ? (
-              '...'
-            ) : (
-              <FormattedMessage id="widget.commentForm.post" defaultMessage="Post" />
-            )}
-          </button>
-        </div>
-      )}
+          ) : (
+            <FormattedMessage
+              id="widget.commentForm.postingAnonymously"
+              defaultMessage="Posting anonymously"
+            />
+          )}
+        </p>
+        {isIdentified && (
+          <AttachFilesButton control={attach} disabled={isSubmitting} className="size-7" />
+        )}
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={isSubmitting || !canSubmit}
+          className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+        >
+          {isSubmitting ? (
+            '...'
+          ) : (
+            <FormattedMessage id="widget.commentForm.post" defaultMessage="Post" />
+          )}
+        </button>
+      </div>
 
-      {error && <p className="text-[10px] text-destructive mt-1">{error}</p>}
+      {error && <p className="text-xs text-destructive mt-1">{error}</p>}
     </div>
   )
 }

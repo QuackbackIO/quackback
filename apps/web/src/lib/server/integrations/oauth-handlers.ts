@@ -6,11 +6,10 @@
  * leaking into the client bundle via TanStack Router's routeTree.
  */
 
-import type { PrincipalId, UserId } from '@quackback/ids'
+import type { PrincipalId } from '@quackback/ids'
 import { getIntegration } from '.'
 import { verifyOAuthState } from '@/lib/server/auth/oauth-state'
-import { auth } from '@/lib/server/auth'
-import { db, principal, eq } from '@/lib/server/db'
+import { checkCallbackSession } from '@/lib/server/auth/callback-session'
 import {
   STATE_EXPIRY_MS,
   isSecureRequest,
@@ -20,15 +19,50 @@ import {
   redirectResponse,
   clearCookie,
   createCookie,
-  isValidTenantDomain,
+  isValidWorkspaceDomain,
 } from './oauth'
 import { logger } from '@/lib/server/logger'
+import { assertTierFeature } from '@/lib/server/domains/settings/tier-enforce'
+import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
+import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
+import { readTextBodyOr413 } from '@/lib/server/utils/read-body'
+import { oauthFragmentBridge } from './oauth-fragment'
+import { isSameOriginFormPost } from '@/lib/server/http/same-origin-form'
 
 const log = logger.child({ component: 'oauth' })
 
 const FALLBACK_URL = 'https://quackback.io'
 
+/**
+ * The support channel's GitHub page connects through the same OAuth flow. It
+ * is a channel, not an integration, and is not gated by the `integrations`
+ * plan feature.
+ */
+const CHANNEL_GITHUB_PATH = '/admin/settings/channels/github'
+
+/**
+ * The refusal when the plan does not include integrations, or null when it
+ * does. It names the plan when plan billing sets it, and this workspace
+ * otherwise.
+ */
+async function integrationsPlanRefusal(): Promise<TierLimitError | null> {
+  try {
+    await assertTierFeature('integrations', 'Integrations')
+    return null
+  } catch (err) {
+    if (!(err instanceof TierLimitError)) throw err
+    const { plan } = await getCloudConfig()
+    const where = plan ? `in the ${PLAN_CATALOGUE[plan].name} plan` : 'for this workspace'
+    return new TierLimitError({
+      limit: err.limit,
+      message: `Integrations are not included ${where}.`,
+    })
+  }
+}
+
 interface OAuthState {
+  delegated?: boolean
   type: string
   workspaceId: string
   returnDomain: string
@@ -37,6 +71,8 @@ interface OAuthState {
   ts: number
   /** Pre-auth fields collected before OAuth (e.g. Zendesk subdomain) */
   preAuthFields?: Record<string, string>
+  /** Allowlisted path to return to after connect (GitHub channel page). */
+  returnPath?: string
 }
 
 function buildSettingsUrl(
@@ -77,6 +113,11 @@ export async function handleOAuthConnect(
 
   if (Date.now() - stateData.ts > STATE_EXPIRY_MS) {
     return Response.json({ error: 'State expired' }, { status: 400 })
+  }
+
+  if (stateData.returnPath !== CHANNEL_GITHUB_PATH) {
+    const refusal = await integrationsPlanRefusal()
+    if (refusal) return Response.json(refusal.toResponseBody(), { status: refusal.statusCode })
   }
 
   // Fetch platform credentials from DB
@@ -122,11 +163,24 @@ export async function handleOAuthCallback(
   }
 
   const settingsPath = definition.catalog.settingsPath
-  const errorUrl = (base: string, reason: string) =>
-    buildSettingsUrl(base, settingsPath, integrationType, 'error', reason)
+  const errorUrl = (base: string, reason: string, path = settingsPath) =>
+    `${buildSettingsUrl(base, path, integrationType, 'error', reason)}#`
 
   const url = new URL(request.url)
-  const code = url.searchParams.get('code')
+  const fragment = definition.oauth.callbackMode === 'fragment'
+  let code = fragment ? null : url.searchParams.get('code')
+  if (request.method === 'POST') {
+    if (!fragment) return new Response(null, { status: 405 })
+    if (!isSameOriginFormPost(request)) return new Response(null, { status: 403 })
+    const body = await readTextBodyOr413(request, 16_384)
+    if (body instanceof Response) return body
+    try {
+      const data = JSON.parse(body)
+      code = typeof data.token === 'string' && data.token.length > 0 ? data.token : null
+    } catch {
+      return new Response(null, { status: 400 })
+    }
+  }
   const state = url.searchParams.get('state')
   const errorParam = definition.oauth.errorParam ?? 'error'
   const providerError = url.searchParams.get(errorParam)
@@ -141,41 +195,42 @@ export async function handleOAuthCallback(
   }
 
   const { returnDomain, principalId } = stateData
-  const tenantUrl = `https://${returnDomain}`
+  const workspaceUrl = `https://${returnDomain}`
+  const returnPath =
+    stateData.returnPath === CHANNEL_GITHUB_PATH ? stateData.returnPath : settingsPath
+  const fail = (reason: string) => errorUrl(workspaceUrl, reason, returnPath)
 
-  if (!isValidTenantDomain(returnDomain)) {
-    return redirectResponse(errorUrl(FALLBACK_URL, 'invalid_tenant'))
+  if (!isValidWorkspaceDomain(returnDomain)) {
+    return redirectResponse(errorUrl(FALLBACK_URL, 'invalid_workspace'))
+  }
+
+  if (returnPath !== CHANNEL_GITHUB_PATH && (await integrationsPlanRefusal())) {
+    return redirectResponse(fail('plan_required'))
   }
 
   if (providerError) {
-    return redirectResponse(errorUrl(tenantUrl, `${integrationType}_denied`))
+    return redirectResponse(fail(`${integrationType}_denied`))
   }
 
-  if (!code) {
-    return redirectResponse(errorUrl(tenantUrl, 'invalid_request'))
+  if (!code && !(fragment && request.method === 'GET')) {
+    return redirectResponse(fail('invalid_request'))
   }
 
   const cookieName = getStateCookieName(integrationType, request)
   const cookies = parseCookies(request.headers.get('cookie') || '')
   if (cookies[cookieName] !== state) {
-    return redirectResponse(errorUrl(tenantUrl, 'state_mismatch'))
+    return redirectResponse(fail('state_mismatch'))
   }
 
   // Verify the current session matches the member who initiated the flow
-  try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session?.user) {
-      return redirectResponse(errorUrl(tenantUrl, 'auth_required'))
-    }
-    const principalRecord = await db.query.principal.findFirst({
-      where: eq(principal.userId, session.user.id as UserId),
-    })
-    if (!principalRecord || (principalRecord.id as PrincipalId) !== principalId) {
-      return redirectResponse(errorUrl(tenantUrl, 'session_mismatch'))
-    }
-  } catch {
-    return redirectResponse(errorUrl(tenantUrl, 'auth_required'))
-  }
+  const session = await checkCallbackSession(request.headers, principalId)
+  if (session !== 'ok') return redirectResponse(fail(session))
+
+  if (fragment && request.method === 'GET') return oauthFragmentBridge()
+
+  const { claimIntegrationApproval } = await import('./oauth-grant')
+  const approval = await claimIntegrationApproval(stateData, integrationType).catch(() => null)
+  if (!approval) return redirectResponse(fail('auth_required'))
 
   // Fetch platform credentials from DB for exchange
   let credentials: Record<string, string> | undefined
@@ -184,7 +239,7 @@ export async function handleOAuthCallback(
       await import('@/lib/server/domains/platform-credentials/platform-credential.service')
     const creds = await getPlatformCredentials(integrationType)
     if (!creds) {
-      return redirectResponse(errorUrl(tenantUrl, 'credentials_not_configured'))
+      return redirectResponse(fail('credentials_not_configured'))
     }
     credentials = creds
   }
@@ -193,7 +248,7 @@ export async function handleOAuthCallback(
   try {
     const callbackUri = buildCallbackUri(integrationType, request)
     const exchangeResult = await definition.oauth.exchangeCode(
-      code,
+      code!,
       callbackUri,
       stateData.preAuthFields,
       credentials
@@ -201,9 +256,18 @@ export async function handleOAuthCallback(
     accessToken = exchangeResult.accessToken
 
     const { saveIntegration } = await import('./save')
-    await saveIntegration(integrationType, { principalId, ...exchangeResult })
+    // Verify once more after the provider request. Failure also enters
+    // the existing token cleanup path.
+    if (!(await approval.stillPermitted())) throw new Error('Integration permission changed')
+    await saveIntegration(integrationType, {
+      ...exchangeResult,
+      principalId,
+      ...(approval.expectedInstallation !== undefined
+        ? { expectedInstallation: approval.expectedInstallation }
+        : {}),
+    })
 
-    const successUrl = buildSettingsUrl(tenantUrl, settingsPath, integrationType, 'connected')
+    const successUrl = buildSettingsUrl(workspaceUrl, returnPath, integrationType, 'connected')
     return redirectResponse(successUrl, [clearCookie(cookieName, isSecureRequest(request))])
   } catch (err) {
     log.error({ err, integration_type: integrationType }, 'oauth exchange/save failed')
@@ -220,6 +284,13 @@ export async function handleOAuthCallback(
       }
     }
 
-    return redirectResponse(errorUrl(tenantUrl, 'exchange_failed'))
+    const { InstallBoundElsewhereError } = await import('./install-registry')
+    return redirectResponse(
+      fail(
+        err instanceof InstallBoundElsewhereError
+          ? 'already_connected_elsewhere'
+          : 'exchange_failed'
+      )
+    )
   }
 }

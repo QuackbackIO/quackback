@@ -14,6 +14,7 @@ import {
   and,
   desc,
   isNull,
+  isNotNull,
   sql,
   inAppNotifications,
   posts,
@@ -23,7 +24,13 @@ import {
 import type { NotificationId, PrincipalId } from '@quackback/ids'
 import { createId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
-import { ANONYMOUS_ACTOR, boardViewFilter, canViewPost, type Actor } from '@/lib/server/policy'
+import { ANONYMOUS_ACTOR, canViewPost, type Actor } from '@/lib/server/policy'
+import {
+  visiblePostJoin,
+  visibleBoardJoin,
+  openableBell,
+  type NotificationSources,
+} from './notification-audience'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'notifications' })
@@ -119,6 +126,7 @@ export async function getNotificationsForMember(
   // with a neutral placeholder.
   const rows = await db
     .select({
+      visible: openableBell(actor),
       id: inAppNotifications.id,
       principalId: inAppNotifications.principalId,
       type: inAppNotifications.type,
@@ -137,29 +145,23 @@ export async function getNotificationsForMember(
       boardAccess: boards.access,
     })
     .from(inAppNotifications)
-    .leftJoin(posts, and(eq(inAppNotifications.postId, posts.id), isNull(posts.deletedAt)))
-    .leftJoin(
-      boards,
-      and(eq(posts.boardId, boards.id), isNull(boards.deletedAt), boardViewFilter(actor))
-    )
+    .leftJoin(posts, visiblePostJoin(actor))
+    .leftJoin(boards, visibleBoardJoin(actor))
     .where(where)
-    .orderBy(desc(inAppNotifications.createdAt))
+    .orderBy(desc(inAppNotifications.createdAt), desc(inAppNotifications.id))
     .limit(limit)
     .offset(offset)
 
-  // Count total (for pagination)
-  const totalResult = await db
-    .select({ count: sql<number>`count(*)::int`.as('count') })
-    .from(inAppNotifications)
-    .where(where)
+  // Total (for pagination) and unread counts are independent of each other and
+  // of the list query above, so fire them in parallel rather than serially.
+  const [totalResult, unreadCount] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int`.as('count') })
+      .from(inAppNotifications)
+      .where(where),
+    getUnreadCount(principalId, actor),
+  ])
   const total = totalResult[0]?.count ?? 0
-
-  // Count unread
-  const unreadResult = await db
-    .select({ count: sql<number>`count(*)::int`.as('count') })
-    .from(inAppNotifications)
-    .where(and(baseWhere, isNull(inAppNotifications.readAt)))
-  const unreadCount = unreadResult[0]?.count ?? 0
 
   const notifications: NotificationWithPost[] = rows.map((row) => {
     // Three ways a postId-bearing notification can be denied:
@@ -173,7 +175,7 @@ export async function getNotificationsForMember(
     // Any of those redact title/body/metadata to a neutral placeholder
     // so the row stays in the feed without disclosing post text or
     // comment preview embedded at notification creation time.
-    let denied = false
+    let denied = !row.visible
     if (row.postId !== null) {
       if (!row.postTitle || !row.boardSlug || !row.boardAccess) {
         // The post was deleted, the board was deleted, or the
@@ -197,8 +199,8 @@ export async function getNotificationsForMember(
       type: row.type as NotificationType,
       title: denied ? 'Notification' : row.title,
       body: denied ? 'This activity is no longer visible to you.' : row.body,
-      postId: row.postId,
-      commentId: row.commentId,
+      postId: denied ? null : row.postId,
+      commentId: denied ? null : row.commentId,
       metadata: denied ? null : (row.metadata as Record<string, unknown> | null),
       readAt: row.readAt,
       archivedAt: row.archivedAt,
@@ -223,17 +225,27 @@ export async function getNotificationsForMember(
 }
 
 /**
- * Get unread notification count for a member (optimized for badge display)
+ * Get unread notification count for a member (optimized for badge display).
+ * Counts only bells the list would show unredacted to `actor`, so a bell about
+ * a deleted or hidden post never holds the badge up. The actor is required: an
+ * anonymous default would leave out bells on boards the reader can see.
  */
-export async function getUnreadCount(principalId: PrincipalId): Promise<number> {
+export async function getUnreadCount(
+  principalId: PrincipalId,
+  actor: Actor,
+  sources?: NotificationSources
+): Promise<number> {
   const result = await db
     .select({ count: sql<number>`count(*)::int`.as('count') })
     .from(inAppNotifications)
+    .leftJoin(posts, visiblePostJoin(actor))
+    .leftJoin(boards, visibleBoardJoin(actor))
     .where(
       and(
         eq(inAppNotifications.principalId, principalId),
         isNull(inAppNotifications.archivedAt),
-        isNull(inAppNotifications.readAt)
+        isNull(inAppNotifications.readAt),
+        openableBell(actor, sources)
       )
     )
 
@@ -251,7 +263,7 @@ export async function markAsRead(
     { principal_id: principalId, notification_id: notificationId },
     'mark notification as read'
   )
-  // Verify ownership and update in single query
+  // Verify domain and update in single query
   const result = await db
     .update(inAppNotifications)
     .set({ readAt: new Date() })
@@ -292,10 +304,7 @@ export async function archiveNotification(
   principalId: PrincipalId,
   notificationId: NotificationId
 ): Promise<void> {
-  log.debug(
-    { principal_id: principalId, notification_id: notificationId },
-    'archive notification'
-  )
+  log.debug({ principal_id: principalId, notification_id: notificationId }, 'archive notification')
   const existing = await db.query.inAppNotifications.findFirst({
     where: and(
       eq(inAppNotifications.id, notificationId),
@@ -314,14 +323,23 @@ export async function archiveNotification(
 }
 
 /**
- * Archive all notifications for a member
+ * Archive all notifications for a member. Pass `{ onlyRead: true }` to
+ * archive just the read ones, leaving unread notifications in place.
  */
-export async function archiveAllNotifications(principalId: PrincipalId): Promise<void> {
-  log.debug({ principal_id: principalId }, 'archive all notifications')
+export async function archiveAllNotifications(
+  principalId: PrincipalId,
+  options: { onlyRead?: boolean } = {}
+): Promise<void> {
+  const { onlyRead = false } = options
+  log.debug({ principal_id: principalId, only_read: onlyRead }, 'archive all notifications')
   await db
     .update(inAppNotifications)
     .set({ archivedAt: new Date() })
     .where(
-      and(eq(inAppNotifications.principalId, principalId), isNull(inAppNotifications.archivedAt))
+      and(
+        eq(inAppNotifications.principalId, principalId),
+        isNull(inAppNotifications.archivedAt),
+        onlyRead ? isNotNull(inAppNotifications.readAt) : undefined
+      )
     )
 }

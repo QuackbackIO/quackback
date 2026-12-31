@@ -34,6 +34,9 @@ interface UsePostVoteOptions {
    * lands correctly and the optimistic update reflects immediately).
    */
   getAuthHeaders?: () => Record<string, string>
+  /** Called after a refused vote is rolled back, so the caller can say why. */
+  onVoteConfirmed?: () => void
+  onError?: (error: Error) => void
 }
 
 interface UsePostVoteReturn {
@@ -59,6 +62,8 @@ export function usePostVote({
   voteCount,
   enabled = true,
   getAuthHeaders,
+  onVoteConfirmed,
+  onError,
 }: UsePostVoteOptions): UsePostVoteReturn {
   const queryClient = useQueryClient()
 
@@ -101,14 +106,16 @@ export function usePostVote({
     )
 
     voteMutation.mutate(postId, {
-      onError: () => {
+      onError: (error) => {
         // Revert on error
         queryClient.setQueryData<number>(
           voteCountKeys.byPost(postId),
           (old) => (old ?? voteCount) + (newVoted ? -1 : 1)
         )
+        onError?.(error)
       },
       onSuccess: (data) => {
+        if (data.voted) onVoteConfirmed?.()
         // Sync with server truth
         queryClient.setQueryData<number>(voteCountKeys.byPost(postId), data.voteCount)
       },

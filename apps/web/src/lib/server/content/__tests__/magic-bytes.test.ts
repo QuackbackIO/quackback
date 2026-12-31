@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { sniffImageMime, ALLOWED_REHOST_MIMES, canonicalizeImageMime } from '../magic-bytes'
+import {
+  sniffImageMime,
+  sniffVideoMime,
+  canonicalizeVideoMime,
+  ALLOWED_REHOST_MIMES,
+  canonicalizeImageMime,
+} from '../magic-bytes'
 
 const bytes = (...values: number[]) => Buffer.from(values)
 
@@ -66,6 +72,34 @@ describe('sniffImageMime', () => {
   })
 })
 
+describe('sniffVideoMime', () => {
+  it('detects MP4 from an ISO media ftyp box', () => {
+    expect(sniffVideoMime(Buffer.from('\0\0\0\x18ftypmp42\0\0\0\0', 'binary'))).toBe('video/mp4')
+  })
+
+  it('detects WebM from the EBML header', () => {
+    expect(sniffVideoMime(bytes(0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0))).toBe('video/webm')
+  })
+
+  it('detects a QuickTime MOV container as ISO media', () => {
+    expect(sniffVideoMime(Buffer.from('\0\0\0\x18ftypqt  \0\0\0\0', 'binary'))).toBe('video/mp4')
+    expect(canonicalizeVideoMime('video/quicktime')).toBe('video/mp4')
+  })
+
+  it('accepts M4V MIME aliases as MP4-family containers', () => {
+    expect(canonicalizeVideoMime('video/x-m4v')).toBe('video/mp4')
+    expect(canonicalizeVideoMime('video/m4v')).toBe('video/mp4')
+  })
+
+  it('does not misclassify AVIF as MP4', () => {
+    expect(sniffVideoMime(Buffer.from('\0\0\0\x18ftypavif\0\0\0\0', 'binary'))).toBeNull()
+  })
+
+  it('does not misclassify HEIC as MP4', () => {
+    expect(sniffVideoMime(Buffer.from('\0\0\0\x18ftypheic\0\0\0\0', 'binary'))).toBeNull()
+  })
+})
+
 describe('ALLOWED_REHOST_MIMES', () => {
   it('contains the six image formats we rehost', () => {
     expect(ALLOWED_REHOST_MIMES).toEqual(
@@ -84,5 +118,23 @@ describe('canonicalizeImageMime', () => {
   it('leaves non-alias MIMEs untouched', () => {
     expect(canonicalizeImageMime('image/png')).toBe('image/png')
     expect(canonicalizeImageMime('image/x-icon')).toBe('image/x-icon')
+  })
+})
+
+describe('sniffFontFormat', () => {
+  it('reads woff2, woff, otf and ttf signatures', async () => {
+    const { sniffFontFormat } = await import('../magic-bytes')
+    expect(sniffFontFormat(bytes(0x77, 0x4f, 0x46, 0x32, 0, 0))).toBe('woff2')
+    expect(sniffFontFormat(bytes(0x77, 0x4f, 0x46, 0x46, 0, 0))).toBe('woff')
+    expect(sniffFontFormat(bytes(0x4f, 0x54, 0x54, 0x4f, 0, 0))).toBe('otf')
+    expect(sniffFontFormat(bytes(0x00, 0x01, 0x00, 0x00, 0, 0))).toBe('ttf')
+    expect(sniffFontFormat(bytes(0x74, 0x72, 0x75, 0x65, 0, 0))).toBe('ttf')
+  })
+
+  it('returns null for anything else', async () => {
+    const { sniffFontFormat } = await import('../magic-bytes')
+    expect(sniffFontFormat(Buffer.from('<html><script>'))).toBeNull()
+    expect(sniffFontFormat(bytes(0x89, 0x50, 0x4e, 0x47))).toBeNull()
+    expect(sniffFontFormat(new Uint8Array())).toBeNull()
   })
 })

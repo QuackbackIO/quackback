@@ -78,6 +78,8 @@ vi.mock('@/lib/server/db', () => ({
         where: () => ({
           orderBy: () => Promise.resolve([]),
         }),
+        // The redirect-style read of `settings`: no settings row.
+        limit: () => Promise.resolve([]),
       }),
     })),
     transaction: async (fn: (tx: object) => Promise<unknown>) => {
@@ -85,8 +87,13 @@ vi.mock('@/lib/server/db', () => ({
       const tx = {
         select: () => ({
           from: () => ({
-            // Returns whatever txSelectResult holds at call time.
-            where: () => Promise.resolve(hoisted.txSelectResult),
+            // Returns whatever txSelectResult holds at call time, locked or not.
+            where: () =>
+              Object.assign(Promise.resolve(hoisted.txSelectResult), {
+                for: () => Promise.resolve(hoisted.txSelectResult),
+              }),
+            // The redirect-style write locks `settings`: no settings row.
+            limit: () => ({ for: () => Promise.resolve([]) }),
           }),
         }),
         update: () => ({
@@ -114,7 +121,7 @@ vi.mock('@/lib/server/db', () => ({
                   authorizationUrl: null,
                   tokenUrl: null,
                   userInfoUrl: null,
-                  attributeMapping: null,
+                  claimMapping: null,
                 },
               ]),
           }),
@@ -124,6 +131,7 @@ vi.mock('@/lib/server/db', () => ({
     },
   },
   identityProvider: {},
+  settings: {},
   ssoVerifiedDomain: {},
   eq: vi.fn(),
 }))
@@ -134,11 +142,16 @@ vi.mock('@/lib/server/db', () => ({
 
 import { upsertIdentityProvider } from '../identity-providers.service'
 
+/** The identity-provider callers ask for the e2e OIDC fake allowance (gated in the guard). */
+const IDP_GUARD = { allowE2eOidcFake: true }
+
 // ---------------------------------------------------------------------------
 // Shared fixtures
 // ---------------------------------------------------------------------------
 
 const BASE_INPUT = {
+  // Grant policy is covered by identity-provider-role-grants.db.test.ts
+  checkRoleGrants: async () => ({ adminTierRoleIds: new Set<string>() }),
   registrationId: 'oidc_x',
   label: 'Acme IdP',
   clientId: 'client-abc',
@@ -156,10 +169,12 @@ const EXISTING_ROW = {
   userInfoUrl: null,
   clientId: 'client-abc',
   scopes: null,
+  prompt: null,
+  tokenEndpointAuthMethod: null,
   enabled: false,
   autoCreateUsers: true,
   autoProvisionRole: null,
-  attributeMapping: null,
+  claimMapping: null,
   showButton: false,
   detailsChangedAt: null,
   lastSuccessfulTestAt: null,
@@ -222,7 +237,7 @@ describe('upsertIdentityProvider — SSRF guard (Fix 5)', () => {
 
     await upsertIdentityProvider(BASE_INPUT)
 
-    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(BASE_INPUT.discoveryUrl)
+    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(BASE_INPUT.discoveryUrl, IDP_GUARD)
     expect(hoisted.mockDbTransaction).toHaveBeenCalledTimes(1)
   })
 
@@ -295,6 +310,81 @@ describe('upsertIdentityProvider — detailsChangedAt restamp (Fix 6)', () => {
     expect(hoisted.capturedSetPatch!.detailsChangedAt).toBeUndefined()
   })
 
+  it('restamps detailsChangedAt when prompt changes', async () => {
+    const before = Date.now()
+    await upsertIdentityProvider({
+      ...BASE_INPUT,
+      id: 'idp_existing' as `idp_${string}`,
+      prompt: 'omit',
+    })
+    expect(hoisted.capturedSetPatch!.detailsChangedAt).toBeInstanceOf(Date)
+    expect((hoisted.capturedSetPatch!.detailsChangedAt as Date).getTime()).toBeGreaterThanOrEqual(
+      before
+    )
+  })
+
+  it('restamps detailsChangedAt when claimMapping.profile changes', async () => {
+    const before = Date.now()
+    await upsertIdentityProvider({
+      ...BASE_INPUT,
+      id: 'idp_existing' as `idp_${string}`,
+      claimMapping: { profile: { allowMissingEmail: true } },
+    })
+    expect(hoisted.capturedSetPatch!.detailsChangedAt).toBeInstanceOf(Date)
+    expect((hoisted.capturedSetPatch!.detailsChangedAt as Date).getTime()).toBeGreaterThanOrEqual(
+      before
+    )
+  })
+
+  it('does NOT restamp detailsChangedAt when only claimMapping.role changes', async () => {
+    await upsertIdentityProvider({
+      ...BASE_INPUT,
+      id: 'idp_existing' as `idp_${string}`,
+      acknowledgeAdminRules: true,
+      claimMapping: {
+        role: { claimPath: 'groups', rules: [{ whenContains: 'admins', role: 'admin' }] },
+      },
+    })
+    expect(hoisted.capturedSetPatch!.detailsChangedAt).toBeUndefined()
+  })
+
+  it('rejects a typed mapping DTO that would drop nested unknown role extras', async () => {
+    hoisted.txSelectResult = [
+      {
+        ...EXISTING_ROW,
+        claimMapping: {
+          role: {
+            claimPath: 'groups',
+            rules: [{ whenContains: 'admins', role: 'admin', note: 'keep' }],
+            custom: 1,
+          },
+        },
+      },
+    ]
+    await expect(
+      upsertIdentityProvider({
+        ...BASE_INPUT,
+        id: 'idp_existing' as `idp_${string}`,
+        acknowledgeAdminRules: true,
+        claimMapping: {
+          role: { claimPath: 'groups', rules: [{ whenContains: 'admins', role: 'admin' }] },
+        },
+      })
+    ).rejects.toMatchObject({ code: 'MAPPING_UNSUPPORTED_STRIPPED' })
+    expect(hoisted.capturedSetPatch).toBeNull()
+  })
+
+  it('does NOT restamp detailsChangedAt when only claimMapping.attributes change', async () => {
+    await upsertIdentityProvider({
+      ...BASE_INPUT,
+      id: 'idp_existing' as `idp_${string}`,
+      claimMapping: {
+        attributes: { map: [{ claimPath: 'dept', attributeKey: 'department' }] },
+      },
+    })
+    expect(hoisted.capturedSetPatch!.detailsChangedAt).toBeUndefined()
+  })
+
   it('does NOT restamp when discoveryUrl is omitted (patch semantics, no change signal)', async () => {
     const { discoveryUrl: _omit, ...inputWithoutUrl } = BASE_INPUT
 
@@ -327,7 +417,7 @@ describe('upsertIdentityProvider — manual endpoint SSRF guard (Fix 7)', () => 
       code: 'INVALID_IDP_CONFIG',
       message: expect.stringMatching(/private or loopback/i),
     })
-    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(TOKEN)
+    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(TOKEN, IDP_GUARD)
   })
 
   it('throws when userInfoUrl resolves to a private/loopback address', async () => {
@@ -341,7 +431,7 @@ describe('upsertIdentityProvider — manual endpoint SSRF guard (Fix 7)', () => 
     await expect(
       upsertIdentityProvider({ ...BASE_INPUT, userInfoUrl: USERINFO })
     ).rejects.toMatchObject({ code: 'INVALID_IDP_CONFIG' })
-    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(USERINFO)
+    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(USERINFO, IDP_GUARD)
   })
 
   it('throws when authorizationUrl resolves to a private/loopback address', async () => {
@@ -355,7 +445,7 @@ describe('upsertIdentityProvider — manual endpoint SSRF guard (Fix 7)', () => 
     await expect(
       upsertIdentityProvider({ ...BASE_INPUT, authorizationUrl: AUTHZ })
     ).rejects.toMatchObject({ code: 'INVALID_IDP_CONFIG' })
-    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(AUTHZ)
+    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith(AUTHZ, IDP_GUARD)
   })
 
   it('still proceeds when all provided endpoints are safe', async () => {
@@ -366,7 +456,7 @@ describe('upsertIdentityProvider — manual endpoint SSRF guard (Fix 7)', () => 
       userInfoUrl: 'https://idp.example/userinfo',
     })
 
-    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith('https://idp.example/token')
+    expect(hoisted.mockCheckUrlSafety).toHaveBeenCalledWith('https://idp.example/token', IDP_GUARD)
     expect(hoisted.mockDbTransaction).toHaveBeenCalledTimes(1)
   })
 })
@@ -465,6 +555,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('allows enabling a manual-endpoint provider (authorization + token, no discovery)', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',
@@ -484,6 +575,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('does not gate a disabled provider with no endpoints', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',

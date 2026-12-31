@@ -8,7 +8,8 @@
  * mental model and should get their own UI rather than be forced through here.
  */
 
-import { useState, useRef, useMemo, useEffect, type ReactNode, type CSSProperties } from 'react'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
+import { useState, useRef, useMemo, useEffect, type ReactNode } from 'react'
 import {
   ArrowPathIcon,
   XMarkIcon,
@@ -18,6 +19,9 @@ import {
   ChevronUpDownIcon,
   CheckIcon,
 } from '@heroicons/react/24/solid'
+import { IntegrationSection } from '../integration-section'
+import { EventSections } from './event-sections'
+import { channelUpdate } from './event-areas'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -40,12 +44,15 @@ import {
 } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/shared/utils'
+import { isBoardScopedEvent } from '@/lib/shared/board-scoped-events'
 import {
   useAddNotificationChannel,
   useUpdateNotificationChannel,
   useRemoveNotificationChannel,
 } from '@/lib/client/mutations'
 import type { EventType } from '@/lib/server/events/types'
+import { errorText } from '@/lib/client/error-text'
+import type { MonitorAlertEventType } from '@/lib/shared/status-monitor-alert'
 
 // ============================================
 // Public types
@@ -54,6 +61,8 @@ import type { EventType } from '@/lib/server/events/types'
 export interface Channel {
   id: string
   name: string
+  /** False when the integration can't post here (e.g. its bot can't see the channel). */
+  canPost?: boolean
 }
 
 export interface NotificationChannel {
@@ -63,10 +72,15 @@ export interface NotificationChannel {
 }
 
 export interface EventConfig {
-  id: EventType
+  /** An event type; a monitor's Down alerts and Up alerts are chosen by their own. */
+  id: EventType | MonitorAlertEventType
   label: string
   shortLabel: string
   description: string
+  /** Column group (e.g. Feedback, Support). When any event has one, the table
+   *  labels its column groups and a new channel starts with nothing picked,
+   *  so different kinds of notice are never mixed by default. */
+  group?: string
 }
 
 export interface Board {
@@ -77,6 +91,7 @@ export interface Board {
 interface NotificationChannelRouterProps<TChannel extends Channel> {
   integrationId: string
   enabled: boolean
+  feedback?: ReactNode
   events: EventConfig[]
   channels: TChannel[]
   notificationChannels: NotificationChannel[]
@@ -94,6 +109,8 @@ interface NotificationChannelRouterProps<TChannel extends Channel> {
 export function NotificationChannelRouter<TChannel extends Channel>(
   props: NotificationChannelRouterProps<TChannel>
 ) {
+  const intl = useIntl()
+  const update = useUpdateNotificationChannel()
   const [addDialogOpen, setAddDialogOpen] = useState(false)
   const existingChannelIds = useMemo(
     () => props.notificationChannels.map((c) => c.channelId),
@@ -101,36 +118,149 @@ export function NotificationChannelRouter<TChannel extends Channel>(
   )
 
   return (
-    <div className="space-y-3">
-      {props.channelError && <p className="text-sm text-destructive">{props.channelError}</p>}
+    <div
+      className="space-y-4"
+      role="region"
+      aria-label={intl.formatMessage({
+        id: 'admin.settings.integrations.notificationChannelRouter.notificationChannelRouting',
+        defaultMessage: 'Notification channel routing',
+      })}
+    >
+      <IntegrationSection
+        area="destination"
+        summary={[
+          intl.formatMessage({
+            id: 'admin.shell.settingsNav.channels',
+            defaultMessage: 'Channels',
+          }),
+          intl.formatNumber(props.notificationChannels.length),
+        ].join(' ')}
+      >
+        {props.channelError && <p className="text-sm text-destructive">{props.channelError}</p>}
 
-      {props.notificationChannels.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border/50 p-8 text-center">
-          <p className="text-sm text-muted-foreground">No notification channels configured yet.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-3 gap-1.5"
-            onClick={() => setAddDialogOpen(true)}
-            disabled={!props.enabled}
-          >
-            <PlusIcon className="h-3.5 w-3.5" />
-            Add your first channel
-          </Button>
-        </div>
-      ) : (
-        <RoutingTable<TChannel>
-          channels={props.notificationChannels}
-          channelInfoList={props.channels}
-          integrationId={props.integrationId}
-          disabled={!props.enabled}
-          boards={props.boards}
-          events={props.events}
-          renderChannelIcon={props.renderChannelIcon}
-          onAddChannel={props.enabled ? () => setAddDialogOpen(true) : undefined}
-        />
+        {props.notificationChannels.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border/50 p-8 text-center">
+            <p className="text-sm text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.noNotificationChannelsConfigured"
+                defaultMessage="No notification channels configured yet."
+              />
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3 gap-1.5"
+              onClick={() => setAddDialogOpen(true)}
+              disabled={!props.enabled}
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.addYourFirstChannel"
+                defaultMessage="Add your first channel"
+              />
+            </Button>
+          </div>
+        ) : (
+          <RoutingTable<TChannel>
+            channels={props.notificationChannels}
+            channelInfoList={props.channels}
+            integrationId={props.integrationId}
+            disabled={!props.enabled || update.isPending}
+            boards={props.boards}
+            renderChannelIcon={props.renderChannelIcon}
+            onAddChannel={props.enabled ? () => setAddDialogOpen(true) : undefined}
+          />
+        )}
+      </IntegrationSection>
+      {update.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorText(
+            update.error,
+            intl.formatMessage({
+              id: 'admin.settings.integrations.channelRouter.saveFailed',
+              defaultMessage: "Couldn't save the change. Try again.",
+            })
+          )}
+        </p>
       )}
+      <EventSections
+        events={props.events}
+        feedback={props.feedback}
+        active={(event) =>
+          props.notificationChannels.some((c) =>
+            c.events.some((e) => e.eventType === event.id && e.enabled)
+          )
+        }
+        renderControl={(event) => (
+          <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+            {props.notificationChannels.map((channel) => {
+              const info = props.channels.find((c) => c.id === channel.channelId)
+              const name = info?.name ?? channel.channelId
+              const checked = channel.events.some(
+                (row) => row.eventType === event.id && row.enabled
+              )
+              return (
+                <button
+                  type="button"
+                  role="checkbox"
+                  key={channel.channelId}
+                  title={
+                    isBoardScopedEvent(event.id)
+                      ? getBoardSummary(intl, channel, props.boards)
+                      : undefined
+                  }
+                  className={cn(
+                    'flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs',
+                    checked ? 'bg-muted font-medium' : 'text-muted-foreground'
+                  )}
 
+                  aria-label={intl.formatMessage(
+                    {
+                      id: 'admin.settings.integrations.channelRouter.eventFor',
+                      defaultMessage: '{event} for #{channel}',
+                    },
+                    { event: event.label, channel: name }
+                  )}
+                  aria-checked={checked}
+                  disabled={!props.enabled || update.isPending}
+
+                  onClick={() => {
+                    update.mutate({
+                      integrationId: props.integrationId,
+                      ...channelUpdate(channel, event.id, !checked),
+                    })
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3.5 shrink-0 rounded border border-input',
+                      checked && 'border-foreground bg-foreground text-background'
+                    )}
+                  >
+                    {checked && <CheckIcon className="size-full" />}
+                  </span>
+                  {props.renderChannelIcon(info)}
+                  <span className="truncate">{name}</span>
+                </button>
+              )
+            })}
+            {!props.notificationChannels.length && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!props.enabled}
+                onClick={() => setAddDialogOpen(true)}
+              >
+                <FormattedMessage
+                  id="admin.settings.integrations.notificationChannelRouter.addChannel"
+                  defaultMessage="Add channel"
+                />
+              </Button>
+            )}
+          </div>
+        )}
+      />
       <AddChannelDialog<TChannel>
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
@@ -151,31 +281,46 @@ export function NotificationChannelRouter<TChannel extends Channel>(
 // Helpers
 // ============================================
 
-function getBoardSummary(channel: NotificationChannel, boards: Board[]): string {
-  if (!channel.boardIds?.length) return 'All boards'
-  if (channel.boardIds.length === 1) {
-    return boards.find((b) => b.id === channel.boardIds![0])?.name ?? '1 board'
+/** Consecutive runs of events sharing a group, or null when nothing is grouped. */
+function eventGroups(events: EventConfig[]): { name: string; events: EventConfig[] }[] | null {
+  if (!events.some((e) => e.group)) return null
+  const groups: { name: string; events: EventConfig[] }[] = []
+  for (const event of events) {
+    const name = event.group ?? ''
+    const last = groups.at(-1)
+    if (last && last.name === name) last.events.push(event)
+    else groups.push({ name, events: [event] })
   }
+  return groups
+}
+
+function getBoardSummary(intl: IntlShape, channel: NotificationChannel, boards: Board[]): string {
+  if (!channel.boardIds?.length) {
+    return intl.formatMessage({
+      id: 'admin.settings.integrations.channelRouter.allBoards',
+      defaultMessage: 'All boards',
+    })
+  }
+  const count = channel.boardIds.length
   const firstName = boards.find((b) => b.id === channel.boardIds![0])?.name
-  if (firstName) return `${firstName} + ${channel.boardIds.length - 1} more`
-  return `${channel.boardIds.length} boards`
+  if (count === 1 && firstName) return firstName
+  if (firstName) {
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.integrations.channelRouter.boardAndMore',
+        defaultMessage: '{name} + {count} more',
+      },
+      { name: firstName, count: count - 1 }
+    )
+  }
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.integrations.channelRouter.boardCount',
+      defaultMessage: '{count, plural, one {# board} other {# boards}}',
+    },
+    { count }
+  )
 }
-
-/**
- * Inline grid-template-columns for the routing table.
- *
- * Built as inline style instead of a `grid-cols-[...]` Tailwind class because
- * Tailwind's JIT scanner only emits CSS for class strings it sees literally
- * in source — a dynamic template-literal class wouldn't get its CSS generated
- * and the grid would silently collapse.
- */
-function tableGridStyle(eventCount: number): CSSProperties {
-  return { gridTemplateColumns: `minmax(0,1fr) ${'5rem '.repeat(eventCount).trim()}` }
-}
-
-// ============================================
-// Internal component interfaces
-// ============================================
 
 interface RoutingTableProps<TChannel extends Channel> {
   channels: NotificationChannel[]
@@ -183,7 +328,6 @@ interface RoutingTableProps<TChannel extends Channel> {
   integrationId: string
   disabled: boolean
   boards: Board[]
-  events: EventConfig[]
   renderChannelIcon: (channel: TChannel | undefined) => ReactNode
   onAddChannel?: () => void
 }
@@ -212,7 +356,7 @@ function ChannelPicker<TChannel extends Channel>({
   loading,
   onRefresh,
   renderChannelIcon,
-  placeholder = 'Select a channel...',
+  placeholder: placeholderProp,
 }: {
   channels: TChannel[]
   value: string
@@ -222,6 +366,13 @@ function ChannelPicker<TChannel extends Channel>({
   renderChannelIcon: (channel: TChannel | undefined) => ReactNode
   placeholder?: string
 }) {
+  const intl = useIntl()
+  const placeholder =
+    placeholderProp ??
+    intl.formatMessage({
+      id: 'admin.settings.integrations.channelRouter.selectChannel',
+      defaultMessage: 'Select a channel…',
+    })
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -241,13 +392,20 @@ function ChannelPicker<TChannel extends Channel>({
         <Button
           variant="outline"
           role="combobox"
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.integrations.notificationChannelRouter.channel',
+            defaultMessage: 'Channel',
+          })}
           aria-expanded={open}
           className="w-full justify-between font-normal"
         >
           {loading ? (
             <span className="flex items-center gap-2 text-muted-foreground">
               <ArrowPathIcon className="h-4 w-4 animate-spin" />
-              Loading channels...
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.loadingChannels"
+                defaultMessage="Loading channels…"
+              />
             </span>
           ) : selected ? (
             <span className="flex items-center gap-2">
@@ -257,24 +415,20 @@ function ChannelPicker<TChannel extends Channel>({
           ) : (
             <span className="text-muted-foreground">{placeholder}</span>
           )}
-          <ChevronUpDownIcon className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronUpDownIcon className="ms-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        className="w-(--radix-popover-trigger-width) p-0"
-        align="start"
-        onOpenAutoFocus={(e) => {
-          e.preventDefault()
-          inputRef.current?.focus()
-        }}
-      >
+      <PopoverContent className="w-(--anchor-width) p-0" align="start" initialFocus={inputRef}>
         <div className="flex items-center gap-2 border-b px-3 py-2">
           <MagnifyingGlassIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
             ref={inputRef}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search channels..."
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.integrations.notificationChannelRouter.searchChannels',
+              defaultMessage: 'Search channels…',
+            })}
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           {onRefresh && (
@@ -283,7 +437,10 @@ function ChannelPicker<TChannel extends Channel>({
               onClick={onRefresh}
               disabled={loading}
               className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-              title="Refresh channels"
+              title={intl.formatMessage({
+                id: 'admin.settings.integrations.notificationChannelRouter.refreshChannels',
+                defaultMessage: 'Refresh channels',
+              })}
             >
               <ArrowPathIcon className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -292,26 +449,56 @@ function ChannelPicker<TChannel extends Channel>({
         <div className="max-h-[200px] overflow-y-auto p-1">
           {filtered.length === 0 ? (
             <div className="px-2 py-4 text-center text-sm text-muted-foreground">
-              {search ? 'No channels match your search.' : 'No channels available.'}
+              {search
+                ? intl.formatMessage({
+                    id: 'admin.settings.integrations.channelRouter.noMatch',
+                    defaultMessage: 'No channels match your search.',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.integrations.channelRouter.noneAvailable',
+                    defaultMessage: 'No channels available.',
+                  })}
             </div>
           ) : (
-            filtered.map((channel) => (
-              <button
-                key={channel.id}
-                type="button"
-                className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors ${
-                  channel.id === value ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50'
-                }`}
-                onClick={() => {
-                  onSelect(channel.id)
-                  setOpen(false)
-                  setSearch('')
-                }}
-              >
-                {renderChannelIcon(channel)}
-                <span className="truncate">{channel.name}</span>
-              </button>
-            ))
+            filtered.map((channel) => {
+              const blocked = channel.canPost === false
+              return (
+                <button
+                  key={channel.id}
+                  type="button"
+                  disabled={blocked}
+                  title={
+                    blocked
+                      ? intl.formatMessage({
+                          id: 'admin.settings.integrations.channelRouter.noAccessHint',
+                          defaultMessage: 'Give the bot access to this channel, then refresh',
+                        })
+                      : undefined
+                  }
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors',
+                    channel.id === value ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50',
+                    blocked && 'cursor-not-allowed text-muted-foreground hover:bg-transparent'
+                  )}
+                  onClick={() => {
+                    onSelect(channel.id)
+                    setOpen(false)
+                    setSearch('')
+                  }}
+                >
+                  {renderChannelIcon(channel)}
+                  <span className="truncate">{channel.name}</span>
+                  {blocked && (
+                    <span className="ms-auto shrink-0 text-xs">
+                      <FormattedMessage
+                        id="admin.settings.integrations.notificationChannelRouter.noAccess"
+                        defaultMessage="No access"
+                      />
+                    </span>
+                  )}
+                </button>
+              )
+            })
           )}
         </div>
       </PopoverContent>
@@ -328,7 +515,7 @@ function BoardFilterCombobox({
   boards,
   onBoardIdsChange,
   disabled,
-  ariaLabel = 'Board filter',
+  ariaLabel: ariaLabelProp,
 }: {
   boardIds: string[] | null
   boards: Board[]
@@ -336,17 +523,28 @@ function BoardFilterCombobox({
   disabled?: boolean
   ariaLabel?: string
 }) {
+  const intl = useIntl()
+  const ariaLabel =
+    ariaLabelProp ??
+    intl.formatMessage({
+      id: 'admin.settings.integrations.channelRouter.boardFilter',
+      defaultMessage: 'Board filter',
+    })
   const [open, setOpen] = useState(false)
   const isAllBoards = !boardIds?.length
   const selectedSet = useMemo(() => new Set(boardIds ?? []), [boardIds])
 
   const triggerLabel = useMemo(() => {
-    if (isAllBoards) return 'All boards'
+    if (isAllBoards)
+      return intl.formatMessage({
+        id: 'admin.settings.integrations.channelRouter.allBoards',
+        defaultMessage: 'All boards',
+      })
     if (boardIds!.length === 1) {
       return boards.find((b) => b.id === boardIds![0])?.name ?? '1 board'
     }
     return `${boardIds!.length} boards`
-  }, [isAllBoards, boardIds, boards])
+  }, [isAllBoards, boardIds, boards, intl])
 
   const toggleBoard = (id: string) => {
     if (selectedSet.has(id)) {
@@ -372,15 +570,25 @@ function BoardFilterCombobox({
           <span className={cn('truncate', isAllBoards && 'text-muted-foreground')}>
             {triggerLabel}
           </span>
-          <ChevronUpDownIcon className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronUpDownIcon className="ms-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+      <PopoverContent align="start" className="w-(--anchor-width) p-0">
         {open && (
           <Command>
-            <CommandInput placeholder="Search boards..." />
+            <CommandInput
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.integrations.notificationChannelRouter.searchBoards',
+                defaultMessage: 'Search boards…',
+              })}
+            />
             <CommandList>
-              <CommandEmpty>No boards found.</CommandEmpty>
+              <CommandEmpty>
+                <FormattedMessage
+                  id="admin.settings.integrations.notificationChannelRouter.noBoardsFound"
+                  defaultMessage="No boards found."
+                />
+              </CommandEmpty>
               <CommandGroup>
                 <CommandItem
                   value="__all_boards__"
@@ -390,9 +598,12 @@ function BoardFilterCombobox({
                   }}
                 >
                   <CheckIcon
-                    className={cn('mr-2 h-4 w-4', isAllBoards ? 'opacity-100' : 'opacity-0')}
+                    className={cn('me-2 h-4 w-4', isAllBoards ? 'opacity-100' : 'opacity-0')}
                   />
-                  All boards
+                  <FormattedMessage
+                    id="admin.settings.integrations.notificationChannelRouter.allBoards"
+                    defaultMessage="All boards"
+                  />
                 </CommandItem>
               </CommandGroup>
               {boards.length > 0 && <CommandSeparator />}
@@ -405,7 +616,7 @@ function BoardFilterCombobox({
                   >
                     <CheckIcon
                       className={cn(
-                        'mr-2 h-4 w-4',
+                        'me-2 h-4 w-4',
                         selectedSet.has(board.id) ? 'opacity-100' : 'opacity-0'
                       )}
                     />
@@ -434,7 +645,6 @@ function ChannelRow<TChannel extends Channel>({
   onToggleExpand,
   boards,
   hasBorder,
-  events,
   renderChannelIcon,
 }: {
   channel: NotificationChannel
@@ -445,9 +655,9 @@ function ChannelRow<TChannel extends Channel>({
   onToggleExpand: () => void
   boards: Board[]
   hasBorder: boolean
-  events: EventConfig[]
   renderChannelIcon: (c: TChannel | undefined) => ReactNode
 }) {
+  const intl = useIntl()
   const updateMutation = useUpdateNotificationChannel()
   const removeMutation = useRemoveNotificationChannel()
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -456,32 +666,22 @@ function ChannelRow<TChannel extends Channel>({
   const saving = updateMutation.isPending
   const hasFilter = !!channel.boardIds?.length
 
-  const handleEventToggle = (eventId: string, checked: boolean) => {
-    updateMutation.mutate({
-      integrationId,
-      channelId: channel.channelId,
-      events: events.map((e) => ({
-        eventType: e.id,
-        enabled:
-          e.id === eventId
-            ? checked
-            : (channel.events.find((ev) => ev.eventType === e.id)?.enabled ?? false),
-      })),
-      boardIds: channel.boardIds,
-    })
-  }
-
   const handleBoardIdsChange = (boardIds: string[] | null) => {
     updateMutation.mutate({
       integrationId,
       channelId: channel.channelId,
-      events: events.map((e) => ({
-        eventType: e.id,
-        enabled: channel.events.find((ev) => ev.eventType === e.id)?.enabled ?? false,
-      })),
+      events: channel.events,
       boardIds,
     })
   }
+
+  // Closing the confirmation drops a failed attempt so reopening starts clean.
+  const handleConfirmRemoveChange = (open: boolean) => {
+    setConfirmRemove(open)
+    if (!open) removeMutation.reset()
+  }
+
+  const showBoardFilter = channel.events.some((e) => e.enabled && isBoardScopedEvent(e.eventType))
 
   const handleRemove = () => {
     removeMutation.mutate(
@@ -493,59 +693,61 @@ function ChannelRow<TChannel extends Channel>({
   return (
     <>
       <div className={hasBorder ? 'border-b border-border/50' : ''}>
-        <div
-          className="grid items-center hover:bg-muted/10 transition-colors cursor-pointer"
-          style={tableGridStyle(events.length)}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="block w-full text-start hover:bg-muted/30"
           onClick={onToggleExpand}
         >
           <div className="flex items-center gap-2 px-4 py-3">
             <ChevronRightIcon
-              className={`h-3 w-3 text-muted-foreground shrink-0 transition-transform duration-150 ${
-                expanded ? 'rotate-90' : ''
+              className={`rtl:-scale-x-100 h-3 w-3 text-muted-foreground shrink-0 transition-transform duration-150 ${
+                expanded ? 'rotate-90 rtl:-rotate-90' : ''
               }`}
             />
             {renderChannelIcon(channelInfo)}
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="text-sm font-medium truncate">{channelName}</span>
+            <div className="min-w-0 flex flex-col items-start gap-0.5">
+              <span className="max-w-full text-sm font-medium truncate">{channelName}</span>
               {hasFilter && (
-                <span className="text-[11px] text-muted-foreground shrink-0">
-                  {getBoardSummary(channel, boards)}
+                <span className="max-w-full text-[11px] text-muted-foreground truncate">
+                  {getBoardSummary(intl, channel, boards)}
                 </span>
               )}
             </div>
           </div>
-
-          {events.map((event) => {
-            const enabled = channel.events.find((e) => e.eventType === event.id)?.enabled ?? false
-            return (
-              <div
-                key={event.id}
-                className="flex justify-center py-3"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Checkbox
-                  checked={enabled}
-                  onCheckedChange={(checked) => handleEventToggle(event.id, checked === true)}
-                  disabled={disabled || saving}
-                />
-              </div>
-            )
-          })}
-        </div>
+        </button>
+        {updateMutation.isError && (
+          <p className="px-4 pb-3 ps-11 text-sm text-destructive">
+            {errorText(
+              updateMutation.error,
+              intl.formatMessage({
+                id: 'admin.settings.integrations.channelRouter.saveFailed',
+                defaultMessage: "Couldn't save the change. Try again.",
+              })
+            )}
+          </p>
+        )}
 
         {expanded && (
           <div className="border-t border-border/30 bg-muted/5 px-4 pb-4">
-            <div className="pl-10 pt-3 space-y-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Board filter</Label>
-                <BoardFilterCombobox
-                  boardIds={channel.boardIds}
-                  boards={boards}
-                  onBoardIdsChange={handleBoardIdsChange}
-                  disabled={disabled || saving}
-                />
-              </div>
-              <div className="pt-2 border-t border-border/30">
+            <div className="ps-10 pt-3 space-y-3">
+              {showBoardFilter && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.settings.integrations.notificationChannelRouter.boardFilter"
+                      defaultMessage="Board filter"
+                    />
+                  </Label>
+                  <BoardFilterCombobox
+                    boardIds={channel.boardIds}
+                    boards={boards}
+                    onBoardIdsChange={handleBoardIdsChange}
+                    disabled={disabled || saving}
+                  />
+                </div>
+              )}
+              <div className={cn(showBoardFilter && 'pt-2 border-t border-border/30')}>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -553,8 +755,11 @@ function ChannelRow<TChannel extends Channel>({
                   onClick={() => setConfirmRemove(true)}
                   disabled={disabled}
                 >
-                  <XMarkIcon className="h-3.5 w-3.5 mr-1" />
-                  Remove channel
+                  <XMarkIcon className="h-3.5 w-3.5 me-1" />
+                  <FormattedMessage
+                    id="admin.settings.integrations.notificationChannelRouter.removeChannel"
+                    defaultMessage="Remove channel"
+                  />
                 </Button>
               </div>
             </div>
@@ -562,25 +767,55 @@ function ChannelRow<TChannel extends Channel>({
         )}
       </div>
 
-      <Dialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+      <Dialog open={confirmRemove} onOpenChange={handleConfirmRemoveChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Remove notification channel</DialogTitle>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.removeNotificationChannel"
+                defaultMessage="Remove notification channel"
+              />
+            </DialogTitle>
             <DialogDescription>
-              Stop sending notifications to #{channelName}? This will delete all event mappings for
-              this channel.
+              <FormattedMessage
+                id="admin.settings.integrations.channelRouter.removeDescription"
+                defaultMessage="Stop sending notifications to #{channel}? This will delete all event mappings for this channel."
+                values={{ channel: channelName }}
+              />
             </DialogDescription>
           </DialogHeader>
+          {removeMutation.isError && (
+            <p className="text-sm text-destructive">
+              {errorText(
+                removeMutation.error,
+                intl.formatMessage({
+                  id: 'admin.settings.integrations.channelRouter.removeFailed',
+                  defaultMessage: "Couldn't remove the channel. Try again.",
+                })
+              )}
+            </p>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmRemove(false)}>
-              Cancel
+            <Button variant="outline" onClick={() => handleConfirmRemoveChange(false)}>
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button
               variant="destructive"
               onClick={handleRemove}
               disabled={removeMutation.isPending}
             >
-              {removeMutation.isPending ? 'Removing...' : 'Remove'}
+              {removeMutation.isPending
+                ? intl.formatMessage({
+                    id: 'admin.settings.integrations.channelRouter.removing',
+                    defaultMessage: 'Removing…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.integrations.channelRouter.remove',
+                    defaultMessage: 'Remove',
+                  })}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -599,32 +834,12 @@ function RoutingTable<TChannel extends Channel>({
   integrationId,
   disabled,
   boards,
-  events,
   renderChannelIcon,
   onAddChannel,
 }: RoutingTableProps<TChannel>) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
-
   return (
-    <div className="rounded-lg border border-border/50 overflow-hidden">
-      <div
-        className="grid items-end bg-muted/40 border-b border-border/50"
-        style={tableGridStyle(events.length)}
-      >
-        <div className="px-4 py-2 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-          Channel
-        </div>
-        {events.map((event) => (
-          <div
-            key={event.id}
-            className="py-2 text-[11px] font-medium text-muted-foreground text-center leading-tight"
-            title={event.description}
-          >
-            {event.shortLabel}
-          </div>
-        ))}
-      </div>
-
+    <div className="rounded-lg border border-border/60">
       {notificationChannels.map((nc, idx) => (
         <ChannelRow<TChannel>
           key={nc.channelId}
@@ -638,7 +853,6 @@ function RoutingTable<TChannel extends Channel>({
           }
           boards={boards}
           hasBorder={idx < notificationChannels.length - 1 || expandedId === nc.channelId}
-          events={events}
           renderChannelIcon={renderChannelIcon}
         />
       ))}
@@ -651,7 +865,10 @@ function RoutingTable<TChannel extends Channel>({
           disabled={disabled}
         >
           <PlusIcon className="h-3.5 w-3.5" />
-          Add channel
+          <FormattedMessage
+            id="admin.settings.integrations.notificationChannelRouter.addChannel"
+            defaultMessage="Add channel"
+          />
         </button>
       )}
     </div>
@@ -674,28 +891,39 @@ function AddChannelDialog<TChannel extends Channel>({
   renderChannelIcon,
   onRefreshChannels,
 }: AddChannelDialogProps<TChannel>) {
+  const intl = useIntl()
   const addMutation = useAddNotificationChannel()
   const [selectedChannelId, setSelectedChannelId] = useState('')
+  const groups = eventGroups(events)
+  // Grouped events start unpicked so a channel never mixes kinds by default.
+  const startPicked = groups === null
   const [selectedEvents, setSelectedEvents] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(events.map((e) => [e.id, true]))
+    Object.fromEntries(events.map((e) => [e.id, startPicked]))
   )
   const [boardIds, setBoardIds] = useState<string[] | null>(null)
+  const resetAdd = addMutation.reset
 
   // Reset form state whenever the dialog closes (cancel, X, or save).
   useEffect(() => {
     if (!open) {
       setSelectedChannelId('')
-      setSelectedEvents(Object.fromEntries(events.map((e) => [e.id, true])))
+      setSelectedEvents(Object.fromEntries(events.map((e) => [e.id, startPicked])))
       setBoardIds(null)
+      resetAdd()
     }
-  }, [open, events])
+  }, [open, events, startPicked, resetAdd])
 
   const availableChannels = channels.filter((c) => !existingChannelIds.includes(c.id))
+  // A refresh can mark the picked channel unpostable; treat that as no selection.
+  const channelId = availableChannels.some((c) => c.id === selectedChannelId && c.canPost !== false)
+    ? selectedChannelId
+    : ''
   const allEventsSelected = events.every((e) => selectedEvents[e.id])
   const noEventsSelected = events.every((e) => !selectedEvents[e.id])
+  const showBoardFilter = events.some((e) => selectedEvents[e.id] && isBoardScopedEvent(e.id))
 
   const handleSave = () => {
-    if (!selectedChannelId) return
+    if (!channelId) return
     const eventsToSave = Object.entries(selectedEvents)
       .filter(([, enabled]) => enabled)
       .map(([eventType]) => eventType)
@@ -705,9 +933,9 @@ function AddChannelDialog<TChannel extends Channel>({
     addMutation.mutate(
       {
         integrationId,
-        channelId: selectedChannelId,
+        channelId,
         events: eventsToSave,
-        boardIds: boardIds ?? undefined,
+        boardIds: (showBoardFilter && boardIds) || undefined,
       },
       {
         onSuccess: () => onOpenChange(false),
@@ -719,82 +947,223 @@ function AddChannelDialog<TChannel extends Channel>({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add notification channel</DialogTitle>
-          <DialogDescription>Route events to a channel.</DialogDescription>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.integrations.notificationChannelRouter.addNotificationChannel"
+              defaultMessage="Add notification channel"
+            />
+          </DialogTitle>
+          <DialogDescription>
+            <FormattedMessage
+              id="admin.settings.integrations.notificationChannelRouter.routeEventsToA"
+              defaultMessage="Route events to a channel."
+            />
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Channel</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.settings.integrations.notificationChannelRouter.channel4"
+                defaultMessage="Channel"
+              />
+            </Label>
             <ChannelPicker<TChannel>
               channels={availableChannels}
-              value={selectedChannelId}
-              onSelect={setSelectedChannelId}
+              value={channelId}
+              onSelect={(channelId) => {
+                setSelectedChannelId(channelId)
+                resetAdd()
+              }}
               loading={loadingChannels}
               onRefresh={onRefreshChannels}
               renderChannelIcon={renderChannelIcon}
             />
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>Events</Label>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !allEventsSelected
-                  setSelectedEvents(Object.fromEntries(events.map((e) => [e.id, next])))
-                }}
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {allEventsSelected ? 'Deselect all' : 'Select all'}
-              </button>
+          {groups ? (
+            <div className="space-y-3">
+              {groups.map((group) => {
+                const allPicked = group.events.every((e) => selectedEvents[e.id])
+                return (
+                  <div key={group.name} className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label>{group.name}</Label>
+                      <button
+                        type="button"
+                        aria-label={
+                          allPicked
+                            ? intl.formatMessage(
+                                {
+                                  id: 'admin.settings.integrations.channelRouter.clearGroup',
+                                  defaultMessage: 'Clear {group}',
+                                },
+                                { group: group.name }
+                              )
+                            : intl.formatMessage(
+                                {
+                                  id: 'admin.settings.integrations.channelRouter.selectAllGroup',
+                                  defaultMessage: 'Select all {group}',
+                                },
+                                { group: group.name }
+                              )
+                        }
+                        onClick={() =>
+                          setSelectedEvents((prev) => ({
+                            ...prev,
+                            ...Object.fromEntries(group.events.map((e) => [e.id, !allPicked])),
+                          }))
+                        }
+                        className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        {allPicked
+                          ? intl.formatMessage({
+                              id: 'admin.settings.integrations.channelRouter.clear',
+                              defaultMessage: 'Clear',
+                            })
+                          : intl.formatMessage({
+                              id: 'admin.settings.integrations.channelRouter.selectAll',
+                              defaultMessage: 'Select all',
+                            })}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                      {group.events.map((event) => (
+                        <EventCheckbox
+                          key={event.id}
+                          event={event}
+                          checked={selectedEvents[event.id] ?? false}
+                          onChange={(checked) =>
+                            setSelectedEvents((prev) => ({ ...prev, [event.id]: checked }))
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-              {events.map((event) => (
-                <label
-                  key={event.id}
-                  title={event.description}
-                  className="flex items-center gap-2 text-sm cursor-pointer py-1"
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label>
+                  <FormattedMessage
+                    id="admin.settings.integrations.notificationChannelRouter.events"
+                    defaultMessage="Events"
+                  />
+                </Label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !allEventsSelected
+                    setSelectedEvents(Object.fromEntries(events.map((e) => [e.id, next])))
+                  }}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  <Checkbox
+                  {allEventsSelected
+                    ? intl.formatMessage({
+                        id: 'admin.settings.integrations.channelRouter.deselectAll',
+                        defaultMessage: 'Deselect all',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.settings.integrations.channelRouter.selectAll',
+                        defaultMessage: 'Select all',
+                      })}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                {events.map((event) => (
+                  <EventCheckbox
+                    key={event.id}
+                    event={event}
                     checked={selectedEvents[event.id] ?? true}
-                    onCheckedChange={(checked) =>
-                      setSelectedEvents((prev) => ({
-                        ...prev,
-                        [event.id]: checked === true,
-                      }))
+                    onChange={(checked) =>
+                      setSelectedEvents((prev) => ({ ...prev, [event.id]: checked }))
                     }
                   />
-                  {event.label}
-                </label>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="space-y-1.5">
-            <Label>Board filter</Label>
-            <BoardFilterCombobox
-              boardIds={boardIds}
-              boards={boards}
-              onBoardIdsChange={setBoardIds}
-              disabled={addMutation.isPending}
-            />
-          </div>
+          {showBoardFilter && (
+            <div className="space-y-1.5">
+              <Label>
+                <FormattedMessage
+                  id="admin.settings.integrations.notificationChannelRouter.boardFilter2"
+                  defaultMessage="Board filter"
+                />
+              </Label>
+              <BoardFilterCombobox
+                boardIds={boardIds}
+                boards={boards}
+                onBoardIdsChange={setBoardIds}
+                disabled={addMutation.isPending}
+              />
+            </div>
+          )}
+
+          {addMutation.isError && (
+            <p className="text-sm text-destructive">
+              {errorText(
+                addMutation.error,
+                intl.formatMessage({
+                  id: 'admin.settings.integrations.channelRouter.addFailed',
+                  defaultMessage: "Couldn't add the channel. Try again.",
+                })
+              )}
+            </p>
+          )}
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.integrations.notificationChannelRouter.cancel2"
+              defaultMessage="Cancel"
+            />
           </Button>
           <Button
             onClick={handleSave}
-            disabled={!selectedChannelId || noEventsSelected || addMutation.isPending}
+            disabled={!channelId || noEventsSelected || addMutation.isPending}
           >
-            {addMutation.isPending ? 'Adding...' : 'Add channel'}
+            {addMutation.isPending
+              ? intl.formatMessage({
+                  id: 'admin.settings.integrations.channelRouter.adding',
+                  defaultMessage: 'Adding…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.integrations.channelRouter.addChannel',
+                  defaultMessage: 'Add channel',
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function EventCheckbox({
+  event,
+  checked,
+  onChange,
+}: {
+  event: EventConfig
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <label
+      title={event.description}
+      className="flex items-center gap-2 text-sm cursor-pointer py-1"
+    >
+      <Checkbox
+        checked={checked}
+        onCheckedChange={(next) => onChange(next === true)}
+        data-in-label
+      />
+      {event.label}
+    </label>
   )
 }

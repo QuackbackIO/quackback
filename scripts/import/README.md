@@ -1,296 +1,64 @@
-# Quackback Data Import
+# Import related feedback tables over REST
 
-Import data from Canny, UserVoice, or CSV files into Quackback via the REST API.
+Use this Bun script when a migration needs individual votes, comments, threaded replies or private notes. It reads **intermediate CSV**. Convert vendor exports to the columns below first. The [packaged Quackback CLI](../../packages/cli/README.md) can inspect vendor files and plan, apply and verify eligible posts and help articles. Its `--posts-only` flag leaves the related tables out.
 
-## Architecture
+This script makes individual requests to the REST API. Each accepted request is a real write. There is no atomic commit for the whole file, preview on the server or automatic undo. Practice in a disposable workspace with a private board first.
 
-All imports go through the Quackback REST API — no direct database access needed.
+## Check the files offline
 
-```
-Source (Canny API / UserVoice CSV / Generic CSV)
-         │
-         ▼
-    ┌─────────────┐
-    │   Adapter    │  ← Source-specific: fetches/parses native format
-    └─────────────┘
-         │
-         ▼
-    ┌─────────────┐
-    │ Intermediate │  ← Standardized format
-    │   Format     │    (posts, comments, votes, notes, changelogs)
-    └─────────────┘
-         │
-         ▼
-    ┌─────────────┐
-    │ API Importer │  ← Generic: pushes to Quackback REST API
-    └─────────────┘
-         │
-         ▼
-    Quackback API
+Run from a checkout with Bun and the workspace dependencies installed. Keep private exports outside the checkout. Substitute your own directory for `/path/to/export`.
+
+```sh
+source_dir=/path/to/export
+bun --no-env-file scripts/import/cli.ts intermediate \
+  --posts "$source_dir/posts.csv" \
+  --comments "$source_dir/comments.csv" \
+  --votes "$source_dir/votes.csv" \
+  --notes "$source_dir/notes.csv" \
+  --board features --dry-run --verbose
 ```
 
-## Quick Start
+Only `--posts` is required. Remove any unused file flags. Each post needs a board in its row or through `--board`. A row's board wins. The offline check needs no account or credentials. It validates structure, types, dates, lengths, IDs, references and comment threads. It cannot confirm permissions, destination names or existing records. Include `--incremental` in a dry run to check its extra timestamp and uniqueness requirements.
 
-```bash
-# Import from Canny
-bun scripts/import/cli.ts canny \
-  --api-key YOUR_CANNY_API_KEY \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx \
-  --verbose
+## Write to a workspace
 
-# Import from UserVoice
-bun scripts/import/cli.ts uservoice \
-  --suggestions ~/Downloads/full-export.csv \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx \
-  --verbose
+Create an admin API key under **Admin → Settings → API Keys**. Set `QUACKBACK_API_KEY` using your secret manager and `QUACKBACK_URL` to the HTTPS origin, such as `https://feedback.example.org`. Loopback development servers can use HTTP. The script also accepts `--quackback-url` and `--quackback-key`. Prefer the environment to keep keys out of shell history. If present, values in the repository's `.env` fill unset variables. Check the destination before continuing.
 
-# Import from CSV
-bun scripts/import/cli.ts intermediate \
-  --posts data/posts.csv \
-  --comments data/comments.csv \
-  --board features \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx
+Create the target boards, statuses and tags first. Review each board's visibility. The importer resolves all named destinations before writing. An unknown or ambiguous destination stops the batch.
+
+Run the checked command without `--dry-run` when ready. `--verbose` (or `-v`) adds progress and row diagnostics. A nonzero exit may follow successful writes. Check the destination before retrying. A rejected request can be retried after a rate limit. Reads can retry server errors. A server error on a write is reported without resubmitting it because the first request might have committed.
+
+## CSV fields
+
+Use UTF-8 with one header row. Quote fields containing delimiters, double quotes or newlines, and double any quote inside a quoted field. Header names normalize to camel case, so `author_email` and `Author Email` represent the same column. Repeated or unknown columns fail validation. Optional fields may be blank. Use `true`, `false`, `1` or `0` for booleans. Dates must be real calendar dates, either `YYYY-MM-DD` (UTC) or ISO 8601 timestamps with an offset or `Z`.
+
+| File           | Required columns                                            | Optional columns                                                                                                                                        |
+| -------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `posts.csv`    | `id`, `title` (up to 200 characters), `body` (up to 10,000) | `board`, `status`, `moderation`, `tags`, `author_email`, `author_name`, `created_at`, `vote_count`, `roadmap`, `response`, `response_at`, `response_by` |
+| `comments.csv` | `post_id`, `body` (up to 5,000)                             | `id`, `parent_id`, `is_private`, `author_email`, `author_name`, `is_staff`, `created_at`                                                                |
+| `votes.csv`    | `post_id`, `voter_email`                                    | `created_at`                                                                                                                                            |
+| `notes.csv`    | `post_id`, `body` (up to 5,000)                             | `author_email`, `author_name`, `created_at`                                                                                                             |
+
+- Post IDs must be unique. Every child must reference a post included in this run. For replies, give each parent a unique comment `id` and put that value in `parent_id` on the reply. The importer orders the thread and rejects cycles, missing parents, cross-post replies and public replies under private comments.
+- Use the board slug and an existing status slug. Quote comma-separated `tags` in CSV. Only published posts are supported. Blank `moderation` means published. Separate restricted posts before migrating.
+- Authors are identified by email. `author_name` is accepted for compatibility and does not rename a customer. Posts and comments without an author email are attributed to the importing account. A private comment with a named author requires a current team member. Notes always become private comments and fall back to the importing account when the email does not match a team member. `is_staff` grants no privileges.
+- Each row in `votes.csv` represents a voter. The API can also count the author's vote. A repeated proxy vote does not add a second vote, even if the request is counted as processed. `vote_count`, roadmap and official response fields are accepted for compatibility and are not applied.
+
+## Resume with care
+
+The importer asks the server to require import mode on every request. A rejected key or permission stops the batch. Older servers can silently ignore that request. The importer checks returned dates, verifies attributed replies and reads back the author email when a post receipt lacks the author ID. A mismatch stops subsequent writes. Check the last write and earlier records before retrying.
+
+The list of posts can exclude merged posts, posts deleted more than 30 days ago and test accounts. A replay can recreate them. The server returns formatted Markdown for comments. Differences in escaping between the CSV and that Markdown can prevent a match and create duplicates.
+
+`--incremental` is a best-effort match because the legacy REST endpoints do not persist the intermediate source IDs. It requires `created_at` on posts, comments and notes. It reads all pages of active and restorable posts. Deleted matches stay deleted and receive no new children.
+
+Posts match by board, normalized title and UTC creation day. Comments and notes match within a post by parent, privacy, normalized body and UTC minute. Normalization trims, lowercases and collapses whitespace. Repeated matches can be ambiguous. Distinct authors with the same text can collide, and edits to the identifying fields can cause duplicates. Check matches before resuming. Incremental runs skip identified rows and can add new replies. They do not synchronize edits.
+
+## Test the importer
+
+```sh
+bun --no-env-file test ./scripts/import/core/api-importer.test.mjs
+bun run cli:test:workspaces --platforms legacy legacyvalidation legacypages
 ```
 
-## Prerequisites
-
-1. **Quackback API key**: Create one in **Admin → Settings → API Keys**
-2. **Quackback URL**: Your instance URL (e.g., `https://feedback.yourapp.com`)
-3. **Boards**: Create target boards in the admin UI before importing
-
-You can set these as environment variables instead of CLI flags:
-
-```bash
-export QUACKBACK_URL=https://feedback.yourapp.com
-export QUACKBACK_API_KEY=qb_xxx
-export CANNY_API_KEY=your_canny_key  # for Canny imports
-```
-
-## CLI Reference
-
-### Commands
-
-| Command        | Description                        |
-| -------------- | ---------------------------------- |
-| `canny`        | Import from Canny via their API    |
-| `uservoice`    | Import from UserVoice export files |
-| `intermediate` | Import from generic CSV files      |
-| `help`         | Show help message                  |
-
-### Required Options (all commands)
-
-| Option            | Description             | Env var             |
-| ----------------- | ----------------------- | ------------------- |
-| `--quackback-url` | Quackback instance URL  | `QUACKBACK_URL`     |
-| `--quackback-key` | Quackback admin API key | `QUACKBACK_API_KEY` |
-
-### Common Options
-
-| Option      | Description                      | Default |
-| ----------- | -------------------------------- | ------- |
-| `--dry-run` | Validate only, don't insert data | false   |
-| `--verbose` | Show detailed progress           | false   |
-
-### Canny Options
-
-| Option      | Description   | Env var         |
-| ----------- | ------------- | --------------- |
-| `--api-key` | Canny API key | `CANNY_API_KEY` |
-
-### UserVoice Options
-
-| Option                 | Description                            |
-| ---------------------- | -------------------------------------- |
-| `--suggestions <file>` | Full suggestions export CSV (required) |
-| `--comments <file>`    | Comments CSV (optional)                |
-| `--notes <file>`       | Internal notes CSV (optional)          |
-| `--users <file>`       | Subdomain users CSV (optional)         |
-
-### Intermediate Format Options
-
-| Option              | Description             |
-| ------------------- | ----------------------- |
-| `--board <slug>`    | Target board slug       |
-| `--posts <file>`    | Posts CSV file          |
-| `--comments <file>` | Comments CSV file       |
-| `--votes <file>`    | Votes CSV file          |
-| `--notes <file>`    | Internal notes CSV file |
-
-## Canny Import
-
-The Canny adapter connects directly to the Canny API and fetches everything automatically.
-
-### What gets imported
-
-- **Boards** — mapped to Quackback boards by name
-- **Posts** — titles, descriptions, statuses, images, creation dates
-- **Comments** — threaded, with internal comments routed to private notes
-- **Votes** — individual voter attribution via proxy voting
-- **Tags & categories** — Canny categories imported as tags
-- **Changelog entries** — with linked post relationships preserved
-- **Merge relationships** — chains resolved and replayed (A→B→C becomes A→C)
-- **Users** — collected from all entities, identified by email
-
-### Status mapping
-
-| Canny Status | Quackback Status |
-| ------------ | ---------------- |
-| open         | open             |
-| under review | under_review     |
-| planned      | planned          |
-| in progress  | in_progress      |
-| complete     | complete         |
-| closed       | closed           |
-
-### Example
-
-```bash
-# Dry run first
-bun scripts/import/cli.ts canny \
-  --api-key YOUR_CANNY_API_KEY \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx \
-  --dry-run --verbose
-
-# Run the import
-bun scripts/import/cli.ts canny \
-  --api-key YOUR_CANNY_API_KEY \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx \
-  --verbose
-```
-
-## UserVoice Import
-
-UserVoice provides a full denormalized export where each row represents an idea + voter relationship. The adapter deduplicates automatically.
-
-### Export files
-
-1. **Full suggestions export** (required): The denormalized CSV
-2. **comments.csv** (optional): Public comments
-3. **notes.csv** (optional): Internal staff notes
-4. **users.csv** (optional): Subdomain users
-
-### Status mapping
-
-| UserVoice Status      | Quackback Status |
-| --------------------- | ---------------- |
-| active                | open             |
-| under review          | under_review     |
-| planned               | planned          |
-| started / in progress | in_progress      |
-| completed / shipped   | complete         |
-| declined / closed     | closed           |
-
-### Example
-
-```bash
-bun scripts/import/cli.ts uservoice \
-  --suggestions ~/Downloads/uservoice-full-export.csv \
-  --comments ~/Downloads/comments.csv \
-  --notes ~/Downloads/notes.csv \
-  --quackback-url https://feedback.yourapp.com \
-  --quackback-key qb_xxx \
-  --verbose
-```
-
-## Intermediate CSV Format
-
-Import from any source by converting to these CSV files first.
-
-### posts.csv
-
-| Column         | Required | Description                              |
-| -------------- | -------- | ---------------------------------------- |
-| `id`           | ✓        | External ID (for linking comments/votes) |
-| `title`        | ✓        | Post title                               |
-| `body`         | ✓        | Content (plain text or HTML)             |
-| `author_email` |          | Author email address                     |
-| `author_name`  |          | Author display name                      |
-| `board`        |          | Board slug (or use `--board` flag)       |
-| `status`       |          | Status slug (open, planned, etc.)        |
-| `moderation`   |          | published/pending/spam/archived          |
-| `tags`         |          | Comma-separated tag names                |
-| `vote_count`   |          | Fallback vote count                      |
-| `created_at`   |          | ISO 8601 timestamp                       |
-
-### comments.csv
-
-| Column         | Required | Description         |
-| -------------- | -------- | ------------------- |
-| `post_id`      | ✓        | External post ID    |
-| `body`         | ✓        | Comment text        |
-| `author_email` |          | Commenter email     |
-| `author_name`  |          | Commenter name      |
-| `is_staff`     |          | true if team member |
-| `created_at`   |          | ISO 8601 timestamp  |
-
-### votes.csv
-
-| Column        | Required | Description         |
-| ------------- | -------- | ------------------- |
-| `post_id`     | ✓        | External post ID    |
-| `voter_email` | ✓        | Voter email address |
-| `created_at`  |          | ISO 8601 timestamp  |
-
-### notes.csv
-
-| Column         | Required | Description        |
-| -------------- | -------- | ------------------ |
-| `post_id`      | ✓        | External post ID   |
-| `body`         | ✓        | Note content       |
-| `author_email` |          | Staff email        |
-| `author_name`  |          | Staff name         |
-| `created_at`   |          | ISO 8601 timestamp |
-
-## Adding New Adapters
-
-1. Create `scripts/import/adapters/<platform>/`
-2. Implement a `convert<Platform>()` function that returns `IntermediateData`
-3. Add a new command to `cli.ts` that calls the adapter then `runApiImport()`
-
-```typescript
-import type { IntermediateData } from '../../schema/types'
-
-export function convertNewPlatform(options: { /* ... */ }): {
-  data: IntermediateData
-  stats: {
-    /* ... */
-  }
-} {
-  // 1. Parse/fetch the platform's data
-  // 2. Convert to intermediate format
-  // 3. Return data and stats
-}
-```
-
-## Troubleshooting
-
-### "Board not found" / posts skipped
-
-The target board must exist before importing. Create boards in the admin UI first, then ensure the board names or slugs in your source data match.
-
-### Vote counts don't match source
-
-Votes are imported as individual proxy votes per user email. If the source has more votes than voter emails in the export, the count will differ.
-
-### Dry run first
-
-Always validate before importing:
-
-```bash
-bun scripts/import/cli.ts canny --api-key KEY \
-  --quackback-url URL --quackback-key KEY \
-  --dry-run --verbose
-```
-
-## Data Safety
-
-- Always run with `--dry-run` first to validate
-- Imports are additive — existing posts are not deleted
-- Duplicate votes (same user + post) are skipped
-- Posts keep their original timestamps when provided
-- The API importer retries on rate limits and server errors with exponential backoff
+The second command needs the [disposable local QA setup](../../apps/web/scripts/cli-qa/README.md). It checks real REST writes and replays, profile preservation, private replies, and pagination with a synthetic workspace.

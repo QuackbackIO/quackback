@@ -1,51 +1,43 @@
+import { entryExtras } from '@/lib/server/domains/api/publishing-contract'
+import { releaseTargeting } from '@/lib/server/domains/api/content-targets'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { apiKeyHolds, withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
   noContentResponse,
   badRequestResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
-import { parseTypeId } from '@/lib/server/domains/api/validation'
+import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import {
   getChangelogById,
   updateChangelog,
   deleteChangelog,
 } from '@/lib/server/domains/changelog/changelog.service'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import type { TiptapContent } from '@/lib/server/db'
 import type { PublishState } from '@/lib/shared/schemas/changelog'
-import type { ChangelogId } from '@quackback/ids'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import type { ChangelogId, PostId } from '@quackback/ids'
+import { formatChangelogResponse } from './-serialize'
+import {
+  changelogEntriesInLanguage,
+  listChangelogTranslationSummaries,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
+import { readJsonBody } from '@/lib/server/domains/api/request'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 // Input validation schema
 const updateChangelogSchema = z.object({
   title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
-  displayDate: z.string().datetime().nullable().optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
+  publishedAt: apiDateTime().nullable().optional(),
+  displayDate: apiDateTime().nullable().optional(),
+  ...entryExtras,
+  linkedPostIds: z.array(z.string()).optional(),
+  announceOnLauncher: z.boolean().optional(),
 })
-
-function formatChangelogResponse(entry: {
-  id: string
-  title: string
-  content: string
-  contentJson: TiptapContent | null
-  publishedAt: Date | null
-  displayDate: Date | null
-  createdAt: Date
-  updatedAt: Date
-}) {
-  return {
-    id: entry.id,
-    title: entry.title,
-    content: contentJsonToMarkdown(entry.contentJson, entry.content),
-    publishedAt: entry.publishedAt?.toISOString() || null,
-    displayDate: entry.displayDate?.toISOString() || null,
-    createdAt: entry.createdAt.toISOString(),
-    updatedAt: entry.updatedAt.toISOString(),
-  }
-}
 
 export const Route = createFileRoute('/api/v1/changelog/$entryId')({
   server: {
@@ -56,7 +48,7 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.CHANGELOG_VIEW_DRAFT })
 
           const entryId = parseTypeId<ChangelogId>(
             params.entryId,
@@ -64,8 +56,16 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             'changelog entry ID'
           )
 
+          const localeParam = new URL(request.url).searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
           const entry = await getChangelogById(entryId)
-          return successResponse(formatChangelogResponse(entry))
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage([entry], locale),
+            listChangelogTranslationSummaries(entryId),
+          ])
+          return successResponse(
+            formatChangelogResponse(entry, { text: texts.get(entryId), translations })
+          )
         } catch (error) {
           return handleDomainError(error)
         }
@@ -77,7 +77,9 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
        */
       PATCH: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { role: 'team' })
+          const authResult = await withApiKeyAuth(request, {
+            permission: PERMISSIONS.CHANGELOG_MANAGE,
+          })
 
           const entryId = parseTypeId<ChangelogId>(
             params.entryId,
@@ -85,7 +87,7 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             'changelog entry ID'
           )
 
-          const body = await request.json()
+          const body = await readJsonBody(request)
           const parsed = updateChangelogSchema.safeParse(body)
 
           if (!parsed.success) {
@@ -108,17 +110,36 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             }
           }
 
-          const updated = await updateChangelog(entryId, {
-            title: parsed.data.title,
-            content: parsed.data.content,
-            ...(publishState && { publishState }),
-            ...(parsed.data.displayDate !== undefined && {
-              displayDate:
-                parsed.data.displayDate === null ? null : new Date(parsed.data.displayDate),
-            }),
-          })
+          const linkedPostIds = parseTypeIdArray<PostId>(
+            parsed.data.linkedPostIds,
+            'post',
+            'linked post IDs'
+          )
 
-          return successResponse(formatChangelogResponse(updated))
+          const updated = await updateChangelog(
+            entryId,
+            {
+              ...(await releaseTargeting(parsed.data)),
+              title: parsed.data.title,
+              content: parsed.data.content,
+              ...(publishState && { publishState }),
+              ...(parsed.data.displayDate !== undefined && {
+                displayDate:
+                  parsed.data.displayDate === null ? null : new Date(parsed.data.displayDate),
+              }),
+              ...(linkedPostIds !== undefined && { linkedPostIds }),
+              ...(parsed.data.announceOnLauncher !== undefined && {
+                announceOnLauncher: parsed.data.announceOnLauncher,
+              }),
+            },
+            { principalId: authResult.principalId }
+          )
+
+          // A changelog write scope alone does not grant access to draft translations.
+          const translations = apiKeyHolds(authResult, PERMISSIONS.CHANGELOG_VIEW_DRAFT)
+            ? await listChangelogTranslationSummaries(entryId)
+            : []
+          return successResponse(formatChangelogResponse(updated, { translations }))
         } catch (error) {
           return handleDomainError(error)
         }
@@ -131,7 +152,7 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
       DELETE: async ({ request, params }) => {
         try {
           // Soft delete (deleteChangelog sets deletedAt) — team OK.
-          await withApiKeyAuth(request, { role: 'team' })
+          await withApiKeyAuth(request, { permission: PERMISSIONS.CHANGELOG_MANAGE })
 
           const entryId = parseTypeId<ChangelogId>(
             params.entryId,

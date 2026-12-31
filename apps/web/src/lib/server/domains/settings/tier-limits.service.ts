@@ -1,8 +1,56 @@
-import { db, settings } from '@/lib/server/db'
+import { db, settings, type Database, type Transaction } from '@/lib/server/db'
+import { logger } from '@/lib/server/logger'
+import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
+import { settingsLocalTtlMs } from '@/lib/server/local-cache'
 import { OSS_TIER_LIMITS, type TierLimits } from './tier-limits.types'
+import { PLAN_ONLY_FEATURES } from './plan-only-features'
+import {
+  entitlementsAt,
+  parseBillingProjection,
+  projectedLimitsAt,
+  projectionAccessEnded,
+  type BillingProjection,
+  type ProjectedLimits,
+} from './cloud/billing-projection'
+import { canonicalPlanId, isPlanId, type EntitlementKey, type PlanId } from './cloud/cloud.types'
+
+const log = logger.child({ component: 'tier-limits-service' })
 
 type StoredTierLimits = Partial<Omit<TierLimits, 'features'>> & {
   features?: Partial<TierLimits['features']>
+}
+
+/**
+ * Parse stored `tier_limits` JSON, tolerating corruption. Absent is the
+ * documented "no row" state (self-hosters get {@link OSS_TIER_LIMITS};
+ * cloud workspaces get the signed projection's floor — see
+ * {@link resolveEffectiveTierLimits}). Unparseable or non-object JSON is
+ * corrupt data: logged once so it can be found and repaired, and treated
+ * the same as "no row" rather than throwing on every tier-limit check.
+ */
+function parseStoredTierLimits(raw: string | null | undefined): StoredTierLimits | null {
+  if (!raw) return null
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (err) {
+    log.error(
+      { err, column: 'tier_limits' },
+      'unreadable tier_limits JSON, treating as no stored row'
+    )
+    return null
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    log.error(
+      { column: 'tier_limits', valueType: Array.isArray(parsed) ? 'array' : typeof parsed },
+      'tier_limits JSON was not an object, treating as no stored row'
+    )
+    return null
+  }
+
+  return parsed as StoredTierLimits
 }
 
 export function mergeTierLimits(stored: StoredTierLimits | null): TierLimits {
@@ -13,38 +61,167 @@ export function mergeTierLimits(stored: StoredTierLimits | null): TierLimits {
     features: {
       ...OSS_TIER_LIMITS.features,
       ...(stored.features ?? {}),
-      // Fail closed for the paid auto-capture entitlement on ANY stored row.
-      // A managed/cloud row (or a config-managed self-host row) created before
-      // this key existed would otherwise inherit the generous OSS default
-      // (true) and grant Scale-only AI feedback extraction to every tenant —
-      // including non-Scale plans — until the control plane re-seeds each row
-      // with an explicit value. Only a tenant with NO stored row at all (bare
-      // self-host) keeps the OSS default, via the early return above. An
-      // explicit value in stored.features (what the CP writes per plan) wins.
-      aiFeedbackExtraction: stored.features?.aiFeedbackExtraction ?? false,
     },
   }
 }
 
-let cachedLimits: TierLimits | null = null
+const CLOSED_CLOUD_FEATURES: TierLimits['features'] = {
+  customDomain: false,
+  customOidcProvider: false,
+  ipAllowlist: false,
+  webhooks: false,
+  mcpServer: false,
+  analyticsExports: false,
+  customColors: false,
+  customCss: false,
+  integrations: false,
+  visitorAnalytics: false,
+}
+
+/** Numeric floor from a projection when the operator has not written a row. */
+export function cloudProjectionFloor(limits: ProjectedLimits): TierLimits {
+  return {
+    maxBoards: limits.maxBoards,
+    maxPosts: limits.maxPosts,
+    maxTeamSeats: limits.maxTeamSeats,
+    maxStatusComponents: limits.maxStatusComponents,
+    maxCustomRoles: limits.maxCustomRoles,
+    maxSendingDomains: limits.maxSendingDomains,
+    aiTokensPerMonth: limits.aiTokensPerMonth,
+    emailsPerMonth: limits.emailsPerMonth,
+    maxInboundEmailAddresses: limits.maxInboundEmailAddresses,
+    maxHelpCenterLocales: limits.maxHelpCenterLocales,
+    maxStatusSubscribers: limits.maxStatusSubscribers,
+    maxStatusMonitors: limits.maxStatusMonitors,
+    minStatusMonitorIntervalSeconds: limits.minStatusMonitorIntervalSeconds,
+    maxStatusMonitorLocations: limits.maxStatusMonitorLocations,
+    portalInvitesPerDay: limits.portalInvitesPerDay,
+    teamInvitesPerDay: limits.teamInvitesPerDay,
+    apiRequestsPerMonth: limits.apiRequestsPerMonth,
+    apiRequestsPerMinute: limits.apiRequestsPerMinute,
+    features: { ...CLOSED_CLOUD_FEATURES },
+  }
+}
+
+/** The tier features a projection's entitlement switches on. */
+export const ENTITLEMENT_TIER_FEATURES = {
+  customDomain: 'customDomain',
+  sso: 'customOidcProvider',
+  webhooks: 'webhooks',
+  mcpServer: 'mcpServer',
+} as const satisfies Partial<Record<EntitlementKey, keyof TierLimits['features']>>
+
+function featuresFromProjection(projection: BillingProjection, now: Date): TierLimits['features'] {
+  const entitlements = entitlementsAt(projection, now)
+  const resolved = projectionAccessEnded(projection, now)
+    ? 'free'
+    : canonicalPlanId(projection.effectivePlan)
+  const planId: PlanId = isPlanId(resolved) ? resolved : 'free'
+  const features: TierLimits['features'] = {
+    ...CLOSED_CLOUD_FEATURES,
+    ...PLAN_ONLY_FEATURES[planId],
+  }
+  for (const [entitlement, feature] of Object.entries(ENTITLEMENT_TIER_FEATURES)) {
+    features[feature] = entitlements[entitlement as EntitlementKey] === true
+  }
+  return features
+}
+
+/**
+ * Apply a signed billing projection on top of an optional operator row.
+ *
+ * No row + cloud off (no projection) stays OSS unlimited. No row + a
+ * projection must not inherit that unlimited default — otherwise every
+ * cloud Free/Pro workspace is uncapped.
+ */
+export function resolveEffectiveTierLimits(
+  stored: StoredTierLimits | null,
+  projection: BillingProjection | null,
+  now = new Date()
+): TierLimits {
+  if (!projection) return mergeTierLimits(stored)
+  const baseline = stored ? mergeTierLimits(stored) : cloudProjectionFloor(projection.freeLimits)
+  const numeric = projectedLimitsAt(projection, baseline, now)
+  if (stored) return numeric
+  return { ...numeric, features: featuresFromProjection(projection, now) }
+}
+
+/**
+ * Per workspace, because this is the billing ceiling.
+ *
+ * A shared entry means whichever workspace is read first sets everyone's
+ * limits: a paid plan's allowances leak to a free one, or a free plan's caps
+ * are enforced against a customer who paid to be rid of them. It is also
+ * silent — nothing errors, the wrong number is simply believed — so it can only
+ * be caught by asserting the separation directly.
+ */
+interface CachedLimits {
+  stored: StoredTierLimits | null
+  projection: BillingProjection | null
+  /** When this copy stops being served (see {@link getTierLimits}). */
+  expiresAt: number
+}
+
+const cachedLimits = new WorkspaceKeyedCache<CachedLimits>()
+const LIMITS_KEY = 'limits'
 
 /**
  * Resolve the active TierLimits for this workspace. Self-hosters with no
  * row in `settings.tier_limits` get OSS_TIER_LIMITS (unlimited everything).
- * The cache is invalidated when the row is written.
+ * Cloud workspaces apply the signed projection instead of that default.
+ *
+ * The row is held in this process for the settings window
+ * (`settingsLocalTtlMs`, a few seconds). A write drops the copy at once in the
+ * process that made it; every other process (other web replicas, the worker)
+ * reads the row again when its copy expires, so a plan change reaches all of
+ * them within that window, as a settings change does.
  */
-export async function getTierLimits(): Promise<TierLimits> {
-  if (cachedLimits) return cachedLimits
+export async function getTierLimits(
+  now = new Date(),
+  executor?: Database | Transaction
+): Promise<TierLimits> {
+  let cached = cachedLimits.get(LIMITS_KEY)
+  if (cached && cached.expiresAt <= Date.now()) cached = undefined
 
-  const rows = await db.select({ tierLimits: settings.tierLimits }).from(settings).limit(1)
-  const raw = rows[0]?.tierLimits
-  const stored: StoredTierLimits | null = raw ? (JSON.parse(raw) as StoredTierLimits) : null
+  if (!cached) {
+    // Inside a transaction, read on it: the shared pool would need a second
+    // connection while the transaction holds one. A read inside a transaction
+    // is not cached, since the transaction may still roll back.
+    const rows = await (executor ?? db)
+      .select({ tierLimits: settings.tierLimits, cloud: settings.cloud })
+      .from(settings)
+      .limit(1)
+    const raw = rows[0]?.tierLimits
+    const stored = parseStoredTierLimits(raw)
+    const rawProjection = rows[0]?.cloud?.projection
+    cached = {
+      stored,
+      projection: parseBillingProjection(rawProjection),
+      expiresAt: Date.now() + settingsLocalTtlMs(),
+    }
+    if (!executor) cachedLimits.set(LIMITS_KEY, cached)
+  }
 
-  cachedLimits = mergeTierLimits(stored)
-  return cachedLimits
+  return resolveEffectiveTierLimits(cached.stored, cached.projection, now)
 }
 
-/** Invalidate the in-process cache. Call when settings.tier_limits is written. */
+/** Invalidate the active workspace's cache. Call when settings.tier_limits is written. */
 export function invalidateTierLimitsCache(): void {
-  cachedLimits = null
+  cachedLimits.delete(LIMITS_KEY)
+}
+
+/**
+ * The limits a settings row resolves to at `at`, without the cache: for
+ * looking back at the limits in force before a drop.
+ */
+export function resolveTierLimitsFromRow(
+  rawTierLimits: string | null | undefined,
+  rawProjection: unknown,
+  at: Date
+): TierLimits {
+  return resolveEffectiveTierLimits(
+    parseStoredTierLimits(rawTierLimits),
+    parseBillingProjection(rawProjection),
+    at
+  )
 }

@@ -1,0 +1,3 @@
+Post Title,Post Content,Upvote Count,Creation Date,Author Name,Tags,Post URL,Author ID,Author’s Picture URL,Author’s Email,Board Name,Status,ETA,Associated MRR,Custom Field: Platform
+Queue view,Pin important items,27,2024-02-29T01:02:03Z,Ari,Priority,https://feedback.example.org/p/queue,000000000000000000000001,https://profiles.example.org/1.png,ari@example.test,Feedback,Planned,,230,Desktop
+Offline edits,Sync on reconnect,4,2024-03-01T00:00:00Z,Anita,,https://feedback.example.org/p/edits,000000000000000000000002,,anita@example.test,Mobile,Open,,10,Mobile

@@ -1,0 +1,118 @@
+# House rules for the Semgrep job in .github/workflows/security.yml.
+#
+# The job reports only matches that a change adds: a pull request is compared
+# with its merge base and a push with the commit before it. A match that is
+# already in the tree does not fail the job, so a rule can be added here before
+# every existing match is cleaned up.
+#
+# Run the rules over the whole tree with:
+#   semgrep scan --config .semgrep/quackback.yml --metrics=off
+#
+# Each `paths.exclude` entry names code the rule does not apply to, with the
+# reason next to it. Test files are excluded from every rule.
+rules:
+  - id: quackback.server-fetch-without-guard
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Server code does not call the global fetch or undici directly. When the
+      destination can come from a person or from stored data, use safeFetch,
+      safeFetchStream or safePinnedFetch from
+      apps/web/src/lib/server/content/ssrf-guard.ts, which check the resolved
+      address before connecting. An integration that calls its provider's fixed
+      host uses providerFetch or integrationFetch.
+    paths:
+      include:
+        - /apps/web/src/lib/server/**
+        - /apps/web/src/routes/api/**
+        - /apps/web/src/integrations/*/server/**
+        - /apps/web/src/server.ts
+        - /packages/db/src/**
+        - /packages/email/src/**
+      exclude:
+        - '**/__tests__/**'
+        - '*.test.ts'
+        - '*.test.tsx'
+        # The guarded helper itself.
+        - /apps/web/src/lib/server/content/ssrf-guard.ts
+        # The wrapper every integration reaches its provider through.
+        - /apps/web/src/lib/server/integrations/provider-fetch.ts
+        # Checks that a customer's own domain answers. A self-hosted domain may
+        # resolve to a private address, which the guarded helpers refuse, so
+        # this one call stays a plain fetch with redirects not followed.
+        - /apps/web/src/lib/server/domains/domain-proof/reachability-probe.ts
+        # Fakes and controls that only run inside an e2e harness.
+        - /apps/web/src/lib/server/e2e-harness/**
+    pattern-either:
+      - pattern: fetch(...)
+      - pattern: globalThis.fetch(...)
+      - pattern: global.fetch(...)
+      - pattern: import $DEFAULT from 'undici'
+      - pattern: import { ... } from 'undici'
+      - pattern: import * as $NS from 'undici'
+      - pattern: require('undici')
+      - pattern: import('undici')
+
+  - id: quackback.server-console
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Server code logs through the pino logger (import { logger } from
+      '@/lib/server/logger', or @quackback/logger in a package), so every line
+      is structured and carries the request context. Replace this console call.
+    paths:
+      include:
+        - /apps/web/src/lib/server/**
+        - /apps/web/src/routes/api/**
+        - /apps/web/src/integrations/*/server/**
+        - /apps/web/src/server.ts
+        - /packages/db/src/**
+        - /packages/email/src/**
+      exclude:
+        - '**/__tests__/**'
+        - '*.test.ts'
+        - '*.test.tsx'
+        # Command-line entry points: their output is the terminal interface.
+        - /packages/db/src/migrate.ts
+        - /packages/db/src/reset.ts
+        - /packages/db/src/seed.ts
+        - /packages/db/src/sync-counts.ts
+        - /packages/db/src/generate-sample-csv.ts
+    pattern-either:
+      - pattern: console.$METHOD(...)
+      - pattern: globalThis.console.$METHOD(...)
+
+  - id: quackback.unsanitized-inner-html
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      dangerouslySetInnerHTML takes markup that went through a sanitizer.
+      Render rich text with RichTextContent, wrap inline CSS in
+      escapeInlineStyle, inline JSON in serializeJsonForHtml and a redirect
+      script in locationReplaceScript
+      (apps/web/src/lib/shared/safe-inline-content.ts), or pass a string that
+      DOMPurify.sanitize returned.
+    paths:
+      include:
+        - /apps/web/src/**
+        - /packages/*/src/**
+      exclude:
+        - '**/__tests__/**'
+        - '*.test.ts'
+        - '*.test.tsx'
+        # The rich text renderer: the one component that owns sanitizing
+        # stored content before it is injected.
+        - /apps/web/src/components/ui/rich-text-content.tsx
+    patterns:
+      - pattern-either:
+          - pattern: <$EL ... dangerouslySetInnerHTML={$VALUE} ... />
+          - pattern: '{ ..., dangerouslySetInnerHTML: $VALUE, ... }'
+      - metavariable-pattern:
+          metavariable: $VALUE
+          patterns:
+            # A constant string holds no input.
+            - pattern-not: '{ __html: "..." }'
+            - pattern-not: '{ __html: escapeInlineStyle(...) }'
+            - pattern-not: '{ __html: serializeJsonForHtml(...) }'
+            - pattern-not: '{ __html: locationReplaceScript(...) }'
+            - pattern-not: '{ __html: DOMPurify.sanitize(...) }'

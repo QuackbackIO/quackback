@@ -1,0 +1,856 @@
+[
+  {
+    "en": "post",
+    "sk": "príspevok",
+    "note": "feedback item; pl. príspevky, gen. pl. príspevkov; the button that sends feedback is \"Odoslať\""
+  },
+  {
+    "en": "board",
+    "sk": "nástenka",
+    "note": "feedback board; pl. nástenky; \"na nástenke {board}\""
+  },
+  {
+    "en": "feedback",
+    "sk": "spätná väzba",
+    "note": "portal/widget tab \"Spätná väzba\"; uncountable"
+  },
+  {
+    "en": "roadmap",
+    "sk": "plán vývoja",
+    "note": "nav label \"Plán vývoja\""
+  },
+  {
+    "en": "changelog",
+    "sk": "Novinky",
+    "note": "nav/section name, capitalised as a name; one entry = \"novinka\" (pl. novinky); never \"changelog\""
+  },
+  {
+    "en": "changelog entry",
+    "sk": "novinka",
+    "note": "\"Nová novinka\" is awkward: use \"Pridať novinku\", \"Upraviť novinku\""
+  },
+  {
+    "en": "portal",
+    "sk": "portál",
+    "note": "the public feedback site; \"na portáli\""
+  },
+  {
+    "en": "comment",
+    "sk": "komentár",
+    "note": "verb komentovať; button \"Komentovať\""
+  },
+  {
+    "en": "reply",
+    "sk": "odpoveď",
+    "note": "button \"Odpovedať\""
+  },
+  {
+    "en": "vote (noun)",
+    "sk": "hlas",
+    "note": "\"# hlas / # hlasy / # hlasov\"; most votes = \"Najviac hlasov\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "sk": "hlasovať",
+    "note": "button \"Hlasovať\"; voted state \"Hlasované\"; remove vote \"Zrušiť hlas\""
+  },
+  {
+    "en": "voter",
+    "sk": "hlasujúci",
+    "note": "pl. hlasujúci"
+  },
+  {
+    "en": "follow (a post)",
+    "sk": "sledovať",
+    "note": "button \"Sledovať\" / \"Prestať sledovať\"; Following (filter) = \"Sledované\""
+  },
+  {
+    "en": "follower / watcher",
+    "sk": "sledujúci",
+    "note": "pl. sledujúci"
+  },
+  {
+    "en": "subscribe",
+    "sk": "odoberať",
+    "note": "button \"Odoberať\"; noun odber; \"Prihlásiť sa na odber\" in prose"
+  },
+  {
+    "en": "unsubscribe",
+    "sk": "zrušiť odber",
+    "note": "button \"Zrušiť odber\""
+  },
+  {
+    "en": "subscriber",
+    "sk": "odberateľ",
+    "note": "pl. odberatelia"
+  },
+  {
+    "en": "merge",
+    "sk": "zlúčiť",
+    "note": "noun zlúčenie; state \"Zlúčené\"; \"Zlúčiť do…\""
+  },
+  {
+    "en": "duplicate",
+    "sk": "duplikát",
+    "note": "adj. duplicitný"
+  },
+  {
+    "en": "pin / pinned",
+    "sk": "pripnúť / pripnuté"
+  },
+  {
+    "en": "moderation",
+    "sk": "moderovanie"
+  },
+  {
+    "en": "approve / approval",
+    "sk": "schváliť / schvaľovanie",
+    "note": "pending approval = \"čaká na schválenie\""
+  },
+  {
+    "en": "spam",
+    "sk": "spam"
+  },
+  {
+    "en": "planned",
+    "sk": "Plánované",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "sk": "Prebieha",
+    "note": "default status name"
+  },
+  {
+    "en": "under review",
+    "sk": "Posudzuje sa",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done",
+    "sk": "Dokončené"
+  },
+  {
+    "en": "shipped",
+    "sk": "Vydané",
+    "note": "shipped posts = \"vydané príspevky\""
+  },
+  {
+    "en": "suggestion",
+    "sk": "návrh",
+    "note": "suggested = \"navrhované\""
+  },
+  {
+    "en": "category",
+    "sk": "kategória"
+  },
+  {
+    "en": "owner (of a post)",
+    "sk": "zodpovedná osoba",
+    "note": "owner of a workspace/resource = vlastník"
+  },
+  {
+    "en": "idea / request",
+    "sk": "nápad / požiadavka"
+  },
+  {
+    "en": "help center",
+    "sk": "centrum pomoci",
+    "note": "label \"Centrum pomoci\""
+  },
+  {
+    "en": "article",
+    "sk": "článok",
+    "note": "pl. články"
+  },
+  {
+    "en": "collection",
+    "sk": "kolekcia",
+    "note": "pl. kolekcie"
+  },
+  {
+    "en": "knowledge base",
+    "sk": "znalostná báza"
+  },
+  {
+    "en": "ask AI",
+    "sk": "Opýtať sa AI"
+  },
+  {
+    "en": "draft",
+    "sk": "koncept",
+    "note": "state \"Koncept\""
+  },
+  {
+    "en": "publish / published",
+    "sk": "publikovať / publikované",
+    "note": "button \"Publikovať\"; unpublish \"Zrušiť publikovanie\""
+  },
+  {
+    "en": "archive / archived",
+    "sk": "archivovať / archivované"
+  },
+  {
+    "en": "translation",
+    "sk": "preklad"
+  },
+  {
+    "en": "language",
+    "sk": "jazyk"
+  },
+  {
+    "en": "inbox",
+    "sk": "schránka",
+    "note": "support inbox; label \"Schránka\"; never \"doručená pošta\""
+  },
+  {
+    "en": "conversation",
+    "sk": "konverzácia",
+    "note": "pl. konverzácie"
+  },
+  {
+    "en": "ticket",
+    "sk": "tiket",
+    "note": "pl. tikety; ticket type = \"typ tiketu\""
+  },
+  {
+    "en": "message",
+    "sk": "správa",
+    "note": "pl. správy"
+  },
+  {
+    "en": "internal note",
+    "sk": "interná poznámka",
+    "note": "note = poznámka"
+  },
+  {
+    "en": "mention",
+    "sk": "zmienka",
+    "note": "verb spomenúť; \"@zmienky\""
+  },
+  {
+    "en": "assign",
+    "sk": "priradiť",
+    "note": "assigned to me = \"Priradené mne\""
+  },
+  {
+    "en": "assignee",
+    "sk": "priradená osoba"
+  },
+  {
+    "en": "unassigned",
+    "sk": "Nepriradené"
+  },
+  {
+    "en": "snooze / snoozed",
+    "sk": "odložiť / odložené",
+    "note": "snoozed until = \"Odložené do {date}\""
+  },
+  {
+    "en": "open",
+    "sk": "Otvorené",
+    "note": "conversation state"
+  },
+  {
+    "en": "closed",
+    "sk": "Zatvorené",
+    "note": "close (button) = \"Zatvoriť\""
+  },
+  {
+    "en": "resolved",
+    "sk": "Vyriešené",
+    "note": "resolve = vyriešiť; resolution = vyriešenie"
+  },
+  {
+    "en": "reopen",
+    "sk": "znovu otvoriť"
+  },
+  {
+    "en": "pending / waiting",
+    "sk": "Čaká"
+  },
+  {
+    "en": "priority",
+    "sk": "priorita"
+  },
+  {
+    "en": "due date",
+    "sk": "termín"
+  },
+  {
+    "en": "SLA",
+    "sk": "SLA",
+    "note": "SLA breach = \"porušenie SLA\""
+  },
+  {
+    "en": "CSAT",
+    "sk": "CSAT",
+    "note": "rating = hodnotenie"
+  },
+  {
+    "en": "rating",
+    "sk": "hodnotenie"
+  },
+  {
+    "en": "survey",
+    "sk": "prieskum"
+  },
+  {
+    "en": "macro",
+    "sk": "makro",
+    "note": "pl. makrá"
+  },
+  {
+    "en": "saved view",
+    "sk": "zobrazenie",
+    "note": "inbox view = \"zobrazenie schránky\"; page views (stat) are also \"zobrazenia\""
+  },
+  {
+    "en": "queue",
+    "sk": "front"
+  },
+  {
+    "en": "round robin",
+    "sk": "rovnomerne po rade"
+  },
+  {
+    "en": "escalate",
+    "sk": "eskalovať"
+  },
+  {
+    "en": "handoff (to a human)",
+    "sk": "odovzdanie",
+    "note": "\"odovzdať človeku\""
+  },
+  {
+    "en": "attachment",
+    "sk": "príloha"
+  },
+  {
+    "en": "upload",
+    "sk": "nahrať",
+    "note": "button \"Nahrať\""
+  },
+  {
+    "en": "channel",
+    "sk": "kanál"
+  },
+  {
+    "en": "email",
+    "sk": "e-mail",
+    "note": "always with hyphen; email address = \"e-mailová adresa\""
+  },
+  {
+    "en": "chat",
+    "sk": "chat"
+  },
+  {
+    "en": "Messenger",
+    "sk": "Messenger",
+    "note": "the chat surface; keep in English; \"v Messengeri\""
+  },
+  {
+    "en": "widget",
+    "sk": "widget",
+    "note": "pl. widgety"
+  },
+  {
+    "en": "business hours / office hours",
+    "sk": "pracovný čas"
+  },
+  {
+    "en": "online / away",
+    "sk": "Online / Preč",
+    "note": "teammate presence"
+  },
+  {
+    "en": "activity",
+    "sk": "aktivita"
+  },
+  {
+    "en": "teammate",
+    "sk": "člen tímu",
+    "note": "pl. členovia tímu; avoid gender with \"člen tímu\" as the subject"
+  },
+  {
+    "en": "team",
+    "sk": "tím"
+  },
+  {
+    "en": "member",
+    "sk": "člen",
+    "note": "pl. členovia"
+  },
+  {
+    "en": "workspace",
+    "sk": "pracovný priestor",
+    "note": "\"v pracovnom priestore {workspace}\""
+  },
+  {
+    "en": "contact",
+    "sk": "kontakt",
+    "note": "contact us = \"Kontaktujte nás\""
+  },
+  {
+    "en": "person / people",
+    "sk": "osoba / ľudia",
+    "note": "\"Ľudia\" as the admin section"
+  },
+  {
+    "en": "user",
+    "sk": "používateľ",
+    "note": "pl. používatelia"
+  },
+  {
+    "en": "customer",
+    "sk": "zákazník",
+    "note": "pl. zákazníci"
+  },
+  {
+    "en": "visitor",
+    "sk": "návštevník",
+    "note": "pl. návštevníci"
+  },
+  {
+    "en": "lead",
+    "sk": "potenciálny zákazník",
+    "note": "short label \"Lead\" is acceptable only where space is tight"
+  },
+  {
+    "en": "guest",
+    "sk": "hosť"
+  },
+  {
+    "en": "anonymous",
+    "sk": "anonymný"
+  },
+  {
+    "en": "company",
+    "sk": "firma",
+    "note": "pl. firmy"
+  },
+  {
+    "en": "segment",
+    "sk": "segment"
+  },
+  {
+    "en": "tag",
+    "sk": "tag",
+    "note": "pl. tagy; tagging = \"označiť tagom\"; kept distinct from label"
+  },
+  {
+    "en": "label",
+    "sk": "štítok",
+    "note": "pl. štítky (changelog and inbox labels)"
+  },
+  {
+    "en": "attribute",
+    "sk": "atribút"
+  },
+  {
+    "en": "property",
+    "sk": "vlastnosť"
+  },
+  {
+    "en": "custom field",
+    "sk": "vlastné pole",
+    "note": "pl. vlastné polia"
+  },
+  {
+    "en": "field",
+    "sk": "pole"
+  },
+  {
+    "en": "role",
+    "sk": "rola",
+    "note": "custom roles = \"vlastné roly\""
+  },
+  {
+    "en": "admin (role)",
+    "sk": "správca",
+    "note": "admin area/app = \"administrácia\""
+  },
+  {
+    "en": "owner (workspace)",
+    "sk": "vlastník"
+  },
+  {
+    "en": "invite / invitation",
+    "sk": "pozvať / pozvánka"
+  },
+  {
+    "en": "profile",
+    "sk": "profil"
+  },
+  {
+    "en": "account",
+    "sk": "účet"
+  },
+  {
+    "en": "status",
+    "sk": "stav",
+    "note": "post/conversation status; pl. stavy"
+  },
+  {
+    "en": "status page",
+    "sk": "stavová stránka"
+  },
+  {
+    "en": "incident",
+    "sk": "incident",
+    "note": "pl. incidenty"
+  },
+  {
+    "en": "monitor",
+    "sk": "monitor",
+    "note": "pl. monitory; monitoring (activity) = monitorovanie"
+  },
+  {
+    "en": "maintenance",
+    "sk": "údržba",
+    "note": "scheduled maintenance = \"plánovaná údržba\""
+  },
+  {
+    "en": "component",
+    "sk": "komponent",
+    "note": "pl. komponenty"
+  },
+  {
+    "en": "operational",
+    "sk": "V prevádzke"
+  },
+  {
+    "en": "degraded performance",
+    "sk": "Znížený výkon"
+  },
+  {
+    "en": "partial outage",
+    "sk": "Čiastočný výpadok"
+  },
+  {
+    "en": "major outage",
+    "sk": "Rozsiahly výpadok"
+  },
+  {
+    "en": "investigating",
+    "sk": "Prešetrujeme"
+  },
+  {
+    "en": "identified",
+    "sk": "Príčina zistená"
+  },
+  {
+    "en": "monitoring (incident stage)",
+    "sk": "Sledujeme"
+  },
+  {
+    "en": "scheduled",
+    "sk": "Naplánované"
+  },
+  {
+    "en": "uptime",
+    "sk": "dostupnosť"
+  },
+  {
+    "en": "response time",
+    "sk": "čas odozvy"
+  },
+  {
+    "en": "AI",
+    "sk": "AI",
+    "note": "stays AI in all text; \"AI agent\", \"AI odpoveď\""
+  },
+  {
+    "en": "Quackback AI",
+    "sk": "Quackback AI",
+    "note": "product name, never translated; masculine when a verb must agree"
+  },
+  {
+    "en": "assistant",
+    "sk": "asistent"
+  },
+  {
+    "en": "agent (AI)",
+    "sk": "agent",
+    "note": "AI agent = \"AI agent\"; human support agent = \"člen tímu\""
+  },
+  {
+    "en": "Copilot",
+    "sk": "Copilot",
+    "note": "name, keep; \"v Copilote\""
+  },
+  {
+    "en": "knowledge",
+    "sk": "znalosti",
+    "note": "knowledge sources = \"zdroje znalostí\""
+  },
+  {
+    "en": "snippet",
+    "sk": "úryvok",
+    "note": "knowledge snippet; code snippet = \"kód na vloženie\""
+  },
+  {
+    "en": "guidance",
+    "sk": "pokyny"
+  },
+  {
+    "en": "procedure",
+    "sk": "procedúra"
+  },
+  {
+    "en": "tool",
+    "sk": "nástroj"
+  },
+  {
+    "en": "source",
+    "sk": "zdroj",
+    "note": "pl. zdroje"
+  },
+  {
+    "en": "answer",
+    "sk": "odpoveď"
+  },
+  {
+    "en": "workflow",
+    "sk": "pracovný postup",
+    "note": "pl. pracovné postupy"
+  },
+  {
+    "en": "automation",
+    "sk": "automatizácia"
+  },
+  {
+    "en": "trigger",
+    "sk": "spúšťač"
+  },
+  {
+    "en": "action",
+    "sk": "akcia"
+  },
+  {
+    "en": "condition",
+    "sk": "podmienka"
+  },
+  {
+    "en": "rule",
+    "sk": "pravidlo",
+    "note": "pl. pravidlá"
+  },
+  {
+    "en": "tour",
+    "sk": "prehliadka",
+    "note": "skip tour = \"Preskočiť prehliadku\""
+  },
+  {
+    "en": "settings",
+    "sk": "nastavenia",
+    "note": "label \"Nastavenia\""
+  },
+  {
+    "en": "preferences",
+    "sk": "predvoľby"
+  },
+  {
+    "en": "appearance",
+    "sk": "vzhľad"
+  },
+  {
+    "en": "theme",
+    "sk": "motív"
+  },
+  {
+    "en": "brand / branding",
+    "sk": "značka"
+  },
+  {
+    "en": "template",
+    "sk": "šablóna"
+  },
+  {
+    "en": "sender",
+    "sk": "odosielateľ"
+  },
+  {
+    "en": "sending domain",
+    "sk": "odosielacia doména"
+  },
+  {
+    "en": "domain",
+    "sk": "doména",
+    "note": "custom domain = \"vlastná doména\""
+  },
+  {
+    "en": "integration",
+    "sk": "integrácia"
+  },
+  {
+    "en": "webhook",
+    "sk": "webhook",
+    "note": "pl. webhooky"
+  },
+  {
+    "en": "API key",
+    "sk": "kľúč API"
+  },
+  {
+    "en": "audit log",
+    "sk": "protokol auditu"
+  },
+  {
+    "en": "analytics",
+    "sk": "analytika"
+  },
+  {
+    "en": "overview / dashboard",
+    "sk": "prehľad"
+  },
+  {
+    "en": "notification",
+    "sk": "upozornenie",
+    "note": "pl. upozornenia"
+  },
+  {
+    "en": "billing",
+    "sk": "fakturácia"
+  },
+  {
+    "en": "plan (billing)",
+    "sk": "plán"
+  },
+  {
+    "en": "subscription (billing)",
+    "sk": "predplatné"
+  },
+  {
+    "en": "seat",
+    "sk": "licencia"
+  },
+  {
+    "en": "trial",
+    "sk": "skúšobné obdobie"
+  },
+  {
+    "en": "upgrade",
+    "sk": "prejsť na vyšší plán",
+    "note": "short button \"Vylepšiť plán\""
+  },
+  {
+    "en": "usage",
+    "sk": "využitie"
+  },
+  {
+    "en": "search",
+    "sk": "vyhľadávanie",
+    "note": "button/placeholder \"Hľadať…\""
+  },
+  {
+    "en": "filter",
+    "sk": "filter"
+  },
+  {
+    "en": "link",
+    "sk": "odkaz"
+  },
+  {
+    "en": "private / public",
+    "sk": "súkromné / verejné",
+    "note": "internal = interné"
+  },
+  {
+    "en": "sign in / log in",
+    "sk": "prihlásiť sa",
+    "note": "button \"Prihlásiť sa\"; noun prihlásenie"
+  },
+  {
+    "en": "sign up",
+    "sk": "zaregistrovať sa",
+    "note": "button \"Zaregistrovať sa\"; noun registrácia"
+  },
+  {
+    "en": "sign out",
+    "sk": "odhlásiť sa",
+    "note": "button \"Odhlásiť sa\""
+  },
+  {
+    "en": "password",
+    "sk": "heslo"
+  },
+  {
+    "en": "magic link",
+    "sk": "prihlasovací odkaz"
+  },
+  {
+    "en": "passkey",
+    "sk": "prístupový kľúč"
+  },
+  {
+    "en": "two-factor authentication",
+    "sk": "dvojfázové overenie"
+  },
+  {
+    "en": "SSO / single sign-on",
+    "sk": "jednotné prihlásenie (SSO)",
+    "note": "short label \"SSO\""
+  },
+  {
+    "en": "verify",
+    "sk": "overiť"
+  },
+  {
+    "en": "save",
+    "sk": "Uložiť",
+    "note": "saved toast \"Uložené\""
+  },
+  {
+    "en": "cancel",
+    "sk": "Zrušiť"
+  },
+  {
+    "en": "delete",
+    "sk": "Odstrániť",
+    "note": "permanent removal"
+  },
+  {
+    "en": "remove",
+    "sk": "Odobrať",
+    "note": "take out of a list or team, nothing destroyed"
+  },
+  {
+    "en": "edit",
+    "sk": "Upraviť"
+  },
+  {
+    "en": "create / new",
+    "sk": "Vytvoriť / Nový",
+    "note": "\"Nový príspevok\", \"Nová konverzácia\""
+  },
+  {
+    "en": "add",
+    "sk": "Pridať"
+  },
+  {
+    "en": "copy / copied",
+    "sk": "Kopírovať / Skopírované"
+  },
+  {
+    "en": "send",
+    "sk": "Odoslať"
+  },
+  {
+    "en": "retry / try again",
+    "sk": "Skúsiť znova"
+  },
+  {
+    "en": "learn more",
+    "sk": "Ďalšie informácie"
+  },
+  {
+    "en": "home",
+    "sk": "Domov",
+    "note": "widget tab"
+  },
+  {
+    "en": "help",
+    "sk": "Pomoc"
+  }
+]

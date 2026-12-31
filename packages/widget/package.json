@@ -1,8 +1,8 @@
 {
   "name": "@quackback/widget",
-  "version": "0.1.5",
-  "license": "AGPL-3.0",
-  "description": "Official SDK for the Quackback feedback widget. Embed Quackback in your app.",
+  "version": "0.1.7",
+  "license": "MIT",
+  "description": "Official SDK for the Quackback widget: feedback, live chat and help articles in your app.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -10,31 +10,39 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
       "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "development": "./src/index.ts"
+      "require": "./dist/index.cjs"
     },
     "./react": {
       "types": "./dist/react/index.d.ts",
+      "development": "./src/react/index.ts",
       "import": "./dist/react/index.js",
-      "require": "./dist/react/index.cjs",
-      "development": "./src/react/index.ts"
+      "require": "./dist/react/index.cjs"
+    },
+    "./version": {
+      "types": "./dist/version.d.ts",
+      "development": "./src/version.ts",
+      "import": "./dist/version.js",
+      "require": "./dist/version.cjs"
     },
     "./browser.js": "./dist/browser.js"
   },
   "files": [
     "dist",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsc --emitDeclarationOnly",
+    "check:size": "bun scripts/check-sdk-size.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^18 || ^19"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -43,20 +51,20 @@
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
-    "@testing-library/react": "^16.3.2",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "happy-dom": "^20.8.9",
-    "react-dom": "^19.2.5",
-    "tsup": "^8.0.0",
-    "react": "^19"
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "react-dom": "^19.3.0",
+    "tsup": "^9.0.0",
+    "react": "^19.3.0"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/QuackbackIO/quackback.git",
     "directory": "packages/widget"
   },
-  "homepage": "https://quackback.io/docs/widget",
+  "homepage": "https://quackback.io/install",
   "bugs": "https://github.com/QuackbackIO/quackback/issues",
   "keywords": [
     "quackback",

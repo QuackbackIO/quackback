@@ -1,0 +1,598 @@
+/**
+ * Channel accounts + sending domains (support platform §4.8 Layer 2). The email
+ * channel's connected instances: one `inbound` route per workspace (the front
+ * door a conversation's channel_account_id points at) and N `sending` addresses
+ * (the From identities each kind of email can be sent from), plus the SPF/DKIM
+ * sending domains.
+ *
+ * Mostly CRUD + resolvers, with no permission gate: the settings UX that creates
+ * these gates at the fn layer, like the other domains. The one rule that is not
+ * CRUD is {@link ensurePlatformInboundRoute}, which owns the fact that a
+ * workspace HAS an inbound address before anybody configures one.
+ */
+import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
+import {
+  db,
+  eq,
+  and,
+  or,
+  ne,
+  isNull,
+  isNotNull,
+  inArray,
+  desc,
+  asc,
+  emailInboundAddresses,
+  sql,
+  channelAccounts,
+  emailSendingDomains,
+  emailSenders,
+  teams,
+  type ChannelAccount,
+  type EmailSendingDomain,
+  type ChannelAccountConfig,
+  type SendingDomainDnsRecord,
+} from '@/lib/server/db'
+import type { ChannelAccountId, IntegrationId, SendingDomainId, TeamId } from '@quackback/ids'
+import { requireChannelDescriptor } from '@/lib/shared/channels'
+import * as tierEnforce from '@/lib/server/domains/settings/tier-enforce'
+import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
+import {
+  isPlatformInboxRecipient,
+  platformInboxAddress,
+} from '@/lib/server/domains/conversation/conversation.email-channel'
+import { currentMailSlug } from '@/lib/server/domains/conversation/conversation.mail-slug'
+import { logger } from '@/lib/server/logger'
+import { NotFoundError, ConflictError } from '@/lib/shared/errors'
+import { changeForwarding, ChannelAddressInUseError } from './inbound-forwarding'
+import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
+import { chooseInboxForSupportIfUnset } from './email-senders'
+
+export { ChannelAddressInUseError }
+
+const log = logger.child({ component: 'channel-accounts' })
+
+// ---------------------------------------------------------------------------
+// Sending domains (SPF/DKIM verified)
+// ---------------------------------------------------------------------------
+
+/**
+ * The one insert path for a sending domain, and the one place the plan's cap on
+ * them is enforced.
+ *
+ * The cap is not an ordinary count limit. Every other one bounds what a
+ * workspace can do to its own database; this one bounds what a workspace can do
+ * to the mail provider account the whole fleet shares, which has an identity
+ * quota of its own. A read-compare-then-act check is honest about the count it
+ * saw and useless about the count that results: concurrent callers all read the
+ * same number, all pass, and all go on to consume a slot. So the count and the
+ * insert happen inside one transaction behind an advisory lock, which makes
+ * "there were fewer than N" a fact about the moment the row was written rather
+ * than about a moment before it.
+ *
+ * The lock is transaction-scoped and taken on a constant, so it serialises only
+ * sending-domain creation and releases on commit or abort without a cleanup
+ * path. Contention is a person clicking Add, so serialising it costs nothing.
+ */
+export async function createSendingDomain(input: {
+  owningTeamId: TeamId
+  domain: string
+  dnsRecords?: SendingDomainDnsRecord[]
+  dkimMode?: EmailSendingDomain['dkimMode']
+}): Promise<EmailSendingDomain> {
+  const limit = (await getTierLimits()).maxSendingDomains
+  const created = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('quackback:sending_domain_slot'))`)
+    await tierEnforce.enforceSendingDomainLimit(limit, tx)
+    const [row] = await tx
+      .insert(emailSendingDomains)
+      // Records and signing mode left out take the column defaults.
+      .values({ ...input, domain: input.domain.trim().toLowerCase() })
+      .returning()
+    return row
+  })
+  await invalidatePlanLimits()
+  return created
+}
+
+export async function listSendingDomains(owningTeamId: TeamId): Promise<EmailSendingDomain[]> {
+  return db
+    .select()
+    .from(emailSendingDomains)
+    .where(eq(emailSendingDomains.owningTeamId, owningTeamId))
+    .orderBy(desc(emailSendingDomains.createdAt))
+}
+
+/** Every sending domain in this workspace, for the scheduled re-check. */
+export async function listAllSendingDomains(): Promise<EmailSendingDomain[]> {
+  return db.select().from(emailSendingDomains).orderBy(desc(emailSendingDomains.createdAt))
+}
+
+export async function getSendingDomain(id: SendingDomainId): Promise<EmailSendingDomain | null> {
+  const [row] = await db
+    .select()
+    .from(emailSendingDomains)
+    .where(eq(emailSendingDomains.id, id))
+    .limit(1)
+  return row ?? null
+}
+
+/**
+ * Remove a sending domain, freeing the plan slot it held.
+ *
+ * A hard delete, not a soft one, because the row IS the authority the send
+ * guard reads: a tombstone that still matched `status = 'verified'` would keep
+ * granting the address it was deleted to revoke. The unique index on
+ * (team, domain) means the same domain can then be added again, which is the
+ * other thing a typo needs.
+ *
+ * **The provider identity is deliberately left behind.** Nothing in this
+ * codebase can delete one — see `@quackback/email/ses-identity` for why the
+ * provisioning credential is not granted `ses:DeleteEmailIdentity` — so an
+ * identity created for a domain that is then removed stays on the shared
+ * account until an operator reaps it from the provider console. That is the
+ * intended trade: a wrong delete stops every workspace on the account from
+ * sending, and a leftover identity costs a line in a list. What an operator
+ * does about it is check the account's identity list against the domains still
+ * in use before the account approaches its quota; the plan cap is what keeps
+ * that from becoming urgent.
+ *
+ * A sending address that still names the domain is a live From identity, so
+ * the delete is refused while any such row exists (the FK is ON DELETE
+ * RESTRICT). The person has to remove or retarget those addresses first —
+ * deleting them here would silently discard configuration they typed.
+ */
+export class SendingDomainInUseError extends ConflictError {
+  constructor() {
+    super('SENDING_DOMAIN_IN_USE', 'Remove the sending addresses that use this domain first.')
+  }
+}
+
+export async function deleteSendingDomain(id: SendingDomainId): Promise<void> {
+  const linked = eq(channelAccounts.sendingDomainId, id)
+  await db.transaction(async (tx) => {
+    const live = await tx.$count(channelAccounts, and(linked, isNull(channelAccounts.deletedAt)))
+    if (live > 0) throw new SendingDomainInUseError()
+    // A removed address keeps its link, and the RESTRICT counts it too, so the
+    // link goes before the domain does. Removed rows only: one added since the
+    // count still holds the domain, and the delete then refuses.
+    const removed = and(linked, isNotNull(channelAccounts.deletedAt))
+    await tx.update(channelAccounts).set({ sendingDomainId: null }).where(removed)
+    await tx.delete(emailSendingDomains).where(eq(emailSendingDomains.id, id))
+  })
+  await invalidatePlanLimits()
+}
+
+// ---------------------------------------------------------------------------
+// Channel accounts
+// ---------------------------------------------------------------------------
+
+/** The workspace's one inbound email route (the partial-unique enforces one). */
+export async function createInboundRoute(input: {
+  owningTeamId: TeamId
+  config: ChannelAccountConfig
+  inboundTrust?: 'strict' | 'lenient'
+}): Promise<ChannelAccount> {
+  const limit = (await getTierLimits()).maxInboundEmailAddresses
+  const created = await db.transaction(async (tx) => {
+    await tierEnforce.enforceInboundEmailAddressLimit(limit, tx)
+    const [row] = await tx
+      .insert(channelAccounts)
+      .values({
+        owningTeamId: input.owningTeamId,
+        role: 'inbound',
+        config: input.config,
+        inboundTrust: input.inboundTrust ?? 'strict',
+      })
+      .returning()
+    return row
+  })
+  // A workspace that receives email replies from the address it was written to.
+  await chooseInboxForSupportIfUnset()
+  return created
+}
+
+/**
+ * Which transport actually delivers this workspace's inbound mail.
+ *
+ * Recorded rather than left blank because it is what an operator reads back when
+ * mail is not arriving, and a field naming a transport this deployment does not
+ * run sends the next person debugging it to the wrong provider's dashboard.
+ * Imported dynamically to keep the front door's module graph off every caller
+ * that only wanted to read a row.
+ */
+async function inboundProvider(): Promise<ChannelAccountConfig['provider']> {
+  const { isCloudflareInboundConfigured } =
+    await import('@/lib/server/domains/conversation/email-cloudflare-handler')
+  return isCloudflareInboundConfigured() ? 'cloudflare' : 'resend'
+}
+
+/** The workspace's default team, which owns email config in the v0. */
+export async function defaultTeamId(): Promise<TeamId | null> {
+  const [row] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.isDefault, true))
+    .limit(1)
+  return row?.id ?? null
+}
+
+/**
+ * Is this recipient set addressed to the workspace's PLATFORM INBOX —
+ * `<mail slug>@<inbound domain>`, the address it has from the moment it exists?
+ *
+ * Pure and free of the database, so the cold-inbound path can ask it up front
+ * (is this message ours at all?) and leave the WRITE that materialises the route
+ * until after every gate that can refuse the message. Both readings are of the
+ * same two facts: this process's mint domain and this workspace's slug.
+ */
+export function addressesPlatformInbox(recipients: string[]): boolean {
+  const slug = currentMailSlug()
+  // Both refusals are the grammar's, deliberately: no slug and no usable mint
+  // domain each mean the workspace has no address of its own, and inventing one
+  // would be a route to a mailbox nothing can deliver to.
+  if (!platformInboxAddress(slug)) return false
+  return recipients.some((recipient) => isPlatformInboxRecipient(recipient, slug))
+}
+
+/**
+ * The workspace's inbound route for mail that arrived at its PLATFORM INBOX —
+ * `<mail slug>@<inbound domain>`, the address it has from the moment it exists
+ * — materialising that route the first time such a message arrives.
+ *
+ * ## Why a workspace needs this at all
+ *
+ * Cold inbound binds a new conversation to the front door it landed on, so
+ * without a row there is no conversation to create and the message is dropped
+ * with nothing retained. Every workspace that had one had it because a person
+ * typed a forwarding address into settings, which is the OPT-IN half of the
+ * design; the platform address is the DEFAULT half and nobody types it. A
+ * workspace that had received no configuration therefore accepted mail at SMTP,
+ * generated no bounce, told the sender nothing, and showed the customer nothing.
+ *
+ * ## Why the row is written here and not seeded somewhere earlier
+ *
+ * The two facts it is made of are not knowable where a workspace's other
+ * defaults are seeded. The default team, the statuses and the boards are seeded
+ * by the SQL migration bundle, which has no environment and so cannot know
+ * `EMAIL_INBOUND_DOMAIN`; the mail slug is not in the database at all. That is
+ * the same wall the identity-provider backfill hit, and it was answered the same
+ * way: in-process, idempotent, where the value can actually be read. Boot is too
+ * early for a workspace that did not exist at boot, and a periodic pass is a
+ * window during which mail is still lost, so the moment that is neither is the
+ * first message itself.
+ *
+ * ## What makes a write here safe on a path a stranger can reach
+ *
+ * Not one byte of the row comes from the message. Every column is a constant or
+ * a fact about this process, and the message is only allowed to decide WHETHER
+ * we look, by having been addressed to the platform inbox — decided from the
+ * slug on the workspace scope the front door already established, never off a
+ * header the message carries. One row is the most that can exist, enforced by
+ * the partial unique index rather than by this function noticing.
+ *
+ * ## Why the row records no address
+ *
+ * `address` is the column `resolveSender` (`sender-resolver.ts`) reads FIRST and the
+ * column `channel_accounts_sending_address_uq` is built over, so writing the
+ * platform address into it costs three things and buys none: the row falls under
+ * a second unique index (a workspace that had registered that same address as a
+ * sending identity could then never gain a front door at all, and the failure is
+ * a swallowed conflict rather than an error); a stored address permanently
+ * shadows the customer's own verified `support@…` in the From chain; and a value
+ * minted once goes stale the day the install's mint domain moves. The address is
+ * derived on both sides instead — inbound from the recipient's own label,
+ * outbound as the last resort of the From chain — so it is always the address
+ * this process would recognise today, and it never outranks configuration.
+ *
+ * Returns the existing route untouched when there is one, whatever address it
+ * names. A workspace that forwards its own inbox in has one front door, not two,
+ * and the address it forwards FROM is configuration a person typed. A route that
+ * was soft-deleted is not one, and the default comes back on the next message:
+ * the platform address is what the workspace HAS rather than something it opted
+ * into, so the alternative is a workspace that has silently stopped answering on
+ * the address it publishes.
+ */
+export async function ensurePlatformInboundRoute(
+  recipients: string[]
+): Promise<ChannelAccount | null> {
+  if (!addressesPlatformInbox(recipients)) return null
+
+  const owningTeamId = await defaultTeamId()
+  if (!owningTeamId) {
+    // Named without the recipient, which is a person's address. The workspace is
+    // the thing that is misconfigured and the thing an operator can act on.
+    log.warn(
+      { reason: 'no_default_team' },
+      'platform inbound route not created: the workspace has no default team'
+    )
+    return null
+  }
+
+  const existing = await getInboundRoute(owningTeamId)
+  if (existing) return existing
+
+  const [created] = await db
+    .insert(channelAccounts)
+    .values({ owningTeamId, role: 'inbound', config: { provider: await inboundProvider() } })
+    // The conflict is named, not left open. An untargeted DO NOTHING swallows
+    // EVERY unique violation this table can raise, so a constraint nobody had in
+    // mind turns into a null return, a dropped message and no log line; naming
+    // the one this insert can legitimately lose to means anything else still
+    // throws where it can be seen.
+    .onConflictDoNothing({
+      target: channelAccounts.owningTeamId,
+      where: sql`role = 'inbound' AND channel = 'email' AND deleted_at IS NULL`,
+    })
+    .returning()
+  if (created) {
+    // A workspace that receives email replies from the address it was written to.
+    await chooseInboxForSupportIfUnset()
+    return created
+  }
+
+  // Two deliveries can race here. The loser inserts nothing and reads the
+  // winner's row, so both messages bind to one front door.
+  const raced = await getInboundRoute(owningTeamId)
+  if (!raced) {
+    // Neither inserted nor found: the row the conflict named is there but
+    // invisible to the read, which is a contradiction rather than a state to
+    // handle. Silence here was the whole cost of the original defect, so it
+    // leaves a trace even though the caller's answer is the same drop.
+    log.warn(
+      { reason: 'inbound_route_unavailable' },
+      'platform inbound route could not be created or read'
+    )
+  }
+  return raced
+}
+
+export async function setInboundForwardingTarget(input: {
+  owningTeamId: TeamId
+  forwardingTarget: string
+  /** Null adds a row. A named address replaces only that row. */
+  previous?: string | null
+}): Promise<ChannelAccount> {
+  const address = input.forwardingTarget.trim().toLowerCase()
+  if (addressesPlatformInbox([address])) throw new ChannelAddressInUseError(address)
+  const row = await changeForwarding(
+    input.owningTeamId,
+    input.previous,
+    address,
+    await inboundProvider()
+  )
+  if (!row) throw new NotFoundError('NOT_FOUND', 'The inbox no longer exists.')
+  return row
+}
+
+/** Sender trust on the workspace inbound route (strict | lenient). */
+export async function updateInboundTrust(input: {
+  owningTeamId: TeamId
+  inboundTrust: 'strict' | 'lenient'
+}): Promise<ChannelAccount> {
+  const existing = await getInboundRoute(input.owningTeamId)
+  if (!existing) {
+    return createInboundRoute({
+      owningTeamId: input.owningTeamId,
+      config: { provider: await inboundProvider() },
+      inboundTrust: input.inboundTrust,
+    })
+  }
+  const [row] = await db
+    .update(channelAccounts)
+    .set({ inboundTrust: input.inboundTrust, updatedAt: new Date() })
+    .where(eq(channelAccounts.id, existing.id))
+    .returning()
+  return row
+}
+
+/** Removing forwarding never disconnects the platform inbox. */
+export function clearInboundForwarding(
+  owningTeamId: TeamId,
+  address?: string
+): Promise<ChannelAccount | null> {
+  return changeForwarding(owningTeamId, address, null)
+}
+
+/**
+ * A sending address: an identity the workspace can choose to send each kind of
+ * email from (`email-senders.ts`), under its own sender name.
+ *
+ * `channel_accounts_sending_address_uq` covers (team, channel, address), so an
+ * address a workspace already holds cannot simply be inserted again: that is a
+ * 23505, and unhandled it reaches a person as a 500 from a settings button.
+ * Re-adding an address updates it instead, which is both the readable outcome
+ * and an idempotent one: a double submit lands where it meant to.
+ *
+ * An address added while no default sender is chosen becomes the default, so
+ * adding the first address is enough to start using it. One added beside a
+ * chosen default changes nothing until it is chosen.
+ *
+ * `setWhere` keeps the update to `sending` rows. The index spans roles, so a
+ * workspace whose inbound route was configured by hand to name this address
+ * would otherwise have its front door quietly rewritten into a From identity;
+ * no row comes back from that branch, and it is refused out loud instead.
+ */
+export async function createSendingAddress(input: {
+  owningTeamId: TeamId
+  address: string
+  /** The name mail is sent under. Null or absent: the workspace name. */
+  senderName?: string | null
+  sendingDomainId?: SendingDomainId
+  config?: ChannelAccountConfig
+}): Promise<ChannelAccount> {
+  const address = input.address.trim().toLowerCase()
+  const senderName = cleanSenderName(input.senderName)
+  const [row] = await db
+    .insert(channelAccounts)
+    .values({
+      owningTeamId: input.owningTeamId,
+      role: 'sending',
+      address,
+      senderName,
+      sendingDomainId: input.sendingDomainId ?? null,
+      config: input.config ?? {},
+    })
+    .onConflictDoUpdate({
+      target: [channelAccounts.owningTeamId, channelAccounts.channel, channelAccounts.address],
+      targetWhere: sql`address IS NOT NULL AND deleted_at IS NULL`,
+      set: {
+        senderName,
+        sendingDomainId: input.sendingDomainId ?? null,
+        config: input.config ?? {},
+        updatedAt: new Date(),
+      },
+      setWhere: eq(channelAccounts.role, 'sending'),
+    })
+    .returning()
+  if (!row) throw new ChannelAddressInUseError(address)
+  // The first sending address a workspace ever has becomes its default, so a
+  // new setup sends from it without a second step. Never after that: a
+  // workspace that has had an address (one it still has, or one it removed) has
+  // made its choices, and adding another never changes what any email sends
+  // from.
+  const [earlier] = await db
+    .select({ id: channelAccounts.id })
+    .from(channelAccounts)
+    .where(and(eq(channelAccounts.role, 'sending'), ne(channelAccounts.id, row.id)))
+    .limit(1)
+  if (!earlier) {
+    await db
+      .insert(emailSenders)
+      .values({ surface: 'default', channelAccountId: row.id })
+      .onConflictDoNothing({
+        target: [emailSenders.surface, emailSenders.scopeType],
+        where: sql`scope_id IS NULL`,
+      })
+  }
+  return row
+}
+
+/** Rename a sending address. A blank name means the workspace name. */
+export async function updateSendingAddressName(input: {
+  id: ChannelAccountId
+  senderName: string | null
+}): Promise<ChannelAccount> {
+  const existing = await getChannelAccount(input.id)
+  if (!existing || existing.role !== 'sending') {
+    throw new NotFoundError('SENDING_ADDRESS_NOT_FOUND', 'That sending address no longer exists.')
+  }
+  const [row] = await db
+    .update(channelAccounts)
+    .set({ senderName: cleanSenderName(input.senderName), updatedAt: new Date() })
+    .where(eq(channelAccounts.id, existing.id))
+    .returning()
+  return row
+}
+
+/** A blank name means "use the workspace name", which is stored as null. */
+function cleanSenderName(name: string | null | undefined): string | null {
+  const trimmed = name?.trim()
+  return trimmed ? trimmed : null
+}
+
+/**
+ * A connection account points at an integration-framework credential.
+ * Secrets stay on the integration; config only stores the id.
+ */
+export async function createConnectionAccount(input: {
+  owningTeamId: TeamId
+  channel: string
+  integrationId: IntegrationId
+}): Promise<ChannelAccount> {
+  requireChannelDescriptor(input.channel)
+  const [row] = await db
+    .insert(channelAccounts)
+    .values({
+      owningTeamId: input.owningTeamId,
+      channel: input.channel,
+      role: 'connection',
+      config: { integrationId: input.integrationId },
+    })
+    .returning()
+  return row
+}
+
+/** Resolve the workspace's inbound route (the inbox a conversation arrived on). */
+export async function getInboundRoute(owningTeamId: TeamId): Promise<ChannelAccount | null> {
+  const [row] = await db
+    .select()
+    .from(channelAccounts)
+    .where(
+      and(
+        eq(channelAccounts.owningTeamId, owningTeamId),
+        eq(channelAccounts.role, 'inbound'),
+        isNull(channelAccounts.deletedAt)
+      )
+    )
+    .limit(1)
+  return row ?? null
+}
+
+export async function listChannelAccounts(owningTeamId: TeamId): Promise<ChannelAccount[]> {
+  return db
+    .select()
+    .from(channelAccounts)
+    .where(and(eq(channelAccounts.owningTeamId, owningTeamId), isNull(channelAccounts.deletedAt)))
+    .orderBy(desc(channelAccounts.createdAt))
+}
+
+/** Match configured recipients in the order given by the transport.
+ * A send-only identity must never mask an inbox, including when both
+ * roles use the same email address. */
+export async function resolveChannelAccountByRecipient(
+  addresses: string[]
+): Promise<(ChannelAccount & { receivedAddress?: string }) | null> {
+  const addrs = [...new Set(addresses.map((a) => a.trim().toLowerCase()).filter(Boolean))]
+  if (!addrs.length) return null
+  const rows = await db
+    .select({ account: channelAccounts, extra: emailInboundAddresses.address })
+    .from(channelAccounts)
+    .leftJoin(
+      emailInboundAddresses,
+      and(
+        eq(emailInboundAddresses.channelAccountId, channelAccounts.id),
+        inArray(emailInboundAddresses.address, addrs)
+      )
+    )
+    .where(
+      and(
+        eq(channelAccounts.channel, 'email'),
+        isNull(channelAccounts.deletedAt),
+        or(
+          inArray(sql`lower(${channelAccounts.address})`, addrs),
+          inArray(sql`lower(${channelAccounts.config}->>'forwardingTarget')`, addrs),
+          isNotNull(emailInboundAddresses.address)
+        )
+      )
+    )
+    .orderBy(asc(channelAccounts.createdAt), asc(channelAccounts.id))
+  const inboxes = new Map<string, ChannelAccount>()
+  for (const { account, extra } of rows) {
+    if (account.role !== 'inbound') continue
+    for (const raw of [extra, account.address, account.config.forwardingTarget]) {
+      const address = raw?.trim().toLowerCase()
+      if (address && !inboxes.has(address)) inboxes.set(address, account)
+    }
+  }
+  const match = matchInboundAddress(addrs, [], inboxes.keys())
+  if (match) return { ...inboxes.get(match)!, receivedAddress: match }
+  return rows.find(({ account }) => account.role === 'sending')?.account ?? null
+}
+
+export async function getChannelAccount(id: ChannelAccountId): Promise<ChannelAccount | null> {
+  const [row] = await db
+    .select()
+    .from(channelAccounts)
+    .where(and(eq(channelAccounts.id, id), isNull(channelAccounts.deletedAt)))
+    .limit(1)
+  return row ?? null
+}
+
+export async function softDeleteChannelAccount(id: ChannelAccountId): Promise<void> {
+  const now = new Date()
+  await db
+    .update(channelAccounts)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(channelAccounts.id, id), isNull(channelAccounts.deletedAt)))
+}

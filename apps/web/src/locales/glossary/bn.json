@@ -1,0 +1,856 @@
+[
+  {
+    "en": "post",
+    "bn": "পোস্ট",
+    "note": "feedback post; things take টি: \"5টি পোস্ট\". Verb \"to post\" = পোস্ট করুন / প্রকাশ করুন"
+  },
+  {
+    "en": "posts",
+    "bn": "পোস্ট",
+    "note": "no plural ending after a number"
+  },
+  {
+    "en": "feedback",
+    "bn": "ফিডব্যাক",
+    "note": "never মতামত in product names; \"Feedback\" section = ফিডব্যাক"
+  },
+  {
+    "en": "board",
+    "bn": "বোর্ড",
+    "note": "a feedback board"
+  },
+  {
+    "en": "boards",
+    "bn": "বোর্ড"
+  },
+  {
+    "en": "roadmap",
+    "bn": "রোডম্যাপ"
+  },
+  {
+    "en": "changelog",
+    "bn": "আপডেট",
+    "note": "section name (like German Neuigkeiten). Never \"চেঞ্জলগ\""
+  },
+  {
+    "en": "changelog entry",
+    "bn": "ঘোষণা",
+    "note": "one item in আপডেট: \"নতুন ঘোষণা\", \"ঘোষণা মুছবেন?\""
+  },
+  {
+    "en": "help center",
+    "bn": "সহায়তা কেন্দ্র"
+  },
+  {
+    "en": "article",
+    "bn": "নিবন্ধ",
+    "note": "help center article"
+  },
+  {
+    "en": "collection",
+    "bn": "সংকলন",
+    "note": "help center grouping"
+  },
+  {
+    "en": "category",
+    "bn": "বিভাগ"
+  },
+  {
+    "en": "section",
+    "bn": "অংশ",
+    "note": "part of a page or form; keep distinct from বিভাগ"
+  },
+  {
+    "en": "inbox",
+    "bn": "ইনবক্স"
+  },
+  {
+    "en": "conversation",
+    "bn": "কথোপকথন"
+  },
+  {
+    "en": "ticket",
+    "bn": "টিকিট"
+  },
+  {
+    "en": "requester",
+    "bn": "অনুরোধকারী"
+  },
+  {
+    "en": "teammate",
+    "bn": "সহকর্মী"
+  },
+  {
+    "en": "team",
+    "bn": "টিম"
+  },
+  {
+    "en": "member",
+    "bn": "সদস্য",
+    "note": "people take জন: \"3 জন সদস্য\""
+  },
+  {
+    "en": "role",
+    "bn": "ভূমিকা"
+  },
+  {
+    "en": "owner",
+    "bn": "মালিক"
+  },
+  {
+    "en": "admin",
+    "bn": "অ্যাডমিন"
+  },
+  {
+    "en": "workspace",
+    "bn": "ওয়ার্কস্পেস"
+  },
+  {
+    "en": "contact",
+    "bn": "পরিচিতি",
+    "note": "a person record (as Google Contacts in Bengali)"
+  },
+  {
+    "en": "company",
+    "bn": "কোম্পানি"
+  },
+  {
+    "en": "customer",
+    "bn": "গ্রাহক"
+  },
+  {
+    "en": "user",
+    "bn": "ব্যবহারকারী"
+  },
+  {
+    "en": "visitor",
+    "bn": "ভিজিটর"
+  },
+  {
+    "en": "lead",
+    "bn": "লিড"
+  },
+  {
+    "en": "anonymous",
+    "bn": "বেনামী"
+  },
+  {
+    "en": "segment",
+    "bn": "সেগমেন্ট"
+  },
+  {
+    "en": "tag",
+    "bn": "ট্যাগ",
+    "note": "verb: ট্যাগ করুন"
+  },
+  {
+    "en": "label",
+    "bn": "লেবেল",
+    "note": "keep distinct from ট্যাগ"
+  },
+  {
+    "en": "attribute",
+    "bn": "অ্যাট্রিবিউট"
+  },
+  {
+    "en": "property",
+    "bn": "বৈশিষ্ট্য"
+  },
+  {
+    "en": "status",
+    "bn": "স্ট্যাটাস"
+  },
+  {
+    "en": "status page",
+    "bn": "স্ট্যাটাস পেজ"
+  },
+  {
+    "en": "workflow",
+    "bn": "ওয়ার্কফ্লো"
+  },
+  {
+    "en": "macro",
+    "bn": "ম্যাক্রো"
+  },
+  {
+    "en": "rule",
+    "bn": "নিয়ম"
+  },
+  {
+    "en": "trigger",
+    "bn": "ট্রিগার",
+    "note": "automation trigger"
+  },
+  {
+    "en": "action",
+    "bn": "অ্যাকশন",
+    "note": "automation step; in prose \"কাজ\" is fine"
+  },
+  {
+    "en": "condition",
+    "bn": "শর্ত"
+  },
+  {
+    "en": "audience",
+    "bn": "দর্শক",
+    "note": "who sees a message or article"
+  },
+  {
+    "en": "routing",
+    "bn": "রাউটিং"
+  },
+  {
+    "en": "assignment",
+    "bn": "অ্যাসাইনমেন্ট"
+  },
+  {
+    "en": "assign",
+    "bn": "অ্যাসাইন করুন",
+    "note": "\"Assign to\" = \"... কে অ্যাসাইন করুন\""
+  },
+  {
+    "en": "assignee",
+    "bn": "অ্যাসাইনি"
+  },
+  {
+    "en": "unassigned",
+    "bn": "অ্যাসাইন করা হয়নি"
+  },
+  {
+    "en": "Quackback AI",
+    "bn": "Quackback AI",
+    "note": "product name, never translate or transliterate"
+  },
+  {
+    "en": "AI",
+    "bn": "AI",
+    "note": "Latin letters, as in Bengali Google and Microsoft UI"
+  },
+  {
+    "en": "AI agent",
+    "bn": "AI এজেন্ট"
+  },
+  {
+    "en": "Agent",
+    "bn": "Agent",
+    "note": "when it names the Quackback AI part (nav \"Agent\"); generic agent = এজেন্ট"
+  },
+  {
+    "en": "agent",
+    "bn": "এজেন্ট",
+    "note": "generic: a human support agent is সহকর্মী when the English means teammate"
+  },
+  {
+    "en": "Copilot",
+    "bn": "Copilot",
+    "note": "name, keep in Latin"
+  },
+  {
+    "en": "assistant",
+    "bn": "সহকারী"
+  },
+  {
+    "en": "knowledge",
+    "bn": "জ্ঞানভান্ডার",
+    "note": "the Knowledge tab"
+  },
+  {
+    "en": "knowledge base",
+    "bn": "জ্ঞানভান্ডার"
+  },
+  {
+    "en": "knowledge source",
+    "bn": "জ্ঞানের উৎস"
+  },
+  {
+    "en": "guidance",
+    "bn": "নির্দেশনা"
+  },
+  {
+    "en": "skill",
+    "bn": "দক্ষতা"
+  },
+  {
+    "en": "connector",
+    "bn": "কানেক্টর"
+  },
+  {
+    "en": "snippet",
+    "bn": "স্নিপেট",
+    "note": "install code = \"কোড স্নিপেট\""
+  },
+  {
+    "en": "handoff",
+    "bn": "হস্তান্তর",
+    "note": "to a human: মানুষের কাছে হস্তান্তর"
+  },
+  {
+    "en": "escalate",
+    "bn": "এস্কেলেট করুন",
+    "note": "Escalated = এস্কেলেট করা হয়েছে; escalation = এস্কেলেশন"
+  },
+  {
+    "en": "vote",
+    "bn": "ভোট",
+    "note": "verb: ভোট দিন"
+  },
+  {
+    "en": "upvote",
+    "bn": "ভোট",
+    "note": "button: ভোট দিন; Upvoted = ভোট দেওয়া হয়েছে"
+  },
+  {
+    "en": "proxy vote",
+    "bn": "অন্যের হয়ে ভোট"
+  },
+  {
+    "en": "comment",
+    "bn": "মন্তব্য",
+    "note": "verb: মন্তব্য করুন"
+  },
+  {
+    "en": "reply",
+    "bn": "উত্তর",
+    "note": "button: উত্তর দিন"
+  },
+  {
+    "en": "note",
+    "bn": "নোট",
+    "note": "internal note = অভ্যন্তরীণ নোট"
+  },
+  {
+    "en": "mention",
+    "bn": "উল্লেখ",
+    "note": "verb: উল্লেখ করুন; @mention = উল্লেখ"
+  },
+  {
+    "en": "follower",
+    "bn": "ফলোয়ার",
+    "note": "follow = ফলো করুন"
+  },
+  {
+    "en": "subscriber",
+    "bn": "সাবস্ক্রাইবার"
+  },
+  {
+    "en": "subscribe",
+    "bn": "সাবস্ক্রাইব করুন",
+    "note": "noun: সাবস্ক্রিপশন"
+  },
+  {
+    "en": "unsubscribe",
+    "bn": "আনসাবস্ক্রাইব করুন"
+  },
+  {
+    "en": "notification",
+    "bn": "বিজ্ঞপ্তি"
+  },
+  {
+    "en": "incident",
+    "bn": "বিভ্রাট",
+    "note": "status page sense (German Störung)"
+  },
+  {
+    "en": "monitor",
+    "bn": "মনিটর",
+    "note": "uptime check"
+  },
+  {
+    "en": "maintenance",
+    "bn": "রক্ষণাবেক্ষণ",
+    "note": "scheduled maintenance = নির্ধারিত রক্ষণাবেক্ষণ"
+  },
+  {
+    "en": "uptime",
+    "bn": "আপটাইম"
+  },
+  {
+    "en": "outage",
+    "bn": "অচলাবস্থা",
+    "note": "partial outage = আংশিক অচলাবস্থা; major outage = বড় অচলাবস্থা"
+  },
+  {
+    "en": "degraded performance",
+    "bn": "কার্যক্ষমতা কম"
+  },
+  {
+    "en": "operational",
+    "bn": "চালু আছে",
+    "note": "status value"
+  },
+  {
+    "en": "component",
+    "bn": "কম্পোনেন্ট"
+  },
+  {
+    "en": "service",
+    "bn": "পরিষেবা"
+  },
+  {
+    "en": "settings",
+    "bn": "সেটিংস"
+  },
+  {
+    "en": "sign in",
+    "bn": "সাইন ইন করুন",
+    "note": "noun/label: সাইন ইন"
+  },
+  {
+    "en": "sign out",
+    "bn": "সাইন আউট করুন"
+  },
+  {
+    "en": "sign up",
+    "bn": "সাইন আপ করুন"
+  },
+  {
+    "en": "single sign-on",
+    "bn": "সিঙ্গেল সাইন-অন (SSO)",
+    "note": "then \"SSO\""
+  },
+  {
+    "en": "two-factor authentication",
+    "bn": "টু-ফ্যাক্টর অথেন্টিকেশন"
+  },
+  {
+    "en": "magic link",
+    "bn": "ম্যাজিক লিংক"
+  },
+  {
+    "en": "password",
+    "bn": "পাসওয়ার্ড"
+  },
+  {
+    "en": "account",
+    "bn": "অ্যাকাউন্ট"
+  },
+  {
+    "en": "claim",
+    "bn": "ক্লেইম",
+    "note": "OIDC term"
+  },
+  {
+    "en": "portal",
+    "bn": "পোর্টাল"
+  },
+  {
+    "en": "widget",
+    "bn": "উইজেট"
+  },
+  {
+    "en": "Messenger",
+    "bn": "Messenger",
+    "note": "name of the chat widget, keep in Latin"
+  },
+  {
+    "en": "launcher",
+    "bn": "লঞ্চার",
+    "note": "the Messenger button"
+  },
+  {
+    "en": "home",
+    "bn": "হোম",
+    "note": "tab/page name"
+  },
+  {
+    "en": "header / footer",
+    "bn": "হেডার / ফুটার"
+  },
+  {
+    "en": "channel",
+    "bn": "চ্যানেল"
+  },
+  {
+    "en": "email",
+    "bn": "ইমেল"
+  },
+  {
+    "en": "chat",
+    "bn": "চ্যাট"
+  },
+  {
+    "en": "survey",
+    "bn": "সমীক্ষা"
+  },
+  {
+    "en": "rating",
+    "bn": "রেটিং"
+  },
+  {
+    "en": "CSAT",
+    "bn": "CSAT",
+    "note": "keep"
+  },
+  {
+    "en": "SLA",
+    "bn": "SLA",
+    "note": "keep"
+  },
+  {
+    "en": "first response",
+    "bn": "প্রথম উত্তর"
+  },
+  {
+    "en": "due",
+    "bn": "নির্ধারিত সময়",
+    "note": "\"due {due}\" = \"নির্ধারিত সময় {due}\""
+  },
+  {
+    "en": "priority",
+    "bn": "অগ্রাধিকার"
+  },
+  {
+    "en": "draft",
+    "bn": "খসড়া"
+  },
+  {
+    "en": "publish",
+    "bn": "প্রকাশ করুন"
+  },
+  {
+    "en": "published",
+    "bn": "প্রকাশিত"
+  },
+  {
+    "en": "unpublish",
+    "bn": "প্রকাশ বাতিল করুন"
+  },
+  {
+    "en": "archive",
+    "bn": "আর্কাইভ করুন",
+    "note": "Archived = আর্কাইভ করা হয়েছে"
+  },
+  {
+    "en": "merge",
+    "bn": "মার্জ করুন",
+    "note": "Merged = মার্জ করা হয়েছে; \"merged into\" = ...-এর সাথে মার্জ করা হয়েছে"
+  },
+  {
+    "en": "snooze",
+    "bn": "স্নুজ করুন",
+    "note": "Snoozed = স্নুজ করা"
+  },
+  {
+    "en": "open",
+    "bn": "খোলা",
+    "note": "status; button \"Open\" = খুলুন"
+  },
+  {
+    "en": "closed",
+    "bn": "বন্ধ"
+  },
+  {
+    "en": "resolved",
+    "bn": "সমাধান হয়েছে"
+  },
+  {
+    "en": "pending",
+    "bn": "অপেক্ষমাণ"
+  },
+  {
+    "en": "reopen",
+    "bn": "আবার খুলুন"
+  },
+  {
+    "en": "resolve",
+    "bn": "সমাধান করুন"
+  },
+  {
+    "en": "spam",
+    "bn": "স্প্যাম"
+  },
+  {
+    "en": "trash",
+    "bn": "ট্র্যাশ"
+  },
+  {
+    "en": "pinned",
+    "bn": "পিন করা",
+    "note": "pin = পিন করুন"
+  },
+  {
+    "en": "moderation",
+    "bn": "মডারেশন"
+  },
+  {
+    "en": "integration",
+    "bn": "ইন্টিগ্রেশন"
+  },
+  {
+    "en": "webhook",
+    "bn": "ওয়েবহুক"
+  },
+  {
+    "en": "API key",
+    "bn": "API কী"
+  },
+  {
+    "en": "domain",
+    "bn": "ডোমেন"
+  },
+  {
+    "en": "custom domain",
+    "bn": "কাস্টম ডোমেন"
+  },
+  {
+    "en": "sending domain",
+    "bn": "পাঠানোর ডোমেন"
+  },
+  {
+    "en": "branding",
+    "bn": "ব্র্যান্ডিং"
+  },
+  {
+    "en": "theme",
+    "bn": "থিম"
+  },
+  {
+    "en": "billing",
+    "bn": "বিলিং"
+  },
+  {
+    "en": "invoice",
+    "bn": "ইনভয়েস"
+  },
+  {
+    "en": "plan",
+    "bn": "প্ল্যান"
+  },
+  {
+    "en": "seat",
+    "bn": "সিট",
+    "note": "\"# seats left\" = \"#টি সিট বাকি\""
+  },
+  {
+    "en": "trial",
+    "bn": "ট্রায়াল",
+    "note": "\"{plan} trial\" = \"{plan} ট্রায়াল\""
+  },
+  {
+    "en": "upgrade",
+    "bn": "আপগ্রেড করুন",
+    "note": "\"Upgrade to {plan}\" = \"{plan}-এ আপগ্রেড করুন\""
+  },
+  {
+    "en": "search",
+    "bn": "খুঁজুন",
+    "note": "noun: সার্চ / অনুসন্ধান; placeholder \"Search…\" = \"খুঁজুন…\""
+  },
+  {
+    "en": "filter",
+    "bn": "ফিল্টার",
+    "note": "verb: ফিল্টার করুন"
+  },
+  {
+    "en": "view",
+    "bn": "ভিউ",
+    "note": "saved view; verb: দেখুন"
+  },
+  {
+    "en": "analytics",
+    "bn": "অ্যানালিটিক্স",
+    "note": "section name"
+  },
+  {
+    "en": "report",
+    "bn": "রিপোর্ট"
+  },
+  {
+    "en": "dashboard",
+    "bn": "ড্যাশবোর্ড"
+  },
+  {
+    "en": "language",
+    "bn": "ভাষা"
+  },
+  {
+    "en": "translation",
+    "bn": "অনুবাদ"
+  },
+  {
+    "en": "source",
+    "bn": "উৎস"
+  },
+  {
+    "en": "suggestion",
+    "bn": "পরামর্শ"
+  },
+  {
+    "en": "idea",
+    "bn": "আইডিয়া"
+  },
+  {
+    "en": "upload",
+    "bn": "আপলোড করুন"
+  },
+  {
+    "en": "attachment",
+    "bn": "সংযুক্তি"
+  },
+  {
+    "en": "file",
+    "bn": "ফাইল"
+  },
+  {
+    "en": "template",
+    "bn": "টেমপ্লেট"
+  },
+  {
+    "en": "embed",
+    "bn": "এমবেড করুন"
+  },
+  {
+    "en": "link",
+    "bn": "লিংক"
+  },
+  {
+    "en": "preview",
+    "bn": "প্রিভিউ"
+  },
+  {
+    "en": "save",
+    "bn": "সংরক্ষণ করুন"
+  },
+  {
+    "en": "cancel",
+    "bn": "বাতিল করুন"
+  },
+  {
+    "en": "delete",
+    "bn": "মুছুন",
+    "note": "\"Delete post?\" = \"পোস্ট মুছবেন?\""
+  },
+  {
+    "en": "remove",
+    "bn": "সরান"
+  },
+  {
+    "en": "edit",
+    "bn": "সম্পাদনা করুন",
+    "note": "short label may be \"সম্পাদনা\""
+  },
+  {
+    "en": "done",
+    "bn": "সম্পন্ন"
+  },
+  {
+    "en": "close",
+    "bn": "বন্ধ করুন"
+  },
+  {
+    "en": "back",
+    "bn": "ফিরে যান"
+  },
+  {
+    "en": "next",
+    "bn": "পরবর্তী"
+  },
+  {
+    "en": "continue",
+    "bn": "চালিয়ে যান"
+  },
+  {
+    "en": "confirm",
+    "bn": "নিশ্চিত করুন"
+  },
+  {
+    "en": "copy",
+    "bn": "কপি করুন",
+    "note": "Copied = কপি করা হয়েছে"
+  },
+  {
+    "en": "learn more",
+    "bn": "আরও জানুন"
+  },
+  {
+    "en": "try again",
+    "bn": "আবার চেষ্টা করুন"
+  },
+  {
+    "en": "loading",
+    "bn": "লোড হচ্ছে…"
+  },
+  {
+    "en": "invite",
+    "bn": "আমন্ত্রণ জানান",
+    "note": "noun: আমন্ত্রণ"
+  },
+  {
+    "en": "mute",
+    "bn": "মিউট করুন"
+  },
+  {
+    "en": "office hours",
+    "bn": "অফিস সময়",
+    "note": "also \"business hours\""
+  },
+  {
+    "en": "away",
+    "bn": "দূরে",
+    "note": "presence state"
+  },
+  {
+    "en": "online",
+    "bn": "অনলাইন"
+  },
+  {
+    "en": "tour",
+    "bn": "ট্যুর"
+  },
+  {
+    "en": "onboarding",
+    "bn": "শুরু করার ধাপ"
+  },
+  {
+    "en": "audit log",
+    "bn": "অডিট লগ"
+  },
+  {
+    "en": "activity",
+    "bn": "কার্যকলাপ"
+  },
+  {
+    "en": "history",
+    "bn": "ইতিহাস"
+  },
+  {
+    "en": "profile",
+    "bn": "প্রোফাইল"
+  },
+  {
+    "en": "avatar",
+    "bn": "অবতার"
+  },
+  {
+    "en": "message",
+    "bn": "বার্তা"
+  },
+  {
+    "en": "bot",
+    "bn": "বট"
+  },
+  {
+    "en": "topic",
+    "bn": "বিষয়"
+  },
+  {
+    "en": "site",
+    "bn": "সাইট"
+  },
+  {
+    "en": "space",
+    "bn": "স্পেস"
+  },
+  {
+    "en": "custom field",
+    "bn": "কাস্টম ফিল্ড"
+  },
+  {
+    "en": "customer portal",
+    "bn": "গ্রাহক পোর্টাল"
+  },
+  {
+    "en": "Powered by {brand}",
+    "bn": "{brand} দ্বারা চালিত"
+  }
+]

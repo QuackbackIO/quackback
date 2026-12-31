@@ -17,20 +17,33 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
-// Tag schema
+// PostTag schema
+const IsPublicSchema = z.boolean().meta({
+  description:
+    'Whether customers can see this tag on the public portal. False keeps the tag internal to your team.',
+  example: true,
+})
+
 const TagSchema = z.object({
-  id: TypeIdSchema.meta({ example: 'tag_01h455vb4pex5vsknk084sn02q' }),
+  id: TypeIdSchema.meta({ example: 'post_tag_01h455vb4pex5vsknk084sn02q' }),
   name: z.string().meta({ example: 'Bug' }),
   color: HexColorSchema.meta({ example: '#ef4444' }),
+  description: z.string().nullable().meta({
+    description: 'What the tag is for, shown to your team. null when none is set.',
+    example: 'Something is broken',
+  }),
+  isPublic: IsPublicSchema,
   createdAt: TimestampSchema,
 })
 
 // Request body schemas
 const CreateTagSchema = z
   .object({
-    name: z.string().min(1).max(50).meta({ description: 'Tag name', example: 'Bug' }),
-    color: HexColorSchema.optional().meta({ description: 'Tag color', default: '#6b7280' }),
+    name: z.string().min(1).max(50).meta({ description: 'PostTag name', example: 'Bug' }),
+    color: HexColorSchema.optional().meta({ description: 'PostTag color', default: '#6b7280' }),
+    isPublic: IsPublicSchema.optional().meta({ default: true }),
   })
   .meta({ description: 'Create tag request body' })
 
@@ -38,6 +51,7 @@ const UpdateTagSchema = z
   .object({
     name: z.string().min(1).max(50).optional(),
     color: HexColorSchema.optional(),
+    isPublic: IsPublicSchema.optional(),
   })
   .meta({ description: 'Update tag request body' })
 
@@ -46,7 +60,8 @@ registerPath('/tags', {
   get: {
     tags: ['Tags'],
     summary: 'List tags',
-    description: 'Returns all tags in the workspace',
+    description:
+      'Returns all tags in the workspace. Requires the read:feedback scope and the tag.view permission.',
     responses: {
       200: {
         description: 'List of tags',
@@ -59,6 +74,11 @@ registerPath('/tags', {
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
+      },
+      403: {
+        description:
+          'The key lacks the read:feedback scope, or its creator lacks the tag.view permission',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
     },
   },
@@ -79,8 +99,9 @@ registerPath('/tags', {
       },
     },
     responses: {
+      ...errorResponses(409),
       201: {
-        description: 'Tag created',
+        description: 'PostTag created',
         content: {
           'application/json': { schema: createItemResponseSchema(TagSchema, 'Created tag') },
         },
@@ -102,26 +123,32 @@ registerPath('/tags/{tagId}', {
   get: {
     tags: ['Tags'],
     summary: 'Get a tag',
-    description: 'Get a single tag by ID',
+    description:
+      'Get a single tag by ID. Requires the read:feedback scope and the tag.view permission.',
     parameters: [
       {
         name: 'tagId',
         in: 'path',
         required: true,
         schema: { type: 'string' },
-        description: 'Tag ID',
+        description: 'PostTag ID',
       },
     ],
     responses: {
       200: {
-        description: 'Tag details',
+        description: 'PostTag details',
         content: {
-          'application/json': { schema: createItemResponseSchema(TagSchema, 'Tag details') },
+          'application/json': { schema: createItemResponseSchema(TagSchema, 'PostTag details') },
         },
       },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
+      },
+      403: {
+        description:
+          'The key lacks the read:feedback scope, or its creator lacks the tag.view permission',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
       404: {
         description: 'Tag not found',
@@ -143,7 +170,7 @@ registerPath('/tags/{tagId}', {
         in: 'path',
         required: true,
         schema: { type: 'string' },
-        description: 'Tag ID',
+        description: 'PostTag ID',
       },
     ],
     requestBody: {
@@ -155,8 +182,9 @@ registerPath('/tags/{tagId}', {
       },
     },
     responses: {
+      ...errorResponses(409),
       200: {
-        description: 'Tag updated',
+        description: 'PostTag updated',
         content: {
           'application/json': { schema: createItemResponseSchema(TagSchema, 'Updated tag') },
         },
@@ -189,11 +217,11 @@ registerPath('/tags/{tagId}', {
         in: 'path',
         required: true,
         schema: { type: 'string' },
-        description: 'Tag ID',
+        description: 'PostTag ID',
       },
     ],
     responses: {
-      204: { description: 'Tag deleted' },
+      204: { description: 'PostTag deleted' },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },

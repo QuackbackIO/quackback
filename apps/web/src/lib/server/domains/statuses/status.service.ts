@@ -9,8 +9,20 @@
  * - Validation
  */
 
-import { db, eq, and, isNull, inArray, sql, posts, postStatuses, asc } from '@/lib/server/db'
-import { toUuid, type StatusId } from '@quackback/ids'
+import {
+  db,
+  eq,
+  and,
+  isNull,
+  inArray,
+  sql,
+  posts,
+  postStatuses,
+  roadmapColumns,
+  asc,
+} from '@/lib/server/db'
+import { toUuid, type PostStatusId } from '@quackback/ids'
+import { assertHexColor, positionCaseSql } from '@/lib/server/utils'
 import {
   NotFoundError,
   ValidationError,
@@ -28,7 +40,7 @@ const log = logger.child({ component: 'statuses' })
  * This prevents race conditions where concurrent requests could result in
  * multiple defaults or no defaults.
  */
-async function setStatusAsDefaultAtomic(statusId: StatusId): Promise<void> {
+async function setStatusAsDefaultAtomic(statusId: PostStatusId): Promise<void> {
   const statusUuid = toUuid(statusId)
   await db.execute(sql`
     UPDATE post_statuses
@@ -61,13 +73,11 @@ export async function createStatus(input: CreateStatusInput): Promise<Status> {
   if (!input.color?.trim()) {
     throw new ValidationError('VALIDATION_ERROR', 'Color is required')
   }
-  if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) {
-    throw new ValidationError('VALIDATION_ERROR', 'Color must be in hex format (e.g., #3b82f6)')
-  }
+  assertHexColor(input.color, 'Color must be in hex format (e.g., #3b82f6)')
 
-  // Check if slug already exists (moved outside transaction for neon-http compatibility)
+  // Check if a live status has the slug (a deleted status frees its slug)
   const existingStatus = await db.query.postStatuses.findFirst({
-    where: eq(postStatuses.slug, input.slug),
+    where: and(eq(postStatuses.slug, input.slug), isNull(postStatuses.deletedAt)),
   })
   if (existingStatus) {
     throw new ConflictError('DUPLICATE_SLUG', `A status with slug '${input.slug}' already exists`)
@@ -98,11 +108,11 @@ export async function createStatus(input: CreateStatusInput): Promise<Status> {
 /**
  * Update an existing status
  */
-export async function updateStatus(id: StatusId, input: UpdateStatusInput): Promise<Status> {
+export async function updateStatus(id: PostStatusId, input: UpdateStatusInput): Promise<Status> {
   log.debug({ status_id: id }, 'update status')
-  // Get existing status (moved outside transaction for neon-http compatibility)
+  // Get existing status (moved outside transaction for HTTP-driver compatibility)
   const existingStatus = await db.query.postStatuses.findFirst({
-    where: eq(postStatuses.id, id),
+    where: and(eq(postStatuses.id, id), isNull(postStatuses.deletedAt)),
   })
   if (!existingStatus) {
     throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${id} not found`)
@@ -121,9 +131,16 @@ export async function updateStatus(id: StatusId, input: UpdateStatusInput): Prom
     if (!input.color.trim()) {
       throw new ValidationError('VALIDATION_ERROR', 'Color cannot be empty')
     }
-    if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) {
-      throw new ValidationError('VALIDATION_ERROR', 'Color must be in hex format (e.g., #3b82f6)')
-    }
+    assertHexColor(input.color, 'Color must be in hex format (e.g., #3b82f6)')
+  }
+
+  // The workspace always keeps one default: it moves by marking another
+  // status default, never by unsetting the current one.
+  if (input.isDefault === false && existingStatus.isDefault) {
+    throw new ConflictError(
+      'CANNOT_UNSET_DEFAULT',
+      'Cannot unset the default status. Mark another status as default instead.'
+    )
   }
 
   // If setting as default, use atomic operation to prevent race conditions
@@ -137,6 +154,10 @@ export async function updateStatus(id: StatusId, input: UpdateStatusInput): Prom
   if (input.color !== undefined) updateData.color = input.color
   if (input.showOnRoadmap !== undefined) updateData.showOnRoadmap = input.showOnRoadmap
   if (input.isDefault === false) updateData.isDefault = false
+
+  // Nothing left to write (only ignored fields, or only isDefault: true, which
+  // the atomic swap above already applied): answer the row as it now stands.
+  if (Object.keys(updateData).length === 0) return getStatusById(id)
 
   // Update the status
   const [updatedStatus] = await db
@@ -155,11 +176,13 @@ export async function updateStatus(id: StatusId, input: UpdateStatusInput): Prom
 /**
  * Soft delete a status
  *
- * Sets deletedAt timestamp instead of removing the row.
+ * Sets deletedAt timestamp instead of removing the row, and takes the
+ * status's column off every roadmap in the same transaction: a deleted status
+ * disappears everywhere, so no roadmap keeps a column nobody can fill or edit.
  */
-export async function deleteStatus(id: StatusId): Promise<void> {
+export async function deleteStatus(id: PostStatusId): Promise<void> {
   log.debug({ status_id: id }, 'delete status')
-  // Get existing status (moved outside transaction for neon-http compatibility)
+  // Get existing status (moved outside transaction for HTTP-driver compatibility)
   const existingStatus = await db.query.postStatuses.findFirst({
     where: and(eq(postStatuses.id, id), isNull(postStatuses.deletedAt)),
   })
@@ -183,30 +206,37 @@ export async function deleteStatus(id: StatusId): Promise<void> {
 
   const usageCount = Number(result[0].count)
   if (usageCount > 0) {
-    throw new ForbiddenError(
-      'CANNOT_DELETE_IN_USE',
-      `Cannot delete status. ${usageCount} post(s) are using this status. Reassign them first.`
+    // The count crosses as a refusal value, so the page words the refusal itself.
+    throw Object.assign(
+      new ForbiddenError(
+        'CANNOT_DELETE_IN_USE',
+        `Cannot delete status. ${usageCount} post(s) are using this status. Reassign them first.`
+      ),
+      { values: { count: usageCount } }
     )
   }
 
-  // Soft delete the status by setting deletedAt
-  const deleteResult = await db
-    .update(postStatuses)
-    .set({ deletedAt: new Date() })
-    .where(and(eq(postStatuses.id, id), isNull(postStatuses.deletedAt)))
-    .returning()
+  await db.transaction(async (tx) => {
+    const deleteResult = await tx
+      .update(postStatuses)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(postStatuses.id, id), isNull(postStatuses.deletedAt)))
+      .returning({ id: postStatuses.id })
 
-  if (deleteResult.length === 0) {
-    throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${id} not found`)
-  }
+    if (deleteResult.length === 0) {
+      throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${id} not found`)
+    }
+
+    await tx.delete(roadmapColumns).where(eq(roadmapColumns.statusId, id))
+  })
 }
 
 /**
  * Get a status by ID
  */
-export async function getStatusById(id: StatusId): Promise<Status> {
+export async function getStatusById(id: PostStatusId): Promise<Status> {
   const status = await db.query.postStatuses.findFirst({
-    where: eq(postStatuses.id, id),
+    where: and(eq(postStatuses.id, id), isNull(postStatuses.deletedAt)),
   })
   if (!status) {
     throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${id} not found`)
@@ -239,33 +269,25 @@ export async function listStatuses(): Promise<Status[]> {
  * Reorder statuses within a category
  * Uses a single batch UPDATE with CASE WHEN for efficiency
  */
-export async function reorderStatuses(ids: StatusId[]): Promise<void> {
+export async function reorderStatuses(ids: PostStatusId[]): Promise<void> {
   log.debug({ count: ids?.length ?? 0 }, 'reorder statuses')
   // Validate input
   if (!ids || ids.length === 0) {
     throw new ValidationError('VALIDATION_ERROR', 'Status IDs are required')
   }
 
-  // Build CASE WHEN clause for batch update
-  // Position values are inlined (sql.raw) because parameterized integers
-  // can be sent as text by the driver, causing type mismatch with the integer column
-  const cases = ids
-    .map((id, i) => sql`WHEN ${postStatuses.id} = ${toUuid(id)} THEN ${sql.raw(String(i))}`)
-    .reduce((acc, curr) => sql`${acc} ${curr}`, sql``)
-
-  // Single UPDATE with CASE expression
   await db
     .update(postStatuses)
-    .set({ position: sql`CASE ${cases} END` })
+    .set({ position: positionCaseSql(postStatuses.id, ids) })
     .where(inArray(postStatuses.id, ids))
 }
 
 /**
  * Set a status as the default for new posts
  */
-export async function setDefaultStatus(id: StatusId): Promise<Status> {
+export async function setDefaultStatus(id: PostStatusId): Promise<Status> {
   log.debug({ status_id: id }, 'set default status')
-  // Get existing status to verify it exists (moved outside transaction for neon-http compatibility)
+  // Get existing status to verify it exists (moved outside transaction for HTTP-driver compatibility)
   const existingStatus = await db.query.postStatuses.findFirst({
     where: eq(postStatuses.id, id),
   })
@@ -303,7 +325,7 @@ export async function getDefaultStatus(): Promise<Status | null> {
  */
 export async function getStatusBySlug(slug: string): Promise<Status> {
   const status = await db.query.postStatuses.findFirst({
-    where: eq(postStatuses.slug, slug),
+    where: and(eq(postStatuses.slug, slug), isNull(postStatuses.deletedAt)),
   })
   if (!status) {
     throw new NotFoundError('STATUS_NOT_FOUND', `Status with slug '${slug}' not found`)

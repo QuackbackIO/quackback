@@ -1,43 +1,37 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminQueries } from '@/lib/client/queries/admin'
-import { UserGroupIcon } from '@heroicons/react/24/solid'
-import { BackLink } from '@/components/ui/back-link'
-import { PageHeader } from '@/components/shared/page-header'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { UserAttributesList } from '@/components/admin/settings/user-attributes/user-attributes-list'
-import { SegmentList } from '@/components/admin/segments/segment-list'
+import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/people')({
+  head: adminPageHead('People settings'),
   loader: async ({ context }) => {
+    assertSettingsPageAccess(context.permissions, '/admin/settings/people')
     const { queryClient } = context
-    await Promise.all([
-      queryClient.ensureQueryData(adminQueries.userAttributes()),
-      queryClient.ensureQueryData(adminQueries.segments()),
-    ])
-    return {}
+    await queryClient.ensureQueryData(adminQueries.userAttributes())
+    return seedAdminAreas(context.personLocale, 'adminDataFieldSettings')
   },
   component: PeoplePage,
 })
 
 function PeoplePage() {
+  const intl = useIntl()
   const attrsQuery = useSuspenseQuery(adminQueries.userAttributes())
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="lg:hidden">
-        <BackLink to="/admin/settings">Settings</BackLink>
-      </div>
-      <PageHeader
-        icon={UserGroupIcon}
-        title="People"
-        description="Custom attributes and segments for the people who use your portal."
-      />
-
-      {/* Both lists render their own SettingsCard internally so the
-       *  header actions (New attribute / New segment / Re-evaluate)
-       *  live in the card header next to the title. */}
+    <SettingsPage
+      page="/admin/settings/people"
+      description={intl.formatMessage({
+        id: 'admin.settings.dataFields.users.pageDescription',
+        defaultMessage: 'Custom attributes on users, used in segments.',
+      })}
+    >
       <UserAttributesList initialAttributes={attrsQuery.data} />
-      <SegmentList />
-    </div>
+    </SettingsPage>
   )
 }

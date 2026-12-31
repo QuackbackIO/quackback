@@ -1,0 +1,104 @@
+name: API fuzz
+
+# Property-based tests of the REST API against its own OpenAPI document: no
+# server errors, every response matches its documented schema, and every
+# status code is documented. Nightly, because a run takes minutes and its
+# inputs are random; a failure is looked into locally with the seed the run
+# prints (apps/web/scripts/api-fuzz/run.sh).
+
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+  # A change to the fuzz run itself proves itself on its PR.
+  pull_request:
+    paths:
+      - '.github/workflows/api-fuzz.yml'
+      - 'apps/web/scripts/api-fuzz/**'
+
+concurrency:
+  group: api-fuzz-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
+  SECRET_KEY: api-fuzz-secret-key-for-ci-only-at-least-32-characters
+  BASE_URL: http://acme.localhost:3000
+  API_BASE_URL: http://acme.localhost:3000/api/v1
+  DISABLE_TELEMETRY: '1'
+  SCHEMATHESIS_VERSION: 4.35.0
+
+jobs:
+  api-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: quackback_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: Map workspace hostname to loopback
+        run: echo "127.0.0.1 acme.localhost" | sudo tee -a /etc/hosts
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @quackback/widget build
+      - run: bun run build
+        env:
+          SKIP_ENV_VALIDATION: true
+      - run: bun run db:migrate
+      - run: bun run db:seed
+      - name: Provision CI API key
+        env:
+          CI: 'true'
+        run: |
+          api_key=$(bun apps/web/scripts/create-ci-api-key.ts)
+          echo "::add-mask::$api_key"
+          echo "API_KEY=$api_key" >> "$GITHUB_ENV"
+      # The run sends thousands of requests a minute from one address, far
+      # past the default limit of 100.
+      - name: Raise the API rate limit for the run
+        env:
+          PGPASSWORD: password
+        run: |
+          psql -h localhost -U postgres quackback_test -v ON_ERROR_STOP=1 \
+            -c "UPDATE settings SET tier_limits = '{\"apiRequestsPerMinute\":1000000}'"
+      # The production build, as a deployment runs it. Its log and the fuzz
+      # report stay on the runner: both can hold request details.
+      - name: Start the application and fuzz the API
+        env:
+          NODE_ENV: production
+          PORT: '3000'
+          API_FUZZ_REPORT_DIR: ${{ runner.temp }}/api-fuzz-report
+        run: |
+          bun apps/web/.output/server/index.mjs > "$RUNNER_TEMP/quackback-api-fuzz.log" 2>&1 &
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent "$BASE_URL/api/health/ready" > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            # Nothing has been fuzzed yet, so the log holds only the boot.
+            echo '===== server log (never became ready) ====='
+            cat "$RUNNER_TEMP/quackback-api-fuzz.log"
+            exit 1
+          fi
+          apps/web/scripts/api-fuzz/run.sh

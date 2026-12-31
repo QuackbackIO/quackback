@@ -108,7 +108,8 @@ export function PublicRoadmapToolbar({
                 })}
                 value={searchValue}
                 onChange={(e) => setSearchValue(e.target.value)}
-                className="flex-1"
+                dir="auto"
+                className="typed-field flex-1"
                 autoFocus
               />
               <Button type="submit" size="sm">

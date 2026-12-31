@@ -16,6 +16,13 @@ export type {
   IntegrationCatalogEntry,
 } from '@/lib/server/integrations/types'
 
+export interface IntegrationDirectorySummary {
+  hasDestination: boolean
+  hasParent: boolean
+  eventCount: number
+  channelCount: number
+}
+
 /**
  * Azure DevOps project and work item type shapes.
  * Kept here so client components don't need to import the full api module.

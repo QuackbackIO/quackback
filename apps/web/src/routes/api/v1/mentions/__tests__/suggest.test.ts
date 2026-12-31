@@ -53,7 +53,13 @@ vi.mock('@/lib/server/db', () => ({
   ),
 }))
 
-vi.mock('@/lib/server/utils/redis-rate-bucket', () => ({
+// The item marks (`itemKind`/`itemId`) run over real rows in
+// suggest-scope.db.test.ts; these cases name no item.
+vi.mock('@/lib/server/domains/notifications/recipient-scope', async () =>
+  (await import('@/lib/server/__tests__/conversation-visibility-mocks')).recipientScopePassThrough()
+)
+
+vi.mock('@/lib/server/utils/rate-bucket', () => ({
   incrementBucket: (...args: unknown[]) => mockIncrementBucket(...args),
 }))
 
@@ -332,7 +338,7 @@ describe('GET /api/v1/mentions/suggest', () => {
   })
 
   it('restricts roles to admin/member when scope=team (no visitors)', async () => {
-    // Chat notes are team-internal, so the picker must not offer role:'user'
+    // Conversation notes are team-internal, so the picker must not offer role:'user'
     // principals (visitors) — the server would silently drop such a mention.
     vi.mocked(auth.api.getSession).mockResolvedValueOnce(identifiedSession)
     vi.mocked(db.query.principal.findFirst).mockResolvedValueOnce(userPrincipal)

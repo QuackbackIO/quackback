@@ -1,0 +1,33 @@
+// The English Hungarian keeps as written: product words and loanwords its
+// interface uses, technical names, and examples.
+export const HU: readonly string[] = [
+  'Messenger',
+  'Bearer token',
+  'Widget',
+  'Admin',
+  'Thai',
+  'Spam',
+  'OK',
+  'bot',
+  'Scale',
+  'SaaS',
+  'Domain:',
+  'Domain',
+  'Token URL',
+  'JWKS URI',
+  'ID token',
+  'Userinfo',
+  'Claim',
+  'claim',
+  'Realm',
+  'Quackback\nAPI\nwebhook',
+  'Link',
+  '{width} px · {scale}',
+  'Ping URL',
+  'Port',
+  'Webhook URL',
+  // Language names written as in English.
+  'Hindi',
+  'Thai',
+  'Urdu',
+]

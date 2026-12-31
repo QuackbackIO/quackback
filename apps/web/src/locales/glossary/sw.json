@@ -1,0 +1,1130 @@
+[
+  {
+    "en": "post (noun, feedback)",
+    "sw": "chapisho",
+    "note": "Plural \"machapisho\". \"12 machapisho\". A feedback post on a board."
+  },
+  {
+    "en": "post (verb, button)",
+    "sw": "Chapisha",
+    "note": "Submitting a post. Submitting a comment = \"Tuma maoni\"."
+  },
+  {
+    "en": "posted",
+    "sw": "imechapishwa",
+    "note": "\"Posted by {name}\" = \"Imechapishwa na {name}\"."
+  },
+  {
+    "en": "board",
+    "sw": "jukwaa",
+    "note": "Plural \"majukwaa\". Feedback board. \"Board name\" = \"Jina la jukwaa\"."
+  },
+  {
+    "en": "roadmap",
+    "sw": "ramani ya maendeleo",
+    "note": "Nav label \"Ramani ya maendeleo\"."
+  },
+  {
+    "en": "changelog",
+    "sw": "Yaliyo mapya",
+    "note": "The public product-updates feed (what's new). Nav label \"Yaliyo mapya\". Not \"kumbukumbu ya mabadiliko\"."
+  },
+  {
+    "en": "changelog entry",
+    "sw": "sasisho",
+    "note": "Plural \"masasisho\". One item in the changelog."
+  },
+  {
+    "en": "update (noun, generic)",
+    "sw": "sasisho",
+    "note": "Plural \"masasisho\". A status update or a change."
+  },
+  {
+    "en": "update (verb)",
+    "sw": "Sasisha",
+    "note": "Button. \"Updated\" = \"Imesasishwa\"."
+  },
+  {
+    "en": "release",
+    "sw": "toleo",
+    "note": "Plural \"matoleo\". Software release / version."
+  },
+  {
+    "en": "what's new",
+    "sw": "Yaliyo mapya"
+  },
+  {
+    "en": "help center",
+    "sw": "kituo cha usaidizi",
+    "note": "Plural \"vituo vya usaidizi\". Label \"Kituo cha usaidizi\"."
+  },
+  {
+    "en": "article",
+    "sw": "makala",
+    "note": "Same singular and plural (N class): \"makala mpya\", \"makala 5\"."
+  },
+  {
+    "en": "collection",
+    "sw": "mkusanyiko",
+    "note": "Plural \"mikusanyiko\". Help center collection."
+  },
+  {
+    "en": "category",
+    "sw": "kategoria",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "inbox",
+    "sw": "kikasha",
+    "note": "Plural \"vikasha\". As in Gmail Swahili."
+  },
+  {
+    "en": "conversation",
+    "sw": "mazungumzo",
+    "note": "Same singular and plural (MA class agreement: \"mazungumzo mapya\", \"yamefungwa\")."
+  },
+  {
+    "en": "message",
+    "sw": "ujumbe",
+    "note": "Plural \"jumbe\". \"New message\" = \"Ujumbe mpya\"."
+  },
+  {
+    "en": "send",
+    "sw": "Tuma",
+    "note": "\"Sent\" = \"Imetumwa\"."
+  },
+  {
+    "en": "ticket",
+    "sw": "tiketi",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "ticket type",
+    "sw": "aina ya tiketi"
+  },
+  {
+    "en": "teammate",
+    "sw": "mwanatimu",
+    "note": "Plural \"wanatimu\". A person on the workspace team. Label \"Wanatimu\"."
+  },
+  {
+    "en": "team",
+    "sw": "timu",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "people",
+    "sw": "watu",
+    "note": "Nav label \"Watu\". \"Add people\" = \"Ongeza watu\"."
+  },
+  {
+    "en": "person",
+    "sw": "mtu",
+    "note": "Plural \"watu\"."
+  },
+  {
+    "en": "workspace",
+    "sw": "eneo la kazi",
+    "note": "Plural \"maeneo ya kazi\"."
+  },
+  {
+    "en": "contact",
+    "sw": "mwasiliani",
+    "note": "Plural \"waasiliani\". A person record in the CRM."
+  },
+  {
+    "en": "company",
+    "sw": "kampuni",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "customer",
+    "sw": "mteja",
+    "note": "Plural \"wateja\". The workspace's end customer."
+  },
+  {
+    "en": "user",
+    "sw": "mtumiaji",
+    "note": "Plural \"watumiaji\"."
+  },
+  {
+    "en": "portal user",
+    "sw": "mtumiaji wa lango"
+  },
+  {
+    "en": "visitor",
+    "sw": "mgeni",
+    "note": "Plural \"wageni\". Anonymous widget or portal visitor."
+  },
+  {
+    "en": "lead",
+    "sw": "mteja mtarajiwa",
+    "note": "Plural \"wateja watarajiwa\". CRM sense."
+  },
+  {
+    "en": "member",
+    "sw": "mwanachama",
+    "note": "Plural \"wanachama\"."
+  },
+  {
+    "en": "role",
+    "sw": "jukumu",
+    "note": "Plural \"majukumu\"."
+  },
+  {
+    "en": "owner",
+    "sw": "mmiliki",
+    "note": "Plural \"wamiliki\". Workspace owner."
+  },
+  {
+    "en": "admin",
+    "sw": "msimamizi",
+    "note": "Plural \"wasimamizi\". Role and person. The admin app = \"programu ya usimamizi\"."
+  },
+  {
+    "en": "author",
+    "sw": "mwandishi",
+    "note": "Plural \"waandishi\"."
+  },
+  {
+    "en": "segment",
+    "sw": "kundi",
+    "note": "Plural \"makundi\". A saved group of contacts. Team is always \"timu\"."
+  },
+  {
+    "en": "tag (noun)",
+    "sw": "tagi",
+    "note": "Same singular and plural. \"Add tag\" = \"Ongeza tagi\". Verb \"Weka tagi\"."
+  },
+  {
+    "en": "label (noun)",
+    "sw": "lebo",
+    "note": "Same singular and plural. Changelog and form labels; distinct from tag."
+  },
+  {
+    "en": "attribute",
+    "sw": "sifa",
+    "note": "Same singular and plural. Contact/company data attribute."
+  },
+  {
+    "en": "property",
+    "sw": "sifa",
+    "note": "Same word as attribute; they mean the same thing in the product."
+  },
+  {
+    "en": "custom field",
+    "sw": "uga maalum",
+    "note": "Plural \"nyuga maalum\"."
+  },
+  {
+    "en": "field",
+    "sw": "uga",
+    "note": "Plural \"nyuga\". Form field. Never \"sehemu\" (that is section)."
+  },
+  {
+    "en": "status",
+    "sw": "hali",
+    "note": "Same singular and plural. \"Change status\" = \"Badilisha hali\"."
+  },
+  {
+    "en": "workflow",
+    "sw": "mtiririko wa kazi",
+    "note": "Plural \"mitiririko ya kazi\"."
+  },
+  {
+    "en": "macro",
+    "sw": "makro",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "template",
+    "sw": "kiolezo",
+    "note": "Plural \"violezo\"."
+  },
+  {
+    "en": "assistant",
+    "sw": "msaidizi",
+    "note": "Generic AI assistant wording."
+  },
+  {
+    "en": "AI agent",
+    "sw": "wakala wa AI",
+    "note": "Plural \"mawakala wa AI\". The automated support agent."
+  },
+  {
+    "en": "agent (human)",
+    "sw": "mhudumu",
+    "note": "Plural \"wahudumu\". A support teammate answering in the inbox."
+  },
+  {
+    "en": "Quackback AI",
+    "sw": "Quackback AI",
+    "note": "Product name, never translate."
+  },
+  {
+    "en": "copilot",
+    "sw": "Copilot",
+    "note": "Name of the inbox helper; keep capital C."
+  },
+  {
+    "en": "knowledge",
+    "sw": "maarifa",
+    "note": "Mass noun, MA class."
+  },
+  {
+    "en": "knowledge base",
+    "sw": "hazina ya maarifa"
+  },
+  {
+    "en": "knowledge source",
+    "sw": "chanzo cha maarifa",
+    "note": "Plural \"vyanzo vya maarifa\"."
+  },
+  {
+    "en": "snippet (knowledge)",
+    "sw": "jibu lililohifadhiwa",
+    "note": "Plural \"majibu yaliyohifadhiwa\". Saved answer text used by AI and teammates. Label \"Majibu yaliyohifadhiwa\"."
+  },
+  {
+    "en": "snippet (install code)",
+    "sw": "msimbo wa kusakinisha",
+    "note": "\"Paste one snippet\" = \"Bandika msimbo mmoja wa kusakinisha\"."
+  },
+  {
+    "en": "guidance",
+    "sw": "mwongozo",
+    "note": "Plural \"miongozo\". AI agent guidance."
+  },
+  {
+    "en": "procedure",
+    "sw": "utaratibu",
+    "note": "Plural \"taratibu\"."
+  },
+  {
+    "en": "instructions",
+    "sw": "maelekezo"
+  },
+  {
+    "en": "audience",
+    "sw": "hadhira",
+    "note": "Who sees an article, message or rule."
+  },
+  {
+    "en": "source",
+    "sw": "chanzo",
+    "note": "Plural \"vyanzo\"."
+  },
+  {
+    "en": "topic",
+    "sw": "mada",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "vote (noun)",
+    "sw": "kura",
+    "note": "Same singular and plural. \"{count} kura\"."
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "sw": "Piga kura",
+    "note": "Button. \"Voted\" = \"Umepiga kura\". \"Remove vote\" = \"Ondoa kura\"."
+  },
+  {
+    "en": "voter",
+    "sw": "mpiga kura",
+    "note": "Plural \"wapiga kura\"."
+  },
+  {
+    "en": "subscribe",
+    "sw": "Jiandikishe",
+    "note": "\"Subscribe to updates\" = \"Jiandikishe kupata masasisho\". State \"Umejiandikisha\"."
+  },
+  {
+    "en": "unsubscribe",
+    "sw": "Jiondoe",
+    "note": "Button \"Jiondoe\". Full: \"Jiondoe kwenye orodha\"."
+  },
+  {
+    "en": "subscriber",
+    "sw": "mwanachama wa arifa",
+    "note": "Plural \"wanachama wa arifa\". Status page / changelog email subscriber. Label \"Waliojiandikisha\" is also fine."
+  },
+  {
+    "en": "subscription (billing)",
+    "sw": "usajili",
+    "note": "Paid plan subscription."
+  },
+  {
+    "en": "follow",
+    "sw": "Fuata",
+    "note": "\"Following\" = \"Unafuata\"."
+  },
+  {
+    "en": "follower",
+    "sw": "mfuasi",
+    "note": "Plural \"wafuasi\"."
+  },
+  {
+    "en": "comment (noun)",
+    "sw": "maoni",
+    "note": "Same singular and plural. Reserved for comments; feedback is \"mrejesho\"."
+  },
+  {
+    "en": "comment (verb)",
+    "sw": "Toa maoni",
+    "note": "Button that submits: \"Tuma maoni\"."
+  },
+  {
+    "en": "review (verb, check)",
+    "sw": "Kagua",
+    "note": "Noun \"ukaguzi\"."
+  },
+  {
+    "en": "reply (noun)",
+    "sw": "jibu",
+    "note": "Plural \"majibu\"."
+  },
+  {
+    "en": "reply (verb)",
+    "sw": "Jibu"
+  },
+  {
+    "en": "note",
+    "sw": "dokezo",
+    "note": "Plural \"madokezo\"."
+  },
+  {
+    "en": "internal note",
+    "sw": "dokezo la ndani",
+    "note": "Plural \"madokezo ya ndani\"."
+  },
+  {
+    "en": "mention",
+    "sw": "taja",
+    "note": "\"{name} mentioned you\" = \"{name} amekutaja\"."
+  },
+  {
+    "en": "reaction",
+    "sw": "itikio",
+    "note": "Plural \"maitikio\"."
+  },
+  {
+    "en": "attachment",
+    "sw": "kiambatisho",
+    "note": "Plural \"viambatisho\"."
+  },
+  {
+    "en": "file",
+    "sw": "faili",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "assign",
+    "sw": "Kabidhi",
+    "note": "\"Assign to me\" = \"Nikabidhi mimi\" or \"Jikabidhi\"."
+  },
+  {
+    "en": "assignee",
+    "sw": "mhusika",
+    "note": "Plural \"wahusika\". The person assigned."
+  },
+  {
+    "en": "assigned to",
+    "sw": "imekabidhiwa kwa",
+    "note": "\"Assigned to {name}\" = \"Imekabidhiwa kwa {name}\"."
+  },
+  {
+    "en": "unassigned",
+    "sw": "Bila mhusika",
+    "note": "Works for any noun, no agreement needed."
+  },
+  {
+    "en": "snooze",
+    "sw": "Ahirisha",
+    "note": "\"Snooze until\" = \"Ahirisha hadi\"."
+  },
+  {
+    "en": "snoozed",
+    "sw": "Imeahirishwa",
+    "note": "For conversations: \"Yameahirishwa\" when the subject is mazungumzo."
+  },
+  {
+    "en": "open (state)",
+    "sw": "Wazi"
+  },
+  {
+    "en": "open (verb)",
+    "sw": "Fungua",
+    "note": "\"Reopen\" = \"Fungua tena\"."
+  },
+  {
+    "en": "close (verb)",
+    "sw": "Funga"
+  },
+  {
+    "en": "closed",
+    "sw": "Imefungwa",
+    "note": "Agree with the noun where one is explicit (\"mazungumzo yamefungwa\")."
+  },
+  {
+    "en": "resolved",
+    "sw": "Imetatuliwa"
+  },
+  {
+    "en": "resolution",
+    "sw": "utatuzi"
+  },
+  {
+    "en": "done (button)",
+    "sw": "Sawa",
+    "note": "Closing a dialog. A finished step = \"Imekamilika\"."
+  },
+  {
+    "en": "completed / complete",
+    "sw": "Imekamilika",
+    "note": "Verb \"Kamilisha\"."
+  },
+  {
+    "en": "pending",
+    "sw": "Inasubiri",
+    "note": "Pending invite, pending state."
+  },
+  {
+    "en": "waiting on customer",
+    "sw": "Inamsubiri mteja"
+  },
+  {
+    "en": "in progress",
+    "sw": "Inaendelea"
+  },
+  {
+    "en": "planned",
+    "sw": "Imepangwa"
+  },
+  {
+    "en": "under review",
+    "sw": "Inakaguliwa"
+  },
+  {
+    "en": "priority",
+    "sw": "kipaumbele",
+    "note": "Plural \"vipaumbele\". Never used for preferences."
+  },
+  {
+    "en": "merge",
+    "sw": "Jumuisha",
+    "note": "\"Merged into\" = \"Imejumuishwa katika\". Reserved; \"Unganisha\" is connect."
+  },
+  {
+    "en": "duplicate",
+    "sw": "nakala rudufu",
+    "note": "\"Mark as duplicate\" = \"Weka kama nakala rudufu\"."
+  },
+  {
+    "en": "escalate",
+    "sw": "Peleka ngazi ya juu",
+    "note": "\"Escalated\" = \"Imepelekwa ngazi ya juu\". Noun \"upelekaji ngazi ya juu\"."
+  },
+  {
+    "en": "hand off",
+    "sw": "Hamishia",
+    "note": "\"Hand off to a teammate\" = \"Hamishia kwa mwanatimu\". Noun \"uhamisho\"."
+  },
+  {
+    "en": "transcript",
+    "sw": "nakala ya mazungumzo"
+  },
+  {
+    "en": "rating",
+    "sw": "ukadiriaji",
+    "note": "CSAT rating. Verb \"Kadiria\"."
+  },
+  {
+    "en": "CSAT",
+    "sw": "CSAT"
+  },
+  {
+    "en": "SLA",
+    "sw": "SLA"
+  },
+  {
+    "en": "office hours",
+    "sw": "saa za kazi"
+  },
+  {
+    "en": "business hours",
+    "sw": "saa za kazi",
+    "note": "Same as office hours."
+  },
+  {
+    "en": "schedule",
+    "sw": "ratiba",
+    "note": "\"Scheduled\" = \"Imeratibiwa\". Verb \"Ratibu\"."
+  },
+  {
+    "en": "queue",
+    "sw": "foleni"
+  },
+  {
+    "en": "round robin",
+    "sw": "Kwa zamu",
+    "note": "Assignment method: each teammate in turn."
+  },
+  {
+    "en": "online",
+    "sw": "Mtandaoni",
+    "note": "Presence."
+  },
+  {
+    "en": "offline",
+    "sw": "Nje ya mtandao",
+    "note": "Presence."
+  },
+  {
+    "en": "away",
+    "sw": "Hayupo",
+    "note": "Presence."
+  },
+  {
+    "en": "channel",
+    "sw": "chaneli",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "view (saved inbox view)",
+    "sw": "mwonekano",
+    "note": "Plural \"mionekano\". \"Saved views\" = \"Mionekano iliyohifadhiwa\"."
+  },
+  {
+    "en": "view (verb)",
+    "sw": "Tazama",
+    "note": "\"View all\" = \"Tazama zote\" (agree: \"Tazama yote\" for mazungumzo)."
+  },
+  {
+    "en": "views (count of page views)",
+    "sw": "mara za kutazamwa",
+    "note": "Analytics: \"Mara {count} za kutazamwa\" or \"{count} kutazamwa\"."
+  },
+  {
+    "en": "preview",
+    "sw": "hakikisho",
+    "note": "Verb \"Hakiki\"."
+  },
+  {
+    "en": "filter",
+    "sw": "kichujio",
+    "note": "Plural \"vichujio\". Verb \"Chuja\"."
+  },
+  {
+    "en": "search",
+    "sw": "Tafuta",
+    "note": "Noun \"utafutaji\". Placeholder \"Tafuta…\"."
+  },
+  {
+    "en": "sort",
+    "sw": "Panga",
+    "note": "\"Sort by\" = \"Panga kwa\"."
+  },
+  {
+    "en": "shortcut",
+    "sw": "njia ya mkato",
+    "note": "Keyboard shortcut = \"njia ya mkato ya kibodi\"."
+  },
+  {
+    "en": "trigger",
+    "sw": "kichochezi",
+    "note": "Plural \"vichochezi\"."
+  },
+  {
+    "en": "action",
+    "sw": "kitendo",
+    "note": "Plural \"vitendo\"."
+  },
+  {
+    "en": "condition",
+    "sw": "sharti",
+    "note": "Plural \"masharti\"."
+  },
+  {
+    "en": "rule",
+    "sw": "kanuni",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "incident",
+    "sw": "tukio",
+    "note": "Plural \"matukio\"."
+  },
+  {
+    "en": "monitor",
+    "sw": "kifuatiliaji",
+    "note": "Plural \"vifuatiliaji\". Status page check. Monitoring = \"ufuatiliaji\"."
+  },
+  {
+    "en": "status page",
+    "sw": "ukurasa wa hali",
+    "note": "Plural \"kurasa za hali\"."
+  },
+  {
+    "en": "component",
+    "sw": "kijenzi",
+    "note": "Plural \"vijenzi\"."
+  },
+  {
+    "en": "service",
+    "sw": "huduma",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "uptime",
+    "sw": "muda wa upatikanaji",
+    "note": "\"{pct}% uptime\" = \"Upatikanaji {pct}%\"."
+  },
+  {
+    "en": "operational",
+    "sw": "Inafanya kazi"
+  },
+  {
+    "en": "degraded performance",
+    "sw": "Utendaji umeshuka"
+  },
+  {
+    "en": "partial outage",
+    "sw": "Hitilafu ya sehemu"
+  },
+  {
+    "en": "major outage",
+    "sw": "Hitilafu kubwa"
+  },
+  {
+    "en": "maintenance",
+    "sw": "matengenezo"
+  },
+  {
+    "en": "scheduled maintenance",
+    "sw": "matengenezo yaliyoratibiwa"
+  },
+  {
+    "en": "feedback",
+    "sw": "mrejesho",
+    "note": "Mass noun. Never \"maoni\" (that is comment)."
+  },
+  {
+    "en": "idea",
+    "sw": "wazo",
+    "note": "Plural \"mawazo\"."
+  },
+  {
+    "en": "suggestion",
+    "sw": "pendekezo",
+    "note": "Plural \"mapendekezo\"."
+  },
+  {
+    "en": "moderation",
+    "sw": "udhibiti"
+  },
+  {
+    "en": "portal",
+    "sw": "lango",
+    "note": "Plural \"malango\". The public feedback portal. \"Lango la mrejesho\" when unclear."
+  },
+  {
+    "en": "widget",
+    "sw": "wijeti",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "Messenger",
+    "sw": "Messenger",
+    "note": "Product surface name, keep."
+  },
+  {
+    "en": "launcher",
+    "sw": "kitufe cha kufungua",
+    "note": "Messenger launcher button."
+  },
+  {
+    "en": "site",
+    "sw": "tovuti",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "tour",
+    "sw": "ziara",
+    "note": "Product tour = \"ziara ya bidhaa\"."
+  },
+  {
+    "en": "banner",
+    "sw": "bango",
+    "note": "Plural \"mabango\"."
+  },
+  {
+    "en": "announcement",
+    "sw": "tangazo",
+    "note": "Plural \"matangazo\"."
+  },
+  {
+    "en": "settings",
+    "sw": "Mipangilio"
+  },
+  {
+    "en": "preferences",
+    "sw": "Mapendeleo",
+    "note": "Personal preferences."
+  },
+  {
+    "en": "options",
+    "sw": "chaguo",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "profile",
+    "sw": "Wasifu"
+  },
+  {
+    "en": "account",
+    "sw": "akaunti",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "notifications",
+    "sw": "Arifa",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "appearance",
+    "sw": "Mtindo",
+    "note": "Settings tab. Not \"mwonekano\" (that is a saved view)."
+  },
+  {
+    "en": "language",
+    "sw": "lugha"
+  },
+  {
+    "en": "theme",
+    "sw": "mandhari",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "light / dark",
+    "sw": "Angavu / Giza"
+  },
+  {
+    "en": "brand",
+    "sw": "chapa"
+  },
+  {
+    "en": "branding",
+    "sw": "Utambulisho wa chapa",
+    "note": "Settings tab."
+  },
+  {
+    "en": "customise",
+    "sw": "Geuza kukufaa",
+    "note": "\"Custom\" adjective = \"maalum\"."
+  },
+  {
+    "en": "layout",
+    "sw": "muundo",
+    "note": "Never \"mpangilio\" (too close to Mipangilio, settings)."
+  },
+  {
+    "en": "page",
+    "sw": "ukurasa",
+    "note": "Plural \"kurasa\"."
+  },
+  {
+    "en": "section",
+    "sw": "sehemu",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "home",
+    "sw": "Mwanzo"
+  },
+  {
+    "en": "analytics",
+    "sw": "Takwimu"
+  },
+  {
+    "en": "dashboard",
+    "sw": "dashibodi"
+  },
+  {
+    "en": "report",
+    "sw": "ripoti",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "integration",
+    "sw": "muunganisho",
+    "note": "Plural \"miunganisho\"."
+  },
+  {
+    "en": "connect / disconnect",
+    "sw": "Unganisha / Tenganisha",
+    "note": "\"Connected\" = \"Imeunganishwa\". Reserved; merge is \"Jumuisha\"."
+  },
+  {
+    "en": "sync",
+    "sw": "Sawazisha",
+    "note": "Noun \"usawazishaji\"."
+  },
+  {
+    "en": "webhook",
+    "sw": "webhook",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "API key",
+    "sw": "ufunguo wa API",
+    "note": "Plural \"funguo za API\"."
+  },
+  {
+    "en": "token",
+    "sw": "tokeni",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "scope",
+    "sw": "wigo",
+    "note": "Plural \"nyigo\" is rare; prefer \"wigo\" with a count noun (\"wigo 3\")."
+  },
+  {
+    "en": "audit log",
+    "sw": "kumbukumbu za ukaguzi"
+  },
+  {
+    "en": "tracker",
+    "sw": "mfumo wa kufuatilia masuala",
+    "note": "Issue tracker (Jira, Linear). Short: \"mfumo wa masuala\"."
+  },
+  {
+    "en": "issue (tracker)",
+    "sw": "suala",
+    "note": "Plural \"masuala\". A problem = \"tatizo\" (pl. \"matatizo\")."
+  },
+  {
+    "en": "domain",
+    "sw": "kikoa",
+    "note": "Plural \"vikoa\"."
+  },
+  {
+    "en": "custom domain",
+    "sw": "kikoa maalum"
+  },
+  {
+    "en": "sending domain",
+    "sw": "kikoa cha kutuma"
+  },
+  {
+    "en": "email",
+    "sw": "barua pepe",
+    "note": "Same singular and plural. Never \"email\" or \"imeli\"."
+  },
+  {
+    "en": "link",
+    "sw": "kiungo",
+    "note": "Plural \"viungo\"."
+  },
+  {
+    "en": "magic link",
+    "sw": "kiungo cha kuingia"
+  },
+  {
+    "en": "sign in",
+    "sw": "Ingia"
+  },
+  {
+    "en": "sign out",
+    "sw": "Toka",
+    "note": "\"Signed in as {name}\" = \"Umeingia kama {name}\"."
+  },
+  {
+    "en": "sign up",
+    "sw": "Jisajili"
+  },
+  {
+    "en": "single sign-on",
+    "sw": "kuingia mara moja (SSO)",
+    "note": "Then \"SSO\"."
+  },
+  {
+    "en": "password",
+    "sw": "nenosiri",
+    "note": "Plural \"manenosiri\"."
+  },
+  {
+    "en": "verification code",
+    "sw": "msimbo wa uthibitishaji"
+  },
+  {
+    "en": "verify",
+    "sw": "Thibitisha",
+    "note": "\"Verified\" = \"Imethibitishwa\"."
+  },
+  {
+    "en": "invite",
+    "sw": "Alika",
+    "note": "Noun \"mwaliko\" (pl. \"mialiko\")."
+  },
+  {
+    "en": "plan",
+    "sw": "mpango",
+    "note": "Plural \"mipango\". Billing plan."
+  },
+  {
+    "en": "billing",
+    "sw": "malipo",
+    "note": "\"Plan & billing\" = \"Mpango na malipo\"."
+  },
+  {
+    "en": "seat",
+    "sw": "kiti",
+    "note": "Plural \"viti\". Paid seat."
+  },
+  {
+    "en": "trial",
+    "sw": "kipindi cha majaribio",
+    "note": "\"Free trial\" = \"Majaribio bila malipo\"."
+  },
+  {
+    "en": "upgrade",
+    "sw": "Pandisha daraja"
+  },
+  {
+    "en": "downgrade",
+    "sw": "Shusha daraja"
+  },
+  {
+    "en": "draft",
+    "sw": "rasimu",
+    "note": "Same singular and plural."
+  },
+  {
+    "en": "publish",
+    "sw": "Chapisha",
+    "note": "\"Published\" = \"Imechapishwa\". Same verb as posting."
+  },
+  {
+    "en": "unpublish",
+    "sw": "Ondoa uchapishaji"
+  },
+  {
+    "en": "archive",
+    "sw": "Weka kwenye kumbukumbu",
+    "note": "\"Archived\" = \"Imewekwa kwenye kumbukumbu\". A file archive (.zip) = \"faili ya kumbukumbu\"."
+  },
+  {
+    "en": "pin",
+    "sw": "Bandika",
+    "note": "\"Pinned\" = \"Imebandikwa\". Paste is also \"Bandika\"; context separates them."
+  },
+  {
+    "en": "embed",
+    "sw": "Pachika",
+    "note": "Noun \"kipachiko\"."
+  },
+  {
+    "en": "import / export",
+    "sw": "Ingiza / Hamisha"
+  },
+  {
+    "en": "upload / download",
+    "sw": "Pakia / Pakua"
+  },
+  {
+    "en": "anonymous",
+    "sw": "Asiyejulikana",
+    "note": "Plural \"Wasiojulikana\"."
+  },
+  {
+    "en": "untitled",
+    "sw": "Bila jina"
+  },
+  {
+    "en": "new",
+    "sw": "-pya",
+    "note": "Adjective agrees with the noun: \"chapisho jipya\", \"mazungumzo mapya\", \"ujumbe mpya\", \"makala mpya\", \"kiolezo kipya\"."
+  },
+  {
+    "en": "save",
+    "sw": "Hifadhi",
+    "note": "\"Save changes\" = \"Hifadhi mabadiliko\"."
+  },
+  {
+    "en": "cancel",
+    "sw": "Ghairi"
+  },
+  {
+    "en": "delete",
+    "sw": "Futa",
+    "note": "Permanent. \"Deleted\" = \"Imefutwa\"."
+  },
+  {
+    "en": "remove",
+    "sw": "Ondoa",
+    "note": "Taking something off a list, team or segment."
+  },
+  {
+    "en": "edit",
+    "sw": "Hariri",
+    "note": "\"Edited\" = \"Imehaririwa\"."
+  },
+  {
+    "en": "add",
+    "sw": "Ongeza",
+    "note": "\"Added\" = \"Imeongezwa\"."
+  },
+  {
+    "en": "create",
+    "sw": "Unda",
+    "note": "\"Create board\" = \"Unda jukwaa\"."
+  },
+  {
+    "en": "copy / copied",
+    "sw": "Nakili / Imenakiliwa"
+  },
+  {
+    "en": "back / next",
+    "sw": "Rudi / Ifuatayo"
+  },
+  {
+    "en": "continue",
+    "sw": "Endelea"
+  },
+  {
+    "en": "turn on / turn off",
+    "sw": "Washa / Zima",
+    "note": "Switches."
+  },
+  {
+    "en": "enable / disable",
+    "sw": "Wezesha / Zima",
+    "note": "\"Enabled\" = \"Imewezeshwa\"."
+  },
+  {
+    "en": "try again",
+    "sw": "Jaribu tena"
+  },
+  {
+    "en": "loading…",
+    "sw": "Inapakia…"
+  },
+  {
+    "en": "saving…",
+    "sw": "Inahifadhi…"
+  },
+  {
+    "en": "optional / required",
+    "sw": "Si lazima / Inahitajika"
+  },
+  {
+    "en": "today / yesterday / tomorrow",
+    "sw": "Leo / Jana / Kesho"
+  },
+  {
+    "en": "learn more",
+    "sw": "Pata maelezo zaidi"
+  }
+]

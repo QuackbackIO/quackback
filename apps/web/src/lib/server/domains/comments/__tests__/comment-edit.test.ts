@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { CommentId, PrincipalId } from '@quackback/ids'
+import type { PostCommentId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 
 // ── Mock state ────────────────────────────────────────────────────────────────
@@ -11,10 +11,12 @@ const mockDispatchCommentUpdated = vi.fn()
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  // Spread the real db module so tables/operators stay current; override only what this suite drives.
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
     query: {
-      comments: {
+      postComments: {
         findFirst: (...args: unknown[]) => mockFindFirst(...args),
         findMany: (...args: unknown[]) => mockFindMany(...args),
       },
@@ -25,9 +27,6 @@ vi.mock('@/lib/server/db', () => ({
   and: vi.fn(),
   isNull: vi.fn(),
   sql: vi.fn(),
-  comments: { id: 'id', parentId: 'parent_id' },
-  commentEditHistory: {},
-  posts: {},
 }))
 
 vi.mock('@/lib/server/events/dispatch', () => ({
@@ -39,9 +38,23 @@ vi.mock('@/lib/server/domains/activity/activity.service', () => ({
   createActivity: vi.fn(),
 }))
 
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getPortalConfig: vi.fn().mockResolvedValue({
+    moderationDefault: { requireApproval: 'none' },
+  }),
+}))
+
+vi.mock('@/lib/server/audit/log', () => ({
+  recordAuditEvent: vi.fn(),
+}))
+
+vi.mock('@/lib/server/content/rehost-images', () => ({
+  rehostExternalImages: vi.fn(async (json: unknown) => json),
+}))
+
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
-const COMMENT_ID = 'comment_test123' as unknown as CommentId
+const COMMENT_ID = 'comment_test123' as unknown as PostCommentId
 const AUTHOR_ID = 'principal_author' as unknown as PrincipalId
 const OTHER_ID = 'principal_other' as unknown as PrincipalId
 
@@ -102,6 +115,15 @@ beforeEach(() => {
 // ── canEditComment ────────────────────────────────────────────────────────────
 
 describe('canEditComment', () => {
+  it('requires private-comment visibility even for an editor or moderator', async () => {
+    const { canEditComment, canDeleteComment } = await import('../comment.permissions')
+    const viewer = { ...adminActor, permissions: [] }
+    for (const check of [canEditComment, canDeleteComment]) {
+      mockFindFirst.mockResolvedValueOnce({ ...baseComment, isPrivate: true })
+      await expect(check(COMMENT_ID, viewer)).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' })
+    }
+  })
+
   it('allows the author when no team member has replied', async () => {
     const { canEditComment } = await import('../comment.permissions')
     expect(await canEditComment(COMMENT_ID, authorActor)).toEqual({ allowed: true })
@@ -192,7 +214,8 @@ describe('userEditComment', () => {
     expect(mockDispatchCommentUpdated).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ id: COMMENT_ID }),
-      expect.objectContaining({ id: 'post_test', boardId: 'board_test' })
+      expect.objectContaining({ id: 'post_test', boardId: 'board_test' }),
+      ['content']
     )
   })
 

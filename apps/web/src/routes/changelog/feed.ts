@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { stripHtml, truncate } from '@/lib/shared/utils'
+import { stripHtml, stripMarkdownPreview, truncate } from '@/lib/shared/utils'
 
 export const Route = createFileRoute('/changelog/feed')({
   server: {
@@ -10,22 +10,47 @@ export const Route = createFileRoute('/changelog/feed')({
        */
       GET: async () => {
         const [
-          { config },
+          { getSectionOrigins },
+          { sectionUrl },
           { db, changelogEntries, and, desc, sql },
           { publicChangelogConditions },
           { getSettingsBrandingData },
           { resolvePortalAccessForRequest },
+          { isChangelogAudienceGranted },
+          { getOptionalAuth, policyActorFromAuth },
+          { isFeatureEnabled },
+          { categoryGateCondition },
+          { tiptapJsonToText, hasTextLeaf },
         ] = await Promise.all([
-          import('@/lib/server/config'),
+          import('@/lib/server/domains/settings/section-links'),
+          import('@/lib/shared/section-links'),
           import('@/lib/server/db'),
           import('@/lib/server/domains/changelog/changelog.public'),
           import('@/lib/server/settings-utils'),
           import('@/lib/server/functions/portal-access'),
+          import('@/lib/server/domains/changelog/changelog.audience'),
+          import('@/lib/server/functions/auth-helpers'),
+          import('@/lib/server/domains/settings/settings.service'),
+          import('@/lib/server/domains/changelog/changelog-category.service'),
+          import('@/lib/server/markdown-tiptap'),
         ])
+
+        // Feed readers get plain text: the words of the entry's document, or
+        // its markdown with the syntax stripped when it has no document.
+        const plainText = (entry: { content: string; contentJson: unknown }): string => {
+          const doc = entry.contentJson as Parameters<typeof tiptapJsonToText>[0] | null
+          const text =
+            doc && hasTextLeaf(doc)
+              ? tiptapJsonToText(doc)
+              : stripMarkdownPreview(stripHtml(entry.content), Number.MAX_SAFE_INTEGER)
+          return text.replace(/\s+/g, ' ').trim()
+        }
 
         const effectiveDisplayDate = sql<Date>`coalesce(${changelogEntries.displayDate}, ${changelogEntries.publishedAt})`
 
-        const baseUrl = config.baseUrl
+        // On the changelog's own host once it has one, so a reader never
+        // leans on the redirect from the primary domain.
+        const origins = await getSectionOrigins()
 
         // Get workspace branding for feed title
         const branding = await getSettingsBrandingData()
@@ -35,14 +60,31 @@ export const Route = createFileRoute('/changelog/feed')({
         // Mirror sitemap.xml: a denied caller gets a valid but empty feed.
         const access = await resolvePortalAccessForRequest()
 
-        const entries = access.granted
-          ? await db
-              .select()
-              .from(changelogEntries)
-              .where(and(...publicChangelogConditions(new Date())))
-              .orderBy(desc(effectiveDisplayDate))
-              .limit(50)
-          : []
+        // Changelog audience gate (Settings > Changelog > Visibility):
+        // 'authenticated' hides the feed from anonymous fetchers too.
+        const actor = access.granted ? await policyActorFromAuth(await getOptionalAuth()) : null
+        const audienceGranted = actor ? await isChangelogAudienceGranted(actor) : false
+
+        const productEnabled = await isFeatureEnabled('changelog')
+        // The per-category segment gate the portal list and detail readers
+        // apply also has to hold here, or an entry restricted to a segment
+        // is readable by anyone who fetches the RSS URL. Applied in SQL so
+        // the limit counts only entries the caller may see. `actor` is
+        // non-null whenever audienceGranted is true.
+        const entries =
+          productEnabled && access.granted && audienceGranted && actor
+            ? await db
+                .select()
+                .from(changelogEntries)
+                .where(
+                  and(
+                    ...publicChangelogConditions(new Date()),
+                    categoryGateCondition(actor, changelogEntries.id)
+                  )
+                )
+                .orderBy(desc(effectiveDisplayDate))
+                .limit(50)
+            : []
 
         // Per-caller portal-access decisions can't share a public CDN
         // cache: a granted caller would seed the cache with content that
@@ -58,14 +100,14 @@ export const Route = createFileRoute('/changelog/feed')({
         const rssXml = buildRssFeed({
           title: `${siteName} Changelog`,
           description: `Latest updates and releases from ${siteName}`,
-          link: `${baseUrl}/changelog`,
-          feedUrl: `${baseUrl}/changelog/feed`,
+          link: sectionUrl('changelog', '/changelog', origins),
+          feedUrl: `${origins.changelog}/changelog/feed`,
           entries: entries.map((entry) => ({
             id: entry.id,
             title: entry.title,
-            content: entry.content,
+            content: plainText(entry),
             publishedAt: entry.displayDate ?? entry.publishedAt!,
-            link: `${baseUrl}/changelog/${entry.id}`,
+            link: sectionUrl('changelog', `/changelog/${entry.id}`, origins),
           })),
         })
 
@@ -113,8 +155,8 @@ function buildRssFeed(options: RssFeedOptions): string {
 
   const items = entries
     .map((entry) => {
-      // Strip HTML for description, keep it short
-      const truncatedContent = truncate(stripHtml(entry.content), 500)
+      // Already plain text; keep it short
+      const truncatedContent = truncate(entry.content, 500)
 
       return `    <item>
       <title>${escapeXml(entry.title)}</title>

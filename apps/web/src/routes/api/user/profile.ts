@@ -2,9 +2,12 @@ import { createFileRoute } from '@tanstack/react-router'
 import { db, user, eq } from '@/lib/server/db'
 import type { UserId } from '@quackback/ids'
 import { getSession } from '@/lib/server/auth/session'
+import { toSessionScope } from '@/lib/shared/roles'
 import { deleteObject } from '@/lib/server/storage/s3'
 import { syncPrincipalProfile } from '@/lib/server/domains/principals/principal.service'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
 import { logger } from '@/lib/server/logger'
+import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
 
 const log = logger.child({ component: 'user-profile' })
 
@@ -46,7 +49,7 @@ export const Route = createFileRoute('/api/user/profile')({
           })
         } catch (error) {
           log.error({ err: error }, 'profile fetch failed')
-          return Response.json({ error: 'Internal server error' }, { status: 500 })
+          return internalRouteErrorResponse()
         }
       },
 
@@ -62,6 +65,9 @@ export const Route = createFileRoute('/api/user/profile')({
           if (!session?.user) {
             log.warn('unauthorized profile update')
             return Response.json({ error: 'Unauthorized' }, { status: 401 })
+          }
+          if (toSessionScope(session.session.scope) === 'widget') {
+            return Response.json({ error: 'Forbidden' }, { status: 403 })
           }
 
           const contentType = request.headers.get('content-type') || ''
@@ -98,6 +104,11 @@ export const Route = createFileRoute('/api/user/profile')({
           // Sync display name to principal record
           if (updates.name) {
             await syncPrincipalProfile(updated.id as UserId, { displayName: updates.name })
+            await reevaluateSegmentsForPerson(
+              { userId: updated.id as UserId },
+              ['name'],
+              'profile_name'
+            )
           }
 
           log.info({ user_id: session.user.id }, 'profile updated')
@@ -110,7 +121,7 @@ export const Route = createFileRoute('/api/user/profile')({
           })
         } catch (error) {
           log.error({ err: error }, 'profile update failed')
-          return Response.json({ error: 'Internal server error' }, { status: 500 })
+          return internalRouteErrorResponse()
         }
       },
 
@@ -126,6 +137,9 @@ export const Route = createFileRoute('/api/user/profile')({
           if (!session?.user) {
             log.warn('unauthorized avatar delete')
             return Response.json({ error: 'Unauthorized' }, { status: 401 })
+          }
+          if (toSessionScope(session.session.scope) === 'widget') {
+            return Response.json({ error: 'Forbidden' }, { status: 403 })
           }
 
           // Get current user to check for existing S3 key
@@ -164,7 +178,7 @@ export const Route = createFileRoute('/api/user/profile')({
           })
         } catch (error) {
           log.error({ err: error }, 'avatar removal failed')
-          return Response.json({ error: 'Internal server error' }, { status: 500 })
+          return internalRouteErrorResponse()
         }
       },
     },
