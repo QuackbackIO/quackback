@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { savedMoment } from '@/lib/shared/moment'
 import { cn } from '@/lib/shared/utils'
 import { resolveReplyTime, type ReplyTime } from '@/lib/shared/widget/reply-time'
 import { captionOnlineMessages } from './reply-time-messages'
@@ -104,6 +105,8 @@ function validateCollect(
   const trimmed = raw.trim()
   if (!trimmed) return block.required ? 'required' : null
   if (block.fieldType === 'number' && Number.isNaN(Number(trimmed))) return 'number'
+  // Half typed, so not answered yet.
+  if (block.fieldType === 'date_time' && !savedMoment(trimmed)) return 'required'
   return null
 }
 
@@ -223,12 +226,17 @@ export function BlockCollectField({
           <Suspense fallback={<div className="h-9 flex-1" />}>
             <DateTimeInput
               value={value}
+              partial="?"
               disabled={inert || submitting}
               onChange={(moment) => {
                 setValue(moment)
                 setError(null)
               }}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                if (e.currentTarget.validity.badInput) setError('required')
+                else submit()
+              }}
               aria-invalid={!!error}
               className="h-9 min-w-0 flex-1"
             />

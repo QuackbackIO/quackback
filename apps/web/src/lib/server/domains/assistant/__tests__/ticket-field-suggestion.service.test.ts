@@ -204,7 +204,16 @@ describe('validateSuggestedValues — model output against the field schema (gat
       ok: true,
       values: { call: '2026-03-14T14:00:00.000Z' },
     })
-    expect(validateSuggestedValues(fields, { call: '2026-03-14T15:00' })).toEqual({ ok: false })
+  })
+
+  it('leaves out a time with no zone and keeps the other answers', () => {
+    const fields = [
+      field({ key: 'call', label: 'Call', type: 'date_time' }),
+      field({ key: 'steps', label: 'Steps', type: 'text' }),
+    ]
+    expect(validateSuggestedValues(fields, { call: '2026-03-14T15:00', steps: 'Restart' })).toEqual(
+      { ok: true, values: { steps: 'Restart' } }
+    )
   })
 
   it('rejects a malformed date', () => {

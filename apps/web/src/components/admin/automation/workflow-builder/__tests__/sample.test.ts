@@ -236,6 +236,23 @@ it('uses the workspace day for a relative date in a sample', () => {
   expect(evaluateCondition({ field: 'conversation.attr.due', op: 'on', value: 0 }, ctx)).toBe(true)
 })
 
+it('reads a date and time on the workspace day, and only if it is a moment', () => {
+  const matches = (sample: string) =>
+    evaluateCondition(
+      { field: 'conversation.attr.call', op: 'on', value: '2026-03-08' },
+      sampleContext(
+        'conversation.created',
+        { 'conversation.attr.call': sample },
+        'America/New_York',
+        new Date('2026-03-01T12:00:00Z'),
+        ['call']
+      )
+    )
+  expect(matches('2026-03-09T02:00:00.000Z')).toBe(true)
+  expect(matches('2026-03-08T03:00:00.000Z')).toBe(false)
+  expect(matches('2026-03-08')).toBe(false)
+})
+
 it('checks the new field value in a ticket updated sample', () => {
   const is = (value: string, sample: string) =>
     evaluateCondition(

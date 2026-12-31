@@ -165,6 +165,7 @@ export function TicketFormFields({
                   id={id}
                   {...a11y}
                   value={values[field.key]}
+                  partial="?"
                   onChange={(moment) => onChange(field.key, moment)}
                   className="h-9"
                 />

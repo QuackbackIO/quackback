@@ -12,7 +12,7 @@ import { act, useState, type ReactElement } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import type { TicketId } from '@quackback/ids'
-import type { TicketFormField } from '@/lib/shared/tickets'
+import { validateTicketIntakeValues, type TicketFormField } from '@/lib/shared/tickets'
 
 const save = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/functions/conversation-attributes', async (original) => ({
@@ -124,6 +124,76 @@ it('the macro and workflow input clears to no value', async () => {
   expect(input).toHaveValue('2026-01-02T15:00')
   fireEvent.change(input, { target: { value: '' } })
   expect(onChange).toHaveBeenLastCalledWith(null)
+})
+
+describe('a half-typed time', () => {
+  const halfTyped = (input: HTMLElement, value = true) =>
+    Object.defineProperty(input, 'validity', {
+      configurable: true,
+      value: { badInput: value },
+    })
+
+  it('is refused by a form until it is finished or cleared', async () => {
+    const onValue = vi.fn()
+    show(<Form onValue={onValue} />)
+    const input = await screen.findByLabelText('Call')
+    halfTyped(input)
+    fireEvent.focus(input)
+    fireEvent.blur(input)
+    const sent = onValue.mock.lastCall?.[0]
+    expect(validateTicketIntakeValues([field], { call: sent }).ok).toBe(false)
+    halfTyped(input, false)
+    fireEvent.blur(input)
+    expect(onValue).toHaveBeenLastCalledWith('')
+    halfTyped(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onValue).toHaveBeenLastCalledWith(sent)
+  })
+
+  it('does not answer a question in a chat', async () => {
+    const onSubmit = vi.fn()
+    show(
+      <BlockCollectField
+        block={
+          { kind: 'collect', prompt: 'When?', fieldType: 'date_time', required: false } as never
+        }
+        state="pending"
+        submitting={false}
+        onSubmit={onSubmit}
+      />
+    )
+    await screen.findByRole('button', { name: 'Submit' })
+    const input = await vi.waitFor(() => {
+      const found = document.querySelector('input')
+      if (!found) throw new Error('Not loaded')
+      return found
+    })
+    halfTyped(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText('This field is required.')).toBeInTheDocument()
+  })
+
+  it('leaves a saved macro or workflow value as it was', async () => {
+    const onChange = vi.fn()
+    show(
+      <AttributeValueInput
+        definition={{ fieldType: 'date_time', options: null }}
+        value={moment}
+        onChange={onChange}
+        label="Call"
+      />
+    )
+    const input = await screen.findByLabelText('Call')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '' } })
+    halfTyped(input)
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenLastCalledWith(moment)
+    expect(input).toHaveValue('2026-01-02T15:00')
+  })
 })
 
 describe('the detail panel', () => {

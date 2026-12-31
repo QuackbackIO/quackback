@@ -72,6 +72,7 @@ import {
 import { listConversationMessagesForGrounding } from '@/lib/server/domains/conversation/conversation.query'
 import { buildConversationTranscript, budgetTranscript } from './transcript'
 import { logger } from '@/lib/server/logger'
+import { writtenMoment } from '@/lib/shared/moment'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
 
 const log = logger.child({ component: 'ticket-field-suggestion' })
@@ -182,6 +183,8 @@ export function validateSuggestedValues(
     if (raw === undefined || raw === null) return false
     if (typeof raw === 'string' && raw.trim().length === 0) return false
     if (f.type === 'checkbox') return raw === true
+    // Customers rarely name a time zone. One such time must not lose the rest.
+    if (f.type === 'date_time') return writtenMoment(raw) !== null
     return true
   })
   const result = validateTicketIntakeValues([...answered], output, { includeInternal: true })
