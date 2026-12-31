@@ -31,6 +31,6 @@ export function dateRuleSummary(intl: IntlShape, op: DateOperator, value: unknow
 
 export const DATE_RULE_MESSAGES = {
   ...DATE_OPERATOR_MESSAGES,
-  is_set: { id: 'admin.inbox.dateRule.isSet', defaultMessage: 'is set' },
-  is_empty: { id: 'admin.inbox.dateRule.isEmpty', defaultMessage: 'is empty' },
+  is_set: { id: 'admin.shell.dateRule.isSet', defaultMessage: 'is set' },
+  is_empty: { id: 'admin.shell.dateRule.isEmpty', defaultMessage: 'is empty' },
 }

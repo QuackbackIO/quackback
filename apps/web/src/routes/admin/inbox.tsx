@@ -16,11 +16,9 @@ import type {
   TicketId,
   TicketStatusId,
 } from '@quackback/ids'
-import { isDateOperator } from '@/lib/shared/conversation/date-rules'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { conversationIdOf, type ConversationPriority } from '@/lib/shared/conversation/types'
 import {
-  conversationViewFiltersSchema,
   viewFiltersToListParams,
   type ConversationViewAttributeRule,
   isConversationSort,
@@ -154,8 +152,23 @@ import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // URL is the source of truth for open item + filters (refresh-safe, shareable).
 // `?c=` is the legacy alias for `?i=`, accepted forever.
+// This runs in the script every page loads, so check the shape by hand. The
+// server validates each rule again before it reads the list.
+const URL_DATE_OPERATORS = ['before', 'after', 'on', 'in_next_days', 'is_set', 'is_empty']
+function isUrlDateRule(rule: unknown): rule is ConversationViewAttributeRule {
+  if (!rule || typeof rule !== 'object') return false
+  const { field, key, operator, value } = rule as Record<string, unknown>
+  return (
+    field === 'attribute' &&
+    typeof key === 'string' &&
+    URL_DATE_OPERATORS.includes(operator as string) &&
+    (String(operator).startsWith('is_') ||
+      Number.isInteger(value) ||
+      /^\d{4}-\d\d-\d\d$/.test(String(value)))
+  )
+}
+
 function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
-  const dates = conversationViewFiltersSchema.safeParse({ rules: search.dates }).data?.rules
   const rawI = typeof search.i === 'string' ? search.i : undefined
   const rawC = typeof search.c === 'string' ? search.c : undefined
   const i =
@@ -219,15 +232,8 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
           : undefined,
     channel: normalizeInboxChannel(search.channel),
     dates:
-      dates?.length &&
-      dates.every(
-        (rule): rule is ConversationViewAttributeRule =>
-          rule.field === 'attribute' &&
-          (isDateOperator(rule.operator) ||
-            rule.operator === 'is_set' ||
-            rule.operator === 'is_empty')
-      )
-        ? dates
+      Array.isArray(search.dates) && search.dates.length && search.dates.every(isUrlDateRule)
+        ? search.dates
         : undefined,
     // Carries the shared `?post=` modal target (the admin layout mounts the
     // modal) so clicking an embedded post in a conversation opens it without leaving the
