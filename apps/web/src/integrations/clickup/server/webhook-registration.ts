@@ -6,6 +6,8 @@
  * signed with it, so it is the secret to keep.
  */
 
+import { providerFetch } from '@/lib/server/integrations/provider-fetch'
+
 const CLICKUP_API = 'https://api.clickup.com/api/v2'
 
 interface ClickUpWebhookResult {
@@ -21,7 +23,7 @@ export async function registerClickUpWebhook(
   teamId: string,
   callbackUrl: string
 ): Promise<ClickUpWebhookResult> {
-  const response = await fetch(`${CLICKUP_API}/team/${teamId}/webhook`, {
+  const response = await providerFetch(`${CLICKUP_API}/team/${teamId}/webhook`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -57,7 +59,7 @@ export async function registerClickUpWebhook(
  * Delete a webhook from ClickUp.
  */
 export async function deleteClickUpWebhook(accessToken: string, webhookId: string): Promise<void> {
-  const response = await fetch(`${CLICKUP_API}/webhook/${webhookId}`, {
+  const response = await providerFetch(`${CLICKUP_API}/webhook/${webhookId}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
