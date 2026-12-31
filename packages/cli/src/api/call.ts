@@ -806,6 +806,13 @@ export async function call(
         const page = result.error ? null : cursorPage({ data, meta: info })
         return thread(data, page?.cursor ? cursorHint(page.cursor) : undefined)
       }
+      if (ep.command === 'workflows status' && object(data) && data.status === 'live') {
+        const { resumeWarning, ...workflow } = data
+        if (object(resumeWarning) && typeof resumeWarning.message === 'string') {
+          const warning = 'Warning  This workflow is live. ' + sanitize(resumeWarning.message)
+          return [humanRecords(workflow, fields), warning, ...notes].join('\n')
+        }
+      }
       return [humanRecords(data, fields), ...notes].join('\n')
     },
   }

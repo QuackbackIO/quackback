@@ -245,6 +245,7 @@ export async function continueStatusRun(
           workflow,
           run,
           index,
+          retryPost: saved?.inFlight === 'post_status_incident' && saved.next === index,
           previousUpdateId,
           progress,
           nodeId: step.nodeId,

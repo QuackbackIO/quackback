@@ -3235,6 +3235,7 @@ export const responseFields = {
     'createdAt',
     'updatedAt',
     'deletedAt',
+    'resumeWarning',
   ],
   'PUT /workflows/order': ['ids'],
   'GET /workflows/{workflowId}/versions': [

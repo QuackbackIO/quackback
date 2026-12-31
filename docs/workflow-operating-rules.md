@@ -18,11 +18,13 @@ In these three cases, the workflow continues even with **If an action fails** se
 
 - **Set ticket status** and a ticket SLA need a linked customer ticket. If the conversation has none, both steps are skipped. A linked internal task or tracker does not count.
 - If the selected teammate has left or the team was removed, the conversation keeps its current assignment. The editor warns you on that step.
-- After a restart, a run skips an incident update it already posted at that step. A run that started on an older version may continue without showing this reason.
+- After a restart, **Post the incident** skips a duplicate if the outage or its current group already has an open incident. A run also skips an update it already posted at that step. Older runs may omit the reason for a skipped update.
 
 A blocked teammate, a paused seat or missing access still causes an assignment failure. These failures and errors saving changes follow **If an action fails**, which defaults to **Stop**. If the outcome is unknown after a crash, the run stops.
 
 ## Will a reminder still go out after Pause?
+
+If a reachable step still needs a choice, the admin screen asks you to finish setup before resuming. If you resume through the API or CLI, the workflow goes live and the response includes a warning about the missing choice.
 
 Suppose a reminder is due at noon. The worker checks whether the workflow is live when it claims the timer and again on retry.
 
@@ -64,9 +66,13 @@ On the five-star path from **Ask for a rating**, an immediate plain thank-you ke
 
 ## How do I keep incident updates in order?
 
-Put dependent steps in one workflow. For example, publish an incident as **Investigating**, add the diagnosis as **Identified**, then post a **Monitoring** update. If someone snoozes the incident before it is published, publication moves to later and the updates that follow can fail.
+Keep related steps in one workflow. Separate workflows can run in either order. **Add update** fails before publication. After publication, it skips an update if a newer one is already on the timeline. This also applies after the monitor recovers.
 
-Separate workflows on the same monitor event can run in either order. An update before publication fails. After publication, a delayed update can be skipped if someone already posted a newer one, even with the same status. The run can still show as completed. Check the public timeline before posting again.
+A workflow acts only on the outage that started it, even if the monitor moves to another group draft. If a teammate has snoozed the incident, **Snooze** keeps the later deadline and the teammate’s name.
+
+After a restart, **Post the incident** never moves the posting time earlier. It tries to post only when due. If the incident can still post automatically, the workflow continues and the system tries again later.
+
+The interrupted step follows **If an action fails** if the monitor has recovered or a teammate’s snooze is active. The same applies if the incident was dismissed, was resolved or needs someone to post it.
 
 ## Is it safe to retry a webhook?
 
