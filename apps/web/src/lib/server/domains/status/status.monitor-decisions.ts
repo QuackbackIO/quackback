@@ -12,9 +12,9 @@ import {
   statusMonitorDowntimes,
   type Transaction,
 } from '@/lib/server/db'
-import { matchesDown, type WorkflowDown } from './status.monitor-recovery'
+import { activePersonSnooze, matchesDown, type WorkflowDown } from './status.monitor-recovery'
 import { MIN_HOLD_MS } from './status.monitor-timing'
-import { isPending, settleDraftOnAttach } from './status.monitor-group'
+import { isPending, settleDraftOnAttach, type GroupDraftRow } from './status.monitor-group'
 import { moveToNewDraft } from './status.monitor-group-post'
 import { draftWaitingMonitors, heldForAPerson } from './status.monitor-held'
 import {
@@ -23,6 +23,7 @@ import {
   refuseUnlessNotPosted,
   withLockedDowntime,
   type DowntimeActionResult,
+  type DowntimeRow,
 } from './status.monitor-locks'
 
 const MINUTE_MS = 60_000
@@ -32,8 +33,9 @@ export const MAX_SNOOZE_MS = 7 * 24 * 60 * MINUTE_MS
 /**
  * Snooze until a time: the Not posted incident posts then if the monitor is
  * still Down (and the guard passes), and who snoozed it until when stays on
- * the row for History (no one, for a workflow's Snooze step). Refused once
- * posted, dismissed or recovered, and for one that waits for a person
+ * the row for History. A workflow keeps a person's active snooze and can
+ * only extend it. Refused once posted, dismissed or recovered, and for
+ * one that waits for a person
  * (`heldForAPerson`), from the moment it goes Down: it has no posting time
  * to move, and clearing its hold would only promise a post until the guard
  * held it again.
@@ -52,6 +54,17 @@ export async function snoozeDowntime(
   ) {
     return refusals.invalidTime()
   }
+  function snooze(row: DowntimeRow | GroupDraftRow) {
+    const active = principalId === null ? activePersonSnooze(row, now) : null
+    if (active && active.until >= until) return null
+    return {
+      postAt: until,
+      snoozedUntil: until,
+      snoozedBy: active?.by ?? principalId,
+      postBlockedReason: null,
+      updatedAt: now,
+    }
+  }
   return withLockedDowntime(
     id,
     async (tx, downtime, monitor) => {
@@ -62,37 +75,27 @@ export async function snoozeDowntime(
       if (monitor?.visibility === 'hidden') return refusals.hidden()
       const held = heldForAPerson(downtime.postBlockedReason, monitor ? [monitor] : [])
       if (held) return refusals.held(held)
+      const values = snooze(downtime)
+      if (!values) return { ok: true as const }
       await tx
         .update(statusMonitorDowntimes)
-        .set({
-          postAt: until,
-          snoozedUntil: until,
-          snoozedBy: principalId,
-          postBlockedReason: null,
-          updatedAt: now,
-        })
+        .set(values)
         .where(eq(statusMonitorDowntimes.id, downtime.id))
       return { ok: true as const }
     },
     // The whole group's incident waits.
     async (tx, draft, members, target) => {
-      if (down && !matchesDown(target.downtime, down)) return refusals.notFound()
+      if (down && (draft.closedAt || !matchesDown(target.downtime, down)))
+        return refusals.notFound()
       const refused = refuseGroupMember(target)
       if (refused) return refused
       if (target.downtime.endedAt) return refusals.recovered()
       const waiting = members.filter(isPending).map((m) => m.monitor)
       const held = heldForAPerson(draft.postBlockedReason, waiting)
       if (held) return refusals.held(held)
-      await tx
-        .update(statusGroupDrafts)
-        .set({
-          postAt: until,
-          snoozedUntil: until,
-          snoozedBy: principalId,
-          postBlockedReason: null,
-          updatedAt: now,
-        })
-        .where(eq(statusGroupDrafts.id, draft.id))
+      const values = snooze(draft)
+      if (!values) return { ok: true as const }
+      await tx.update(statusGroupDrafts).set(values).where(eq(statusGroupDrafts.id, draft.id))
       return { ok: true as const }
     }
   )

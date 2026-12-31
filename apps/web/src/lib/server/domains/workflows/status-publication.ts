@@ -58,7 +58,7 @@ export async function publishCurrentUpdate(
   run: WorkflowRun,
   index: number,
   trigger: StatusTrigger,
-  target: StatusIncidentId | WorkflowDown,
+  target: StatusIncidentId | WorkflowDown | undefined,
   input: PostIncidentUpdateInput,
   previousUpdateId?: string,
   progress?: DispatchProgress
@@ -69,10 +69,12 @@ export async function publishCurrentUpdate(
     let id: StatusIncidentId
     if (typeof target === 'string') id = target
     else {
+      // An Up event can arrive before the recovered incident is posted.
+      if (!trigger.downtimeId) throw new Error('The incident is not posted')
       const [row] = await tx
         .select({ incidentId: statusMonitorDowntimes.incidentId })
         .from(statusMonitorDowntimes)
-        .where(sameDown(target))
+        .where(target ? sameDown(target) : eq(statusMonitorDowntimes.id, trigger.downtimeId))
         .for('share')
       if (!row?.incidentId) throw new Error('The incident is not posted')
       id = row.incidentId

@@ -1,27 +1,20 @@
-import {
-  isTypeId,
-  type StatusComponentId,
-  type StatusGroupDraftId,
-  type StatusMonitorDowntimeId,
-} from '@quackback/ids'
-import { and, eq, isNull, statusMonitorDowntimes, type Transaction } from '@/lib/server/db'
+import { isTypeId, type StatusComponentId, type StatusMonitorDowntimeId } from '@quackback/ids'
+import { and, eq, statusMonitorDowntimes, type Transaction } from '@/lib/server/db'
+import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import type { DowntimeRow } from './status.monitor-locks'
 
-/** The confirmation and draft that started a workflow, even across a restart. */
+/** The confirmation that started a workflow, even across a restart. */
 export interface WorkflowDown {
   id: StatusMonitorDowntimeId
   componentId: StatusComponentId
   confirmedAt: Date
-  groupDraftId?: StatusGroupDraftId
 }
 
 export function matchesDown(downtime: DowntimeRow, down: WorkflowDown) {
   return (
     downtime.id === down.id &&
     downtime.componentId === down.componentId &&
-    downtime.confirmedAt?.getTime() === down.confirmedAt.getTime() &&
-    downtime.groupDraftId === (down.groupDraftId ?? null) &&
-    !downtime.endedAt
+    downtime.confirmedAt?.getTime() === down.confirmedAt.getTime()
   )
 }
 
@@ -29,12 +22,20 @@ export function sameDown(down: WorkflowDown) {
   return and(
     eq(statusMonitorDowntimes.id, down.id),
     eq(statusMonitorDowntimes.componentId, down.componentId),
-    eq(statusMonitorDowntimes.confirmedAt, down.confirmedAt),
-    down.groupDraftId
-      ? eq(statusMonitorDowntimes.groupDraftId, down.groupDraftId)
-      : isNull(statusMonitorDowntimes.groupDraftId),
-    isNull(statusMonitorDowntimes.endedAt)
+    eq(statusMonitorDowntimes.confirmedAt, down.confirmedAt)
   )
+}
+
+type Schedule = Pick<DowntimeRow, 'snoozedBy' | 'snoozedUntil' | 'postBlockedReason'>
+
+export function activePersonSnooze(row: Schedule, now: Date) {
+  return row.snoozedBy && row.snoozedUntil && row.snoozedUntil > now
+    ? { by: row.snoozedBy, until: row.snoozedUntil }
+    : null
+}
+
+export function canRetryPost(row: Schedule, now: Date) {
+  return !activePersonSnooze(row, now) && canSnoozeHold(row.postBlockedReason)
 }
 
 /**
@@ -75,7 +76,10 @@ export async function monitorRecovered(
     .for('share')
 
   if (!current) return false
+  if (current.endedAt) return true
   return (
-    !!current.endedAt || !confirmedAt || current.confirmedAt?.getTime() !== Date.parse(confirmedAt)
+    !!current.confirmedAt &&
+    !!confirmedAt &&
+    current.confirmedAt.getTime() > Date.parse(confirmedAt)
   )
 }

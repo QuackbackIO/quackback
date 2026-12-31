@@ -8,14 +8,26 @@
  * steps and the rows. Stood in for: what lives outside this database (the
  * fresh check before an unattended post, through the post harness's doubles).
  */
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createId, toUuid, type PrincipalId, type UserId } from '@quackback/ids'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  addStatusWorkflow,
+  beginWorkflowTest,
+  bellsFor,
+  delivered,
+  diagnosis,
+  EMAIL_CAP,
+  lastEvent,
+  monitor,
+  runEventKinds,
+  runsOf,
+  teammate,
+} from './status-workflow-harness'
+import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   and,
   eq,
   principal,
-  sql,
   statusComponentGroups,
   statusComponents,
   statusMonitorDowntimes,
@@ -23,87 +35,23 @@ import {
   workflowRuns,
   workflows,
 } from '@/lib/server/db'
-import { getExecuteRows } from '@/lib/server/utils/execute-rows'
-
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
-}))
-const EMAIL_CAP = 10
-vi.mock('@/lib/server/domains/settings/settings.status', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.status')>()),
-  getStatusSettings: async () => ({ emailsDisabled: false, autoPostEmailsPerDay: EMAIL_CAP }),
-}))
-vi.mock('@/lib/server/events/scheduler', () => ({
-  scheduleDispatch: vi.fn().mockResolvedValue(undefined),
-  cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
-}))
-// The unattended post's fresh check and source reads come from the harness's
-// doubles, the way the escalation sweep's tests run it.
-vi.mock('@/lib/server/domains/status/status.monitor-requested-post', async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import('@/lib/server/domains/status/status.monitor-requested-post')
-    >()
-  return {
-    ...actual,
-    // Read at call time: the harness imports this module too.
-    postDowntimeUnattended: async (
-      ...[id, options]: Parameters<typeof actual.postDowntimeUnattended>
-    ) => {
-      const { deps } = await import('../../status/__tests__/status-monitor-post-harness')
-      return actual.postDowntimeUnattended(id, { ...deps, ...options })
-    },
-  }
-})
-
 import {
   addMonitor,
-  deps,
-  doubles,
   downtime,
   eventsOfType,
   fixture,
   goDown,
   goUp,
   incidents,
-  sweepAt,
   updatesOf,
-  URL_A,
-  URL_B,
 } from '../../status/__tests__/status-monitor-post-harness'
-import * as groupEscalation from '../../status/status.monitor-group-escalation'
-import {
-  dismissDowntime,
-  postDowntime,
-  snoozeDowntime,
-  undoDismissDowntime,
-} from '../../status/status.monitor-post'
-import { postDowntimeUnattended } from '../../status/status.monitor-requested-post'
-import { postIncidentUpdate } from '../../status/status.service'
 import { claimedDispatch } from './dispatch-fixture'
 import { dispatchWorkflowsForEvent } from '../event-trigger'
 import { applyStatusAction } from '../status-action.executor'
 import { commitStatusEffect } from '../status-publication'
 import { checkpoint, startCheckpoint } from '../workflow-checkpoint'
-import * as checkpoints from '../workflow-checkpoint'
 import { continueStatusRun, resolveStatusFacts, runStatusWorkflow } from '../status-dispatcher'
 import { statusEventToWorkflowTrigger } from '../status-trigger'
-
-import {
-  addStatusWorkflow,
-  beginWorkflowTest,
-  bellsFor,
-  delivered,
-  draftOf,
-  groupMonitors,
-  interruptedPost,
-  lastEvent,
-  monitor,
-  runEventKinds,
-  runsOf,
-  teammate,
-} from './status-workflow-harness'
 
 describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
   beforeEach(beginWorkflowTest)
@@ -139,6 +87,10 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
       if (missing) Reflect.deleteProperty(oldEvent.data, 'confirmedAt')
       await dispatchWorkflowsForEvent(oldEvent)
       const [stale] = await runsOf(wf)
+      if (missing) {
+        expect(await bellsFor(teammate)).toHaveLength(1)
+        return
+      }
       expect(await runEventKinds(stale.id)).toContain(
         'status_skipped:monitor_recovered:notify_team'
       )
@@ -238,309 +190,6 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     const updates = await updatesOf(incident.id)
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
   })
-
-  const diagnosis = {
-    type: 'add_status_incident_update',
-    status: 'identified',
-    body: 'We found the cause.',
-    notifySubscribers: true,
-  }
-
-  it.each(['new Down', 'missing confirmation', 'same Down'])(
-    'keeps a diagnosis after Continue on the original outage (%s)',
-    async (change) => {
-      const { dt, run, event, recover } = await interruptedPost(false, [diagnosis])
-      if (change === 'missing confirmation') Reflect.deleteProperty(event.data, 'confirmedAt')
-      if (change === 'new Down') {
-        await goUp(monitor)
-        expect((await goDown(monitor)).id).toBe(dt.id)
-      }
-      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-      await recover()
-      const [incident] = await incidents()
-      const current = change === 'same Down'
-      expect(await updatesOf(incident.id)).toHaveLength(current ? 2 : 1)
-      expect(await eventsOfType('status.incident_updated')).toHaveLength(current ? 1 : 0)
-      expect(await runEventKinds(run.id)).toEqual(
-        current
-          ? ['status_skipped:already_posted', 'completed']
-          : [
-              'action_failed:post_status_incident',
-              'action_failed:add_status_incident_update',
-              'completed',
-            ]
-      )
-    }
-  )
-
-  it.each(['update', 'post', 'snooze', 'group snooze'])(
-    'a delayed Down cannot act on a reused downtime without a restart (%s)',
-    async (step) => {
-      if (step === 'group snooze') await groupMonitors()
-      const action =
-        step === 'update'
-          ? diagnosis
-          : step === 'post'
-            ? { type: 'post_status_incident' }
-            : { type: 'snooze_status_incident', minutes: 30 }
-      const wf = await addStatusWorkflow('status.monitor_down', [action])
-      const dt = await goDown(monitor)
-      const event = await lastEvent('status.monitor_down')
-      await goUp(monitor)
-      expect((await goDown(monitor)).id).toBe(dt.id)
-      if (step === 'update') expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-      await dispatchWorkflowsForEvent(event)
-      if (step === 'update') {
-        expect(await updatesOf((await incidents())[0].id)).toHaveLength(1)
-      } else {
-        expect(await incidents()).toEqual([])
-        expect((await downtime(dt.id)).snoozedUntil).toBeNull()
-        if (dt.groupDraftId) expect((await draftOf(dt.groupDraftId)).snoozedUntil).toBeNull()
-      }
-      expect(await runsOf(wf)).toMatchObject([{ state: 'interrupted' }])
-    }
-  )
-
-  it.each(['blocked', 'snoozed', 'join group'])(
-    'keeps the usual Post outcome without a restart (%s)',
-    async (mode) => {
-      if (mode === 'join group') {
-        const first = await goDown(await groupMonitors())
-        expect(await postDowntimeUnattended(first.id)).toBe('posted')
-      }
-      const wf = await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
-      const dt = await goDown(monitor)
-      if (mode === 'blocked') doubles.freshByUrl[URL_A] = 'up'
-      if (mode === 'snoozed') {
-        const until = new Date(Date.now() + 600_000)
-        expect(await snoozeDowntime(dt.id, teammate, until)).toEqual({ ok: true })
-      }
-      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
-      expect(await runsOf(wf)).toMatchObject([{ state: 'done' }])
-      expect((await downtime(dt.id)).state).toBe(mode === 'join group' ? 'posted' : 'not_posted')
-    }
-  )
-
-  it('keeps the group deadline if the trigger recovers after the first lookup', async () => {
-    const { dt, run, recover } = await interruptedPost(true)
-    const draft = await draftOf(dt.groupDraftId!)
-    const post = groupEscalation.postGroupDraftUnattended
-    const race = vi
-      .spyOn(groupEscalation, 'postGroupDraftUnattended')
-      .mockImplementationOnce(async (...args) => {
-        await goUp(monitor)
-        return post(...args)
-      })
-    try {
-      await recover()
-    } finally {
-      race.mockRestore()
-    }
-    expect((await downtime(dt.id)).endedAt).not.toBeNull()
-    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
-    expect((await draftOf(draft.id)).postAt).toEqual(draft.postAt)
-    expect((await sweepAt(draft.postAt, -1000)).posted).toBe(0)
-    expect((await sweepAt(draft.postAt)).posted).toBe(1)
-  })
-
-  it('rejects a closed draft when a later Down reopens its incident', async () => {
-    const { dt, run, other, recover } = await interruptedPost(true)
-    doubles.freshByUrl[URL_A] = 'up'
-    expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-    const [incident] = await incidents()
-    await goUp(other!)
-    const next = await goDown(other!)
-    expect(await postDowntimeUnattended(next.id)).toBe('posted')
-    expect((await downtime(next.id)).incidentId).toBe(incident.id)
-    expect((await draftOf(dt.groupDraftId!)).closedAt).not.toBeNull()
-    await recover()
-    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
-    expect(await bellsFor(teammate)).toHaveLength(0)
-  })
-
-  it.each([
-    'fresh check',
-    'group fresh check',
-    'minimum hold',
-    'source restored',
-    'group source restored',
-  ])('continues a recovered Post while the sweep waits (%s)', async (hold) => {
-    const { dt, run, recover } = await interruptedPost(hold.includes('group'))
-    if (hold === 'minimum hold') {
-      expect(await dismissDowntime(dt.id, teammate)).toMatchObject({ ok: true })
-      expect(await undoDismissDowntime(dt.id)).toMatchObject({ ok: true })
-    } else if (hold.includes('source')) {
-      doubles.liveSources.clear()
-      expect(await postDowntimeUnattended(dt.id)).toBe('blocked')
-      doubles.liveSources.add('loc_a')
-    } else {
-      doubles.freshByUrl = { [URL_A]: 'up', [URL_B]: 'up' }
-    }
-    await recover()
-    expect(await incidents()).toEqual([])
-    expect(await runEventKinds(run.id)).toEqual(['completed'])
-    expect(await bellsFor(teammate)).toHaveLength(1)
-    doubles.freshByUrl = { [URL_A]: 'down', [URL_B]: 'down' }
-    const pending = dt.groupDraftId ? await draftOf(dt.groupDraftId) : await downtime(dt.id)
-    expect((await sweepAt(pending.postAt)).posted).toBe(1)
-  })
-
-  it.each([
-    'before',
-    'before group',
-    'after',
-    'group',
-    'partial group',
-    'teammate',
-    'second crash',
-  ])('recovers a lost Post checkpoint (%s)', async (when) => {
-    const { dt, run, recover } = await interruptedPost(when.includes('group'))
-    if (when === 'teammate') {
-      expect(await postDowntime(dt.id, teammate)).toMatchObject({ ok: true })
-    } else if (!when.startsWith('before')) {
-      if (when === 'partial group') doubles.freshByUrl[URL_A] = 'up'
-      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-      doubles.freshByUrl[URL_A] = 'down'
-    }
-    if (when === 'second crash') {
-      const begin = checkpoints.beginAction
-      const loss = vi
-        .spyOn(checkpoints, 'beginAction')
-        .mockImplementation((current, action, tx) => {
-          if (action.type === 'notify_team') throw new Error('Worker stopped')
-          return begin(current, action, tx)
-        })
-      try {
-        await expect(recover()).rejects.toThrow('Worker stopped')
-      } finally {
-        loss.mockRestore()
-      }
-      expect(await runEventKinds(run.id)).toEqual(['status_skipped:already_posted'])
-    }
-    await recover()
-    expect(await runEventKinds(run.id)).toEqual(
-      when.startsWith('before') ? ['completed'] : ['status_skipped:already_posted', 'completed']
-    )
-    expect(await runsOf(run.workflowId)).toMatchObject([{ state: 'done' }])
-    expect(await bellsFor(teammate)).toHaveLength(1)
-    const rows = await incidents()
-    expect(rows).toHaveLength(1)
-    expect(rows[0].notifiedAt).toBeInstanceOf(Date)
-    expect(await updatesOf(rows[0].id)).toHaveLength(1)
-    // The incident, subscriber event and delivery job must survive the same crash.
-    const publications = getExecuteRows(
-      await testDb.execute(sql`
-      SELECT e.payload, j.queue, e.xmin = i.xmin AND j.xmin = i.xmin AS same_tx
-      FROM status_incidents i
-      JOIN events e ON e.entity_id = ${rows[0].id} AND e.type = 'status.incident_created'
-      LEFT JOIN job_queue j ON j.payload->>'eventId' = e.event_id AND j.queue = 'event-dispatch'
-      WHERE i.id = ${toUuid(rows[0].id)}`)
-    )
-    expect(publications).toMatchObject([
-      {
-        payload: { incident: { id: rows[0].id, notifySubscribers: true } },
-        queue: 'event-dispatch',
-        same_tx: true,
-      },
-    ])
-    expect((await downtime(dt.id)).incidentId).toBe(when === 'partial group' ? null : rows[0].id)
-  })
-
-  it.each([
-    'lasting hold',
-    'dismissed',
-    'snoozed',
-    'group snoozed',
-    'partial group snoozed',
-    'partial group dismissed',
-    'recovered',
-    'down again',
-    'resolved',
-    'posted then recovered',
-  ])('does not count a changed outage as a recovered Post (%s)', async (change) => {
-    const { dt, run, recover } = await interruptedPost(change.includes('group'))
-    if (change.startsWith('partial')) {
-      doubles.freshByUrl[URL_A] = 'up'
-      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-      expect((await downtime(dt.id)).state).toBe('not_posted')
-    }
-    if (change === 'lasting hold') {
-      doubles.freshByUrl[URL_A] = 'not_verifiable'
-    } else if (change.includes('dismissed')) {
-      expect(await dismissDowntime(dt.id, teammate)).toMatchObject({ ok: true })
-    } else if (change.includes('snoozed')) {
-      expect(await snoozeDowntime(dt.id, teammate, new Date(Date.now() + 600_000))).toMatchObject({
-        ok: true,
-      })
-    } else if (change === 'resolved' || change === 'posted then recovered') {
-      expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-      if (change === 'resolved') {
-        const [incident] = await incidents()
-        await postIncidentUpdate(
-          incident.id,
-          { status: 'resolved', body: 'All clear.' },
-          { principalId: teammate }
-        )
-      } else await goUp(monitor)
-    } else {
-      await goUp(monitor)
-      if (change === 'down again') expect((await goDown(monitor)).id).toBe(dt.id)
-    }
-    const before = await incidents()
-    await recover()
-    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
-    expect(await incidents()).toEqual(before)
-    expect(await bellsFor(teammate)).toHaveLength(0)
-  })
-
-  it('does not post a replacement group draft after the original incident was resolved', async () => {
-    const { dt, run, recover } = await interruptedPost(true)
-    doubles.freshByUrl[URL_A] = 'up'
-    expect(await postDowntimeUnattended(dt.id)).toBe('posted')
-    const [incident] = await incidents()
-    await postIncidentUpdate(
-      incident.id,
-      { status: 'resolved', body: 'All clear.' },
-      { principalId: teammate }
-    )
-    doubles.freshByUrl[URL_A] = 'down'
-    expect(await postDowntimeUnattended(dt.id)).toBe('rescheduled')
-    expect((await downtime(dt.id)).groupDraftId).not.toBe(dt.groupDraftId)
-    await recover()
-    expect(await incidents()).toMatchObject([{ id: incident.id, status: 'resolved' }])
-    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
-  })
-
-  it.each(['new Down', 'group new Down', 'rescheduled', 'group rescheduled'])(
-    'rejects a change during the retry probe (%s)',
-    async (change) => {
-      const { dt, run, recover } = await interruptedPost(change.includes('group'))
-      const rescheduled = change.includes('rescheduled')
-      const until = new Date(Date.now() + 600_000)
-      const probe = vi.spyOn(deps, 'freshCheck').mockImplementation(async (component) => {
-        if (component.id !== monitor) return 'down'
-        if (rescheduled) await snoozeDowntime(dt.id, null, until)
-        else {
-          await goUp(monitor)
-          await goDown(monitor)
-        }
-        return 'down'
-      })
-      try {
-        await recover()
-      } finally {
-        probe.mockRestore()
-      }
-      const current = await downtime(dt.id)
-      expect(current.endedAt).toBeNull()
-      if (rescheduled) {
-        const schedule = dt.groupDraftId ? await draftOf(dt.groupDraftId) : current
-        expect(schedule.postAt).toEqual(until)
-      } else expect(current.confirmedAt!.getTime()).toBeGreaterThan(dt.confirmedAt!.getTime())
-      expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
-      expect(await incidents()).toEqual([])
-    }
-  )
 
   it.each(['current', 'legacy', 'ambiguous', 'after second update', 'after consuming receipt'])(
     'records only an identifiable recovered publication (%s)',

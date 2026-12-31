@@ -11,7 +11,7 @@
  *   again at delivery); a channel also mapped to the event gets it once.
  * - `post_status_incident` posts the monitor's Not posted incident with no
  *   person, through the unattended post guard (postDowntimeUnattended).
- * - `snooze_status_incident` moves its time to post, snoozed by no one.
+ * - `snooze_status_incident` keeps a person's active snooze if it is later.
  * - `add_status_incident_update` posts an update on the incident, or on the
  *   incident the monitor's downtime was posted as.
  * - `send_webhook` posts the run's facts, signed, as a conversation
@@ -22,7 +22,7 @@
  * it; who may put such a step in a workflow is checked at save
  * (workflow-subject.ts).
  */
-import type { PrincipalId, StatusGroupDraftId, IntegrationId } from '@quackback/ids'
+import type { PrincipalId, IntegrationId } from '@quackback/ids'
 import {
   and,
   db,
@@ -183,7 +183,6 @@ export async function applyStatusAction(action: StatusRunAction, ctx: StatusActi
         ctx.trigger.triggerType === 'status.monitor_down'
           ? requireDown(ctx)
           : ctx.facts.incident?.id
-      if (!target) throw new Error('The incident is not posted')
       return publishCurrentUpdate(
         ctx.run,
         ctx.index,
@@ -230,17 +229,13 @@ async function underUnattendedEmailCap(): Promise<boolean> {
 }
 
 function requireDown({ trigger }: StatusActionContext): WorkflowDown {
-  const { confirmedAt, groupDraftId } = trigger.event.data as {
-    confirmedAt?: string
-    groupDraftId?: StatusGroupDraftId
-  }
+  const { confirmedAt } = trigger.event.data as { confirmedAt?: string }
   if (!trigger.downtimeId || !confirmedAt || !Number.isFinite(Date.parse(confirmedAt)))
     throw new Error('This step needs a monitor that went down')
   return {
     id: trigger.downtimeId,
     componentId: trigger.componentIds[0]!,
     confirmedAt: new Date(confirmedAt),
-    groupDraftId,
   }
 }
 

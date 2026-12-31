@@ -63,7 +63,7 @@ import {
 } from './status.monitor-guard-facts'
 import { isHeldByMaintenance } from './status.maintenance-hold'
 import { lockMonitorState } from './status.monitor'
-import { matchesDown } from './status.monitor-recovery'
+import { canRetryPost, matchesDown } from './status.monitor-recovery'
 import { initialPostAt } from './status.monitor-timing'
 import { autoPostGroupDraft } from './status.monitor-group-escalation'
 import { publishDowntime } from './status.monitor-post'
@@ -283,6 +283,8 @@ export async function autoPostDowntime(
   if (!snapshot || !isDue(snapshot.downtime, now)) return 'skipped'
   const { downtime: seen, monitor: seenMonitor } = snapshot
 
+  const post = deps.workflowPost
+  if (post?.retry && !canRetryPost(seen, now)) return 'skipped'
   const push = pushSourceOf(seenMonitor.checkType)
   const pushConfirmed = push !== null && seen.confirmingSources.includes(push)
   const ingestAliveSince = pushConfirmed ? await readIngestAliveSince(now, deps) : null
@@ -327,7 +329,8 @@ export async function autoPostDowntime(
       const state = await lockMonitorState(tx, seen.componentId)
       const downtime = await lockDowntime(tx, id, seen.componentId)
       if (!downtime || !isDue(downtime, now)) return 'skipped'
-      if (deps.workflowPost && !matchesDown(downtime, deps.workflowPost)) return 'skipped'
+      if (post && !matchesDown(downtime, post)) return 'skipped'
+      if (post?.retry && !canRetryPost(downtime, now)) return 'skipped'
       // Snoozed or rescheduled since it was read: the new time decides.
       if (downtime.postAt?.getTime() !== seen.postAt?.getTime()) return 'skipped'
       const monitor = await readMonitor(tx, seen.componentId)

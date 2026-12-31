@@ -1,5 +1,5 @@
 /** Real monitor transitions and the workflow dispatch they start. */
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import {
   createId,
   type PrincipalId,
@@ -33,6 +33,45 @@ import {
 } from '../../status/__tests__/status-monitor-post-harness'
 import { startCheckpoint } from '../workflow-checkpoint'
 import { recoverJobRun } from '../workflow-recovery'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
+}))
+export const EMAIL_CAP = 10
+vi.mock('@/lib/server/domains/settings/settings.status', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.status')>()),
+  getStatusSettings: async () => ({ emailsDisabled: false, autoPostEmailsPerDay: EMAIL_CAP }),
+}))
+vi.mock('@/lib/server/events/scheduler', () => ({
+  scheduleDispatch: vi.fn().mockResolvedValue(undefined),
+  cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
+}))
+// The unattended post's fresh check and source reads come from the harness's
+// doubles, the way the escalation sweep's tests run it.
+vi.mock('@/lib/server/domains/status/status.monitor-requested-post', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/lib/server/domains/status/status.monitor-requested-post')
+    >()
+  return {
+    ...actual,
+    // Read at call time: the harness imports this module too.
+    postDowntimeUnattended: async (
+      ...[id, options]: Parameters<typeof actual.postDowntimeUnattended>
+    ) => {
+      const { deps } = await import('../../status/__tests__/status-monitor-post-harness')
+      return actual.postDowntimeUnattended(id, { ...deps, ...options })
+    },
+  }
+})
+
+export const diagnosis = {
+  type: 'add_status_incident_update',
+  status: 'identified',
+  body: 'We found the cause.',
+  notifySubscribers: true,
+}
 
 export let teammate: PrincipalId
 export let monitor: StatusComponentId
