@@ -906,7 +906,8 @@ async function runPlanAndSettle(
           if (missingScore) {
             if (
               chat.status !== 'closed' ||
-              chat.resolvedAt?.getTime() !== current.resolvedAt?.getTime()
+              chat.resolvedAt?.getTime() !== current.resolvedAt?.getTime() ||
+              (chat.csatRating != null && chat.csatRating !== rating)
             )
               throw new RatingSuperseded()
             return

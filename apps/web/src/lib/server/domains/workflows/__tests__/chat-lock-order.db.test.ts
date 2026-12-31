@@ -304,7 +304,8 @@ async function waitingSurvey(
   conversationId: ConversationId,
   rating: number,
   action?: WorkflowAction,
-  declined = false
+  declined = false,
+  delayed = false
 ) {
   const graph = {
     nodes: [
@@ -316,11 +317,21 @@ async function waitingSurvey(
         allowTypingInterrupt: false,
       },
       ...(declined ? [{ id: 'ai', type: 'let_assistant_answer' }] : []),
+      ...(delayed ? [{ id: 'pause', type: 'wait', seconds: 3600 }] : []),
       ...(action ? [{ id: 'follow', type: 'action', action }] : []),
     ],
     edges: [
       { from: 'start', to: 'ask' },
-      ...(action ? [{ from: 'ask', to: declined ? 'ai' : 'follow', branch: String(rating) }] : []),
+      ...(action
+        ? [
+            {
+              from: 'ask',
+              to: declined ? 'ai' : delayed ? 'pause' : 'follow',
+              branch: String(rating),
+            },
+          ]
+        : []),
+      ...(delayed ? [{ from: 'pause', to: 'follow' }] : []),
       ...(declined ? [{ from: 'ai', to: 'follow', branch: 'escalated' }] : []),
     ],
   }
@@ -401,9 +412,9 @@ it.each(['add_tag', 'remove_tag'] as const)(
   }
 )
 
-it('keeps a rating and comment saved while an older answer is being restored', async () => {
+it.each([5, 1])('keeps a rating of %i saved while an older 5 is restored', async (newer) => {
   const chat = await seedChat({ status: 'closed', resolvedAt: ago(5) })
-  const run = await waitingSurvey(chat.id, 5)
+  const run = await waitingSurvey(chat.id, 5, { type: 'add_note', body: 'Later' }, false, true)
   const executor = await vi.importActual<typeof import('../action.executor')>('../action.executor')
   let result!: ReturnType<typeof run.resume>
   await db.transaction(async (tx) => {
@@ -412,7 +423,7 @@ it('keeps a rating and comment saved while an older answer is being restored', a
       if (action.type === 'record_csat')
         await tx
           .update(conversations)
-          .set({ csatRating: 5, csatComment: 'Newer', csatSubmittedAt: new Date() })
+          .set({ csatRating: newer, csatComment: 'Newer', csatSubmittedAt: new Date() })
           .where(eq(conversations.id, chat.id))
       return executor.applyAction(action, ctx)
     })
@@ -420,9 +431,10 @@ it('keeps a rating and comment saved while an older answer is being restored', a
     result.catch(() => {})
     await blockedBy(me.pid, 1)
   })
-  expect((await result)?.state).toBe('done')
+  // The branch for the older score may only go on if the newer one agrees.
+  expect((await result)?.state).toBe(newer === 5 ? 'waiting' : 'interrupted')
   const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
-  expect(after).toMatchObject({ csatRating: 5, csatComment: 'Newer' })
+  expect(after).toMatchObject({ csatRating: newer, csatComment: 'Newer' })
 })
 
 it.each([
