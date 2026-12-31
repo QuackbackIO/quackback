@@ -147,7 +147,9 @@ export function inboxCounts(auth: ApiAuthContext) {
   return countInboxScopes(serviceActorFromApiAuth(auth))
 }
 export function inboxViews(auth: ApiAuthContext) {
-  return views.listViewsForPrincipal(viewer(auth))
+  return views.listViewsForPrincipal(viewer(auth), [
+    ...(serviceActorFromApiAuth(auth).permissions ?? []),
+  ])
 }
 export async function newInboxView(auth: ApiAuthContext, input: z.infer<typeof createInboxView>) {
   return { id: await views.createView({ ...input, sort: input.sort ?? null }, viewer(auth)) }

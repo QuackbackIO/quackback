@@ -54,7 +54,7 @@ export async function resolveFieldOrder(
       .from(ticketTypes)
       .where(and(eq(ticketTypes.id, ticketTypeId), isNull(ticketTypes.deletedAt)))
     const field = type?.fields.find((f) => f.key === key)
-    if (!field) return
+    if (!field || field.archivedAt) return
     const labels = field.options ?? []
     const names = [...labels, ...Object.keys(field.optionAliases ?? {})]
     const ranks = Object.fromEntries(

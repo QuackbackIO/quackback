@@ -71,7 +71,16 @@ const dateRules =
 resource('/inbox-views', 'Inbox', {
   get: {
     summary: 'List visible saved inbox views and pins',
-    data: z.array(view.extend({ sort: z.string().nullable(), isPinned: z.boolean() })),
+    data: z.array(
+      view.extend({
+        sort: z.string().nullable(),
+        isPinned: z.boolean(),
+        archivedFields: z
+          .array(z.object({ id: z.string(), label: z.string() }))
+          .optional()
+          .describe('Archived fields its rules use. The view matches nothing until they return.'),
+      })
+    ),
   },
   post: {
     summary: 'Save an inbox filter and sort order',

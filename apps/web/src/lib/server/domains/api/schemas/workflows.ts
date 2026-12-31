@@ -38,6 +38,12 @@ const workflow = runnable.extend({
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().nullable(),
+  archivedFields: z
+    .array(z.object({ id: z.string(), label: z.string() }))
+    .optional()
+    .describe(
+      'Archived fields the workflow uses, each labelled with its key. The workflow cannot go live until they are restored or replaced.'
+    ),
 })
 
 const ticketUpdates =

@@ -46,6 +46,8 @@ export interface TicketTypeField {
   order: number
   options?: string[]
   optionAliases?: Record<string, string>
+  /** Set when the field is archived. Its answers and its key are kept. */
+  archivedAt?: string
 }
 
 export const ticketTypes = pgTable(

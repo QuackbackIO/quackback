@@ -12,7 +12,12 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { attributeHasValue, readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { dateTarget } from '@/lib/shared/conversation/date-rules'
 import { ValidationError } from '@/lib/shared/errors'
-import { ticketDefinition, ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
+import {
+  liveTicketFields,
+  ticketDefinition,
+  ticketOptionName,
+  type TicketFormField,
+} from '@/lib/shared/tickets'
 import { canCopyField, fieldTicketTypes } from '@/lib/shared/workflows/fields'
 import {
   setConversationAttribute,
@@ -92,7 +97,7 @@ export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
         .where(eq(ticketTypes.id, ticket.ticketTypeId))
         .for('share')
       if (!type || type.deletedAt) invalid()
-      fields = type.fields
+      fields = liveTicketFields(type.fields)
     }
     const target = await definition(tx, action.field, fields)
     const { value } = action

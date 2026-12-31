@@ -1,7 +1,12 @@
 import type { FieldOrder } from './field-sort'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { ConversationTagId } from '@quackback/ids'
-import { coerceTicketTypeId, ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
+import {
+  coerceTicketTypeId,
+  liveTicketFields,
+  ticketOptionName,
+  type TicketFormField,
+} from '@/lib/shared/tickets'
 import type {
   ConversationAttributeFilterParam,
   TicketFieldFilter,
@@ -110,13 +115,26 @@ export async function viewToday({ attributeFilters, ticketFieldFilters, today }:
   return workspaceDay((await getOfficeHoursSchedule()).timezone, new Date())
 }
 
+/** An archived attribute matches nothing, so a view that uses it is empty
+ *  rather than wider. A key with no definition still reads the stored value. */
 export function attributeFilterCondition(
+  column: SQLWrapper,
+  filter: ConversationAttributeFilterParam,
+  today?: string
+) {
+  return and(
+    sql`NOT EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
+      WHERE key = ${filter.key} AND archived_at IS NOT NULL)`,
+    attributeRule(column, filter, today)
+  )
+}
+
+function attributeRule(
   column: SQLWrapper,
   { key, operator, value }: ConversationAttributeFilterParam,
   today?: string
 ) {
-  // Ignore incomplete rules. For complete rules, read the stored value
-  // even after a definition has been archived.
+  // Ignore incomplete rules.
   const v = attributeValueExpr(column, key)
   if (isDateOperator(operator)) {
     const target = dateTarget(operator, value, today)
@@ -241,7 +259,7 @@ export async function resolveTicketFieldCondition(
   return and(
     eq(tickets.ticketTypeId, id),
     ...filters.map((filter) => {
-      const field = type.fields.find((f) => f.key === filter.key)
+      const field = liveTicketFields(type.fields).find((f) => f.key === filter.key)
       return (field && answerCondition(field, filter, today)) ?? sql`false`
     })
   )

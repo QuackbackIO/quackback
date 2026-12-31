@@ -5,6 +5,9 @@ export function fieldTicketType(field: string) {
   return field.startsWith('ticket_type.') ? field.split('.')[1] : undefined
 }
 
+export const attributeFieldId = (key: string) => `workspace.${key}`
+export const ticketFieldId = (typeId: string, key: string) => `ticket_type.${typeId}.${key}`
+
 export function fieldTicketTypes(action: SetFieldAction) {
   const refs = action.value.kind === 'copy' ? [action.field, action.value.field] : [action.field]
   return refs.map(fieldTicketType).filter((id): id is string => !!id)

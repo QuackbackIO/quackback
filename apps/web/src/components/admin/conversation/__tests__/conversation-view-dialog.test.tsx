@@ -151,6 +151,21 @@ function ruleSelects(): HTMLSelectElement[] {
 }
 
 describe('ConversationViewDialog — conversation attribute rules', () => {
+  it('keeps and marks a rule whose field is archived', () => {
+    renderDialog({
+      id: 'conversation_view_1',
+      name: 'Old',
+      filters: { rules: [{ field: 'attribute', key: 'gone', operator: 'is_set' }] },
+      sort: null,
+      isShared: false,
+      isPinned: false,
+      archivedFields: [{ id: 'workspace.gone', label: 'Gone date' }],
+    } as ConversationViewDTO)
+    expect(ruleSelects()[0]!.value).toBe('attr:gone')
+    expect(screen.getByText('Gone date')).toBeInTheDocument()
+    expect(screen.getByText('Field archived: Gone date')).toBeInTheDocument()
+  })
+
   it('groups live attribute definitions under "Conversation attribute" in the field picker', async () => {
     renderDialog()
     const fieldSelect = ruleSelects()[0]

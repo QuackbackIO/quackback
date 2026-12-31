@@ -54,6 +54,7 @@ import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-midd
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import {
+  liveTicketFields,
   validateTicketIntakeValues,
   TICKET_INTAKE_TEXT_MAX_LENGTH,
   type TicketFormField,
@@ -237,7 +238,7 @@ export async function suggestTicketFieldValues(
   const transcript = budgetTranscript(buildConversationTranscript(messages))
   if (!transcript) return { unavailable: true } // an empty thread has nothing to ground on
 
-  const fields = [...type.fields].sort((a, b) => a.order - b.order)
+  const fields = liveTicketFields(type.fields).sort((a, b) => a.order - b.order)
   let output: Record<string, unknown>
   try {
     output = (await chat({

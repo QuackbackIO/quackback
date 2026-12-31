@@ -200,6 +200,8 @@ export async function updateWorkflow(
     checkRevision(row, patch.revision)
     await patch.checkSubject?.(row)
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
+      const { assertFieldsActive } = await import('./workflow-field-usage')
+      await assertFieldsActive(tx, row)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
       if (patch.graph) await assertTemplateReady(row.graph, tx)
@@ -247,6 +249,8 @@ export async function setWorkflowStatus(
     checkRevision(updated, revision)
     if (status === 'live') {
       await checkSubject?.(updated)
+      const { assertFieldsActive } = await import('./workflow-field-usage')
+      await assertFieldsActive(tx, updated)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
       if (updated.triggerType === 'date.reached') {
@@ -442,21 +446,23 @@ export async function hasAnyLiveWorkflow(): Promise<boolean> {
  *  depends on service for `getWorkflow`). */
 function readGraphNodes(graph: unknown): WorkflowNode[] {
   const g = graph as Partial<WorkflowGraph> | null
-  return Array.isArray(g?.nodes) ? g!.nodes : []
+  return Array.isArray(g?.nodes) ? g!.nodes.filter(Boolean) : []
 }
 
 /** Recurse a condition tree (leaf or all/any group), collecting the key off
  *  every `conversation.attr.<key>` leaf into `into`. */
 function collectAttributeKeys(condition: WorkflowCondition, into: Set<string>): void {
+  if (!condition || typeof condition !== 'object') return
   if ('field' in condition) {
-    if (condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) {
+    if (typeof condition.field === 'string' && condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) {
       const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
       if (key) into.add(key)
     }
     return
   }
-  for (const child of condition.all ?? []) collectAttributeKeys(child, into)
-  for (const child of condition.any ?? []) collectAttributeKeys(child, into)
+  // Older saved graphs can hold other shapes here.
+  for (const group of [condition.all, condition.any])
+    if (Array.isArray(group)) for (const child of group) collectAttributeKeys(child, into)
 }
 
 /** Every `conversation.attr.<key>` reference in one workflow's graph: both a
@@ -465,13 +471,13 @@ function collectAttributeKeysFromGraph(graph: unknown, into: Set<string>): void 
   for (const node of readGraphNodes(graph)) {
     if (node.type === 'condition') {
       collectAttributeKeys(node.condition, into)
-    } else if (node.type === 'branch') {
-      for (const branch of node.branches) collectAttributeKeys(branch.condition, into)
+    } else if (node.type === 'branch' && Array.isArray(node.branches)) {
+      for (const branch of node.branches) collectAttributeKeys(branch?.condition, into)
     }
   }
 }
 
-function collectAttributeKeysFromWorkflow(
+export function collectAttributeKeysFromWorkflow(
   workflow: {
     graph: unknown
     triggerSettings?: Record<string, unknown> | null

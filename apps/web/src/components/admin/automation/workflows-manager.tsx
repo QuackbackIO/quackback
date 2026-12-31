@@ -42,6 +42,7 @@ import {
 import { BoltIcon, ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { inboundAddressRules } from '@/lib/shared/workflows/inbound-address'
+import { plainList } from '@/lib/shared/i18n'
 import { workflowsQuery } from '@/lib/client/queries/workflows'
 import { workflowEffectivenessQuery } from '@/lib/client/queries/workflow-reporting'
 import {
@@ -970,6 +971,23 @@ function WorkflowRow({
             <span className="mt-1 flex items-center gap-1 text-xs text-warning">
               <ExclamationTriangleIcon className="size-3.5 shrink-0" />
               {needsSetup}
+            </span>
+          )}
+          {workflow.archivedFields && (
+            <span className="mt-1 flex items-center gap-1 text-xs text-warning">
+              <ExclamationTriangleIcon className="size-3.5 shrink-0" />
+              {intl.formatMessage(
+                {
+                  id: 'admin.automation.workflows.fieldArchived',
+                  defaultMessage: 'Field archived: {fields}',
+                },
+                {
+                  fields: plainList(
+                    intl,
+                    workflow.archivedFields.map((field) => field.label)
+                  ),
+                }
+              )}
             </span>
           )}
         </div>

@@ -27,6 +27,12 @@ const definition = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 })
+const archiveResult = definition.extend({
+  pausedWorkflowIds: z
+    .array(id)
+    .optional()
+    .describe('Workflows the archive paused, or still paused after a restore.'),
+})
 const values = z.object({ id, customAttributes: z.record(z.string(), z.unknown()) })
 
 resource('/conversation-attributes', 'Conversation attributes', {
@@ -52,10 +58,19 @@ resource('/conversation-attributes/{supportAttributeId}', 'Conversation attribut
   },
 })
 resource('/conversation-attributes/{supportAttributeId}/archive', 'Conversation attributes', {
-  post: { summary: 'Archive a definition while reserving its key', data: definition },
+  post: {
+    summary: 'Archive a definition while reserving its key',
+    description:
+      'Saved values are kept. Live workflows that use the attribute are paused, and views that filter by it match nothing until it is restored.',
+    data: archiveResult,
+  },
 })
 resource('/conversation-attributes/{supportAttributeId}/restore', 'Conversation attributes', {
-  post: { summary: 'Restore an archived definition', data: definition },
+  post: {
+    summary: 'Restore an archived definition',
+    description: 'Workflows paused by the archive stay paused.',
+    data: archiveResult,
+  },
 })
 resource('/conversation-attributes/counts', 'Conversation attributes', {
   get: {

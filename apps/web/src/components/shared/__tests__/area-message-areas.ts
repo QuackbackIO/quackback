@@ -226,6 +226,11 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers:
       /^(components\/admin\/settings\/(conversation-data|user-attributes|company-attributes)\/|components\/admin\/settings\/(scalar-)?attribute-list\.tsx$|routes\/admin\/settings\.(conversation-data|people|companies)\.tsx$)/,
   },
+  // The dialog that archives a field, on the data field and ticket type pages.
+  adminFieldArchive: {
+    users: /^components\/admin\/settings\/fields\/archive-field-dialog\.tsx$/,
+    importers: null,
+  },
   // The connect and disconnect buttons: the integrations pages and the
   // GitHub channel page.
   adminIntegrationConnect: {

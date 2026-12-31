@@ -34,6 +34,7 @@ vi.mock('@/lib/server/functions/workflows', () => ({
       ...base,
       id: 'w2',
       name: 'Billing triage',
+      archivedFields: [{ id: 'workspace.due', label: 'Due date' }],
       class: 'customer_facing',
       status: 'draft',
       triggerSettings: {
@@ -78,6 +79,12 @@ function renderManager() {
 }
 
 describe('WorkflowsManager toolbar', () => {
+  it('says which archived field a workflow uses', async () => {
+    renderManager()
+    expect(await screen.findByText('Field archived: Due date')).toBeTruthy()
+    expect(screen.getAllByText(/^Field archived/)).toHaveLength(1)
+  })
+
   it('has a search box and one Filter button instead of status and type selects', async () => {
     renderManager()
     await screen.findByRole('button', { name: 'Welcome tour' })

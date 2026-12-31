@@ -1,6 +1,6 @@
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import type { PrincipalId, WorkflowId, WorkflowVersionId, ConversationId } from '@quackback/ids'
-import type { Workflow, WorkflowClass, WorkflowStatus, WorkflowRunState } from '@/lib/server/db'
+import type { Workflow, WorkflowClass, WorkflowRunState } from '@/lib/server/db'
 import {
   listWorkflows,
   getWorkflow,
@@ -39,8 +39,9 @@ import {
   assertSubjectRules,
   subjectPermissionIssue,
 } from '@/lib/server/domains/workflows/workflow-subject'
-import type { TemplateIssue } from './workflow-publication'
 import { missingAssignmentIds } from './workflow-assignment'
+import { archivedFieldsOf, workflowFields } from './workflow-field-usage'
+import { serializeWorkflow, type WorkflowDTO } from './workflow-dto'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
 import { workflowWebhookSecret } from '@/lib/server/domains/webhooks/signing'
@@ -60,48 +61,7 @@ import {
   type RunnableWorkflowDTO,
 } from '@/lib/shared/workflow-picker'
 
-export type { WorkflowPreviewResult, WorkflowPreviewTraceEntry, RunnableWorkflowDTO }
-
-// createServerFn constrains returns to serializable types, so the jsonb fields
-// are typed as JSON (not Record<string, unknown> — `unknown` isn't provably
-// serializable). The stored jsonb is JSON at runtime, so the cast is safe.
-type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue }
-type JsonObject = { [k: string]: JsonValue }
-
-export interface WorkflowDTO {
-  id: string
-  name: string
-  class: WorkflowClass
-  status: WorkflowStatus
-  sortOrder: number
-  triggerType: string
-  triggerSettings: JsonObject
-  graph: JsonObject
-  missingAssignmentIds?: string[]
-  officeTimezone?: string
-  resumeWarning?: TemplateIssue
-  createdBy: string | null
-  createdAt: string
-  updatedAt: string
-  deletedAt: string | null
-}
-
-function serializeWorkflow(w: Workflow): WorkflowDTO {
-  return {
-    id: w.id,
-    name: w.name,
-    class: w.class,
-    status: w.status,
-    sortOrder: w.sortOrder,
-    triggerType: w.triggerType,
-    triggerSettings: w.triggerSettings as JsonObject,
-    graph: w.graph as JsonObject,
-    createdBy: w.createdBy,
-    createdAt: w.createdAt.toISOString(),
-    updatedAt: w.updatedAt.toISOString(),
-    deletedAt: w.deletedAt ? w.deletedAt.toISOString() : null,
-  }
-}
+export type { WorkflowDTO, WorkflowPreviewResult, WorkflowPreviewTraceEntry, RunnableWorkflowDTO }
 
 /** The validated graph carries plain-string ids; the branded WorkflowGraph is
  *  satisfied by them at runtime (validation already fixed the shape). */
@@ -144,8 +104,15 @@ export interface WorkflowEditor {
   /** Additional restrictions on delegated credentials, including restored versions. */
   checkSteps?: (actions: readonly string[]) => void
 }
-export async function listWorkflowsAction(): Promise<WorkflowDTO[]> {
-  return (await listWorkflows()).map(serializeWorkflow)
+export async function listWorkflowsAction(
+  permissions?: readonly PermissionKey[]
+): Promise<WorkflowDTO[]> {
+  return withArchivedFields(await listWorkflows(), permissions)
+}
+
+async function withArchivedFields(rows: Workflow[], permissions?: readonly PermissionKey[]) {
+  const archived = await archivedFieldsOf(rows.map(workflowFields), permissions)
+  return rows.map((row, i): WorkflowDTO => ({ ...serializeWorkflow(row), ...archived[i] }))
 }
 
 export async function getWorkflowAction(
@@ -154,7 +121,7 @@ export async function getWorkflowAction(
 ): Promise<WorkflowDTO | null> {
   const wf = await getWorkflow(data.id as WorkflowId)
   if (!wf) return null
-  const result = serializeWorkflow(wf)
+  const [result] = await withArchivedFields([wf], permissions)
   if (permissions) result.officeTimezone = (await getOfficeHoursSchedule()).timezone
   const nodes = (wf.graph as Partial<WorkflowGraph> | null)?.nodes
   if (permissions?.includes(PERMISSIONS.MEMBER_VIEW) && Array.isArray(nodes))
