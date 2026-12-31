@@ -238,6 +238,7 @@ export interface RunWorkflowOptions {
   fromConversationCreated?: boolean
   visitorMessageId?: ConversationMessageId
   fromAssistantHandoff?: boolean
+  claimDate?: (tx: Transaction, workflow: Workflow) => Promise<boolean>
   silenceSinceAt?: string
   slaWarning?: SlaApproachingBreachEvent
   progress?: DispatchProgress
@@ -358,7 +359,7 @@ export async function runWorkflow(
       const chat = await lockConversation(
         tx,
         opts.conversationId,
-        watchFor || opts.manual ? 'no key update' : 'share'
+        watchFor || opts.manual || opts.claimDate ? 'no key update' : 'share'
       )
       if (opts.silenceSinceAt !== undefined) {
         const reason = await silenceSkipReason(
@@ -391,6 +392,7 @@ export async function runWorkflow(
         if (!(await claimFrequencyCapSlot(tx, workflow, subjectPrincipalId))) return null
       }
 
+      if (opts.claimDate && !(await opts.claimDate(tx, workflow))) return null
       const [inserted] = await tx
         .insert(workflowRuns)
         .values({
@@ -441,6 +443,8 @@ export async function runWorkflow(
       // separate call after commit.
       await opts.progress?.recordStart(tx, workflow, inserted.id)
       await logRunEvent(inserted.id, workflow.id, subjectPrincipalId, 'started', tx)
+      if (opts.claimDate)
+        await logRunEvent(inserted.id, workflow.id, subjectPrincipalId, 'date_reached', tx)
       return inserted
     })
   } catch (err) {

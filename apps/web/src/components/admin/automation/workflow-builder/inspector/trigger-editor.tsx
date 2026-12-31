@@ -4,7 +4,10 @@
  * background/parallel — support platform §4.6's dispatcher split).
  */
 import { CheckIcon, ChevronDownIcon, AdjustmentsHorizontalIcon } from '@heroicons/react/24/outline'
-import { useId } from 'react'
+import { DayCountInput } from '@/components/admin/conversation/date-rule-input'
+import { MAX_DATE_OFFSET } from '@/lib/shared/conversation/date-rules'
+import { DEFAULT_OFFICE_HOURS_SCHEDULE } from '@/lib/shared/office-hours'
+import { useId, useState } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { StatusTriggerFields, statusTriggerLabel } from './status-steps'
@@ -19,15 +22,17 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
-import { ClampedIntInput, Field, MinutesField, setDroppableSetting } from './shared'
+import { ClampedIntInput, EntitySelect, Field, MinutesField, setDroppableSetting } from './shared'
 import { RuleGroupBuilder } from './rule-group-builder'
 import { editorMessages as M } from '../editor-messages'
 import { CARD_MESSAGES } from '../step-content'
 import { Input } from '@/components/ui/input'
 import { useEntityLabels, useWorkflowEntities } from '../entities'
 import { conditionSummary, AUTHORABLE_TRIGGER_MESSAGES } from '../../workflow-graph'
-import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
+import { ACTION_EDITOR_MESSAGES as A, TRIGGER_EDITOR_MESSAGES as T } from './messages'
 import {
+  DATE_TIMING,
+  dateTiming,
   DEFAULT_BREACH_LEAD_MINUTES,
   DEFAULT_INACTIVITY_MINUTES,
   CONDITION_OPTION_MESSAGES,
@@ -65,6 +70,7 @@ import {
  *  here rather than "use JSON mode", which doesn't exist for trigger
  *  settings. */
 export function TriggerEditor({
+  officeTimezone,
   triggerType,
   onChangeTriggerType,
   triggerSettings,
@@ -72,6 +78,7 @@ export function TriggerEditor({
   workflowClass,
   onChangeClass,
 }: {
+  officeTimezone?: string
   triggerType: string
   onChangeTriggerType: (v: string) => void
   triggerSettings: TriggerSettingsDraft
@@ -82,6 +89,12 @@ export function TriggerEditor({
   const intl = useIntl()
   const labels = useEntityLabels()
   const { ticketFields } = useWorkflowEntities()
+  const [emptyDays, setEmptyDays] = useState(false)
+  const offset = typeof triggerSettings.dateDays === 'number' ? triggerSettings.dateDays : 0
+  const setOffset = (dateDays: number) => {
+    setEmptyDays(false)
+    onChangeTriggerSettings({ ...triggerSettings, dateDays })
+  }
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const isStatusTrigger = isStatusTriggerType(triggerType)
   // A status workflow runs in the background: nothing to hold exclusively.
@@ -240,6 +253,9 @@ export function TriggerEditor({
                   {intl.formatMessage(TRIGGER_MESSAGES[t])}
                 </SelectItem>
               ))}
+              <SelectItem value="date.reached">
+                {t(AUTHORABLE_TRIGGER_MESSAGES['date.reached'])}
+              </SelectItem>
               <SelectItem value="page.visited">
                 {t(AUTHORABLE_TRIGGER_MESSAGES['page.visited'])}
               </SelectItem>
@@ -303,6 +319,68 @@ export function TriggerEditor({
               onCommit={setBreachLeadMinutes}
             />
             <p className="text-[11px] text-muted-foreground">{t(T.leadTimeHint)}</p>
+          </>
+        )}
+
+        {triggerType === 'date.reached' && (
+          <>
+            <Field label={t(A.field)}>
+              <EntitySelect
+                items={ticketFields.filter((field) => field.fieldType === 'date')}
+                value={
+                  typeof triggerSettings.dateField === 'string' ? triggerSettings.dateField : ''
+                }
+                placeholder={t(M.chooseField)}
+                onChange={(dateField) => onChangeTriggerSettings({ ...triggerSettings, dateField })}
+              />
+            </Field>
+            <Field label={t({ id: 'automation.builder.start', defaultMessage: 'Start' })}>
+              <div className="flex items-center gap-1.5" onBlur={() => setEmptyDays(false)}>
+                {offset !== 0 && (
+                  <>
+                    <DayCountInput
+                      value={emptyDays ? '' : Math.abs(offset)}
+                      onChange={(days) => {
+                        if (days === '') return setEmptyDays(true)
+                        setOffset(
+                          Math.sign(offset) *
+                            Math.min(MAX_DATE_OFFSET, Math.max(1, Math.round(days)))
+                        )
+                      }}
+                    />
+                    <span className="text-xs">
+                      {new Intl.NumberFormat(intl.locale, {
+                        style: 'unit',
+                        unit: 'day',
+                        unitDisplay: 'long',
+                      })
+                        .formatToParts(Math.abs(offset))
+                        .find((part) => part.type === 'unit')?.value ?? t(T.days)}
+                    </span>
+                  </>
+                )}
+                <Select
+                  value={dateTiming(offset)}
+                  onValueChange={(value) =>
+                    setOffset(
+                      value === 'on' ? 0 : (value === 'before' ? -1 : 1) * (Math.abs(offset) || 1)
+                    )
+                  }
+                >
+                  <SelectTrigger size="sm" className="flex-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="before">{t(DATE_TIMING.before)}</SelectItem>
+                    <SelectItem value="on">{t(DATE_TIMING.on)}</SelectItem>
+                    <SelectItem value="after">{t(DATE_TIMING.after)}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <span className="text-xs text-muted-foreground">
+                09:00 · {officeTimezone ?? DEFAULT_OFFICE_HOURS_SCHEDULE.timezone}
+              </span>
+            </Field>
           </>
         )}
 

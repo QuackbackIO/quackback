@@ -80,6 +80,7 @@ beforeAll(async () => {
     'settings',
     'posts',
     'conversations',
+    'conversation_attribute_definitions',
     'conversation_messages',
     'tickets',
     'ticket_statuses',
@@ -1382,3 +1383,29 @@ it.each(['deadline', 'silence', 'manual'] as const)(
     )
   }
 )
+
+it('two date workers starting the same day share a durable claim', async () => {
+  const { runDateSweep } = await import('../workflow-date-sweep')
+  const { setWorkflowStatus } = await import('../workflow.service')
+  const { conversationAttributeDefinitions } = await import('@/lib/server/db')
+  await db
+    .insert(conversationAttributeDefinitions)
+    .values({ key: 'deadline', label: 'Deadline', fieldType: 'date' })
+  const chat = await seedChat({ customAttributes: { deadline: '2031-05-10' } })
+  const workflow = await rule(plain, 'date.reached', {
+    dateField: 'workspace.deadline',
+    dateDays: 0,
+  })
+  await setWorkflowStatus(workflow.id, 'live')
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2031-05-10T09:00Z') })
+  try {
+    await Promise.all([runDateSweep(), runDateSweep()])
+    const rows = await db
+      .select()
+      .from(workflowRuns)
+      .where(eq(workflowRuns.workflowId, workflow.id))
+    expect(rows.map((row) => row.conversationId)).toEqual([chat.id])
+  } finally {
+    vi.useRealTimers()
+  }
+})

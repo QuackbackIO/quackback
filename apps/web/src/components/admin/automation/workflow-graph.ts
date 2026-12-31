@@ -1179,6 +1179,10 @@ export const STATUS_TRIGGER_MESSAGES: Record<StatusTriggerType, MessageDescripto
 export const AUTHORABLE_TRIGGER_MESSAGES: Record<AuthorableTriggerType, MessageDescriptor> = {
   ...TRIGGER_MESSAGES,
   ...STATUS_TRIGGER_MESSAGES,
+  'date.reached': {
+    id: 'admin.automation.graph.trigger.dateReached',
+    defaultMessage: 'Date reached',
+  },
   'page.visited': {
     id: 'admin.automation.graph.trigger.pageVisited',
     defaultMessage: 'Visitor viewed a page',
@@ -1318,16 +1322,37 @@ export function audienceUnreachableFieldWarning(
   )
 }
 
+export const DATE_TIMING = {
+  before: { id: 'admin.automation.graph.trigger.before', defaultMessage: 'Before' },
+  on: { id: 'admin.automation.graph.trigger.onDay', defaultMessage: 'On the day' },
+  after: { id: 'admin.automation.graph.trigger.after', defaultMessage: 'After' },
+}
+
+export function dateTiming(offset: number) {
+  return offset < 0 ? 'before' : offset > 0 ? 'after' : 'on'
+}
+
 /** A stored trigger type's label in the page language; an unknown one shows as stored. */
 export function triggerText(
   intl: IntlShape,
   triggerType: string,
-  settings?: Record<string, unknown>
+  settings?: Record<string, unknown>,
+  fields?: ReadonlyMap<string, string>
 ): string {
   const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
     triggerType
   ]
   const label = message ? intl.formatMessage(message) : triggerType
+  if (settings && triggerType === 'date.reached' && typeof settings.dateField === 'string') {
+    const offset = typeof settings.dateDays === 'number' ? settings.dateDays : 0
+    const timing = intl.formatMessage(DATE_TIMING[dateTiming(offset)])
+    const parts = [label, fields?.get(settings.dateField), timing]
+    if (offset)
+      parts.push(
+        intl.formatNumber(Math.abs(offset), { style: 'unit', unit: 'day', unitDisplay: 'long' })
+      )
+    return parts.filter(Boolean).join(' · ')
+  }
   if (settings && (UNRESPONSIVE_TRIGGER_TYPES as readonly string[]).includes(triggerType)) {
     const minutes =
       sanitizeInactivityMinutes(settings.inactivityMinutes) ?? DEFAULT_INACTIVITY_MINUTES

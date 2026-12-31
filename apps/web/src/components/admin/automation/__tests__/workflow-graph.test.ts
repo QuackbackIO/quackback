@@ -65,6 +65,16 @@ import { createIntl } from 'react-intl'
 const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 describe('triggerText', () => {
+  it('shows the chosen date and offset on the trigger', () => {
+    expect(
+      triggerText(
+        intl,
+        'date.reached',
+        { dateField: 'workspace.due', dateDays: -1 },
+        new Map([['workspace.due', 'Due']])
+      )
+    ).toBe('Date reached · Due · Before · 1 day')
+  })
   it('shows silence thresholds on configured triggers and keeps picker labels short', () => {
     const customer = 'conversation.customer_unresponsive'
     expect(triggerText(intl, customer)).toBe('Customer stopped responding')

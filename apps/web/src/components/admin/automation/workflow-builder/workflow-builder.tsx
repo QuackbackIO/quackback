@@ -163,6 +163,7 @@ function WorkflowBuilderShell({ workflow }: { workflow: WorkflowDTO }) {
       ) : (
         <>
           <InspectorPanel
+            officeTimezone={b.officeTimezone}
             key={
               selection?.kind === 'node'
                 ? JSON.stringify([selection.id, selection.pathKey])

@@ -59,7 +59,7 @@ export type DispatchableTriggerType = (typeof DISPATCHABLE_TRIGGER_TYPES)[number
  * with eventToWorkflowTrigger's switch (see the sync test in
  * event-trigger.test.ts).
  */
-export const NON_EVENT_TRIGGER_TYPES = ['page.visited'] as const
+export const NON_EVENT_TRIGGER_TYPES = ['page.visited', 'date.reached'] as const
 
 /**
  * The status subject: triggers keyed to a monitor or a status page incident,

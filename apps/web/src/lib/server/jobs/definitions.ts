@@ -397,6 +397,17 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'workflow-date',
+    cron: '* * * * *',
+    concurrency: 1,
+    fleetConcurrency: 4,
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-date-sweep').then((m) => m.runDateSweep),
+    cronEnabled: () =>
+      import('@/lib/server/domains/workflows/workflow-date-sweep').then((m) => m.hasDateWorkflow()),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
     maxAttempts: 3,
@@ -1257,7 +1268,7 @@ function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   // Respect existing operator pauses when work moves to a dedicated queue.
   const extra = []
   if (result.paused.has('workflow-dispatch'))
-    extra.push('workflow-sla-warning', 'workflow-assistant-turn', 'workflow-email')
+    extra.push('workflow-date', 'workflow-sla-warning', 'workflow-assistant-turn', 'workflow-email')
   if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
   if (!extra.length) return result
   const paused = new Set(result.paused)

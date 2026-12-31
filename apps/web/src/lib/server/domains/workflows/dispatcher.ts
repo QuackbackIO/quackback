@@ -45,7 +45,7 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { listLiveWorkflowsForTrigger, getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { safeOnEmailRelease } from './email-routing'
-import { planWorkflow, runWorkflow } from './workflow.engine'
+import { planWorkflow, runWorkflow, type RunWorkflowOptions } from './workflow.engine'
 import {
   channelAllows,
   audienceAllows,
@@ -245,6 +245,7 @@ export interface DispatchWorkflowTriggerOpts {
    * qualifies.
    */
   targetWorkflowId?: WorkflowId
+  claimDate?: RunWorkflowOptions['claimDate']
   /** The original silence, even if the same customer has since gone quiet again. */
   silenceSinceAt?: string
   progress?: DispatchProgress
@@ -361,6 +362,7 @@ export async function dispatchWorkflowTrigger(
       ...(progress && trigger.visitorMessageId
         ? { visitorMessageId: trigger.visitorMessageId }
         : {}),
+      ...(opts?.claimDate ? { claimDate: opts.claimDate } : {}),
       ...(warning ? { slaWarning: warning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,

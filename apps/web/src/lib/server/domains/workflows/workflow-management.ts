@@ -109,14 +109,19 @@ const toGraph = (g: ValidatedWorkflowGraph | undefined): WorkflowGraph | undefin
  * its provider only when the graph itself changes.
  */
 async function assertWorkflowSubject(
-  next: { triggerType: string; class: WorkflowClass; graph: unknown },
+  next: {
+    triggerType: string
+    triggerSettings?: Record<string, unknown>
+    class: WorkflowClass
+    graph?: unknown
+  },
   editor: WorkflowEditor,
   opts: { graphChanged: boolean }
 ): Promise<void> {
   const held = editor.permissions
   const graph = readGraphNodesShape(next.graph)
   editor.checkSteps?.(graph.nodes.map((node) => node.action?.type).filter((v): v is string => !!v))
-  assertSubjectRules({ triggerType: next.triggerType, class: next.class, graph }, held)
+  assertSubjectRules({ ...next, graph }, held)
   if (opts.graphChanged) await assertChatStepsDeliverable(graph, held)
 }
 
@@ -164,11 +169,7 @@ export async function createWorkflowAction(
     const issue = classRestrictedNodeIssue(data.graph, data.class)
     if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
   }
-  await assertWorkflowSubject(
-    { triggerType: data.triggerType, class: data.class, graph: data.graph },
-    ctx,
-    { graphChanged: true }
-  )
+  await assertWorkflowSubject(data, ctx, { graphChanged: true })
   return serializeWorkflow(
     await createWorkflow({
       name: data.name,
@@ -222,6 +223,7 @@ export async function updateWorkflowAction(
       await assertWorkflowSubject(
         {
           triggerType: data.triggerType ?? stored.triggerType,
+          triggerSettings: data.triggerSettings ?? stored.triggerSettings,
           class: data.class ?? stored.class,
           graph: data.graph ?? stored.graph,
         },
@@ -354,6 +356,7 @@ export async function restoreWorkflowVersionAction(
     await assertWorkflowSubject(
       {
         triggerType: parsed.triggerType ?? current.triggerType,
+        triggerSettings: parsed.triggerSettings ?? current.triggerSettings,
         class: current.class,
         graph: parsed.graph ?? current.graph,
       },
