@@ -131,6 +131,29 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
   })
 
   it.each([
+    { nodes: [{ id: 'step', type: 'branch', branches: {} }] },
+    { nodes: [{ id: 'step', type: 'reply_buttons', options: {} }] },
+    {
+      nodes: [
+        { id: 'step', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        { id: 'step', type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
+      ],
+    },
+  ])('accepts an older saved graph %#', async ({ nodes }) => {
+    const id = await savedStep({ type: 'wait', seconds: 60 })
+    await db
+      .update(workflows)
+      .set({
+        graph: {
+          nodes: [{ id: 'start', type: 'trigger' }, ...nodes],
+          edges: [{ from: 'start', to: 'step' }],
+        },
+      })
+      .where(eq(workflows.id, id))
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
+
+  it.each([
     ['branch', { type: 'branch', branches: [{ key: 'path', condition: {} }] }, 'path'],
     [
       'reply_buttons',

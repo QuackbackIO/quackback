@@ -17,7 +17,11 @@ import {
   ATTRIBUTE_FIELD_PREFIX,
   type WorkflowCondition,
 } from '@/lib/shared/workflows/condition.evaluator'
-import { possibleSuccessorIds, type WorkflowGraph } from '@/lib/shared/workflows/graph'
+import {
+  possibleSuccessorIds,
+  type WorkflowGraph,
+  type WorkflowNode,
+} from '@/lib/shared/workflows/graph'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
 
 const templateSelects = new Map([
@@ -33,20 +37,19 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   const { nodes, edges } = (graph ?? {}) as Partial<ValidatedWorkflowGraph>
   if (!Array.isArray(nodes) || !Array.isArray(edges)) return
 
-  // Imported graphs can contain disconnected steps and cycles. Like the
-  // walker, start at the first trigger and visit each step only once.
-  const trigger = nodes.find((node) => node?.type === 'trigger')
-  if (!trigger) return
   // Older saved graphs were not always validated.
-  const graphToWalk = {
-    nodes: nodes.filter(Boolean),
-    edges: edges.filter(Boolean),
-  } as WorkflowGraph
-  const reachable = new Set([trigger.id])
-  for (const id of reachable) {
-    const node = graphToWalk.nodes.find((step) => step.id === id)
-    if (!node) continue
-    for (const next of possibleSuccessorIds(graphToWalk, node)) reachable.add(next)
+  const steps = nodes.filter(Boolean)
+  const graphToWalk = { nodes: steps, edges: edges.filter(Boolean) } as WorkflowGraph
+  // Imported graphs can contain disconnected steps, cycles and repeated IDs.
+  // Like the walker, start at the first trigger and use the first step with an ID.
+  const trigger = steps.find((node) => node.type === 'trigger')
+  if (!trigger) return
+  const reachable = new Set<(typeof steps)[number]>([trigger])
+  for (const node of reachable) {
+    for (const id of possibleSuccessorIds(graphToWalk, node as WorkflowNode)) {
+      const next = steps.find((step) => step.id === id)
+      if (next) reachable.add(next)
+    }
   }
 
   // Check standalone comparisons only. Leave grouped rules, trigger
@@ -63,8 +66,7 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   }
 
   let checkAttribute = false
-  for (const node of nodes) {
-    if (!node || !reachable.has(node.id)) continue
+  for (const node of reachable) {
     if (node.type === 'condition') checkChoice(node.condition)
     if (node.type === 'branch' && Array.isArray(node.branches)) {
       for (const path of node.branches) if (path && !path.otherwise) checkChoice(path.condition)
