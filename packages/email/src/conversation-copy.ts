@@ -42,6 +42,10 @@ export const CONVERSATION_MESSAGES = defineEmailMessages({
     defaultMessage: '{name} from {workspace} sent you a message.',
   },
   viewConversation: { id: 'email.conversation.view', defaultMessage: 'View conversation' },
+  replyOnline: {
+    id: 'email.conversation.replyOnline',
+    defaultMessage: 'Reply in the conversation',
+  },
   replyReason: {
     id: 'email.conversation.replyReason',
     defaultMessage: "You're receiving this because you have an open conversation with this team.",

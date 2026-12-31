@@ -10,11 +10,20 @@
  */
 import { maybeCompress } from '@/lib/server/middleware/compression'
 import { takeResponseBodyEndHook } from '@/lib/server/response-hooks'
-import { withSecurityHeaders } from '@/lib/server/security-headers'
+import { withDefaultHeaders, withSecurityHeaders } from '@/lib/server/security-headers'
 
 export async function finishResponse(request: Request, framework: Response): Promise<Response> {
   // Every route's own headers are on the response by now.
-  const response = withSecurityHeaders(request, framework)
+  let response = withSecurityHeaders(request, framework)
+  // Bun 1.4 closes the socket silently. Tell pooling clients before they reuse it.
+  if (
+    /(?:^|,)\s*close\s*(?:,|$)/i.test(request.headers.get('connection') ?? '') &&
+    !request.headers.has('upgrade') &&
+    response.status !== 101 &&
+    !/^text\/event-stream\s*(?:;|$)/i.test(response.headers.get('content-type') ?? '')
+  ) {
+    response = withDefaultHeaders(response, { Connection: 'close' })
+  }
   const hook = takeResponseBodyEndHook(response)
   const observed = hook ? withBodyEnd(response, hook) : response
   // Kill switch: QUACKBACK_COMPRESSION=off hands responses back unencoded,

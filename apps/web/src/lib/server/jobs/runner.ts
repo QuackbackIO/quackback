@@ -30,6 +30,7 @@ import {
   peekRunnableJob,
   pruneTerminalJobs,
   reapExpiredLeases,
+  rescheduleJob,
   type ClaimedJob,
   type QueueClaimSpec,
   type ReapResult,
@@ -46,6 +47,7 @@ import {
   retryBackoffMs,
   WaitingRetryError,
   RetryAfterError,
+  RescheduleJobError,
   runnableJobDefinitions,
   runnableQueues,
   type DynamicSchedule,
@@ -285,6 +287,9 @@ export async function runJob(job: ClaimedJob): Promise<'succeeded' | 'failed' | 
     )
   } catch (err) {
     clearInterval(heartbeat)
+    if (err instanceof RescheduleJobError && job.maxAttempts > 1) {
+      return (await rescheduleJob(job, err.runAt)) ? 'retrying' : 'failed'
+    }
     const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
     // A terminal error is the reference's `UnrecoverableError`: retrying an
     // unknown hook type or a deleted segment burns attempts to reach the same

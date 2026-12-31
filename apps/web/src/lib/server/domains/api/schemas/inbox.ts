@@ -18,7 +18,6 @@ const linked = z.object({
   title: z.string(),
   statusName: z.string(),
   statusCategory: z.string(),
-  dueAt: z.string().nullable(),
 })
 const item = z.object({
   kind: z.enum(['conversation', 'ticket']),

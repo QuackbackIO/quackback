@@ -32,6 +32,13 @@ export async function deleteTestConversations(actor: Actor): Promise<number> {
       .select({ id: conversations.id })
       .from(conversations)
       .where(and(conversationFilter(actor), isTestThreadSql(conversations.visitorPrincipalId)))
+    // Linking a ticket locks the chat, then the ticket. Do the same here.
+    await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(conversationFilter(actor), isTestThreadSql(conversations.visitorPrincipalId)))
+      .orderBy(conversations.id)
+      .for('update')
     // A pair ticket's requester is the same test customer; delete it with its thread.
     const ticketRows = await tx
       .delete(tickets)

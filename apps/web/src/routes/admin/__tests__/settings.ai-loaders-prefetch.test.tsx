@@ -8,8 +8,14 @@
  */
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
+import { render, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({ children }: { children: ReactNode }) => children,
+}))
 
 const calls: string[] = []
 function stub<T>(name: string, value: T) {
@@ -38,6 +44,7 @@ vi.mock('@/lib/server/functions/assistant-connectors', async (importOriginal) =>
 vi.mock('@/lib/server/functions/workflows', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/workflows')>()),
   listWorkflowsFn: stub('workflows', []),
+  getWorkflowFn: stub('detail', null),
 }))
 // Mocked so a warm-up of the run counts would show in the warmed list.
 vi.mock('@/lib/server/functions/workflow-reporting', async (importOriginal) => ({
@@ -67,13 +74,18 @@ vi.mock('@/lib/server/functions/entitlement-status', () => ({
   hasEntitlementFn: () => Promise.resolve(true),
 }))
 
+const { WorkflowBuilder } =
+  await import('@/components/admin/automation/workflow-builder/workflow-builder')
 const { assistantQueries } = await import('@/lib/client/queries/assistant')
 const { assistantKnowledgeQueries } = await import('@/lib/client/queries/assistant-knowledge')
 const { connectorQueries } = await import('@/lib/client/queries/assistant-connectors')
 const { settingsQueries } = await import('@/lib/client/queries/settings')
-const { workflowsQuery } = await import('@/lib/client/queries/workflows')
+const { workflowsQuery, workflowDetailQuery } = await import('@/lib/client/queries/workflows')
 
-type Loader = (ctx: { context: Record<string, unknown> }) => Promise<unknown>
+type Loader = (ctx: {
+  context: Record<string, unknown>
+  params?: { workflowId: string }
+}) => Promise<unknown>
 async function loaderOf(path: string): Promise<Loader> {
   const { Route } = await import(/* @vite-ignore */ path)
   return (Route as { options: { loader: Loader } }).options.loader
@@ -186,3 +198,24 @@ describe('AI & Automation loaders', () => {
     expect(calls).not.toContain('closeSpam')
   })
 })
+
+it.each([false, true])(
+  'refreshes the workflow once before mounting the editor (cached: %s)',
+  async (cached) => {
+    const loader = await loaderOf('@/routes/admin/settings_.workflows.$workflowId')
+    const workflowId = 'wf_1'
+    const { queryKey } = workflowDetailQuery(workflowId)
+    if (cached) await client.fetchQuery(workflowDetailQuery(workflowId))
+    await loader({ context: { queryClient: client }, params: { workflowId } })
+    expect(client.getQueryState(queryKey)?.dataUpdateCount).toBe(cached ? 2 : 1)
+    const view = render(
+      <EnglishIntl>
+        <WorkflowBuilder workflowId={workflowId} />
+      </EnglishIntl>,
+      { wrapper }
+    )
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(client.getQueryState(queryKey)?.dataUpdateCount).toBe(cached ? 2 : 1)
+    view.unmount()
+  }
+)

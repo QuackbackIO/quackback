@@ -1,5 +1,6 @@
 export {
   listTeams,
+  findTeam,
   getTeam,
   createTeam,
   updateTeam,

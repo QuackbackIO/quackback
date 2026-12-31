@@ -86,6 +86,7 @@ async function pageVisitStarter(page: Page, request: APIRequestContext, marker: 
   return async () => {
     const response = await request.post('/api/track', {
       headers: {
+        connection: 'close',
         'content-type': 'text/plain',
         // The beacon endpoint ignores bot and headless browser traffic.
         'user-agent':

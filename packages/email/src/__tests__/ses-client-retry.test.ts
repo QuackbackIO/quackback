@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Readable } from 'node:stream'
-import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2'
+import { SendEmailCommand, SESv2Client, type SESv2ClientConfig } from '@aws-sdk/client-sesv2'
+import { sendConversationMessageEmail } from '../index'
 import { sesClientConfig } from '../ses'
 
 /**
@@ -12,6 +13,24 @@ import { sesClientConfig } from '../ses'
  */
 
 type FakeResponse = { status: number; errorType?: string; body: unknown }
+
+const disconnect = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' })
+  })
+)
+
+vi.mock('@aws-sdk/client-sesv2', async (original) => {
+  const actual = await original<typeof import('@aws-sdk/client-sesv2')>()
+  return {
+    ...actual,
+    SESv2Client: class extends actual.SESv2Client {
+      constructor(config: SESv2ClientConfig) {
+        super({ requestHandler: { handle: disconnect }, ...config })
+      }
+    },
+  }
+})
 
 function wire(responses: FakeResponse[]) {
   const handle = vi.fn(async () => {
@@ -52,6 +71,40 @@ const THROTTLED: FakeResponse = {
 }
 
 describe('the SES client retry policy', () => {
+  it('attempts a workflow email only once on a lost response and keeps team reply retries', async () => {
+    vi.stubEnv('EMAIL_SMTP_HOST', undefined)
+    vi.stubEnv('EMAIL_RESEND_API_KEY', undefined)
+    vi.stubEnv('RESEND_API_KEY', undefined)
+    vi.stubEnv('EMAIL_SES_ACCESS_KEY_ID', 'AKIAEXAMPLE')
+    vi.stubEnv('EMAIL_SES_SECRET_ACCESS_KEY', 'secret')
+    vi.stubEnv('EMAIL_SES_REGION', 'us-east-1')
+    vi.stubEnv('EMAIL_FROM', 'team@help.test')
+    try {
+      for (const purpose of [
+        'support.team_reply',
+        'support.workflow_message',
+        'support.team_reply',
+      ] as const) {
+        disconnect.mockClear()
+        await expect(
+          sendConversationMessageEmail({
+            to: 'visitor@example.test',
+            direction: 'agent_reply',
+            purpose,
+            senderName: 'Support',
+            messagePreview: 'Where to?',
+            ctaUrl: 'https://help.test/c',
+            workspaceName: 'Help',
+            channel: 'email',
+          })
+        ).rejects.toMatchObject({ code: 'ECONNRESET' })
+        expect(disconnect).toHaveBeenCalledTimes(purpose === 'support.workflow_message' ? 1 : 3)
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('does not resend a throttled request on its own', async () => {
     // A resend here would be a second SES call inside one send-rate slot, made
     // while SES is already saying the account is over its rate.

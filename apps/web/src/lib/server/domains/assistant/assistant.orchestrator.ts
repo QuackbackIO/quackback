@@ -7,30 +7,18 @@
  *
  * Ownership lives in the assistant domain, but the cycle reaches back into the
  * conversation domain for the message-append + hand-off primitives it exports
- * (`appendAssistantReply`, `executeAssistantHandoff`). That direction of the
+ * (`appendAssistantReply`, `stageAssistantHandoff`). That direction of the
  * assistant<->conversation cycle is adjudicated and recorded in GRAPH.md.
  */
-import {
-  db,
-  and,
-  eq,
-  isNull,
-  desc,
-  conversationMessages,
-  conversations,
-  type AssistantHandoffReason,
-} from '@/lib/server/db'
-import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
+import { randomUUID } from 'node:crypto'
+import { db, eq, conversations } from '@/lib/server/db'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationMessageCitation,
   ConversationStreamEvent,
 } from '@/lib/shared/conversation/types'
 import type { ConversationAuthorInput } from '@/lib/server/domains/conversation/conversation.types'
-import {
-  appendAssistantReply,
-  appendAssistantHandoffNote,
-  executeAssistantHandoff,
-} from '@/lib/server/domains/conversation/conversation.service'
+import { appendAssistantReply } from '@/lib/server/domains/conversation/conversation.service'
 import {
   publishAgentConversationEvent,
   publishConversationOnlyEventAsync,
@@ -42,10 +30,10 @@ import {
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import { assistantLiveness } from '@/lib/server/domains/assistant/assistant-liveness'
 import { getLiveWorkflowReferencedAttributeKeys } from '@/lib/server/domains/workflows/workflow.service'
+import type { AssistantWait } from '@/lib/server/domains/workflows/workflow-wait-queue'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import {
   ensureAssistantPrincipal,
-  getAssistantPrincipal,
   loadConversationThread,
   loadThreadFileExcerpts,
   mapRowsToThreadMessages,
@@ -54,11 +42,12 @@ import {
   voidAssumedResolutionForConversation,
   recordHandoff,
   recordAssistantAnswer,
-  setInvolvementRating,
   respondEligible,
   runAssistantTurn,
   activityToStatus,
 } from '.'
+import { proposalHandoffNote, stageHandoff } from './assistant.turn-handoff'
+import { acceptTurn, mayPreview, readTurnState } from './assistant.turn-state'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 
@@ -159,6 +148,9 @@ export async function runAssistantTurnForConversation(
     stepInstructions?: string | null
     expectedMessageId?: string
     beforeRequest?: () => Promise<boolean>
+    /** The workflow question this turn answers. A transfer can finish before
+     * its run has parked the question. */
+    workflowWait?: AssistantWait
   }
 ): Promise<void> {
   // The same verdict the widget fronts conversations by: without it the
@@ -171,13 +163,11 @@ export async function runAssistantTurnForConversation(
     return
   }
 
-  // Overlap the principal find-or-create with the thread read: the raw read is
-  // principal-independent (only the pure mapping needs the id), so both run at
-  // once, then the map labels Quackback AI's own turns.
-  const [assistantPrincipalId, threadRows] = await Promise.all([
-    ensureAssistantPrincipalId(),
-    loadConversationThread(conversationId),
-  ])
+  // Capture ownership before loading the prompt. A public answer may
+  // arrive during that read, generation or the final database write.
+  const assistantPrincipalId = await ensureAssistantPrincipalId()
+  const initial = await readTurnState(conversationId, assistantPrincipalId)
+  const threadRows = await loadConversationThread(conversationId)
   // This is the one call site whose `messages` actually reaches the model
   // (streamed into runAssistantTurn below), so it is the one that pays for
   // the file-excerpt read — the eligibility probe and the failure floor only
@@ -256,33 +246,47 @@ export async function runAssistantTurnForConversation(
   // could otherwise overtake the 'thinking' status sent just before it (or a
   // late fragment the final reply). A failed publish is logged and the chain
   // carries on; the persisted reply is the durable record.
+  const previewAllowed = mayPreview(conversationId, assistantPrincipalId, initial)
+  const activityOwner = {
+    requestId: randomUUID(),
+    startedAt: initial.startedAt,
+    team: initial.team,
+    handoffs: initial.handoffs,
+  }
+  let superseded = false
   let turnSignals: Promise<void> = Promise.resolve()
+  let snapshotWrites: Promise<void> = Promise.resolve()
   const publishTurnSignal = (event: ConversationStreamEvent) => {
     turnSignals = turnSignals
-      .then(() => publishConversationOnlyEventAsync(conversationId, event))
+      .then(async () => {
+        if (superseded) return
+        if (!(await publishConversationOnlyEventAsync(conversationId, event, previewAllowed))) {
+          superseded = true
+          return
+        }
+        if (event.kind === 'assistant_activity') {
+          // Keep refreshes ordered without holding up later answer fragments.
+          snapshotWrites = snapshotWrites
+            .then(() =>
+              superseded ? undefined : writeActivitySnapshot(conversationId, event, activityOwner)
+            )
+            .catch((err: unknown) =>
+              log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
+            )
+        }
+        if (mirrorScope) publishAgentConversationEvent(event, mirrorScope)
+      })
       .catch((err: unknown) =>
         log.warn({ err, conversationId, kind: event.kind }, 'assistant turn signal publish failed')
       )
-    if (mirrorScope) publishAgentConversationEvent(event, mirrorScope)
   }
-  // Mirrored into the KV cache on every publish (and cleared when the turn ends)
-  // so a subscriber that connects mid-turn can replay the current state
-  // instead of missing it — see assistant-activity-snapshot.ts. Writes are
-  // chained so they land in publish order and the clear can wait for them.
-  let snapshotWrites: Promise<void> = Promise.resolve()
   const publishActivity = (status: 'thinking' | 'searching_kb' | 'reviewing_conversation') => {
-    const event = {
-      kind: 'assistant_activity' as const,
+    publishTurnSignal({
+      kind: 'assistant_activity',
       conversationId,
       status,
       at: new Date().toISOString(),
-    }
-    publishTurnSignal(event)
-    snapshotWrites = snapshotWrites
-      .then(() => writeActivitySnapshot(conversationId, event))
-      .catch((err: unknown) =>
-        log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
-      )
+    })
   }
   // Ends the live trace: drains the signals and the snapshot writes, then
   // clears the snapshot. It runs BEFORE any terminal message (reply, hand-off,
@@ -294,7 +298,9 @@ export async function runAssistantTurnForConversation(
     (traceEnd ??= (async () => {
       await turnSignals
       await snapshotWrites
-      await clearActivitySnapshot(conversationId)
+      await clearActivitySnapshot(conversationId, activityOwner.requestId).catch((err: unknown) =>
+        log.warn({ err, conversationId }, 'assistant activity snapshot clear failed')
+      )
     })())
 
   // The queue can retry preparation. Cross the no-retry boundary only
@@ -369,21 +375,16 @@ export async function runAssistantTurnForConversation(
     // The model's own handoff wins when it chose one (one handoff only), and a
     // conversation Quackback AI already handed off (a workflow-step re-engagement) is
     // left with the team it already has.
-    const proposalHandoff =
-      result.escalation?.mode !== 'handoff' &&
-      result.proposedActions.length > 0 &&
-      latest?.status !== 'handed_off'
-    const handsOff = result.escalation?.mode === 'handoff' || proposalHandoff
+    const handoff =
+      result.escalation?.mode === 'handoff'
+        ? result.escalation
+        : result.proposedActions.length > 0 && latest?.status !== 'handed_off'
+          ? proposalHandoffNote(result.proposedActions)
+          : null
+    const waiting = handoff !== null || result.proposedActions.length > 0
 
-    // A substantive answer or escalation engages Quackback AI and needs an
-    // involvement. A standalone inability reply does not open an involvement
-    // that could otherwise sit active forever with no answer clock.
-    const involvement =
-      active ??
-      (result.status === 'answered' || result.escalation || proposalHandoff
-        ? await openInvolvement({ conversationId, triggeredBy: 'first_touch' })
-        : null)
-
+    // Open an involvement only for a reply that will actually commit.
+    // A standalone inability reply still leaves the resolution clock alone.
     const author: ConversationAuthorInput = {
       principalId: assistantPrincipalId,
       displayName: result.identity.name,
@@ -404,9 +405,12 @@ export async function runAssistantTurnForConversation(
       title: c.title,
       url: c.url,
     }))
+    let committed = false
+    const announcements: Array<() => void | Promise<void>> = []
+
     await appendAssistantReply(conversationId, result.text, author, {
       // A filed proposal waits on the team even when no new handoff is needed.
-      waiting: handsOff || result.proposedActions.length > 0,
+      waiting,
       citations: persistedCitations,
       // The model ended the conversation with a tool call before writing these
       // words; posting them must not reopen what it just closed.
@@ -414,57 +418,69 @@ export async function runAssistantTurnForConversation(
         (call) => call.name === 'end_conversation' && call.outcome === 'executed'
       ),
       answer: true,
+      onCommitted: () => {
+        committed = true
+      },
+      onInserted: async (tx, messageId) => {
+        // The message and preview are still private. The preview UPDATE
+        // serializes us with other senders, so a new statement sees the
+        // winner even if we waited on its uncommitted conversation row.
+        const current = await getLatestInvolvement(conversationId, tx)
+        const now = await readTurnState(conversationId, assistantPrincipalId, tx, messageId)
+        const outcome = waiting ? 'team' : result.status === 'answered' ? 'answer' : 'unable'
+        if (!(await acceptTurn(tx, conversationId, initial, now, outcome))) {
+          throw new SupersededAnswer()
+        }
+        let involvement = current?.status === 'active' ? current : null
+        if (!involvement && (result.status === 'answered' || result.escalation || handoff)) {
+          involvement = await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
+        }
+        // A promise to transfer a conversation must never be visible
+        // while the assistant can still take the next question. Losing
+        // the claim rolls back this message and the conversation preview.
+        if (handoff) {
+          if (!involvement) throw new Error('assistant handoff requires an involvement')
+          if (!(await recordHandoff(involvement.id, handoff.reason, tx))) {
+            throw new SupersededAnswer()
+          }
+          announcements.push(
+            await stageHandoff(
+              tx,
+              conversationId,
+              involvement.id,
+              handoff.reason,
+              author,
+              handoff,
+              opts?.workflowWait
+            )
+          )
+        } else if (result.status === 'answered') {
+          if (!involvement) throw new Error('assistant answer requires an involvement')
+          await recordAssistantAnswer(involvement.id, { sources: persistedCitations }, tx)
+        }
+      },
+    }).catch((err) => {
+      if (!committed) throw err
+      // A failed realtime update must never escalate an answer already saved.
+      log.warn({ err, conversationId }, 'could not publish the committed assistant reply')
     })
 
-    if (result.escalation?.mode === 'handoff') {
-      if (!involvement) {
-        throw new Error('assistant handoff requires an involvement')
-      }
-      // handoff_to_human was called during the agentic cycle. The model's own
-      // final text is already persisted above; apply the requested operation
-      // and its internal audit note without replacing that text server-side.
-      await escalateToHuman(
-        conversationId,
-        involvement.id,
-        result.escalation.reason,
-        author,
-        result.escalation
-      )
-      return
-    }
-
-    if (proposalHandoff) {
-      if (!involvement) {
-        throw new Error('assistant proposal handoff requires an involvement')
-      }
-      // The confirm card stays in the thread; routing puts it in front of the
-      // teammate who decides it.
-      await escalateToHuman(
-        conversationId,
-        involvement.id,
-        'awaiting_confirmation',
-        author,
-        proposalHandoffNote(result.proposedActions)
-      )
-      return
-    }
-
-    if (result.status === 'answered') {
-      if (!involvement) {
-        throw new Error('assistant answer requires an involvement')
-      }
-      // Only a validated answer stamps the inactivity clock and can later be
-      // interpreted as an assumed resolution.
-      await recordAssistantAnswer(involvement.id, {
-        sources: result.citations.map((c) => ({
-          type: c.type,
-          id: c.id,
-          title: c.title,
-          url: c.url,
-        })),
-      })
-    }
+    for (const publish of announcements) await publish()
   } catch (err) {
+    // The insert and preview were rolled back together. Cancellation
+    // must never trigger another handoff through the failure floor.
+    if (err instanceof SupersededAnswer) {
+      if (streamed) {
+        publishTurnSignal({
+          kind: 'assistant_delta',
+          conversationId,
+          text: '',
+          at: new Date().toISOString(),
+        })
+        await turnSignals
+      }
+      return
+    }
     // An abort is a cancellation, not a failure, and must not escalate.
     if (err instanceof Error && err.name === 'AbortError') throw err
     // The leak guard gets its own log line: an internal-content near-miss is a
@@ -477,7 +493,7 @@ export async function runAssistantTurnForConversation(
     }
     await endActivityTrace()
     try {
-      await runAssistantFailureFloor(conversationId, assistantPrincipalId)
+      await runAssistantFailureFloor(conversationId, assistantPrincipalId, opts?.workflowWait)
     } catch (floorErr) {
       // A broken floor must stay observable: log it and surface the ORIGINAL
       // failure to the caller's catch instead of masking it with the floor's.
@@ -489,6 +505,8 @@ export async function runAssistantTurnForConversation(
     await endActivityTrace()
   }
 }
+
+class SupersededAnswer extends Error {}
 
 /** The defense-in-depth leak guard's own error type, so the failure floor can
  *  log it distinctly from an ordinary provider failure. */
@@ -502,7 +520,7 @@ class InternalSourcedReplyError extends Error {
  * Failure floor: a hard turn failure must not strand the customer with a
  * vanished typing indicator and no reply. There is no model-authored text to
  * persist — and the server never authors words as Quackback AI — so the honest
- * terminal outcome is a human handoff: executeAssistantHandoff opens and
+ * terminal outcome is a human handoff: stageAssistantHandoff opens and
  * routes the conversation, and its system message ("Connecting you to the
  * team") is what the customer sees. Deliberately NOT surface-scoped: a
  * workflow-step turn serves the same waiting customer, so its failure
@@ -510,7 +528,8 @@ class InternalSourcedReplyError extends Error {
  */
 async function runAssistantFailureFloor(
   conversationId: ConversationId,
-  assistantPrincipalId: PrincipalId
+  assistantPrincipalId: PrincipalId,
+  workflowWait?: AssistantWait
 ): Promise<void> {
   // Re-check ownership at floor time with FRESH reads (never state from the
   // failed turn): a human may have replied and another turn may have handed
@@ -521,97 +540,32 @@ async function runAssistantFailureFloor(
   if (!respondEligible(messagesNow)) return
   // One latest-row read answers both involvement questions — same invariant
   // as the pre-turn gate.
-  const latest = await getLatestInvolvement(conversationId)
-  if (latest?.status === 'handed_off') return
-  const involvement =
-    latest?.status === 'active'
-      ? latest
-      : await openInvolvement({ conversationId, triggeredBy: 'first_touch' })
-  await escalateToHuman(conversationId, involvement.id, 'system_error', {
-    principalId: assistantPrincipalId,
-  })
-}
-
-/** The teammate-facing handoff note for a turn that filed actions to confirm. */
-function proposalHandoffNote(proposed: readonly { summary: string }[]) {
-  const summaries = proposed.map((p) => p.summary.trim().replace(/[.!?]+$/u, ''))
-  return {
-    reason: 'awaiting_confirmation',
-    customerNeed:
-      summaries.length === 1
-        ? `a teammate to confirm this action: ${summaries[0]}`
-        : `a teammate to confirm these actions: ${summaries.join('; ')}`,
-    attempted: [],
-    recommendedNextStep: 'Confirm or decline the action card in this conversation',
-  }
-}
-
-/**
- * Terminal escalation shared by the model-led handoff, the proposal handoff
- * and the failure floor.
- * recordHandoff is the compare-and-set gate: when it loses (a concurrent turn
- * already ended the involvement), every conversation-side effect is skipped,
- * so the customer can never see a second "Connecting you to the team".
- */
-async function escalateToHuman(
-  conversationId: ConversationId,
-  involvementId: AssistantInvolvementId,
-  reason: AssistantHandoffReason,
-  author: ConversationAuthorInput,
-  note?: {
-    reason: string
-    customerNeed: string
-    attempted: string[]
-    recommendedNextStep: string
-  }
-): Promise<void> {
-  const handed = await recordHandoff(involvementId, reason)
-  if (!handed) return
-  await Promise.all([
-    ...(note ? [appendAssistantHandoffNote(conversationId, note, author)] : []),
-    executeAssistantHandoff(conversationId, reason, author),
-  ])
-}
-
-/**
- * Mirror a submitted CSAT rating onto Quackback AI's involvement when it was the last
- * handler (the most recent visitor-facing reply was Quackback AI's). Best-effort: never
- * throws into the CSAT path.
- */
-export async function attributeCsatIfLastHandler(
-  conversationId: ConversationId,
-  rating: number
-): Promise<void> {
-  try {
-    // Gate on the involvement first: no involvement means Quackback AI never engaged,
-    // so skip the principal + last-message reads entirely.
-    const involvement = await getLatestInvolvement(conversationId)
-    if (!involvement) return
-    const assistantPrincipal = await getAssistantPrincipal()
-    if (!assistantPrincipal) return
-    const [last] = await db
-      .select({ principalId: conversationMessages.principalId })
-      .from(conversationMessages)
-      .where(
-        and(
-          eq(conversationMessages.conversationId, conversationId),
-          eq(conversationMessages.senderType, 'agent'),
-          eq(conversationMessages.isInternal, false),
-          isNull(conversationMessages.deletedAt)
-        )
-      )
-      .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-      .limit(1)
-    if (!last || last.principalId !== assistantPrincipal.id) return
-    // The rating on file, not the one this call was given: a change from the
-    // emailed link can land before an earlier call's attribution does.
-    const [current] = await db
-      .select({ rating: conversations.csatRating })
+  const publish = await db.transaction(async (tx) => {
+    // The reply path also locks the conversation before the involvement.
+    const [chat] = await tx
+      .select({ id: conversations.id })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
-      .limit(1)
-    await setInvolvementRating(involvement.id, current?.rating ?? rating)
-  } catch (err) {
-    log.warn({ err }, 'attribute csat to assistant involvement failed')
-  }
+      .for('no key update')
+    if (!chat) return
+    const latest = await getLatestInvolvement(conversationId, tx)
+    if (latest?.status === 'handed_off') return
+    const involvement =
+      latest?.status === 'active'
+        ? latest
+        : await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
+    if (!(await recordHandoff(involvement.id, 'system_error', tx))) return
+    return stageHandoff(
+      tx,
+      conversationId,
+      involvement.id,
+      'system_error',
+      { principalId: assistantPrincipalId },
+      undefined,
+      workflowWait
+    )
+  })
+  await publish?.()
 }
+
+export { attributeCsatIfLastHandler } from './assistant.involvement'
