@@ -1156,3 +1156,18 @@ it('uses the workspace option name when the writer takes the lock', async () => 
     { payload: { changes: { 'workspace.region': { to: { id: 'n', name: 'Northern' } } } } },
   ])
 })
+
+it('shows a workspace value set on a lone ticket in other open inboxes', async () => {
+  const { ticketId } = await seed()
+  await setConversationAttribute({ ticketId }, 'tier', 'live', 'teammate', member)
+  expect(publishTicketEvent).toHaveBeenCalledExactlyOnceWith(
+    ticketId,
+    expect.objectContaining({
+      kind: 'ticket_updated',
+      ticket: expect.objectContaining({
+        customAttributes: expect.objectContaining({ tier: expect.objectContaining({ v: 'live' }) }),
+      }),
+    }),
+    expect.anything()
+  )
+})

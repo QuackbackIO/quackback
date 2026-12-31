@@ -398,7 +398,14 @@ async function writeConversationAttribute(
         const { customAttributes } = ticketAttributeValues(ticket.attributes, shared, type?.fields)
         return { ...saved, attributes: customAttributes }
       })
-      if (result) return result
+      if (!result) continue
+      if (result.written) {
+        // Other open inboxes only learn of a ticket's own values from this.
+        const row = await db.query.tickets.findFirst({ where: match })
+        const { publishTicketUpdated } = await import('../tickets/ticket-intake.service')
+        if (row) await publishTicketUpdated(row)
+      }
+      return result
     }
   }
 
