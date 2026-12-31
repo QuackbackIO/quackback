@@ -227,9 +227,9 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
-    if (message.conversationId && !message.isInternal) {
-      await lockConversationForPreview(tx, message.conversationId)
-    }
+    // Deleting a message locks the conversation, then the message. Take them
+    // in the same order here, or the two can deadlock.
+    if (message.conversationId) await lockConversationForPreview(tx, message.conversationId)
     const [row] = await tx
       .update(conversationMessages)
       .set({

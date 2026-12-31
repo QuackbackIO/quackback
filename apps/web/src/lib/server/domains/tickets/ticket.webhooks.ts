@@ -15,7 +15,7 @@
  * consumers, never a per-user or public subscription.
  */
 import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
-import { db, eq, and, isNull, tickets, type Ticket } from '@/lib/server/db'
+import { db, eq, and, isNull, tickets, type Ticket, type Transaction } from '@/lib/server/db'
 import type { TicketId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
@@ -32,7 +32,6 @@ import {
   dispatchTicketReplied,
   dispatchTicketNoteAdded,
   dispatchTicketExternalStatusChanged,
-  dispatchTicketDueChanged,
   dispatchTicketSubscriberAdded,
   dispatchTicketSubscriberRemoved,
   dispatchTicketUpdated,
@@ -58,9 +57,7 @@ function toEventActor(actor: Actor): EventActor {
   return { type: 'user', principalId }
 }
 
-/** The minimal ticket ref every ticket event embeds. Exported for the
- *  ticket-due sweep, which builds the same ref for its timer events. */
-export function ticketRef(t: Ticket): EventTicketRef {
+function ticketRef(t: Ticket): EventTicketRef {
   return {
     id: t.id,
     number: t.number,
@@ -69,7 +66,6 @@ export function ticketRef(t: Ticket): EventTicketRef {
     priority: t.priority,
     assignedPrincipalId: t.assigneePrincipalId ?? null,
     assignedTeamId: t.assigneeTeamId ?? null,
-    dueAt: t.dueAt ? t.dueAt.toISOString() : null,
   }
 }
 
@@ -105,11 +101,12 @@ function messageAttachments(m: ConversationMessageDTO): EventTicketMessageAttach
 export async function emitTicketCreated(
   actor: Actor,
   ticket: Ticket,
-  status: { category: 'open' | 'pending' | 'closed'; stage: string | null }
+  status: { category: 'open' | 'pending' | 'closed'; stage: string | null },
+  tx?: Transaction
 ): Promise<void> {
-  await safe('ticket.created', () =>
-    dispatchTicketCreated(toEventActor(actor), ticketData(ticket, status))
-  )
+  const write = () => dispatchTicketCreated(toEventActor(actor), ticketData(ticket, status), tx)
+  if (tx) return write()
+  await safe('ticket.created', write)
 }
 
 export async function emitTicketStatusChanged(
@@ -271,24 +268,6 @@ export async function emitTicketNoteAdded(
       'agent',
       ticket.title,
       message.author?.displayName ?? null
-    )
-  )
-}
-
-/** The due date was set, moved or cleared. Called only when the value actually
- *  changed; a due date given at creation rides ticket.created's ticket ref. */
-export async function emitTicketDueChanged(
-  actor: Actor,
-  ticket: Ticket,
-  previousDueAt: Date | null
-): Promise<void> {
-  await safe('ticket.due_changed', () =>
-    dispatchTicketDueChanged(
-      toEventActor(actor),
-      ticketRef(ticket),
-      ticket.title,
-      ticket.dueAt ? ticket.dueAt.toISOString() : null,
-      previousDueAt ? previousDueAt.toISOString() : null
     )
   )
 }

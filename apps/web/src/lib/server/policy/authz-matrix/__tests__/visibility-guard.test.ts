@@ -80,7 +80,7 @@ const BY_ID_CONVERSATION_READS: Record<string, string> = {
     're-reads inside the write transaction after the check at the top of the function',
   'lib/server/domains/conversation/conversation.service.ts::recordCsat::unscopedConversationRead':
     'reads after assertConversationViewable checked the row (the owner, a teammate in scope, or a shared ticket participant, who is then refused)',
-  'lib/server/domains/conversation-attributes/set-attribute.service.ts::setConversationAttribute::unscopedConversationRead':
+  'lib/server/domains/conversation-attributes/set-attribute.service.ts::writeConversationAttribute::unscopedConversationRead':
     'builds the change event after the write; every agent caller checked the conversation',
   'lib/server/domains/tickets/ticket-conversation-link.service.ts::linkTicketToConversation::unscopedConversationRead':
     'locks the row after assertConversationVisible at the top of the function',
@@ -128,7 +128,7 @@ const ALLOWLIST: Record<string, string> = {
     'reloads the row after the checked write, for the published DTO',
   'lib/server/domains/conversation/conversation.service.ts::autoFileConversationAsSpam::loadConversationOr404':
     'the spam classifier, a system effect with no teammate behind it',
-  'lib/server/domains/conversation/conversation.service.ts::executeAssistantHandoff::loadConversationOr404':
+  'lib/server/domains/conversation/conversation.service.ts::stageAssistantHandoff::loadConversationOr404':
     'the assistant handing over, a system effect with no teammate behind it',
   // By-id conversation reads in functions that hold an actor, each covered.
   ...BY_ID_CONVERSATION_READS,

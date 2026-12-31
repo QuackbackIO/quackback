@@ -194,9 +194,12 @@ for (const mode of ['control', 'reply', 'menu'] as const) {
               await gate`BEGIN`
               await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
               const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
-              WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+              WHERE id=${toUuid(chat as ConversationId)} FOR SHARE`
               await release()
-              await blocked(lock.pid, '%update%conversations%last_message_preview%')
+              await blocked(
+                lock.pid,
+                '%select%last_message_preview%from%conversations%for no key update%'
+              )
               await sql.begin(async (tx) => {
                 await tx`SET LOCAL lock_timeout='9s'`
                 await tx`LOCK TABLE conversation_tag_assignments IN ACCESS EXCLUSIVE MODE`

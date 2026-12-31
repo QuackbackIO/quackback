@@ -7,11 +7,12 @@ import {
   workflows,
   events,
   conversationMessages,
-  principal,
+  or,
   type Workflow,
   type WorkflowRun,
   type Transaction,
 } from '@/lib/server/db'
+import { humanReply } from '@/lib/server/messages/reply-rule'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import type { AnyWaitCursor } from './workflow-wait-queue'
 
@@ -60,14 +61,14 @@ export async function supersededDuringPause(run: WorkflowRun, workflow: Workflow
   const [reply] = await db
     .select({ id: conversationMessages.id })
     .from(conversationMessages)
-    .leftJoin(principal, eq(conversationMessages.principalId, principal.id))
     .where(
       and(
         eq(conversationMessages.conversationId, run.conversationId),
         sql`${conversationMessages.createdAt} > ${since}::timestamptz`,
-        sql`(${conversationMessages.senderType} = 'visitor' OR
-        (${conversationMessages.senderType} = 'agent' AND ${principal.type} IS DISTINCT FROM 'service'
-          AND ${conversationMessages.isInternal} = false))`
+        or(
+          eq(conversationMessages.senderType, 'visitor'),
+          and(humanReply, eq(conversationMessages.isInternal, false))
+        )
       )
     )
     .limit(1)

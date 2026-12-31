@@ -39,7 +39,8 @@ vi.mock('@/lib/server/domains/assistant/assistant.orchestrator', () => ({
   attributeCsatIfLastHandler: vi.fn(),
 }))
 
-import { recordCsat } from '../conversation.service'
+import { ensureAssistantPrincipal } from '../../assistant/assistant.principal'
+import { appendAssistantReply, recordCsat } from '../conversation.service'
 
 const fixture = await createDbTestFixture()
 
@@ -81,11 +82,38 @@ async function notes(conversationId: ConversationId) {
     .select({ content: conversationMessages.content, internal: conversationMessages.isInternal })
     .from(conversationMessages)
     .where(eq(conversationMessages.conversationId, conversationId))
-    // now() is constant in the fixture transaction. Use the thread's
-    // tie-break so the rating and comment stay in conversation order.
     .orderBy(conversationMessages.createdAt, conversationMessages.id)
   return rows
 }
+
+it.each(['assistant', 'workflow'] as const)(
+  'keeps a later %s reply after the rating in the inbox',
+  async (kind) => {
+    const { conversationId, actor } = await closedConversation()
+    const assistant = await ensureAssistantPrincipal(db)
+    // Both writes use savepoints. The reply transaction started before the
+    // rating notice, as when the sender waits for the survey's chat lock.
+    await recordCsat(conversationId, 4, undefined, actor)
+    const content = 'Your next invoice is ready.'
+    await appendAssistantReply(
+      conversationId,
+      content,
+      { principalId: assistant.id },
+      {
+        waiting: false,
+        answer: kind === 'assistant',
+        metadata:
+          kind === 'workflow'
+            ? { block: { v: 1, kind: 'message', nodeId: 'update', runId: 'run', waiting: false } }
+            : null,
+      }
+    )
+    expect(await notes(conversationId)).toEqual([
+      { content: 'The customer rated this conversation Good (4 out of 5)', internal: true },
+      { content, internal: false },
+    ])
+  }
+)
 
 describe('changing a rating from the emailed link', () => {
   it('replaces the score, keeps the first submission time, and notes the change', async () => {

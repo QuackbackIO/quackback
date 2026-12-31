@@ -9,7 +9,8 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
-import { markReactivation } from './workflow-pause'
+import { logger } from '@/lib/server/logger'
+import { assertTemplateReady, findTemplateIssue, type TemplateIssue } from './workflow-publication'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
 import {
@@ -24,7 +25,7 @@ import {
   sql,
   type Workflow,
 } from '@/lib/server/db'
-import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
+import type { Transaction, WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
@@ -197,6 +198,7 @@ export async function updateWorkflow(
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
+      if (patch.graph) await assertTemplateReady(row.graph, tx)
     }
 
     let versionWritten = false
@@ -218,8 +220,8 @@ export async function setWorkflowStatus(
   id: WorkflowId,
   status: WorkflowStatus,
   revision?: WorkflowRevision
-): Promise<Workflow> {
-  const row = await db.transaction(async (tx) => {
+): Promise<Workflow & { resumeWarning?: TemplateIssue }> {
+  const { row, resumed } = await db.transaction(async (tx) => {
     const [previous] =
       status === 'live'
         ? await tx
@@ -237,13 +239,28 @@ export async function setWorkflowStatus(
     if (status === 'live') {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
-      if (previous?.status === 'paused') await markReactivation(tx, updated)
+      if (previous?.status === 'paused') {
+        const { markReactivation } = await import('./workflow-pause')
+        await markReactivation(tx, updated)
+      } else if (previous?.status !== 'live') await assertTemplateReady(updated.graph, tx)
     }
-    return updated
+    return { row: updated, resumed: previous?.status === 'paused' }
   })
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()
+  // Check after commit so a failed lookup cannot roll back a reactivation.
+  if (resumed) {
+    try {
+      const resumeWarning = await findTemplateIssue(row.graph, db)
+      if (resumeWarning) return { ...row, resumeWarning }
+    } catch (err) {
+      logger.warn(
+        { err, workflowId: id },
+        'Could not check the resumed workflow for missing choices'
+      )
+    }
+  }
   return row
 }
 
@@ -337,8 +354,11 @@ export function invalidateHasLiveWorkflowCache(): void {
 }
 
 /** True when at least one live workflow is subscribed to this trigger. */
-export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<boolean> {
-  const [row] = await db
+export async function hasLiveWorkflowForTrigger(
+  triggerType: string,
+  executor: Pick<Transaction, 'select'> = db
+): Promise<boolean> {
+  const [row] = await executor
     .select({ id: workflows.id })
     .from(workflows)
     .where(
