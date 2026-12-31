@@ -22,13 +22,13 @@ import {
   TICKET_VIEW_RULE_FIELDS,
   VALUELESS_ATTRIBUTE_OPERATORS,
   MAX_VIEW_RULES,
-  conversationViewFiltersSchema,
   type TermlessConversationSort,
   type ConversationViewDTO,
   type ConversationViewRule,
   type ConversationViewRuleField,
   type ConversationAttributeOperator,
 } from '@/lib/shared/conversation/views'
+import { conversationViewFiltersSchema } from '@/lib/shared/conversation/view-rules'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
 import {

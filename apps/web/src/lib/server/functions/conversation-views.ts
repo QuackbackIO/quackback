@@ -12,10 +12,8 @@ import { createServerFn } from '@tanstack/react-start'
 import type { ConversationViewId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import {
-  conversationViewFiltersSchema,
-  TERMLESS_CONVERSATION_SORTS,
-} from '@/lib/shared/conversation/views'
+import { TERMLESS_CONVERSATION_SORTS } from '@/lib/shared/conversation/views'
+import { conversationViewFiltersSchema } from '@/lib/shared/conversation/view-rules'
 
 // A view saves a filter set, not a search term, so it can never be pinned to
 // the term-scored sort.

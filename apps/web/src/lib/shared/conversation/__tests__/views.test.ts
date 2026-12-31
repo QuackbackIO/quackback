@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { isDateOperator } from '../date-rules'
 import {
-  conversationViewFiltersSchema,
-  conversationViewRuleSchema,
   viewFiltersToListParams,
   viewHasTicketRules,
   viewFiltersToInboxParams,
@@ -13,10 +11,14 @@ import {
   CONVERSATION_SORTS,
   TERMLESS_CONVERSATION_SORTS,
   DEFAULT_CONVERSATION_SORT,
-  CONVERSATION_ATTRIBUTE_OPERATORS,
   CONVERSATION_VIEW_RULE_FIELDS,
   type ConversationViewFilters,
 } from '../views'
+import {
+  conversationViewFiltersSchema,
+  conversationViewRuleSchema,
+  CONVERSATION_ATTRIBUTE_OPERATORS,
+} from '@/lib/shared/conversation/view-rules'
 
 describe('conversationViewFiltersSchema', () => {
   it('accepts a valid rule set', () => {

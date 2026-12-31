@@ -1,4 +1,4 @@
-import { workspaceDay } from '@/lib/shared/conversation/date-rules'
+import { workspaceDay } from '@/lib/shared/office-hours'
 import { extractEmailAddress, splitRecipients } from '@/lib/shared/email-recipients'
 import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
 import type { WorkflowRecipientDTO } from '@/lib/server/functions/channel-accounts'

@@ -23,7 +23,8 @@ import {
   TICKET_STATUS_CATEGORIES,
   CONVERSATION_PRIORITIES,
 } from '@/lib/shared/db-types'
-import { conversationAttributeFilterSchema, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
+import { MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
+import { conversationAttributeFilterSchema } from '@/lib/shared/conversation/view-rules'
 import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
