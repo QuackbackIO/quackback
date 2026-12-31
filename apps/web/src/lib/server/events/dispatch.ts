@@ -6,7 +6,7 @@
  * Errors are caught and logged rather than propagated to the caller.
  */
 
-import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
+import type { CollectEvent, SurveyOrigin } from '@/lib/server/events/outbox-dispatch'
 import type {
   BoardId,
   ChangelogId,
@@ -31,13 +31,13 @@ import type {
   EventTicketMessageAttachment,
   EventTicketRef,
   SlaTimerPayload,
-  TicketDueAlertPayload,
 } from './types.js'
 import type { Transaction } from '@/lib/server/db'
 import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
+import { isUniqueViolation } from '@/lib/server/utils/pg-error'
 
 // Re-export EventActor for API routes that need to construct actor objects
 export type { EventActor } from './types.js'
@@ -483,11 +483,25 @@ export async function dispatchConversationStatusChanged(
   previousStatus: string,
   newStatus: string,
   origin?: ConversationStatusOrigin,
-  tx?: Transaction
+  tx?: Transaction,
+  at = new Date()
 ): Promise<void> {
+  const aiClose =
+    actor.type === 'service' &&
+    newStatus === 'closed' &&
+    !origin?.workflowRunId &&
+    origin?.assistantResolution
   const event: EventData = {
     ...eventEnvelope(actor),
+    timestamp: at.toISOString(),
     type: 'conversation.status_changed',
+    // Keep the count out of the stored payload, including for older webhook workers.
+    ...(actor.type === 'service' && newStatus === 'closed' && origin?.closeReplies !== undefined
+      ? { closeReplies: origin.closeReplies }
+      : {}),
+    ...(aiClose && origin.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: origin.assistantConfirmationMessageId }
+      : {}),
     data: {
       conversation,
       previousStatus,
@@ -495,7 +509,7 @@ export async function dispatchConversationStatusChanged(
       // Pick only the internal fields. The producer can also carry a notice name.
       ...(origin?.workflowRunId
         ? { workflowRunId: origin.workflowRunId }
-        : actor.type === 'service' && newStatus === 'closed' && origin?.assistantResolution
+        : aiClose
           ? { assistantResolution: true as const }
           : {}),
     },
@@ -504,10 +518,14 @@ export async function dispatchConversationStatusChanged(
 }
 
 /** A producer that owns a transaction must persist its event before commit. */
-async function dispatchConversationEvent(event: EventData, tx?: Transaction) {
+async function dispatchConversationEvent(
+  event: EventData,
+  tx?: Transaction,
+  survey?: SurveyOrigin
+) {
   if (!tx) return dispatchEvent(event)
   const { writeEventToOutbox } = await import('./outbox-dispatch')
-  if (!(await writeEventToOutbox(event, tx))) {
+  if (!(await writeEventToOutbox(event, tx, survey))) {
     throw new Error(`Missing event definition for ${event.type}`)
   }
 }
@@ -554,13 +572,15 @@ export async function dispatchConversationAttributeChanged(
   conversation: EventConversationRef,
   key: string,
   value: JsonValue | null,
-  source: ConversationAttributeSource
+  source: ConversationAttributeSource,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.attribute_changed',
     data: { conversationId: conversation.id, conversation, key, value, source },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchConversationCsatSubmitted(
@@ -568,13 +588,16 @@ export async function dispatchConversationCsatSubmitted(
   conversation: EventConversationRef,
   rating: number,
   comment: string | null,
-  submittedAt: string
+  submittedAt: string,
+  tx?: Transaction,
+  survey?: SurveyOrigin
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_submitted',
     data: { conversation, rating, comment, submittedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx, survey)
 }
 
 export async function dispatchConversationCsatCommentAdded(
@@ -582,13 +605,15 @@ export async function dispatchConversationCsatCommentAdded(
   conversation: EventConversationRef,
   rating: number,
   comment: string,
-  submittedAt: string
+  submittedAt: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_comment_added',
     data: { conversation, rating, comment, submittedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchConversationCsatChanged(
@@ -597,13 +622,15 @@ export async function dispatchConversationCsatChanged(
   rating: number,
   previousRating: number,
   submittedAt: string,
-  changedAt: string
+  changedAt: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_changed',
     data: { conversation, rating, previousRating, submittedAt, changedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export interface ConversationNoteMentionedInput {
@@ -691,13 +718,17 @@ export async function dispatchMessageUpdated(
 
 export async function dispatchTicketCreated(
   actor: EventActor,
-  ticket: EventTicketData
+  ticket: EventTicketData,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'ticket.created',
-    data: { ticket },
-  })
+  await dispatchConversationEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'ticket.created',
+      data: { ticket },
+    },
+    tx
+  )
 }
 
 export async function dispatchTicketStatusChanged(
@@ -816,22 +847,6 @@ export async function dispatchTicketExternalStatusChanged(
   })
 }
 
-/** The due date was set, moved or cleared (not fired for a due date given at
- *  creation, which ticket.created carries on the ticket ref). */
-export async function dispatchTicketDueChanged(
-  actor: EventActor,
-  ticket: EventTicketRef,
-  title: string,
-  dueAt: string | null,
-  previousDueAt: string | null
-): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'ticket.due_changed',
-    data: { ticket, title, dueAt, previousDueAt },
-  })
-}
-
 export async function dispatchTicketNoteAdded(
   actor: EventActor,
   ticket: EventTicketRef,
@@ -849,36 +864,46 @@ export async function dispatchTicketNoteAdded(
   })
 }
 
+/** Private workflow metadata, kept outside the public payload. */
+export type HandoffOrigin =
+  { handoffRunId: null } | { handoffRunId: string; handoffWaitSeq: number }
+
 export async function dispatchAssistantHandedOff(
   actor: EventActor,
   conversationId: string,
   reason: string,
-  routeAfterWorkflows = false
+  routeAfterWorkflows = false,
+  tx?: Transaction,
+  origin?: HandoffOrigin
 ): Promise<void> {
-  await dispatchEvent(
-    {
-      ...eventEnvelope(actor),
-      type: 'assistant.handed_off',
-      data: {
-        conversationId,
-        reason,
-        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
-      },
+  const event: EventData = {
+    ...eventEnvelope(actor),
+    type: 'assistant.handed_off',
+    ...origin,
+    data: {
+      conversationId,
+      reason,
+      ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
     },
-    { rethrow: routeAfterWorkflows }
-  )
+  }
+  if (tx) return dispatchConversationEvent(event, tx)
+  await dispatchEvent(event, { rethrow: routeAfterWorkflows })
 }
 
 export async function dispatchAssistantResolved(
   actor: EventActor,
   conversationId: string,
-  outcome: string
+  outcome: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'assistant.resolved',
-    data: { conversationId, outcome },
-  })
+  await dispatchConversationEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'assistant.resolved',
+      data: { conversationId, outcome },
+    },
+    tx
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -949,73 +974,70 @@ export async function dispatchConversationTeammateUnresponsive(
   )
 }
 
-/**
- * Fire sla.approaching_breach once a conversation's clock enters the lead
- * window. Unlike the unresponsive pair above, `id` need not be reused across
- * ticks for correctness — sla.service.ts's CAS-guarded stamp on
- * `sla_applied` is the actual fire-once dedupe (see its module doc) — but a
- * caller still derives a stable id (conversationId + clock + the SLA
- * application's own `appliedAt`) so a duplicate BullMQ job is never queued
- * for the same claim within the queue's retention window either.
- *
- * Rethrows on failure: workflow-sweep.ts only claims its own fire-once
- * marker (claimSlaTimerTriggerMarker) AFTER this dispatch resolves
- * (claim-after-enqueue). Left best-effort, an enqueue failure here would
- * resolve normally and the marker would be claimed anyway, losing the
- * trigger for good instead of leaving it for a later tick to retry.
- */
-export async function dispatchSlaApproachingBreach(id: string, payload: SlaTimerPayload) {
-  await dispatchEvent(
-    {
-      ...timerEventEnvelope(id),
-      type: 'sla.approaching_breach',
-      data: payload,
-    },
-    { rethrow: true }
-  )
+// An older worker may have committed this timer event but stopped before
+// marking its clock. Keep the marker only for that exact conflict. Roll
+// back the insert to a savepoint so the outer transaction can still commit.
+async function dispatchSlaTimer(event: EventData, tx?: Transaction) {
+  if (!tx) return dispatchEvent(event, { rethrow: true })
+  try {
+    await tx.transaction((inner) => dispatchConversationEvent(event, inner))
+    return 'saved'
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err
+    const cause = (err instanceof Error ? (err.cause ?? err) : err) as {
+      constraint?: string
+      constraint_name?: string
+    }
+    if ((cause.constraint ?? cause.constraint_name) !== 'events_dedupe_idx') throw err
+    return 'duplicate'
+  }
 }
 
-/** Fire sla.breached once a conversation's clock passes its due date with no
- *  settling event. Mirrors dispatchSlaApproachingBreach, including the
- *  rethrow (see that doc) — its caller claims a fire-once marker post-dispatch too. */
-export async function dispatchSlaBreached(id: string, payload: SlaTimerPayload) {
-  await dispatchEvent(
+export async function dispatchSlaApproachingBreach(
+  id: string,
+  payload: SlaTimerPayload,
+  tx?: Transaction,
+  clock?: { policyId: string; origin: string; cycle: string | null }
+) {
+  const event = {
+    ...timerEventEnvelope(id),
+    type: 'sla.approaching_breach',
+    ...(clock ? { slaPolicyId: clock.policyId } : {}),
+    data: payload,
+  } as const
+  const result = await dispatchSlaTimer(event, tx)
+  if (result !== 'duplicate' || !tx || !clock) return
+
+  // The original key also catches warnings saved without a policy ID.
+  // Its unique index waits for a concurrent warning to commit.
+  const { and, eq, events, sql } = await import('@/lib/server/db')
+  const [prior] = await tx
+    .select({
+      at: events.occurredAt,
+      policyId: sql<string | null>`${events.context}->>'slaPolicyId'`,
+    })
+    .from(events)
+    .where(and(eq(events.type, event.type), eq(events.dedupeKey, id)))
+  if (!prior) throw new Error('Cannot identify the previous SLA warning')
+  if (
+    (!prior.policyId || prior.policyId === clock.policyId) &&
+    prior.at.getTime() >=
+      Math.max(Date.parse(clock.origin), Date.parse(clock.cycle ?? clock.origin))
+  )
+    return
+
+  const key = `${id}:${clock.policyId}:${clock.origin}:${clock.cycle ?? ''}`
+  await dispatchSlaTimer({ ...event, id: key }, tx)
+}
+
+// Propagate write errors so the sweep can leave the breach marker unset.
+export async function dispatchSlaBreached(id: string, payload: SlaTimerPayload, tx?: Transaction) {
+  await dispatchSlaTimer(
     {
       ...timerEventEnvelope(id),
       type: 'sla.breached',
       data: payload,
     },
-    { rethrow: true }
-  )
-}
-
-/**
- * Fire ticket.due_soon once an open ticket's due date is within the next 24
- * hours. `id` is deterministic per ticket and due date (see
- * ticket-due.sweep.ts's `dueAlertEventId`), so a repeat tick dedupes at the
- * outbox. Rethrows like the SLA pair: the sweep claims its fire-once marker
- * only after this dispatch resolves (claim-after-enqueue).
- */
-export async function dispatchTicketDueSoon(id: string, payload: TicketDueAlertPayload) {
-  await dispatchEvent(
-    {
-      ...timerEventEnvelope(id),
-      type: 'ticket.due_soon',
-      data: payload,
-    },
-    { rethrow: true }
-  )
-}
-
-/** Fire ticket.overdue once an open ticket's due date passes. Mirrors
- *  dispatchTicketDueSoon, including the rethrow (see that doc). */
-export async function dispatchTicketOverdue(id: string, payload: TicketDueAlertPayload) {
-  await dispatchEvent(
-    {
-      ...timerEventEnvelope(id),
-      type: 'ticket.overdue',
-      data: payload,
-    },
-    { rethrow: true }
+    tx
   )
 }

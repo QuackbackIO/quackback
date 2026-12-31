@@ -51,7 +51,7 @@ import { zendeskSetup } from '@/integrations/zendesk/ui/zendesk-setup'
 /** The `integration` object returned by `fetchIntegrationByType`. */
 export interface IntegrationSettingsData {
   id: string
-  status: 'active' | 'paused' | 'pending' | null
+  status: 'active' | 'paused' | 'pending' | 'disconnected' | null
   workspaceName?: string | null
   config: Record<string, string | number | boolean | null>
   eventMappings: { id: string; eventType: string; enabled: boolean }[]

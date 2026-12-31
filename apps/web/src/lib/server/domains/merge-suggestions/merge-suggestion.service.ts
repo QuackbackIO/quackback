@@ -160,6 +160,20 @@ export async function acceptMergeSuggestion(
     )
 }
 
+/** A retry is successful only if the suggestion is already in the requested state. */
+async function checkSuggestionRetry(id: PostMergeSuggestionId, status: 'dismissed' | 'pending') {
+  const current = await db.query.mergeSuggestions.findFirst({
+    columns: { status: true },
+    where: eq(mergeSuggestions.id, id),
+  })
+  if (current?.status !== status) {
+    throw new NotFoundError(
+      'SUGGESTION_NOT_FOUND',
+      'Merge suggestion not found or already resolved'
+    )
+  }
+}
+
 /**
  * Dismiss a merge suggestion.
  */
@@ -168,7 +182,7 @@ export async function dismissMergeSuggestion(
   principalId: PrincipalId
 ): Promise<void> {
   log.info({ merge_suggestion_id: id, principal_id: principalId }, 'dismiss merge suggestion')
-  await db
+  const [row] = await db
     .update(mergeSuggestions)
     .set({
       status: 'dismissed',
@@ -177,6 +191,8 @@ export async function dismissMergeSuggestion(
       updatedAt: new Date(),
     })
     .where(and(eq(mergeSuggestions.id, id), eq(mergeSuggestions.status, 'pending')))
+    .returning({ id: mergeSuggestions.id })
+  if (!row) await checkSuggestionRetry(id, 'dismissed')
 }
 
 /**
@@ -187,7 +203,7 @@ export async function restoreMergeSuggestion(
   principalId: PrincipalId
 ): Promise<void> {
   log.info({ merge_suggestion_id: id, principal_id: principalId }, 'restore merge suggestion')
-  await db
+  const [row] = await db
     .update(mergeSuggestions)
     .set({
       status: 'pending',
@@ -196,6 +212,8 @@ export async function restoreMergeSuggestion(
       updatedAt: new Date(),
     })
     .where(and(eq(mergeSuggestions.id, id), eq(mergeSuggestions.status, 'dismissed')))
+    .returning({ id: mergeSuggestions.id })
+  if (!row) await checkSuggestionRetry(id, 'pending')
 }
 
 /**

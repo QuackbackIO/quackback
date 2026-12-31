@@ -50,7 +50,7 @@ const stageLabelsSchema = z
 function parseMetadata(metadataJson: string | null): Record<string, unknown> {
   if (!metadataJson) return {}
   try {
-    return JSON.parse(metadataJson) as Record<string, unknown>
+    return (JSON.parse(metadataJson) as Record<string, unknown> | null) ?? {}
   } catch {
     return {}
   }
@@ -84,9 +84,10 @@ export async function setStageLabels(
   log.info('update ticket stage labels')
   try {
     const validated = stageLabelsSchema.parse(input)
-    const merged = { ...DEFAULT_TICKET_STAGE_LABELS, ...validated }
-    await writeMetadataKey(STAGE_LABELS_KEY, merged)
-    return merged
+    return await writeMetadataKey(STAGE_LABELS_KEY, (stored) => ({
+      ...resolveStageLabels(stored),
+      ...validated,
+    }))
   } catch (error) {
     log.error({ err: error }, 'update ticket stage labels failed')
     wrapDbError('update ticket stage labels', error)

@@ -4,6 +4,7 @@
  * through raw SQL, which only Postgres catches.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createId } from '@quackback/ids'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -12,7 +13,12 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import { createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
 import { changelogCategories } from '@/lib/server/db'
-import { createChangelogCategory, updateChangelogCategory } from '../changelog-category.service'
+import {
+  createChangelogCategory,
+  listChangelogCategories,
+  reorderChangelogCategories,
+  updateChangelogCategory,
+} from '../changelog-category.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -22,10 +28,26 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => Math.random().toString(36).slice(2, 8)
 
-describe.skipIf(!fixture.available)('changelog label rename (real DB)', () => {
+describe.skipIf(!fixture.available)('changelog label writes (real DB)', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('rejects an unknown label without partially reordering the others', async () => {
+    const first = await createChangelogCategory({ name: `First ${suffix()}`, color: '#123456' })
+    const second = await createChangelogCategory({ name: `Second ${suffix()}`, color: '#123456' })
+    const missing = createId('changelog_category')
+
+    await expect(reorderChangelogCategories([second.id, missing, first.id])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    })
+    const labels = await listChangelogCategories()
+    expect(labels.find((row) => row.id === second.id)?.position).toBe(second.position)
+
+    await reorderChangelogCategories([second.id, first.id])
+    const reordered = await listChangelogCategories()
+    expect(reordered.find((row) => row.id === second.id)?.position).toBe(0)
+  })
 
   it('CHG-A-49 renaming a label keeps its id', async () => {
     const label = await createChangelogCategory({ name: `Fixes ${suffix()}`, color: '#123456' })

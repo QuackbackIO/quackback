@@ -167,6 +167,7 @@ describe('merge-suggestion.service', () => {
 
   describe('dismissMergeSuggestion', () => {
     it('should update status to dismissed', async () => {
+      mockDbUpdate.mockReturnValueOnce(createUpdateChain([{ id: suggestionId }]))
       const { dismissMergeSuggestion } = await import('../merge-suggestion.service')
       await dismissMergeSuggestion(suggestionId, principalId)
 

@@ -34,6 +34,8 @@ import {
   createSlaPolicy,
   fnOk,
   seedPerson,
+  slaEventsFor,
+  slaStampOf,
   startPortalConversation,
 } from '../../support/sla-csat'
 import { crashAfterSkippedRating, loseTimelineWrite } from '../../support/timeline-write'
@@ -1440,12 +1442,12 @@ test('a timer interrupted during a webhook cannot send or close over the next wo
   }
 })
 
-// Only this server writes to the disposable database. Stop it with a
-// known INSERT blocked on each side of the visitor transaction's commit.
-async function crashOnVisitorInsert(
+// The opening SLA and outbox commit with the message. The inbox reads
+// tags after that commit, before the server releases the held events.
+async function crashDuringVisitorSend(
   visitor: APIRequestContext,
   content: string,
-  table: 'events' | 'sla_events',
+  stage: 'outbox' | 'inbox',
   conversationId?: string
 ) {
   const sql = supportDb()
@@ -1454,16 +1456,17 @@ async function crashOnVisitorInsert(
     await gate`BEGIN`
     await gate`SET LOCAL lock_timeout='5s'`
     await gate`SET LOCAL idle_in_transaction_session_timeout='30s'`
-    if (table === 'events') await gate`LOCK TABLE events IN SHARE MODE`
-    else await gate`LOCK TABLE sla_events IN SHARE MODE`
+    if (stage === 'outbox') await gate`LOCK TABLE events IN SHARE MODE`
+    else await gate`LOCK TABLE conversation_tag_assignments IN ACCESS EXCLUSIVE MODE`
     const [lock] = await gate`SELECT pg_backend_pid() as pid`
     const response = callFn(visitor, 'sendConversationMessageFn', {
       content,
       conversationId,
     }).catch(() => null)
-    await pollFor('visitor insert into ' + table, async () => {
+    const pattern = stage === 'outbox' ? '%insert%events%' : '%select%conversation_tag_assignments%'
+    await pollFor('visitor send to reach the ' + stage, async () => {
       const [waiter] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${'%insert%' + table + '%'}`
+      AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${pattern}`
       return waiter
     })
     await app.crash()
@@ -1489,7 +1492,7 @@ for (const turn of ['opener', 'reply'] as const) {
               : null
           if (conversation) await visitorDispatch(conversation.id)
           const content = 'Where is my invoice? ' + marker
-          const answer = await crashOnVisitorInsert(visitor, content, 'events', conversation?.id)
+          const answer = await crashDuringVisitorSend(visitor, content, 'outbox', conversation?.id)
           expect.soft(answer?.ok, 'no acknowledgement before the outbox commit').not.toBe(true)
           await app.start(request)
           const messages = await sql`SELECT id FROM conversation_messages WHERE content=${content}`
@@ -1591,8 +1594,11 @@ test('visitor outbox releases one menu if setup dies after commit', async ({
   try {
     await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
     await withWorkflows([frontDoor(marker)], async ([menu]) => {
-      await crashOnVisitorInsert(visitor, marker, 'sla_events')
+      await crashDuringVisitorSend(visitor, marker, 'inbox')
       const chat = await conversationWithMessage(marker)
+      const conversationUuid = toUuid(chat as `conversation_${string}`)
+      expect((await slaStampOf(conversationUuid))?.policyId).toBe(policy.id)
+      expect(await slaEventsFor({ conversationUuid }, 'applied')).toHaveLength(1)
       // Advance just the two relay jobs to the end of the setup hold.
       // There is no process left that can release them explicitly.
       const jobs = await supportDb()`UPDATE job_queue j SET run_at=now() FROM events e

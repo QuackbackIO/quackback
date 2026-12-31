@@ -47,7 +47,6 @@ export const MCP_TOOL_NAMES = [
   'create_ticket',
   'reply_to_ticket',
   'add_ticket_note',
-  'set_ticket_due_date',
   'list_ticket_watchers',
   'watch_ticket',
   'unwatch_ticket',

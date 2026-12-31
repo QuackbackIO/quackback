@@ -96,6 +96,8 @@ vi.mock('../../conversation/conversation.notify', () => ({
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   conversations,
+  conversationMessages,
+  sql,
   events,
   principal,
   settings,
@@ -302,6 +304,38 @@ describe.skipIf(!fixture.available)('default SLA on ticket intake (real DB, roll
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('orders a fallback opening after a note saved before the redirect failed', async () => {
+    await seedWorkspace()
+    const requester = await seedPrincipal('user')
+    const messages = await import('../ticket-message.service')
+    const redirect = vi
+      .spyOn(messages, 'insertTicketMessage')
+      .mockImplementationOnce(async ({ ticketId }) => {
+        await testDb.insert(conversationMessages).values({
+          ticketId,
+          senderType: 'agent',
+          isInternal: true,
+          content: 'Check export',
+          createdAt: sql`statement_timestamp()`,
+        })
+        throw new Error('Redirect unavailable')
+      })
+    try {
+      const dto = await createMyTicket(requesterActor(requester), {
+        title: 'Export',
+        description: 'Please help.',
+      })
+      const rows = await testDb
+        .select()
+        .from(conversationMessages)
+        .where(eq(conversationMessages.ticketId, dto.id as TicketId))
+        .orderBy(conversationMessages.createdAt)
+      expect(rows.map((row) => row.content)).toEqual(['Check export', 'Please help.'])
+    } finally {
+      redirect.mockRestore()
+    }
+  })
 
   it('a portal or widget ticket gets the default SLA and a running TTR clock', async () => {
     await seedWorkspace()
