@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Când o conversație prin e-mail este închisă. Conține linkurile de evaluare",
   "admin.settings.workspace.email.rows.offlineReply": "Răspuns în absență",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Când echipa răspunde într-un chat pe care clientul l-a părăsit",
+  "admin.settings.workspace.email.rows.workflowMessages": "Mesaje din fluxurile de lucru",
   "admin.settings.workspace.email.rows.slaWarning": "Avertisment SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Încălcare SLA",
   "admin.settings.workspace.email.rows.teamReply": "Răspuns de la echipă",

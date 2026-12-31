@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Amikor egy e-mailes beszélgetés lezárul. Tartalmazza az értékelési linkeket",
   "admin.settings.workspace.email.rows.offlineReply": "Válasz távollét idején",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Amikor a csapatod egy olyan csevegésben válaszol, amelyet az ügyfél már elhagyott",
+  "admin.settings.workspace.email.rows.workflowMessages": "Munkafolyamatok üzenetei",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-figyelmeztetés",
   "admin.settings.workspace.email.rows.slaBreach": "SLA-sértés",
   "admin.settings.workspace.email.rows.teamReply": "Válasz a csapatodtól",

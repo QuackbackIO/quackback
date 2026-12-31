@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "جب ای میل گفتگو بند ہو۔ اس میں ریٹنگ لنکس ہوتے ہیں",
   "admin.settings.workspace.email.rows.offlineReply": "آف لائن ہونے پر جواب",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "جب آپ کی ٹیم کسی ایسی چیٹ میں جواب دے جسے کسٹمر چھوڑ چکا ہو",
+  "admin.settings.workspace.email.rows.workflowMessages": "ورک فلو کے پیغامات",
   "admin.settings.workspace.email.rows.slaWarning": "SLA انتباہ",
   "admin.settings.workspace.email.rows.slaBreach": "SLA کی خلاف ورزی",
   "admin.settings.workspace.email.rows.teamReply": "آپ کی ٹیم کا جواب",

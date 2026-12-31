@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "وقتی یک گفت‌وگوی ایمیلی بسته می‌شود. لینک‌های امتیازدهی را همراه دارد",
   "admin.settings.workspace.email.rows.offlineReply": "پاسخ در زمان آفلاین",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "وقتی تیم شما در چتی پاسخ می‌دهد که مشتری آن را ترک کرده است",
+  "admin.settings.workspace.email.rows.workflowMessages": "پیام‌های گردش کار",
   "admin.settings.workspace.email.rows.slaWarning": "هشدار SLA",
   "admin.settings.workspace.email.rows.slaBreach": "نقض SLA",
   "admin.settings.workspace.email.rows.teamReply": "پاسخ تیم شما",

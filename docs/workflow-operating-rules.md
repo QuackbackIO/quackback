@@ -1,5 +1,13 @@
 # Workflow operating rules
 
+## When do customers get email?
+
+**Workflow messages** is on by default in email settings. Customers get one email for steps posted together if they use email or have left the chat. An opening workflow message takes the place of the automatic receipt. Rating requests keep their own rules.
+
+The customer can reply to the current question by email. For a choice, send just one option label. For a field, send a valid value. Other replies interrupt the wait. Use the conversation link to fill out a ticket form.
+
+A restart can leave a message in the conversation without an email. Recovery skips messages already posted.
+
 ## When does a step get skipped?
 
 In these three cases, the workflow continues even with **If an action fails** set to **Stop**. Run history shows the reason.

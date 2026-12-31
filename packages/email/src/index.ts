@@ -1710,6 +1710,8 @@ interface SendConversationMessageEmailParams {
   purpose: ConversationMessagePurpose
 }
 
+const automaticReplyHeaders = { 'Auto-Submitted': 'auto-replied', Precedence: 'auto_reply' }
+
 /**
  * Notify someone of a conversation message when they're offline: an agent of a new
  * visitor message, or a visitor of an agent reply.
@@ -1795,6 +1797,7 @@ export async function sendConversationMessageEmail(
     fromDisplayName,
     conversationId,
     attachments,
+    extraHeaders: purpose === 'support.workflow_message' ? automaticReplyHeaders : undefined,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
     purpose,
     workspaceName,
@@ -1882,10 +1885,7 @@ export async function sendConversationAutoAckEmail(params: {
     inReplyTo: params.inReplyTo,
     references: params.references,
     conversationId: params.conversationId,
-    extraHeaders: {
-      'Auto-Submitted': 'auto-replied',
-      Precedence: 'auto_reply',
-    },
+    extraHeaders: automaticReplyHeaders,
     emailType: 'ConversationAutoAckEmail',
     workspaceName: params.workspaceName,
   })

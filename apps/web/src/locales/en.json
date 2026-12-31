@@ -8442,6 +8442,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "When an email conversation is closed. Carries the rating links",
   "admin.settings.workspace.email.rows.offlineReply": "Reply while offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "When your team replies in a chat the customer has left",
+  "admin.settings.workspace.email.rows.workflowMessages": "Workflow messages",
   "admin.settings.workspace.email.rows.slaWarning": "SLA warning",
   "admin.settings.workspace.email.rows.slaBreach": "SLA breach",
   "admin.settings.workspace.email.rows.teamReply": "Reply from your team",

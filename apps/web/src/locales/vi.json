@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Khi một cuộc trò chuyện qua email được đóng. Kèm liên kết đánh giá",
   "admin.settings.workspace.email.rows.offlineReply": "Trả lời khi khách đã rời đi",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Khi nhóm của bạn trả lời trong cuộc trò chuyện mà khách hàng đã rời đi",
+  "admin.settings.workspace.email.rows.workflowMessages": "Tin nhắn từ quy trình làm việc",
   "admin.settings.workspace.email.rows.slaWarning": "Cảnh báo SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Vi phạm SLA",
   "admin.settings.workspace.email.rows.teamReply": "Trả lời từ nhóm của bạn",

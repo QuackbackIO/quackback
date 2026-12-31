@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Wanneer een e-mailgesprek wordt gesloten. Bevat de beoordelingslinks",
   "admin.settings.workspace.email.rows.offlineReply": "Antwoord terwijl offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Wanneer je team antwoordt in een chat die de klant heeft verlaten",
+  "admin.settings.workspace.email.rows.workflowMessages": "Berichten uit workflows",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-waarschuwing",
   "admin.settings.workspace.email.rows.slaBreach": "SLA-overschrijding",
   "admin.settings.workspace.email.rows.teamReply": "Antwoord van je team",

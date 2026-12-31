@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Bir e-posta konuşması kapatıldığında. Puanlama bağlantılarını içerir",
   "admin.settings.workspace.email.rows.offlineReply": "Çevrimdışıyken yanıt",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Ekibiniz, müşterinin ayrıldığı bir sohbete yanıt verdiğinde",
+  "admin.settings.workspace.email.rows.workflowMessages": "İş akışı mesajları",
   "admin.settings.workspace.email.rows.slaWarning": "SLA uyarısı",
   "admin.settings.workspace.email.rows.slaBreach": "SLA ihlali",
   "admin.settings.workspace.email.rows.teamReply": "Ekibinizden yanıt",

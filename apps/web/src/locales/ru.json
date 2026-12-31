@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Когда переписка по эл. почте закрыта. Содержит ссылки для оценки",
   "admin.settings.workspace.email.rows.offlineReply": "Ответ после ухода из чата",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Когда ваша команда отвечает в чате, из которого клиент уже ушёл",
+  "admin.settings.workspace.email.rows.workflowMessages": "Сообщения из рабочих процессов",
   "admin.settings.workspace.email.rows.slaWarning": "Предупреждение по SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Нарушение SLA",
   "admin.settings.workspace.email.rows.teamReply": "Ответ от вашей команды",

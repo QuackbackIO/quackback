@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "เมื่อปิดการสนทนาทางอีเมล มีลิงก์ให้คะแนนอยู่ด้วย",
   "admin.settings.workspace.email.rows.offlineReply": "การตอบกลับขณะออฟไลน์",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "เมื่อทีมของคุณตอบในแชตที่ลูกค้าออกไปแล้ว",
+  "admin.settings.workspace.email.rows.workflowMessages": "ข้อความจากเวิร์กโฟลว์",
   "admin.settings.workspace.email.rows.slaWarning": "คำเตือน SLA",
   "admin.settings.workspace.email.rows.slaBreach": "การละเมิด SLA",
   "admin.settings.workspace.email.rows.teamReply": "การตอบกลับจากทีมของคุณ",

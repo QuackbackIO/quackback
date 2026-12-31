@@ -476,6 +476,7 @@ export async function runWorkflow(
 // Shared by all continuations of a single claim, including an immediately
 // declined assistant handoff and an already answered rating.
 type EffectState = {
+  blocksForEmail?: ConversationMessageId[]
   started: boolean
   /**
    * True for the claim that started the run, before it first parks. Email
@@ -525,8 +526,9 @@ function applyPlanAndSettle(
   // A run's actions are the workflow's changes, attributed to it by name, not
   // to whatever request or job happened to start or resume it.
   return runWithAuditAttribution(workflowAttribution(workflow), async () => {
+    let settled: WorkflowRun | null
     try {
-      return await runPlanAndSettle(
+      settled = await runPlanAndSettle(
         run,
         workflow,
         plan,
@@ -552,8 +554,17 @@ function applyPlanAndSettle(
       // Only end this claim. Another worker may have taken it over.
       const interrupted = await interruptWithReason(run, 'resume_failed_after_side_effects')
       if (!interrupted) throw err
-      return interrupted
+      settled = interrupted
     }
+    // Send only this attempt's committed blocks after settling. Recovery
+    // skips them at the checkpoint. A crash can lose mail but cannot replay it.
+    const ids = effects.blocksForEmail
+    if (ids?.length && settled && settled.state !== 'running') {
+      void import('../conversation/conversation.notify')
+        .then(({ notifyWorkflowMessages }) => notifyWorkflowMessages(conversationId, ids))
+        .catch((err) => log.warn({ err, conversationId }, 'workflow email failed'))
+    }
+    return settled
   })
 }
 
@@ -1144,6 +1155,10 @@ async function runPlanAndSettle(
         }
         if (action.type === 'set_attribute' && action.src === 'customer') effects.started = true
         if (result.blockMessageId) {
+          if (action.type === 'send_block' && action.block.kind !== 'csat') {
+            const ids = (effects.blocksForEmail ??= [])
+            ids.push(result.blockMessageId)
+          }
           blockMessageId = result.blockMessageId
           if (sending) {
             if (prepareWait) return currentRun(run.id)

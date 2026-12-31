@@ -974,6 +974,25 @@ describe('dispatch on the ses rung', () => {
     expect(command.input.ReplyToAddresses).toEqual(['"Acme, Inc" <c.abc@platform.test>'])
   })
 
+  it('marks workflow messages as automatic replies', async () => {
+    process.env.EMAIL_FROM = 'notifications@platform.test'
+    await sendConversationMessageEmail({
+      to: 'visitor@example.test',
+      direction: 'agent_reply',
+      purpose: 'support.workflow_message',
+      senderName: 'Support',
+      messagePreview: 'Where to?',
+      ctaUrl: 'https://help.test/c',
+      workspaceName: 'Help',
+      channel: 'email',
+    })
+    const command = sdkSend.mock.calls[0][0] as SendEmailCommand
+    expect(command.input.Content?.Simple?.Headers).toContainEqual({
+      Name: 'Auto-Submitted',
+      Value: 'auto-replied',
+    })
+  })
+
   it('wraps From with fromDisplayName on the SES FromEmailAddress', async () => {
     process.env.EMAIL_FROM = 'notifications@platform.test'
     await sendConversationMessageEmail({

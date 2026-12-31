@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Keď sa e-mailová konverzácia zatvorí. Obsahuje odkazy na hodnotenie",
   "admin.settings.workspace.email.rows.offlineReply": "Odpoveď v režime offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Keď váš tím odpovie v chate, ktorý zákazník už opustil",
+  "admin.settings.workspace.email.rows.workflowMessages": "Správy z pracovných postupov",
   "admin.settings.workspace.email.rows.slaWarning": "Upozornenie na SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Porušenie SLA",
   "admin.settings.workspace.email.rows.teamReply": "Odpoveď od vášho tímu",

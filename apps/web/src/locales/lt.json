@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Kai el. pašto pokalbis uždaromas. Joje pateikiamos įvertinimo nuorodos",
   "admin.settings.workspace.email.rows.offlineReply": "Atsakymas ne tinkle",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Kai jūsų komanda atsako pokalbyje, iš kurio klientas jau išėjo",
+  "admin.settings.workspace.email.rows.workflowMessages": "Darbo eigų pranešimai",
   "admin.settings.workspace.email.rows.slaWarning": "SLA įspėjimas",
   "admin.settings.workspace.email.rows.slaBreach": "SLA pažeidimas",
   "admin.settings.workspace.email.rows.teamReply": "Jūsų komandos atsakymas",

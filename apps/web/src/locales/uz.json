@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Elektron pochta suhbati yopilganda. Baholash havolalarini oʻz ichiga oladi",
   "admin.settings.workspace.email.rows.offlineReply": "Oflayn paytdagi javob",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Jamoangiz mijoz tark etgan chatda javob berganda",
+  "admin.settings.workspace.email.rows.workflowMessages": "Ish jarayoni xabarlari",
   "admin.settings.workspace.email.rows.slaWarning": "SLA ogohlantirishi",
   "admin.settings.workspace.email.rows.slaBreach": "SLA buzilishi",
   "admin.settings.workspace.email.rows.teamReply": "Jamoangizdan javob",

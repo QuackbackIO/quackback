@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "När en e-postkonversation stängs. Innehåller länkarna för betyg",
   "admin.settings.workspace.email.rows.offlineReply": "Svar medan kunden är offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "När ditt team svarar i en chatt som kunden har lämnat",
+  "admin.settings.workspace.email.rows.workflowMessages": "Meddelanden från arbetsflöden",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-varning",
   "admin.settings.workspace.email.rows.slaBreach": "SLA överskridet",
   "admin.settings.workspace.email.rows.teamReply": "Svar från ditt team",

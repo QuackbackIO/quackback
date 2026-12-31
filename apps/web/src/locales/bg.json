@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Когато имейл разговор бъде затворен. Съдържа връзките за оценка",
   "admin.settings.workspace.email.rows.offlineReply": "Отговор, докато сте извън линия",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Когато екипът ви отговори в чат, който клиентът е напуснал",
+  "admin.settings.workspace.email.rows.workflowMessages": "Съобщения от работни процеси",
   "admin.settings.workspace.email.rows.slaWarning": "Предупреждение за SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Нарушено SLA",
   "admin.settings.workspace.email.rows.teamReply": "Отговор от екипа ви",

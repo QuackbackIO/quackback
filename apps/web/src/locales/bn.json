@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "যখন কোনো ইমেল কথোপকথন বন্ধ হয়। এতে রেটিং লিংক থাকে",
   "admin.settings.workspace.email.rows.offlineReply": "অফলাইনে থাকাকালীন উত্তর",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "যখন গ্রাহক চ্যাট ছেড়ে যাওয়ার পর আপনার টিম সেখানে উত্তর দেয়",
+  "admin.settings.workspace.email.rows.workflowMessages": "ওয়ার্কফ্লোর বার্তা",
   "admin.settings.workspace.email.rows.slaWarning": "SLA সতর্কতা",
   "admin.settings.workspace.email.rows.slaBreach": "SLA লঙ্ঘন",
   "admin.settings.workspace.email.rows.teamReply": "আপনার টিমের উত্তর",

@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Kui e-posti vestlus suletakse. Sisaldab hindamislinke",
   "admin.settings.workspace.email.rows.offlineReply": "Vastus võrguühenduseta ajal",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Kui sinu meeskond vastab vestluses, millest klient on lahkunud",
+  "admin.settings.workspace.email.rows.workflowMessages": "Töövoogude sõnumid",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-hoiatus",
   "admin.settings.workspace.email.rows.slaBreach": "SLA ületatud",
   "admin.settings.workspace.email.rows.teamReply": "Vastus sinu meeskonnalt",

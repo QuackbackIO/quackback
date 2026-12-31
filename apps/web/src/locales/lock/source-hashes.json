@@ -8442,6 +8442,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "20a4473e",
   "admin.settings.workspace.email.rows.offlineReply": "bf40fe19",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "64a4f5c1",
+  "admin.settings.workspace.email.rows.workflowMessages": "50d62d3c",
   "admin.settings.workspace.email.rows.slaWarning": "e2bc3b54",
   "admin.settings.workspace.email.rows.slaBreach": "c59504c7",
   "admin.settings.workspace.email.rows.teamReply": "e04a6490",

@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Όταν κλείνει μια συνομιλία μέσω email. Περιέχει τους συνδέσμους βαθμολογίας",
   "admin.settings.workspace.email.rows.offlineReply": "Απάντηση εκτός σύνδεσης",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Όταν η ομάδα σας απαντά σε chat από το οποίο έχει φύγει ο πελάτης",
+  "admin.settings.workspace.email.rows.workflowMessages": "Μηνύματα ροών εργασίας",
   "admin.settings.workspace.email.rows.slaWarning": "Προειδοποίηση SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Παραβίαση SLA",
   "admin.settings.workspace.email.rows.teamReply": "Απάντηση από την ομάδα σας",

@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Wenn eine E-Mail-Unterhaltung geschlossen wird. Enthält die Bewertungslinks",
   "admin.settings.workspace.email.rows.offlineReply": "Antwort nach Verlassen des Chats",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Wenn dein Team in einem Chat antwortet, den der Kunde verlassen hat",
+  "admin.settings.workspace.email.rows.workflowMessages": "Nachrichten aus Workflows",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-Warnung",
   "admin.settings.workspace.email.rows.slaBreach": "SLA-Verletzung",
   "admin.settings.workspace.email.rows.teamReply": "Antwort von deinem Team",

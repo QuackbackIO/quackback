@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "在邮件对话关闭时发送。包含评分链接",
   "admin.settings.workspace.email.rows.offlineReply": "离线时的回复",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "当你的团队在客户已离开的聊天中回复时",
+  "admin.settings.workspace.email.rows.workflowMessages": "工作流消息",
   "admin.settings.workspace.email.rows.slaWarning": "SLA 预警",
   "admin.settings.workspace.email.rows.slaBreach": "SLA 违约",
   "admin.settings.workspace.email.rows.teamReply": "来自你团队的回复",

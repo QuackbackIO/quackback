@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Kapag isinara ang isang email na pag-uusap. Kasama rito ang mga link ng rating",
   "admin.settings.workspace.email.rows.offlineReply": "Sagot habang offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Kapag sumagot ang iyong team sa chat na iniwan na ng customer",
+  "admin.settings.workspace.email.rows.workflowMessages": "Mga mensahe ng workflow",
   "admin.settings.workspace.email.rows.slaWarning": "Babala sa SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Paglabag sa SLA",
   "admin.settings.workspace.email.rows.teamReply": "Sagot mula sa iyong team",

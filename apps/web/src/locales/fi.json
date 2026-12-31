@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Kun sähköpostikeskustelu suljetaan. Sisältää arviointilinkit",
   "admin.settings.workspace.email.rows.offlineReply": "Vastaus poissa ollessa",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Kun tiimisi vastaa chatissa, josta asiakas on jo poistunut",
+  "admin.settings.workspace.email.rows.workflowMessages": "Työnkulkujen viestit",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-varoitus",
   "admin.settings.workspace.email.rows.slaBreach": "SLA-rikkomus",
   "admin.settings.workspace.email.rows.teamReply": "Vastaus tiimiltäsi",

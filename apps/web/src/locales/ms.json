@@ -8352,6 +8352,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Apabila perbualan e-mel ditutup. Membawa pautan penilaian",
   "admin.settings.workspace.email.rows.offlineReply": "Balasan semasa luar talian",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Apabila pasukan anda membalas dalam sembang yang telah ditinggalkan pelanggan",
+  "admin.settings.workspace.email.rows.workflowMessages": "Mesej aliran kerja",
   "admin.settings.workspace.email.rows.slaWarning": "Amaran SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Pelanggaran SLA",
   "admin.settings.workspace.email.rows.teamReply": "Balasan daripada pasukan anda",

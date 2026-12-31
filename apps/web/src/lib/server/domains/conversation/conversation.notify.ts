@@ -24,6 +24,7 @@ import {
   db,
   eq,
   inArray,
+  sql,
   desc,
   and,
   isNull,
@@ -43,7 +44,7 @@ import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import type { EmailAttachment } from '@quackback/email'
 import { getChannelDescriptor } from '@/lib/shared/channels'
-import { requireChannelAdapter } from '@/lib/server/domains/channels'
+import { requireChannelAdapter, type AgentMessageDeliveryCtx } from '@/lib/server/domains/channels'
 import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
@@ -518,6 +519,7 @@ export async function sendVisitorConversationEmail(opts: {
   direction: 'agent_reply' | 'agent_started'
   /** See AgentMessageDeliveryCtx.offlineCopy. */
   offlineCopy?: boolean
+  workflow?: AgentMessageDeliveryCtx['workflow']
   senderName: string
   /** `senderName` is the support team's, not a person's: the From and the
    *  copy speak as the team, with no "X from" in front. */
@@ -530,6 +532,15 @@ export async function sendVisitorConversationEmail(opts: {
   channel?: Conversation['channel']
   attachments?: ConversationAttachment[]
 }): Promise<void> {
+  if (opts.workflow) {
+    const { getsAutomatedEmail } = await import('../principals/blocking')
+    const { hasPausedAllEmail } = await import('../subscriptions/subscription.service')
+    if (
+      !(await getsAutomatedEmail(opts.visitorPrincipalId)) ||
+      (await hasPausedAllEmail(opts.visitorPrincipalId))
+    )
+      return
+  }
   const delivery = await conversationTestDelivery(opts.conversationId)
   if (
     delivery.test &&
@@ -551,9 +562,11 @@ export async function sendVisitorConversationEmail(opts: {
   const channel = opts.channel ?? mailCtx.channel
   const descriptor = channel ? getChannelDescriptor(channel) : undefined
   const correspondence = descriptor?.surface === 'theirs'
-  const quotedPrevious = correspondence
-    ? ((await loadQuotedPreviousMessage(opts.conversationId)) ?? undefined)
-    : undefined
+  // The previous row can be part of this same batch.
+  const quotedPrevious =
+    correspondence && !opts.workflow
+      ? ((await loadQuotedPreviousMessage(opts.conversationId)) ?? undefined)
+      : undefined
   // Reply from the thread's sender, else the address chosen for support in
   // settings (resolveSender has the order), else the platform default. A
   // thread keeps one sender, so it does not change identity on the way back.
@@ -572,38 +585,42 @@ export async function sendVisitorConversationEmail(opts: {
   // the same reason the threading is minted there: a provider that accepted an
   // attempt we saw fail then delivers the retry as the same message, not a
   // second one.
+  const send = () =>
+    sendConversationMessageEmail({
+      to: opts.recipient,
+      i18n,
+      direction: opts.direction,
+      // The message itself, unless the caller marks it a cover for a customer
+      // who left the chat. On a channel they write from (email) it never is.
+      purpose: opts.workflow
+        ? 'support.workflow_message'
+        : opts.offlineCopy && !correspondence
+          ? 'support.offline_reply'
+          : 'support.team_reply',
+      senderName: opts.senderName,
+      senderIsTeam: opts.senderIsTeam,
+      // The truncated preview backs the subject/preheader; the full body is
+      // carried by bodyHtml so the recipient reads the whole reply inline.
+      messagePreview: previewOf(opts.content, opts.contentJson),
+      bodyHtml: resolvedBody.bodyHtml,
+      attachments: resolvedBody.attachments,
+      ctaUrl: opts.ctaUrl,
+      workspaceName: opts.ctx.workspaceName,
+      logoUrl: opts.ctx.logoUrl ?? undefined,
+      replyTo,
+      from,
+      // No resolved sender: the platform default, under the agent and workspace.
+      fromDisplayName: from ? undefined : asAgent(opts.ctx.workspaceName),
+      channel,
+      conversationSubject: mailCtx.subject,
+      correspondence,
+      quotedPrevious,
+      conversationId: opts.conversationId,
+      ...threading,
+    })
+  // A timed-out automatic send might already have reached the mailbox.
   const result = await withEmailIdempotencyKey(`conversation-email:${randomUUID()}`, () =>
-    sendWithRetry(opts.conversationId, () =>
-      sendConversationMessageEmail({
-        to: opts.recipient,
-        i18n,
-        direction: opts.direction,
-        // The message itself, unless the caller marks it a cover for a customer
-        // who left the chat. On a channel they write from (email) it never is.
-        purpose:
-          opts.offlineCopy && !correspondence ? 'support.offline_reply' : 'support.team_reply',
-        senderName: opts.senderName,
-        senderIsTeam: opts.senderIsTeam,
-        // The truncated preview backs the subject/preheader; the full body is
-        // carried by bodyHtml so the recipient reads the whole reply inline.
-        messagePreview: previewOf(opts.content, opts.contentJson),
-        bodyHtml: resolvedBody.bodyHtml,
-        attachments: resolvedBody.attachments,
-        ctaUrl: opts.ctaUrl,
-        workspaceName: opts.ctx.workspaceName,
-        logoUrl: opts.ctx.logoUrl ?? undefined,
-        replyTo,
-        from,
-        // No resolved sender: the platform default, under the agent and workspace.
-        fromDisplayName: from ? undefined : asAgent(opts.ctx.workspaceName),
-        channel,
-        conversationSubject: mailCtx.subject,
-        correspondence,
-        quotedPrevious,
-        conversationId: opts.conversationId,
-        ...threading,
-      })
-    )
+    opts.workflow ? send() : sendWithRetry(opts.conversationId, send)
   )
   if (result?.reason === 'workspace_off') {
     // The workspace turned this email off: nothing went out, so there is no
@@ -630,6 +647,15 @@ export async function sendVisitorConversationEmail(opts: {
   // guarantee a miss.
   const outboundMessageId =
     result?.messageId === undefined ? threading.messageId : (result.messageId ?? undefined)
+  if (opts.workflow?.promptId && result?.sent) {
+    // Keep the actual parent on the question, separate from inbound dedupe ids.
+    await db
+      .update(conversationMessages)
+      .set({
+        metadata: sql`${conversationMessages.metadata} || jsonb_build_object('workflowEmailId', ${outboundMessageId ?? ''}::text)`,
+      })
+      .where(eq(conversationMessages.id, opts.workflow.promptId))
+  }
   await Promise.all([
     outboundMessageId
       ? recordOutboundEmail(outboundMessageId, opts.conversationId)
@@ -638,6 +664,72 @@ export async function sendVisitorConversationEmail(opts: {
       ? Promise.resolve()
       : recordEmailIdentity(opts.recipient, opts.visitorPrincipalId),
   ])
+}
+
+/** Email exactly the blocks committed by this execution, in plan order. */
+export async function notifyWorkflowMessages(
+  conversationId: ConversationId,
+  ids: ConversationMessageId[]
+) {
+  const [chat] = await db
+    .select({
+      channel: conversations.channel,
+      visitorPrincipalId: conversations.visitorPrincipalId,
+      capturedEmail: conversations.visitorEmail,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+  if (!chat?.visitorPrincipalId || (chat.channel !== 'email' && chat.channel !== 'messenger'))
+    return
+  const { isEmailPurposeOn } = await import('../settings/settings.email-switches')
+  if (!(await isEmailPurposeOn('support.workflow_message'))) return
+  const rows = await db
+    .select({
+      id: conversationMessages.id,
+      content: conversationMessages.content,
+      contentJson: conversationMessages.contentJson,
+      metadata: conversationMessages.metadata,
+    })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        inArray(conversationMessages.id, ids),
+        isNull(conversationMessages.deletedAt),
+        eq(conversationMessages.isInternal, false)
+      )
+    )
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const parts: JSONContent[] = []
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+  let promptId: ConversationMessageId | undefined
+  for (const id of ids) {
+    const row = byId.get(id)
+    const block = row?.metadata?.block
+    if (!row || !block || block.kind === 'csat') continue
+    const rich = row.contentJson?.content
+    if (rich?.length) parts.push(...rich)
+    else if (row.content) parts.push(paragraph(row.content))
+    if (
+      (block.kind === 'buttons' && rich?.length) ||
+      (block.kind === 'collect' && block.fieldType === 'select')
+    ) {
+      for (const option of block.options ?? []) parts.push(paragraph('• ' + option.label))
+    }
+    if (block.waiting) promptId = id
+  }
+  if (!parts.length) return
+  const contentJson = { type: 'doc', content: parts }
+  await notifyAgentReply({
+    conversationId,
+    ...chat,
+    visitorPrincipalId: chat.visitorPrincipalId,
+    content: plainWordsOf('', contentJson),
+    contentJson,
+    agentName: '',
+    agentIsTeam: true,
+    workflow: { promptId },
+  })
 }
 
 /**
@@ -661,6 +753,7 @@ export async function notifyAgentReply(opts: {
    *  compile rather than silently default to 'messenger' and reinstate the
    *  presence-suppression bug this parameter exists to fix. */
   channel: Conversation['channel']
+  workflow?: AgentMessageDeliveryCtx['workflow']
   /** The agent message being delivered; thread-addressed adapters stamp
    *  pending → sent/failed on this row. */
   messageId?: ConversationMessageId
@@ -736,6 +829,7 @@ export async function notifyAgentReply(opts: {
     // the visitor's own session (or a re-identify in the host app), so the URL
     // only navigates — it carries no capability of its own.
     const ctaUrl = await resolveVisitorConversationLink(ctx, opts.conversationId)
+    const agentName = opts.workflow ? ctx.workspaceName : opts.agentName
     const adapter = requireChannelAdapter(opts.channel)
     const threadAddressed = getChannelDescriptor(opts.channel)?.addressing === 'thread'
     if ((recipient && wanted) || threadAddressed) {
@@ -745,7 +839,8 @@ export async function notifyAgentReply(opts: {
         visitorPrincipalId: opts.visitorPrincipalId,
         content: opts.content,
         contentJson: opts.contentJson,
-        agentName: opts.agentName,
+        agentName,
+        workflow: opts.workflow,
         senderIsTeam: opts.agentIsTeam,
         recipient: recipient ?? '',
         ctaUrl,
@@ -780,7 +875,8 @@ export async function notifyAgentReply(opts: {
             visitorPrincipalId: participant.principalId,
             content: opts.content,
             contentJson: opts.contentJson,
-            agentName: opts.agentName,
+            agentName,
+            workflow: opts.workflow ? {} : undefined,
             senderIsTeam: opts.agentIsTeam,
             recipient: participant.email,
             ctaUrl,

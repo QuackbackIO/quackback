@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Kad e-pasta saruna tiek slēgta. Satur vērtējuma saites",
   "admin.settings.workspace.email.rows.offlineReply": "Atbilde bezsaistē",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Kad jūsu komanda atbild tērzēšanā, ko klients jau ir pametis",
+  "admin.settings.workspace.email.rows.workflowMessages": "Darbplūsmu ziņojumi",
   "admin.settings.workspace.email.rows.slaWarning": "SLA brīdinājums",
   "admin.settings.workspace.email.rows.slaBreach": "SLA pārkāpums",
   "admin.settings.workspace.email.rows.teamReply": "Jūsu komandas atbilde",

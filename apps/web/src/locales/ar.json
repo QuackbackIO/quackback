@@ -8402,6 +8402,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "عند إغلاق محادثة بريد إلكتروني. تحمل روابط التقييم",
   "admin.settings.workspace.email.rows.offlineReply": "رد أثناء عدم الاتصال",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "عندما يرد فريقك في محادثة غادرها العميل",
+  "admin.settings.workspace.email.rows.workflowMessages": "رسائل سير العمل",
   "admin.settings.workspace.email.rows.slaWarning": "تحذير اتفاقية مستوى الخدمة",
   "admin.settings.workspace.email.rows.slaBreach": "خرق اتفاقية مستوى الخدمة",
   "admin.settings.workspace.email.rows.teamReply": "رد من فريقك",

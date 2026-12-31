@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Mazungumzo ya barua pepe yanapofungwa. Hubeba viungo vya ukadiriaji",
   "admin.settings.workspace.email.rows.offlineReply": "Jibu ukiwa nje ya mtandao",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Timu yako inapojibu kwenye gumzo ambalo mteja ameliacha",
+  "admin.settings.workspace.email.rows.workflowMessages": "Ujumbe wa mitiririko ya kazi",
   "admin.settings.workspace.email.rows.slaWarning": "Onyo la SLA",
   "admin.settings.workspace.email.rows.slaBreach": "Ukiukaji wa SLA",
   "admin.settings.workspace.email.rows.teamReply": "Jibu kutoka kwa timu yako",

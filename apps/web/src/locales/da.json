@@ -8370,6 +8370,7 @@
   "admin.settings.workspace.email.rows.closingMessageWhen": "Når en e-mailsamtale lukkes. Indeholder bedømmelseslinks",
   "admin.settings.workspace.email.rows.offlineReply": "Svar, mens kunden er offline",
   "admin.settings.workspace.email.rows.offlineReplyWhen": "Når dit team svarer i en chat, som kunden har forladt",
+  "admin.settings.workspace.email.rows.workflowMessages": "Beskeder fra arbejdsgange",
   "admin.settings.workspace.email.rows.slaWarning": "SLA-advarsel",
   "admin.settings.workspace.email.rows.slaBreach": "SLA-brud",
   "admin.settings.workspace.email.rows.teamReply": "Svar fra dit team",
